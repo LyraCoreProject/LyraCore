@@ -11,7 +11,7 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
         30 => E_ENERGIZE,
         38 => E_DISPEL,
         64 => E_TRIGGER,
-        63 | 91 => E_TAUNT,
+        63 => E_THREAT,
         114 => E_TAUNT,
         24 => E_CREATE_ITEM,
         68 => E_INTERRUPT,

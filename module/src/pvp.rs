@@ -12,7 +12,7 @@ const AREA_TEAM_NONE: u32 = 0;
 const AREA_TEAM_ALLIANCE: u32 = 2;
 const AREA_TEAM_HORDE: u32 = 4;
 // vmangos SpellDefines.h SPELL_ATTR_EX_NO_THREAT and SPELL_ATTR_EX2_NO_INITIAL_THREAT.
-const SPELL_ATTR_EX_NO_THREAT: u32 = 0x0000_0400;
+pub(crate) const SPELL_ATTR_EX_NO_THREAT: u32 = 0x0000_0400;
 const SPELL_ATTR_EX2_NO_INITIAL_THREAT: u32 = 0x0040_0000;
 
 /// The countdown that drops a Character's PvP Flag; [`expire_pvp_flag`] re-arms a held one.

@@ -525,7 +525,7 @@ fn immune(
             spell,
             std::slice::from_ref(effect),
         )
-        || crate::spell::is_immune_to_effect(ctx, caster_guid, unit.guid, spell, effect)
+        || crate::spell::is_immune_to_effect(ctx, caster_guid, unit, spell, effect)
 }
 
 /// Whether a 2 s combat refresh boundary lies in `(from_micros, to_micros]`.

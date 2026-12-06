@@ -2,7 +2,7 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, E_SEND_EVENT,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, E_SEND_EVENT, E_THREAT,
     SPELL_FAMILY_POTION,
 };
 use lyracore_shared::spell_custom as custom;
@@ -1376,10 +1376,7 @@ pub(crate) fn apply_effect(
         | EffectKind::AddCombo => {
             apply_restore_effect(ctx, e, hdr, caster_guid, target_guid, points, triggered)
         }
-        EffectKind::Taunt
-        | EffectKind::Interrupt
-        | EffectKind::ReduceThreat
-        | EffectKind::NextSwing => {
+        EffectKind::Taunt | EffectKind::Threat | EffectKind::Interrupt | EffectKind::NextSwing => {
             apply_threat_effect(ctx, e, hdr, caster_guid, target_guid, points)
         }
         EffectKind::Charge | EffectKind::Blink | EffectKind::RecallHome | EffectKind::Dismount => {
@@ -1952,6 +1949,24 @@ fn apply_threat_effect(
             }
             EffectHit::none()
         }
+        E_THREAT => {
+            if ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target_guid)
+                .is_some_and(|target| !target.is_player() && !target.dead)
+            {
+                crate::threat::add_effect_threat(
+                    ctx,
+                    target_guid,
+                    caster_guid,
+                    i64::from(points),
+                    hdr.attributes_ex & crate::pvp::SPELL_ATTR_EX_NO_THREAT == 0,
+                );
+            }
+            EffectHit::none()
+        }
         E_INTERRUPT => {
             let lockout_ms = if hdr.duration_ms > 0 {
                 hdr.duration_ms as i64
@@ -1959,11 +1974,6 @@ fn apply_threat_effect(
                 5_000
             };
             interrupt_cast_and_lock(ctx, target_guid, lockout_ms);
-            EffectHit::none()
-        }
-        E_REDUCE_THREAT => {
-            // Vanilla Feint encodes threat reduction as negative points.
-            crate::threat::reduce_threat_from_source(ctx, caster_guid, (points as i64).abs());
             EffectHit::none()
         }
         E_NEXT_SWING => {

@@ -45,7 +45,7 @@ effect_kinds! {
     E_SCRIPTED => Scripted = 0x0F,
     E_PICKPOCKET => Pickpocket = 0x10,
     E_INTERRUPT => Interrupt = 0x11,
-    E_REDUCE_THREAT => ReduceThreat = 0x12,
+    // 0x12 was ReduceThreat; an old row does nothing until the spell reimport.
     E_NEXT_SWING => NextSwing = 0x13,
     // Reserved: no import writes it and the Module ignores it; Forms are `A_SHAPESHIFT` Auras.
     E_SET_STANCE => SetStance = 0x14,
@@ -143,6 +143,8 @@ effect_kinds! {
     E_DRAIN_HAPPINESS => DrainHappiness = 0x31,
     // p0 is the `event_scripts` script a cast starts, with the caster as its source.
     E_SEND_EVENT => SendEvent = 0x32,
+    // Spell.dbc effect 63: the points change the creature's threat of the caster, to no less than 0.
+    E_THREAT => Threat = 0x33,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -167,6 +169,8 @@ pub const FAMILY_FLAG_ROGUE_RUPTURE: u64 = 0x0010_0000;
 pub const FAMILY_FLAG_DRUID_RIP_BITE: u64 = 0x0080_0000;
 pub const HUMANOID_TYPE: u8 = 7;
 pub const BEAST_TYPE: u8 = 1;
+pub const ELEMENTAL_TYPE: u8 = 4;
+pub const MECHANICAL_TYPE: u8 = 9;
 pub const CRITTER_TYPE: u8 = 8;
 pub const TOTEM_TYPE: u8 = 11;
 // A_CONTROL control classes, not Spell.dbc mechanics: docs/schema.md#mechanic-numbering.
@@ -301,6 +305,7 @@ mod tests {
         }
         assert_eq!(EffectKind::try_from(0), Err(0));
         assert_eq!(EffectKind::try_from(0x1E), Err(0x1E));
+        assert_eq!(EffectKind::try_from(0x12), Err(0x12));
         assert_eq!(EffectKind::try_from(0xFF), Err(0xFF));
     }
 
@@ -323,6 +328,7 @@ mod tests {
         assert_eq!(E_CAST_FRIEND_OR_FOE, 0x30);
         assert_eq!(E_DRAIN_HAPPINESS, 0x31);
         assert_eq!(E_SEND_EVENT, 0x32);
+        assert_eq!(E_THREAT, 0x33);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_ABSORB, 0xA2);

@@ -670,6 +670,7 @@ fn grant_crafted_item(
 #[derive(Default)]
 struct ImmuneRefusals {
     header: std::collections::HashMap<u64, bool>,
+    units: std::collections::HashMap<u64, Option<WorldEntity>>,
     refused: std::collections::BTreeSet<u64>,
     exposed: std::collections::BTreeSet<u64>,
 }
@@ -684,21 +685,26 @@ impl ImmuneRefusals {
         hdr: &Spell,
         effects: &[SpellEffect],
     ) -> bool {
+        if let Some(&refused) = self.header.get(&target_guid) {
+            return refused;
+        }
         let harmful = crate::spell::spell_is_harmful(hdr, effects);
-        let refused_by_school = |unit: crate::WorldEntity| {
-            crate::spell::school_refuses_spell(ctx, caster_guid, &unit, hdr, harmful)
-        };
-        *self.header.entry(target_guid).or_insert_with(|| {
-            crate::spell::is_immune_to_spell(ctx, caster_guid, target_guid, hdr, effects)
-                // vmangos tests a queued strike's school when its swing fires.
-                || (!queues_next_swing(effects)
-                    && ctx
-                        .db
-                        .game_world_entity()
-                        .guid()
-                        .find(target_guid)
-                        .is_some_and(refused_by_school))
-        })
+        let refused = crate::spell::is_immune_to_spell(ctx, caster_guid, target_guid, hdr, effects)
+            // vmangos tests a queued strike's school when its swing fires.
+            || (!queues_next_swing(effects)
+                && self.unit(ctx, target_guid).is_some_and(|unit| {
+                    crate::spell::school_refuses_spell(ctx, caster_guid, unit, hdr, harmful)
+                }));
+        self.header.insert(target_guid, refused);
+        refused
+    }
+
+    /// The target's world entity row, read once per cast.
+    fn unit(&mut self, ctx: &ReducerContext, target_guid: u64) -> Option<&WorldEntity> {
+        self.units
+            .entry(target_guid)
+            .or_insert_with(|| ctx.db.game_world_entity().guid().find(target_guid))
+            .as_ref()
     }
 
     fn record(&mut self, target_guid: u64, immune: bool) {
@@ -913,7 +919,9 @@ impl<'a> CastTargets<'a> {
                     }
                     _ => AttackOutcome::Normal,
                 };
-                let immune = crate::spell::is_immune_to_effect(ctx, caster_guid, t, hdr, e);
+                let immune = self.immunity.unit(ctx, t).is_some_and(|unit| {
+                    crate::spell::is_immune_to_effect(ctx, caster_guid, unit, hdr, e)
+                });
                 self.immunity.record(t, immune);
                 Some((roll, immune))
             };
