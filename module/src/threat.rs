@@ -3,8 +3,6 @@ use spacetimedb::{log, table, ReducerContext, Table};
 #[cfg(feature = "debug_reducers")]
 use spacetimedb::reducer;
 
-pub const TAUNT_FORCED_MS: u64 = 3000;
-
 #[table(accessor = game_taunt_lock)]
 pub struct TauntLock {
     #[primary_key]
@@ -15,7 +13,9 @@ pub struct TauntLock {
 
 use crate::creatures::eventai::movement::returning_home;
 use crate::spell::tables::{game_spell_threat, SpellThreat};
-use crate::{game_melee_attack, game_spell, game_spell_effect, game_world_entity, WorldEntity};
+use crate::{
+    game_melee_attack, game_spell, game_spell_effect, game_world_entity, Aura, WorldEntity,
+};
 use lyracore_shared::spell::taxonomy::{A_CONTROL, M_FEAR, M_POLY};
 
 #[table(
@@ -402,6 +402,8 @@ pub(crate) fn party_threat_facts(
     })
 }
 
+/// The threat part of vmangos `Spell::EffectTaunt` (Spell.dbc effect 114): the taunter's threat
+/// rises above the creature's highest. The taunt Aura the spell also carries forces the victim.
 pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) {
     if returning_home(ctx, creature_guid) {
         return;
@@ -414,18 +416,80 @@ pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) 
         .map(|r| r.threat)
         .max()
         .unwrap_or(0);
-    // The forced-target window still holds taunt when threat cannot exceed i64::MAX.
     let target = max.saturating_add(1);
     let current = threat_of(ctx, creature_guid, source_guid);
     if current < target {
         add_threat(ctx, creature_guid, source_guid, target - current);
     }
-    let now_ms = crate::time::now_ms(ctx);
+}
+
+/// vmangos `Aura::HandleModTaunt` and `Unit::GetTauntTarget`: while a taunt Aura holds a creature,
+/// the creature attacks the caster of the latest one whose caster it can still reach.
+pub(crate) fn taunt_aura_changed(
+    ctx: &ReducerContext,
+    previous: Option<&Aura>,
+    current: Option<&Aura>,
+) {
+    let taunt = |aura: Option<&Aura>| {
+        aura.filter(|aura| crate::spell::is_taunt_aura(aura.eff_kind, aura.eff_p1))
+            .cloned()
+    };
+    match (taunt(previous), taunt(current)) {
+        (None, Some(landed)) => taunt_lands(ctx, &landed),
+        (Some(held), Some(landed)) if held.expires_at != landed.expires_at => {
+            taunt_lands(ctx, &landed)
+        }
+        (Some(ended), None) => taunt_ends(ctx, &ended),
+        _ => {}
+    }
+}
+
+fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
+    let entities = ctx.db.game_world_entity();
+    let forced = entities
+        .guid()
+        .find(aura.target_guid)
+        .filter(|creature| !creature.is_player() && !creature.dead)
+        .is_some_and(|creature| {
+            entities
+                .guid()
+                .find(aura.caster_guid)
+                .is_some_and(|taunter| holds_taunter(&creature, &taunter))
+        });
+    if !forced || returning_home(ctx, aura.target_guid) {
+        return;
+    }
+    add_threat(ctx, aura.target_guid, aura.caster_guid, 0);
+    force_victim(ctx, aura.target_guid, aura.caster_guid, aura_end_ms(aura));
+}
+
+fn taunt_ends(ctx: &ReducerContext, aura: &Aura) {
+    let forced_onto_caster = ctx
+        .db
+        .game_taunt_lock()
+        .creature_guid()
+        .find(aura.target_guid)
+        .is_some_and(|lock| lock.forced_target_guid == aura.caster_guid);
+    if forced_onto_caster {
+        next_taunter(ctx, aura.target_guid, crate::time::now_ms(ctx));
+    }
+}
+
+fn holds_taunter(creature: &WorldEntity, taunter: &WorldEntity) -> bool {
+    !taunter.dead
+        && (taunter.map_id, taunter.instance_id) == (creature.map_id, creature.instance_id)
+}
+
+fn aura_end_ms(aura: &Aura) -> u64 {
+    aura.expires_at.to_micros_since_unix_epoch().max(0) as u64 / 1000
+}
+
+fn force_victim(ctx: &ReducerContext, creature_guid: u64, taunter_guid: u64, until_ms: u64) {
     let locks = ctx.db.game_taunt_lock();
     let row = TauntLock {
         creature_guid,
-        forced_target_guid: source_guid,
-        forced_until_ms: now_ms + TAUNT_FORCED_MS,
+        forced_target_guid: taunter_guid,
+        forced_until_ms: until_ms,
     };
     if locks.creature_guid().find(creature_guid).is_some() {
         locks.creature_guid().update(row);
@@ -434,21 +498,52 @@ pub(crate) fn taunt(ctx: &ReducerContext, creature_guid: u64, source_guid: u64) 
     }
 }
 
-pub(crate) fn forced_target(ctx: &ReducerContext, creature_guid: u64, now_ms: u64) -> Option<u64> {
-    let locks = ctx.db.game_taunt_lock();
-    let lock = locks.creature_guid().find(creature_guid)?;
+/// Forces the creature onto the caster of its latest taunt Aura that still holds a reachable
+/// taunter, or ends the forced victim when none does.
+fn next_taunter(ctx: &ReducerContext, creature_guid: u64, now_ms: u64) -> Option<u64> {
     let entities = ctx.db.game_world_entity();
-    let taunter_valid = entities.guid().find(creature_guid).is_some_and(|c| {
-        entities
-            .guid()
-            .find(lock.forced_target_guid)
-            .is_some_and(|t| !t.dead && t.map_id == c.map_id && t.instance_id == c.instance_id)
+    let latest = entities.guid().find(creature_guid).and_then(|creature| {
+        crate::spell::auras_on(ctx, creature_guid)
+            .filter(|aura| {
+                crate::spell::is_taunt_aura(aura.eff_kind, aura.eff_p1)
+                    && aura_end_ms(aura) > now_ms
+                    && entities
+                        .guid()
+                        .find(aura.caster_guid)
+                        .is_some_and(|taunter| holds_taunter(&creature, &taunter))
+            })
+            .max_by_key(|aura| (aura.applied_at.to_micros_since_unix_epoch(), aura.id))
     });
-    if now_ms < lock.forced_until_ms && taunter_valid {
+    match latest {
+        Some(aura) => {
+            force_victim(ctx, creature_guid, aura.caster_guid, aura_end_ms(&aura));
+            Some(aura.caster_guid)
+        }
+        None => {
+            clear_taunt_lock(ctx, creature_guid);
+            None
+        }
+    }
+}
+
+pub(crate) fn forced_target(ctx: &ReducerContext, creature_guid: u64, now_ms: u64) -> Option<u64> {
+    let lock = ctx
+        .db
+        .game_taunt_lock()
+        .creature_guid()
+        .find(creature_guid)?;
+    let entities = ctx.db.game_world_entity();
+    let holds = now_ms < lock.forced_until_ms
+        && entities.guid().find(creature_guid).is_some_and(|creature| {
+            entities
+                .guid()
+                .find(lock.forced_target_guid)
+                .is_some_and(|taunter| holds_taunter(&creature, &taunter))
+        });
+    if holds {
         Some(lock.forced_target_guid)
     } else {
-        locks.creature_guid().delete(creature_guid);
-        None
+        next_taunter(ctx, creature_guid, now_ms)
     }
 }
 

@@ -148,6 +148,9 @@ effect_kinds! {
     E_SEND_EVENT => SendEvent = 0x32,
     // Spell.dbc effect 63: the points change the creature's threat of the caster, to no less than 0.
     E_THREAT => Threat = 0x33,
+    // Spell.dbc effect 98: p0 is the horizontal speed and the points the vertical speed, both in
+    // tenths of a yard per second.
+    E_KNOCK_BACK => KnockBack = 0x34,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -337,6 +340,7 @@ mod tests {
         assert_eq!(E_DRAIN_HAPPINESS, 0x31);
         assert_eq!(E_SEND_EVENT, 0x32);
         assert_eq!(E_THREAT, 0x33);
+        assert_eq!(E_KNOCK_BACK, 0x34);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

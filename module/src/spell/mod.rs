@@ -20,6 +20,7 @@ mod formulas;
 pub(crate) mod ground_area;
 mod immunity_purge;
 pub(crate) use immunity_purge::caster_is_blocked;
+pub(crate) mod knock_back;
 mod leech;
 mod power;
 pub(crate) mod proc;
@@ -64,7 +65,7 @@ pub(crate) use control::{
     is_stunned, pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, spell_control,
     spell_is_harmful,
 };
-pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift};
+pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use effects::{
     absorb_incoming, arm_spell_retaliation, dispel_target, recompute_sheet, recompute_vitals,

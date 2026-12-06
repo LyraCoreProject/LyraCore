@@ -1021,8 +1021,9 @@ fn apply_movement(
     if moved && boarding == crate::transport::Boarding::Ashore {
         score_and_log_movement(ctx, &mover, &delta);
     }
-    // After the score, which forgives the report that ends a server leg.
+    // After the score, which forgives the report that ends a server leg or a knock back.
     crate::creatures::leg::drop_finished(ctx, &mover);
+    crate::spell::knock_back::landed(ctx, mover_guid, opcode);
     if moved {
         crate::battleground::moved(ctx, &mover);
     }

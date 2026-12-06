@@ -2489,7 +2489,24 @@ other source refuses nothing.
 A creature's template adds the immunities vmangos `Creature::InitEntry` gives its type: a mechanical
 creature (9) refuses heals, periodic heals and periodic leeches, and with an elemental one (4) every
 poison and disease. A creature immune to taunt refuses the `E_TAUNT` effect (Spell.dbc 114) and the
-taunt Aura (11), an `A_FLAG` that forces no victim; an `E_THREAT` effect (63) still adds its threat.
+taunt Aura (11); an `E_THREAT` effect (63) still adds its threat.
+
+### Taunt Auras
+
+A taunt Aura (Spell.dbc aura 11) imports as an `A_FLAG` row with 11 in `p1`. When one lands on a
+creature, `game_taunt_lock` forces the creature onto its caster until `forced_until_ms`, the Aura's
+end. When it ends or its caster dies or leaves the map, the lock moves to the caster of the latest
+remaining taunt Aura, or goes, and threat picks the victim again. `E_TAUNT` (114) only raises the
+caster's threat; the taunt Aura its spells also carry forces the victim.
+
+### Knock back
+
+`E_KNOCK_BACK` (Spell.dbc 98) keeps the horizontal speed in `p0` and the vertical speed in its
+points, both in tenths of a yard per second. Only a Character with a world session flies: it gets
+SMSG_MOVE_KNOCK_BACK, and `game_knock_back_flight` excuses its movement from the pace check until
+it reports a landing or a swim, or for 10 seconds. A creature only loses its cast. The flight row
+belongs to the World Shard that threw the Character. It is in `MANIFEST_EXCLUDE`, so Transfer blobs do
+not change.
 
 ### Immunity purge
 

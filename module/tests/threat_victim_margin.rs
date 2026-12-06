@@ -4,8 +4,8 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_IMMUNITY, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, M_FEAR, P_MECHANIC,
-    P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
+    A_CONTROL, A_FLAG, A_IMMUNITY, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
+    M_FEAR, P_MECHANIC, P_SCHOOL_MASK, T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
 };
 use support::{
     drawn_at_virtual_now, event_rows, fence_subscription, number, subscribe_with_fence, Standalone,
@@ -35,6 +35,49 @@ const MISS_EVADE: &str = "6";
 // vmangos SpellSchoolMask FROST, and the spell's range in yards.
 const FROST: u32 = 0x10;
 const EVADE_SPELL_RANGE_YD: u32 = 30;
+const MOCKING_BLOW: u32 = 5_113_305;
+const CHALLENGING_SHOUT: u32 = 5_113_306;
+// Spell.dbc EffectApplyAuraName 11 SPELL_AURA_MOD_TAUNT, kept in an A_FLAG effect's p1.
+const AURA_MOD_TAUNT: i32 = 11;
+// Mocking Blow 694 and Challenging Shout 1161 hold their taunt Auras 6 s.
+const TAUNT_AURA_MS: u32 = 6_000;
+const CHALLENGING_SHOUT_RADIUS_YD: f32 = 10.0;
+// 50 ms scheduler ticks: one second, then three more.
+const ONE_SECOND: &str = "20";
+const THREE_SECONDS: &str = "60";
+
+// The newest test wolf, spawned at the victim's feet, too tough to die and defensive.
+fn spawn_defensive_wolf(shard: &Standalone) -> String {
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[VICTIM, &TEST_WOLF_ENTRY.to_string(), "2"],
+    );
+    let wolf = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .into_iter()
+        .map(|row| number::<u64>(&row, "guid"))
+        .max()
+        .unwrap()
+        .to_string();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = true, health = 100000, \
+         max_health = 100000 WHERE guid = {wolf}"
+    ));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
+    ));
+    shard.insert_row(
+        "game_creature_ai_state",
+        &[
+            ("creature_guid", &wolf),
+            ("engagement_id", &1),
+            ("react_state", &DEFENSIVE),
+        ],
+    );
+    wolf
+}
 
 struct Fight {
     shard: Standalone,
@@ -50,34 +93,7 @@ impl Fight {
         shard.assert_call("debug_spawn_player_entity", &[VICTIM]);
         shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
         shard.assert_sql("UPDATE game_world_entity SET godmode = true WHERE guid = 1");
-        shard.assert_call(
-            "debug_spawn_at_feet",
-            &[VICTIM, &TEST_WOLF_ENTRY.to_string(), "2"],
-        );
-        let wolf = shard
-            .query_rows(&format!(
-                "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-            ))
-            .into_iter()
-            .map(|row| number::<u64>(&row, "guid"))
-            .max()
-            .unwrap()
-            .to_string();
-        shard.assert_sql(&format!(
-            "UPDATE game_world_entity SET simulation_indexed = true, health = 100000, \
-             max_health = 100000 WHERE guid = {wolf}"
-        ));
-        shard.assert_sql(&format!(
-            "DELETE FROM game_creature_ai_state WHERE creature_guid = {wolf}"
-        ));
-        shard.insert_row(
-            "game_creature_ai_state",
-            &[
-                ("creature_guid", &wolf),
-                ("engagement_id", &1),
-                ("react_state", &DEFENSIVE),
-            ],
-        );
+        let wolf = spawn_defensive_wolf(&shard);
         let at = &shard.query_rows(&format!(
             "SELECT x, y, z, map_id FROM game_world_entity WHERE guid = {wolf}"
         ))[0];
@@ -271,6 +287,148 @@ fn a_taunt_lock_holds_the_victim_against_any_threat_and_ends_with_the_lock() {
     ));
     fight.settle();
     assert_eq!(fight.victim(), CHALLENGER, "without the lock 500% switches");
+}
+
+impl Fight {
+    fn insert_taunt_aura(&self, spell_id: u32, target: u8) {
+        self.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell_id),
+                ("name", &format!("Taunt Aura fixture {spell_id}")),
+                ("school_mask", &1u8),
+                ("range_yd", &30),
+                ("is_negative", &true),
+                ("duration_ms", &TAUNT_AURA_MS),
+                ("spell_level", &1),
+                (
+                    "cast_flags",
+                    &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+                ),
+            ],
+        );
+        self.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell_id, 0)),
+                ("spell_id", &spell_id),
+                ("kind", &A_FLAG),
+                ("target", &target),
+                ("p_1", &AURA_MOD_TAUNT),
+                ("radius_yd", &CHALLENGING_SHOUT_RADIUS_YD),
+            ],
+        );
+    }
+
+    fn advance(&self, roll_batches: &str) {
+        self.shard
+            .assert_call("debug_advance_roll_batch", &[roll_batches]);
+    }
+
+    fn victim_of(&self, creature: &str) -> String {
+        self.shard.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {creature}"
+        ))[0]["target_guid"]
+            .clone()
+    }
+
+    fn make_wolves_hostile(&self, wolves: &[&str]) {
+        for (id, group, enemy_group) in [(CHARACTER_FACTION, 1u32, 2u32), (WOLF_FACTION, 2, 1)] {
+            self.shard.insert_row(
+                "game_faction_template",
+                &[
+                    ("id", &id),
+                    ("faction", &id),
+                    ("faction_group", &group),
+                    ("friend_group", &group),
+                    ("enemy_group", &enemy_group),
+                ],
+            );
+        }
+        let units = [(VICTIM, CHARACTER_FACTION), (CHALLENGER, CHARACTER_FACTION)]
+            .into_iter()
+            .chain(wolves.iter().map(|&wolf| (wolf, WOLF_FACTION)));
+        for (guid, faction) in units {
+            self.shard.assert_sql(&format!(
+                "UPDATE game_world_entity SET faction_template = {faction} WHERE guid = {guid}"
+            ));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades() {
+    let fight = Fight::start("taunt-aura-mocking-blow", 3.0);
+    fight.set_threat(CHALLENGER, 100);
+    fight.settle();
+    assert_eq!(fight.victim(), VICTIM, "10% of the victim's threat");
+    fight.insert_taunt_aura(MOCKING_BLOW, T_TARGET_ENEMY);
+
+    fight.shard.assert_call(
+        "debug_cast_at",
+        &[CHALLENGER, &MOCKING_BLOW.to_string(), &fight.wolf],
+    );
+    fight.advance(ONE_SECOND);
+    assert_eq!(
+        fight.victim(),
+        CHALLENGER,
+        "vmangos Unit::TauntApply turns the creature onto the taunter"
+    );
+    fight.advance(THREE_SECONDS);
+    assert_eq!(
+        fight.victim(),
+        CHALLENGER,
+        "the taunter holds the creature while the Aura lasts"
+    );
+
+    fight.settle();
+    assert_eq!(
+        fight.victim(),
+        VICTIM,
+        "when the Aura fades the creature returns to its highest threat"
+    );
+    assert!(
+        fight
+            .row(&format!(
+                "SELECT creature_guid FROM game_taunt_lock WHERE creature_guid = {}",
+                fight.wolf
+            ))
+            .is_empty(),
+        "no victim is forced once the Aura fades"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_area_taunt_aura_turns_every_enemy_around_its_caster() {
+    let fight = Fight::start("taunt-aura-challenging-shout", 3.0);
+    let idle = fight.spawn_defensive_wolf();
+    fight.make_wolves_hostile(&[&fight.wolf, &idle]);
+    fight.settle();
+    assert_eq!(fight.victim(), VICTIM);
+    assert!(
+        fight
+            .row(&format!(
+                "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {idle}"
+            ))
+            .is_empty(),
+        "the second wolf fights nobody"
+    );
+    fight.insert_taunt_aura(CHALLENGING_SHOUT, T_AREA_ENEMY);
+
+    fight.shard.assert_call(
+        "debug_cast_at",
+        &[CHALLENGER, &CHALLENGING_SHOUT.to_string(), CHALLENGER],
+    );
+    fight.advance(ONE_SECOND);
+    for wolf in [fight.wolf.as_str(), idle.as_str()] {
+        assert_eq!(
+            fight.victim_of(wolf),
+            CHALLENGER,
+            "every enemy in the shout's radius attacks the shouter"
+        );
+    }
 }
 
 #[test]

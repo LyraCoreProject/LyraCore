@@ -439,6 +439,7 @@ pub(super) fn receive(
         &message,
         ClientOpcodeMessage::CMSG_FORCE_MOVE_ROOT_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_MOVE_UNROOT_ACK(_)
+            | ClientOpcodeMessage::CMSG_MOVE_KNOCK_BACK_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_WATER_WALK_ACK(_)
     ) {
         return movement_receipt(ctx, guid, &message);
@@ -764,8 +765,11 @@ fn movement_receipt(
         }
         return Ok(());
     }
-    let bytes =
+    let mut bytes =
         codec::movement_info_to_bytes(movement.info()).map_err(|error| error.to_string())?;
+    if opcode == lyracore_shared::opcodes::movement::MSG_MOVE_KNOCK_BACK {
+        bytes.extend(codec::knock_back_relay_tail(movement.info()));
+    }
     let relayed = crate::world::RelayedMotion {
         body: &bytes,
         sender_guid: guid,
