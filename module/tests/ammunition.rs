@@ -8,6 +8,7 @@ use support::{number, ReducerConnection, Standalone};
 
 const CMSG_PING: u32 = 0x01DC;
 const CMSG_SET_AMMO: u32 = 0x0268;
+const CMSG_SET_ACTIONBAR_TOGGLES: u32 = 0x02BF;
 const SMSG_UPDATE_OBJECT: u16 = 0x00A9;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x0112;
 const ARROWS: u32 = 900_801;
@@ -237,32 +238,57 @@ fn a_new_hunters_starting_ammunition_is_its_chosen_ammunition() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn the_repair_after_a_publish_chooses_carried_ammunition_once() {
+    const BOW: u32 = 900_805;
+    const BULLETS: u32 = 900_806;
+    const RANGED_SLOT: u8 = 17;
     let shard = realm("ammunition-backfill");
+    let (guid, _connection) = enter(&shard, "Veteran");
     template(&shard, ARROWS, 6, 2, 24, 0);
-    let account = account(&shard, "Veteran");
-    let guid = create(&shard, &account, "Veteran", 1, 1);
-    shard.assert_call(
-        "debug_grant_item",
-        &[&guid.to_string(), &ARROWS.to_string(), "50"],
+    template(&shard, BULLETS, 6, 3, 24, 0);
+    template(&shard, BOW, 2, 2, 15, 0);
+    // Bullets sit in a lower slot than the arrows, and the equipped bow cannot fire bullets.
+    for (entry, slot) in [(BOW, RANGED_SLOT), (BULLETS, 30), (ARROWS, 31)] {
+        let count = if entry == BOW { "1" } else { "50" };
+        shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &entry.to_string(), count],
+        );
+        shard.assert_sql(&format!(
+            "UPDATE game_item_instance SET slot = {slot}, soulbound = false \
+             WHERE owner_guid = {guid} AND entry = {entry}"
+        ));
+    }
+    let account = number(
+        &shard.query_rows(&format!(
+            "SELECT account_id FROM game_character WHERE guid = {guid}"
+        ))[0],
+        "account_id",
     );
     // A Character from before the publish has no row, and the repair has not run yet.
     shard.assert_sql("DELETE FROM game_character_client_state");
     shard.assert_sql("DELETE FROM game_account_tutorial");
     shard.assert_sql("DELETE FROM game_import_meta WHERE family = 'client_state_backfill'");
     let tutorial_rows = || {
-        shard
-            .query_rows(&format!(
-                "SELECT account_id FROM game_account_tutorial WHERE account_id = {account}"
-            ))
-            .len()
+        shard.query_rows(&format!(
+            "SELECT flags FROM game_account_tutorial WHERE account_id = {account}"
+        ))
     };
     assert!(ammo_ids(&shard, guid).is_empty());
 
     shard.assert_call("debug_repair_after_publish", &[]);
-    assert_eq!(ammo_ids(&shard, guid), [ARROWS.to_string()]);
     assert_eq!(
-        tutorial_rows(),
-        1,
+        ammo_ids(&shard, guid),
+        [ARROWS.to_string()],
+        "the arrows the bow fires win over the bullets in the lower slot"
+    );
+    let tutorials = tutorial_rows();
+    assert_eq!(tutorials.len(), 1);
+    assert_eq!(
+        tutorials[0]["flags"]
+            .to_string()
+            .matches("4294967295")
+            .count(),
+        8,
         "every hint stays seen, as it was sent before"
     );
 
@@ -271,4 +297,27 @@ fn the_repair_after_a_publish_chooses_carried_ammunition_once() {
     assert!(ammo_ids(&shard, guid).is_empty());
     shard.assert_call("debug_repair_after_publish", &[]);
     assert!(ammo_ids(&shard, guid).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_repair_chooses_ammunition_for_a_character_that_only_toggled_an_action_bar() {
+    let shard = realm("ammunition-backfill-bars");
+    let (guid, mut connection) = enter(&shard, "Veteran");
+    template(&shard, ARROWS, 6, 2, 24, 0);
+    shard.assert_call(
+        "debug_grant_item",
+        &[&guid.to_string(), &ARROWS.to_string(), "50"],
+    );
+    shard.assert_sql("DELETE FROM game_character_client_state");
+    shard.assert_sql("DELETE FROM game_import_meta WHERE family = 'client_state_backfill'");
+    // The Character logged in between the publish and the repair and toggled an action bar.
+    request(&mut connection, CMSG_SET_ACTIONBAR_TOGGLES, vec![2]);
+
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert_eq!(ammo_ids(&shard, guid), [ARROWS.to_string()]);
+    let rows = shard.query_rows(&format!(
+        "SELECT action_bars FROM game_character_client_state WHERE character_guid = {guid}"
+    ));
+    assert_eq!(rows[0]["action_bars"], "2");
 }

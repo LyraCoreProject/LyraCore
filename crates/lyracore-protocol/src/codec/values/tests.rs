@@ -217,7 +217,13 @@ fn combo_points_values_set_the_combo_target_and_byte_1_of_player_field_bytes() {
 }
 
 #[test]
-fn combo_points_values_keep_the_action_bars_in_byte_2_and_the_highest_honor_rank_in_byte_3() {
+fn combo_points_values_keep_the_highest_honor_rank_in_byte_3() {
+    let update = sent_raw(&build_combo_points_values(0x10, 0x42, 2, 0, 9));
+    assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0900_0200));
+}
+
+#[test]
+fn combo_points_values_keep_the_action_bars_in_byte_2() {
     let update = sent_raw(&build_combo_points_values(0x10, 0x42, 2, 5, 9));
     assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0905_0200));
 }

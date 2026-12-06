@@ -488,11 +488,13 @@ Reimport the `items` family: until then every book, plaque and letter reads "Ite
 the publish imports with no state; an older destination refuses a blob that names it, so update every
 World Shard before moving active World Sessions.
 
-Run `debug_repair_after_publish` once after the publish. Without it every existing Character stops
+Run `debug_repair_after_publish` once on every World Shard after the publish, before you move a
+Character or open the Shard to gameplay. Without it every existing Character stops
 shooting, because a ranged attack spends only the chosen ammunition and no Character has one, and
 every Account sees each tutorial hint again. The repair makes each Character without a client state
 row choose the carried projectile it would have shot, a launcher-fitting one first, and marks every
-hint seen for each Account that owns a Character. It runs once: the `client_state_backfill` stamp in
+hint seen for each Account that owns a Character. A Shard keeps its own tutorial rows, so the repair
+marks the hints seen on each Shard separately. It runs once: the `client_state_backfill` stamp in
 `game_import_meta` stops a second run, which would choose again the ammunition a Character put away.
 Delete the stamp only to run the backfill again on purpose.
 

@@ -150,9 +150,14 @@ pub(crate) fn choose_ammo(
 
 const BACKFILL_FAMILY: &str = "client_state_backfill";
 
+/// Marks the backfill done, for a Realm created on a release that has the choices from the start.
+pub(crate) fn stamp_backfilled(ctx: &ReducerContext) {
+    crate::import_meta::stamp(ctx, BACKFILL_FAMILY, "", "", 0);
+}
+
 /// The one-time part of `debug_repair_after_publish` for what a Character and its Account had
-/// before the choices existed: each Character without a row chooses the ammunition it would have
-/// shot, and each Account that owns a Character has every tutorial hint marked seen, as the client
+/// before the choices existed: each Character without chosen ammunition chooses the ammunition it
+/// would have shot, and each Account that owns a Character has every tutorial hint marked seen, as the client
 /// was always sent. The `import_meta` stamp makes it run once: `store` drops an empty row, so a
 /// second run would undo a Character that put its ammunition away. Returns the rows written.
 pub(crate) fn backfill(ctx: &ReducerContext) -> u64 {
@@ -169,13 +174,7 @@ pub(crate) fn backfill(ctx: &ReducerContext) -> u64 {
         .collect();
     for (guid, account_id) in characters {
         accounts.insert(account_id);
-        if ctx
-            .db
-            .game_character_client_state()
-            .character_guid()
-            .find(guid)
-            .is_some()
-        {
+        if ammo(ctx, guid) != 0 {
             continue;
         }
         if let Some(entry) = crate::combat::default_ammo(ctx, guid) {

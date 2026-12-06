@@ -16,6 +16,7 @@ tests = [
     { path = "module/tests/ammunition.rs", function = "a_new_hunters_starting_ammunition_is_its_chosen_ammunition", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
     { path = "module/tests/ammunition.rs", function = "the_repair_after_a_publish_chooses_carried_ammunition_once", rung = "durable_module" },
+    { path = "module/tests/ammunition.rs", function = "the_repair_chooses_ammunition_for_a_character_that_only_toggled_an_action_bar", rung = "durable_module" },
     { path = "migrator/src/plan.rs", function = "a_character_keeps_its_chosen_ammunition_and_action_bars_in_the_plan", rung = "unit" },
     { path = "crates/lyracore-shared/src/item.rs", function = "a_bow_or_crossbow_fires_arrows_and_a_gun_fires_bullets", rung = "unit" },
 ]
