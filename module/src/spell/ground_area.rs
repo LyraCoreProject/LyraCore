@@ -8,6 +8,7 @@ use lyracore_shared::spell::taxonomy::{
 use spacetimedb::{table, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::spell::cast::{aura_points, displaces_other_rank, place_aura, AuraPlacement};
+use crate::spell::scheduler::owes_last_tick;
 use crate::spell::stacking::rank_of;
 use crate::{
     game_aura, game_ground_area, game_spell, game_spell_effect, game_world_entity, Aura,
@@ -250,7 +251,7 @@ pub(crate) fn run_pass(ctx: &ReducerContext) {
     let due: Vec<Aura> = areas
         .iter()
         .flat_map(|area| auras_of(ctx, area.id))
-        .filter(|aura| owes_tick(aura) && aura.next_tick_micros <= now_micros)
+        .filter(|aura| owes_last_tick(aura) && aura.next_tick_micros <= now_micros)
         .collect();
     if !due.is_empty() {
         super::scheduler::tick_due(ctx, due).apply(ctx);
@@ -259,7 +260,7 @@ pub(crate) fn run_pass(ctx: &ReducerContext) {
     for area in areas {
         let live = ctx.db.game_ground_area().id().find(area.id);
         if let Some(area) = live.filter(|area| area.expires_at <= now) {
-            if !auras_of(ctx, area.id).iter().any(owes_tick) {
+            if !auras_of(ctx, area.id).iter().any(owes_last_tick) {
                 end(ctx, &area);
             }
         }
@@ -306,20 +307,6 @@ fn shed_auras_without_area(ctx: &ReducerContext) {
         }
     }
     super::tables::shed_auras_of_ending_channel(ctx, shed);
-}
-
-/// Whether the Aura has a tick at or before its end that no pass has dealt.
-fn owes_tick(aura: &Aura) -> bool {
-    tick_owed(
-        aura.eff_kind,
-        aura.period_ms,
-        aura.next_tick_micros,
-        aura.expires_at.to_micros_since_unix_epoch(),
-    )
-}
-
-fn tick_owed(kind: u8, period_ms: u32, next_tick_micros: i64, expires_micros: i64) -> bool {
-    ticks(kind) && period_ms > 0 && next_tick_micros != 0 && next_tick_micros <= expires_micros
 }
 
 /// One area with the rows its pass reads: who it reaches, and what it gives them.
@@ -525,7 +512,7 @@ fn immune(
             spell,
             std::slice::from_ref(effect),
         )
-        || crate::spell::is_immune_to_effect(ctx, caster_guid, unit.guid, spell, effect)
+        || crate::spell::is_immune_to_effect(ctx, caster_guid, unit, spell, effect)
 }
 
 /// Whether a 2 s combat refresh boundary lies in `(from_micros, to_micros]`.
@@ -634,18 +621,6 @@ mod tests {
         for kind in [A_PERIODIC_TRIGGER, E_TRIGGER, E_SCRIPTED, E_PERSISTENT_AREA] {
             assert!(!gives_aura(kind), "kind {kind:#x}");
         }
-    }
-
-    #[test]
-    fn an_aura_owes_each_tick_up_to_its_end_and_none_after() {
-        assert!(tick_owed(A_PERIODIC_DAMAGE, 1000, 8_000_000, 8_000_000));
-        assert!(!tick_owed(A_PERIODIC_DAMAGE, 1000, 9_000_000, 8_000_000));
-    }
-
-    #[test]
-    fn a_channelled_slow_owes_no_tick_for_its_range_check_cadence() {
-        use lyracore_shared::spell::taxonomy::A_MOD_SPEED;
-        assert!(!tick_owed(A_MOD_SPEED, 100, 100_000, 8_000_000));
     }
 
     #[test]

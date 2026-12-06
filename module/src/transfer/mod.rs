@@ -541,36 +541,6 @@ pub(crate) fn in_transit_instances(
     Ok(out)
 }
 
-pub(crate) fn defer_money_delta(ctx: &ReducerContext, character_guid: u64, amount: u32) -> bool {
-    let outs = ctx.db.game_transfer_out();
-    let Some(mut row) = outs.by_character().filter(character_guid).next() else {
-        return false;
-    };
-    match fold_money_delta(&row.blob, amount) {
-        Ok(blob) => {
-            row.blob = blob;
-            let transfer_id = row.transfer_id;
-            outs.transfer_id().update(row);
-            log::info!(
-                "defer_money_delta: {amount} copper folded into transfer {transfer_id}'s blob for \
-                 in-transit character {character_guid}"
-            );
-        }
-        Err(e) => log::error!(
-            "defer_money_delta: character {character_guid} in transit but its blob is unreadable \
-             ({e}) — {amount} copper NOT deferred"
-        ),
-    }
-    true
-}
-
-pub(crate) fn fold_money_delta(blob: &[u8], amount: u32) -> Result<Vec<u8>, String> {
-    let mut decoded: ExportBlob = spacetimedb::sats::bsatn::from_slice(blob)
-        .map_err(|e| format!("corrupt export blob: {e}"))?;
-    decoded.money = decoded.money.saturating_add(amount);
-    spacetimedb::sats::bsatn::to_vec(&decoded).map_err(|e| format!("cannot reserialize blob: {e}"))
-}
-
 fn ledger(ctx: &ReducerContext, transfer_id: u64) -> (Option<TransferOut>, Option<TransferIn>) {
     (
         ctx.db.game_transfer_out().transfer_id().find(transfer_id),

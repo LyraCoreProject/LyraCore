@@ -485,12 +485,12 @@ as vmangos delivers to every Group or guild member's session:
 Each line reaches a recipient at most once: each recipient is in one Fan-out, a refused Fan-out
 committed nothing, a hand-back is never resent, and a kept or parked line is deleted in the
 transaction that sends it on. A handed-back line that reaches the target after adoption goes at
-once, after the newer lines sent straight there. The source sends a hand-back on its Peer Call
-lane and the Transfer's directory move on its own outbox (`game_native_transfer_moved`), so a
-hand-back can trail the move by the source's whole call-lane backlog, at most the line's 15
-seconds, and a member can hear lines spoken after the move before older handed-back ones. Once
-#1520 lands, the move is kind 13 on the same lane, so a hand-back queued before it reaches the
-Realm Shard first.
+once, after the newer lines sent straight there. The source sends a hand-back and the Transfer's
+directory move (Peer Call kind 13) on the same lane, so a hand-back queued before the move reaches
+the Realm Shard first. A crossing begun before the publish that added kind 13 still moves on its own
+outbox (`game_native_transfer_moved`): its hand-back can trail the move by the source's call-lane
+backlog, at most the line's 15 seconds, and a member can hear lines spoken after the move before
+older handed-back ones.
 
 Still lost: a line whose Fan-out expires before the recipient's World Shard can send it, which
 includes a crossing longer than 15 seconds; a line past the 8 MB or Parked Line caps; a Parked Line

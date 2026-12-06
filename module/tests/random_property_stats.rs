@@ -596,5 +596,8 @@ fn a_pass_reads_the_equipped_summary_a_direct_fold_reads_after_each_item_change(
         .unwrap()["guid"]
         .clone();
     shard.assert_call("debug_audit_aura_writes", &["1", &wolf]);
+    for writer in ["update", "delete"] {
+        audit_traps("debug_audit_missing_unit_clear", &[&wolf, writer]);
+    }
     support::assert_sheets_fresh(&shard);
 }

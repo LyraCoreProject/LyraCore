@@ -736,52 +736,6 @@ fn a_character_round_trips_between_two_partitions() {
 }
 
 #[test]
-fn folding_a_money_delta_adds_it_to_the_escrowed_blob() {
-    let blob = ExportBlob {
-        transfer_id: 7,
-        character_guid: 42,
-        money: 1_000,
-        manifest: vec![ManifestEntry {
-            table: "game_player_spell".to_string(),
-            hot: true,
-        }],
-        dest_map_id: 36,
-        dest_instance_id: 1,
-        dest_x: 0.0,
-        dest_y: 0.0,
-        dest_z: 0.0,
-        dest_o: 0.0,
-        character_row: vec![42],
-        payload: Vec::new(),
-    };
-    let bytes = spacetimedb::sats::bsatn::to_vec(&blob).expect("serializes");
-    let folded = fold_money_delta(&bytes, 250).expect("folds");
-    let out: ExportBlob = spacetimedb::sats::bsatn::from_slice(&folded).expect("round-trips");
-    assert_eq!(
-        out.money, 1_250,
-        "the deferred copper must land in the blob"
-    );
-    assert_eq!(
-        ExportBlob {
-            money: 1_000,
-            ..out.clone()
-        },
-        blob
-    );
-
-    let rich = spacetimedb::sats::bsatn::to_vec(&ExportBlob {
-        money: u32::MAX - 1,
-        ..blob
-    })
-    .expect("serializes");
-    let folded = fold_money_delta(&rich, 99).expect("folds");
-    let out: ExportBlob = spacetimedb::sats::bsatn::from_slice(&folded).expect("round-trips");
-    assert_eq!(out.money, u32::MAX);
-
-    assert!(fold_money_delta(b"not a blob", 1).is_err());
-}
-
-#[test]
 fn every_manifest_table_can_cross_a_database_boundary() {
     let transports: Vec<String> = crate::CHARACTER_OWNED_TRANSFER_NAMES
         .iter()

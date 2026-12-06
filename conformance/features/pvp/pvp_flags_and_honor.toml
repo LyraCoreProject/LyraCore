@@ -381,12 +381,6 @@ symbol = "creature_killed"
 evidence = "At d9173eca, Unit.cpp Unit::Kill calls Player::RewardSinglePlayerAtKill for a tagger without a Group with no distance or alive check. loot/tag.rs death_entitlement keeps only living recipients in reward range, for experience as well."
 
 [[known_gaps]]
-description = "A taxi fare takes no Honor Rank discount. vmangos takes 5 percent off from visual rank 2 and 10 percent from rank 4 at a flight master of a capital or Alterac Valley faction."
-path = "module/src/taxi.rs"
-symbol = "debit_first_leg"
-evidence = "At d9173eca, Player.cpp Player::ActivateTaxiPathTo multiplies the fare by GetReputationPriceDiscount(npc, true). taxi.rs charges the path fare with no reputation or rank discount."
-
-[[known_gaps]]
 description = "Nobody may speak in the WorldDefense channel, and a channel message names its speaker with rank 0. vmangos lets a Character with Honor Rank 15 or above speak there and sends each speaker's rank."
 path = "crates/lyracore-shared/src/channel.rs"
 symbol = "players_may_speak"

@@ -1206,24 +1206,6 @@ fn orphaned_owned_rows_with_no_character_row_are_wiped_before_a_fresh_import_lan
 }
 
 #[test]
-fn money_folded_into_the_escrow_after_the_freeze_arrives_with_the_character() {
-    let src = FakeDb::populated(GUID);
-    let blob = export(&src, GUID, XFER, DEST);
-    let base = blob.money;
-    let folded = fold_money_delta(&wire(&blob), 1_500).expect("the fold rewrites the blob");
-
-    let mut dst = FakeDb::new();
-    apply_import_blob(&mut dst, XFER, folded).expect("import");
-    dst.with_char(GUID, |c| {
-        assert_eq!(
-            c.money,
-            base + 1_500,
-            "deferred copper survives the source cascade"
-        );
-    });
-}
-
-#[test]
 fn a_character_with_nothing_still_crosses() {
     let src = FakeDb::new();
     src.chars

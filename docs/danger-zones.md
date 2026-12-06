@@ -621,7 +621,7 @@ A refused message commits nothing on its lane. What else happens depends on the 
 
 | Lane | A message over the ceiling |
 | --- | --- |
-| Character Transfer (`game_native_transfer`) | Measured with a 64 KiB margin when the teleport is asked for, and checked again at departure; refused, or the Escrow aborted and the Character turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
+| Character Transfer (Peer Call kind 13 in `game_peer_call`) | Measured with a 64 KiB margin when the teleport is asked for, and checked again at departure; refused, or the source fence lifted and the Character turned back, see [a Character too large to Transfer](character-transfer.md#a-character-too-large-to-transfer) |
 | Peer Calls (`game_peer_call`) | Settled at once as Abandoned by its kind's rule, with the size as the reason ([Peer Calls](architecture.md#peer-calls)) |
 | Mail Parcels (Peer Call kind 12) | Sent with `peer_call::try_send`, which returns the size instead of settling the call. A new letter stays on the sending Shard until its Mail Expiry; a parcel waiting to route stays in `game_mail_forward_retry`. An error names it |
 | Account updates, Realm deliveries, Package party commands | Dropped with an error in the log |
@@ -1448,6 +1448,13 @@ trap after the rewrite can leave that stale entry in place of the retry.
 0. Reimport the `trainers` family straight after the publish; until then a Character can buy any
 rank or recipe its level allows.
 
+### Quest acceptance migration
+
+The private `game_quest_acceptance` table is new and starts empty; a new table disconnects no
+client. It holds each quest's auto-complete mark, start spell and breadcrumb target. Reimport the
+`quests` family straight after the publish; until then no quest is auto-complete, casts a start
+spell or is a breadcrumb. No `debug_repair_after_publish` is needed.
+
 ### Quest and gossip script migration
 
 The private `game_quest_script` and `game_gossip_script` tables start empty.
@@ -1523,6 +1530,12 @@ cannot be sold.
 `game_active_taxi_flight` gains `current_leg_index`, END-appended with default 0, and the private
 `game_taxi_flight_leg` table is new. A flight already in the air flies as a one-leg route. No repair
 is needed.
+
+### Taxi fare modifier migration
+
+`game_active_taxi_flight` gains `fare_modifier`, END-appended with default 1.0, so a flight already in
+the air pays its later legs at full fare. The added column disconnects every connected client at the
+publish. No repair or reimport is needed.
 
 ### PvP Flag migration
 

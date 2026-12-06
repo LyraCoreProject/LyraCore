@@ -125,18 +125,11 @@ fn a_package_guild_retry_stops_when_its_target_leaves_the_peer_shards() {
         "operator_remove_peer_shard",
         &[&identity(&shard, &second)],
     );
-    let idle = |shard: &Standalone| {
-        count(shard, &first, "game_peer_call_retry") == 0
-            && count(shard, &first, "game_peer_call") == 0
-    };
     assert!(
-        poll_until(Duration::from_secs(20), || idle(&shard)),
+        poll_until(Duration::from_secs(20), || idle_calls(&shard, &first)),
         "the retry kept sending to a Shard that is no longer a Peer Shard"
     );
-    for _ in 0..12 {
-        std::thread::sleep(Duration::from_millis(250));
-        assert!(idle(&shard), "the dropped retry was queued again");
-    }
+    stays_idle(&shard, &first, "the dropped retry was queued again");
 }
 
 // A Package Character creation result that the target refuses is resent. Once the Operator
@@ -184,19 +177,17 @@ fn a_package_creation_retry_stops_and_settles_when_its_target_leaves_the_peer_sh
         "operator_remove_peer_shard",
         &[&identity(&shard, &second)],
     );
-    let idle = |shard: &Standalone| {
-        count(shard, &first, "game_peer_call_retry") == 0
-            && count(shard, &first, "game_peer_call") == 0
-    };
+    // The request settles in the transaction that drops its call.
     assert!(
-        poll_until(Duration::from_secs(20), || idle(&shard)),
+        poll_until(Duration::from_secs(20), || result(&shard)
+            == "(created = 9)"),
+        "the request did not settle once its target left the Peer Shards"
+    );
+    assert!(
+        idle_calls(&shard, &first),
         "the retry kept sending to a Shard that is no longer a Peer Shard"
     );
-    assert_eq!(result(&shard), "(created = 9)");
-    for _ in 0..12 {
-        std::thread::sleep(Duration::from_millis(250));
-        assert!(idle(&shard), "the dropped retry was queued again");
-    }
+    stays_idle(&shard, &first, "the dropped retry was queued again");
 }
 
 fn text(output: &std::process::Output) -> String {
@@ -296,11 +287,12 @@ fn a_pending_transfer_release_blocks_removing_its_peer_shard() {
         "debug_queue_native_transfer_release",
         &[&identity(&shard, &second), "9"],
     );
+    // A release from before kind 13 resends as kind 13.
     assert!(
         poll_until(Duration::from_secs(20), || count(
             &shard,
             &first,
-            "game_native_transfer_release_retry"
+            "game_peer_call_retry"
         ) == 1),
         "the refused release was not scheduled for retry"
     );
@@ -311,7 +303,7 @@ fn a_pending_transfer_release_blocks_removing_its_peer_shard() {
         &shard,
         &first,
         (&second, "second"),
-        &["game_native_transfer_release_retry"],
+        &["game_peer_call_retry"],
     );
 }
 
@@ -372,8 +364,7 @@ fn work_toward_a_destination_blocks_removing_it_though_another_shard_receives_it
     );
     assert!(
         poll_until(Duration::from_secs(20), || {
-            count(&shard, &first, "game_native_transfer_moved_retry") == 1
-                && count(&shard, &first, "game_peer_call_retry") == 1
+            count(&shard, &first, "game_peer_call_retry") == 2
         }),
         "the refused messages were not scheduled for retry"
     );
@@ -385,12 +376,7 @@ fn work_toward_a_destination_blocks_removing_it_though_another_shard_receives_it
         "1 Transfer message(s), 1 Package relocation message(s)",
     );
 
-    remove_once_settled(
-        &shard,
-        &first,
-        (&third, "third"),
-        &["game_native_transfer_moved_retry", "game_peer_call_retry"],
-    );
+    remove_once_settled(&shard, &first, (&third, "third"), &["game_peer_call_retry"]);
 }
 
 #[test]
@@ -449,9 +435,31 @@ fn list_first_on_second(shard: &Standalone, first: &str, second: &str) {
     );
 }
 
+// Retry, call, retry: a call that moves between the tables during the reads is still seen.
 fn idle_calls(shard: &Standalone, database: &str) -> bool {
     count(shard, database, "game_peer_call_retry") == 0
         && count(shard, database, "game_peer_call") == 0
+        && count(shard, database, "game_peer_call_retry") == 0
+}
+
+// A retry row can fire and be replaced between reading its id and abandoning it.
+fn abandon_waiting(shard: &Standalone, database: &str) -> (String, std::process::Output) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(id) = retry_ids(shard, database).into_iter().next() {
+            let output = shard.call_database(database, "operator_abandon_peer_call", &[&id]);
+            if output.status.success()
+                || !text(&output).contains("no Peer Call waits to resend with this id")
+            {
+                return (id, output);
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no call waited to resend"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn stays_idle(shard: &Standalone, database: &str, failure: &str) {
@@ -588,8 +596,7 @@ fn the_operator_abandons_a_waiting_call_unless_its_kind_resends_until_it_lands()
             == 1),
         "the undelivered release was not scheduled to resend"
     );
-    let release = retry_ids(&shard, &first).remove(0);
-    let output = abandon(&release);
+    let (_, output) = abandon_waiting(&shard, &first);
     assert!(
         !output.status.success() && text(&output).contains("resends until it lands"),
         "abandoning a relocation release should refuse: {}",
@@ -618,10 +625,11 @@ fn the_operator_abandons_a_waiting_call_unless_its_kind_resends_until_it_lands()
             == 1),
         "the undelivered request was not scheduled to resend"
     );
-    let request = retry_ids(&shard, &first).remove(0);
+    let (request, output) = abandon_waiting(&shard, &first);
     assert!(
-        abandon(&request).status.success(),
-        "the waiting request was not abandoned"
+        output.status.success(),
+        "the waiting request was not abandoned: {}",
+        text(&output)
     );
     settles_refused(&shard, &first, "never ran the request");
     assert!(
@@ -659,12 +667,21 @@ fn package_mover(shard: &Standalone, first: &str) -> String {
     guid
 }
 
-// Kind 3 is Package relocation; calls to the Realm Shard that never answers do not count.
-fn relocation_calls(shard: &Standalone, database: &str) -> usize {
-    count(shard, database, "game_peer_call_retry")
-        + shard
-            .query_database_rows(database, "SELECT id FROM game_peer_call WHERE kind = 3")
-            .len()
+// Kind 13 carries Package relocation, kind 3 its rows from before; calls to the Realm Shard that
+// never answers do not count. A call moves from `game_peer_call` to its retry table between two
+// reads, so each look reads the retry table on both sides, and two looks in a row find nothing.
+fn no_relocation_calls(shard: &Standalone, database: &str) -> bool {
+    let look = || {
+        count(shard, database, "game_peer_call_retry") == 0
+            && shard
+                .query_database_rows(
+                    database,
+                    "SELECT id FROM game_peer_call WHERE kind = 13 OR kind = 3",
+                )
+                .is_empty()
+            && count(shard, database, "game_peer_call_retry") == 0
+    };
+    look() && look()
 }
 
 fn relocation_result(shard: &Standalone, database: &str) -> String {
@@ -707,9 +724,8 @@ fn a_relocation_too_large_to_send_is_refused_and_a_smaller_one_still_reaches_its
         0,
         "the Escrow stayed"
     );
-    assert_eq!(
-        relocation_calls(&shard, &first),
-        0,
+    assert!(
+        no_relocation_calls(&shard, &first),
         "the oversized Import was queued"
     );
 
@@ -720,9 +736,11 @@ fn a_relocation_too_large_to_send_is_refused_and_a_smaller_one_still_reaches_its
     shard.assert_sql_database(&first, "DELETE FROM game_package_relocation");
     shard.assert_call_database(&first, "debug_begin_package_relocation", &[&target, &guid]);
     assert!(
-        poll_until(Duration::from_secs(20), || relocation_calls(&shard, &first)
-            == 0
-            && relocation_result(&shard, &first) != "(pending = ())"),
+        poll_until(Duration::from_secs(20), || no_relocation_calls(
+            &shard, &first
+        ) && relocation_result(
+            &shard, &first
+        ) != "(pending = ())"),
         "the smaller Import never reached its target on the same lane"
     );
     let result = relocation_result(&shard, &first);
@@ -776,9 +794,8 @@ fn an_abandoned_import_restores_its_character_on_the_source_and_settles_refused(
     );
     for _ in 0..12 {
         std::thread::sleep(Duration::from_millis(250));
-        assert_eq!(
-            relocation_calls(&shard, &first),
-            0,
+        assert!(
+            no_relocation_calls(&shard, &first),
             "the abandoned import was resent"
         );
     }
@@ -1013,7 +1030,7 @@ fn a_teleport_too_large_for_its_destination_shard_is_refused_before_anything_cha
             ),
             "SELECT character_guid FROM game_group_member".to_string(),
             "SELECT transfer_id FROM game_transfer_out".to_string(),
-            "SELECT id FROM game_native_transfer".to_string(),
+            "SELECT id FROM game_peer_call WHERE kind = 13".to_string(),
         ]
         .map(|query| shard.query_database_rows(&first, &query).len())
     };
@@ -1096,16 +1113,15 @@ fn a_transfer_departure_toward_a_peer_shard_blocks_removing_it() {
     shard.assert_call_database(
         &first,
         "debug_set_transfer_fault",
-        &[r#"{"some":{"loseImport":[]}}"#],
+        &[r#"{"loseImport":[]}"#, "true"],
     );
     shard.assert_call_database(
         &first,
         "debug_begin_package_relocation",
         &[&identity(&shard, &second), &guid],
     );
-    assert_eq!(
-        relocation_calls(&shard, &first),
-        0,
+    assert!(
+        no_relocation_calls(&shard, &first),
         "the lost Import was queued"
     );
 
