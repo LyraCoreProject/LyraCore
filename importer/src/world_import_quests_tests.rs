@@ -304,6 +304,30 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
 }
 
 #[test]
+fn a_disabled_quest_is_not_imported() {
+    for method in [1, 3] {
+        let source = source();
+        source
+            .fixture_connection()
+            .execute("UPDATE quest_template SET Method = ?1", [method])
+            .unwrap();
+        let quests = build_quests(
+            &source,
+            &HashSet::from([200]),
+            &HashSet::from([300]),
+            &HashSet::from([300]),
+            &HashSet::from([900]),
+            None,
+        )
+        .unwrap();
+        assert!(quests.entries.is_empty(), "Method {method}");
+        assert!(quests.templates.is_empty(), "Method {method}");
+        assert!(quests.relations.is_empty(), "Method {method}");
+        assert!(quests.objectives.is_empty(), "Method {method}");
+    }
+}
+
+#[test]
 fn local_givers_do_not_change_the_selected_quest_catalogue() {
     let source = source();
     let quests = build_quests(
