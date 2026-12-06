@@ -2,7 +2,6 @@ use lyracore_protocol::codec::{CMSG_PLAYER_LOGIN_OPCODE, MSG_MOVE_WORLDPORT_ACK_
 use spacetimedb::sats::bsatn;
 use spacetimedb::{
     reducer, table, ConnectionId, Identity, ReducerContext, ScheduleAt, SpacetimeType, Table,
-    TimeDuration,
 };
 
 use super::directory::{
@@ -10,8 +9,10 @@ use super::directory::{
     CharacterDirectoryVersion,
 };
 use super::handoff::{game_native_handoff, NativeHandoff};
+use super::peer_call::{self, Answer, Outcome};
 use super::realm_shard::{store_account, store_session};
 use super::teleport::NativeTeleportOrigin;
+use super::transfer_call::{self, Adoption, Crossing, Leg, Traveller, WorldSession};
 use super::{
     game_native_cipher, game_native_player, game_native_world_connection, NativePlayer,
     NativeWorldConnection,
@@ -121,6 +122,11 @@ pub enum TransferFault {
     TrailingAccountByte,
     /// A Package Import's export blob ends in one byte more than its layout.
     TrailingBlobByte,
+    /// A World Session Transfer goes on `game_native_transfer`, as a Shard sent it before kind 13.
+    LegacyNativeOutbox,
+    /// A World Session's directory move waits 2 s in `game_native_transfer_moved_retry`, as a
+    /// resend queued before kind 13 did.
+    LegacyNativeMovedRetry,
 }
 
 #[cfg(feature = "package_test_fixture")]
@@ -132,6 +138,8 @@ impl TransferFault {
             Self::LegacyKind3 => 2,
             Self::TrailingAccountByte => 3,
             Self::TrailingBlobByte => 4,
+            Self::LegacyNativeOutbox => 5,
+            Self::LegacyNativeMovedRetry => 6,
         }
     }
 }
@@ -211,7 +219,7 @@ pub struct NativeTransfer {
 pub(super) enum Departure {
     /// The destination is on this Shard.
     Local,
-    /// The Character is in Escrow and its Transfer is queued.
+    /// The Character is behind its source fence and its Import is queued.
     Started,
     /// The Transfer would exceed the Message Ceiling; nothing changed.
     TooLarge(OversizedMessage),
@@ -282,7 +290,6 @@ pub(super) fn begin_character(
     };
     let account = bsatn::to_vec(&account).map_err(|error| error.to_string())?;
     let session = bsatn::to_vec(&session).map_err(|error| error.to_string())?;
-    let origin_bytes = bsatn::to_vec(&origin).map_err(|error| error.to_string())?;
     let world_session = ctx
         .db
         .game_native_player()
@@ -301,32 +308,47 @@ pub(super) fn begin_character(
     character.relocate(destination);
     ctx.db.game_character().guid().update(character);
     transfer::apply_begin(&mut CtxShard { ctx }, transfer_id, guid, destination, true)?;
-    let escrow = ctx
+    let fence = ctx
         .db
         .game_transfer_out()
         .transfer_id()
         .find(transfer_id)
-        .ok_or("Transfer did not create Escrow")?;
-    let message = NativeTransfer {
-        id: 0,
-        database: remote::Identity(target),
-        realm: remote::Identity(realm),
-        transfer_id,
-        connection: connection.connection_id.to_u128(),
-        server_seed: connection.server_seed,
+        .ok_or("Transfer did not create its source fence")?;
+    let import = transfer_call::Message::Import(transfer_call::Import {
+        crossing: Crossing {
+            id: transfer_id,
+            guid,
+            account_id,
+            realm,
+            target,
+            revision,
+        },
+        traveller: Traveller::WorldSession(WorldSession {
+            connection: connection.connection_id.to_u128(),
+            connected: true,
+            adoption: Some(Adoption {
+                server_seed: connection.server_seed,
+                client_seed: cipher.client_seed,
+                client_proof: cipher.client_proof,
+                session,
+                teleport_counter,
+                world_port,
+            }),
+        }),
         account,
-        session,
-        client_seed: cipher.client_seed,
-        client_proof: cipher.client_proof,
-        character_guid: guid,
-        teleport_counter,
-        blob: escrow.blob,
-        revision,
-        origin: origin_bytes,
-        world_port,
+        blob: fence.blob,
+    });
+    #[cfg(feature = "package_test_fixture")]
+    let legacy =
+        has_fault(ctx, TransferFault::LegacyNativeOutbox).then(|| legacy_import(&import, origin));
+    #[cfg(not(feature = "package_test_fixture"))]
+    let legacy: Option<NativeTransfer> = None;
+    let fits = match &legacy {
+        Some(row) => crate::peer::check(&ctx.db.game_native_transfer(), row),
+        None => peer_call::check(ctx, target, &import),
     };
     // The departure can write rows the measurement did not see; undo it rather than wedge the lane.
-    if let Err(too_large) = crate::peer::check(&ctx.db.game_native_transfer(), &message) {
+    if let Err(too_large) = fits {
         transfer::apply_abort(&mut CtxShard { ctx }, transfer_id)?;
         if let Some(world_session) = world_session {
             ctx.db.game_native_player().insert(world_session);
@@ -345,9 +367,13 @@ pub(super) fn begin_character(
     let lost = has_fault(ctx, TransferFault::LoseImport);
     #[cfg(not(feature = "package_test_fixture"))]
     let lost = false;
-    if !lost {
-        crate::peer::queue(ctx.db.game_native_transfer(), message)
-            .expect("a checked Transfer fits");
+    match legacy {
+        _ if lost => {}
+        Some(row) => {
+            crate::peer::queue(ctx.db.game_native_transfer(), row)
+                .expect("a checked Transfer fits");
+        }
+        None => peer_call::send(ctx, target, &import),
     }
     depart(
         ctx,
@@ -361,6 +387,44 @@ pub(super) fn begin_character(
         }),
     );
     Ok(Departure::Started)
+}
+
+/// The World Session Import as `game_native_transfer` carried it before kind 13.
+#[cfg(feature = "package_test_fixture")]
+fn legacy_import(
+    import: &transfer_call::Message,
+    origin: Option<NativeTeleportOrigin>,
+) -> NativeTransfer {
+    let transfer_call::Message::Import(import) = import else {
+        unreachable!("only an Import goes on game_native_transfer");
+    };
+    let Traveller::WorldSession(WorldSession {
+        connection,
+        adoption: Some(adoption),
+        ..
+    }) = &import.traveller
+    else {
+        unreachable!("a World Session Import carries its adoption");
+    };
+    let crossing = &import.crossing;
+    NativeTransfer {
+        id: 0,
+        database: remote::Identity(crossing.target),
+        realm: remote::Identity(crossing.realm),
+        transfer_id: crossing.id,
+        connection: *connection,
+        server_seed: adoption.server_seed,
+        account: import.account.clone(),
+        session: adoption.session.clone(),
+        client_seed: adoption.client_seed,
+        client_proof: adoption.client_proof.clone(),
+        character_guid: crossing.guid,
+        teleport_counter: adoption.teleport_counter,
+        blob: import.blob.clone(),
+        revision: crossing.revision,
+        origin: bsatn::to_vec(&origin).expect("an origin encodes"),
+        world_port: adoption.world_port,
+    }
 }
 
 /// Bytes a Transfer keeps free under the Message Ceiling when it measures a Character before it
@@ -417,7 +481,7 @@ pub(crate) fn measure_transfer(ctx: &ReducerContext, guid: u64) -> Measurement {
         o: 0.0,
     };
     let verdict = match transfer::current_blob(ctx, guid, anywhere) {
-        Ok(blob) => crate::peer::fits("game_native_transfer", blob.len(), DEPARTURE_MARGIN_BYTES),
+        Ok(blob) => crate::peer::fits("game_peer_call", blob.len(), DEPARTURE_MARGIN_BYTES),
         Err(_) => Ok(()),
     };
     MEASURED.with_borrow_mut(|measured| measured.insert(guid, (now, verdict)));
@@ -440,6 +504,7 @@ fn require_world_peer(ctx: &ReducerContext, realm: Identity) -> Result<(), Strin
     }
 }
 
+/// A World Session Import that `game_native_transfer` delivers; it drains (ADR 0010 step 4.3).
 #[reducer]
 #[allow(clippy::too_many_arguments)]
 pub fn idc_native_transfer(
@@ -459,26 +524,79 @@ pub fn idc_native_transfer(
     origin: Vec<u8>,
     world_port: bool,
 ) -> Result<(), String> {
+    let _ = origin;
+    import_arrival(
+        ctx,
+        Arrival {
+            realm,
+            transfer_id,
+            character_guid,
+            account_id: None,
+            connection,
+            account,
+            blob,
+            revision,
+            adoption: Adoption {
+                server_seed,
+                client_seed,
+                client_proof,
+                session,
+                teleport_counter,
+                world_port,
+            },
+        },
+    )
+}
+
+struct Arrival {
+    realm: Identity,
+    transfer_id: u64,
+    character_guid: u64,
+    /// The Account kind 13's crossing names; the old receiver's call names none.
+    account_id: Option<u64>,
+    connection: u128,
+    account: Vec<u8>,
+    blob: Vec<u8>,
+    revision: u64,
+    adoption: Adoption,
+}
+
+fn import_arrival(ctx: &ReducerContext, arrival: Arrival) -> Result<(), String> {
+    let Arrival {
+        realm,
+        transfer_id,
+        character_guid,
+        account_id,
+        connection,
+        account,
+        blob,
+        revision,
+        adoption,
+    } = arrival;
     require_world_peer(ctx, realm)?;
     require_not_refused(ctx, transfer_id)?;
-    let _ = origin;
-    let decoded = transfer::decode_blob(transfer_id, &blob)?;
+    // Strict: kind 13 pins these layouts, and a longer layout must not decode silently.
+    let account_row: crate::auth::Account = peer_call::decode(&account)
+        .map_err(|error| format!("the Import's Account does not decode: {error}"))?;
+    let session_row: crate::auth::Session = peer_call::decode(&adoption.session)
+        .map_err(|error| format!("the Import's Session does not decode: {error}"))?;
+    let decoded: transfer::ExportBlob = peer_call::decode(&blob)
+        .map_err(|error| format!("the Import's export blob does not decode: {error}"))?;
     let character = transfer::decode_character_row(transfer_id, &decoded.character_row)?;
     if decoded.transfer_id != transfer_id
         || decoded.character_guid != character_guid
         || character.guid != character_guid
+        || account_id.is_some_and(|id| id != account_row.id)
         || !super::instance_allocation::hosts(ctx, decoded.dest_map_id, ctx.database_identity())
     {
         return Err("Transfer destination or Character does not match".into());
     }
     let account = store_account(ctx, &account)?;
-    let session_row: crate::auth::Session =
-        bsatn::from_slice(&session).map_err(|error| error.to_string())?;
     if character.account_id != account.id || session_row.account_id != account.id || account.banned
     {
         return Err("Account cannot Transfer this Character".into());
     }
-    store_session(ctx, &session)?;
+    store_session(ctx, &adoption.session)?;
     if ctx
         .db
         .game_transfer_in()
@@ -497,7 +615,7 @@ pub fn idc_native_transfer(
         .find(transfer_id)
         .is_none();
     transfer::apply_import_blob(&mut CtxShard { ctx }, transfer_id, blob)?;
-    if world_port
+    if adoption.world_port
         && ctx
             .db
             .game_buyback_state()
@@ -523,13 +641,13 @@ pub fn idc_native_transfer(
     handoffs.connection_id().delete(connection_id);
     handoffs.insert(NativeHandoff {
         connection_id,
-        server_seed,
+        server_seed: adoption.server_seed,
         account_id: account.id,
-        client_seed,
-        client_proof,
+        client_seed: adoption.client_seed,
+        client_proof: adoption.client_proof,
         character_guid: Some(character_guid),
-        world_port,
-        teleport_counter,
+        world_port: adoption.world_port,
+        teleport_counter: adoption.teleport_counter,
         transfer_id,
         transfer_source: Some(ctx.sender()),
     });
@@ -589,8 +707,8 @@ pub fn native_transfer_answered(
             ctx,
             call.transfer_id,
             call.character_guid,
-            call.realm,
-            call.database,
+            call.realm.0,
+            call.database.0,
             call.connection,
             call.revision,
         ),
@@ -650,8 +768,8 @@ pub(super) fn roll_forward(
     ctx: &ReducerContext,
     transfer_id: u64,
     guid: u64,
-    realm: remote::Identity,
-    target: remote::Identity,
+    realm: Identity,
+    target: Identity,
     connection: u128,
     revision: u64,
 ) {
@@ -675,20 +793,93 @@ pub(super) fn roll_forward(
         );
         return;
     }
-    crate::peer::queue(
-        ctx.db.game_native_transfer_moved(),
-        NativeTransferMoved {
-            id: 0,
-            database: realm,
-            world: target,
-            transfer_id,
-            character_guid: guid,
-            account_id,
+    let crossing = Crossing {
+        id: transfer_id,
+        guid,
+        account_id,
+        realm,
+        target,
+        revision,
+    };
+    #[cfg(feature = "package_test_fixture")]
+    if has_fault(ctx, TransferFault::LegacyNativeMovedRetry) {
+        ctx.db
+            .game_native_transfer_moved_retry()
+            .insert(NativeTransferMovedRetry {
+                scheduled_id: 0,
+                scheduled_at: (ctx.timestamp + spacetimedb::TimeDuration::from_micros(2_000_000))
+                    .into(),
+                call: NativeTransferMoved {
+                    id: 0,
+                    database: remote::Identity(realm),
+                    world: remote::Identity(target),
+                    transfer_id,
+                    character_guid: guid,
+                    account_id,
+                    connection,
+                    revision,
+                },
+            });
+        return;
+    }
+    send_moved(ctx, crossing, connection);
+}
+
+fn leg(crossing: Crossing, connection: u128, connected: bool) -> Leg {
+    Leg {
+        crossing,
+        traveller: Traveller::WorldSession(WorldSession {
             connection,
-            revision,
-        },
-    )
-    .expect("a Transfer directory update has fixed-size fields");
+            connected,
+            adoption: None,
+        }),
+    }
+}
+
+fn send_moved(ctx: &ReducerContext, crossing: Crossing, connection: u128) {
+    let realm = crossing.realm;
+    peer_call::send(
+        ctx,
+        realm,
+        &transfer_call::Message::Moved(leg(crossing, connection, true)),
+    );
+}
+
+fn send_release(ctx: &ReducerContext, crossing: Crossing, connection: u128, connected: bool) {
+    let target = crossing.target;
+    peer_call::send(
+        ctx,
+        target,
+        &transfer_call::Message::Release(leg(crossing, connection, connected)),
+    );
+}
+
+impl NativeTransferMoved {
+    fn crossing(&self) -> Crossing {
+        Crossing {
+            id: self.transfer_id,
+            guid: self.character_guid,
+            account_id: self.account_id,
+            realm: self.database.0,
+            target: self.world.0,
+            revision: self.revision,
+        }
+    }
+}
+
+impl NativeTransferRelease {
+    /// The crossing of a release from before kind 13, which names no Account or revision: the
+    /// target matches a World Session Release by its Handoff.
+    fn crossing(&self) -> Crossing {
+        Crossing {
+            id: self.transfer_id,
+            guid: self.character_guid,
+            account_id: 0,
+            realm: self.realm.0,
+            target: self.database.0,
+            revision: 0,
+        }
+    }
 }
 
 /// Makes this Realm Shard's directory name the World Shard and Account its own profile row of `guid`
@@ -813,14 +1004,6 @@ pub fn idc_native_transfer_moved(
     Ok(())
 }
 
-/// A refused Realm update or release waits before it is sent again: an IDC error is final, so an
-/// immediate resend would loop until the refusal clears.
-const RETRY_MICROS: i64 = 30_000_000;
-
-fn retry_at(ctx: &ReducerContext) -> ScheduleAt {
-    (ctx.timestamp + TimeDuration::from_micros(RETRY_MICROS)).into()
-}
-
 #[table(accessor = game_native_transfer_moved_retry, scheduled(retry_native_transfer_moved))]
 pub struct NativeTransferMovedRetry {
     #[primary_key]
@@ -839,13 +1022,7 @@ pub fn retry_native_transfer_moved(
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    crate::peer::queue(
-        ctx.db.game_native_transfer_moved(),
-        NativeTransferMoved {
-            id: 0,
-            ..retry.call
-        },
-    )?;
+    send_moved(ctx, retry.call.crossing(), retry.call.connection);
     Ok(())
 }
 
@@ -867,13 +1044,12 @@ pub fn retry_native_transfer_release(
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    crate::peer::queue(
-        ctx.db.game_native_transfer_release(),
-        NativeTransferRelease {
-            id: 0,
-            ..retry.call
-        },
-    )?;
+    send_release(
+        ctx,
+        retry.call.crossing(),
+        retry.call.connection,
+        retry.call.connected,
+    );
     Ok(())
 }
 
@@ -924,6 +1100,26 @@ pub(crate) fn pending_toward(ctx: &ReducerContext, shard: Identity) -> usize {
             .iter()
             .filter(|retry| retry.call.database.0 == shard)
             .count()
+        + peer_call::unsettled::<transfer_call::Message>(ctx)
+            .iter()
+            .filter(|(to, message)| {
+                message.session().is_some() && (*to == shard || message.crossing().target == shard)
+            })
+            .count()
+}
+
+/// Whether an Import of Transfer `transfer_id` may still run on its target: queued on either path.
+pub(super) fn import_pending(ctx: &ReducerContext, transfer_id: u64) -> bool {
+    ctx.db
+        .game_native_transfer()
+        .iter()
+        .any(|call| call.transfer_id == transfer_id)
+        || peer_call::unsettled::<transfer_call::Message>(ctx)
+            .iter()
+            .any(|(_, message)| {
+                matches!(message, transfer_call::Message::Import(import)
+                if import.crossing.id == transfer_id && message.session().is_some())
+            })
 }
 
 /// Counts the departures whose target is `shard`: Transfers that only asking `shard` can settle.
@@ -1053,37 +1249,41 @@ pub fn native_transfer_moved_answered(
     if crate::peer::require_host_result(ctx).is_err() {
         return;
     }
-    if let Err(error) = result {
-        spacetimedb::log::error!(
-            "Transfer {} directory update waits: {error}",
-            call.transfer_id
-        );
-        ctx.db
-            .game_native_transfer_moved_retry()
-            .insert(NativeTransferMovedRetry {
-                scheduled_id: 0,
-                scheduled_at: retry_at(ctx),
-                call,
-            });
-        return;
+    match result {
+        Err(error) => {
+            spacetimedb::log::error!(
+                "Transfer {} directory update waits: {error}",
+                call.transfer_id
+            );
+            send_moved(ctx, call.crossing(), call.connection);
+        }
+        Ok(()) => send_release(ctx, call.crossing(), call.connection, true),
     }
-    crate::peer::queue(
-        ctx.db.game_native_transfer_release(),
-        NativeTransferRelease {
-            id: 0,
-            database: call.world,
-            realm: call.database,
-            transfer_id: call.transfer_id,
-            character_guid: call.character_guid,
-            connection: call.connection,
-            connected: true,
-        },
-    )
-    .expect("a Transfer release has fixed-size fields");
 }
 
 #[reducer]
 pub fn idc_native_transfer_release(
+    ctx: &ReducerContext,
+    realm: Identity,
+    transfer_id: u64,
+    character_guid: u64,
+    connection: u128,
+    connected: bool,
+) -> Result<(), String> {
+    release(
+        ctx,
+        realm,
+        transfer_id,
+        character_guid,
+        connection,
+        connected,
+    )
+}
+
+/// Lifts the arrival fence and hands the World Session to the Handoff: a connected release starts
+/// its adoption deadline, the release after the source lost the connection drops it. Matched by the
+/// Handoff, and Ok again once the Handoff is gone.
+fn release(
     ctx: &ReducerContext,
     realm: Identity,
     transfer_id: u64,
@@ -1156,24 +1356,25 @@ pub(super) fn clear_pending_playtest(ctx: &ReducerContext, guid: u64) {
 #[reducer(on_result(game_native_transfer_release))]
 pub fn native_transfer_release_answered(
     ctx: &ReducerContext,
-    mut call: NativeTransferRelease,
+    call: NativeTransferRelease,
     result: Result<(), String>,
 ) {
     if crate::peer::require_host_result(ctx).is_err() {
         return;
     }
-    if let Err(error) = result {
-        spacetimedb::log::error!("Transfer {} release waits: {error}", call.transfer_id);
-        ctx.db
-            .game_native_transfer_release_retry()
-            .insert(NativeTransferReleaseRetry {
-                scheduled_id: 0,
-                scheduled_at: retry_at(ctx),
-                call,
-            });
-        return;
+    match result {
+        Err(error) => {
+            spacetimedb::log::error!("Transfer {} release waits: {error}", call.transfer_id);
+            send_release(ctx, call.crossing(), call.connection, call.connected);
+        }
+        Ok(()) => released(ctx, call.crossing(), call.connection, call.connected),
     }
-    let connection_id = ConnectionId::from_u128(call.connection);
+}
+
+/// The target released the Character: hand the connection to it, or, when the connection is gone,
+/// tell it so once.
+fn released(ctx: &ReducerContext, crossing: Crossing, connection: u128, connected: bool) {
+    let connection_id = ConnectionId::from_u128(connection);
     if ctx
         .db
         .game_native_world_connection()
@@ -1181,19 +1382,123 @@ pub fn native_transfer_release_answered(
         .find(connection_id)
         .is_some()
     {
-        super::handoff::write_marker(ctx, connection_id, call.database.0);
+        super::handoff::write_marker(ctx, connection_id, crossing.target);
     } else {
         ctx.db
             .game_native_transfer_pending()
             .connection_id()
             .delete(connection_id);
-        if call.connected {
-            call.id = 0;
-            call.connected = false;
-            crate::peer::queue(ctx.db.game_native_transfer_release(), call)
-                .expect("a Transfer release has fixed-size fields");
+        if connected {
+            send_release(ctx, crossing, connection, false);
         }
     }
+}
+
+/// A World Session's step on kind 13; `peer_call::apply` checked that a Peer Shard sent it.
+pub(super) fn apply(ctx: &ReducerContext, message: transfer_call::Message) -> Result<(), String> {
+    let session = message
+        .session()
+        .cloned()
+        .ok_or("not a World Session Transfer")?;
+    let here = ctx.database_identity();
+    match message {
+        transfer_call::Message::Import(import) => {
+            let crossing = import.crossing;
+            if crossing.target != here {
+                return Err("Transfer target does not match".into());
+            }
+            let adoption = session
+                .adoption
+                .ok_or("the World Session Import carries no adoption")?;
+            import_arrival(
+                ctx,
+                Arrival {
+                    realm: crossing.realm,
+                    transfer_id: crossing.id,
+                    character_guid: crossing.guid,
+                    account_id: Some(crossing.account_id),
+                    connection: session.connection,
+                    account: import.account,
+                    blob: import.blob,
+                    revision: crossing.revision,
+                    adoption,
+                },
+            )
+        }
+        transfer_call::Message::Moved(Leg { crossing, .. }) => {
+            if crossing.realm != here {
+                return Err("Transfer Realm Shard does not match".into());
+            }
+            idc_native_transfer_moved(
+                ctx,
+                crossing.target,
+                crossing.id,
+                crossing.guid,
+                crossing.account_id,
+                session.connection,
+                crossing.revision,
+            )
+        }
+        transfer_call::Message::Release(Leg { crossing, .. }) => {
+            if crossing.target != here {
+                return Err("Transfer target does not match".into());
+            }
+            release(
+                ctx,
+                crossing.realm,
+                crossing.id,
+                crossing.guid,
+                session.connection,
+                session.connected,
+            )
+        }
+    }
+}
+
+// A World Session Import that failed in any way turns back at once: a player waits, and a failure
+// means its target committed nothing. Moved and Release resend until they land.
+pub(super) fn answered(
+    ctx: &ReducerContext,
+    message: transfer_call::Message,
+    outcome: Outcome,
+) -> Answer {
+    let Some(session) = message.session().cloned() else {
+        return Answer::Settled;
+    };
+    match (message, outcome) {
+        (transfer_call::Message::Moved(Leg { crossing, .. }), Outcome::Accepted) => {
+            send_release(ctx, crossing, session.connection, true);
+        }
+        (transfer_call::Message::Release(Leg { crossing, .. }), Outcome::Accepted) => {
+            released(ctx, crossing, session.connection, session.connected);
+        }
+        (transfer_call::Message::Moved(_) | transfer_call::Message::Release(_), _) => {
+            return Answer::Resend;
+        }
+        (transfer_call::Message::Import(import), Outcome::Accepted) => {
+            let crossing = import.crossing;
+            #[cfg(feature = "package_test_fixture")]
+            if has_fault(ctx, TransferFault::LoseResult) {
+                spacetimedb::log::warn!("Transfer {} result dropped by a test fault", crossing.id);
+                return Answer::Settled;
+            }
+            roll_forward(
+                ctx,
+                crossing.id,
+                crossing.guid,
+                crossing.realm,
+                crossing.target,
+                session.connection,
+                crossing.revision,
+            );
+        }
+        (transfer_call::Message::Import(import), _) => {
+            let crossing = import.crossing;
+            let origin = departure_origin(ctx, crossing.id);
+            abort(ctx, crossing.id, crossing.guid, origin, session.connection);
+        }
+    }
+    Answer::Settled
 }
 
 #[cfg(test)]
@@ -1237,6 +1542,64 @@ mod tests {
     ) -> Result<MovePlan, String> {
         let (entry, version) = directory_at(world, current);
         plan_move(&entry, &version, sender, target(), ACCOUNT, revision)
+    }
+
+    // The margin a departure keeps covers kind 13's envelope with room to spare for the rows the
+    // departure writes after the measurement.
+    #[test]
+    fn a_world_session_import_envelope_fits_well_inside_the_departure_margin() {
+        let identity = Some(Identity::from_byte_array([0xff; 32]));
+        let account = crate::auth::Account {
+            id: u64::MAX,
+            username: "W".repeat(32),
+            salt: vec![0xff; 32],
+            verifier: vec![0xff; 32],
+            identity,
+            banned: true,
+            alpha_test_tools: true,
+            gm_level: u8::MAX,
+        };
+        let session = crate::auth::Session {
+            account_id: u64::MAX,
+            session_key: vec![0xff; 40],
+            identity,
+            created_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            expires_at: spacetimedb::Timestamp::UNIX_EPOCH,
+        };
+        let import = transfer_call::Message::Import(transfer_call::Import {
+            crossing: Crossing {
+                id: u64::MAX,
+                guid: u64::MAX,
+                account_id: u64::MAX,
+                realm: source(),
+                target: target(),
+                revision: u64::MAX,
+            },
+            traveller: Traveller::WorldSession(WorldSession {
+                connection: u128::MAX,
+                connected: true,
+                adoption: Some(Adoption {
+                    server_seed: u32::MAX,
+                    client_seed: u32::MAX,
+                    client_proof: vec![0xff; 20],
+                    session: bsatn::to_vec(&session).unwrap(),
+                    teleport_counter: u32::MAX,
+                    world_port: true,
+                }),
+            }),
+            account: bsatn::to_vec(&account).unwrap(),
+            blob: Vec::new(),
+        });
+        let row = super::super::peer_call::PeerCall {
+            id: u64::MAX,
+            database: remote::Identity(target()),
+            kind: u16::MAX,
+            payload: bsatn::to_vec(&import).unwrap(),
+            attempt: u32::MAX,
+        };
+        let envelope = bsatn::to_len(&row).unwrap();
+        assert!(envelope <= 1024, "{envelope}");
+        assert!(DEPARTURE_MARGIN_BYTES - envelope >= 63 * 1024);
     }
 
     #[test]

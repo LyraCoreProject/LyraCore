@@ -6,12 +6,11 @@ use spacetimedb::{reducer, Identity, ReducerContext, SpacetimeType, Table};
 use super::handoff::game_native_handoff;
 use super::peer_call::{self, Answer, Outcome};
 use super::transfer::{
-    game_native_transfer, game_transfer_departure, game_transfer_refusal, DeparturePassenger,
-    TransferDeparture, TransferRefusal,
+    game_transfer_departure, game_transfer_refusal, DeparturePassenger, TransferDeparture,
+    TransferRefusal,
 };
 use crate::game_character;
 use crate::peer::{is_peer, realm_shard};
-use crate::remote_bindings::peer as remote;
 use crate::transfer::{game_transfer_in, game_transfer_out};
 
 #[derive(SpacetimeType)]
@@ -97,10 +96,7 @@ pub fn operator_resolve_transfer(ctx: &ReducerContext, transfer_id: u64) -> Resu
 const ANSWER_WAIT_MICROS: i64 = 300_000_000;
 
 fn unsettled(ctx: &ReducerContext, transfer_id: u64) -> bool {
-    ctx.db
-        .game_native_transfer()
-        .iter()
-        .any(|call| call.transfer_id == transfer_id)
+    super::transfer::import_pending(ctx, transfer_id)
         || super::package_relocation::import_pending(ctx, transfer_id)
         || peer_call::unsettled::<Message>(ctx)
             .into_iter()
@@ -199,8 +195,8 @@ fn settle(ctx: &ReducerContext, transfer_id: u64, held: bool) -> Result<(), Stri
                 ctx,
                 transfer_id,
                 guid,
-                remote::Identity(realm),
-                remote::Identity(departure.target),
+                realm,
+                departure.target,
                 session.connection,
                 session.revision,
             );

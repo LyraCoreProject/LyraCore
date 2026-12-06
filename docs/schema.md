@@ -291,6 +291,13 @@ It is Shard-owned: source Character cleanup must not discard the completion that
 deleted with successful release. Import, Moved and Release travel as Peer Calls of kind 13. Both
 tables are private. See [Package relocation ordering](character-transfer.md#package-relocation).
 
+### World Session Transfers (`module/src/native/transfer.rs`)
+
+A World Session's Import, Moved and Release travel as Peer Calls of kind 13 since ADR 0010 step
+4.3. `game_native_transfer`, `game_native_transfer_moved`, `game_native_transfer_release` and the
+retry tables `game_native_transfer_moved_retry` and `game_native_transfer_release_retry` only drain
+rows queued before it; nothing new writes them. See [Character Transfer](character-transfer.md).
+
 ### Stuck Transfers (`module/src/native/transfer.rs`)
 
 `game_transfer_departure` holds, on a Transfer's source, its target and Character, and for a World
