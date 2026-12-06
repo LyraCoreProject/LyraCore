@@ -125,18 +125,11 @@ fn a_package_guild_retry_stops_when_its_target_leaves_the_peer_shards() {
         "operator_remove_peer_shard",
         &[&identity(&shard, &second)],
     );
-    let idle = |shard: &Standalone| {
-        count(shard, &first, "game_peer_call_retry") == 0
-            && count(shard, &first, "game_peer_call") == 0
-    };
     assert!(
-        poll_until(Duration::from_secs(20), || idle(&shard)),
+        poll_until(Duration::from_secs(20), || idle_calls(&shard, &first)),
         "the retry kept sending to a Shard that is no longer a Peer Shard"
     );
-    for _ in 0..12 {
-        std::thread::sleep(Duration::from_millis(250));
-        assert!(idle(&shard), "the dropped retry was queued again");
-    }
+    stays_idle(&shard, &first, "the dropped retry was queued again");
 }
 
 // A Package Character creation result that the target refuses is resent. Once the Operator
@@ -184,19 +177,17 @@ fn a_package_creation_retry_stops_and_settles_when_its_target_leaves_the_peer_sh
         "operator_remove_peer_shard",
         &[&identity(&shard, &second)],
     );
-    let idle = |shard: &Standalone| {
-        count(shard, &first, "game_peer_call_retry") == 0
-            && count(shard, &first, "game_peer_call") == 0
-    };
+    // The request settles in the transaction that drops its call.
     assert!(
-        poll_until(Duration::from_secs(20), || idle(&shard)),
+        poll_until(Duration::from_secs(20), || result(&shard)
+            == "(created = 9)"),
+        "the request did not settle once its target left the Peer Shards"
+    );
+    assert!(
+        idle_calls(&shard, &first),
         "the retry kept sending to a Shard that is no longer a Peer Shard"
     );
-    assert_eq!(result(&shard), "(created = 9)");
-    for _ in 0..12 {
-        std::thread::sleep(Duration::from_millis(250));
-        assert!(idle(&shard), "the dropped retry was queued again");
-    }
+    stays_idle(&shard, &first, "the dropped retry was queued again");
 }
 
 fn text(output: &std::process::Output) -> String {
@@ -449,9 +440,31 @@ fn list_first_on_second(shard: &Standalone, first: &str, second: &str) {
     );
 }
 
+// Retry, call, retry: a call that moves between the tables during the reads is still seen.
 fn idle_calls(shard: &Standalone, database: &str) -> bool {
     count(shard, database, "game_peer_call_retry") == 0
         && count(shard, database, "game_peer_call") == 0
+        && count(shard, database, "game_peer_call_retry") == 0
+}
+
+// A retry row can fire and be replaced between reading its id and abandoning it.
+fn abandon_waiting(shard: &Standalone, database: &str) -> (String, std::process::Output) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(id) = retry_ids(shard, database).into_iter().next() {
+            let output = shard.call_database(database, "operator_abandon_peer_call", &[&id]);
+            if output.status.success()
+                || !text(&output).contains("no Peer Call waits to resend with this id")
+            {
+                return (id, output);
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no call waited to resend"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn stays_idle(shard: &Standalone, database: &str, failure: &str) {
@@ -588,8 +601,7 @@ fn the_operator_abandons_a_waiting_call_unless_its_kind_resends_until_it_lands()
             == 1),
         "the undelivered release was not scheduled to resend"
     );
-    let release = retry_ids(&shard, &first).remove(0);
-    let output = abandon(&release);
+    let (_, output) = abandon_waiting(&shard, &first);
     assert!(
         !output.status.success() && text(&output).contains("resends until it lands"),
         "abandoning a relocation release should refuse: {}",
@@ -618,10 +630,11 @@ fn the_operator_abandons_a_waiting_call_unless_its_kind_resends_until_it_lands()
             == 1),
         "the undelivered request was not scheduled to resend"
     );
-    let request = retry_ids(&shard, &first).remove(0);
+    let (request, output) = abandon_waiting(&shard, &first);
     assert!(
-        abandon(&request).status.success(),
-        "the waiting request was not abandoned"
+        output.status.success(),
+        "the waiting request was not abandoned: {}",
+        text(&output)
     );
     settles_refused(&shard, &first, "never ran the request");
     assert!(

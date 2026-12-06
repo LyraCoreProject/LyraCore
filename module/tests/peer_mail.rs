@@ -172,28 +172,28 @@ impl Mailroom {
         self.lands_once_to(world, RECIPIENT, subject);
     }
 
+    // Reads follow a copy's path, sender to Realm Shard to receiver, and count the letters last.
     fn lands_once_to(&self, world: &str, guid: u64, subject: &str) {
-        self.eventually(30, "the parcel did not land", || {
-            self.letters_to(world, guid, subject) > 0
-        });
-        std::thread::sleep(Duration::from_secs(3));
+        self.eventually(
+            30,
+            "the parcel did not land, or a copy of it still waits",
+            || {
+                self.count(&self.sender, "SELECT id FROM game_mail_forward") == 0
+                    && [&self.sender, &self.realm, &self.receiver]
+                        .into_iter()
+                        .all(|database| {
+                            self.waiting(database) == 0
+                                && self.in_flight(database) == 0
+                                && self.waiting(database) == 0
+                        })
+                    && self.letters_to(world, guid, subject) > 0
+            },
+        );
         assert_eq!(
             self.letters_to(world, guid, subject),
             1,
             "the parcel landed twice"
         );
-        for database in [&self.realm, &self.sender, &self.receiver] {
-            assert_eq!(
-                self.waiting(database),
-                0,
-                "a copy of the parcel still waits"
-            );
-            assert_eq!(
-                self.in_flight(database),
-                0,
-                "a copy of the parcel is still on its way"
-            );
-        }
     }
 
     fn removal_refused(&self, database: &str, removed: &str, parcels: usize) {
@@ -300,17 +300,24 @@ fn a_parcel_that_cannot_be_read_or_sent_stays_waiting_with_its_money() {
         ids
     };
     // Over the Message Ceiling with its Letter Copy text, so it cannot be sent.
+    // Each row is kept again 2 s after it is queued, so each id is read right after its queue.
     room.call(
         &room.sender,
         "debug_queue_mail_retry",
         &[&RECIPIENT.to_string(), "500", "1100000", "true"],
     );
+    let mut queued = ids();
     room.call(
         &room.sender,
         "debug_queue_mail_retry",
         &[&RECIPIENT.to_string(), "0", "0", "false"],
     );
-    let queued = ids();
+    queued.extend(
+        ids()
+            .into_iter()
+            .filter(|id| !queued.contains(id))
+            .collect::<Vec<_>>(),
+    );
     assert_eq!(queued.len(), 2);
     room.eventually(
         30,
@@ -448,6 +455,11 @@ fn a_parcel_for_a_shard_that_is_not_a_peer_shard_waits_and_is_never_sent() {
         );
         std::thread::sleep(Duration::from_millis(300));
     }
+    assert_eq!(
+        room.letters(&room.receiver, "not a peer"),
+        0,
+        "a parcel landed on a Shard that is not a Peer Shard"
+    );
     room.call(
         &room.realm,
         "operator_add_peer_shard",
