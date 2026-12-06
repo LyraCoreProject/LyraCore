@@ -2,7 +2,7 @@ use spacetimedb::ReducerContext;
 
 use crate::{
     game_creature_template, game_item_template, game_spell, game_spell_effect, game_world_entity,
-    ItemInstance, WorldEntity,
+    ItemInstance, ItemTemplate, WorldEntity,
 };
 
 use super::queued_strike::{QueuedStrike, QueuedStrikeDamage};
@@ -328,6 +328,24 @@ pub(crate) fn equipped_ranged_weapon(
 // keyring here is not loaded (Feature Ledger `bag_management` records the missing refusal).
 const AMMO_SLOTS: [std::ops::RangeInclusive<u8>; 2] = [23..=38, 120..=191];
 
+fn chosen_ammo_template(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    launcher_subclass: u8,
+) -> Option<ItemTemplate> {
+    let chosen = crate::client_state::ammo(ctx, player_guid);
+    if chosen == 0 {
+        return None;
+    }
+    ctx.db
+        .game_item_template()
+        .entry()
+        .find(chosen)
+        .filter(|ammo| {
+            lyracore_shared::item::launcher_fires(launcher_subclass, ammo.class, ammo.subclass)
+        })
+}
+
 // vmangos spends the stack of the ammunition the Character chose (PLAYER_AMMO_ID) when it fits the
 // launcher, Player::CheckAmmoCompatibility. Skips an offered stack; see the
 // offered_item_stays_in_the_trade Deliberate Deviation.
@@ -336,15 +354,7 @@ pub(crate) fn find_ammo(
     player_guid: u64,
     launcher_subclass: u8,
 ) -> Option<ItemInstance> {
-    let chosen = crate::client_state::ammo(ctx, player_guid);
-    if chosen == 0 {
-        return None;
-    }
-    let template = ctx.db.game_item_template().entry().find(chosen)?;
-    if !lyracore_shared::item::launcher_fires(launcher_subclass, template.class, template.subclass)
-    {
-        return None;
-    }
+    let chosen = chosen_ammo_template(ctx, player_guid, launcher_subclass)?.entry;
     let offered = crate::trade::offered_items(ctx, player_guid);
     AMMO_SLOTS
         .into_iter()
@@ -649,18 +659,9 @@ fn chosen_ammunition_damage(
     let Some((_, _, delay_ms, launcher @ (ws::BOW | ws::GUN | ws::CROSSBOW))) = weapon else {
         return 0.0;
     };
-    let chosen = crate::client_state::ammo(ctx, player_guid);
-    if chosen == 0 {
-        return 0.0;
-    }
-    ctx.db
-        .game_item_template()
-        .entry()
-        .find(chosen)
-        .filter(|ammo| lyracore_shared::item::launcher_fires(launcher, ammo.class, ammo.subclass))
-        .map_or(0.0, |ammo| {
-            ammunition_damage(ammo.damage_min, ammo.damage_max, delay_ms)
-        })
+    chosen_ammo_template(ctx, player_guid, launcher).map_or(0.0, |ammo| {
+        ammunition_damage(ammo.damage_min, ammo.damage_max, delay_ms)
+    })
 }
 
 fn strike_weapon_range(
