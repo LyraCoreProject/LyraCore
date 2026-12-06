@@ -117,7 +117,7 @@ pub fn tick_creatures(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    creature_pass(ctx, schedule);
+    crate::pass::run(ctx, || creature_pass(ctx, schedule));
 }
 
 #[table(accessor = game_creature_tick_cursor)]
@@ -265,14 +265,17 @@ pub(crate) fn active_cell_creatures(
             .map(|(map_id, instance_id, at)| (map_id, instance_id, at.x, at.y)),
         radius,
     );
+    let slice = scope.slice();
     for cell in cells {
         for creature in entities.by_cell().filter(cell) {
             if !creature.is_player() {
                 awake.insert(creature.guid);
+                if slice.owns(creature.guid) {
+                    crate::pass::hold_unit(creature);
+                }
             }
         }
     }
-    let slice = scope.slice();
     TickSweep {
         active: awake.into_iter().filter(|&g| slice.owns(g)).collect(),
         pets,

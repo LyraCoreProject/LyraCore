@@ -1,4 +1,4 @@
-//! A pass reads each unit's equipped Items and Aura rows once: ADR 0012 §5, steps 6a and 6b.
+//! A pass reads each unit's equipped Items, Aura rows and unit row once: ADR 0012 §5 and §11.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -7,7 +7,7 @@ use std::rc::Rc;
 use spacetimedb::{ReducerContext, Timestamp};
 
 use crate::items::EquippedSummary;
-use crate::{game_aura, Aura};
+use crate::{game_aura, game_world_entity, Aura, WorldEntity};
 
 // Nested passes share the outermost maps; a trap replaces the instance, so no map outlives a call.
 pub(crate) struct Pass {
@@ -15,6 +15,7 @@ pub(crate) struct Pass {
     opened_at: Timestamp,
     pub(crate) equipped: HashMap<u64, Rc<EquippedSummary>>,
     auras: HashMap<u64, Rc<[Aura]>>,
+    units: HashMap<u64, Rc<WorldEntity>>,
 }
 
 thread_local! {
@@ -24,6 +25,7 @@ thread_local! {
 #[cfg(feature = "conformance_test_fixture")]
 thread_local! {
     static KEEP_STALE_AURAS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static KEEP_STALE_UNITS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Runs `body` as a pass, or inside the pass already open in this reducer call.
@@ -52,6 +54,7 @@ pub(crate) fn run<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> T {
                     opened_at: ctx.timestamp,
                     equipped: HashMap::new(),
                     auras: HashMap::new(),
+                    units: HashMap::new(),
                 })
             }
         }
@@ -146,6 +149,45 @@ pub(crate) fn forget_auras(unit_guid: u64) {
         return;
     }
     with_open(|pass| pass.auras.remove(&unit_guid));
+}
+
+/// The unit's row: held once per pass and read again after a write to it; read outside a pass.
+pub(crate) fn unit(ctx: &ReducerContext, guid: u64) -> Option<Rc<WorldEntity>> {
+    let find = || ctx.db.game_world_entity().guid().find(guid);
+    let Some(held) = with_open(|pass| pass.units.get(&guid).cloned()) else {
+        return find().map(Rc::new);
+    };
+    let row = match held {
+        Some(row) => row,
+        None => {
+            let row = Rc::new(find()?);
+            with_open(|pass| pass.units.insert(guid, row.clone()));
+            row
+        }
+    };
+    let encoded = |row: Option<&WorldEntity>| {
+        row.map(|row| spacetimedb::sats::bsatn::to_vec(row).unwrap_or_default())
+    };
+    audit(
+        "a unit row",
+        || encoded(Some(&row)),
+        || encoded(find().as_ref()),
+    );
+    Some(row)
+}
+
+/// Holds a row a pass has just read, such as one the creature sweep scanned.
+pub(crate) fn hold_unit(row: WorldEntity) {
+    with_open(|pass| pass.units.insert(row.guid, Rc::new(row)));
+}
+
+/// Drops the held row of a unit whose row was written.
+pub(crate) fn forget_unit(guid: u64) {
+    #[cfg(feature = "conformance_test_fixture")]
+    if KEEP_STALE_UNITS.with(std::cell::Cell::get) {
+        return;
+    }
+    with_open(|pass| pass.units.remove(&guid));
 }
 
 #[cfg(feature = "conformance_test_fixture")]
@@ -255,6 +297,45 @@ mod fixture {
                 return Err("a read after moving an Aura saw the old target".to_string());
             }
             Ok(())
+        })
+    }
+
+    /// Must trap: reads a unit row, writes it through `writer` without its clear, reads again.
+    #[reducer]
+    pub fn debug_audit_missing_unit_clear(
+        ctx: &ReducerContext,
+        unit_guid: u64,
+        writer: String,
+    ) -> Result<(), String> {
+        let write: fn(&ReducerContext, crate::WorldEntity) = match writer.as_str() {
+            "update" => |ctx, row| {
+                crate::WorldEntity {
+                    health: row.health.saturating_sub(1).max(1),
+                    ..row
+                }
+                .update(ctx);
+            },
+            "delete" => |ctx, row| {
+                crate::WorldEntity::delete(ctx, row.guid);
+            },
+            _ => return Err(format!("unknown writer {writer}")),
+        };
+        struct KeepStale;
+        impl Drop for KeepStale {
+            fn drop(&mut self) {
+                super::KEEP_STALE_UNITS.with(|keep| keep.set(false));
+            }
+        }
+        super::run(ctx, || {
+            super::unit(ctx, unit_guid).ok_or("no unit row")?;
+            let row = crate::helpers::live_entity(ctx, unit_guid)?;
+            {
+                super::KEEP_STALE_UNITS.with(|keep| keep.set(true));
+                let _reset = KeepStale;
+                write(ctx, row);
+            }
+            let _ = super::unit(ctx, unit_guid);
+            Err(format!("the audit missed a stale unit row after {writer}"))
         })
     }
 }

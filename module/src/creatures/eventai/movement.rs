@@ -357,7 +357,7 @@ fn path_exists(ctx: &ReducerContext, creature_guid: u64, path_id: u32) -> bool {
 }
 
 pub(crate) fn intent(ctx: &ReducerContext, creature_guid: u64) -> Option<CreatureAiMovementIntent> {
-    let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
+    let creature = crate::pass::unit(ctx, creature_guid)?;
     intent_of(ctx, &creature)
 }
 
@@ -405,7 +405,7 @@ pub(crate) fn follow_target(ctx: &ReducerContext, creature: &crate::WorldEntity)
 }
 
 pub(crate) fn facing(ctx: &ReducerContext, creature_guid: u64) -> Option<f32> {
-    let creature = ctx.db.game_world_entity().guid().find(creature_guid)?;
+    let creature = crate::pass::unit(ctx, creature_guid)?;
     let intent = intent_of(ctx, &creature)?;
     if !intent.facing_pending {
         return None;
