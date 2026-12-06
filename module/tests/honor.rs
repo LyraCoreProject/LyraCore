@@ -6,14 +6,15 @@ use std::time::{Duration, Instant};
 use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, SCENARIO_VENDOR_ENTRY, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_protocol::codec::{self, HonorView};
-use lyracore_shared::constants::unit_flags;
+use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
+use lyracore_shared::constants::{creature_traits, unit_flags};
 use lyracore_shared::spell::taxonomy::{
-    A_FLAG, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, T_GROUND_AREA_AT_CASTER,
-    T_SELF, T_TARGET_ENEMY,
+    A_FLAG, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_BLINK, E_DAMAGE, E_RESURRECT,
+    T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
-use support::{number, Standalone};
+use support::{actor, number, refused, Standalone};
 
 const ALLIANCE_FACTION: u32 = 5_200_400;
 const HORDE_FACTION: u32 = 5_200_401;
@@ -21,6 +22,8 @@ const STORMWIND_FACTION: u32 = 5_200_402;
 const SMITE: u32 = 5_200_403;
 const GROUP: u64 = 5_200_404;
 const BURNING_GROUND: u32 = 5_200_405;
+const LEAP: u32 = 5_200_406;
+const RESURRECTION: u32 = 5_200_407;
 // Faction.dbc Stormwind, one of the factions vmangos GetReputationPriceDiscount names.
 const STORMWIND: u32 = 72;
 // vmangos Player::ExecuteTeleportFar casts Honorless Target; its Aura is SPELL_AURA_NO_PVP_CREDIT.
@@ -30,6 +33,9 @@ const HUMAN: &str = "1";
 const ORC: &str = "2";
 const MSG_MOVE_WORLDPORT_ACK: u32 = 0xdc;
 const MSG_INSPECT_HONOR_STATS: u32 = 0x2d6;
+const CMSG_CHAR_ENUM: u32 = 0x37;
+const SMSG_CHAR_ENUM: u16 = 0x3b;
+const CMSG_LOGOUT_REQUEST: u32 = 0x4b;
 const PACKET_WAIT: Duration = Duration::from_secs(10);
 // A level 1 Character killing a level 1 Character alone: 0.1212 * 188.3 = 22.8 honor.
 const LONE_KILL_HONOR: u32 = 22;
@@ -224,6 +230,261 @@ fn a_teleport_to_another_map_into_an_enemy_capital_casts_honorless_target() {
         holds_honorless_target(&shard, raider),
         "vmangos DELAYED_CAST_HONORLESS_TARGET in a PvP-enforced area"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_teleport_on_one_map_casts_honorless_target_on_the_living_only() {
+    let (shard, account) = realm("honor-near-teleport");
+    let raider = character(&shard, &account, "Raider", ORC);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET map_id = 0, x = 500.0, y = 500.0, z = 30.0 WHERE guid = {raider}"
+    ));
+    honorless_target_spell(&shard);
+    stormwind(&shard, 10.0, 10.0);
+    let _wire = enter(&shard, raider);
+
+    // vmangos Unit::AddSpellAuraHolder drops the Aura on a ghost.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true WHERE guid = {raider}"
+    ));
+    teleport_into_stormwind(&shard, raider);
+    assert!(!holds_honorless_target(&shard, raider));
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = false WHERE guid = {raider}"
+    ));
+    teleport_into_stormwind(&shard, raider);
+    assert!(holds_honorless_target(&shard, raider));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spell_leap_inside_an_enemy_capital_casts_no_honorless_target() {
+    let (shard, account) = realm("honor-leap");
+    let raider = character(&shard, &account, "Raider", ORC);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET map_id = 0, x = 10.0, y = 10.0, z = 0.0, orientation = 0.0 \
+         WHERE guid = {raider}"
+    ));
+    honorless_target_spell(&shard);
+    leap_spell(&shard);
+    stormwind(&shard, 10.0, 10.0);
+    let _wire = enter(&shard, raider);
+
+    shard.assert_call(
+        "debug_force_cast",
+        &[&raider.to_string(), &LEAP.to_string()],
+    );
+
+    assert!((position(&shard, raider).1 - 15.0).abs() < 0.1, "it leapt");
+    assert!(
+        !holds_honorless_target(&shard, raider),
+        "vmangos Unit::NearTeleportTo keeps combat and casts nothing"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_resurrection_from_a_player_in_an_enemy_capital_casts_honorless_target() {
+    let (shard, account) = realm("honor-resurrection");
+    let raider = character(&shard, &account, "Raider", ORC);
+    let healer = character(&shard, &account, "Healer", ORC);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET map_id = 0, x = 10.0, y = 10.0, z = 0.0 WHERE guid = {raider}"
+    ));
+    spawn(&shard, raider);
+    spawn_beside(&shard, healer, raider, 1.0);
+    honorless_target_spell(&shard);
+    resurrection_spell(&shard);
+    stormwind(&shard, 10.0, 10.0);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {raider}"
+    ));
+    shard.assert_call(
+        "debug_cast_at",
+        &[
+            &healer.to_string(),
+            &RESURRECTION.to_string(),
+            &raider.to_string(),
+        ],
+    );
+
+    shard.assert_call("debug_resurrect_response", &[&raider.to_string(), "true"]);
+
+    assert!(!dead(&shard, raider));
+    assert!(holds_honorless_target(&shard, raider));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_civilian_with_no_experience_multiplier_is_a_dishonorable_kill() {
+    let (shard, account) = realm("honor-civilian-zero-xp");
+    let killer = character(&shard, &account, "Killer", HUMAN);
+    spawn(&shard, killer);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET civilian = true, traits = {} \
+         WHERE entry = {TEST_WOLF_ENTRY}",
+        creature_traits::ZERO_XP_MULTIPLIER
+    ));
+    tagged_wolf(&shard, killer);
+
+    kill_wolf(&shard, killer);
+
+    let earned = honor(&shard, killer).expect("the level 1 civilian is not grey, but counts");
+    assert_eq!(count(&earned, "today_dishonorable_kills"), 1);
+    let experience = &shard.query_rows(&format!(
+        "SELECT xp FROM game_world_entity WHERE guid = {killer}"
+    ))[0];
+    assert_eq!(experience["xp"], "0", "the kill gives no experience");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_lone_tagger_gets_a_racial_leaders_honor_dead_and_out_of_reward_range() {
+    let (shard, account) = realm("honor-lone-tagger");
+    let killer = character(&shard, &account, "Killer", HUMAN);
+    spawn(&shard, killer);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET racial_leader = true WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    tagged_wolf(&shard, killer);
+    let (_, x, _, _) = position(&shard, killer);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {}, dead = true WHERE guid = {killer}",
+        x + 500.0
+    ));
+
+    kill_wolf(&shard, killer);
+
+    let earned = honor(&shard, killer).expect("vmangos Unit::Kill still rewards the tagger");
+    assert_eq!(count(&earned, "week_honor"), 488);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_tagger_that_has_since_joined_a_group_gets_no_honor_out_of_reward_range() {
+    let (shard, account) = realm("honor-late-group");
+    let killer = character(&shard, &account, "Killer", HUMAN);
+    let friend = character(&shard, &account, "Friend", HUMAN);
+    spawn(&shard, killer);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET racial_leader = true WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    tagged_wolf(&shard, killer);
+    group(&shard, &[killer, friend]);
+    let (_, x, _, _) = position(&shard, killer);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = {killer}",
+        x + 500.0
+    ));
+
+    kill_wolf(&shard, killer);
+
+    assert!(
+        honor(&shard, killer).is_none(),
+        "vmangos RewardGroupAtKill skips a member out of range"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn world_defense_takes_a_line_from_honor_rank_15_and_names_the_speakers_rank() {
+    let (shard, account) = realm("honor-world-defense");
+    let officer = character(&shard, &account, "Officer", HUMAN);
+    let mut wire = enter(&shard, officer);
+    let join = json!({
+        "channel_name": "WorldDefense",
+        "password": "",
+        "target_guid": 0,
+        "target_name": "",
+        "target_race": 0,
+        "target_ignores_actor": false,
+        "speaker": { "race": 1, "chat_tag": 0 },
+    });
+    shard.assert_call(
+        "realm_channel_op",
+        &[&actor(officer), "0", &join.to_string()],
+    );
+    let say = json!({
+        "kind": 0x0E,
+        "language": 7,
+        "channel_name": "WorldDefense",
+        "target_guid": 0,
+        "message": "inc",
+        "speaker": { "race": 1, "chat_tag": 0 },
+    })
+    .to_string();
+
+    // 44,000 rank points are Honor Rank 14, and 45,000 are 15.
+    set_honor(&shard, officer, "44000.0", 0, 0);
+    refused(
+        &shard,
+        "realm_chat",
+        &[&actor(officer), &say],
+        "chat:channel:muted",
+    );
+    set_honor(&shard, officer, "45000.0", 0, 0);
+    wire.drain_packets();
+    shard.assert_call("realm_chat", &[&actor(officer), &say]);
+
+    let line = codec::build_realm_chat_line(
+        0x0E,
+        officer,
+        7,
+        0,
+        "WorldDefense".to_string(),
+        "inc".to_string(),
+        15,
+    )
+    .unwrap();
+    let line =
+        lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(line)))
+            .unwrap();
+    let line = (line.opcode, line.body);
+    assert!(packets_until(&mut wire, &line).contains(&line));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_character_list_marks_a_character_that_has_held_an_honor_rank() {
+    let (shard, account) = realm("honor-character-list");
+    let ranked = character(&shard, &account, "Ranked", HUMAN);
+    character(&shard, &account, "Unranked", HUMAN);
+    let mut wire = enter(&shard, ranked);
+    set_honor(&shard, ranked, "2050.0", 0, 0);
+    set_honor(&shard, ranked, "0.0", 0, 0);
+    wire.call("native_world_receive", json!([CMSG_LOGOUT_REQUEST, []]))
+        .unwrap();
+
+    let reply = wire
+        .call("native_world_receive", json!([CMSG_CHAR_ENUM, []]))
+        .unwrap();
+
+    let body = &reply
+        .packets()
+        .iter()
+        .find(|packet| packet.opcode == Some(SMSG_CHAR_ENUM))
+        .expect("the Character list is answered")
+        .body;
+    let mut frame = u16::try_from(body.len() + 2)
+        .unwrap()
+        .to_be_bytes()
+        .to_vec();
+    frame.extend_from_slice(&SMSG_CHAR_ENUM.to_le_bytes());
+    frame.extend_from_slice(body);
+    let ServerOpcodeMessage::SMSG_CHAR_ENUM(list) =
+        ServerOpcodeMessage::read_unencrypted(&mut frame.as_slice()).unwrap()
+    else {
+        panic!("the reply is not a Character list");
+    };
+    let flags = |name: &str| {
+        let listed = list.characters.iter().find(|c| c.name == name);
+        listed.expect("the Character is listed").flags.as_int()
+    };
+    // vmangos CHARACTER_FLAG_HAS_PVP_RANK, kept after the rank held now is lost.
+    assert_eq!(flags("Ranked"), 0x200);
+    assert_eq!(flags("Unranked"), 0);
 }
 
 #[test]
@@ -745,6 +1006,60 @@ fn stormwind(shard: &Standalone, x: f32, y: f32) {
         shard,
         0,
         &[support::flat_terrain_cell(cell(x), cell(y), 0.0, 1519)],
+    );
+}
+
+fn teleport_into_stormwind(shard: &Standalone, guid: u64) {
+    shard.assert_call(
+        "debug_teleport",
+        &[&guid.to_string(), "0", "10.0", "10.0", "0.0", "0.0"],
+    );
+}
+
+fn resurrection_spell(shard: &Standalone) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &RESURRECTION),
+            ("name", &"Honor resurrection fixture"),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+            ("range_yd", &40),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(RESURRECTION, 0)),
+            ("spell_id", &RESURRECTION),
+            ("kind", &E_RESURRECT),
+            ("target", &T_TARGET_ALLY),
+            ("base_points", &50),
+        ],
+    );
+}
+
+/// A self-targeted spell leap of 5 yards.
+fn leap_spell(shard: &Standalone) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &LEAP),
+            ("name", &"Honor leap fixture"),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+            ("cooldown_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(LEAP, 0)),
+            ("spell_id", &LEAP),
+            ("kind", &E_BLINK),
+            ("target", &T_SELF),
+            ("radius_yd", &5.0),
+        ],
     );
 }
 
