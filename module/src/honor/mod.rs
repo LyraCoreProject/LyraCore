@@ -10,7 +10,7 @@ use lyracore_protocol::codec::HonorView;
 use lyracore_shared::faction;
 use spacetimedb::{table, ReducerContext, ScheduleAt, SpacetimeType, Table, TimeDuration};
 
-use crate::{game_aura, game_faction_template, game_world_entity, CreatureTemplate, WorldEntity};
+use crate::{game_aura, game_world_entity, CreatureTemplate, WorldEntity};
 use standing::Standings;
 
 const DAY_SECS: u64 = 86_400;
@@ -23,7 +23,6 @@ pub(crate) const HONORLESS_TARGET_SPELL: u32 = 2479;
 const RACIAL_LEADER_CREDIT_RANK: u8 = 19;
 // vmangos `Player::GetReputationPriceDiscount`: the capital and Alterac Valley factions.
 const RANK_DISCOUNT_FACTIONS: [u32; 10] = [72, 47, 54, 69, 730, 68, 76, 81, 530, 729];
-const RANK_DISCOUNT_VISUAL_RANK: u8 = 3;
 // The most missed weeks one close decays.
 const MAX_IDLE_WEEKS: u32 = 52;
 // vmangos `HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute.
@@ -332,24 +331,9 @@ pub(crate) fn view(ctx: &ReducerContext, character_guid: u64) -> HonorView {
     read(ctx, character_guid).view()
 }
 
-/// vmangos `GetReputationPriceDiscount`: 10 percent at a capital or Alterac faction from rank 3.
-pub(crate) fn vendor_discount_pct(
-    ctx: &ReducerContext,
-    character_guid: u64,
-    faction_template: u32,
-) -> u32 {
-    let ranked_faction = ctx
-        .db
-        .game_faction_template()
-        .id()
-        .find(faction_template)
-        .is_some_and(|template| RANK_DISCOUNT_FACTIONS.contains(&template.faction));
-    let visual_rank = current_visual_rank(ctx, character_guid);
-    if ranked_faction && visual_rank >= RANK_DISCOUNT_VISUAL_RANK {
-        10
-    } else {
-        0
-    }
+/// Whether `faction` is a capital or Alterac Valley faction, whose services take a rank discount.
+pub(crate) fn is_rank_discount_faction(faction: u32) -> bool {
+    RANK_DISCOUNT_FACTIONS.contains(&faction)
 }
 
 /// Stamps the rank byte on a Character entering the world, before viewers build its CREATE.

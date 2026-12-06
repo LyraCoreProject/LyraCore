@@ -46,6 +46,16 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/taxi_activation.rs"
+function = "a_rank_four_route_pays_every_leg_at_ten_percent_off"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "a_route_needs_the_discounted_money_for_every_leg"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
 function = "a_route_through_an_unvisited_middle_node_gets_no_reply"
 rung = "durable_module"
 

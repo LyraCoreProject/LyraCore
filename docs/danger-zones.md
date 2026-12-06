@@ -1480,6 +1480,12 @@ cannot be sold.
 `game_taxi_flight_leg` table is new. A flight already in the air flies as a one-leg route. No repair
 is needed.
 
+### Taxi fare modifier migration
+
+`game_active_taxi_flight` gains `fare_modifier`, END-appended with default 1.0, so a flight already in
+the air pays its later legs at full fare. The added column disconnects every connected client at the
+publish. No repair or reimport is needed.
+
 ### PvP Flag migration
 
 `game_pvp_flag_timer` is a new private one-shot schedule. A Character online at the publish carries

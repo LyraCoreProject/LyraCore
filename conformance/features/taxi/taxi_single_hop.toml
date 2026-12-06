@@ -100,6 +100,26 @@ path = "module/tests/creature_reaction.rs"
 function = "taxi_takeoff_clears_a_passive_creatures_threat_only_combat"
 rung = "durable_module"
 
+[[tests]]
+path = "module/src/reputation.rs"
+function = "a_taxi_takes_five_percent_from_visual_rank_two_and_ten_from_rank_four"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "an_honored_character_pays_ten_percent_less_for_a_flight"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "a_rank_three_character_pays_five_percent_less_at_a_capital_flight_master"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "a_rank_four_character_pays_full_fare_at_a_flight_master_outside_the_capitals"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Reconnect weather is not controlled by the scenario. In the 2026-11-05 narrow audit on 311a3858, zone_weather_sound / 0x02F4 expected 0 and received 8556 twice; zone_weather_type expected 0 and received 3 twice. The Golden Trace and fresh Reference capture both have fine weather, while the imported candidate has a light sandstorm. Weather::ReGenerate selects weather independently and Weather::GetSound maps that state to 8556. The after-fix audit on b38526fa instead received sound 8533 and type 1 twice (light rain), again against expected 0/0; weather remains uncontrolled. On 8f0e832f (harness 004d8d7), candidate, Golden and fresh Reference all send fine weather, sound 0 and type 0, so both data signatures are absent in this sample; no weather control was added. A scenario author must control or separately measure weather; this is a fixture difference, not a taxi rule failure."
 path = "module/src/weather.rs"
