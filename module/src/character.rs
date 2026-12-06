@@ -99,7 +99,7 @@ pub struct Character {
     pub pvp_flagged: bool,
     #[default(false)]
     pub pvp_desired: bool,
-    // The Form's pool at the last save, 0 without one; `power` holds the own pool.
+    // The Form's pool at the last save, 0 without one, with no power type; `power` is the own pool.
     #[default(0u32)]
     pub form_power: u32,
 }

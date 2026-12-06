@@ -500,9 +500,9 @@ and `MAXPOWERn` public. A Character's CREATE carries both pools; a creature's CR
 non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. A save
 writes the own pool to `game_character.power` and a Form's pool to `form_power`
 ([saved vitals](#saved-vitals)). A pool that appears sends its current value, so the client never
-keeps the full energy that Character CREATE writes. A spell cost, an energize and an energize tick reach the
-pool of their power type, shown or reserved; an energize skips a pool whose max is 0. A Character's
-cost in a power type it holds in neither pool is refused with `NoPower`, as vmangos
+keeps the full energy that Character CREATE writes. A spell cost, an energize and an energize tick
+reach the pool of their power type, shown or reserved; an energize skips a pool whose max is 0. A
+Character's cost in a power type it holds in neither pool is refused with `NoPower`, as vmangos
 `Spell::CheckPower` does. Any other unit pays a cost from a pool it holds with a max above 0, down
 to 0, and pays nothing in a power type it lacks (`WorldEntity::pays_cost_in`). A short pool refuses
 a creature that is not a pet only for mana, and a pet for any pool it holds
@@ -713,10 +713,13 @@ its countdown unless `PVP_DESIRED` is set.
 #### Saved vitals
 
 Logout, WorldPort and Transfer save health, the own pool (`power`) and the Form's pool
-(`form_power`, 0 without one). World entry restores them after the Character's Auras and gear have
+(`form_power`, 0 without one). `form_power` records no power type: it returns into whichever pool
+the Form shows at entry. World entry restores all three after the Character's Auras and gear have
 set each max, so nothing a Form or its default grants on entry replaces them, as vmangos
-`Player::LoadFromDB` restores every power last. A row with `health` 0 was never saved from the world
-and enters with full health, mana and energy and no rage.
+`Player::LoadFromDB` restores every power last. A row with `health` 0 was never saved from the
+world. It enters with full energy, no rage, and health and mana full at the max that its level and
+base attributes give; gear and Auras can then raise a max above that value. See the
+[Form pool persistence migration](danger-zones.md#form-pool-persistence-migration).
 
 #### Drunk value
 

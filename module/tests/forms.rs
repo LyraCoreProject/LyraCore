@@ -1299,6 +1299,20 @@ fn a_druid_logs_back_into_bear_form_with_its_rage_which_then_decays() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_debug_spawned_druid_gets_back_its_bear_rage() {
+    let shard = class_fixture("forms-debug-spawn-pool", DRUID, 1000);
+    shard.assert_call("debug_seed_druid_forms", &[]);
+    shard.assert_call("debug_spawn_player_entity", &[DRUID_GUID]);
+    shard.assert_call("debug_set_level", &[DRUID_GUID, "20"]);
+    enter(&shard, BEAR_FORM);
+    shard.assert_call("debug_set_power", &[DRUID_GUID, "400"]);
+    shard.assert_call("debug_logout_character", &[DRUID_GUID]);
+    shard.assert_call("debug_spawn_player_entity", &[DRUID_GUID]);
+    assert_eq!(pools(&shard), ((RAGE, 400, 1000), (MANA, 1000, 1000)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_transfer_carries_the_bear_forms_rage_and_the_reserved_mana() {
     let source = class_fixture("forms-pool-transfer-source", DRUID, 1000);
     let destination = class_fixture("forms-pool-transfer-destination", DRUID, 1000);

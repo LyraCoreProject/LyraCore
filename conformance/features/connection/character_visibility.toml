@@ -372,6 +372,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/forms.rs"
+function = "a_debug_spawned_druid_gets_back_its_bear_rage"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
 function = "a_transfer_carries_the_bear_forms_rage_and_the_reserved_mana"
 rung = "durable_module"
 
@@ -467,6 +472,12 @@ description = "A creature's ranged strike takes its damage from the melee range,
 path = "module/src/combat/folds.rs"
 symbol = "strike_weapon_range"
 evidence = "Source reading, not measured. At d9173eca, StatSystem.cpp Creature::UpdateDamagePhysical scales RANGED_ATTACK damage by GetTotalAttackPowerValue at lines 925-929; Pet::UpdateAttackPowerAndDamage returns early for ranged at line 1027."
+
+[[known_gaps]]
+description = "A saved Form pool records no power type, so a Package Form whose pool type changes between save and load restores the value into the new type. The three 1.12 Forms that show another pool (Cat, Bear, Dire Bear) never change theirs."
+path = "module/src/world/power_pool.rs"
+symbol = "restore_pools"
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::SaveToDB writes power1 to power5, one column for each power type; game_character.form_power is one column with no type."
 
 [[known_gaps]]
 description = "A reserved rage or energy pool neither decays nor regenerates; only reserved mana regenerates. No 1.12 Form reserves rage or energy, so this shows only with a Package Form on a warrior or rogue."
