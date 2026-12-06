@@ -171,7 +171,10 @@ pub(super) fn enter_character(
         &crate::spell::power_cost_fields(ctx, guid),
     );
     codec::set_create_honor(&mut self_create, &crate::honor::view(ctx, guid));
-    codec::set_create_ammo(&mut self_create, crate::client_state::ammo(ctx, guid));
+    let ammo = crate::client_state::ammo(ctx, guid);
+    if ammo != 0 {
+        codec::set_create_ammo(&mut self_create, ammo);
+    }
     self_create.set_freshness(codec::CreateFreshness::Known);
     let mut grants: Vec<_> = ctx.db.game_aoi_grant().by_viewer().filter(guid).collect();
     grants.sort_by_key(|grant| grant.layer != crate::aoi::TRANSPORT);

@@ -227,6 +227,11 @@ pub(crate) struct CharacterMigration {
     pub(crate) pvp_flagged: bool,
     #[serde(default)]
     pub(crate) pvp_desired: bool,
+    // Absent from a plan written before these fields: no chosen ammunition, no extra action bars.
+    #[serde(default)]
+    pub(crate) ammo_id: u32,
+    #[serde(default)]
+    pub(crate) action_bars: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -734,6 +739,8 @@ fn migrated_character(
         hide_equipment_flags: character.hide_equipment_flags,
         pvp_flagged: character.pvp_flagged,
         pvp_desired: character.pvp_desired,
+        ammo_id: character.ammo_id,
+        action_bars: character.action_bars,
     };
     fits_one_call(&migration)?;
     Ok(migration)
@@ -1353,6 +1360,8 @@ mod tests {
             rest_bonus: 12.7,
             bank_bag_slots: 1,
             watched_faction: -1,
+            ammo_id: 0,
+            action_bars: 0,
             taxi_mask: vec![0b110],
             explored_zones: vec![0b11],
             home: Some(here(0)),
@@ -1638,6 +1647,23 @@ mod tests {
         }
         let read: CharacterMigration = serde_json::from_value(written).unwrap();
         assert_eq!((read.pvp_flagged, read.pvp_desired), (false, false));
+    }
+
+    #[test]
+    fn a_character_keeps_its_chosen_ammunition_and_action_bars_in_the_plan() {
+        let mut source = character();
+        (source.ammo_id, source.action_bars) = (2516, 3);
+        let plan = plan_one(source);
+        assert_eq!(
+            (plan.characters[0].ammo_id, plan.characters[0].action_bars),
+            (2516, 3)
+        );
+        let mut written = serde_json::to_value(&plan.characters[0]).unwrap();
+        for field in ["ammo_id", "action_bars"] {
+            assert!(written.as_object_mut().unwrap().remove(field).is_some());
+        }
+        let read: CharacterMigration = serde_json::from_value(written).unwrap();
+        assert_eq!((read.ammo_id, read.action_bars), (0, 0));
     }
 
     #[test]

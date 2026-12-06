@@ -24,6 +24,14 @@ pub(crate) fn flags(ctx: &ReducerContext, account_id: u64) -> [u32; WORDS] {
     words
 }
 
+pub(crate) fn has_row(ctx: &ReducerContext, account_id: u64) -> bool {
+    ctx.db
+        .game_account_tutorial()
+        .account_id()
+        .find(account_id)
+        .is_some()
+}
+
 /// vmangos `HandleTutorialFlagOpcode`: hint `flag` is bit `flag % 32` of word `flag / 32`; a hint
 /// beyond the eighth word changes nothing.
 fn with_flag(mut words: [u32; WORDS], flag: u32) -> [u32; WORDS] {

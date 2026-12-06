@@ -479,21 +479,40 @@ fn stage_bow_strike(f: &Fixture) -> String {
 fn a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade() {
     let f = fixture("trade-offered-ammo");
     let wolf = stage_bow_strike(&f);
-    for (entry, slot) in [(OFFERED_ARROWS, 23), (SPARE_ARROWS, 24)] {
-        let arrows = f.grant_at(entry, slot);
-        f.shard.assert_sql(&format!(
-            "UPDATE game_item_instance SET stack_count = {ARROW_STACK} WHERE guid = {arrows}"
-        ));
-    }
+    // Two full stacks of the one chosen item: the offered one at 23 and a carried one at 24.
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = {ARROW_STACK} WHERE entry = {OFFERED_ARROWS}"
+    ));
+    let offered = f.grant_at(OFFERED_ARROWS, 23);
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET stack_count = {ARROW_STACK} WHERE guid = {offered}"
+    ));
     f.shard
-        .assert_call("debug_set_ammo", &["1", &SPARE_ARROWS.to_string()]);
+        .assert_call("debug_grant_item", &["1", &OFFERED_ARROWS.to_string(), "1"]);
+    let carried = f.shard.query_rows(&format!(
+        "SELECT guid FROM game_item_instance WHERE owner_guid = 1 AND entry = {OFFERED_ARROWS} \
+         AND guid != {offered}"
+    ))[0]["guid"]
+        .clone();
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = 24, soulbound = false, stack_count = {ARROW_STACK} \
+         WHERE guid = {carried}"
+    ));
+    f.shard
+        .assert_call("debug_set_ammo", &["1", &OFFERED_ARROWS.to_string()]);
     f.offer_for_gold(23);
 
     f.shard
         .assert_call("debug_cast_at", &["1", &STRIKE.to_string(), &wolf]);
 
-    assert_eq!(f.stack_count(OFFERED_ARROWS), ARROW_STACK.to_string());
-    assert_eq!(f.stack_count(SPARE_ARROWS), (ARROW_STACK - 1).to_string());
+    let stack = |guid: &str| {
+        f.shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE guid = {guid}"
+        ))[0]["stack_count"]
+            .clone()
+    };
+    assert_eq!(stack(&offered), ARROW_STACK.to_string());
+    assert_eq!(stack(&carried), (ARROW_STACK - 1).to_string());
 }
 
 #[test]

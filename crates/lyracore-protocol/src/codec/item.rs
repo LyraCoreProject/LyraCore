@@ -412,6 +412,14 @@ pub fn build_inventory_refusal(
             item2,
             bag_type_subclass,
         },
+        ItemRefusal::CantEquipLevel(required_level) => {
+            SMSG_INVENTORY_CHANGE_FAILURE::CantEquipLevelI {
+                item1,
+                item2,
+                bag_type_subclass,
+                required_level: Level::new(required_level),
+            }
+        }
         ItemRefusal::PlayerDead => SMSG_INVENTORY_CHANGE_FAILURE::YouAreDead {
             item1,
             item2,

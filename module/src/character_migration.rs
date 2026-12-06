@@ -213,6 +213,9 @@ pub struct CharacterMigration {
     // vmangos CHARACTER_FLAG_PVP_ENABLED and CHARACTER_FLAG_PVP_DESIRED.
     pub pvp_flagged: bool,
     pub pvp_desired: bool,
+    // vmangos `characters.ammo_id` and `action_bars`.
+    pub ammo_id: u32,
+    pub action_bars: u8,
 }
 
 const SOURCE_LABEL_MAX_LEN: usize = 64;
@@ -259,6 +262,7 @@ pub fn migrate_character(
     character.skills(&migration.skills)?;
     character.spells_and_talents(&migration.spells, migration.level)?;
     character.reputations(&migration.reputations)?;
+    character.client_state(migration.ammo_id, migration.action_bars);
     character.actions(&migration.actions)?;
     character.quests(&migration.quests)?;
     character.explored(&migration.explored_zones)?;
@@ -1039,6 +1043,11 @@ impl Arrival<'_> {
             }
         }
         Ok(())
+    }
+
+    fn client_state(&self, ammo_id: u32, action_bars: u8) {
+        crate::client_state::set_ammo(self.ctx, self.guid, ammo_id);
+        crate::client_state::set_action_bars(self.ctx, self.guid, action_bars);
     }
 
     fn actions(&self, actions: &[MigratedAction]) -> Result<(), String> {

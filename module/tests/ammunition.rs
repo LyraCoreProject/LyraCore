@@ -222,6 +222,7 @@ fn a_new_hunters_starting_ammunition_is_its_chosen_ammunition() {
     shard.insert_row(
         "game_start_item",
         &[
+            ("id", &1u64),
             ("race_class", &(packed_race_class_id(HUMAN, HUNTER) as u16)),
             ("item_entry", &ARROWS),
             ("count", &100u32),
@@ -231,4 +232,43 @@ fn a_new_hunters_starting_ammunition_is_its_chosen_ammunition() {
     let guid = create(&shard, &account, "Hunter", HUMAN, HUNTER);
 
     assert_eq!(ammo_ids(&shard, guid), [ARROWS.to_string()]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_repair_after_a_publish_chooses_carried_ammunition_once() {
+    let shard = realm("ammunition-backfill");
+    template(&shard, ARROWS, 6, 2, 24, 0);
+    let account = account(&shard, "Veteran");
+    let guid = create(&shard, &account, "Veteran", 1, 1);
+    shard.assert_call(
+        "debug_grant_item",
+        &[&guid.to_string(), &ARROWS.to_string(), "50"],
+    );
+    // A Character from before the publish has no row, and the repair has not run yet.
+    shard.assert_sql("DELETE FROM game_character_client_state");
+    shard.assert_sql("DELETE FROM game_account_tutorial");
+    shard.assert_sql("DELETE FROM game_import_meta WHERE family = 'client_state_backfill'");
+    let tutorial_rows = || {
+        shard
+            .query_rows(&format!(
+                "SELECT account_id FROM game_account_tutorial WHERE account_id = {account}"
+            ))
+            .len()
+    };
+    assert!(ammo_ids(&shard, guid).is_empty());
+
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert_eq!(ammo_ids(&shard, guid), [ARROWS.to_string()]);
+    assert_eq!(
+        tutorial_rows(),
+        1,
+        "every hint stays seen, as it was sent before"
+    );
+
+    // The Character puts its ammunition away; a second repair must not choose it again.
+    shard.assert_call("debug_set_ammo", &[&guid.to_string(), "0"]);
+    assert!(ammo_ids(&shard, guid).is_empty());
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert!(ammo_ids(&shard, guid).is_empty());
 }

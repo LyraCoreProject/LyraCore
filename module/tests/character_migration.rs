@@ -226,6 +226,8 @@ fn migration(catalogue: &Catalogue, source_guid: u64, name: &str) -> Value {
         "hide_equipment_flags": 0x400,
         "pvp_flagged": true,
         "pvp_desired": false,
+        "ammo_id": 2516,
+        "action_bars": 3,
     })
 }
 
@@ -311,15 +313,13 @@ fn a_migrated_character_arrives_with_its_source_state() {
         ))[0]["standing"],
         (FACTION_BASE + 250).to_string()
     );
-    // The faction the source marked inactive stays so: its Character keeps a client state row.
-    assert_eq!(
-        shard
-            .query_rows(&format!(
-                "SELECT character_guid FROM game_character_client_state WHERE character_guid = {guid}"
-            ))
-            .len(),
-        1
-    );
+    // The chosen ammunition, the action bar toggles and the inactive faction arrive in one row.
+    let client_state = shard.query_rows(&format!(
+        "SELECT ammo_id, action_bars FROM game_character_client_state WHERE character_guid = {guid}"
+    ));
+    assert_eq!(client_state.len(), 1);
+    assert_eq!(client_state[0]["ammo_id"], "2516");
+    assert_eq!(client_state[0]["action_bars"], "3");
     let quests = shard.query_rows(&format!(
         "SELECT quest_entry, rewarded, failed, deadline_micros, counts FROM game_character_quest WHERE character_guid = {guid}"
     ));

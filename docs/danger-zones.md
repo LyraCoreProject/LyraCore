@@ -482,16 +482,22 @@ active World Sessions.
 
 `game_page_text` (Row Loader table of the `items` family), the Character-owned
 `game_character_client_state` and `game_account_tutorial` are new tables. No column is added and no
-table removed, so World Sessions stay connected, and no `debug_repair_after_publish` is needed.
+table removed, so World Sessions stay connected.
 Reimport the `items` family: until then every book, plaque and letter reads "Item page missing.".
 `game_character_client_state` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`, so a blob from before
 the publish imports with no state; an older destination refuses a blob that names it, so update every
 World Shard before moving active World Sessions.
 
-Nothing moves from before the publish. A Character has no chosen ammunition until its client sends
-Set Ammo (a new Character's starting ammunition counts as chosen), so a Hunter shoots again after
-picking its ammunition once. An Account sees every tutorial hint again until its client dismisses
-them, and a Character keeps no marked-inactive faction or action bar toggle.
+Run `debug_repair_after_publish` once after the publish. Without it every existing Character stops
+shooting, because a ranged attack spends only the chosen ammunition and no Character has one, and
+every Account sees each tutorial hint again. The repair makes each Character without a client state
+row choose the carried projectile it would have shot, a launcher-fitting one first, and marks every
+hint seen for each Account that owns a Character. It runs once: the `client_state_backfill` stamp in
+`game_import_meta` stops a second run, which would choose again the ammunition a Character put away.
+Delete the stamp only to run the backfill again on purpose.
+
+Nothing else moves from before the publish. A Character keeps no marked-inactive faction or action
+bar toggle until its client sets one.
 
 ### Condition migration
 

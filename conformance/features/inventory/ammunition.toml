@@ -12,9 +12,11 @@ prerequisites = []
 tests = [
     { path = "module/tests/ammunition.rs", function = "a_chosen_ammunition_is_kept_sent_to_its_owner_and_cleared_by_zero", rung = "durable_module" },
     { path = "module/tests/ammunition.rs", function = "set_ammo_refuses_what_the_character_does_not_carry_or_cannot_use_as_ammunition", rung = "durable_module" },
-    { path = "module/tests/ammunition.rs", function = "a_ranged_strike_spends_only_the_chosen_ammunition_and_a_gun_refuses_arrows", rung = "durable_module" },
+    { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_only_the_chosen_ammunition_and_a_gun_refuses_arrows", rung = "durable_module" },
     { path = "module/tests/ammunition.rs", function = "a_new_hunters_starting_ammunition_is_its_chosen_ammunition", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
+    { path = "module/tests/ammunition.rs", function = "the_repair_after_a_publish_chooses_carried_ammunition_once", rung = "durable_module" },
+    { path = "migrator/src/plan.rs", function = "a_character_keeps_its_chosen_ammunition_and_action_bars_in_the_plan", rung = "unit" },
     { path = "crates/lyracore-shared/src/item.rs", function = "a_bow_or_crossbow_fires_arrows_and_a_gun_fires_bullets", rung = "unit" },
 ]
 
@@ -37,9 +39,3 @@ description = "A spell with SPELL_ATTR_NEED_EXOTIC_AMMO is not refused for ammun
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_ranged_weapon"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp (Spell::CheckCast, WEAPON_DAMAGE case); census: SELECT count(*) FROM item_template WHERE class = 6 AND flags & 8 != 0 at patch 10, 0 rows."
-
-[[known_gaps]]
-description = "Ammunition does not follow a Character Migration. The migrator does not read vmangos `characters.ammo_id`, so a migrated Hunter has no chosen ammunition until its client sends Set Ammo."
-path = "migrator/src/read.rs"
-symbol = "LegacyCharacter"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp (Player::LoadFromDB reads PLAYER_AMMO_ID from ammo_id)."

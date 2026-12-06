@@ -352,6 +352,33 @@ pub(crate) fn find_ammo(
         .find(|item| item.entry == chosen && item.stack_count > 0 && !offered.contains(&item.guid))
 }
 
+/// The projectile entry the Character would have shot before the choice existed: the carried
+/// projectile in the lowest slot, a launcher-fitting one first. The one-time backfill chooses it.
+pub(crate) fn default_ammo(ctx: &ReducerContext, player_guid: u64) -> Option<u32> {
+    let launcher = equipped_ranged_weapon(ctx, player_guid).map(|(_, _, _, subclass)| subclass);
+    let templates = ctx.db.game_item_template();
+    let mut first = None;
+    for item in AMMO_SLOTS
+        .into_iter()
+        .flat_map(|slots| crate::items::items_in_slots(ctx, player_guid, slots))
+        .filter(|item| item.stack_count > 0)
+    {
+        let Some(template) = templates.entry().find(item.entry) else {
+            continue;
+        };
+        if template.class != lyracore_shared::item::item_class::PROJECTILE {
+            continue;
+        }
+        if launcher.is_some_and(|launcher| {
+            lyracore_shared::item::launcher_fires(launcher, template.class, template.subclass)
+        }) {
+            return Some(item.entry);
+        }
+        first.get_or_insert(item.entry);
+    }
+    first
+}
+
 pub(crate) fn swing_range_ctx(ctx: &ReducerContext, attacker: &WorldEntity) -> (u32, u32) {
     melee_range(ctx, attacker, false)
 }

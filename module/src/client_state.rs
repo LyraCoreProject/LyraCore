@@ -5,7 +5,7 @@
 use lyracore_shared::item::ItemRefusal;
 use spacetimedb::{table, ReducerContext, Table};
 
-use crate::game_item_template;
+use crate::{game_character, game_item_template};
 
 /// One row per Character with a choice to keep; no row means no ammunition and no extra bars.
 #[table(accessor = game_character_client_state)]
@@ -143,9 +143,54 @@ pub(crate) fn choose_ammo(
     if template.inventory_type != crate::items::invtype::AMMO {
         return Err(ItemRefusal::OnlyAmmoGoesHere);
     }
-    crate::items::check_can_use(ctx, user, &template)?;
+    crate::items::check_can_use_ammo(ctx, user, &template)?;
     set_ammo(ctx, user.guid, item);
     Ok(true)
+}
+
+const BACKFILL_FAMILY: &str = "client_state_backfill";
+
+/// The one-time part of `debug_repair_after_publish` for what a Character and its Account had
+/// before the choices existed: each Character without a row chooses the ammunition it would have
+/// shot, and each Account that owns a Character has every tutorial hint marked seen, as the client
+/// was always sent. The `import_meta` stamp makes it run once: `store` drops an empty row, so a
+/// second run would undo a Character that put its ammunition away. Returns the rows written.
+pub(crate) fn backfill(ctx: &ReducerContext) -> u64 {
+    if crate::import_meta::is_imported(ctx, BACKFILL_FAMILY) {
+        return 0;
+    }
+    let mut written = 0;
+    let mut accounts = std::collections::BTreeSet::new();
+    let characters: Vec<_> = ctx
+        .db
+        .game_character()
+        .iter()
+        .map(|character| (character.guid, character.account_id))
+        .collect();
+    for (guid, account_id) in characters {
+        accounts.insert(account_id);
+        if ctx
+            .db
+            .game_character_client_state()
+            .character_guid()
+            .find(guid)
+            .is_some()
+        {
+            continue;
+        }
+        if let Some(entry) = crate::combat::default_ammo(ctx, guid) {
+            set_ammo(ctx, guid, entry);
+            written += 1;
+        }
+    }
+    for account_id in accounts {
+        if !crate::tutorial::has_row(ctx, account_id) {
+            crate::tutorial::dismiss_all(ctx, account_id);
+            written += 1;
+        }
+    }
+    crate::import_meta::stamp(ctx, BACKFILL_FAMILY, "", "", written);
+    written
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_character_client_state(ctx, character_guid) {

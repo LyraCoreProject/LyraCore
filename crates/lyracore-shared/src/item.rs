@@ -45,6 +45,8 @@ pub enum ItemRefusal {
     RequiredSkill,
     RequiredReputation,
     CantEquipRank,
+    /// The level the item requires.
+    CantEquipLevel(u8),
     PlayerDead,
     BankUnavailable,
     ItemNotUsable,
@@ -73,6 +75,7 @@ impl ItemRefusal {
             Self::RequiredSkill => "item:required_skill",
             Self::RequiredReputation => "item:required_reputation",
             Self::CantEquipRank => "item:cant_equip_rank",
+            Self::CantEquipLevel(_) => "item:cant_equip_level",
             Self::PlayerDead => "item:player_dead",
             Self::BankUnavailable => "item:bank_unavailable",
             Self::ItemNotUsable => "item:item_not_usable",

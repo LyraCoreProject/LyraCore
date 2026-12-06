@@ -540,7 +540,12 @@ pub(super) fn receive(
         if reads_item && reason != ItemRefusal::ItemNotFound {
             let (opcode, body) = codec::build_read_item_failed_raw(item_guids[0]);
             return Rollback::replies(
-                vec![Packet { opcode, body }, item_refusal_packet(reason)],
+                vec![
+                    Packet { opcode, body },
+                    packet(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
+                        Box::new(codec::build_inventory_refusal(reason, item_guids[0], 0)),
+                    )),
+                ],
                 reason.as_tag(),
             );
         }

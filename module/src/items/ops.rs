@@ -33,12 +33,13 @@ pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Resul
     {
         return Ok(());
     }
-    let grant_one = |entry: u32, slot: u8, stack: u32| -> Result<(), String> {
+    // Whether the item was granted: a missing template or a failed property roll skips it.
+    let grant_one = |entry: u32, slot: u8, stack: u32| -> Result<bool, String> {
         let Some(tmpl) = ctx.db.game_item_template().entry().find(entry) else {
-            return Ok(());
+            return Ok(false);
         };
         let Ok(random_property_id) = select_property(ctx, &tmpl) else {
-            return Ok(());
+            return Ok(false);
         };
         crate::ItemInstance::insert(
             ctx,
@@ -57,7 +58,7 @@ pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Resul
                 item_text_id: 0,
             },
         );
-        Ok(())
+        Ok(true)
     };
     let race_class: u16 = ctx
         .db
@@ -84,19 +85,21 @@ pub(crate) fn grant_starter_item(ctx: &ReducerContext, owner_guid: u64) -> Resul
             let Some(tmpl) = ctx.db.game_item_template().entry().find(entry) else {
                 continue;
             };
+            let granted =
+                match resolve_equip_slot(tmpl.inventory_type, false, |s| occupied.contains(&s)) {
+                    Some(eq) => {
+                        occupied.insert(eq);
+                        grant_one(entry, eq, count)?
+                    }
+                    None => {
+                        let slot = backpack;
+                        backpack += 1;
+                        grant_one(entry, slot, count)?
+                    }
+                };
             // vmangos StoreNewItemInBestSlots sets a starting projectile as the chosen ammunition.
-            if tmpl.inventory_type == super::rules::invtype::AMMO {
+            if granted && tmpl.inventory_type == super::rules::invtype::AMMO {
                 crate::client_state::set_ammo(ctx, owner_guid, entry);
-            }
-            match resolve_equip_slot(tmpl.inventory_type, false, |s| occupied.contains(&s)) {
-                Some(eq) => {
-                    occupied.insert(eq);
-                    grant_one(entry, eq, count)?;
-                }
-                None => {
-                    grant_one(entry, backpack, count)?;
-                    backpack += 1;
-                }
             }
         }
         return Ok(());
