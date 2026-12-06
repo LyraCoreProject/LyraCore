@@ -18,6 +18,8 @@ const OPTION: u32 = 5_117_100;
 const GREETING_TEXT: u32 = 5_117_200;
 const DELAY_MS: u32 = 8000;
 const GOSSIP_HELLO: u32 = 0x17b;
+const GOSSIP_MESSAGE: u16 = 0x17d;
+const NEW_TAXI_PATH: u16 = 0x1af;
 
 fn stage(name: &str) -> (Standalone, u64) {
     let mut shard = Standalone::start(name);
@@ -302,6 +304,99 @@ fn a_gossip_menu_script_runs_when_the_menu_opens_with_its_greeting() {
     .unwrap();
 
     assert_stands(&shard, npc, 5, "the greeting's script never ran");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_hello_that_only_teaches_a_flight_path_starts_no_greeting_script() {
+    let (shard, npc) = stage("gossip-script-taxi-hello");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET movement_flags = 0, unit_flags = 0 WHERE guid = {CHARACTER}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+        npc_flags::GOSSIP | npc_flags::TAXI
+    ));
+    // A quest would keep the menu open.
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_quest WHERE creature_entry = {SCENARIO_QUESTGIVER_ENTRY}"
+    ));
+    shard.assert_sql(&format!(
+        "DELETE FROM game_gossip_menu WHERE entry = {SCENARIO_QUESTGIVER_ENTRY}"
+    ));
+    shard.insert_row(
+        "game_gossip_menu",
+        &[
+            ("entry", &SCENARIO_QUESTGIVER_ENTRY),
+            ("text_id", &GREETING_TEXT),
+        ],
+    );
+    shard.insert_row(
+        "game_gossip_option",
+        &[
+            ("row_id", &OPTION),
+            ("entry", &SCENARIO_QUESTGIVER_ENTRY),
+            ("text", &"I need a ride."),
+            ("action", &gossip_option::TAXI),
+        ],
+    );
+    let at = shard
+        .query_rows(&format!(
+            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {npc}"
+        ))
+        .remove(0);
+    let coordinate = |column: &str| at[column].parse::<f32>().unwrap();
+    shard.insert_row(
+        "game_taxi_node",
+        &[
+            ("id", &5_117_300),
+            ("client_node_id", &100),
+            ("map_id", &at["map_id"].parse::<u32>().unwrap()),
+            ("x", &coordinate("x")),
+            ("y", &(coordinate("y") + 1.0)),
+            ("z", &coordinate("z")),
+            ("name", &"Greeting fixture"),
+            ("mount_display_alliance", &1147),
+        ],
+    );
+    shard.insert_row(
+        "game_gossip_script",
+        &[
+            ("id", &1),
+            ("scope", &gossip_script_scope::ENTRY_GREETING),
+            ("owner", &SCENARIO_QUESTGIVER_ENTRY),
+            ("text_id", &GREETING_TEXT),
+            ("script_id", &GREETING_SCRIPT),
+        ],
+    );
+    // The late command keeps a started run in the table.
+    let steps = format!(
+        "{}~60000,0,3,source>optional-selected,set-stand-state:8",
+        stand(5)
+    );
+    load_scripts(&shard, &[(ScriptTable::Gossip, GREETING_SCRIPT, steps)]);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([1])).unwrap();
+    wire.drain_packets();
+    let mut hello = || {
+        wire.call(
+            "native_world_receive",
+            json!([GOSSIP_HELLO, npc.to_le_bytes().to_vec()]),
+        )
+        .unwrap()
+        .packets()
+        .iter()
+        .filter_map(|packet| packet.opcode)
+        .filter(|opcode| [NEW_TAXI_PATH, GOSSIP_MESSAGE].contains(opcode))
+        .collect::<Vec<_>>()
+    };
+
+    assert_eq!(hello(), [NEW_TAXI_PATH], "the first hello only teaches");
+    assert_eq!(runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT), 0);
+
+    assert_eq!(hello(), [GOSSIP_MESSAGE]);
+    assert_eq!(runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT), 1);
 }
 
 #[test]

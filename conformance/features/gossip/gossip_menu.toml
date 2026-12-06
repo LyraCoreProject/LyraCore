@@ -16,6 +16,7 @@ tests = [
     { path = "module/tests/gossip_greeting.rs", function = "a_replacement_menu_selects_its_greeting_by_condition_too", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_gossip_option_script_runs_when_the_option_is_chosen", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_gossip_menu_script_runs_when_the_menu_opens_with_its_greeting", rung = "durable_module" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_hello_that_only_teaches_a_flight_path_starts_no_greeting_script", rung = "durable_module" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "a_kept_script_writes_its_row_and_a_script_that_cannot_start_is_a_finding", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "an_option_keeps_its_point_of_interest_and_female_label_beside_its_row", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/npc.rs", function = "gossip_poi_bytes_follow_the_5875_field_order", rung = "unit" },
@@ -57,10 +58,10 @@ symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.menu-script confirms it. conformance/vmangos-port-census/gossip.md holds the 8 before the change."
 
 [[known_gaps]]
-description = "A greeting's script starts when the Module picks the greeting, so a gossip hello that only teaches a taxi node and shows no menu still starts it. vmangos returns before Player::GetGossipTextId there."
-path = "module/src/gossip.rs"
-symbol = "open_entry_greeting"
-evidence = "Source reading, not measured; no menu at the pin has both. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Player.cpp Player::SendPreparedGossip."
+description = "A quest giver hello starts no greeting script. vmangos runs the gossip hello flow there, which reaches Player::GetGossipTextId when the Character has no quest to see, or two or more at a creature without the gossip flag. 1 source creature template with a scripted greeting is a quest giver (11064), and it also has the gossip flag."
+path = "module/src/native/quest.rs"
+symbol = "receive"
+evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 QuestHandler.cpp WorldSession::HandleQuestgiverHelloOpcode, Player.cpp Player::SendPreparedGossip and Player::SendPreparedQuest."
 
 [[known_gaps]]
 description = "gossip.option-action selected 14: Unsupported service actions stay unavailable."
