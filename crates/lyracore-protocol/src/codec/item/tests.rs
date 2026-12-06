@@ -50,6 +50,24 @@ fn a_not_in_combat_refusal_sends_equip_err_not_in_combat() {
 }
 
 #[test]
+fn a_level_refusal_sends_equip_err_cant_equip_level_i_with_the_required_level() {
+    let reply = build_inventory_refusal(ItemRefusal::CantEquipLevel(20), 0x4000_0000_0000_0007, 0);
+    assert_eq!(
+        framed(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
+            Box::new(reply)
+        )),
+        [
+            0x00, 0x18, 0x12, 0x01, // size 24 (big endian), opcode 0x0112
+            0x01, // EQUIP_ERR_CANT_EQUIP_LEVEL_I
+            0x14, 0x00, 0x00, 0x00, // required level 20
+            0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, // item guid
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // no second item
+            0x00, // bag type subclass
+        ]
+    );
+}
+
+#[test]
 fn a_cant_carry_more_refusal_sends_equip_err_cant_carry_more_of_this() {
     let reply = build_inventory_refusal(ItemRefusal::CantCarryMore, 0x4000_0000_0000_0007, 0);
     assert_eq!(
@@ -889,4 +907,20 @@ fn item_guid_allocation_bits_survive_item_and_container_wire_updates() {
                 .any(|bytes| bytes == guid.to_le_bytes()));
         }
     }
+}
+
+#[test]
+fn a_page_text_response_is_the_page_id_the_c_string_text_and_the_next_page() {
+    assert_eq!(
+        build_page_text_query_response(0x0102, "Hi\0lost", 7),
+        (0x005B, vec![0x02, 0x01, 0, 0, b'H', b'i', 0, 7, 0, 0, 0])
+    );
+}
+
+#[test]
+fn a_read_item_ok_is_the_item_guid() {
+    assert_eq!(
+        build_read_item_ok_raw(0x4000_0000_0000_0007),
+        (0x00AE, vec![7, 0, 0, 0, 0, 0, 0, 0x40])
+    );
 }

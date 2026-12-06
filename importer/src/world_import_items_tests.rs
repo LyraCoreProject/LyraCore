@@ -43,6 +43,24 @@ fn offers(rows: &[Row]) -> Vec<[i128; 7]> {
 use rusqlite::types::Value::{Integer as N, Real as F, Text};
 use std::collections::HashSet;
 
+/// Pages 1 to 3 loop back on themselves, 7 points at a page the source lacks, 9 ends a chain.
+fn page_text_rows() -> [[(&'static str, rusqlite::types::Value); 3]; 5] {
+    let page = |entry, text: &str, next_page| {
+        [
+            ("entry", N(entry)),
+            ("text", Text(text.into())),
+            ("next_page", N(next_page)),
+        ]
+    };
+    [
+        page(1, "One", 2),
+        page(2, "Two", 3),
+        page(3, "Three", 1),
+        page(7, "Seven", 8),
+        page(9, "Nine", 0),
+    ]
+}
+
 fn item_source() -> WorldSource {
     let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank";
     let mut names = numeric
@@ -100,6 +118,7 @@ fn item_source() -> WorldSource {
             ("itemflags", N(0)),
         ]
     };
+    let pages = page_text_rows();
     let direct = offer(100, 1001, 1);
     let shared = offer(7, 1000, 2);
     let forbidden = offer(7, 1002, 3);
@@ -224,6 +243,16 @@ fn item_source() -> WorldSource {
                 ("patch_max", N(10)),
             ]],
         },
+        FixtureTable {
+            name: "page_text",
+            columns: &[
+                ("entry", "INTEGER"),
+                ("text", "TEXT"),
+                ("next_page", "INTEGER"),
+            ],
+            key: &["entry"],
+            rows: &pages.each_ref().map(|row| row.as_slice()),
+        },
     ])
     .unwrap()
 }
@@ -240,7 +269,7 @@ fn vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_off
         "full-world",
     ]);
     let plan = build_vmangos_plan(&source, &args).unwrap();
-    assert_eq!(plan.stamps, [("items", 2)]);
+    assert_eq!(plan.stamps, [("items", 7)]);
     let items = loaded(&plan, "game_item_template");
     assert_eq!(items.len(), 2);
     assert_eq!(int(named(items, "Fixture broth"), "spellid_1"), 500);
@@ -250,6 +279,31 @@ fn vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_off
     );
     assert!(loaded(&plan, "game_creature_loot").is_empty());
     assert!(plan.steps(&args).unwrap().is_empty());
+}
+
+#[test]
+fn page_text_keeps_every_page_and_cuts_the_link_that_closes_a_loop() {
+    let source = item_source();
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "items",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = build_vmangos_plan(&source, &args).unwrap();
+    // Page 3 pointed back at page 1; page 7's next page 8 is not in the source and stays.
+    assert_eq!(
+        crate::load::loaded_text(&plan.loads, "game_page_text"),
+        [
+            "page_id=1,text='One',next_page=2",
+            "page_id=2,text='Two',next_page=3",
+            "page_id=3,text='Three',next_page=0",
+            "page_id=7,text='Seven',next_page=8",
+            "page_id=9,text='Nine',next_page=0",
+        ]
+    );
 }
 
 fn edit_source(source: &WorldSource, sql: &str) {
@@ -681,7 +735,7 @@ fn pool_weights_check_the_catalogue_the_same_plan_loads_instead_of_the_shard() {
 pub(crate) fn sample_loads() -> Vec<TableLoad> {
     let source = item_source();
     edit_source(&source, "UPDATE creature_loot_template SET item = 1001");
-    item_loads(
+    let mut loads = item_loads(
         build_items_and_loot(
             &source,
             &HashMap::from([(100, 3)]),
@@ -690,5 +744,7 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
             &HashSet::new(),
         )
         .unwrap(),
-    )
+    );
+    loads.push(page_text_load(&source).unwrap());
+    loads
 }

@@ -40,6 +40,7 @@ pub fn init(ctx: &ReducerContext) {
     grant_tester_kit(ctx);
     crate::items::seed_compatibility_enchantments(ctx);
     arm_interval_schedules(ctx);
+    crate::client_state::stamp_backfilled(ctx);
 }
 
 /// Runs after `seed_curated_content`, which writes the starting spell kit the Tester learns.
