@@ -81,13 +81,12 @@ fn compose(
     request: RealmChatRequest,
     audience: impl FnOnce(&RealmChatRequest) -> Result<ChatAudience, ChatRefusal>,
 ) -> Result<RealmChatLine, ChatRefusal> {
-    let message = if request.language == language::ADDON {
-        crate::chat::addon_payload(&request.message)
-    } else {
-        crate::chat::normalized_message(&request.message)
-    }
-    .ok_or(ChatRefusal::EmptyMessage)?;
-    let language = speakable_language(request.kind, request.speaker.race, request.language)?;
+    let (message, language) = line_text(
+        request.kind,
+        request.speaker.race,
+        request.language,
+        &request.message,
+    )?;
     let audience = audience(&request)?;
     let chat_tag = if request.kind == chat_kind::IGNORED {
         chat_tag::NONE
@@ -104,6 +103,23 @@ fn compose(
         recipients: audience.recipients,
         ignorable: audience.ignorable,
     })
+}
+
+/// A chat line's text and the language it is heard in, or the Refusal its speaker gets. The World
+/// Shard runs it before a Realm chat line leaves, and the Realm Shard again.
+pub(crate) fn line_text(
+    kind: u8,
+    race: u8,
+    language: u32,
+    message: &str,
+) -> Result<(String, u32), ChatRefusal> {
+    let message = if language == language::ADDON {
+        crate::chat::addon_payload(message)
+    } else {
+        crate::chat::normalized_message(message)
+    }
+    .ok_or(ChatRefusal::EmptyMessage)?;
+    Ok((message, speakable_language(kind, race, language)?))
 }
 
 fn audience(
