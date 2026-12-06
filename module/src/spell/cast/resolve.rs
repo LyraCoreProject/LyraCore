@@ -28,8 +28,9 @@ use crate::spell::{
     E_NEXT_SWING, E_SCRIPTED, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_TAME_CREATURE,
     E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME, SPELL_ATTR_PASSIVE,
     SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET,
-    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA,
-    T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
+    T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY, T_TARGET_ANY,
+    T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use crate::{
     game_aura, game_global_cooldown, game_pending_cast, game_school_lockout, game_spell,
@@ -307,6 +308,7 @@ pub(crate) enum CastOrigin {
     /// A Proc or periodic trigger of an Aura; `source_spell` is the Aura's spell.
     AuraTriggered {
         source_spell: u32,
+        periodic: bool,
     },
     DeadCreatureCallbackTriggered,
     ChanceOnHit,
@@ -326,6 +328,18 @@ impl CastOrigin {
         )
     }
 
+    /// vmangos `Spell::IsNeedSendToClient`: a periodic trigger's cast sends SMSG_SPELL_START and
+    /// SMSG_SPELL_GO only when its spell has a visual, channels or travels.
+    fn sends_launch(self, hdr: &Spell) -> bool {
+        match self {
+            Self::Unseen => false,
+            Self::AuraTriggered { periodic: true, .. } => {
+                hdr.visual_id != 0 || hdr.channelled() || hdr.speed_yps > 0.0
+            }
+            _ => true,
+        }
+    }
+
     // Simplifies vmangos Spell::m_canTrigger; see the ledger gap in spell_cast_kinds.toml.
     fn can_trigger(self, hdr: &Spell) -> bool {
         match self {
@@ -339,7 +353,7 @@ impl CastOrigin {
     /// marked NOT_A_PROC. A flying Spell is not one: vmangos `DoSpellHitOnUnit` starts combat for
     /// it on impact.
     fn raised_by_proc(self, ctx: &ReducerContext, hdr: &Spell) -> bool {
-        let Self::AuraTriggered { source_spell } = self else {
+        let Self::AuraTriggered { source_spell, .. } = self else {
             return false;
         };
         hdr.attributes_ex_3 & crate::spell::tables::SPELL_ATTR_EX3_NOT_A_PROC == 0
@@ -583,7 +597,7 @@ fn reagents_are_paid_elsewhere(ctx: &ReducerContext, origin: CastOrigin) -> bool
         | CastOrigin::ChanceOnHit
         | CastOrigin::Unseen => true,
         CastOrigin::Direct(_) => false,
-        CastOrigin::AuraTriggered { source_spell } => has_first_reagent(ctx, source_spell),
+        CastOrigin::AuraTriggered { source_spell, .. } => has_first_reagent(ctx, source_spell),
     }
 }
 
@@ -1027,7 +1041,7 @@ fn launch_cast<'a>(
         )
     };
     // A queued strike sends its GO when its swing fires.
-    if !queues_next_swing(&spell.effects) && !matches!(origin, CastOrigin::Unseen) {
+    if !queues_next_swing(&spell.effects) && origin.sends_launch(hdr) {
         crate::native::spell::cast_launch(ctx, &row, request.dest, &targets.go_units());
     }
     Launched { targets, row }
@@ -1614,12 +1628,55 @@ pub(crate) fn cast_aura_triggered(
     level: u8,
     target_guid: u64,
 ) -> Result<(), CastGateRefusal> {
+    cast_aura_trigger(
+        ctx,
+        source_spell,
+        caster_guid,
+        spell_id,
+        level,
+        target_guid,
+        false,
+    )
+}
+
+/// The cast of a periodic trigger Aura's tick, a channel's or a Ground Area's.
+pub(crate) fn cast_periodic_trigger(
+    ctx: &ReducerContext,
+    source_spell: u32,
+    caster_guid: u64,
+    spell_id: u32,
+    level: u8,
+    target_guid: u64,
+) -> Result<(), CastGateRefusal> {
+    cast_aura_trigger(
+        ctx,
+        source_spell,
+        caster_guid,
+        spell_id,
+        level,
+        target_guid,
+        true,
+    )
+}
+
+fn cast_aura_trigger(
+    ctx: &ReducerContext,
+    source_spell: u32,
+    caster_guid: u64,
+    spell_id: u32,
+    level: u8,
+    target_guid: u64,
+    periodic: bool,
+) -> Result<(), CastGateRefusal> {
     let spell = LoadedSpell::load(ctx, spell_id)?;
     cast_triggered_with_origin(
         ctx,
         &CastRequest::new(caster_guid, spell_id, level, target_guid),
         &spell,
-        CastOrigin::AuraTriggered { source_spell },
+        CastOrigin::AuraTriggered {
+            source_spell,
+            periodic,
+        },
     )
 }
 
@@ -2147,9 +2204,7 @@ impl GateCheck<'_> {
             CastGate::TargetFaction => {
                 check_target_faction(ctx, caster, effects, target_guid, spell_id)
             }
-            CastGate::TargetImmunity => {
-                check_target_aura_state(ctx, spell, caster.guid, target_guid)
-            }
+            CastGate::TargetImmunity => check_target_aura_state(ctx, spell, caster.guid, request),
             CastGate::Behind => self.check_behind(),
             CastGate::GroundPointLineOfSight
                 if aims_at_ground_point
@@ -2413,6 +2468,7 @@ fn is_area_effect(effects: &[SpellEffect]) -> bool {
                 | T_TARGET_GROUP_CLASS
                 | T_GROUND_AREA
                 | T_GROUND_AREA_AT_CASTER
+                | T_GROUND_AREA_AT_TARGET_POSITION
         )
     })
 }
@@ -2982,8 +3038,16 @@ fn check_target_aura_state(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
     caster_guid: u64,
-    target_guid: u64,
+    request: &CastRequest,
 ) -> Result<(), CastGateRefusal> {
+    // vmangos `PrepareForSpellSystem` aims a cast that names no unit, item or ground point at its
+    // caster (TARGET_FLAG_SELF).
+    let target_guid =
+        if request.target_guid == 0 && request.dest.is_none() && request.item_target.is_none() {
+            caster_guid
+        } else {
+            request.target_guid
+        };
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let Some(target) = (target_guid != 0)
         .then(|| ctx.db.game_world_entity().guid().find(target_guid))
@@ -3001,7 +3065,7 @@ fn check_target_aura_state(
         ))
     };
     if crate::spell::refuses_helpful_spell(ctx, caster_guid, target_guid, hdr, effects) {
-        return refusal("mechanic");
+        return refusal("mechanic or dispel type");
     }
     if !crate::spell::spell_is_harmful(hdr, effects)
         && crate::spell::school_refuses_spell(ctx, caster_guid, &target, hdr, false)
@@ -3587,6 +3651,7 @@ mod companion_los_tests {
             assert!(targets_unit(target));
         }
         assert!(!targets_unit(T_GROUND_AREA_AT_CASTER));
+        assert!(!targets_unit(T_GROUND_AREA_AT_TARGET_POSITION));
         assert!(!targets_unit(T_SELF));
         assert!(!targets_unit(T_SCRIPTED));
     }
@@ -3995,5 +4060,50 @@ mod hit_table_tests {
             table(2, true, crate::spell::A_MOD_SPEED),
             Some(HitTable::Weapon { ranged: false })
         );
+    }
+}
+
+#[cfg(test)]
+mod launch_packet_tests {
+    use super::*;
+
+    fn periodic() -> CastOrigin {
+        CastOrigin::AuraTriggered {
+            source_spell: 13810,
+            periodic: true,
+        }
+    }
+
+    #[test]
+    fn a_periodic_trigger_with_no_visual_channel_or_speed_sends_no_launch() {
+        let dummy = Spell::blank(18350, "Dummy Trigger");
+        assert!(!periodic().sends_launch(&dummy));
+        let shown = [
+            Spell {
+                visual_id: 1,
+                ..dummy.clone()
+            },
+            Spell {
+                cast_flags: CAST_FLAG_CHANNELED,
+                ..dummy.clone()
+            },
+            Spell {
+                speed_yps: 20.0,
+                ..dummy.clone()
+            },
+        ];
+        assert!(shown.iter().all(|hdr| periodic().sends_launch(hdr)));
+    }
+
+    #[test]
+    fn a_proc_or_other_triggered_cast_still_sends_its_launch() {
+        let dummy = Spell::blank(18350, "Dummy Trigger");
+        let proc = CastOrigin::AuraTriggered {
+            source_spell: 13810,
+            periodic: false,
+        };
+        assert!(proc.sends_launch(&dummy));
+        assert!(CastOrigin::Triggered.sends_launch(&dummy));
+        assert!(!CastOrigin::Unseen.sends_launch(&dummy));
     }
 }

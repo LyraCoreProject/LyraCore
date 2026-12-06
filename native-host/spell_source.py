@@ -210,8 +210,9 @@ def check_spell_source_behavior(host):
         assert host.rows(f'SELECT power FROM game_world_entity WHERE guid = {a}') == [[100]]
         host.sql(f'DELETE FROM game_aura WHERE spell_id = {channel}')
 
+    # The real 7268 has visual 268 and speed 20, so vmangos sends each periodic launch.
     missile = spell(spell_id=7268, name="'Arcane Missile'", flags=0x80, kind=1, amount=24,
-                    coefficient=0.132, range_yd=30, school_mask=64)
+                    coefficient=0.132, range_yd=30, school_mask=64, visual_id=268, speed_yps=20)
     missiles = spell(spell_id=5143, name="'Arcane Missiles'", flags=0x80, kind=0x93,
                      cast_flags=0x80, range_yd=30, duration_ms=3000, cost=85, school_mask=64)
     host.sql(f'UPDATE game_spell_effect SET target = 1 WHERE spell_id = {missile}')

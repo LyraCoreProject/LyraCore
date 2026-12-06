@@ -294,7 +294,11 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
 pub(crate) fn owes_last_tick(aura: &Aura) -> bool {
     matches!(
         aura.eff_kind,
-        A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_PERIODIC_ENERGIZE | A_PERIODIC_TRIGGER
+        A_PERIODIC_DAMAGE
+            | A_PERIODIC_HEAL
+            | A_PERIODIC_ENERGIZE
+            | A_PERIODIC_TRIGGER
+            | A_PERIODIC_SELF_TRIGGER
     ) && aura.period_ms > 0
         && aura.next_tick_micros != 0
         && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch()
@@ -369,6 +373,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     let mut channel_fires: Vec<(u32, u64, u32, u8, u64)> = Vec::new();
     let mut channel_end: Vec<u64> = Vec::new();
     let mut charm_ticks: Vec<u64> = Vec::new();
+    let mut self_triggers: Vec<u64> = Vec::new();
     let mut targets_gone: Vec<(u64, u32)> = Vec::new();
     let now = crate::time::now(ctx);
     for a in &due {
@@ -709,6 +714,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     ));
                 }
             }
+            A_PERIODIC_SELF_TRIGGER => self_triggers.push(a.id),
             // A charm Aura ticks for its heartbeat resist and the charmed Character's action.
             A_CONTROL => charm_ticks.push(a.id),
             _ => {}
@@ -775,7 +781,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         {
             continue;
         }
-        let result = cast_aura_triggered(
+        let result = cast_periodic_trigger(
             ctx,
             source_spell,
             caster_guid,
@@ -793,10 +799,45 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
             }
         }
     }
+    for aura in self_triggers
+        .into_iter()
+        .filter_map(|id| auras.id().find(id))
+    {
+        fire_self_trigger(ctx, &aura);
+    }
 
     TickBreaks {
         damaged: dot_damaged,
         absorbed: dot_absorbed,
+    }
+}
+
+/// vmangos `Aura::TriggerSpell` for a persistent area Aura: the unit holding the Aura casts the
+/// trigger spell at itself.
+fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
+    let trigger_spell = aura.eff_p1 as u32;
+    let Some(unit) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(aura.target_guid)
+        .filter(|unit| !unit.dead && trigger_spell != 0)
+    else {
+        return;
+    };
+    let level = unit.level.min(u32::from(u8::MAX)) as u8;
+    if let Err(e) = cast_periodic_trigger(
+        ctx,
+        aura.spell_id,
+        unit.guid,
+        trigger_spell,
+        level,
+        unit.guid,
+    ) {
+        log::info!(
+            "periodic trigger: unit {}'s trigger {trigger_spell} did not resolve: {e}",
+            unit.guid
+        );
     }
 }
 
@@ -977,6 +1018,7 @@ mod expiry_tests {
             A_PERIODIC_HEAL,
             A_PERIODIC_ENERGIZE,
             A_PERIODIC_TRIGGER,
+            A_PERIODIC_SELF_TRIGGER,
         ];
         for kind in kinds {
             assert!(owes_last_tick(&periodic(kind, 20_000_000)));
