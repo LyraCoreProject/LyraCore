@@ -3,8 +3,8 @@ mod support;
 use lyracore_package_delta::fixture_ids::{
     FIXTURE_BLADE, SCENARIO_QUEST, SCENARIO_QUESTGIVER_ENTRY, SCENARIO_VENDOR_ENTRY,
 };
+use lyracore_shared::condition::ConditionKind;
 use lyracore_shared::constants::{gossip_option, npc_flags};
-use lyracore_shared::gossip::ConditionKind;
 use support::Standalone;
 
 const OPTION: u32 = 509_9001;

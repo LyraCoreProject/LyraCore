@@ -367,23 +367,19 @@ fn melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -
 fn base_melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -> (u32, u32) {
     let disarmed = crate::spell::is_disarmed(ctx, attacker.guid);
     if !attacker.is_player() {
+        if let Some((min, max)) = crate::creatures::pet_swing_range(ctx, attacker) {
+            let pct = if disarmed {
+                crate::spell::DISARM_SWING_RETAINED_PCT
+            } else {
+                100
+            };
+            return (min * pct / 100, max * pct / 100);
+        }
         let tmpl = ctx.db.game_creature_template().entry().find(attacker.entry);
         let (base_min, base_max) = match &tmpl {
             Some(t) if t.damage_max > 0 => (t.damage_min, t.damage_max),
             _ => (CREATURE_MELEE_MIN, CREATURE_MELEE_MAX),
         };
-        let (base_min, base_max) =
-            match (&tmpl, crate::creatures::live_pet_kind(ctx, attacker.guid)) {
-                (Some(t), crate::creatures::PetKind::Hunter { .. }) => {
-                    crate::creatures::scale_creature_damage_for_level(
-                        base_min,
-                        base_max,
-                        t.level,
-                        attacker.level,
-                    )
-                }
-                _ => (base_min, base_max),
-            };
         let stats = tmpl
             .as_ref()
             .and_then(|t| crate::creatures::catalogue::level_stats(ctx, t, attacker.level));
@@ -732,8 +728,9 @@ pub(crate) fn roll_swing_with_range(
     if crate::creatures::eventai::movement::returning_home(ctx, target.guid) {
         return (0, AttackOutcome::Evade, 0);
     }
+    let school_mask = attacker.melee_school_mask();
     // vmangos refuses a white swing in CalculateMeleeDamage and a queued strike in SpellHitResult.
-    if crate::spell::immune_to_school(ctx, target, SCHOOL_MASK_PHYSICAL) {
+    if crate::spell::immune_to_school(ctx, target, school_mask) {
         return (0, AttackOutcome::Immune, 0);
     }
     let (outcome, table) = roll_attack(
@@ -749,12 +746,17 @@ pub(crate) fn roll_swing_with_range(
         weapon: crate::conformance_rolls::draw(ctx, stream),
         block: crate::conformance_rolls::draw(ctx, stream) % 10_000,
     };
-    let defender = Defender {
-        taken: crate::spell::bonuses::WeaponDamageTaken::of(ctx, target.guid),
-        armor_pct: armor_mitigation_pct(
+    let armor_pct = if school_mask == SCHOOL_MASK_PHYSICAL {
+        armor_mitigation_pct(
             crate::modifiers::effective_armor(ctx, target),
             attacker.level,
-        ),
+        )
+    } else {
+        0
+    };
+    let defender = Defender {
+        taken: crate::spell::bonuses::WeaponDamageTaken::of(ctx, target.guid, school_mask),
+        armor_pct,
         block_value: defender_block_value(ctx, target),
     };
     resolve_swing(

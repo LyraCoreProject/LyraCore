@@ -20,9 +20,9 @@ use crate::battleground::tables::{
     game_battleground_text, game_battlemaster,
 };
 use crate::creatures::catalogue::{
-    game_creature_defense, game_creature_display, game_creature_equipment,
-    game_creature_level_stats, game_display_combat_reach, game_pet_create_spell,
-    game_pet_level_stats,
+    game_creature_charm_spell, game_creature_defense, game_creature_display,
+    game_creature_equipment, game_creature_level_stats, game_display_combat_reach,
+    game_pet_create_spell, game_pet_level_stats, game_pet_owner_aura, game_pet_teach_spell,
 };
 use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
 use crate::creatures::population::{
@@ -32,11 +32,12 @@ use crate::form::tables::{game_form, game_form_spell};
 use crate::game_events::mail::game_event_mail;
 use crate::game_events::{
     game_event, game_event_creature_data, game_event_link, game_event_pool, game_event_quest,
-    game_event_status, game_event_vendor_item,
+    game_event_status,
 };
 use crate::gameobject::{
     game_gameobject_pool, game_gameobject_pool_link, game_gameobject_pool_member,
-    game_gameobject_ritual, game_gameobject_template, game_gameobject_trap,
+    game_gameobject_ritual, game_gameobject_script_start, game_gameobject_summoned_spawn,
+    game_gameobject_template, game_gameobject_trap,
 };
 use crate::gossip::game_gossip_script;
 use crate::items::tables::{game_durability_cost, game_durability_quality, game_vendor_stock};
@@ -270,6 +271,10 @@ pub(super) fn load(
                 row.id > 0 && row.creature_entry < OPERATOR_TEMPLATE_ID_FLOOR
             })
         }
+        (PET_FAMILY, "game_creature_charm_spell") => {
+            keyed!(db, mode, rows, game_creature_charm_spell.id, |row| row.id
+                > 0)
+        }
         (PET_FAMILY, "game_pet_create_spell") => keyed!(
             db,
             mode,
@@ -279,6 +284,12 @@ pub(super) fn load(
         ),
         (PET_FAMILY, "game_pet_level_stats") => {
             keyed!(db, mode, rows, game_pet_level_stats.id, |row| row.id > 0)
+        }
+        (PET_FAMILY, "game_pet_owner_aura") => {
+            keyed!(db, mode, rows, game_pet_owner_aura.id, |row| row.id > 0)
+        }
+        (PET_FAMILY, "game_pet_teach_spell") => {
+            keyed!(db, mode, rows, game_pet_teach_spell.id, |row| row.id > 0)
         }
         (GLOBALS_FAMILY, table) => whole_globals_table(db, table, mode, rows),
         (CREATURE_FAMILY, "game_creature_spawn") => {
@@ -614,6 +625,14 @@ fn gameobject_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Res
                 .entry
                 > 0)
         }
+        "game_gameobject_script_start" => {
+            keyed!(db, mode, rows, game_gameobject_script_start.entry, |_| true)
+        }
+        "game_gameobject_summoned_spawn" => {
+            keyed!(db, mode, rows, game_gameobject_summoned_spawn.guid, |_| {
+                true
+            })
+        }
         "game_gameobject_pool" => {
             if mode == LoadMode::Clear {
                 clear_pool_members_and_links(db);
@@ -647,7 +666,6 @@ fn event_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
         "game_event_link" => keyed!(db, mode, rows, game_event_link.link_id, |_| true),
         "game_event_pool" => keyed!(db, mode, rows, game_event_pool.pool_id, |_| true),
         "game_event_quest" => keyed!(db, mode, rows, game_event_quest.quest_entry, |_| true),
-        "game_event_vendor_item" => keyed!(db, mode, rows, game_event_vendor_item.id, |_| true),
         "game_event_creature_data" => {
             keyed!(db, mode, rows, game_event_creature_data.data_id, |_| true)
         }

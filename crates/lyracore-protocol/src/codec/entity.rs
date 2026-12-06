@@ -94,6 +94,16 @@ pub struct EntityView {
     pub auras: Vec<update_mask::AuraSlot>,
     /// A creature's main hand, off hand and ranged virtual items; a Character's stay unwritten.
     pub virtual_items: [VirtualItemView; 3],
+    /// UNIT_NPC_EMOTESTATE; a Character's stays unwritten.
+    pub emote_state: u32,
+    /// A creature's bounding radius and combat reach; a Character's stay unwritten.
+    pub model_extents: Option<ModelExtents>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelExtents {
+    pub bounding_radius: f32,
+    pub combat_reach: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -404,7 +414,23 @@ fn build_unit_create_object(
             .set_u32(idx::UNIT_BYTES_2, entity.unit_bytes_2)
             .set_u32(idx::UNIT_DYNAMIC_FLAGS, entity.dynamic_flags)
             .set_u32(idx::UNIT_NPC_FLAGS, entity.npc_flags);
-        if entity.owner_guid != 0 {
+        if entity.unit_bytes_1 != 0 {
+            fields.set_u32(idx::UNIT_BYTES_1, entity.unit_bytes_1);
+        }
+        if entity.emote_state != 0 {
+            fields.set_u32(idx::UNIT_NPC_EMOTESTATE, entity.emote_state);
+        }
+        if let Some(extents) = entity.model_extents {
+            fields
+                .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
+                .set_f32(idx::UNIT_COMBATREACH, extents.combat_reach);
+        }
+        // A creature a Character charmed carries UNIT_FLAG_PLAYER_CONTROLLED; no pet does.
+        if entity.owner_guid != 0
+            && entity.unit_flags & lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED != 0
+        {
+            fields.set_u64(idx::UNIT_CHARMEDBY, entity.owner_guid);
+        } else if entity.owner_guid != 0 {
             fields
                 .set_u64(idx::UNIT_SUMMONEDBY, entity.owner_guid)
                 .set_u64(idx::UNIT_CREATEDBY, entity.owner_guid);

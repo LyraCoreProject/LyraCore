@@ -248,6 +248,8 @@ pub struct AcceptanceRequirements {
     pub min_reputation: Option<ReputationRequirement>,
     /// Met below this reputation value.
     pub max_reputation: Option<ReputationRequirement>,
+    /// vmangos `RequiredCondition`, held by the Character with no source; 0 for none.
+    pub condition_id: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,6 +294,8 @@ pub trait QuestHistory {
     fn reputation(&self, faction_id: u32) -> i32;
     /// vmangos `GetSkillValue`: with temporary and permanent bonuses; zero when unlearned.
     fn skill_value(&self, skill_line: u32) -> u32;
+    /// Whether the Character meets the Condition `condition_id`; an unavailable one is not met.
+    fn condition_met(&self, condition_id: u32) -> bool;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -316,6 +320,7 @@ pub enum AcceptanceRefusal {
     Prerequisite,
     AlreadyTaken,
     Skill,
+    Condition,
     Reputation,
 }
 
@@ -354,6 +359,9 @@ pub fn acceptance(
     }
     if !skill_met(requirements, history) {
         return Err(AcceptanceRefusal::Skill);
+    }
+    if !condition_met(requirements, history) {
+        return Err(AcceptanceRefusal::Condition);
     }
     if !reputation_met(requirements, history) {
         return Err(AcceptanceRefusal::Reputation);
@@ -399,6 +407,7 @@ pub fn start_sighting(
             ZeroMask::AdmitsAll,
         )
         && skill_met(requirements, history)
+        && condition_met(requirements, history)
         && exclusive_group_open(requirements, history)
         && reputation_met(requirements, history)
         && prerequisites_met(requirements, history)
@@ -424,6 +433,10 @@ fn rewarded_repeatable(requirements: &AcceptanceRequirements, existing: Option<A
     requirements.repeatable
         && requirements.quest_flags & QUEST_FLAG_DELIVER_MORE == 0
         && existing.is_some_and(|attempt| attempt.rewarded)
+}
+
+fn condition_met(requirements: &AcceptanceRequirements, history: &impl QuestHistory) -> bool {
+    requirements.condition_id == 0 || history.condition_met(requirements.condition_id)
 }
 
 fn untaken(requirements: &AcceptanceRequirements, existing: Option<Attempt>) -> bool {
@@ -505,6 +518,7 @@ impl AcceptanceRefusal {
             Self::Prerequisite => "must complete the prerequisite quest first".to_string(),
             Self::AlreadyTaken => "already on or completed that quest".to_string(),
             Self::Skill => "your skill is too low for that quest".to_string(),
+            Self::Condition => "you do not meet the requirements for that quest".to_string(),
             Self::Reputation => "your reputation does not allow that quest".to_string(),
         }
     }
@@ -600,6 +614,7 @@ mod rule_tests {
         groups: std::collections::BTreeMap<u32, i32>,
         reputations: std::collections::BTreeMap<u32, i32>,
         skills: std::collections::BTreeMap<u32, u32>,
+        failing_conditions: std::collections::BTreeSet<u32>,
     }
 
     impl History {
@@ -652,6 +667,10 @@ mod rule_tests {
 
         fn skill_value(&self, skill_line: u32) -> u32 {
             self.skills.get(&skill_line).copied().unwrap_or(0)
+        }
+
+        fn condition_met(&self, condition_id: u32) -> bool {
+            !self.failing_conditions.contains(&condition_id)
         }
     }
 
@@ -1088,6 +1107,35 @@ mod rule_tests {
         assert_eq!(
             start_sighting(&quest, eligible(), None, &at(49)),
             StartSighting::Hidden
+        );
+    }
+
+    #[test]
+    fn a_required_condition_refuses_after_the_skill_and_hides_the_quest() {
+        let quest = AcceptanceRequirements {
+            condition_id: 7,
+            required_skill: Some(SkillRequirement {
+                skill_line: SKILL_LINE,
+                value: 50,
+            }),
+            ..requirements(false)
+        };
+        let failing = History {
+            failing_conditions: [7].into(),
+            ..History::default()
+        };
+        assert_eq!(accept(&quest, &failing), Err(AcceptanceRefusal::Skill));
+        let failing = failing.skill(SKILL_LINE, 50);
+        assert_eq!(accept(&quest, &failing), Err(AcceptanceRefusal::Condition));
+        assert_eq!(
+            start_sighting(&quest, eligible(), None, &failing),
+            StartSighting::Hidden
+        );
+        let met = History::default().skill(SKILL_LINE, 50);
+        assert_eq!(accept(&quest, &met), Ok(()));
+        assert_eq!(
+            start_sighting(&quest, eligible(), None, &met),
+            StartSighting::Offered
         );
     }
 

@@ -37,9 +37,16 @@ impl TrainerRefusal {
     }
 }
 
+/// vmangos `Creature::IsTrainerOf`: a class trainer serves its class and a pet trainer Hunters.
 pub const fn serves(player_class: u8, trainer_type: u8, trainer_class: u8) -> bool {
-    trainer_type != self::trainer_type::CLASS || trainer_class == 0 || trainer_class == player_class
+    match trainer_type {
+        self::trainer_type::CLASS => trainer_class == 0 || trainer_class == player_class,
+        self::trainer_type::PETS => player_class == CLASS_HUNTER,
+        _ => true,
+    }
 }
+
+const CLASS_HUNTER: u8 = 3;
 
 #[cfg(test)]
 mod tests {
@@ -73,12 +80,21 @@ mod tests {
     }
 
     #[test]
-    fn non_class_trainer_types_serve_every_class_even_with_a_populated_trainer_class() {
-        for ty in [
-            trainer_type::MOUNTS,
-            trainer_type::TRADESKILLS,
-            trainer_type::PETS,
-        ] {
+    fn a_pet_trainer_serves_only_hunters_whatever_its_trainer_class() {
+        for &trainer_class in &[0, 3, 9] {
+            for &player_class in &CLASSES {
+                assert_eq!(
+                    serves(player_class, trainer_type::PETS, trainer_class),
+                    player_class == 3,
+                    "pet trainer (class {trainer_class}) vs player {player_class}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mount_and_profession_trainers_serve_every_class_even_with_a_populated_trainer_class() {
+        for ty in [trainer_type::MOUNTS, trainer_type::TRADESKILLS] {
             for &player_class in &CLASSES {
                 assert!(
                     serves(player_class, ty, 0),

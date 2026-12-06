@@ -70,11 +70,6 @@ differs from the Module and rewrites them when `LYRACORE_BLESS=1` is set; nobody
 new column on a claimable table becomes claimable, with its declared default, once the files are
 blessed. A new `game_spell` or `game_spell_effect` column also stops the importer from building
 until the spell import sets it, and the next Base Snapshot carries it.
-Since [#1470](https://github.com/LyraCoreProject/LyraCore/pull/1470), 31 more columns are claimable
-and an insert may omit any column with a declared default. An artifact that claims one of those
-columns, or omits a column that became defaulted, needs a Module and a `lyracore-delta-check` built
-from that change or later; an older one refuses it at parse.
-
 Every column of the row is claimable except its key columns (the primary key and
 `Table::is_key_column`) and the columns `Table::unclaimable_columns` names. A claimable column
 must have one of the format's eight value types (`u8`, `u16`, `u32`, `u64`, `i32`, `f32`, `bool`,
@@ -105,16 +100,8 @@ exact claim. There are no priority numbers: the tracer reports that a human has 
 Every claimable table belongs to one Import Family, the unit a base import clears and reloads
 and the unit an apply runs for. `Table` is one closed enum with its variants grouped by
 family, and `Table::family` names the owner, so an applier called for one family can tell that
-a claim belongs to the import it is running. This build's catalogue is the spell, item, quest,
-loot, cast, trainer, gossip, globals, spellmeta, creatures, gameobjects and creature-ai
-families. `game_creature_quest`/`game_gameobject_quest` (quest givers) and
-`game_creature_loot`/`game_npc_vendor` (creature-scoped loot and vendor stock) are out of it.
-So is `game_start_item`, which two importer passes own between them, `game_creature_waypoint`,
-which carries no map to route by, and the two gameobject pool tables, which no base import
-writes. So are the `EventAI` definition tables, whose rules are a nested payload no scalar column
-shape can state: a Package Delta claims typed rows, never a script blob. See
-`Table::columns`, `LOOT_FAMILY`, `GLOBALS_FAMILY`, `CREATURE_FAMILY`,
-`GAMEOBJECT_FAMILY` and `CREATURE_AI_FAMILY` for why.
+a claim belongs to the import it is running. `Table::family` and the `*_FAMILY` constants list each family's tables and say why the others are
+out. A Package Delta claims typed rows, never a script blob.
 
 # Spatial claims and routing
 
@@ -129,21 +116,17 @@ creature template and spawn identifier into one guid, `game_gameobject` its spaw
 alone. The map is not part of either guid, which is why it is identity for routing and not a
 claimable column: a Package cannot move a placed row onto a map outside the import scope.
 
-Most tables permit insert and partial update. Six are update-only, because their primary key
-names something no Package may invent: a creature template (`game_creature_cast`,
-`game_gossip_menu`), a race, class or level the client fixes (`game_class_level_stats`,
-`game_level_stats`, `game_start_position`), or an `AreaTrigger.dbc` trigger id
-(`game_areatrigger_teleport`). `DeltaError::InsertNotSupported` refuses every insert on those
-at parse time, regardless of identifier.
+Most tables permit insert and partial update. Six are update-only, because their primary key names
+something no Package may invent. `DeltaError::InsertNotSupported` refuses every insert on those at
+parse time.
 
 # Identifier policy
 
 An inserted row must sit in its family's Package identifier band, which no client and no import
-can reach. `ids.rs` holds each band as `PACKAGE_<FAMILY>_ID_FLOOR`..=`PACKAGE_<FAMILY>_ID_CEIL`, and
-`docs/package-api.md` lists them with the column each band checks. `game_spell_chain` and
+can reach. `ids.rs` holds each band as `PACKAGE_<FAMILY>_ID_FLOOR`..=`PACKAGE_<FAMILY>_ID_CEIL`. `game_spell_chain` and
 `game_spell_proc_event` key on a spell identifier rather than one of their own, so an insert there
 takes the Package spell band. Updates can tune imported rows, but every operation refuses
-fixture-reserved identifiers. See `ids` for the bands and their formulas.
+fixture-reserved identifiers.
 
 # The other artifact
 

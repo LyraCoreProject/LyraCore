@@ -19,6 +19,7 @@ fn loot(id: u64, creature_entry: u32, item_entry: u32) -> CreatureLoot {
         event_entry: 0,
         event_reversed: false,
         equal_chance: false,
+        condition_id: 0,
     }
 }
 

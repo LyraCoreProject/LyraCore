@@ -199,6 +199,9 @@ pub struct QuestTemplate {
     pub reward_spell: u32,
     #[default(0)]
     pub reward_spell_cast: u32,
+    /// vmangos `RequiredCondition`, a `game_gossip_condition` entry; 0 for none.
+    #[default(0)]
+    pub condition_id: u32,
 }
 
 #[table(accessor = game_quest_flags)]
@@ -738,6 +741,38 @@ pub(crate) fn quest_is_taken(ctx: &ReducerContext, character_guid: u64, quest_en
     character_quest_row(ctx, character_guid, quest_entry).is_some_and(|quest| quest.is_active())
 }
 
+/// vmangos `Player::AreaExploredOrEventHappens`: a taken quest's event objective is met.
+pub(crate) fn event_happened(ctx: &ReducerContext, character_guid: u64, quest_entry: u32) {
+    if !quest_is_taken(ctx, character_guid, quest_entry)
+        || ctx
+            .db
+            .game_character_quest_event_credit()
+            .by_character()
+            .filter(&character_guid)
+            .any(|credit| credit.quest_entry == quest_entry)
+    {
+        return;
+    }
+    CharacterQuestEventCredit::insert(
+        ctx,
+        CharacterQuestEventCredit {
+            id: 0,
+            character_guid,
+            quest_entry,
+        },
+    );
+}
+
+/// vmangos QUEST_STATUS_INCOMPLETE: taken, not failed, and its objectives not yet met.
+pub(crate) fn quest_is_incomplete(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    quest_entry: u32,
+) -> bool {
+    character_quest_row(ctx, character_guid, quest_entry)
+        .is_some_and(|quest| quest.is_active() && !quest_is_complete(ctx, &quest))
+}
+
 enum GiverKind {
     Creature(u32),
     GameObject(u32),
@@ -880,6 +915,8 @@ pub(crate) fn accept_gates(
 struct CharacterQuestHistory<'a> {
     ctx: &'a ReducerContext,
     character_guid: u64,
+    /// The quest's condition answer, so an offer's Gate and mark evaluate it once.
+    condition: std::cell::Cell<Option<(u32, bool)>>,
 }
 
 impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
@@ -925,6 +962,16 @@ impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
 
     fn skill_value(&self, skill_line: u32) -> u32 {
         crate::skill::skill_value(self.ctx, self.character_guid, skill_line, false)
+    }
+
+    fn condition_met(&self, condition_id: u32) -> bool {
+        if let Some((_, met)) = self.condition.get().filter(|&(id, _)| id == condition_id) {
+            return met;
+        }
+        let met = crate::condition::Check::for_character(self.ctx, self.character_guid)
+            .holds(condition_id);
+        self.condition.set(Some((condition_id, met)));
+        met
     }
 }
 
@@ -1017,6 +1064,7 @@ fn acceptance_inputs<'a>(
             }),
             min_reputation: reputation(tmpl.required_min_rep_faction, tmpl.required_min_rep_value),
             max_reputation: reputation(tmpl.required_max_rep_faction, tmpl.required_max_rep_value),
+            condition_id: tmpl.condition_id,
         },
         applicant: Applicant {
             level: player.level,
@@ -1027,6 +1075,7 @@ fn acceptance_inputs<'a>(
         history: CharacterQuestHistory {
             ctx,
             character_guid: player.guid,
+            condition: std::cell::Cell::new(None),
         },
     }
 }
@@ -1615,26 +1664,8 @@ pub(crate) fn apply_eventai_credit(
             {
                 return QuestCreditOutcome::Refused;
             }
-            let credits = ctx.db.game_character_quest_event_credit();
             for character_guid in recipients {
-                if !quest_is_taken(ctx, character_guid, request.quest_entry) {
-                    continue;
-                }
-                if credits
-                    .by_character()
-                    .filter(&character_guid)
-                    .any(|credit| credit.quest_entry == request.quest_entry)
-                {
-                    continue;
-                }
-                CharacterQuestEventCredit::insert(
-                    ctx,
-                    CharacterQuestEventCredit {
-                        id: 0,
-                        character_guid,
-                        quest_entry: request.quest_entry,
-                    },
-                );
+                event_happened(ctx, character_guid, request.quest_entry);
             }
         }
         EventAiQuestCredit::CastCredit(request) => {
