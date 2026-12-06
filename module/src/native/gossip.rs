@@ -55,6 +55,7 @@ fn hello(
             crate::npc_interaction::NpcService::Gossip,
         )?,
     };
+    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let menu = crate::gossip::active_menu(ctx, &npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
     let text = match &menu {
@@ -266,6 +267,7 @@ fn select(
         ctx.db.game_native_player().connection_id().update(player);
         return complete(ctx, connection);
     };
+    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let actor = super::actor(ctx, guid)?;
     let target_menu = crate::gossip::apply_gossip_select(
         ctx,
@@ -419,6 +421,7 @@ pub(super) fn receive(
                     .map_err(String::from)
                 })
                 .map_err(interaction_refusal)?;
+            crate::spell::interrupt_on_npc_interaction(ctx, guid);
             crate::character::set_home(ctx, guid);
             if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
                 let (opcode, body) = codec::build_player_bound(c.guid.guid(), character.zone_id);
