@@ -1773,10 +1773,10 @@ A hand waits the interval it began with. When a hand swings, `swing_interval_ms`
 `offhand_swing_interval_ms` records its hasted interval at that moment, after the swing's procs,
 so a haste, slow or Form change waits for the next swing, as a vmangos attack timer keeps the
 length it was reset to (`ApplyAttackTimePercentMod` and `SetAttackTime` with `resetAttTime` false
-for a Form). A 0 interval waits the current one. So does a restart or kept stamp in the Swing
-Clock, which is the residual gap the Feature Ledger records. Melee haste is `SPEED_SWING`, ranged
-haste `SPEED_RANGED_SWING`, and an Aura of both `SPEED_EVERY_SWING`, as vmangos aura 138, 140 and
-141, and 9 split them. A friendly or unharmable victim ends the attack at that check, as vmangos
+for a Form). A restart stores the interval it begins in `game_swing_clock`, and a kept stamp keeps
+its row's interval there; a 0 interval, as on a row from before the column, waits the current
+one. Melee haste is `SPEED_SWING`, ranged haste `SPEED_RANGED_SWING`, and an Aura of both
+`SPEED_EVERY_SWING`, as vmangos aura 138, 140 and 141, and 9 split them. A friendly or unharmable victim ends the attack at that check, as vmangos
 `UpdateMeleeAttackingState` tests the victim only when an attack is ready.
 
 A Disarm that lands on a Character outside a natural Form restarts its main hand, as vmangos

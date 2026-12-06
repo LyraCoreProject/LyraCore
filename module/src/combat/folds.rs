@@ -197,7 +197,6 @@ pub(crate) fn melee_swing_interval(ctx: &ReducerContext, unit_guid: u64, attack_
     swing_time_with_auras(attack_ms, &percents)
 }
 
-/// Auto Shot's interval: the ranged attack time with ranged haste applied.
 pub(crate) fn ranged_swing_interval(ctx: &ReducerContext, unit_guid: u64, attack_ms: u32) -> u32 {
     let percents = crate::modifiers::ranged_swing_speed_percents(ctx, unit_guid);
     swing_time_with_auras(attack_ms, &percents)
@@ -206,6 +205,20 @@ pub(crate) fn ranged_swing_interval(ctx: &ReducerContext, unit_guid: u64, attack
 /// UNIT_FIELD_RANGEDATTACKTIME, which only the owner reads.
 pub(crate) fn visible_ranged_swing_time(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
     ranged_swing_interval(ctx, unit.guid, ranged_attack_time(ctx, unit))
+}
+
+/// The interval a Character's `hand` begins when it restarts now, haste applied.
+pub(super) fn hand_interval(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    hand: super::swing_clock::Hand,
+) -> u32 {
+    use super::swing_clock::Hand;
+    match hand {
+        Hand::Main => effective_swing_time(ctx, unit),
+        Hand::Off => melee_swing_interval(ctx, unit.guid, off_hand_attack_time(ctx, unit)),
+        Hand::Ranged => visible_ranged_swing_time(ctx, unit),
+    }
 }
 
 /// The main-hand and off-hand swing times a viewer reads, swing speed Auras applied.

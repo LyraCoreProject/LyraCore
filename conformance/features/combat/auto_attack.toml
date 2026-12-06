@@ -36,7 +36,9 @@ tests = [
     { path = "module/tests/swing_clock.rs", function = "the_last_disarm_to_end_restarts_each_hand_that_holds_a_weapon", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "a_slow_while_the_main_hand_waits_applies_from_its_next_swing", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "a_ranged_haste_leaves_the_melee_swing_alone", rung = "durable_module" },
-    { path = "module/src/combat/swing_clock.rs", function = "a_swing_waits_the_interval_it_began_and_a_restart_the_current_one", rung = "unit" },
+    { path = "module/tests/swing_clock.rs", function = "a_ranged_haste_between_two_auto_shots_speeds_the_shot_after_the_next", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "the_off_hand_swings_at_its_hasted_interval", rung = "durable_module" },
+    { path = "module/src/combat/swing_clock.rs", function = "a_hand_waits_the_interval_its_deciding_stamp_began", rung = "unit" },
 ]
 
 [vmangos]
@@ -86,7 +88,7 @@ evidence = "Source reading at vmangos development: Unit.cpp Unit::Attack returns
 needs_real_client = true
 
 [[known_gaps]]
-description = "A hand that a restart or a kept Swing Clock stamp decides waits the current interval, so a haste, slow or Form change between a weapon change, Disarm, new target or Auto Shot switch and that hand's next swing still moves the swing. vmangos resets the attack timer to the interval at the restart and keeps it. 297 spells carry a swing speed Aura at build 5875 or below: aura 9 in 29, 138 in 253, 140 in 12 and 141 in 12, some of them two."
-path = "module/src/combat/swing_clock.rs"
-symbol = "SwingClock::wait_ms"
-evidence = "Source reading at d9173eca: Unit.cpp Unit::ResetAttackTimer sets m_attackTimer to the hasted UNIT_FIELD_BASEATTACKTIME; Unit::ApplyAttackTimePercentMod leaves m_attackTimer alone. LyraCore: a swing stamps its interval in game_melee_attack swing_interval_ms, but game_swing_clock keeps only a Realm ms stamp, which waits the current interval. Counts from spell_template, highest build at or below 5875, in the pinned vmangos World Source."
+description = "A Disarm that lands on a Character in Travel Form or Aquatic Form restarts its main hand, and the last one to end restarts each hand that holds a weapon. vmangos skips both in every Form whose SpellShapeshiftForm.dbc flags carry SHAPESHIFT_FLAG_DONT_USE_WEAPON 0x10. LyraCore skips only the Forms with natural attacks: Cat, Bear and Dire Bear. Of the 13 Forms LyraCore declares, 5 carry the flag and 2, Travel and Aquatic, are not skipped; 22 spells carry a Disarm Aura at build 5875 or below."
+path = "module/src/combat/engage.rs"
+symbol = "disarm_changed"
+evidence = "Source reading at d9173eca: SpellAuras.cpp Aura::HandleAuraModDisarm restarts only when !IsNoWeaponShapeShift(), and Unit.cpp Unit::IsNoWeaponShapeShift reads flags1 & SHAPESHIFT_FLAG_DONT_USE_WEAPON. Flags from the 1.12 SpellShapeshiftForm.dbc: Cat 0x70, Bear, Dire Bear, Travel and Aquatic 0x50. game_form keeps no such flag; disarm_changed tests CombatProfile::is_natural. Disarm count from spell_template, highest build at or below 5875, in the pinned vmangos World Source."

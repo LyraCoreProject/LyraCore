@@ -39,6 +39,7 @@ const WAND_SUBCLASS: u8 = 19;
 const DISARM: u32 = 5_091_903;
 const SLOW: u32 = 5_091_904;
 const RAPID_FIRE: u32 = 5_091_905;
+const HASTE: u32 = 5_091_906;
 // vmangos BASE_ATTACK_TIME: an unarmed or disarmed hand, and a Character's empty ranged slot.
 const BASE_ATTACK_TIME_MS: u64 = 2_000;
 // Build 5875 UNIT_FIELD_RANGEDATTACKTIME, which only the owner receives.
@@ -218,12 +219,7 @@ fn recasting_auto_shot_keeps_the_ranged_swing_clock() {
         fight.advance(600);
         fight.shoot(fight.far);
     }
-    fence_subscription(&fight.shard, &events);
-    let shots: Vec<u64> = event_rows(&events, "game_combat_event_live")
-        .iter()
-        .filter(|row| row["ranged_spell_id"] != "0")
-        .map(|row| fight.offset_ms(row))
-        .collect();
+    let shots = ranged_shot_times(&fight, &events);
     assert_eq!(
         shots.len(),
         2,
@@ -327,16 +323,80 @@ fn a_ranged_haste_leaves_the_melee_swing_alone() {
         (A_MOD_SPEED, 40, i32::from(SPEED_RANGED_SWING), P_SPEED_KIND),
     );
     fight.cast_on_self(RAPID_FIRE);
-    let shown: u64 = number(
-        &fight.shard.query_rows(&format!(
-            "SELECT swing_time_ms FROM game_world_entity WHERE guid = {}",
-            fight.warrior
-        ))[0],
-        "swing_time_ms",
+    let sheet = fight.shard.query_rows(&format!(
+        "SELECT swing_time_ms, ranged_swing_time_ms FROM game_world_entity WHERE guid = {}",
+        fight.warrior
+    ));
+    assert_eq!(
+        number::<u64>(&sheet[0], "swing_time_ms"),
+        MAIN_HAND_MS,
+        "viewers still see the blade's delay"
     );
-    assert_eq!(shown, MAIN_HAND_MS, "viewers still see the blade's delay");
+    assert_eq!(
+        number::<u64>(&sheet[0], "ranged_swing_time_ms"),
+        1_428,
+        "vmangos HandleAuraModRangedHaste hastes only RANGED_ATTACK: 2000 * 100 / 140"
+    );
     let swings = fight.melee_swings_over(25, |_, _| {});
     assert_main_hand_kept(&swings);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ranged_haste_between_two_auto_shots_speeds_the_shot_after_the_next() {
+    let fight = Fight::start("swing-clock-auto-shot-haste");
+    fight.equip_wand(3_000);
+    fight.stage_self_aura(
+        RAPID_FIRE,
+        "Swing clock rapid fire",
+        (A_MOD_SPEED, 40, i32::from(SPEED_RANGED_SWING), P_SPEED_KIND),
+    );
+    let events = fight.watch();
+    fight.shoot(fight.far);
+    fight.advance(1_000);
+    fight.cast_on_self(RAPID_FIRE);
+    for _ in 0..3 {
+        fight.advance(1_800);
+    }
+    let shots = ranged_shot_times(&fight, &events);
+    assert_eq!(shots.len(), 3, "{shots:?}");
+    assert_fired_at(shots[0], 500, "the first shot waits its wind-up");
+    assert_fired_at(
+        shots[1],
+        3_500,
+        "vmangos ApplyAttackTimePercentMod leaves the running ranged timer alone",
+    );
+    assert_fired_at(
+        shots[2],
+        shots[1] + 3_000 * 100 / 140,
+        "the shot after waits the hasted interval",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_off_hand_swings_at_its_hasted_interval() {
+    let fight = Fight::start("swing-clock-off-hand-haste");
+    fight.equip_off_hand(1_000);
+    fight.stage_self_aura(
+        HASTE,
+        "Swing clock haste",
+        (A_MOD_SPEED, 25, i32::from(SPEED_SWING), P_SPEED_KIND),
+    );
+    fight.cast_on_self(HASTE);
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(2_500);
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 4, "{swings:?}");
+    assert_fired_at(swings[0], 0, "the main hand of a new attack swings at once");
+    for (swing, due_ms) in swings[1..].iter().zip([800, 1_600, 2_400]) {
+        assert_fired_at(
+            *swing,
+            due_ms,
+            "vmangos HandleModMeleeSpeedPct hastes OFF_ATTACK too: 1000 * 100 / 125",
+        );
+    }
 }
 
 #[test]
@@ -376,7 +436,6 @@ fn the_owner_reads_its_ranged_attack_time_in_create_and_values() {
 struct Fight {
     shard: Standalone,
     connection: RefCell<ReducerConnection>,
-    /// The packets of the warrior's entry into the world.
     entered: Vec<NativePacket>,
     warrior: u64,
     near: [u64; 2],
@@ -685,6 +744,17 @@ fn melee_swing_times(fight: &Fight, events: &TableSubscription) -> Vec<u64> {
         .collect();
     swings.sort_unstable();
     swings
+}
+
+fn ranged_shot_times(fight: &Fight, events: &TableSubscription) -> Vec<u64> {
+    fence_subscription(&fight.shard, events);
+    let mut shots: Vec<u64> = event_rows(events, "game_combat_event_live")
+        .iter()
+        .filter(|row| row["ranged_spell_id"] != "0")
+        .map(|row| fight.offset_ms(row))
+        .collect();
+    shots.sort_unstable();
+    shots
 }
 
 fn assert_fired_at(fired_ms: u64, due_ms: u64, what: &str) {

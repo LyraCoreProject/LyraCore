@@ -1141,7 +1141,8 @@ seconds after the publish. Character Transfer does not carry it.
 
 ### Swing interval migration
 
-`game_melee_attack` gains `swing_interval_ms` and `offhand_swing_interval_ms`, and
+`game_melee_attack` gains `swing_interval_ms` and `offhand_swing_interval_ms`, `game_swing_clock`
+gains `main_hand_interval_ms`, `off_hand_interval_ms` and `ranged_interval_ms`, and
 `game_world_entity` gains `ranged_swing_time_ms`, each END-appended with default 0. The added
 columns disconnect every client during the publish. A 0 interval waits the current one, so an
 attack running across the publish swings as before until its next swing. `game_melee_attack` is

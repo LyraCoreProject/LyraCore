@@ -1208,7 +1208,7 @@ pub(crate) fn apply_start_ranged_attack(
         .attacker_guid()
         .find(attacker.guid);
     let interval_ms = super::folds::ranged_swing_interval(ctx, attacker.guid, ranged_weapon.2);
-    let first_shot_stamp = super::swing_clock::first_shot_stamp(
+    let first_shot = super::swing_clock::first_shot_stamp(
         ctx,
         attacker.guid,
         current.as_ref(),
@@ -1218,7 +1218,7 @@ pub(crate) fn apply_start_ranged_attack(
     let row = MeleeAttack {
         attacker_guid: attacker.guid,
         target_guid,
-        last_swing_ms: first_shot_stamp,
+        last_swing_ms: first_shot.last_ms,
         ranged_spell_id: spell_id,
         last_offhand_swing_ms: 0,
         rout_ends_ms: 0,
@@ -1227,7 +1227,7 @@ pub(crate) fn apply_start_ranged_attack(
         leash_y: 0.0,
         swing_error: 0,
         swing_check_ms: 0,
-        swing_interval_ms: interval_ms,
+        swing_interval_ms: first_shot.interval_ms,
         offhand_swing_interval_ms: 0,
     };
     if current.is_some() {
