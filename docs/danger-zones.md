@@ -1159,6 +1159,12 @@ until then such an Aura stays on its caster alone. Reimport `spell` to set
 `CAST_FLAG_PET_AREA_AURA` on the effect 119 spells; until then they spread to the owner's Subgroup
 like a party Aura ([Area Auras](schema.md#area-auras)).
 
+### Periodic tick wake migration
+
+The scheduled `game_periodic_tick_schedule` table is new and starts empty; the publish disconnects
+no client. A periodic Aura held at the publish ticks at the next Aura pass, up to a second late, and
+that tick arms the wake. No reimport or repair is needed.
+
 ### Pet autocast migration
 
 The private `game_pet_autocast` table starts empty; a pet that is out gets its row at the next

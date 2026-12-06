@@ -1684,6 +1684,21 @@ The Character's own CREATE and an Aura change send `UNIT_FIELD_POWER_COST_MODIFI
 percent total by school divided by 100). The client multiplies a cost by 1 plus the multiplier, so
 both default to 0 and a CREATE carries only the nonzero fields.
 
+### Periodic ticks
+
+A periodic damage, heal, energize, trigger or self-trigger Aura ticks at its due time, as vmangos
+`Aura::Update` does on its 100 ms map update. `game_periodic_tick_schedule` holds at most one row,
+due at the earliest such tick to come: an Aura write that sets a sooner `next_tick_micros` brings it
+forward, and each firing deals every tick due, then arms the next. A firing reads
+`game_aura.by_next_tick` from its own due time to now, then on to the next periodic Aura; once none
+is left, the wake fires at most once more and stays gone. The tick due at an Aura's end lands at
+that end, so a dispel, refresh, death, Transfer or new cast after the end cannot lose it. The table
+holds no Character's rows.
+
+The Aura pass, `game_aura_schedule` once a second, sheds expired Auras, spreads area Auras, runs
+channel range checks and charm heartbeats, and deals any periodic tick still overdue, as after the
+publish that adds the wake. A Ground Area's Auras tick in the Ground Area pass.
+
 ### Channel per-second cost
 
 `game_spell.cost_per_second` is the verbatim Spell.dbc manaPerSecond, paid in the spell's
@@ -1691,14 +1706,16 @@ both default to 0 and a CREATE carries only the nonzero fields.
 the spell's Auras. Health pays while it exceeds the cost and power while it covers it; otherwise the
 channel ends, its Auras go and the caster gets `SPELL_FAILED_FIZZLE`.
 
-The Aura pass charges a channel once a pass for each holder whose Aura is a second old or more. The
-pass runs once a second, so the first charge lands 1 to 2 seconds after the Aura, by where the cast
-falls between passes, and a skipped pass loses its charge, as vmangos resets its timer to one second
-instead of carrying the late time. A dead holder pays nothing.
+A channel pays as its periodic effect ticks, once for each holder whose Aura is a second old or
+more. Every 1.12 spell with the cost, each Health Funnel rank and Reconstruct, ticks once a second,
+so it pays at each whole second of the channel, as vmangos does. A channel without a periodic effect
+pays at each Aura pass, once a second, so its first charge lands 1 to 2 seconds after the Aura, and
+a skipped pass loses its charge, as vmangos resets its timer to one second instead of carrying the
+late time. A dead holder pays nothing.
 
 A spell with `SPELL_ATTR_EX2_NO_TARGET_PER_SECOND_COSTS` (0x800), such as every Health Funnel rank,
-pays once a pass while its Aura stays on its channel target, the caster for a self channel. This is
-a Deliberate Deviation (`channel_target_pays_the_per_second_cost` in
+pays once a charge while its Aura stays on its channel target, the caster for a self channel. This
+is a Deliberate Deviation (`channel_target_pays_the_per_second_cost` in
 `conformance/features/spells/cast_and_interrupt.toml`): vmangos pays for a holder only when that
 unit targets the caster, which leaves Health Funnel unpaid when the Warlock targets the pet.
 
