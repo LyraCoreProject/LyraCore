@@ -165,37 +165,26 @@ fn keep_affected_targets(mut hits: Vec<u64>, cap: usize, kept: u64, seed: u32) -
     hits
 }
 
-/// The units each capped effect of one cast picked; vmangos fills a cast's target map once.
+/// One draw per cast for its capped effects, so effects with the same units keep the same few.
 #[derive(Default)]
 pub(super) struct CappedPicks {
     seed: Option<u32>,
-    picked: std::collections::HashMap<u8, Vec<u64>>,
 }
 
 impl CappedPicks {
-    /// `hits` cut to `cap`; the first call per effect picks, a later call keeps only those picks.
+    /// `hits` cut to `cap`, ranked by the cast's one draw.
     pub(super) fn pick(
         &mut self,
-        effect_index: u8,
         hits: Vec<u64>,
         cap: usize,
         kept: u64,
         draw: impl FnOnce() -> u32,
     ) -> Vec<u64> {
-        if let Some(picked) = self.picked.get(&effect_index) {
-            return hits
-                .into_iter()
-                .filter(|guid| picked.contains(guid))
-                .collect();
+        if hits.len() <= cap {
+            return hits;
         }
-        let picked = if hits.len() > cap {
-            let seed = *self.seed.get_or_insert_with(draw);
-            keep_affected_targets(hits, cap, kept, seed)
-        } else {
-            hits
-        };
-        self.picked.insert(effect_index, picked.clone());
-        picked
+        let seed = *self.seed.get_or_insert_with(draw);
+        keep_affected_targets(hits, cap, kept, seed)
     }
 }
 
@@ -357,12 +346,14 @@ fn enemies_around_caster(
     };
     let from = crate::world::position(ctx, &caster);
     let radius = area_radius(e);
-    let cone_degrees = (e.target == T_CONE_ENEMY).then(|| {
+    let cone = (e.target == T_CONE_ENEMY).then(|| {
         ctx.db
             .game_spell_cone()
             .spell_id()
             .find(hdr.spell_id)
-            .map_or(DEFAULT_CONE_DEGREES, |cone| cone.cone_degrees)
+            .map_or((DEFAULT_CONE_DEGREES, 0), |cone| {
+                (cone.cone_degrees, cone.turn_degrees)
+            })
     });
     crate::helpers::area_candidates(
         ctx,
@@ -377,8 +368,9 @@ fn enemies_around_caster(
     .filter(|unit| {
         let at = crate::world::position(ctx, unit);
         from.dist_sq(&at) <= radius * radius
-            && cone_degrees.is_none_or(|degrees| {
-                in_cone(from.orientation, (at.x - from.x, at.y - from.y), degrees)
+            && cone.is_none_or(|(degrees, turn)| {
+                let facing = from.orientation + f32::from(turn).to_radians();
+                in_cone(facing, (at.x - from.x, at.y - from.y), degrees)
             })
             && crate::combat::area_may_harm(ctx, &caster, unit)
             && caster_sees(ctx, &caster, from.point(), unit, at, hdr)
@@ -2661,33 +2653,17 @@ mod effect_handler_tests {
     }
 
     #[test]
-    fn a_capped_effect_never_reaches_a_unit_its_cap_did_not_pick() {
+    fn every_capped_effect_of_a_cast_keeps_the_same_units() {
         let mut picks = super::CappedPicks::default();
-        let first = picks.pick(0, vec![11, 12], 1, 0, || 7);
+        let first = picks.pick(vec![11, 12], 1, 0, || 7);
         assert_eq!(first.len(), 1);
-        assert_eq!(
-            picks.pick(1, vec![11, 12], 1, 0, || 99),
-            first,
-            "effects agree"
-        );
-        let other = if first[0] == 11 { 12 } else { 11 };
-        assert_eq!(
-            picks.pick(1, vec![other], 1, 0, || 99),
-            Vec::<u64>::new(),
-            "the picked unit died before the later effect"
-        );
-        assert_eq!(
-            picks.pick(0, vec![other, first[0], 13], 1, 0, || 99),
-            first,
-            "a unit that walked in is not picked"
-        );
+        assert_eq!(picks.pick(vec![11, 12], 1, 0, || 99), first);
     }
 
     #[test]
-    fn a_capped_effect_within_its_cap_keeps_every_unit_but_no_newcomer() {
+    fn a_capped_effect_within_its_cap_keeps_every_unit() {
         let mut picks = super::CappedPicks::default();
-        assert_eq!(picks.pick(0, vec![1, 2], 3, 0, || 0), vec![1, 2]);
-        assert_eq!(picks.pick(0, vec![1, 2, 3], 3, 0, || 0), vec![1, 2]);
+        assert_eq!(picks.pick(vec![1, 2], 3, 0, || 0), vec![1, 2]);
     }
 
     fn nearest_chain(first: (u64, f32), units: &[(u64, f32)], count: usize) -> Vec<u64> {

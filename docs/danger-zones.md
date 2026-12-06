@@ -1592,8 +1592,8 @@ spell adds flat threat and every multiplier is 1.
 No column changes, so the publish disconnects no client. The private `game_spell_cone` table starts
 empty. Reimport `spell` and then `spellmeta` before play resumes: until the `spell` reimport, a cone
 (targets 24 and 54) and an enemy area around the caster (target 36) keep `T_SCRIPTED` and land as
-they did before; until the `spellmeta` reimport, every cone is 60 degrees wide and none points behind. No
-repair is needed.
+they did before; until the `spellmeta` reimport, every cone is 60 degrees wide, none points behind
+and no Shadow Bolt Whirl turns. No repair is needed.
 
 ### Native Relay events
 

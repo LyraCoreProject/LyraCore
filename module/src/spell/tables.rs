@@ -481,6 +481,8 @@ pub struct SpellCone {
     #[primary_key]
     pub spell_id: u32,
     pub cone_degrees: i16,
+    // Counterclockwise from the caster's facing; only Shadow Bolt Whirl turns.
+    pub turn_degrees: i16,
 }
 
 #[table(accessor = game_spell_proc_event)]

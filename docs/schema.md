@@ -1081,7 +1081,9 @@ claim it.
 
 `game_spell_cone` (`module/src/spell/tables.rs`) carries the vmangos `spell_cone` row: the width
 in degrees of a `T_CONE_ENEMY` spell, behind the caster when negative. A cone without a row is 60
-degrees wide. It is private. The `spellmeta` dump family loads it, and packages cannot claim it.
+degrees wide. `turn_degrees` turns the cone counterclockwise from the caster's facing: the importer
+gives the eight Shadow Bolt Whirl spells vmangos's 120 degree arcs, turned in 45 degree steps, in
+place of their `spell_cone` rows. It is private. The `spellmeta` dump family loads it, and packages cannot claim it.
 
 `game_spell_target_position` (`module/src/spell/tables.rs`) carries the vmangos
 `spell_target_position` row: the map and point of a spell aimed at TARGET_LOCATION_DATABASE (17).
@@ -1583,10 +1585,11 @@ delays, and the next delay overwrites the row.
 
 `game_spell.max_affected_targets` is the source `MaxAffectedTargets`, kept verbatim. An instant
 area effect of a spell with a nonzero value reaches at most that many units. The cast's target is
-always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` does. A capped
-effect picks its units once, when the cast lands and before any effect runs; it later reaches only
-those units, so a picked unit that dies is not replaced and a unit that walks in is not added. One
-draw per cast ranks the units, so effects that select the same units keep the same ones. A chain
+always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` does. Every
+effect, capped or not, selects its units once, when the cast lands and before any effect runs, as
+vmangos `FillTargetMap` fills a cast's target map once; it later reaches only those units, so a
+picked unit that dies is not replaced and a unit that walks in is not added. One draw per cast
+ranks the units, so effects that select the same units keep the same ones. A chain
 effect stops at its jump count instead. A Ground Area has no cap, as vmangos
 `DynamicObject::Update` has none.
 
@@ -1618,7 +1621,7 @@ The effect targets that select units in an area:
   share its class, measured from that Character, that the caster is not hostile to. Without a
   Group, the selected unit alone.
 - `T_CONE_ENEMY` (18, targets 24 and 54): units the caster may attack within the radius of the
-  caster and inside the cone its `game_spell_cone` width draws around its facing.
+  caster and inside the cone its `game_spell_cone` row draws around its facing.
 - `T_AREA_ENEMY_AT_CASTER` (19, target 36): units the caster may attack within the radius of the
   caster, whatever unit the cast names.
 

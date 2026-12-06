@@ -27,6 +27,8 @@ const AREA_SORE: u32 = 5_129_009;
 const REAR_CONE_DEGREES: i16 = -120;
 // vmangos UnitDefines.h UNIT_FLAG_IMMUNE_TO_PLAYER.
 const IMMUNE_TO_PLAYER: u32 = 0x0000_0100;
+// vmangos UnitDefines.h UNIT_FLAG_NOT_SELECTABLE.
+const NOT_SELECTABLE: u32 = 0x0200_0000;
 const PARTY: u64 = 9_216;
 const AREA_RADIUS_YD: f32 = 10.0;
 // One wolf more than a cap of 20 units would hit.
@@ -292,6 +294,38 @@ fn a_cone_hits_the_enemies_ahead_within_its_radius_and_spares_the_rest() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creatures_cone_named_at_a_friendly_unselectable_unit_still_hits_the_enemies_in_it() {
+    let (shard, breather) = stage("cone-named-friend");
+    let named = spawn_wolf(&shard, 2.0);
+    let (x, y) = face_east(&shard);
+    move_unit(&shard, breather, (x - 4.0, y));
+    move_unit(&shard, named, (x - 2.0, y + 0.5));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET orientation = 0.0 WHERE guid = {breather}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {NOT_SELECTABLE} WHERE guid = {named}"
+    ));
+    let before = health(&shard, CHARACTER);
+
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &breather.to_string(),
+            &CONE_BURST.to_string(),
+            &named.to_string(),
+        ],
+    );
+
+    assert!(
+        health(&shard, CHARACTER) < before,
+        "vmangos CheckCast judges the named unit of an explicit negative target only"
+    );
+    assert_eq!(health(&shard, named), WOLF_HEALTH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_cone_with_a_negative_spell_cone_width_hits_only_behind_the_caster() {
     let (shard, ahead) = stage("cone-behind");
     let behind = spawn_wolf(&shard, 2.0);
@@ -509,6 +543,7 @@ fn stage(name: &str) -> (Standalone, u64) {
         &[
             ("spell_id", &REAR_CONE_BURST),
             ("cone_degrees", &REAR_CONE_DEGREES),
+            ("turn_degrees", &0_i16),
         ],
     );
     insert_burst(&shard, CASTER_AREA_BURST, T_AREA_ENEMY_AT_CASTER, &[]);

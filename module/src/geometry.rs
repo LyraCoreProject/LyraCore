@@ -30,8 +30,7 @@ pub(crate) fn is_facing(ax: f32, ay: f32, attacker_orientation: f32, tx: f32, ty
     dx * attacker_orientation.cos() + dy * attacker_orientation.sin() > 0.0
 }
 
-/// vmangos `WorldObject::HasInArc`: whether the offset `(dx, dy)` lies within `arc` radians
-/// centred on `orientation`.
+/// vmangos `WorldObject::HasInArc`: whether `(dx, dy)` lies within `arc` about `orientation`.
 pub(crate) fn in_arc(orientation: f32, (dx, dy): (f32, f32), arc: f32) -> bool {
     use std::f32::consts::{PI, TAU};
     if arc <= 0.0 {

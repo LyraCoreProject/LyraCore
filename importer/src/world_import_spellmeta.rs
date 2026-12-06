@@ -175,7 +175,7 @@ fn spell_target_positions(
 
 /// vmangos `SpellMgr::LoadSpellCones`: a cone's width, from -360 to 360 degrees.
 fn spell_cones(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<Vec<Row>> {
-    let mut rows = Vec::new();
+    let mut cones = std::collections::BTreeMap::new();
     for row in source.rows("spell_cone")?.iter() {
         let id: u32 = row.number("entry")?;
         let degrees: i16 = row.number("cone_degrees")?;
@@ -184,14 +184,37 @@ fn spell_cones(source: &impl TableRows, known: impl Fn(u32) -> bool) -> Result<V
             (-360..=360).contains(&degrees),
             "spell_cone {id}: angle {degrees} outside -360 to 360"
         );
-        rows.push(
+        cones.insert(id, (degrees, 0));
+    }
+    for (id, turn) in SHADOW_BOLT_WHIRL_TURNS {
+        if known(id) {
+            cones.insert(id, (SHADOW_BOLT_WHIRL_DEGREES, turn));
+        }
+    }
+    Ok(cones
+        .into_iter()
+        .map(|(id, (degrees, turn))| {
             Row::new()
                 .with("spell_id", id)
-                .with("cone_degrees", degrees),
-        );
-    }
-    Ok(rows)
+                .with("cone_degrees", degrees)
+                .with("turn_degrees", turn)
+        })
+        .collect())
 }
+
+// vmangos `SetTargetMap` TARGET_ENUM_UNITS_ENEMY_IN_CONE_54 gives each Shadow Bolt Whirl a 120 degree
+// arc turned from the caster's facing, whatever its `spell_cone` row says.
+const SHADOW_BOLT_WHIRL_DEGREES: i16 = 120;
+const SHADOW_BOLT_WHIRL_TURNS: [(u32, i16); 8] = [
+    (24820, 0),
+    (24821, 45),
+    (24822, 90),
+    (24823, 135),
+    (24835, -180),
+    (24836, -135),
+    (24837, -90),
+    (24838, -45),
+];
 
 fn procs(
     source: &impl TableRows,
@@ -431,7 +454,10 @@ pub(crate) mod tests {
             rows("game_spell_target_position"),
             ["spell_id=30,map_id=249,x=-52.5,y=-277.75,z=-92.75"]
         );
-        assert_eq!(rows("game_spell_cone"), ["spell_id=20,cone_degrees=-120"]);
+        assert_eq!(
+            rows("game_spell_cone"),
+            ["spell_id=20,cone_degrees=-120,turn_degrees=0"]
+        );
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert_eq!(

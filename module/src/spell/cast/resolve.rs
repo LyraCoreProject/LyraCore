@@ -1,6 +1,6 @@
 use lyracore_shared::spell::taxonomy::{
-    harms_units, CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET,
-    T_CONE_ENEMY,
+    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET,
+    T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
@@ -262,7 +262,7 @@ fn resolve_in_pass(
         crate::items::take_cast_item(ctx, item_guid, item_use);
     }
 
-    let cast_hits_enemy = effects.iter().any(|e| harms_units(e.target));
+    let cast_hits_enemy = effects.iter().any(|e| names_enemy(e.target));
     let caster_is_player = ctx
         .db
         .game_world_entity()
@@ -824,6 +824,9 @@ struct CastTargets<'a> {
     weapon_targets: Vec<u64>,
     seen_weapon_targets: std::collections::HashSet<u64>,
     capped: CappedPicks,
+    // The units each effect selected at settle, by effect index: vmangos fills a cast's target
+    // map once, then applies its effects.
+    selected: std::collections::HashMap<u8, Vec<u64>>,
     paid_cost: u32,
 }
 
@@ -853,11 +856,12 @@ impl<'a> CastTargets<'a> {
             weapon_targets: Vec::new(),
             seen_weapon_targets: std::collections::HashSet::new(),
             capped: CappedPicks::default(),
+            selected: std::collections::HashMap::new(),
             paid_cost: 0,
         }
     }
 
-    /// The units the effect reaches; a capped effect reaches only the units it picked at settle.
+    /// The units the effect reaches, cut to its cap as vmangos `SetTargetMap` cuts them.
     fn select(
         &mut self,
         e: &SpellEffect,
@@ -874,7 +878,7 @@ impl<'a> CastTargets<'a> {
         } else {
             target_guid
         };
-        self.capped.pick(e.effect_index, hits, cap, kept, || {
+        self.capped.pick(hits, cap, kept, || {
             crate::conformance_rolls::draw(
                 ctx,
                 crate::conformance_rolls::RollStream::Caster(caster_guid),
@@ -886,11 +890,30 @@ impl<'a> CastTargets<'a> {
     fn settle(&mut self, target_guid: u64, dest: Option<(f32, f32, f32)>) {
         let spell = self.spell;
         for e in &spell.effects {
-            for t in self.select(e, target_guid, dest) {
+            let units = self.select(e, target_guid, dest);
+            for &t in &units {
                 if self.may_reach(t) {
                     self.admit(e, t);
                 }
             }
+            self.selected.insert(e.effect_index, units);
+        }
+    }
+
+    /// The units `e` selected at settle, less any an earlier effect killed if `e` skips the dead.
+    fn settled(&self, e: &SpellEffect) -> Vec<u64> {
+        let units = self
+            .selected
+            .get(&e.effect_index)
+            .cloned()
+            .unwrap_or_default();
+        if gathers_living(e.target) {
+            units
+                .into_iter()
+                .filter(|&t| is_alive(self.ctx, t))
+                .collect()
+        } else {
+            units
         }
     }
 
@@ -901,7 +924,7 @@ impl<'a> CastTargets<'a> {
     }
 
     /// The target's roll and effect immunity, or `None` when it is immune to the whole spell.
-    /// A target an effect first selects after earlier effects ran is admitted now.
+    /// A target that settle could not reach is admitted when an effect first reaches it.
     fn admit(&mut self, e: &SpellEffect, t: u64) -> Option<(AttackOutcome, bool)> {
         if let Some(admission) = self.admitted.get(&(e.effect_index, t)) {
             return *admission;
@@ -1091,7 +1114,7 @@ fn run_spell_effects(
                 }
                 continue;
             }
-            for t in targets.select(e, target_guid, dest) {
+            for t in targets.settled(e) {
                 // vmangos applies a cast's auras before its damage, and the death strips them.
                 let aura_on_slain = e.kind & KIND_AURA_BIT != 0 && slain.contains(&t);
                 if !targets.may_reach(t) || aura_on_slain {
@@ -1562,6 +1585,25 @@ pub(crate) fn cast_miss(roll: AttackOutcome, weapon: bool) -> u8 {
         | AttackOutcome::Glancing
         | AttackOutcome::Crushing => crate::spell::CAST_MISS_NONE,
     }
+}
+
+/// The targets whose selection skips a dead unit: all but the caster and the unit the cast names.
+fn gathers_living(target: u8) -> bool {
+    matches!(
+        target,
+        T_CASTER_PET
+            | T_PARTY_AREA
+            | T_RAID_AREA
+            | T_TARGET_SUBGROUP
+            | T_CHAIN_ALLY
+            | T_TARGET_GROUP_CLASS
+            | T_AREA_ENEMY
+            | T_AREA_ALLY
+            | T_AREA_NOT_HOSTILE
+            | T_CHAIN_ENEMY
+            | T_CONE_ENEMY
+            | T_AREA_ENEMY_AT_CASTER
+    )
 }
 
 fn is_alive(ctx: &ReducerContext, guid: u64) -> bool {
@@ -2527,6 +2569,12 @@ fn check_taxi_target(
     Ok(())
 }
 
+/// An enemy target that reads the unit the cast names; a cone or an area at the caster reads none,
+/// as vmangos `CheckCast` checks the named unit for an explicit negative target only.
+fn names_enemy(target: u8) -> bool {
+    matches!(target, T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY)
+}
+
 fn check_target_faction(
     ctx: &ReducerContext,
     caster: &WorldEntity,
@@ -2541,7 +2589,7 @@ fn check_target_faction(
     // Inert DBC markers can name ally targets even when the spell is hostile.
     let hits_enemy = effects
         .iter()
-        .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && harms_units(e.target));
+        .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && names_enemy(e.target));
     let hits_ally = effects
         .iter()
         .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && helps_units(e.target));
