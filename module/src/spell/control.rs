@@ -1,5 +1,9 @@
 use spacetimedb::{log, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
+use lyracore_shared::spell::taxonomy::{
+    A_TRANSFORM, ELEMENTAL_TYPE, E_THREAT, MECHANICAL_TYPE, P_RAW,
+};
+
 use super::tables::DamageResponse;
 use super::*;
 use crate::{
@@ -504,7 +508,61 @@ fn template_immunity_flags(ctx: &ReducerContext, unit_guid: u64) -> u32 {
         .guid()
         .find(unit_guid)
         .and_then(|unit| ctx.db.game_creature_template().entry().find(unit.entry))
-        .map_or(0, |template| template.immunity_flags)
+        .map_or(0, |template| {
+            template.immunity_flags | type_immunity_flags(template.creature_type)
+        })
+}
+
+// Not a vmangos `immunity_flags` bit: what `InitEntry` makes a mechanical creature immune to.
+const IMMUNITY_HEALING_AND_LEECH: u32 = 0x8000_0000;
+
+/// The template immunity flags vmangos `Creature::InitEntry` adds for a creature type.
+fn type_immunity_flags(creature_type: u8) -> u32 {
+    use lyracore_shared::constants::creature_immunity::{DISEASE, POISON};
+    match creature_type {
+        MECHANICAL_TYPE => IMMUNITY_HEALING_AND_LEECH | DISEASE | POISON,
+        ELEMENTAL_TYPE => DISEASE | POISON,
+        _ => 0,
+    }
+}
+
+// Spell.dbc Effect and EffectApplyAuraName values that an immunity names.
+const EFFECT_HEAL: i32 = 10;
+const EFFECT_THREAT: i32 = 63;
+const EFFECT_HEAL_MAX_HEALTH: i32 = 67;
+const EFFECT_INTERRUPT_CAST: i32 = 68;
+const EFFECT_SUMMON_PLAYER: i32 = 85;
+const EFFECT_ATTACK_ME: i32 = 114;
+const AURA_PERIODIC_HEAL: i32 = 8;
+const AURA_MOD_TAUNT: i32 = 11;
+const AURA_MOD_STEALTH: i32 = 16;
+const AURA_PERIODIC_LEECH: i32 = 53;
+const AURA_TRANSFORM: i32 = 56;
+
+/// The Spell.dbc effect a row of `kind` comes from, for the kinds that only one effect makes.
+fn source_effect(kind: u8) -> Option<i32> {
+    match kind {
+        E_HEAL => Some(EFFECT_HEAL),
+        E_THREAT => Some(EFFECT_THREAT),
+        E_HEAL_MAX_HEALTH => Some(EFFECT_HEAL_MAX_HEALTH),
+        E_INTERRUPT => Some(EFFECT_INTERRUPT_CAST),
+        E_SUMMON_PLAYER => Some(EFFECT_SUMMON_PLAYER),
+        E_TAUNT => Some(EFFECT_ATTACK_ME),
+        _ => None,
+    }
+}
+
+/// The Spell.dbc aura type an Aura effect comes from, where its row keeps it:
+/// docs/schema.md#effect-and-state-immunity.
+pub(super) fn source_aura(kind: u8, p1: i32) -> Option<i32> {
+    match kind {
+        A_CONTROL | A_FLAG | A_IMMUNITY => Some(p1 & SOURCE_AURA_MASK),
+        A_PERIODIC_HEAL => Some(AURA_PERIODIC_HEAL),
+        A_PERIODIC_DAMAGE if p1 > 0 => Some(AURA_PERIODIC_LEECH),
+        A_STEALTH => Some(AURA_MOD_STEALTH),
+        A_TRANSFORM => Some(AURA_TRANSFORM),
+        _ => None,
+    }
 }
 
 /// The template immunity flag that refuses a spell of Spell.dbc dispel type `dispel_type`.
@@ -520,13 +578,20 @@ fn immunity_flag_of_dispel_type(dispel_type: u8) -> u32 {
 
 fn immunity_flag_of_effect(effect: &crate::SpellEffect) -> u32 {
     use lyracore_shared::constants::creature_immunity;
-    match effect.kind {
-        E_TAUNT => creature_immunity::TAUNT,
-        A_MOD_STAT | A_MOD_STAT_PCT => creature_immunity::MOD_STAT,
-        A_MOD_SPEED if effect.p0_kind == P_SPEED_KIND && effect.p0 == i32::from(SPEED_CAST) => {
-            creature_immunity::MOD_CAST_SPEED
-        }
-        _ => 0,
+    match (
+        source_effect(effect.kind),
+        source_aura(effect.kind, effect.p1),
+    ) {
+        (Some(EFFECT_ATTACK_ME), _) | (_, Some(AURA_MOD_TAUNT)) => creature_immunity::TAUNT,
+        (Some(EFFECT_HEAL | EFFECT_HEAL_MAX_HEALTH), _)
+        | (_, Some(AURA_PERIODIC_HEAL | AURA_PERIODIC_LEECH)) => IMMUNITY_HEALING_AND_LEECH,
+        _ => match effect.kind {
+            A_MOD_STAT | A_MOD_STAT_PCT => creature_immunity::MOD_STAT,
+            A_MOD_SPEED if effect.p0_kind == P_SPEED_KIND && effect.p0 == i32::from(SPEED_CAST) => {
+                creature_immunity::MOD_CAST_SPEED
+            }
+            _ => 0,
+        },
     }
 }
 
@@ -590,7 +655,8 @@ pub(crate) fn refuses_helpful_spell(
         && is_immune_to_spell(ctx, caster_guid, unit_guid, spell, effects)
 }
 
-/// vmangos `IsImmuneToSpellEffect`, by effect mechanic: docs/schema.md#mechanic-numbering.
+/// vmangos `IsImmuneToSpellEffect`, by effect mechanic, effect and aura type:
+/// docs/schema.md#mechanic-numbering.
 pub(crate) fn is_immune_to_effect(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -598,16 +664,49 @@ pub(crate) fn is_immune_to_effect(
     spell: &crate::Spell,
     effect: &crate::SpellEffect,
 ) -> bool {
-    spell.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_RESTRICTIONS == 0
-        && (template_is_immune_to_mechanic(ctx, caster_guid, unit_guid, effect.effect_mechanic)
-            || template_immunity_refuses(ctx, unit_guid, immunity_flag_of_effect(effect))
-            || sessile_refuses(ctx, unit_guid, effect)
-            || is_immune_to_mechanic(
-                ctx,
-                unit_guid,
-                effect.effect_mechanic,
-                effect_is_harmful(spell, effect),
-            ))
+    if spell.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_RESTRICTIONS != 0 {
+        return false;
+    }
+    let harmful = effect_is_harmful(spell, effect);
+    template_is_immune_to_mechanic(ctx, caster_guid, unit_guid, effect.effect_mechanic)
+        || template_immunity_refuses(ctx, unit_guid, immunity_flag_of_effect(effect))
+        || sessile_refuses(ctx, unit_guid, effect)
+        || is_immune_to_mechanic(ctx, unit_guid, effect.effect_mechanic, harmful)
+        || is_immune_to_effect_or_aura_type(ctx, unit_guid, effect, harmful)
+}
+
+const SOURCE_EFFECT_IMMUNITY: i32 = 37;
+pub(super) const SOURCE_STATE_IMMUNITY: i32 = 38;
+
+/// vmangos `m_spellImmune[IMMUNITY_EFFECT]` and `[IMMUNITY_STATE]`, which auras 37 and 38 fill.
+fn is_immune_to_effect_or_aura_type(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    effect: &crate::SpellEffect,
+    harmful: bool,
+) -> bool {
+    let effect_type = source_effect(effect.kind);
+    let aura_type = source_aura(effect.kind, effect.p1);
+    (effect_type.is_some() || aura_type.is_some())
+        && auras_on(ctx, unit_guid).any(|aura| {
+            let named = match (
+                aura.eff_kind,
+                aura.eff_p0_kind,
+                aura.eff_p1 & SOURCE_AURA_MASK,
+            ) {
+                (A_IMMUNITY, P_RAW, SOURCE_EFFECT_IMMUNITY) => effect_type == Some(aura.eff_p0),
+                (A_IMMUNITY, P_RAW, SOURCE_STATE_IMMUNITY) => aura_type == Some(aura.eff_p0),
+                _ => false,
+            };
+            named
+                && (aura.eff_p1 & IMMUNE_TO_HOSTILE_AND_FRIENDLY != 0
+                    || ctx
+                        .db
+                        .game_spell()
+                        .spell_id()
+                        .find(aura.spell_id)
+                        .is_none_or(|source| source.negative() != harmful))
+        })
 }
 
 // vmangos SpellModOp SPELLMOD_NOT_LOSE_CASTING_TIME.
@@ -1182,11 +1281,70 @@ mod tests {
             })
         };
         assert_eq!(flag(super::E_TAUNT, 0, 0), TAUNT);
+        assert_eq!(
+            flag(super::E_THREAT, 0, 0),
+            0,
+            "vmangos refuses only ATTACK_ME and MOD_TAUNT"
+        );
         assert_eq!(flag(super::A_MOD_STAT, 0, 0), MOD_STAT);
         assert_eq!(flag(super::A_MOD_STAT_PCT, 0, 0), MOD_STAT);
         let speed = |kind| flag(super::A_MOD_SPEED, i32::from(kind), super::P_SPEED_KIND);
         assert_eq!(speed(super::SPEED_CAST), MOD_CAST_SPEED);
         assert_eq!(speed(super::SPEED_MOVE), 0);
+    }
+
+    fn flag_of(kind: u8, p1: i32) -> u32 {
+        super::immunity_flag_of_effect(&crate::SpellEffect {
+            kind,
+            p1,
+            ..crate::SpellEffect::blank(1, 0)
+        })
+    }
+
+    // Spell.dbc EffectApplyAuraName 11 SPELL_AURA_MOD_TAUNT, imported as an A_FLAG source aura.
+    #[test]
+    fn a_taunt_immunity_flag_names_the_taunt_aura() {
+        use lyracore_shared::constants::creature_immunity::TAUNT;
+        assert_eq!(flag_of(super::A_FLAG, 11), TAUNT);
+        assert_eq!(flag_of(super::A_FLAG, 16), 0);
+    }
+
+    // A leech row keeps its multiple in hundredths in p1; other periodic damage keeps 0.
+    #[test]
+    fn a_mechanical_creature_refuses_heals_periodic_heals_and_leeches_only() {
+        use super::IMMUNITY_HEALING_AND_LEECH as HEALING;
+        assert_eq!(flag_of(super::E_HEAL, 0), HEALING);
+        assert_eq!(flag_of(super::E_HEAL_MAX_HEALTH, 0), HEALING);
+        assert_eq!(flag_of(super::A_PERIODIC_HEAL, 0), HEALING);
+        assert_eq!(flag_of(super::A_PERIODIC_DAMAGE, 100), HEALING);
+        assert_eq!(flag_of(super::A_PERIODIC_DAMAGE, 0), 0);
+        assert_eq!(flag_of(super::E_DAMAGE, 0), 0);
+    }
+
+    // vmangos CreatureType: 4 elemental, 7 humanoid, 9 mechanical.
+    #[test]
+    fn mechanical_and_elemental_creatures_are_immune_to_poison_and_disease() {
+        use super::{type_immunity_flags, IMMUNITY_HEALING_AND_LEECH as HEALING};
+        use lyracore_shared::constants::creature_immunity::{DISEASE, POISON};
+        assert_eq!(type_immunity_flags(9), HEALING | DISEASE | POISON);
+        assert_eq!(type_immunity_flags(4), DISEASE | POISON);
+        assert_eq!(type_immunity_flags(7), 0);
+    }
+
+    // Spell.dbc Effect 10 heal, 63 threat, 114 attack me; aura 12 stun, 53 leech, 56 transform.
+    #[test]
+    fn a_row_names_its_source_effect_or_aura_type_only_where_one_source_makes_its_kind() {
+        use super::{source_aura, source_effect};
+        assert_eq!(source_effect(super::E_HEAL), Some(10));
+        assert_eq!(source_effect(super::E_THREAT), Some(63));
+        assert_eq!(source_effect(super::E_TAUNT), Some(114));
+        assert_eq!(source_effect(super::E_DAMAGE), None);
+        assert_eq!(source_aura(super::A_CONTROL, 12), Some(12));
+        assert_eq!(source_aura(super::A_IMMUNITY, 38 | 0x100), Some(38));
+        assert_eq!(source_aura(super::A_PERIODIC_DAMAGE, 100), Some(53));
+        assert_eq!(source_aura(super::A_PERIODIC_DAMAGE, 0), None);
+        assert_eq!(source_aura(super::A_TRANSFORM, 0), Some(56));
+        assert_eq!(source_aura(super::A_PERIODIC_ENERGIZE, 0), None);
     }
 
     #[test]

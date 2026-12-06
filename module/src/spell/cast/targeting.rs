@@ -2,7 +2,7 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, E_SEND_EVENT,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, E_SEND_EVENT, E_THREAT,
     SPELL_FAMILY_POTION,
 };
 use lyracore_shared::spell_custom as custom;
@@ -1377,6 +1377,7 @@ pub(crate) fn apply_effect(
             apply_restore_effect(ctx, e, hdr, caster_guid, target_guid, points, triggered)
         }
         EffectKind::Taunt
+        | EffectKind::Threat
         | EffectKind::Interrupt
         | EffectKind::ReduceThreat
         | EffectKind::NextSwing => {
@@ -1949,6 +1950,18 @@ fn apply_threat_effect(
                 .unwrap_or(false)
             {
                 crate::threat::taunt(ctx, target_guid, caster_guid);
+            }
+            EffectHit::none()
+        }
+        E_THREAT => {
+            if ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target_guid)
+                .is_some_and(|target| !target.is_player() && !target.dead)
+            {
+                crate::threat::add_effect_threat(ctx, target_guid, caster_guid, i64::from(points));
             }
             EffectHit::none()
         }

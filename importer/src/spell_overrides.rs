@@ -133,7 +133,7 @@ pub const NAMED_SPELLS: &[NamedSpell] = &[
     },
     NamedSpell {
         name: "Feint",
-        kind_swap: Some((E_TAUNT, E_REDUCE_THREAT)),
+        kind_swap: Some((E_THREAT, E_REDUCE_THREAT)),
         ..NAMED
     },
     NamedSpell {

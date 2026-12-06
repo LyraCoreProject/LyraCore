@@ -2408,6 +2408,22 @@ which is how Fear Ward is used up: it fires on any spell whose header mechanic i
 the result. A cast an aura started runs no such pass, a harmful item cast runs it, and a helpful spell raises no
 proc event. A finisher refused whole keeps its combo points.
 
+### Effect and state immunity
+
+An effect immunity (aura 37) or a state immunity (aura 38) imports as an `A_IMMUNITY` row with
+`p0_kind` `P_RAW`: `p0` is the Spell.dbc effect or aura type it names, and `p1` the source aura id.
+An effect lands on a unit that holds one naming its source, with the polarity rule of
+[mechanic numbering](#mechanic-numbering), as vmangos `IsImmuneToSpellEffect` decides. A row keeps
+its source effect only for a kind that one effect makes (`source_effect` in
+`module/src/spell/control.rs`), and its source aura type in `p1` for `A_CONTROL`, `A_FLAG` and
+`A_IMMUNITY`, or by kind for a periodic heal, a leech, Stealth and a transform. An immunity to any
+other source refuses nothing.
+
+A creature's template adds the immunities vmangos `Creature::InitEntry` gives its type: a mechanical
+creature (9) refuses heals, periodic heals and periodic leeches, and with an elemental one (4) every
+poison and disease. A creature immune to taunt refuses the `E_TAUNT` effect (Spell.dbc 114) and the
+taunt Aura (11); an `E_THREAT` effect (63) still adds its threat.
+
 ### Immunity purge
 
 `game_spell.attributes_ex` is the verbatim Spell.dbc AttributesEx. A Spell with
@@ -2421,7 +2437,7 @@ item's Aura.
 | --- | --- |
 | Mechanic (77) or mechanic mask (147) | Spell `mechanic` or effect `effect_mechanic` is named; a Spell with `SPELL_ATTR_NO_IMMUNITIES` stays |
 | School (39), on a helpful Spell only | Spell is harmful and its school is in the mask; a Spell with `SPELL_ATTR_NO_IMMUNITIES` stays |
-| State (38) | source aura id is the type; only `A_CONTROL`, `A_FLAG` and `A_IMMUNITY` Auras keep it in `eff_p1` |
+| State (38) | source aura type is the type, as [effect and state immunity](#effect-and-state-immunity) reads it |
 | Dispel (41) | Spell `dispel_type` is the type, or Magic, Curse, Disease or Poison for type 7 |
 
 State and dispel purges spare no `SPELL_ATTR_NO_IMMUNITIES` Spell, as in vmangos.

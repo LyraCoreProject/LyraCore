@@ -61,11 +61,11 @@ use lyracore_shared::spell::taxonomy::{
     E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_POWER_BURN, E_RECALL_HOME, E_REDUCE_THREAT,
     E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE,
     E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER,
-    E_TAME_CREATURE, E_TAUNT, E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN,
-    P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA,
-    P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE,
-    P_RAW, P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID,
-    SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM,
+    E_TAME_CREATURE, E_TAUNT, E_THREAT, E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY,
+    M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG,
+    P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE,
+    P_POWER_TYPE, P_RAW, P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID,
+    P_STAT_ID, SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM,
     SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE,
     STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY,
     T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED,
@@ -1550,7 +1550,7 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         unit_selection_target(selection, s.effect_chain_target[i], is_negative)
     };
     let target = match kind {
-        E_CHARGE | E_JUDGEMENT | E_PICKPOCKET | E_INTERRUPT | E_NEXT_SWING | E_TAUNT
+        E_CHARGE | E_JUDGEMENT | E_PICKPOCKET | E_INTERRUPT | E_NEXT_SWING | E_TAUNT | E_THREAT
         | E_TAME_CREATURE => T_TARGET_ENEMY,
         E_RESURRECT => T_TARGET_ALLY,
         E_REDUCE_THREAT
@@ -1758,6 +1758,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_PICKPOCKET => "E_PICKPOCKET",
         E_INTERRUPT => "E_INTERRUPT",
         E_REDUCE_THREAT => "E_REDUCE_THREAT",
+        E_THREAT => "E_THREAT",
         E_NEXT_SWING => "E_NEXT_SWING",
         E_WEAPON_STRIKE => "E_WEAPON_STRIKE",
         E_SET_STANCE => "E_SET_STANCE",
@@ -3517,7 +3518,7 @@ pub(crate) mod tests {
             E_CHARGE
         );
         assert_eq!(
-            correct_script_effect_kind("Feint", E_TAUNT, AuraMod::default()),
+            correct_script_effect_kind("Feint", E_THREAT, AuraMod::default()),
             E_REDUCE_THREAT
         );
         assert_eq!(
@@ -4972,8 +4973,9 @@ pub(crate) mod tests {
         assert_eq!(instant_effect_to_kind(30), E_ENERGIZE);
         assert_eq!(instant_effect_to_kind(38), E_DISPEL);
         assert_eq!(instant_effect_to_kind(64), E_TRIGGER);
-        assert_eq!(instant_effect_to_kind(63), E_TAUNT);
-        assert_eq!(instant_effect_to_kind(91), E_TAUNT);
+        assert_eq!(instant_effect_to_kind(63), E_THREAT);
+        // vmangos SpellEffects.cpp runs EffectUnused for SPELL_EFFECT_THREAT_ALL (91).
+        assert_eq!(instant_effect_to_kind(91), E_SCRIPTED);
         assert_eq!(instant_effect_to_kind(24), E_CREATE_ITEM);
         assert_eq!(instant_effect_to_kind(62), E_POWER_BURN);
         assert_eq!(instant_effect_to_kind(33), E_OPEN_LOCK);

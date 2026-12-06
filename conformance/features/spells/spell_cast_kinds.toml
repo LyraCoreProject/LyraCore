@@ -78,22 +78,16 @@ symbol = "proc_holders"
 evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp Unit::IsTriggeredAtSpellProcEvent returns SPELL_PROC_TRIGGER_FAILED for SpellIconID 108 with SpellVisual 2759 while m_extraAttacks is set."
 
 [[known_gaps]]
-description = "An effect-type immunity (aura 37) or an aura-state immunity (aura 38) refuses no effect. The importer keeps both as A_IMMUNITY rows with p0_kind P_RAW, and no immunity check reads them. 27 spells carry one."
+description = "A state immunity (aura 38) to periodic energize (aura 24) refuses and purges nothing, because an A_PERIODIC_ENERGIZE row comes from aura 24, 62 or 64 and keeps no source aura. Of the 27 spells with an aura 37 or 38 effect, only Minor Tremor 10455 names a source no row keeps."
 path = "module/src/spell/control.rs"
-symbol = "is_immune_to_effect"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::IsImmuneToSpellEffect also refuses an effect whose Effect is in m_spellImmune[IMMUNITY_EFFECT] or whose EffectApplyAuraName is in m_spellImmune[IMMUNITY_STATE]; is_immune_to_effect reads only mechanics. The count is the newest spell_template row through build 5875 in the vmangos 4641790 snapshot."
+symbol = "source_aura"
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::IsImmuneToSpellEffect refuses an effect whose EffectApplyAuraName is in m_spellImmune[IMMUNITY_STATE], and SpellAuras.cpp Aura::HandleAuraModStateImmunity purges every Aura of the type. The counts are the newest spell_template row through build 5875 in the vmangos 4641790 snapshot."
 
 [[known_gaps]]
 description = "The school purge of an immunity, and every school immunity check, call a Spell harmful by the importer's negative flag. vmangos IsPositiveEffect also treats a mechanic immunity to 16, 19, 21 and 25 as harmful, so Divine Shield, Ice Block and Blessing of Protection keep Weakened Soul 6788 where vmangos removes it."
 path = "module/src/spell/school_immunity.rs"
 symbol = "school_refuses_spell"
 evidence = "Source reading, not measured. At d9173eca, SpellEntry.cpp:974-986 IsPositiveEffect returns false for SPELL_AURA_MECHANIC_IMMUNITY with misc 16, 19, 21 or 25, and Aura::HandleAuraModSchoolImmunity removes the Auras of a school that SpellAuraHolder::IsPositive calls harmful."
-
-[[known_gaps]]
-description = "An aura-state immunity (aura 38) with SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT removes only the Auras whose row keeps its source aura id (A_CONTROL, A_FLAG and A_IMMUNITY). Other Auras of the aura type stay."
-path = "module/src/spell/immunity_purge.rs"
-symbol = "purge_on_land"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandleAuraModStateImmunity removes every Aura of the type through Unit::GetAurasByType; an Aura row keeps no source aura id for other kinds."
 
 [[known_gaps]]
 description = "The PvP trinkets are unverified as immunity Auras: Insignia of the Alliance and Horde and Escape Artist may be Dispel Mechanic effects in vmangos, which this change does not touch."
@@ -1135,20 +1129,34 @@ symbol = "instant_effect_to_kind"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectQuestComplete; module/src/battleground/arathi.rs node_occupied"
 
 [[known_gaps]]
-description = "A creature's type grants it no immunity. The Reference Server makes a mechanical creature immune to heals, periodic heals, periodic leech, poison and disease, and an elemental one to poison and disease; 106 templates are mechanical and 324 elemental."
-path = "module/src/spell/control.rs"
-symbol = "template_immunity_flags"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::InitEntry; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.type at each entry's highest patch up to 10, counted by query."
-
-[[known_gaps]]
-description = "A creature immune to taunts also refuses the other Spells the Module resolves as a taunt: those with a threat effect, such as Distracting Shot. The Reference Server refuses only SPELL_EFFECT_ATTACK_ME and SPELL_AURA_MOD_TAUNT, and adds those threat effects' threat."
-path = "module/src/spell/control.rs"
-symbol = "immunity_flag_of_effect"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::InitEntry; importer/src/spell_kind.rs maps effects 63, 91 and 114 to E_TAUNT."
+description = "An E_THREAT effect with an area target lands only on the cast's enemy target: the importer gives E_THREAT T_TARGET_ENEMY whatever its implicit targets. 30 of the 119 threat effects (Spell.dbc effect 63) name an area, among them Stoneclaw Totem Effect, Fire Nova and Incite Hostility."
+path = "importer/src/spell.rs"
+symbol = "resolve_effect_target"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellEffects.cpp Spell::EffectThreat runs at each unit its implicit targets select; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 63 with implicit targets (22, 15), (22, 7) or (18, 16), counted by query."
 
 [[tests]]
 path = "module/tests/school_immunity.rs"
 function = "a_poison_on_a_creature_whose_template_is_immune_to_poison_reports_immune"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_poison_on_an_elemental_creature_reports_immune"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_heal_on_a_mechanical_creature_reports_immune_and_heals_nothing"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "an_effect_immunity_aura_refuses_the_effect_it_names"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "a_threat_effect_on_a_creature_immune_to_taunt_adds_its_threat"
 rung = "durable_module"
 
 [[tests]]

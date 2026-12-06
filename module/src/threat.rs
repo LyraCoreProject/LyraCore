@@ -133,11 +133,7 @@ pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
         log::warn!("add_threat: negative amount {amount} for creature {creature_guid} source {source_guid} (upstream bug?)");
         return;
     }
-    let threat_mult = (100
-        + crate::modifiers::combat_field_bonus(ctx, source_guid, crate::spell::COMBAT_THREAT)
-            as i64)
-        .max(0);
-    let amount = amount * threat_mult / 100;
+    let amount = amount * source_threat_pct(ctx, source_guid) / 100;
     if amount > 0 {
         crate::loot::tag::record_first_threat(ctx, creature_guid, source_guid);
     }
@@ -156,6 +152,42 @@ pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
             source_guid,
             threat: amount,
         });
+    }
+}
+
+fn source_threat_pct(ctx: &ReducerContext, source_guid: u64) -> i64 {
+    (100 + crate::modifiers::combat_field_bonus(ctx, source_guid, crate::spell::COMBAT_THREAT)
+        as i64)
+        .max(0)
+}
+
+/// vmangos `Spell::EffectThreat`: a negative `amount` lowers the source's threat, to no less than
+/// zero, and still puts the source on the creature's threat list.
+pub(crate) fn add_effect_threat(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    source_guid: u64,
+    amount: i64,
+) {
+    if amount >= 0 {
+        add_threat(ctx, creature_guid, source_guid, amount);
+        return;
+    }
+    if returning_home(ctx, creature_guid) {
+        return;
+    }
+    let lowered = amount.saturating_neg() * source_threat_pct(ctx, source_guid) / 100;
+    let threats = ctx.db.game_threat();
+    match threats
+        .by_creature()
+        .filter(&creature_guid)
+        .find(|r| r.source_guid == source_guid)
+    {
+        Some(mut row) => {
+            row.threat = threat_after_reduction(row.threat, lowered);
+            threats.id().update(row);
+        }
+        None => add_threat(ctx, creature_guid, source_guid, 0),
     }
 }
 
