@@ -7,7 +7,9 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
+deliberate_deviations = [
+    { id = "deletion_return_delay_follows_the_accounts", result = "An item returned because its recipient was deleted waits the Delivery Delay only when its sender is on another Account. vmangos drops the deleted Character from its cache before it reads that Character's Account, so the item waits an hour for an offline sender, an alt included, and arrives at once for an online one.", reason = "The wait would depend on whether the sender is online, which is an accident of the order in Player::DeleteFromDB. Every other return in both servers compares the two Accounts. The Account lookup finds nothing once the cache entry is gone (https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ObjectMgr.cpp#L820-L829), and SendReturnToSender looks up the receiver's Account only when the receiver is offline (https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Mail/Mail.cpp#L252-L272).", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4355-L4435" },
+]
 prerequisites = []
 tests = [
     { path = "module/tests/item_state_transfers.rs", function = "a_conjured_item_cannot_be_mailed", rung = "durable_module" },
@@ -17,6 +19,10 @@ tests = [
     { path = "module/tests/client_strings.rs", function = "a_send_over_the_client_limits_is_dropped_unanswered_and_stores_nothing", rung = "durable_module" },
     { path = "module/tests/mail_recipient_cap.rs", function = "a_send_to_a_mailbox_holding_more_than_a_hundred_mails_is_refused_and_charges_nothing", rung = "durable_module" },
     { path = "module/src/native/mail.rs", function = "a_full_recipient_mailbox_answers_the_recipient_cap_error", rung = "unit" },
+    { path = "module/tests/mail_delivery.rs", function = "deleting_a_character_returns_only_its_priced_item_mail_from_characters", rung = "durable_module" },
+    { path = "module/tests/peer_mail.rs", function = "deleting_a_character_returns_its_priced_item_mail_to_a_sender_on_another_shard", rung = "durable_module" },
+    { path = "module/src/mail.rs", function = "only_a_characters_priced_item_mail_goes_back_when_its_recipient_is_deleted", rung = "unit" },
+    { path = "module/src/mail.rs", function = "a_parcel_to_a_deleted_recipient_bounces_unless_it_is_a_cod_payment", rung = "unit" },
 ]
 
 [vmangos]
@@ -40,7 +46,7 @@ symbol = "receive"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L161-L166"
 
 [[known_gaps]]
-description = "A deleted Character's Mail is not treated as vmangos treats it. vmangos returns to its sender each player's Mail that carries an item and a cash on delivery price, drops a Mail that no player sent with its items, and deletes every other Mail of the Character with its copper and items. LyraCore deletes every Mail a deleted Character holds and returns none. On a split Realm, a Mail still on its way when its recipient was deleted goes back to its sender when a Character sent it and it was not returned before, whatever it carries; any other is dropped with what it carries."
+description = "On a split Realm, a Mail still on its way when its recipient was deleted goes back to its sender at once when a Character sent it, it was not returned before and it is not a COD payment, whatever it carries. vmangos, which holds that Mail in the mailbox it deletes, returns it only with an item and a cash on delivery price, with the item delay described under `deletion_return_delay_follows_the_accounts`, and deletes any other with what it carries. The Realm Shard cannot tell it from a send made after the deletion, which vmangos refuses."
 path = "module/src/mail.rs"
-symbol = "sweep_delete_game_mail"
+symbol = "bounces_from_deleted"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4362-L4476"

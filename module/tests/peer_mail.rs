@@ -413,6 +413,43 @@ fn a_letter_to_a_deleted_recipient_goes_back_to_its_sender_on_another_shard() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn deleting_a_character_returns_its_priced_item_mail_to_a_sender_on_another_shard() {
+    let room = Mailroom::start("mail-deleted-holder");
+    // The fixture letters come from Character 9000001.
+    let sender = 9_000_001;
+    room.reside(&room.sender, sender);
+    room.point(&room.sender, sender);
+    room.send(40, "priced");
+    room.lands_once(&room.receiver, "priced");
+    room.shard.assert_sql_database(
+        &room.receiver,
+        &format!(
+            "UPDATE game_mail SET item_entry = 5090050, item_stack_count = 1, cod = 250 \
+             WHERE recipient_guid = {RECIPIENT}"
+        ),
+    );
+    room.call(
+        &room.receiver,
+        "debug_delete_character",
+        &[&RECIPIENT.to_string()],
+    );
+    room.lands_once_to(&room.sender, sender, "priced");
+    assert_eq!(room.letters(&room.receiver, "priced"), 0);
+    let back = room.shard.query_database_rows(
+        &room.sender,
+        &format!(
+            "SELECT money, cod, check_flags, item_entry FROM game_mail \
+             WHERE recipient_guid = {sender}"
+        ),
+    );
+    assert_eq!(
+        ["money", "cod", "check_flags", "item_entry"].map(|column| back[0][column].as_str()),
+        ["40", "0", "2", "5090050"],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_parcel_refused_before_peer_calls_routes_again_through_them_and_lands_once() {
     let room = Mailroom::start("mail-old-refused");
     let guid = 9_103;

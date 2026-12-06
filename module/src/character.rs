@@ -393,6 +393,7 @@ pub(crate) fn apply_delete_character(
     {
         return Err("CHAR_IN_WORLD".into());
     }
+    crate::mail::return_before_deletion(ctx, character_guid);
     crate::mail_text::drop_character_letters(ctx, character_guid);
     cascade_delete_character(ctx, character_guid);
     crate::native::directory::changed(ctx, account_id, character_guid, false);
@@ -715,6 +716,7 @@ pub fn debug_delete_character(ctx: &ReducerContext, character_guid: u64) -> Resu
     {
         return Err("CHAR_IN_TRANSIT".to_string());
     }
+    crate::mail::return_before_deletion(ctx, character_guid);
     crate::mail_text::drop_character_letters(ctx, character_guid);
     cascade_delete_character(ctx, character_guid);
     Ok(())
