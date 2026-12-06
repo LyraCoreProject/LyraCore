@@ -1,7 +1,10 @@
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use spacetimedb::{ReducerContext, Timestamp};
 
-use super::inventory::{free_inventory_slots, is_carried_slot, item_fits_bag};
+use super::inventory::{
+    free_slots_in, is_carried_slot, is_keyring_slot, is_plain_bag, item_fits_bag, keyring_slots,
+    BAG_FAMILY_KEYS,
+};
 use super::ItemPush;
 use super::{allocate_item_guids, binds_on_grant, merge_amount, select_property};
 use crate::{game_item_instance, game_item_template, ItemInstance, ItemTemplate};
@@ -180,19 +183,14 @@ impl ItemStoragePlan {
         force_soulbound: bool,
         preselected_property: Option<u32>,
     ) -> Result<(), ActionRefusal> {
+        let character_guid = self.character_guid;
         self.plan_grant(
             template,
             count,
             force_soulbound,
             preselected_property,
             || select_property(ctx, template),
-            |entry| {
-                ctx.db
-                    .game_item_template()
-                    .entry()
-                    .find(entry)
-                    .map_or(0, |bag| bag.container_slots)
-            },
+            |items| free_slots_in(ctx, character_guid, items, template),
         )
     }
 
@@ -381,16 +379,9 @@ impl ItemStoragePlan {
     ) -> Result<Vec<u8>, super::economy::BuyRefusal> {
         use lyracore_protocol::{codec, messages::vanilla::InventoryResult};
         let character = crate::helpers::live_entity(ctx, self.character_guid)?;
-        let keyring_end = 81
-            + match character.level {
-                61.. => 16,
-                50..=60 => 12,
-                40..=49 => 8,
-                _ => 4,
-            };
         let (preferred, explicit) = if bag == 255 {
-            if (81..keyring_end).contains(&slot)
-                && template.bag_family != 9
+            if is_keyring_slot(slot)
+                && template.bag_family != BAG_FAMILY_KEYS
                 && !self.items.iter().any(|item| item.slot == slot)
             {
                 return Err(InventoryResult::ItemDoesntGoIntoBag2.into());
@@ -446,8 +437,8 @@ impl ItemStoragePlan {
             .chain(specialized.iter().copied())
             .chain(regular.iter().copied())
             .collect();
-        let empty: Vec<_> = (81..keyring_end)
-            .filter(|_| template.bag_family == 9)
+        let empty: Vec<_> = keyring_slots(character.level)
+            .filter(|_| template.bag_family == BAG_FAMILY_KEYS)
             .chain(specialized.iter().copied())
             .chain(23..39)
             .chain(regular.iter().copied())
@@ -487,7 +478,7 @@ impl ItemStoragePlan {
                 continue;
             };
             if item_fits_bag(template, &bag) {
-                let slots = if bag.class == 1 && bag.subclass == 0 {
+                let slots = if is_plain_bag(&bag) {
                     &mut regular
                 } else {
                     &mut specialized
@@ -571,13 +562,7 @@ impl ItemStoragePlan {
             left.saturating_sub(max_stack - self.items[index].stack_count)
         });
         let new_stacks = remaining.div_ceil(max_stack) as usize;
-        let slots = free_inventory_slots(&self.items, |entry| {
-            ctx.db
-                .game_item_template()
-                .entry()
-                .find(entry)
-                .map_or(0, |bag| bag.container_slots)
-        });
+        let slots = free_slots_in(ctx, self.character_guid, &self.items, template);
         if new_stacks > slots.len() {
             return Err(ActionRefusal::new(
                 ActionRefusalKind::InventoryFull,
@@ -620,7 +605,7 @@ impl ItemStoragePlan {
         force_soulbound: bool,
         preselected_property: Option<u32>,
         mut property: impl FnMut() -> Result<u32, String>,
-        bag_capacity: impl FnMut(u32) -> u8,
+        free_slots: impl FnOnce(&[ItemInstance]) -> Vec<u8>,
     ) -> Result<(), ActionRefusal> {
         if count == 0 {
             return Ok(());
@@ -664,7 +649,7 @@ impl ItemStoragePlan {
             left.saturating_sub(max_stack - self.items[index].stack_count)
         });
         let new_stacks = remaining.div_ceil(max_stack) as usize;
-        let slots = free_inventory_slots(&self.items, bag_capacity);
+        let slots = free_slots(&self.items);
         if new_stacks > slots.len() {
             return Err(ActionRefusal::new(
                 ActionRefusalKind::InventoryFull,
@@ -822,6 +807,7 @@ impl ItemStoragePlan {
 
 #[cfg(test)]
 mod tests {
+    use super::super::inventory::free_inventory_slots;
     use super::*;
 
     fn item(slot: u8, entry: u32, count: u32) -> ItemInstance {
@@ -850,7 +836,11 @@ mod tests {
         template: &ItemTemplate,
         count: u32,
     ) -> Result<(), ActionRefusal> {
-        plan.plan_grant(template, count, false, None, || Ok(0), |_| 0)
+        plan.plan_grant(template, count, false, None, || Ok(0), no_bags)
+    }
+
+    fn no_bags(items: &[ItemInstance]) -> Vec<u8> {
+        free_inventory_slots(items, |_| 0)
     }
 
     #[test]
@@ -1017,7 +1007,7 @@ mod tests {
                 false,
                 None,
                 || properties.next().unwrap(),
-                |_| 0,
+                no_bags,
             )
             .unwrap_err();
         assert_eq!(refusal.detail, "invalid property pool");
@@ -1030,7 +1020,7 @@ mod tests {
         let mut plan = plan(vec![item(23, 1, 8)]);
         let mut template = crate::ItemTemplate::blank(1, "stackable reward");
         template.max_stack = 10;
-        plan.plan_grant(&template, 5, true, Some(7), || unreachable!(), |_| 0)
+        plan.plan_grant(&template, 5, true, Some(7), || unreachable!(), no_bags)
             .unwrap();
         assert_eq!(plan.items[0].stack_count, 8);
         assert_eq!(plan.items[1].stack_count, 5);
@@ -1050,9 +1040,11 @@ mod tests {
             false,
             None,
             || Ok(0),
-            |entry| {
-                assert_eq!(entry, 2);
-                2
+            |items| {
+                free_inventory_slots(items, |entry| {
+                    assert_eq!(entry, 2);
+                    2
+                })
             },
         )
         .unwrap();

@@ -79,6 +79,8 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_STABLE_SWAP_PET(request) => request.npc.guid(),
         _ => return Err(Unhandled::Declined(message)),
     };
+    // A refusal below rolls this back, so only an accepted request interrupts.
+    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     // vmangos `HandleListStabledPetsOpcode` answers a refused listing with nothing.
     if let ClientOpcodeMessage::MSG_LIST_STABLED_PETS(_) = message {
         super::actor(ctx, guid).map_err(Rollback::from)?;
