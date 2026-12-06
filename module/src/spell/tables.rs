@@ -657,6 +657,7 @@ impl Aura {
             crate::aoi::refresh_entity(ctx, aura.target_guid);
         }
         crate::skill::aura_changed(ctx, None, Some(&aura));
+        crate::combat::disarm_changed(ctx, None, Some(&aura));
         crate::native::aura::changed(ctx, None, Some(&aura));
         super::area_aura::record_source(ctx, &aura);
         if aura.releases_loot() {
@@ -705,6 +706,7 @@ impl Aura {
             crate::aoi::refresh_entity(ctx, aura.target_guid);
         }
         crate::skill::aura_changed(ctx, previous.as_ref(), Some(&aura));
+        crate::combat::disarm_changed(ctx, previous.as_ref(), Some(&aura));
         crate::native::aura::changed(ctx, previous.as_ref(), Some(&aura));
         aura
     }
@@ -737,6 +739,7 @@ impl Aura {
                 crate::aoi::refresh_entity(ctx, aura.target_guid);
             }
             crate::skill::aura_changed(ctx, Some(aura), None);
+            crate::combat::disarm_changed(ctx, Some(aura), None);
             crate::native::aura::changed(ctx, Some(aura), None);
             super::area_aura::deleted(ctx, aura);
             super::ground_area::aura_deleted(ctx, aura.id);

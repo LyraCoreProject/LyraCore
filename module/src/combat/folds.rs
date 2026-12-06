@@ -188,16 +188,44 @@ fn crit_bp_for_weapon_skill(
 }
 
 pub(crate) fn effective_swing_time(ctx: &ReducerContext, attacker: &WorldEntity) -> u32 {
-    let percents = crate::modifiers::swing_speed_percents(ctx, attacker.guid);
-    swing_time_with_auras(main_hand_attack_time(ctx, attacker), &percents)
+    melee_swing_interval(ctx, attacker.guid, main_hand_attack_time(ctx, attacker))
+}
+
+/// A melee hand's interval: its attack time with melee haste applied.
+pub(crate) fn melee_swing_interval(ctx: &ReducerContext, unit_guid: u64, attack_ms: u32) -> u32 {
+    let percents = crate::modifiers::swing_speed_percents(ctx, unit_guid);
+    swing_time_with_auras(attack_ms, &percents)
+}
+
+pub(crate) fn ranged_swing_interval(ctx: &ReducerContext, unit_guid: u64, attack_ms: u32) -> u32 {
+    let percents = crate::modifiers::ranged_swing_speed_percents(ctx, unit_guid);
+    swing_time_with_auras(attack_ms, &percents)
+}
+
+/// UNIT_FIELD_RANGEDATTACKTIME, which only the owner reads.
+pub(crate) fn visible_ranged_swing_time(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
+    ranged_swing_interval(ctx, unit.guid, ranged_attack_time(ctx, unit))
+}
+
+/// The interval a Character's `hand` begins when it restarts now, haste applied.
+pub(super) fn hand_interval(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    hand: super::swing_clock::Hand,
+) -> u32 {
+    use super::swing_clock::Hand;
+    match hand {
+        Hand::Main => effective_swing_time(ctx, unit),
+        Hand::Off => melee_swing_interval(ctx, unit.guid, off_hand_attack_time(ctx, unit)),
+        Hand::Ranged => visible_ranged_swing_time(ctx, unit),
+    }
 }
 
 /// The main-hand and off-hand swing times a viewer reads, swing speed Auras applied.
 pub(crate) fn visible_swing_times(ctx: &ReducerContext, unit: &WorldEntity) -> (u32, u32) {
     let main_hand = effective_swing_time(ctx, unit);
     let off_hand = if unit.is_player() {
-        let percents = crate::modifiers::swing_speed_percents(ctx, unit.guid);
-        swing_time_with_auras(off_hand_attack_time(ctx, unit), &percents)
+        melee_swing_interval(ctx, unit.guid, off_hand_attack_time(ctx, unit))
     } else {
         main_hand
     };
@@ -274,7 +302,7 @@ fn natural_attack_time(profile: CombatProfile) -> Option<u32> {
     }
 }
 
-fn weapon_profile_in_slot(
+pub(super) fn weapon_profile_in_slot(
     ctx: &ReducerContext,
     player_guid: u64,
     slot: u8,

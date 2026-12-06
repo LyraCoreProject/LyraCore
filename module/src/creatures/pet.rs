@@ -493,6 +493,8 @@ pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
                     leash_y: 0.0,
                     swing_error: 0,
                     swing_check_ms: 0,
+                    swing_interval_ms: 0,
+                    offhand_swing_interval_ms: 0,
                 },
             );
         }

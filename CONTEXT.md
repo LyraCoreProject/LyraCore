@@ -881,7 +881,10 @@ When each of a Character's hands, Auto Shot included, last swung or restarted, w
 hand's interval decides when it may swing again. It belongs to the Character, not to its attack, as
 vmangos keeps the attack timers on the unit: re-sending the attack, stopping and starting it or
 switching target keep the main hand's clock. A new attack or a new target restarts the off hand, as
-vmangos `Unit::Attack` does. A creature or a pet carries no Swing Clock between engagements.
+vmangos `Unit::Attack` does. A Disarm that lands restarts the main hand, and the last one to end
+restarts each hand that holds a weapon. A hand that swung or restarted waits the interval it then
+began, so a haste or slow applies from its next swing. A creature or a pet carries no Swing Clock between
+engagements.
 _Avoid_: swing timer, attack timer
 
 **Swing Check**:

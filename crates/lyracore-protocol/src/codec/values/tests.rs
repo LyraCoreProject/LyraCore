@@ -509,6 +509,16 @@ fn sheet_values_carry_a_negative_base_and_the_attack_power_multipliers() {
 }
 
 #[test]
+fn sheet_values_carry_the_private_ranged_attack_time_when_known() {
+    let unknown = sent_raw(&build_sheet_stats_values(1, &ranged_sheet_stats(0, 0, 0)));
+    assert_eq!(unknown.field(idx::UNIT_RANGEDATTACKTIME), None);
+    let mut stats = ranged_sheet_stats(0, 0, 0);
+    stats.ranged_attack_time_ms = 2_158;
+    let update = sent_raw(&build_sheet_stats_values(1, &stats));
+    assert_eq!(update.field(idx::UNIT_RANGEDATTACKTIME), Some(2_158));
+}
+
+#[test]
 fn spell_7598_updates_both_melee_and_ranged_crit_fields() {
     let mut stats = ranged_sheet_stats(180, 48, 68);
     stats.crit_pct = 7.0;

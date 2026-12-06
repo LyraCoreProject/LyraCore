@@ -295,6 +295,9 @@ pub struct WorldEntity {
     /// A creature's `constants::creature_traits` bits; 0 on a Character.
     #[default(0u32)]
     pub traits: u32,
+    /// A Character's UNIT_FIELD_RANGEDATTACKTIME, ranged haste applied; only its owner reads it.
+    #[default(0u32)]
+    pub ranged_swing_time_ms: u32,
 }
 
 impl WorldEntity {
@@ -388,6 +391,7 @@ impl WorldEntity {
             sheet_ranged_ap_multiplier: 0.0,
             swing_time_ms: 0,
             off_hand_swing_time_ms: 0,
+            ranged_swing_time_ms: 0,
             emote_state: 0,
             melee_school: 0,
             traits: 0,

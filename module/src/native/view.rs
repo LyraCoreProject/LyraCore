@@ -369,5 +369,6 @@ pub(super) fn sheet_stats(e: &WorldEntity) -> codec::SheetStatsValues {
         // PLAYER_CRIT_PERCENTAGE uses percent; sheet_crit_bp uses basis points.
         crit_pct: e.sheet_crit_bp as f32 / 100.0,
         ranged_crit_pct: e.sheet_ranged_crit_bp as f32 / 100.0,
+        ranged_attack_time_ms: e.ranged_swing_time_ms,
     }
 }

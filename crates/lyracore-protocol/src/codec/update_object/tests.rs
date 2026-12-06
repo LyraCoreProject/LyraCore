@@ -349,6 +349,7 @@ fn sheet() -> SheetStatsValues {
         ranged_dmg_max: 7.0,
         crit_pct: 5.0,
         ranged_crit_pct: 4.5,
+        ranged_attack_time_ms: 0,
     }
 }
 

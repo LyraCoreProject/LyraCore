@@ -1193,6 +1193,8 @@ pub fn debug_stage_eventai_revision_fixture(
                 leash_y: 0.0,
                 swing_error: 0,
                 swing_check_ms: 0,
+                swing_interval_ms: 0,
+                offhand_swing_interval_ms: 0,
             },
         );
     }

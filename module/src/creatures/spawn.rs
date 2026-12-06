@@ -647,6 +647,7 @@ pub(crate) fn build_creature_from_template(
         base_attack_time_ms: tmpl.base_attack_time_ms,
         swing_time_ms: tmpl.base_attack_time_ms,
         off_hand_swing_time_ms: tmpl.base_attack_time_ms,
+        ranged_swing_time_ms: 0,
         npc_flags: tmpl.npc_flags,
         armor: tmpl.armor,
         melee_school: tmpl.damage_school,

@@ -367,6 +367,13 @@ fn a_usable_weapon_change_in_combat_restarts_the_main_hand_swing() {
 
     equip(&shard);
     shard.assert_call("debug_force_cast", &["1", &DISARM.to_string()]);
+    assert_eq!(
+        shard.query_rows("SELECT main_hand_ms FROM game_swing_clock WHERE character_guid = 1")[0]
+            ["main_hand_ms"],
+        "1800000000000",
+        "vmangos Aura::HandleAuraModDisarm restarts the main hand as the Disarm lands"
+    );
+    shard.assert_sql("DELETE FROM game_swing_clock WHERE character_guid = 1");
     assert!(
         !unequip_restarts(&shard),
         "a disarmed main hand holds no weapon"
