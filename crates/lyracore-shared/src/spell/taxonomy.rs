@@ -45,7 +45,7 @@ effect_kinds! {
     E_SCRIPTED => Scripted = 0x0F,
     E_PICKPOCKET => Pickpocket = 0x10,
     E_INTERRUPT => Interrupt = 0x11,
-    E_REDUCE_THREAT => ReduceThreat = 0x12,
+    // 0x12 was ReduceThreat; an old row does nothing until the spell reimport.
     E_NEXT_SWING => NextSwing = 0x13,
     // Reserved: no import writes it and the Module ignores it; Forms are `A_SHAPESHIFT` Auras.
     E_SET_STANCE => SetStance = 0x14,
@@ -305,6 +305,7 @@ mod tests {
         }
         assert_eq!(EffectKind::try_from(0), Err(0));
         assert_eq!(EffectKind::try_from(0x1E), Err(0x1E));
+        assert_eq!(EffectKind::try_from(0x12), Err(0x12));
         assert_eq!(EffectKind::try_from(0xFF), Err(0xFF));
     }
 

@@ -48,6 +48,11 @@ const ROOT_FIXTURE: u32 = 5_117_210;
 const STAT_FIXTURE: u32 = 5_117_211;
 const THREAT_FIXTURE: u32 = 5_117_212;
 const EFFECT_IMMUNITY_FIXTURE: u32 = 5_117_213;
+const FEINT_FIXTURE: u32 = 5_117_214;
+// Feint (Rank 1) 1966: Spell.dbc effect 63 with base points -151, imported plus one.
+const FEINT_THREAT: i32 = -150;
+// vmangos SpellDefines.h SPELL_ATTR_EX_NO_THREAT, kept in `attributes_ex`.
+const SPELL_ATTR_EX_NO_THREAT: u32 = 0x400;
 // vmangos CreatureType.
 const BEAST: u8 = 1;
 const ELEMENTAL: u8 = 4;
@@ -604,6 +609,46 @@ fn a_threat_effect_on_a_creature_immune_to_taunt_adds_its_threat() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_negative_threat_effect_lowers_threat_on_its_target_only() {
+    let mut standalone = Standalone::start("threat-effect-negative");
+    let target = stage(&mut standalone);
+    let other = spawn_wolf(&standalone);
+    for wolf in [target, other] {
+        standalone.assert_call("debug_add_threat", &[&wolf.to_string(), "1", "400"]);
+    }
+    insert_feint(&standalone, 0);
+
+    let go = cast_go(&standalone, FEINT_FIXTURE, target);
+    assert_eq!(go["miss_info"], MISS_NONE);
+    assert_eq!(
+        threat(&standalone, target),
+        Some(400 + i64::from(FEINT_THREAT)),
+        "vmangos Spell::EffectThreat adds the negative points at the target"
+    );
+    assert_eq!(
+        threat(&standalone, other),
+        Some(400),
+        "another creature keeps its threat"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_threat_effect_of_a_no_threat_spell_puts_no_new_source_on_the_threat_list() {
+    let mut standalone = Standalone::start("threat-effect-no-threat");
+    let wolf = stage(&mut standalone);
+    insert_feint(&standalone, SPELL_ATTR_EX_NO_THREAT);
+
+    cast_go(&standalone, FEINT_FIXTURE, wolf);
+    assert_eq!(
+        threat(&standalone, wolf),
+        None,
+        "vmangos ThreatManager::addThreatDirectly creates no entry for SPELL_ATTR_EX_NO_THREAT"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_taunt_on_a_creature_whose_template_is_immune_to_taunt_forces_no_victim() {
     let mut standalone = Standalone::start("template-immunity-taunt");
     let wolf = stage(&mut standalone);
@@ -775,6 +820,24 @@ fn insert_threat_shot(standalone: &Standalone) {
         &[
             ("kind", &E_THREAT),
             ("base_points", &DISTRACTING_SHOT_THREAT),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
+}
+
+fn insert_feint(standalone: &Standalone, attributes_ex: u32) {
+    insert_spell(
+        standalone,
+        FEINT_FIXTURE,
+        &[
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("attributes_ex", &attributes_ex),
+            ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+        ],
+        &[
+            ("kind", &E_THREAT),
+            ("base_points", &FEINT_THREAT),
             ("target", &T_TARGET_ENEMY),
         ],
     );

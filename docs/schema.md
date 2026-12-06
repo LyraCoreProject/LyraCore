@@ -2430,7 +2430,7 @@ other source refuses nothing.
 A creature's template adds the immunities vmangos `Creature::InitEntry` gives its type: a mechanical
 creature (9) refuses heals, periodic heals and periodic leeches, and with an elemental one (4) every
 poison and disease. A creature immune to taunt refuses the `E_TAUNT` effect (Spell.dbc 114) and the
-taunt Aura (11); an `E_THREAT` effect (63) still adds its threat.
+taunt Aura (11), an `A_FLAG` that forces no victim; an `E_THREAT` effect (63) still adds its threat.
 
 ### Immunity purge
 

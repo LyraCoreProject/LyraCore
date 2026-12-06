@@ -217,7 +217,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
             for e in effects.iter().filter(|e| impact.lands(e)) {
                 let (caster_guid, target_guid) = (impact.caster_guid, impact.target_guid);
                 if (target.dead && refused_by_dead_unit(e.kind))
-                    || crate::spell::is_immune_to_effect(ctx, caster_guid, target_guid, header, e)
+                    || crate::spell::is_immune_to_effect(ctx, caster_guid, &target, header, e)
                 {
                     continue;
                 }

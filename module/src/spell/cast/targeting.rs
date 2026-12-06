@@ -1376,11 +1376,7 @@ pub(crate) fn apply_effect(
         | EffectKind::AddCombo => {
             apply_restore_effect(ctx, e, hdr, caster_guid, target_guid, points, triggered)
         }
-        EffectKind::Taunt
-        | EffectKind::Threat
-        | EffectKind::Interrupt
-        | EffectKind::ReduceThreat
-        | EffectKind::NextSwing => {
+        EffectKind::Taunt | EffectKind::Threat | EffectKind::Interrupt | EffectKind::NextSwing => {
             apply_threat_effect(ctx, e, hdr, caster_guid, target_guid, points)
         }
         EffectKind::Charge | EffectKind::Blink | EffectKind::RecallHome | EffectKind::Dismount => {
@@ -1961,7 +1957,13 @@ fn apply_threat_effect(
                 .find(target_guid)
                 .is_some_and(|target| !target.is_player() && !target.dead)
             {
-                crate::threat::add_effect_threat(ctx, target_guid, caster_guid, i64::from(points));
+                crate::threat::add_effect_threat(
+                    ctx,
+                    target_guid,
+                    caster_guid,
+                    i64::from(points),
+                    hdr.attributes_ex & crate::pvp::SPELL_ATTR_EX_NO_THREAT == 0,
+                );
             }
             EffectHit::none()
         }
@@ -1972,11 +1974,6 @@ fn apply_threat_effect(
                 5_000
             };
             interrupt_cast_and_lock(ctx, target_guid, lockout_ms);
-            EffectHit::none()
-        }
-        E_REDUCE_THREAT => {
-            // Vanilla Feint encodes threat reduction as negative points.
-            crate::threat::reduce_threat_from_source(ctx, caster_guid, (points as i64).abs());
             EffectHit::none()
         }
         E_NEXT_SWING => {

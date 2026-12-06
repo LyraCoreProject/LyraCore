@@ -499,15 +499,14 @@ fn template_is_immune_to_mechanic(
 }
 
 // vmangos `InitEntry` immunities refuse the creature's own casts too.
-fn template_immunity_flags(ctx: &ReducerContext, unit_guid: u64) -> u32 {
-    if !lyracore_shared::guid::is_unit(unit_guid) {
+fn template_immunity_flags(ctx: &ReducerContext, unit: &crate::WorldEntity) -> u32 {
+    if unit.is_player() {
         return 0;
     }
     ctx.db
-        .game_world_entity()
-        .guid()
-        .find(unit_guid)
-        .and_then(|unit| ctx.db.game_creature_template().entry().find(unit.entry))
+        .game_creature_template()
+        .entry()
+        .find(unit.entry)
         .map_or(0, |template| {
             template.immunity_flags | type_immunity_flags(template.creature_type)
         })
@@ -595,26 +594,17 @@ fn immunity_flag_of_effect(effect: &crate::SpellEffect) -> u32 {
     }
 }
 
-fn template_immunity_refuses(ctx: &ReducerContext, unit_guid: u64, flag: u32) -> bool {
-    flag != 0 && template_immunity_flags(ctx, unit_guid) & flag != 0
+fn template_immunity_refuses(ctx: &ReducerContext, unit: &crate::WorldEntity, flag: u32) -> bool {
+    flag != 0 && template_immunity_flags(ctx, unit) & flag != 0
 }
 
 // vmangos `Creature::InitEntry` makes a sessile creature immune to being moved or sent running.
-fn sessile_refuses(ctx: &ReducerContext, unit_guid: u64, effect: &crate::SpellEffect) -> bool {
+fn sessile_refuses(unit: &crate::WorldEntity, effect: &crate::SpellEffect) -> bool {
     let moves = effect.kind == E_DISTRACT
         || (effect.kind == A_CONTROL
             && ([M_FEAR, M_ROOT].contains(&effect.p0)
                 || (effect.p0 == M_POLY && effect.p1 & SOURCE_AURA_MASK == AURA_MOD_CONFUSE)));
-    moves
-        && lyracore_shared::guid::is_unit(unit_guid)
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(unit_guid)
-            .is_some_and(|unit| {
-                unit.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
-            })
+    moves && unit.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
 }
 
 /// vmangos `IsImmuneToSpell`, by header mechanic and dispel type:
@@ -630,17 +620,25 @@ pub(crate) fn is_immune_to_spell(
         && spell.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_RESTRICTIONS == 0
         && (template_is_immune_to_mechanic(ctx, caster_guid, unit_guid, spell.mechanic)
             || (spell.attributes & SPELL_ATTR_PASSIVE == 0
-                && template_immunity_refuses(
-                    ctx,
-                    unit_guid,
-                    immunity_flag_of_dispel_type(spell.dispel_type),
-                ))
+                && template_refuses_dispel_type(ctx, unit_guid, spell.dispel_type))
             || is_immune_to_mechanic(
                 ctx,
                 unit_guid,
                 spell.mechanic,
                 spell_is_harmful(spell, effects),
             ))
+}
+
+fn template_refuses_dispel_type(ctx: &ReducerContext, unit_guid: u64, dispel_type: u8) -> bool {
+    let flag = immunity_flag_of_dispel_type(dispel_type);
+    flag != 0
+        && lyracore_shared::guid::is_unit(unit_guid)
+        && ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(unit_guid)
+            .is_some_and(|unit| template_immunity_refuses(ctx, &unit, flag))
 }
 
 /// vmangos `Spell::CheckCast` refuses a helpful spell on a target that is immune to its header.
@@ -660,7 +658,7 @@ pub(crate) fn refuses_helpful_spell(
 pub(crate) fn is_immune_to_effect(
     ctx: &ReducerContext,
     caster_guid: u64,
-    unit_guid: u64,
+    unit: &crate::WorldEntity,
     spell: &crate::Spell,
     effect: &crate::SpellEffect,
 ) -> bool {
@@ -668,9 +666,10 @@ pub(crate) fn is_immune_to_effect(
         return false;
     }
     let harmful = effect_is_harmful(spell, effect);
+    let unit_guid = unit.guid;
     template_is_immune_to_mechanic(ctx, caster_guid, unit_guid, effect.effect_mechanic)
-        || template_immunity_refuses(ctx, unit_guid, immunity_flag_of_effect(effect))
-        || sessile_refuses(ctx, unit_guid, effect)
+        || template_immunity_refuses(ctx, unit, immunity_flag_of_effect(effect))
+        || sessile_refuses(unit, effect)
         || is_immune_to_mechanic(ctx, unit_guid, effect.effect_mechanic, harmful)
         || is_immune_to_effect_or_aura_type(ctx, unit_guid, effect, harmful)
 }
