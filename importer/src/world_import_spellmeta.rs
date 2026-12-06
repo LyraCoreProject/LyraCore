@@ -104,6 +104,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         enchant_charges.push(Row::new().with("spell_id", id).with("charges", charges));
     }
     let threats = super::vmangos_spell_threat::rows(source, known)?;
+    let positions = spell_target_positions(source, known)?;
     let load = |table, rows| TableLoad::new(lyracore_package_delta::SPELLMETA_FAMILY, table, rows);
     let loads = vec![
         load("game_spell_chain", chains),
@@ -112,6 +113,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         load("game_enchant_proc_rate", enchant_rates),
         load("game_spell_enchant_charges", enchant_charges),
         load("game_spell_threat", threats),
+        load("game_spell_target_position", positions),
     ];
     Ok(DumpPlan {
         stamps: vec![(
@@ -128,6 +130,45 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         )?),
         ..Default::default()
     })
+}
+
+/// vmangos `SpellMgr::LoadSpellTargetPositions`: one place for each spell.
+fn spell_target_positions(
+    source: &impl TableRows,
+    known: impl Fn(u32) -> bool,
+) -> Result<Vec<Row>> {
+    let mut rows = Vec::new();
+    let mut spells = HashSet::new();
+    for row in source.rows("spell_target_position")?.iter() {
+        let id: u32 = row.number("id")?;
+        let map: u32 = row.number("target_map")?;
+        let (x, y, z): (f32, f32, f32) = (
+            row.number("target_position_x")?,
+            row.number("target_position_y")?,
+            row.number("target_position_z")?,
+        );
+        anyhow::ensure!(
+            id != 0 && known(id),
+            "spell_target_position {id}: missing spell"
+        );
+        anyhow::ensure!(
+            [x, y, z].iter().all(|n| n.is_finite()),
+            "spell_target_position {id}: invalid position"
+        );
+        anyhow::ensure!(
+            spells.insert(id),
+            "spell_target_position {id}: more than one position"
+        );
+        rows.push(
+            Row::new()
+                .with("spell_id", id)
+                .with("map_id", map)
+                .with("x", x)
+                .with("y", y)
+                .with("z", z),
+        );
+    }
+    Ok(rows)
 }
 
 fn procs(
@@ -327,7 +368,9 @@ pub(crate) mod tests {
             CREATE TABLE spell_enchant_charges (entry INTEGER PRIMARY KEY,charges INTEGER);
             INSERT INTO spell_enchant_charges VALUES (20,40);
             CREATE TABLE spell_threat (entry INTEGER,threat REAL,multiplier REAL,inverse_effect_mask INTEGER,build_min INTEGER,build_max INTEGER,PRIMARY KEY(entry,build_min,build_max));
-            INSERT INTO spell_threat VALUES (10,20.5,2.25,2,0,5875),(20,99.0,1.0,0,0,5000);").unwrap();
+            INSERT INTO spell_threat VALUES (10,20.5,2.25,2,0,5875),(20,99.0,1.0,0,0,5000);
+            CREATE TABLE spell_target_position (id INTEGER,target_map INTEGER,target_position_x REAL,target_position_y REAL,target_position_z REAL,target_orientation REAL,build_min INTEGER,build_max INTEGER,PRIMARY KEY(id,target_map));
+            INSERT INTO spell_target_position VALUES (30,249,-52.5,-277.75,-92.75,0.0,0,5875),(40,1,1.0,2.0,3.0,0.0,0,5000);").unwrap();
         WorldSource::fixture(connection)
     }
 
@@ -359,6 +402,10 @@ pub(crate) mod tests {
         assert_eq!(
             rows("game_spell_threat"),
             ["spell_id=10,threat=20,multiplier=2.25,inverse_effect_mask=2"]
+        );
+        assert_eq!(
+            rows("game_spell_target_position"),
+            ["spell_id=30,map_id=249,x=-52.5,y=-277.75,z=-92.75"]
         );
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();

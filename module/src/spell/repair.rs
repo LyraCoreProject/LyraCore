@@ -108,11 +108,7 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
             shed_auras(ctx, vec![aura]);
             continue;
         };
-        let p1 = if matches!(effect.kind, A_PERIODIC_TRIGGER | A_PROC_TRIGGER) {
-            effect.trigger_spell as i32
-        } else {
-            effect.p1
-        };
+        let p1 = super::cast::frozen_eff_p1(&effect);
         let period_ms = if effect.period_ms == 0 && header.cast_flags & CAST_FLAG_CHANNELED != 0 {
             100
         } else {

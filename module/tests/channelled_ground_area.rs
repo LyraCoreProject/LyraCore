@@ -4,10 +4,11 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spatial::{grid_cell, grid_cell_id};
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, A_IMMUNITY, A_MOD_SPEED, A_MOD_STAT, A_PERIODIC_DAMAGE, CAST_FLAG_ALWAYS_HIT,
-    CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, P_SCHOOL_MASK, P_SPEED_KIND,
-    P_STAT_ID, SPEED_MOVE, SPEED_SWING, STAT_STA, T_AREA_ENEMY, T_GROUND_AREA,
-    T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ENEMY,
+    A_ABSORB, A_FLAG, A_IMMUNITY, A_MOD_SPEED, A_MOD_STAT, A_PERIODIC_DAMAGE,
+    A_PERIODIC_SELF_TRIGGER, A_STEALTH, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, P_FLAG, P_SCHOOL_MASK, P_SPEED_KIND, P_STAT_ID,
+    SPEED_MOVE, SPEED_SWING, STAT_STA, T_AREA_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
+    T_GROUND_AREA_AT_TARGET_POSITION, T_SELF, T_TARGET_ENEMY,
 };
 use support::{
     actor, event_rows, fence_subscription, number, refused, subscribe_with_fence, Field, Row,
@@ -58,6 +59,21 @@ const CONSECRATION_LIKE: u32 = 5_123_416;
 const FLAMESTRIKE_LIKE: u32 = 5_123_417;
 const FROST_TRAP_LIKE: u32 = 5_123_418;
 const HURRICANE_LIKE: u32 = 5_123_419;
+const FROST_TRAP_TRIGGER_LIKE: u32 = 5_123_420;
+// A stacking self buff, so its stacks count the periodic trigger's casts.
+const AREA_TRIGGERED: u32 = 5_123_421;
+const HEATED_GROUND_LIKE: u32 = 5_123_422;
+const FLARE_LIKE: u32 = 5_123_423;
+const STEALTH_LIKE: u32 = 5_123_424;
+const TRIGGER_PERIOD_MS: u32 = 2_000;
+// 50 ms scheduler ticks past one, and then two, 2 s trigger periods, with a pass of slack.
+const ONE_TRIGGER_TICKS: &str = "45";
+const NEXT_TRIGGER_TICKS: &str = "40";
+// vmangos SPELL_AURA_DISPEL_IMMUNITY, kept in an A_FLAG effect's p1, and DISPEL_STEALTH.
+const AURA_DISPEL_IMMUNITY: i32 = 41;
+const DISPEL_STEALTH: u8 = 5;
+// vmangos SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT, as Flare carries it.
+const IMMUNITY_PURGES_EFFECT: u32 = 0x8000;
 // SpellCastEventKind::PeriodicLog, which the Native Host sends as SMSG_PERIODICAURALOG.
 const PERIODIC_LOG: &str = "6";
 // A cast at an equal level target misses at most 4% of the time.
@@ -937,6 +953,175 @@ fn one_casters_overlapping_areas_keep_the_higher_rank_on_a_unit() {
     assert_eq!(auras(&shard, wolf, RANK_TWO_AREA).len(), 1);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_unit_inside_an_areas_periodic_trigger_casts_it_at_itself_each_period_until_it_leaves() {
+    let (shard, wolf) = stage("ground-area-periodic-trigger");
+    let outside = spawn_wolf(&shard, OUTSIDE_YD);
+    set_faction(&shard, outside, WOLF_FACTION);
+    insert_frost_trap_trigger_like(&shard);
+
+    cast_area(&shard, FROST_TRAP_TRIGGER_LIKE);
+    assert_eq!(slows(&shard, wolf, FROST_TRAP_TRIGGER_LIKE), 1);
+    assert_eq!(
+        self_triggers(&shard, wolf),
+        1,
+        "the unit inside holds the trigger"
+    );
+    assert_eq!(self_triggers(&shard, outside), 0);
+    assert_eq!(slows(&shard, outside, FROST_TRAP_TRIGGER_LIKE), 0);
+    assert_eq!(
+        triggered_stacks(&shard, wolf),
+        None,
+        "no cast before a period"
+    );
+
+    shard.assert_call("debug_advance_roll_batch", &[ONE_TRIGGER_TICKS]);
+    assert_eq!(
+        triggered_stacks(&shard, wolf),
+        Some(1),
+        "vmangos Aura::TriggerSpell: the unit inside casts the trigger at itself"
+    );
+    shard.assert_call("debug_advance_roll_batch", &[NEXT_TRIGGER_TICKS]);
+    assert_eq!(triggered_stacks(&shard, wolf), Some(2), "one cast a period");
+    assert_eq!(triggered_stacks(&shard, outside), None);
+
+    let (x, y, _) = position(&shard, CHARACTER);
+    move_unit(&shard, wolf, (x + OUTSIDE_YD, y + OUTSIDE_YD));
+    shard.assert_call("debug_advance_roll_batch", &[ONE_PASS_TICKS]);
+    assert_eq!(self_triggers(&shard, wolf), 0, "leaving ends the trigger");
+    assert_eq!(slows(&shard, wolf, FROST_TRAP_TRIGGER_LIKE), 0);
+    shard.assert_call("debug_advance_roll_batch", &[ONE_TRIGGER_TICKS]);
+    assert_eq!(triggered_stacks(&shard, wolf), Some(2));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_area_at_its_target_position_lands_there_on_the_casters_map_only() {
+    let (shard, _) = stage("ground-area-target-position");
+    let (x, y, z) = position(&shard, CHARACTER);
+    let map_id: u32 = number(
+        &shard
+            .query_rows(&format!(
+                "SELECT map_id FROM game_world_entity WHERE guid = {CHARACTER}"
+            ))
+            .remove(0),
+        "map_id",
+    );
+    insert_spell(
+        &shard,
+        HEATED_GROUND_LIKE,
+        &[("duration_ms", &AREA_DURATION_MS)],
+        &[
+            ("kind", &A_PERIODIC_DAMAGE),
+            ("target", &T_GROUND_AREA_AT_TARGET_POSITION),
+            ("base_points", &TICK_DAMAGE),
+            ("period_ms", &PERIOD_MS),
+            ("radius_yd", &AREA_RADIUS_YD),
+        ],
+    );
+    let place = |map_id: u32| {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_spell_target_position WHERE spell_id = {HEATED_GROUND_LIKE}"
+        ));
+        shard.insert_row(
+            "game_spell_target_position",
+            &[
+                ("spell_id", &HEATED_GROUND_LIKE),
+                ("map_id", &map_id),
+                ("x", &(x + 30.0)),
+                ("y", &y),
+                ("z", &z),
+            ],
+        );
+    };
+    let area_x = |shard: &Standalone| -> f32 {
+        let rows = shard.query_rows(&format!(
+            "SELECT x FROM game_ground_area WHERE spell_id = {HEATED_GROUND_LIKE}"
+        ));
+        assert_eq!(rows.len(), 1, "one area: {rows:?}");
+        number(&rows[0], "x")
+    };
+
+    place(map_id);
+    cast_area(&shard, HEATED_GROUND_LIKE);
+    assert!(
+        (area_x(&shard) - (x + 30.0)).abs() < 0.01,
+        "vmangos TARGET_LOCATION_DATABASE places the area at spell_target_position"
+    );
+
+    shard.assert_call("debug_advance_roll_batch", &[PAST_AREA_EXPIRY_TICKS]);
+    place(map_id + 1);
+    cast_area(&shard, HEATED_GROUND_LIKE);
+    assert!(
+        (area_x(&shard) - x).abs() < 0.01,
+        "a position on another map is not used"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flare_reveals_a_stealthed_unit_inside_and_keeps_it_from_stealthing_again() {
+    let (shard, wolf) = stage("ground-area-flare");
+    insert_spell(
+        &shard,
+        STEALTH_LIKE,
+        &[
+            ("is_negative", &false),
+            ("dispel_type", &DISPEL_STEALTH),
+            ("duration_ms", &0),
+        ],
+        &[("kind", &A_STEALTH), ("target", &T_SELF)],
+    );
+    insert_spell(
+        &shard,
+        FLARE_LIKE,
+        &[
+            ("duration_ms", &30_000),
+            ("attributes_ex", &IMMUNITY_PURGES_EFFECT),
+        ],
+        &[
+            ("kind", &A_FLAG),
+            ("target", &T_GROUND_AREA),
+            ("p_0", &i32::from(DISPEL_STEALTH)),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &AURA_DISPEL_IMMUNITY),
+            ("radius_yd", &AREA_RADIUS_YD),
+        ],
+    );
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &CHARACTER.to_string(),
+            &STEALTH_LIKE.to_string(),
+            &CHARACTER.to_string(),
+        ],
+    );
+    assert_eq!(auras(&shard, CHARACTER, STEALTH_LIKE).len(), 1);
+
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &wolf.to_string(),
+            &FLARE_LIKE.to_string(),
+            &CHARACTER.to_string(),
+        ],
+    );
+
+    assert_eq!(auras(&shard, CHARACTER, FLARE_LIKE).len(), 1);
+    assert!(
+        auras(&shard, CHARACTER, STEALTH_LIKE).is_empty(),
+        "vmangos ApplySpellDispelImmunity removes the Stealth it makes the unit immune to"
+    );
+    refused(
+        &shard,
+        "debug_begin_cast",
+        &[&CHARACTER.to_string(), &STEALTH_LIKE.to_string(), "0"],
+        "dispel type",
+    );
+    assert!(auras(&shard, CHARACTER, STEALTH_LIKE).is_empty());
+}
+
 fn stage(name: &str) -> (Standalone, u64) {
     let mut shard = Standalone::start(name);
     shard.publish_module();
@@ -1200,6 +1385,73 @@ fn insert_effect(shard: &Standalone, spell_id: u32, effect_index: u8, effect: &[
     ];
     effect_row.extend_from_slice(effect);
     shard.insert_row("game_spell_effect", &effect_row);
+}
+
+// Frost Trap Aura: a slow and a 2 s periodic trigger, here a stacking self buff.
+fn insert_frost_trap_trigger_like(shard: &Standalone) {
+    insert_spell(
+        shard,
+        FROST_TRAP_TRIGGER_LIKE,
+        &[("duration_ms", &30_000)],
+        &[
+            ("kind", &A_MOD_SPEED),
+            ("target", &T_GROUND_AREA),
+            ("base_points", &-60),
+            ("p_0", &SPEED_MOVE),
+            ("p_0_kind", &P_SPEED_KIND),
+            ("radius_yd", &AREA_RADIUS_YD),
+        ],
+    );
+    insert_effect(
+        shard,
+        FROST_TRAP_TRIGGER_LIKE,
+        1,
+        &[
+            ("kind", &A_PERIODIC_SELF_TRIGGER),
+            ("target", &T_GROUND_AREA),
+            ("period_ms", &TRIGGER_PERIOD_MS),
+            ("trigger_spell", &AREA_TRIGGERED),
+            ("radius_yd", &AREA_RADIUS_YD),
+        ],
+    );
+    insert_spell(
+        shard,
+        AREA_TRIGGERED,
+        &[
+            ("is_negative", &false),
+            ("max_stacks", &10u8),
+            ("duration_ms", &600_000),
+        ],
+        &[
+            ("kind", &A_MOD_STAT),
+            ("target", &T_SELF),
+            ("base_points", &1),
+            ("p_0", &STAT_STA),
+            ("p_0_kind", &P_STAT_ID),
+        ],
+    );
+}
+
+fn self_triggers(shard: &Standalone, unit: u64) -> usize {
+    shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {unit} \
+             AND spell_id = {FROST_TRAP_TRIGGER_LIKE} AND eff_kind = {A_PERIODIC_SELF_TRIGGER}"
+        ))
+        .len()
+}
+
+/// The stacks of the unit's own triggered buff, which only the unit itself casts.
+fn triggered_stacks(shard: &Standalone, unit: u64) -> Option<u32> {
+    let rows = shard.query_rows(&format!(
+        "SELECT stacks, caster_guid FROM game_aura WHERE target_guid = {unit} \
+         AND spell_id = {AREA_TRIGGERED}"
+    ));
+    assert!(rows.len() <= 1, "one triggered Aura at most: {rows:?}");
+    rows.first().map(|row| {
+        assert_eq!(number::<u64>(row, "caster_guid"), unit, "the unit casts it");
+        number(row, "stacks")
+    })
 }
 
 fn auras(shard: &Standalone, unit: u64, spell_id: u32) -> Vec<Row> {
