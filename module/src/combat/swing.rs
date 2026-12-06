@@ -47,10 +47,16 @@ fn leash_pass(ctx: &ReducerContext) {
             .or_insert_with(|| crate::world::position(ctx, unit))
     };
     for atk in melee.iter() {
+        // A Character's attack has no leash; its guid says so before any read.
+        if super::swing_clock::is_character(atk.attacker_guid)
+            || evaders.contains(&atk.attacker_guid)
+        {
+            continue;
+        }
         let Some(attacker) = entities.guid().find(atk.attacker_guid) else {
             continue;
         };
-        if attacker.is_player() || evaders.contains(&attacker.guid) {
+        if attacker.is_player() {
             continue;
         }
         let Some(target) = entities.guid().find(atk.target_guid) else {
