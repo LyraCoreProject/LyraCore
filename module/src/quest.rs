@@ -937,6 +937,8 @@ struct CharacterQuestHistory<'a> {
     character_guid: u64,
     applicant: lyracore_shared::quest::Applicant,
     breadcrumb_depth: u8,
+    /// The last breadcrumb target asked about, so a Gate and a mark evaluate it once.
+    target: std::cell::Cell<Option<(u32, bool)>>,
     /// The quest's condition answer, so an offer's Gate and mark evaluate it once.
     condition: std::cell::Cell<Option<(u32, bool)>>,
 }
@@ -998,6 +1000,17 @@ impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
     }
 
     fn can_take(&self, quest_entry: u32) -> bool {
+        if let Some((_, takeable)) = self.target.get().filter(|&(entry, _)| entry == quest_entry) {
+            return takeable;
+        }
+        let takeable = self.target_takeable(quest_entry);
+        self.target.set(Some((quest_entry, takeable)));
+        takeable
+    }
+}
+
+impl CharacterQuestHistory<'_> {
+    fn target_takeable(&self, quest_entry: u32) -> bool {
         let Some(target) = self.ctx.db.game_quest_template().entry().find(quest_entry) else {
             return true;
         };
@@ -1162,6 +1175,7 @@ fn acceptance_inputs_at<'a>(
             character_guid,
             applicant,
             breadcrumb_depth,
+            target: std::cell::Cell::new(None),
             condition: std::cell::Cell::new(None),
         },
     }

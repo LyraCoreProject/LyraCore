@@ -283,16 +283,16 @@ pub(super) fn evaluations(
                 let template = ctx.db.game_quest_template().entry().find(entry)?;
                 let row = character_quest_row(ctx, guid, entry);
                 let active = row.as_ref().is_some_and(|row| row.is_active());
-                let offer =
-                    if role == quest_role::START || (!active && is_auto_complete(ctx, entry)) {
-                        start_offer(ctx, &actor, &template)
-                    } else {
-                        StartOffer {
-                            startable: false,
-                            sighting: StartSighting::Hidden,
-                            auto_complete: false,
-                        }
-                    };
+                let ender_auto_complete = role == quest_role::END && is_auto_complete(ctx, entry);
+                let offer = if role == quest_role::START || (!active && ender_auto_complete) {
+                    start_offer(ctx, &actor, &template)
+                } else {
+                    StartOffer {
+                        startable: false,
+                        sighting: StartSighting::Hidden,
+                        auto_complete: false,
+                    }
+                };
                 Some(codec::GiverQuestEval {
                     quest_id: entry,
                     title: template.title.clone(),
@@ -306,7 +306,7 @@ pub(super) fn evaluations(
                     },
                     active,
                     complete: active && row.as_ref().is_some_and(|row| quest_is_complete(ctx, row)),
-                    auto_complete: offer.auto_complete,
+                    auto_complete: offer.auto_complete || ender_auto_complete,
                     repeatable: template.repeatable,
                 })
             },

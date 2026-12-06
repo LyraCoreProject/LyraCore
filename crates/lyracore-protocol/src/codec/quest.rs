@@ -70,6 +70,7 @@ pub struct GiverQuestEval {
 pub fn eval_status(e: &GiverQuestEval) -> QuestGiverStatus {
     if e.role == quest_role::END {
         return match (e.active, e.complete) {
+            (true, true) if e.auto_complete && e.repeatable => QuestGiverStatus::RewardRep,
             (true, true) => QuestGiverStatus::Reward2,
             (true, false) => QuestGiverStatus::Incomplete,
             (false, _) if e.auto_complete && e.startable && e.repeatable => {
@@ -514,6 +515,28 @@ mod tests {
                 ..auto_completed(quest_role::END, false)
             }),
             QuestGiverStatus::None
+        );
+    }
+
+    #[test]
+    fn a_taken_complete_repeatable_auto_complete_quest_marks_its_ender_with_the_reward_rep_status()
+    {
+        let complete = |auto_complete, repeatable| GiverQuestEval {
+            auto_complete,
+            repeatable,
+            ..ev(quest_role::END, false, true, true)
+        };
+        assert_eq!(
+            eval_status(&complete(true, true)),
+            QuestGiverStatus::RewardRep
+        );
+        assert_eq!(
+            eval_status(&complete(true, false)),
+            QuestGiverStatus::Reward2
+        );
+        assert_eq!(
+            eval_status(&complete(false, true)),
+            QuestGiverStatus::Reward2
         );
     }
 

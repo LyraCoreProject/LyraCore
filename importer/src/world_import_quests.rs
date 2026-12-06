@@ -455,6 +455,11 @@ fn findings(
         }
     };
     let mut conditions = None;
+    let source_entries = dump
+        .rows("quest_template")?
+        .iter()
+        .map(|row| row.number::<u64>("entry"))
+        .collect::<Result<HashSet<_>>>()?;
     for row in dump.rows("quest_template")?.iter() {
         if !quests.entries.contains(&row.number("entry")?) {
             continue;
@@ -474,7 +479,7 @@ fn findings(
         let breadcrumb_for: u64 = row.number(qt::BREADCRUMB_FOR_QUEST_ID)?;
         add(
             "quests.breadcrumb-target-not-imported",
-            breadcrumb_for != 0 && !quests.entries.contains(&breadcrumb_for),
+            source_entries.contains(&breadcrumb_for) && !quests.entries.contains(&breadcrumb_for),
         );
         add(
             "quests.reputation-spillover-mask",

@@ -28,6 +28,7 @@ tests = [
     { path = "crates/lyracore-shared/src/quest.rs", function = "a_target_closes_while_any_breadcrumb_to_it_is_in_the_log_unrewarded", rung = "unit" },
     { path = "crates/lyracore-shared/src/quest.rs", function = "an_auto_complete_quest_shows_the_reward_sighting_from_its_minimum_level", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "an_untaken_auto_complete_quest_marks_its_ender_as_complete", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "a_taken_complete_repeatable_auto_complete_quest_marks_its_ender_with_the_reward_rep_status", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "the_quest_list_offers_an_auto_complete_quest_with_the_reward_icon_from_its_starter_only", rung = "codec" },
     { path = "importer/src/world_import_quests_tests.rs", function = "acceptance_rows_keep_auto_complete_start_spells_and_breadcrumbs_to_imported_quests", rung = "unit" },
 ]
@@ -59,7 +60,7 @@ symbol = "build_quests"
 evidence = "vmangos d9173eca QuestDef.cpp Quest::Quest, Player.cpp Player::CanSeeStartQuest and Player::CanTakeQuest. Counted against the pinned World Source at patch 10 for quests whose creature or GameObject giver has a spawn, because local imports are paused."
 
 [[known_gaps]]
-description = "quests.breadcrumb-target-not-imported full-world 0, alliance-single not measured: A breadcrumb whose target quest has no placed giver in the profile keeps no acceptance row, so the Character is offered it whatever the target's rules say."
+description = "quests.breadcrumb-target-not-imported full-world 0, alliance-single not measured: A breadcrumb whose target quest is in the source but not imported keeps no breadcrumb target, so the Character is offered it whatever the target's rules say."
 path = "importer/src/world_import_quests.rs"
 symbol = "acceptance_rows"
 evidence = "Compatibility Manifest quests.breadcrumb-target-not-imported. All 23 breadcrumb targets at patch 10 have a placed giver in the full world, counted against the pinned World Source because local imports are paused; the alliance-single profile needs the importer's scope logic."
