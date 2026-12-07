@@ -280,6 +280,13 @@ pub(crate) fn disengage(ctx: &ReducerContext, guid: u64) {
     disengage_with_combat_check(ctx, guid, false, false);
 }
 
+impl crate::WorldEntity {
+    /// vmangos `Unit::IsInCombat`.
+    pub(crate) fn in_combat(&self) -> bool {
+        self.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
+    }
+}
+
 /// `disengage`, but `guid` keeps its Loot Tag: vmangos `CombatStop` leaves the loot recipient,
 /// which only an evade or a respawn resets.
 pub(crate) fn disengage_keeping_tag(ctx: &ReducerContext, guid: u64) {

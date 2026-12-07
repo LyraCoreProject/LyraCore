@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_state"
 system = "battlegrounds"
-scope = "A battleground opens after a two-minute preparation. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. The end grants Marks of Honor, takes client control, refuses every cast and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests."
+scope = "A battleground opens after a two-minute preparation. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. The end grants Marks of Honor, takes client control, refuses every cast and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
 requests = ["0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
 replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
@@ -188,6 +188,11 @@ path = "importer/src/world_import_battlegrounds.rs"
 function = "a_buff_is_a_trap_with_a_spell_no_radius_and_a_three_second_cooldown"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_battleground_ghost_reclaims_its_corpse_only_in_a_running_battle_and_rises_at_full_health"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Three events that end an Aura in vmangos have no single place in the Module, so the Auras stay. A taxi take-off does not end the 21 spells with AURA_INTERRUPT_MOUNT_CANCELS, among them Prowl, Aspect of the Cheetah and Aspect of the Pack. An invisibility Aura and Feign Death do not end the 7 spells with AURA_INTERRUPT_STEALTH_INVIS_CANCELS, so a flag carrier that turns invisible or feigns death keeps the flag. An unattackable Aura does not end the 4 spells with AURA_INTERRUPT_INVULNERABILITY_BUFF_CANCELS, which are the two flag spells, Silithyst and Ryson's All Seeing Eye. A mount Aura, a stealth Aura, a helpful school immunity and leaving the map do end them."
 path = "module/src/spell/control.rs"
@@ -235,12 +240,6 @@ description = "A pet is not unsummoned when its owner leaves a battleground and 
 path = "module/src/battleground/battle.rs"
 symbol = "holds_a_pet"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::TeleportTo, Player::UnsummonPetTemporaryIfAny; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleMoveWorldportAckOpcode; module/src/creatures/cycle/ctx.rs pets leaves alone a pet whose owner is between maps; module/src/creatures/cycle/mod.rs follow restages it; module/src/character.rs finish_logout despawns it at a Transfer"
-
-[[known_gaps]]
-description = "A ghost can reclaim its corpse during the preparation, and reclaiming in a battleground revives at half health; vmangos refuses outside a battle in progress and revives at full health."
-path = "module/src/corpse.rs"
-symbol = "apply_reclaim_corpse"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp WorldSession::HandleReclaimCorpseOpcode"
 
 [[known_gaps]]
 description = "A Character that dies in a battleground has no insignia to remove: its corpse is not lootable and gives no money."

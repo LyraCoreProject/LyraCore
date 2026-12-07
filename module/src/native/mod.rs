@@ -1043,12 +1043,17 @@ fn local_session_accounts(ctx: &ReducerContext) -> std::collections::HashSet<u64
 }
 
 fn actor(ctx: &ReducerContext, guid: u64) -> Result<crate::WorldEntity, Refusal> {
+    let entity = settled_actor(ctx, guid)?;
+    crate::taxi::reject_action_while_in_flight(ctx, guid)?;
+    Ok(entity)
+}
+
+/// As `actor`, for a request that a Character in flight may make.
+fn settled_actor(ctx: &ReducerContext, guid: u64) -> Result<crate::WorldEntity, Refusal> {
     if is_teleporting(ctx, guid) {
         return Err("Character is teleporting".into());
     }
-    let entity = available_entity(ctx, guid)?;
-    crate::taxi::reject_action_while_in_flight(ctx, guid)?;
-    Ok(entity)
+    available_entity(ctx, guid)
 }
 
 fn available_entity(ctx: &ReducerContext, guid: u64) -> Result<crate::WorldEntity, Refusal> {

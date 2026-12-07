@@ -809,6 +809,14 @@ pub fn build_party_command_result(
     }
 }
 
+/// A Leave result of vmangos `ERR_INTERNAL_BATTLEGROUND` (10), which `PartyResult` lacks.
+pub fn build_battleground_uninvite_refusal() -> (u16, Vec<u8>) {
+    let mut body = 2u32.to_le_bytes().to_vec();
+    body.push(0);
+    body.extend_from_slice(&10u32.to_le_bytes());
+    (0x007F, body)
+}
+
 pub fn build_group_list(
     self_guid: u64,
     roster: &RosterPayload,
@@ -1227,6 +1235,14 @@ mod party_tests {
         assert_eq!(
             build_raid_group_required(),
             (0x0286, vec![0, 0, 0, 0, 1, 0, 0, 0])
+        );
+    }
+
+    #[test]
+    fn the_battleground_uninvite_refusal_is_leave_result_ten_with_no_name() {
+        assert_eq!(
+            build_battleground_uninvite_refusal(),
+            (0x007F, vec![2, 0, 0, 0, 0, 10, 0, 0, 0])
         );
     }
 

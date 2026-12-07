@@ -189,8 +189,7 @@ pub(crate) fn request_leave(ctx: &ReducerContext, character_guid: u64, map_id: u
     if entity.map_id != map_id || battleground.map_id != map_id {
         return;
     }
-    let in_combat = entity.combat_until_ms > crate::time::now_ms(ctx);
-    if in_combat && u32::from(battleground.status) != shared::status::WAIT_LEAVE {
+    if entity.in_combat() && u32::from(battleground.status) != shared::status::WAIT_LEAVE {
         return;
     }
     leave(ctx, character_guid, Departure::Deserts);
@@ -224,8 +223,8 @@ pub(crate) fn spirit_released(ctx: &ReducerContext, character_guid: u64) {
 }
 
 pub(crate) use battle::{
-    arrived, casts_refused, character_killed, initial_world_states, logged_out, moved, positions,
-    raid_mates, raid_members, raid_of, restore_at_login, scoreboard, spirit_guide_time,
+    arrived, casts_refused, character_killed, initial_world_states, leads_raid, logged_out, moved,
+    positions, raid_mates, raid_members, raid_of, restore_at_login, scoreboard, spirit_guide_time,
     team_chat_audience, teleporting,
 };
 
