@@ -1,5 +1,17 @@
 /// Equipment, bags, backpack, keyring and bag contents: the slots a Character carries.
-pub const CARRIED_SLOTS: [std::ops::RangeInclusive<u8>; 3] = [0..=38, 81..=112, 120..=191];
+pub const CARRIED_SLOTS: [std::ops::RangeInclusive<u8>; 3] = [0..=38, 81..=112, BAG_CONTENT_SLOTS];
+
+/// The flat slots of the four equipped bags' contents; see docs/schema.md#bag-content-slots.
+pub const BAG_CONTENT_SLOTS: std::ops::RangeInclusive<u8> =
+    BAG_CONTENT_START..=LATER_POSITIONS_START + 4 * LATER_POSITIONS - 1;
+/// The positions a bag addresses; vmangos `MAX_BAG_SIZE` is 36.
+pub const MAX_BAG_POSITIONS: u8 = 32;
+const FIRST_BAG_SLOT: u8 = 19;
+const BAG_CONTENT_START: u8 = 120;
+// Positions 0 to 17 of each bag, then positions 18 to 31 of each bag from slot 192.
+const FIRST_POSITIONS: u8 = 18;
+const LATER_POSITIONS: u8 = MAX_BAG_POSITIONS - FIRST_POSITIONS;
+const LATER_POSITIONS_START: u8 = BAG_CONTENT_START + 4 * FIRST_POSITIONS;
 
 pub fn is_carried_slot(slot: u8) -> bool {
     CARRIED_SLOTS.iter().any(|slots| slots.contains(&slot))
@@ -11,6 +23,51 @@ pub fn carried_quantity(entry: u32, items: impl IntoIterator<Item = (u8, u32, u3
         .filter(|&(slot, item_entry, _)| is_carried_slot(slot) && item_entry == entry)
         .map(|(_, _, count)| count)
         .sum()
+}
+
+/// The flat slot of `position` in the bag equipped at `bag_slot` (19 to 22).
+pub fn bag_content_slot(bag_slot: u8, position: u8) -> Option<u8> {
+    let bag = bag_slot
+        .checked_sub(FIRST_BAG_SLOT)
+        .filter(|bag| *bag < 4)?;
+    match position {
+        0..FIRST_POSITIONS => Some(BAG_CONTENT_START + bag * FIRST_POSITIONS + position),
+        FIRST_POSITIONS..MAX_BAG_POSITIONS => {
+            Some(LATER_POSITIONS_START + bag * LATER_POSITIONS + position - FIRST_POSITIONS)
+        }
+        _ => None,
+    }
+}
+
+/// The flat slots of the bag equipped at `bag_slot`, in position order; none for another slot.
+pub fn bag_content_runs(bag_slot: u8) -> impl Iterator<Item = std::ops::RangeInclusive<u8>> {
+    [
+        (0, FIRST_POSITIONS - 1),
+        (FIRST_POSITIONS, MAX_BAG_POSITIONS - 1),
+    ]
+    .into_iter()
+    .filter_map(move |(first, last)| {
+        Some(bag_content_slot(bag_slot, first)?..=bag_content_slot(bag_slot, last)?)
+    })
+}
+
+/// The equipped bag slot and the position in it of a flat bag-content slot.
+pub fn bag_content_parts(slot: u8) -> Option<(u8, u8)> {
+    if !BAG_CONTENT_SLOTS.contains(&slot) {
+        None
+    } else if slot < LATER_POSITIONS_START {
+        let offset = slot - BAG_CONTENT_START;
+        Some((
+            FIRST_BAG_SLOT + offset / FIRST_POSITIONS,
+            offset % FIRST_POSITIONS,
+        ))
+    } else {
+        let offset = slot - LATER_POSITIONS_START;
+        Some((
+            FIRST_BAG_SLOT + offset / LATER_POSITIONS,
+            FIRST_POSITIONS + offset % LATER_POSITIONS,
+        ))
+    }
 }
 
 /// vmangos `Player::CheckAmmoCompatibility`: bows and crossbows fire arrows, guns fire bullets.
@@ -62,6 +119,8 @@ pub enum ItemRefusal {
     /// The keyring or a specialised bag does not take the item.
     WrongBag,
     Internal,
+    CanEquipOnlyOneQuiver,
+    CanEquipOnlyOneAmmoPouch,
 }
 
 impl ItemRefusal {
@@ -92,6 +151,8 @@ impl ItemRefusal {
             Self::OnlyAmmoGoesHere => "item:only_ammo_goes_here",
             Self::WrongBag => "item:wrong_bag",
             Self::Internal => "item:internal",
+            Self::CanEquipOnlyOneQuiver => "item:can_equip_only_one_quiver",
+            Self::CanEquipOnlyOneAmmoPouch => "item:can_equip_only_one_ammo_pouch",
         }
     }
 }
@@ -255,12 +316,40 @@ mod tests {
                     (119, 7, 40),
                     (120, 7, 3),
                     (191, 7, 4),
-                    (192, 7, 40),
+                    (247, 7, 5),
+                    (248, 7, 40),
                     (23, 8, 50)
                 ]
             ),
-            10
+            15
         );
+    }
+
+    #[test]
+    fn every_bag_position_has_one_flat_slot_inside_the_bag_content_range() {
+        let mut seen = std::collections::HashSet::new();
+        for bag_slot in 19..=22 {
+            for position in 0..MAX_BAG_POSITIONS {
+                let slot = bag_content_slot(bag_slot, position).unwrap();
+                assert!(BAG_CONTENT_SLOTS.contains(&slot), "slot {slot}");
+                assert!(seen.insert(slot), "slot {slot} is taken twice");
+                assert_eq!(bag_content_parts(slot), Some((bag_slot, position)));
+            }
+        }
+        assert_eq!(seen.len(), BAG_CONTENT_SLOTS.len());
+        assert_eq!(bag_content_slot(20, 5), Some(143));
+        assert_eq!(bag_content_slot(19, 18), Some(192));
+        assert_eq!(bag_content_slot(22, 31), Some(247));
+        assert_eq!(bag_content_slot(19, MAX_BAG_POSITIONS), None);
+        assert_eq!(bag_content_slot(23, 0), None);
+        assert_eq!(bag_content_parts(119), None);
+        assert_eq!(bag_content_parts(248), None);
+        let runs: Vec<u8> = bag_content_runs(20).flatten().collect();
+        let positions: Vec<u8> = (0..MAX_BAG_POSITIONS)
+            .filter_map(|position| bag_content_slot(20, position))
+            .collect();
+        assert_eq!(runs, positions);
+        assert_eq!(bag_content_runs(23).count(), 0);
     }
 
     #[test]

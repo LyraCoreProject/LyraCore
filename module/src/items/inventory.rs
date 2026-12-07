@@ -1,7 +1,8 @@
 use spacetimedb::ReducerContext;
 
 use lyracore_shared::constants::starter_item;
-use lyracore_shared::item::ItemRefusal;
+pub(crate) use lyracore_shared::item::bag_content_slot;
+use lyracore_shared::item::{bag_content_parts, bag_content_runs, ItemRefusal, BAG_CONTENT_SLOTS};
 use lyracore_shared::race_class::{mask_admits, ZeroMask};
 
 use super::{next_item_guid, refuse, refused};
@@ -16,13 +17,11 @@ use super::tables::{
 };
 
 pub(super) fn bag_has_contents(ctx: &ReducerContext, character_guid: u64, slot: u8) -> bool {
-    if !(BAG_SLOT_START..=BAG_SLOT_END_INCL).contains(&slot) {
-        return false;
-    }
-    let start = BAG_CONTENT_OFFSET + (slot - BAG_SLOT_START) * MAX_BAG_SIZE;
-    super::items_in_slots(ctx, character_guid, start..=start + MAX_BAG_SIZE - 1)
-        .next()
-        .is_some()
+    bag_content_runs(slot).any(|run| {
+        super::items_in_slots(ctx, character_guid, run)
+            .next()
+            .is_some()
+    })
 }
 
 pub(crate) fn apply_item_destroy(
@@ -168,11 +167,8 @@ pub(crate) fn apply_item_move(
         if bag_has_contents(ctx, player_guid, src.slot) {
             return Err(ItemRefusal::BagNotEmpty);
         }
-        if (BAG_SLOT_START..=BAG_SLOT_END_INCL).contains(&src.slot) {
-            let start = BAG_CONTENT_OFFSET + (src.slot - BAG_SLOT_START) * MAX_BAG_SIZE;
-            if (start..start + MAX_BAG_SIZE).contains(&to_slot) {
-                return Err(ItemRefusal::WrongSlot);
-            }
+        if bag_content_parts(to_slot).is_some_and(|(bag, _)| bag == src.slot) {
+            return Err(ItemRefusal::WrongSlot);
         }
         if merge_limit.is_none() {
             check_slot_family(ctx, player_guid, src.entry, to_slot)?;
@@ -184,7 +180,8 @@ pub(crate) fn apply_item_move(
                 .entry()
                 .find(src.entry)
                 .ok_or(ItemRefusal::CannotEquip)?;
-            validate_equipment(ctx, player_guid, &tmpl, to_slot).map_err(equipment_refusal)?;
+            validate_equipment(ctx, player_guid, &tmpl, to_slot, Some(src.guid))
+                .map_err(equipment_refusal)?;
             let reputation_standing =
                 crate::reputation::reputation(ctx, player_guid, tmpl.required_reputation_faction);
             if !meets_required_reputation(
@@ -229,15 +226,20 @@ pub(crate) fn apply_item_move(
             if moved > 0 && crate::loot::has_generated_loot(ctx, dst.guid) {
                 return Err(ItemRefusal::AlreadyLooted);
             }
+            let emptied = moved >= src.stack_count;
             if moved > 0 {
                 dst.stack_count += moved;
                 dst.update_merged(ctx);
-                if moved >= src.stack_count {
+                if emptied {
                     crate::ItemInstance::delete(ctx, src.guid);
                 } else {
                     src.stack_count -= moved;
                     src.update(ctx);
                 }
+            }
+            if emptied && from_slot <= equip_slot::END {
+                crate::spell::recompute_vitals(ctx, player_guid);
+                crate::spell::recompute_sheet(ctx, player_guid);
             }
             return Ok(());
         }
@@ -256,11 +258,13 @@ pub(crate) fn apply_item_move(
     Ok(())
 }
 
+/// `moving` is the Item that leaves its own slot for `slot`, if it is already owned.
 pub(super) fn validate_equipment(
     ctx: &ReducerContext,
     character_guid: u64,
     template: &crate::ItemTemplate,
     slot: u8,
+    moving: Option<u64>,
 ) -> Result<(), lyracore_protocol::messages::vanilla::InventoryResult> {
     use lyracore_protocol::messages::vanilla::InventoryResult;
     let character = crate::helpers::live_entity(ctx, character_guid)
@@ -295,7 +299,34 @@ pub(super) fn validate_equipment(
     if !proficiency.can_equip(template.class, template.subclass) {
         return Err(InventoryResult::NoRequiredProficiency);
     }
+    if template.class == QUIVER_CLASS {
+        let other_bags = (BAG_SLOT_START..=BAG_SLOT_END_INCL)
+            .filter(|&bag_slot| bag_slot != slot)
+            .filter_map(|bag_slot| item_in_slot(ctx, character_guid, bag_slot))
+            .filter(|bag| Some(bag.guid) != moving)
+            .filter_map(|bag| ctx.db.game_item_template().entry().find(bag.entry));
+        check_one_quiver(other_bags)?;
+    }
     Ok(())
+}
+
+// ItemPrototype `Class` of a quiver or ammo pouch, and `SubClass` of an ammo pouch.
+const QUIVER_CLASS: u8 = 11;
+const AMMO_POUCH_SUBCLASS: u8 = 3;
+
+/// vmangos `Player::CanEquipItem`: a quiver or ammo pouch joins no other one; the error names the
+/// one already worn.
+fn check_one_quiver(
+    other_bags: impl IntoIterator<Item = crate::ItemTemplate>,
+) -> Result<(), lyracore_protocol::messages::vanilla::InventoryResult> {
+    use lyracore_protocol::messages::vanilla::InventoryResult;
+    match other_bags.into_iter().find(|bag| bag.class == QUIVER_CLASS) {
+        Some(worn) if worn.subclass == AMMO_POUCH_SUBCLASS => {
+            Err(InventoryResult::CanEquipOnly1Ammopouch)
+        }
+        Some(_) => Err(InventoryResult::CanEquipOnly1Quiver),
+        None => Ok(()),
+    }
 }
 
 /// vmangos `Player::CanUseItem`: the class and race masks, the required skill and its rank, the
@@ -349,6 +380,8 @@ fn equipment_refusal(result: lyracore_protocol::messages::vanilla::InventoryResu
         }
         InventoryResult::CantEquipSkill => ItemRefusal::RequiredSkill,
         InventoryResult::CantEquipRank => ItemRefusal::CantEquipRank,
+        InventoryResult::CanEquipOnly1Quiver => ItemRefusal::CanEquipOnlyOneQuiver,
+        InventoryResult::CanEquipOnly1Ammopouch => ItemRefusal::CanEquipOnlyOneAmmoPouch,
         _ => ItemRefusal::CannotEquip,
     }
 }
@@ -523,6 +556,101 @@ pub(crate) fn apply_equip_profile_upgrade(
     Ok(true)
 }
 
+/// CMSG_AUTOSTORE_BAG_ITEM, vmangos `Player::CanStoreItem(bag, NULL_SLOT, item)`: the stack at
+/// `from_slot` tops up partial stacks and takes an empty slot in `bag`, an equipped bag slot or
+/// 255 for the backpack and keyring, before the rest of storage. Returns false when the stack
+/// already sits where it would go.
+pub(crate) fn apply_autostore_item(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    from_slot: u8,
+    bag: u8,
+) -> Result<bool, ItemRefusal> {
+    let src = item_in_slot(ctx, player_guid, from_slot).ok_or(ItemRefusal::ItemNotFound)?;
+    if is_bank_slot(from_slot) {
+        bank_access(ctx, player_guid)?;
+    }
+    if bag_has_contents(ctx, player_guid, from_slot) {
+        return Err(ItemRefusal::BagNotEmpty);
+    }
+    if crate::loot::has_generated_loot(ctx, src.guid) {
+        return Err(ItemRefusal::AlreadyLooted);
+    }
+    let templates = ctx.db.game_item_template();
+    let template = templates
+        .entry()
+        .find(src.entry)
+        .ok_or(ItemRefusal::ItemNotFound)?;
+    let named_bag = match bag {
+        255 => None,
+        bag if is_equipped_bag_slot(bag) => {
+            let worn = item_in_slot(ctx, player_guid, bag)
+                .ok_or_else(|| refuse(ItemRefusal::WrongSlot, format!("no bag in slot {bag}")))?;
+            if worn.guid == src.guid {
+                return Err(refuse(ItemRefusal::Internal, "a bag cannot store itself"));
+            }
+            let worn = templates
+                .entry()
+                .find(worn.entry)
+                .ok_or(ItemRefusal::Internal)?;
+            if !item_fits_bag(&template, &worn) {
+                return Err(ItemRefusal::WrongBag);
+            }
+            Some(bag)
+        }
+        _ => {
+            return Err(refuse(
+                ItemRefusal::WrongSlot,
+                format!("slot {bag} holds no bag"),
+            ))
+        }
+    };
+    let in_named_bag = |slot: &u8| match named_bag {
+        Some(bag) => bag_content_parts(*slot).is_some_and(|(held_in, _)| held_in == bag),
+        None => !BAG_CONTENT_SLOTS.contains(slot),
+    };
+    let mut owned = owned_items(ctx, player_guid);
+    owned.retain(|item| item.guid != src.guid);
+    let placement = placement_in(ctx, player_guid, &owned, &template, src.random_property_id);
+    let (named_partial, other_partial): (Vec<u8>, Vec<u8>) =
+        placement.partial.into_iter().partition(in_named_bag);
+    let (named_empty, other_empty): (Vec<u8>, Vec<u8>) =
+        placement.empty.into_iter().partition(in_named_bag);
+    let max_stack = template.max_stack.max(1);
+    let mut left = src.stack_count;
+    let mut destinations = Vec::new();
+    for (partial, empty) in [(named_partial, named_empty), (other_partial, other_empty)] {
+        for slot in partial {
+            if left == 0 {
+                break;
+            }
+            let held = owned
+                .iter()
+                .find(|held| held.slot == slot && held.stack_count > 0)
+                .map_or(max_stack, |held| held.stack_count);
+            left -= merge_amount(left, held, max_stack);
+            destinations.push(slot);
+        }
+        if let Some(&slot) = empty.first().filter(|_| left > 0) {
+            destinations.push(slot);
+            left = 0;
+        }
+    }
+    if left > 0 {
+        return Err(refuse(
+            ItemRefusal::InventoryFull,
+            "no room to store the item",
+        ));
+    }
+    if destinations == [from_slot] {
+        return Ok(false);
+    }
+    for to_slot in destinations {
+        apply_item_move(ctx, player_guid, from_slot, to_slot)?;
+    }
+    Ok(true)
+}
+
 pub(crate) fn apply_unequip_item(
     ctx: &ReducerContext,
     player_guid: u64,
@@ -549,12 +677,6 @@ const BACKPACK_SLOT_END: u8 = starter_item::BACKPACK_SLOT_0 + 16;
 
 const BAG_SLOT_START: u8 = 19;
 const BAG_SLOT_END_INCL: u8 = 22;
-const BAG_SLOT_COUNT: u8 = 4;
-// Keep bag-content slots above vanilla ItemSlot ordinals, whose last value is 112.
-const BAG_CONTENT_OFFSET: u8 = 120;
-// Each equipped bag reserves 18 flat slots, the vanilla maximum capacity.
-const MAX_BAG_SIZE: u8 = 18;
-const BAG_CONTENT_END: u8 = BAG_CONTENT_OFFSET + BAG_SLOT_COUNT * MAX_BAG_SIZE;
 
 // The client's 32 keyring slot fields; a level opens only the first of them.
 const KEYRING_SLOT_START: u8 = 81;
@@ -581,7 +703,7 @@ pub(crate) fn valid_dest_slot(to_slot: u8) -> bool {
     to_slot < BACKPACK_SLOT_END
         || is_bank_slot(to_slot)
         || is_keyring_slot(to_slot)
-        || (BAG_CONTENT_OFFSET..BAG_CONTENT_END).contains(&to_slot)
+        || BAG_CONTENT_SLOTS.contains(&to_slot)
 }
 
 const BANK_SLOT_START: u8 = 39;
@@ -611,30 +733,21 @@ pub(crate) fn valid_split_dest_slot(to_slot: u8) -> bool {
     valid_dest_slot(to_slot) && to_slot > BAG_SLOT_END_INCL
 }
 
-// Returns None for a position this flat model cannot address, such as inside a bank bag.
-pub(crate) fn bag_content_slot(bag_equip_slot: u8, slot_in_bag: u8) -> Option<u8> {
-    ((BAG_SLOT_START..=BAG_SLOT_END_INCL).contains(&bag_equip_slot) && slot_in_bag < MAX_BAG_SIZE)
-        .then(|| {
-            BAG_CONTENT_OFFSET + (bag_equip_slot - BAG_SLOT_START) * MAX_BAG_SIZE + slot_in_bag
-        })
-}
-
-pub(crate) fn bag_content_decompose(to_slot: u8) -> (u8, u8) {
-    let offset = to_slot - BAG_CONTENT_OFFSET;
-    (offset / MAX_BAG_SIZE, offset % MAX_BAG_SIZE)
-}
-
 // A valid flat slot still needs an equipped bag with enough capacity.
 pub(crate) fn validate_bag_dest_slot(
     ctx: &ReducerContext,
     player_guid: u64,
     to_slot: u8,
 ) -> Result<(), ItemRefusal> {
-    if to_slot < BAG_CONTENT_OFFSET {
+    if to_slot < *BAG_CONTENT_SLOTS.start() {
         return Ok(());
     }
-    let (bag_idx, slot_in_bag) = bag_content_decompose(to_slot);
-    let bag_equip_slot = BAG_SLOT_START + bag_idx;
+    let (bag_equip_slot, slot_in_bag) = bag_content_parts(to_slot).ok_or_else(|| {
+        refuse(
+            ItemRefusal::WrongSlot,
+            format!("slot {to_slot} is in no bag"),
+        )
+    })?;
     let bag_inst = item_in_slot(ctx, player_guid, bag_equip_slot).ok_or_else(|| {
         refuse(
             ItemRefusal::WrongSlot,
@@ -647,7 +760,7 @@ pub(crate) fn validate_bag_dest_slot(
         .entry()
         .find(bag_inst.entry)
         .ok_or_else(|| refuse(ItemRefusal::WrongSlot, "equipped bag has no template"))?;
-    if slot_in_bag >= bag_tmpl.container_slots.min(MAX_BAG_SIZE) {
+    if slot_in_bag >= bag_tmpl.container_slots {
         return Err(refuse(
             ItemRefusal::WrongSlot,
             format!(
@@ -667,7 +780,8 @@ fn check_slot_family(
     entry: u32,
     to_slot: u8,
 ) -> Result<(), ItemRefusal> {
-    if !is_keyring_slot(to_slot) && to_slot < BAG_CONTENT_OFFSET {
+    let bag_slot = bag_content_parts(to_slot).map(|(bag_slot, _)| bag_slot);
+    if !is_keyring_slot(to_slot) && bag_slot.is_none() {
         return Ok(());
     }
     let templates = ctx.db.game_item_template();
@@ -678,8 +792,8 @@ fn check_slot_family(
     let admitted = if is_keyring_slot(to_slot) {
         item.bag_family == BAG_FAMILY_KEYS
     } else {
-        let (bag_idx, _) = bag_content_decompose(to_slot);
-        item_in_slot(ctx, player_guid, BAG_SLOT_START + bag_idx)
+        bag_slot
+            .and_then(|bag_slot| item_in_slot(ctx, player_guid, bag_slot))
             .and_then(|bag| templates.entry().find(bag.entry))
             .is_some_and(|bag| item_fits_bag(&item, &bag))
     };
@@ -721,18 +835,16 @@ pub(super) fn free_inventory_slots(
     let mut free: Vec<u8> = (starter_item::BACKPACK_SLOT_0..BACKPACK_SLOT_END)
         .filter(|slot| !occupied.contains(slot))
         .collect();
-    for bag_idx in 0..BAG_SLOT_COUNT {
+    for bag_slot in BAG_SLOT_START..=BAG_SLOT_END_INCL {
         let Some(bag) = owned
             .iter()
-            .find(|item| item.slot == BAG_SLOT_START + bag_idx && item.stack_count > 0)
+            .find(|item| item.slot == bag_slot && item.stack_count > 0)
         else {
             continue;
         };
-        let capacity = bag_capacity(bag.entry).min(MAX_BAG_SIZE);
-        let base = BAG_CONTENT_OFFSET + bag_idx * MAX_BAG_SIZE;
         free.extend(
-            (0..capacity)
-                .map(|offset| base + offset)
+            (0..bag_capacity(bag.entry))
+                .filter_map(|position| bag_content_slot(bag_slot, position))
                 .filter(|slot| !occupied.contains(slot)),
         );
     }
@@ -769,10 +881,88 @@ fn free_slots_for(
         .chain(
             fitting(true)
                 .into_iter()
-                .filter(|slot| *slot >= BAG_CONTENT_OFFSET),
+                .filter(|slot| BAG_CONTENT_SLOTS.contains(slot)),
         )
         .chain(fitting(false))
         .collect()
+}
+
+/// The slots holding a partial stack that a stack of `item` tops up, in vmangos
+/// `Player::CanStoreItem` order: the keyring, the backpack, the item's specialised bags, then
+/// plain bags. Equipment and the bank take no merge.
+fn partial_stacks_for(
+    owned: &[ItemInstance],
+    item: &crate::ItemTemplate,
+    random_property_id: u32,
+    bag: impl Fn(u32) -> Option<crate::ItemTemplate>,
+) -> Vec<u8> {
+    let mut order: Vec<u8> = (KEYRING_SLOT_START..KEYRING_SLOT_END)
+        .chain(starter_item::BACKPACK_SLOT_0..BACKPACK_SLOT_END)
+        .collect();
+    for specialised in [true, false] {
+        for bag_slot in BAG_SLOT_START..=BAG_SLOT_END_INCL {
+            let capacity = owned
+                .iter()
+                .find(|held| held.slot == bag_slot && held.stack_count > 0)
+                .and_then(|held| bag(held.entry))
+                .filter(|worn| is_plain_bag(worn) != specialised && item_fits_bag(item, worn))
+                .map_or(0, |worn| worn.container_slots);
+            order.extend((0..capacity).filter_map(|position| bag_content_slot(bag_slot, position)));
+        }
+    }
+    let max_stack = item.max_stack.max(1);
+    order.retain(|slot| {
+        owned.iter().any(|held| {
+            held.slot == *slot
+                && held.entry == item.entry
+                && held.random_property_id == random_property_id
+                && (1..max_stack).contains(&held.stack_count)
+        })
+    });
+    order
+}
+
+/// Where a stack of `item` goes, in vmangos `Player::CanStoreItem` order: it tops up the
+/// `partial` stacks, then takes the first of the `empty` slots for the rest.
+pub(super) struct Placement {
+    pub(super) partial: Vec<u8>,
+    pub(super) empty: Vec<u8>,
+}
+
+pub(super) fn placement_for(
+    owned: &[ItemInstance],
+    item: &crate::ItemTemplate,
+    random_property_id: u32,
+    level: u32,
+    bag: impl Fn(u32) -> Option<crate::ItemTemplate>,
+) -> Placement {
+    Placement {
+        partial: partial_stacks_for(owned, item, random_property_id, &bag),
+        empty: free_slots_for(owned, item, level, &bag),
+    }
+}
+
+/// [`Placement`] against `owned`, which may be a plan that differs from the stored items. A stack
+/// with generated loot takes no merge, as vmangos `Item::CanBeMergedPartlyWith`.
+pub(super) fn placement_in(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    owned: &[ItemInstance],
+    item: &crate::ItemTemplate,
+    random_property_id: u32,
+) -> Placement {
+    let level =
+        crate::helpers::acting_entity_by_guid(ctx, owner_guid).map_or(1, |entity| entity.level);
+    let mut placement = placement_for(owned, item, random_property_id, level, |entry| {
+        ctx.db.game_item_template().entry().find(entry)
+    });
+    placement.partial.retain(|slot| {
+        owned
+            .iter()
+            .filter(|held| held.slot == *slot && held.guid != 0)
+            .all(|held| !crate::loot::has_generated_loot(ctx, held.guid))
+    });
+    placement
 }
 
 /// [`free_slots_for`] against `owned`, which may be a plan that differs from the stored items.
@@ -979,9 +1169,9 @@ pub(crate) fn apply_auto_bank_item(
 #[cfg(test)]
 mod tests {
     use super::{
-        bag_content_decompose, equip_slot, free_slots_for, is_bank_slot, is_carried_slot,
-        off_hand_after_move, valid_dest_slot, valid_split_dest_slot, ItemRefusal,
-        BACKPACK_SLOT_END, BANK_SLOT_END_INCL, BANK_SLOT_START,
+        equip_slot, free_slots_for, is_bank_slot, is_carried_slot, off_hand_after_move,
+        valid_dest_slot, valid_split_dest_slot, ItemRefusal, BACKPACK_SLOT_END, BANK_SLOT_END_INCL,
+        BANK_SLOT_START,
     };
     use crate::ItemInstance;
     use lyracore_shared::constants::starter_item::BACKPACK_SLOT_0;
@@ -999,13 +1189,13 @@ mod tests {
 
     #[test]
     fn is_carried_slot_admits_the_two_carry_regions_only() {
-        for slot in [0u8, 18, 19, 22, 23, 38, 120, 191] {
+        for slot in [0u8, 18, 19, 22, 23, 38, 120, 191, 192, 247] {
             assert!(is_carried_slot(slot), "slot {slot} is carried");
         }
         for slot in BANK_SLOT_START..=BANK_SLOT_END_INCL {
             assert!(!is_carried_slot(slot), "bank slot {slot} is not carried");
         }
-        for slot in [63u8, 68, 119, 192, 255] {
+        for slot in [63u8, 68, 119, 248, 255] {
             assert!(!is_carried_slot(slot), "slot {slot} is not carry space");
         }
     }
@@ -1027,8 +1217,8 @@ mod tests {
         assert!(!valid_dest_slot(113));
         assert!(!valid_dest_slot(119));
         assert!(valid_dest_slot(120));
-        assert!(valid_dest_slot(191));
-        assert!(!valid_dest_slot(192));
+        assert!(valid_dest_slot(247));
+        assert!(!valid_dest_slot(248));
         assert!(!valid_dest_slot(255));
     }
 
@@ -1038,10 +1228,10 @@ mod tests {
             assert!(valid_dest_slot(slot));
             assert!(!valid_split_dest_slot(slot));
         }
-        for slot in [23, 38, 39, 62, 81, 112, 120, 191] {
+        for slot in [23, 38, 39, 62, 81, 112, 120, 247] {
             assert!(valid_split_dest_slot(slot));
         }
-        for slot in [63, 119, 192, 255] {
+        for slot in [63, 119, 248, 255] {
             assert!(!valid_split_dest_slot(slot));
         }
     }
@@ -1144,14 +1334,6 @@ mod tests {
         ];
 
         assert_eq!(off_hand_after(owned, [Some(3), None]), Ok(None));
-    }
-
-    #[test]
-    fn bag_content_decompose_maps_flat_slot_to_bag_index_and_position() {
-        assert_eq!(bag_content_decompose(120), (0, 0));
-        assert_eq!(bag_content_decompose(137), (0, 17));
-        assert_eq!(bag_content_decompose(138), (1, 0));
-        assert_eq!(bag_content_decompose(191), (3, 17));
     }
 
     #[test]

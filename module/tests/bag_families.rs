@@ -1,16 +1,26 @@
 mod support;
 
-use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS};
+use lyracore_package_delta::fixture_ids::{
+    FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS, RECRUITS_TUNIC,
+};
 use serde_json::json;
 use support::{number, ReducerConnection, Standalone};
 
+const CMSG_AUTOEQUIP_ITEM: u32 = 0x010A;
+const CMSG_AUTOSTORE_BAG_ITEM: u32 = 0x010B;
 const CMSG_SWAP_ITEM: u32 = 0x010C;
 const CMSG_SPLIT_ITEM: u32 = 0x010E;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x0112;
-// vmangos EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG2.
-const DOESNT_GO_INTO_BAG: u8 = 16;
+// vmangos InventoryResult codes.
+const DOESNT_GO_TO_SLOT: u8 = 0x03;
+const DOESNT_GO_INTO_BAG: u8 = 0x10;
+const ONLY_EMPTY_BAGS: u8 = 0x1F;
+const ONLY_ONE_QUIVER: u8 = 0x21;
+const ONLY_ONE_AMMO_POUCH: u8 = 0x2A;
+const UNCHANGED: u8 = 0x3B;
 const INVENTORY: u8 = 255;
 const QUIVER: u8 = 19;
+const SECOND_BAG: u8 = 20;
 const KEYRING: u8 = 81;
 
 /// A Character wearing a quiver (the reins), with jerky made into arrows and a blade of no family.
@@ -153,4 +163,151 @@ fn a_granted_item_takes_the_keyring_or_its_own_bag_and_no_other_family_bag() {
         "the quiver's free slots are no room for a blade"
     );
     assert_eq!(held(&shard, FIXTURE_BLADE).len(), 16);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_24_slot_bag_holds_24_items_and_a_client_reaches_its_last_position() {
+    let (shard, mut wire) = stage("bag-family-felcloth");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 1, subclass = 0, container_slots = 24, \
+         bag_family = 0 WHERE entry = {FIXTURE_REINS}"
+    ));
+    grant(&shard, FIXTURE_BLADE, 39);
+    grant(&shard, FIXTURE_JERKY, 1);
+    let bag_positions: Vec<u8> = (120..=137).chain(192..=197).collect();
+    let mut slots: Vec<u8> = held(&shard, FIXTURE_BLADE)
+        .into_iter()
+        .chain(held(&shard, FIXTURE_JERKY))
+        .map(|(slot, _)| slot)
+        .collect();
+    slots.sort_unstable();
+    assert_eq!(slots, [(23..=38).collect(), bag_positions].concat());
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(197, 1)], "position 23");
+    let overflow = shard.call("debug_grant_item", &["1", &FIXTURE_BLADE.to_string(), "1"]);
+    assert!(!overflow.status.success(), "all 40 slots are full");
+
+    // CMSG_SWAP_ITEM: destination bag and slot, then source bag and slot.
+    let to_backpack = vec![INVENTORY, 23, QUIVER, 23];
+    assert_eq!(refusals(&mut wire, CMSG_SWAP_ITEM, to_backpack), [0u8; 0]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(23, 1)]);
+    let past_the_bag = vec![QUIVER, 24, INVENTORY, 23];
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, past_the_bag),
+        [DOESNT_GO_TO_SLOT]
+    );
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(23, 1)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_second_quiver_or_ammo_pouch_is_refused_and_the_worn_one_can_be_replaced() {
+    let (shard, mut wire) = stage("bag-family-one-quiver");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 11, subclass = 2, inventory_type = 18, \
+         container_slots = 4, bag_family = 1 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    grant(&shard, FIXTURE_BLADE, 1);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(23, 1)]);
+    let to_second_bag = vec![INVENTORY, SECOND_BAG, INVENTORY, 23];
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, to_second_bag.clone()),
+        [ONLY_ONE_QUIVER]
+    );
+    assert_eq!(
+        refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![INVENTORY, 23]),
+        [ONLY_ONE_QUIVER]
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET subclass = 3 WHERE entry = {FIXTURE_REINS}"
+    ));
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, to_second_bag),
+        [ONLY_ONE_AMMO_POUCH],
+        "the error names the worn ammo pouch"
+    );
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(23, 1)]);
+
+    let onto_the_worn_one = vec![INVENTORY, QUIVER, INVENTORY, 23];
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, onto_the_worn_one),
+        [0u8; 0]
+    );
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(QUIVER, 1)]);
+    assert_eq!(held(&shard, FIXTURE_REINS), [(23, 1)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn autostore_fills_the_named_bag_under_its_family_rules() {
+    let (shard, mut wire) = stage("bag-family-autostore");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 1, subclass = 0, inventory_type = 18, \
+         container_slots = 6, max_stack = 1, bag_family = 0 WHERE entry = {RECRUITS_TUNIC}"
+    ));
+    grant(&shard, RECRUITS_TUNIC, 1);
+    move_by_sql(&shard, RECRUITS_TUNIC, SECOND_BAG);
+    grant(&shard, FIXTURE_BLADE, 1);
+    grant(&shard, FIXTURE_JERKY, 25);
+    shard.assert_sql(
+        "UPDATE game_item_instance SET stack_count = 15 WHERE owner_guid = 1 AND slot = 120",
+    );
+    shard.assert_sql(
+        "UPDATE game_item_instance SET slot = 24, stack_count = 10 \
+         WHERE owner_guid = 1 AND slot = 121",
+    );
+    // CMSG_AUTOSTORE_BAG_ITEM: source bag and slot, then the destination bag.
+    let mut autostore = |from: [u8; 2], bag: u8| {
+        refusals(
+            &mut wire,
+            CMSG_AUTOSTORE_BAG_ITEM,
+            vec![from[0], from[1], bag],
+        )
+    };
+
+    assert_eq!(autostore([INVENTORY, 23], QUIVER), [DOESNT_GO_INTO_BAG]);
+    assert_eq!(autostore([INVENTORY, 23], SECOND_BAG), [0u8; 0]);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(138, 1)]);
+    assert_eq!(autostore([SECOND_BAG, 0], INVENTORY), [0u8; 0]);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(23, 1)]);
+    assert_eq!(
+        autostore([INVENTORY, 23], INVENTORY),
+        [UNCHANGED],
+        "the blade already sits in the backpack's first free slot"
+    );
+
+    assert_eq!(autostore([INVENTORY, 24], QUIVER), [0u8; 0]);
+    assert_eq!(
+        held(&shard, FIXTURE_JERKY),
+        [(120, 20), (121, 5)],
+        "the quiver's partial stack is topped up first"
+    );
+    assert_eq!(autostore([QUIVER, 1], INVENTORY), [0u8; 0]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(24, 5), (120, 20)]);
+    assert_eq!(
+        autostore([INVENTORY, QUIVER], SECOND_BAG),
+        [ONLY_EMPTY_BAGS]
+    );
+
+    move_by_sql(&shard, FIXTURE_BLADE, 15);
+    assert_eq!(autostore([INVENTORY, 15], SECOND_BAG), [0u8; 0]);
+    assert_eq!(
+        held(&shard, FIXTURE_BLADE),
+        [(138, 1)],
+        "unequipped into the bag"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_granted_stack_never_tops_up_an_equipped_thrown_stack() {
+    let (shard, _wire) = stage("bag-family-thrown");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 2, subclass = 16, inventory_type = 25, \
+         max_stack = 200 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    grant(&shard, FIXTURE_BLADE, 50);
+    move_by_sql(&shard, FIXTURE_BLADE, 17);
+    grant(&shard, FIXTURE_BLADE, 20);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(17, 50), (23, 20)]);
 }

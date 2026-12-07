@@ -475,12 +475,15 @@ pub(super) fn receive(
             ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(_) => {
                 crate::items::apply_equip_item(ctx, guid, source)
             }
-            ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c)
-                if c.source_bag == 255 && c.destination_bag == 255 && source <= 18 =>
-            {
-                crate::items::apply_unequip_item(ctx, guid, source)
+            ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => {
+                if !crate::items::apply_autostore_item(ctx, guid, source, c.destination_bag)? {
+                    let unchanged = packet(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
+                        Box::new(codec::build_inventory_unchanged(item_guids[0])),
+                    ));
+                    super::send_raw(ctx, connection, unchanged.opcode, unchanged.body, false);
+                }
+                Ok(())
             }
-            ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(_) => Err(ItemRefusal::NotRightNow),
             ClientOpcodeMessage::CMSG_SWAP_INV_ITEM(_) | ClientOpcodeMessage::CMSG_SWAP_ITEM(_) => {
                 crate::items::apply_item_move(
                     ctx,

@@ -601,7 +601,9 @@ pub(crate) fn apply_player_repair(
     if slot != REPAIR_ALL && targets.is_empty() {
         return Err(format!("no item in slot {slot}"));
     }
-    targets.sort_by_key(|inst| inst.slot);
+    targets.sort_by_key(|inst| {
+        lyracore_shared::item::bag_content_parts(inst.slot).unwrap_or((0, inst.slot))
+    });
 
     let discount_mod = vendor_price_modifier(ctx, player_guid, npc.faction_template);
     let mut spent = false;

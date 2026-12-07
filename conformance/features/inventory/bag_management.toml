@@ -217,28 +217,41 @@ function = "a_new_stack_takes_the_keyring_then_its_own_bags_then_the_backpack_th
 rung = "unit"
 
 [[known_gaps]]
-description = "CMSG_AUTOSTORE_BAG_ITEM only unequips into the backpack. Every other source or destination bag is refused with NotRightNow, where vmangos stores the item in the named bag under its bag family rules."
-path = "module/src/native/inventory.rs"
-symbol = "receive"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp"
+description = "A bag addresses at most 32 positions, where vmangos MAX_BAG_SIZE is 36, so D'Sak's Sacktastic (21195, 36 slots) shows its 36 slots and holds 32 items. It is the one World Source bag above 32 slots, and no World Source row gives it. The flat u8 slot model has 142 values above the keyring (113 to 254); 36 positions in each of four bags need 144."
+path = "crates/lyracore-shared/src/item.rs"
+symbol = "MAX_BAG_POSITIONS"
+evidence = "Read-only query on the pinned World Source: item_template rows of class 1 or 11 at the highest patch of at most 10 per entry, container_slots above 32: 1 (21195); no column of any table that names an item or a reward item holds 21195."
 
 [[known_gaps]]
-description = "A move or auto-equip lets a Character wear a second quiver or ammo pouch; only a vendor purchase refuses it. vmangos Player::CanEquipItem refuses with EQUIP_ERR_CAN_EQUIP_ONLY1_QUIVER or EQUIP_ERR_CAN_EQUIP_ONLY1_AMMOPOUCH. The World Source has 24 quivers and ammo pouches."
+description = "A move, swap or autostore out of an equipment or bag slot skips vmangos Player::CanUnequipItem: it unequips gear other than a weapon, projectile, shield, holdable or relic in combat (EQUIP_ERR_NOT_IN_COMBAT) and the main hand while disarmed (EQUIP_ERR_NOT_WHILE_DISARMED). The World Source has 7545 equippable templates of inventory types 1 to 28 other than shields, holdables, relics, bags and ammunition, of no weapon or projectile class."
 path = "module/src/items/inventory.rs"
 symbol = "apply_item_move"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9735-L9750"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9791-L9840"
 
-[[known_gaps]]
-description = "A bag holds at most 18 slots, so 13 bags in the World Source lose slots, among them Soul Pouch (20), Felcloth Bag (24) and Core Felcloth Bag (28)."
-path = "module/src/items/inventory.rs"
-symbol = "MAX_BAG_SIZE"
-evidence = "Read-only query on the pinned World Source: item_template rows of class 1 or 11 with container_slots above 18, at the highest patch of at most 10 per entry."
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_24_slot_bag_holds_24_items_and_a_client_reaches_its_last_position"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "A granted stack tops up a matching equipped stack, which vmangos never does. The World Source has 22 stackable thrown weapons."
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_second_quiver_or_ammo_pouch_is_refused_and_the_worn_one_can_be_replaced"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "autostore_fills_the_named_bag_under_its_family_rules"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_granted_stack_never_tops_up_an_equipped_thrown_stack"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/items/exchange.rs"
-symbol = "plan_grant"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9037-L9415"
+function = "a_grant_tops_up_the_keyring_then_the_backpack_then_bag_contents"
+rung = "unit"
 
 [[deliberate_deviations]]
 id = "keyring_takes_only_keys_on_every_slot"
