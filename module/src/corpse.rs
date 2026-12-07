@@ -1,5 +1,6 @@
 use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
+use lyracore_shared::battleground::status;
 use lyracore_shared::constants::player_flags;
 use lyracore_shared::guid;
 use lyracore_shared::packing::unpack4;
@@ -217,16 +218,34 @@ pub(crate) fn apply_reclaim_corpse(
         return Err("corpse reclaim delay not elapsed".into());
     }
 
-    revive_at_half(ctx, player);
+    // vmangos `HandleReclaimCorpseOpcode`: only a battle in progress allows it, at full health.
+    let percent = match crate::battleground::participation(ctx, player.guid) {
+        None => 50,
+        Some((battleground, _)) if u32::from(battleground.status) == status::IN_PROGRESS => 100,
+        Some(_) => return Err("the battleground is not in progress".into()),
+    };
+    revive_at(ctx, player, percent);
     Ok(())
 }
 
-fn revive_at_half(ctx: &ReducerContext, mut player: crate::WorldEntity) {
-    player.health = (player.max_health / 2).max(1);
-    player.set_each_pool(|pool| resurrected_power(pool, 50));
+/// Resurrects `player` with `percent` of its health and power.
+pub(crate) fn revive_at(ctx: &ReducerContext, mut player: crate::WorldEntity, percent: u32) {
+    let health = u64::from(player.max_health) * u64::from(percent) / 100;
+    player.health = (health as u32).max(1);
+    player.set_each_pool(|pool| resurrected_power(pool, percent));
     let player_guid = player.guid;
     player.update(ctx);
     crate::ghost::finish_resurrection(ctx, player_guid);
+}
+
+/// The map of the Character's corpse, if it has one that is not yet bones.
+pub(crate) fn resurrectable_corpse_map(ctx: &ReducerContext, owner_guid: u64) -> Option<u32> {
+    ctx.db
+        .game_corpse()
+        .guid()
+        .find(corpse_guid_for(owner_guid))
+        .filter(|corpse| !corpse.is_bones)
+        .map(|corpse| corpse.map_id)
 }
 
 /// vmangos `Player::TeleportTo`: a ghost bound for the instanceable map of its corpse revives.
@@ -244,32 +263,21 @@ pub(crate) fn revive_ghost_bound_for_corpse_map(
     if !player.dead || player.player_flags & player_flags::GHOST == 0 || player.map_id == map_id {
         return;
     }
-    if ctx
-        .db
-        .game_corpse()
-        .guid()
-        .find(corpse_guid_for(character_guid))
-        .is_some_and(|corpse| corpse.map_id == map_id && !corpse.is_bones)
-    {
-        revive_at_half(ctx, player);
+    if resurrectable_corpse_map(ctx, character_guid) == Some(map_id) {
+        revive_at(ctx, player, 50);
     }
 }
 
 /// vmangos `Player::LoadCorpse`: a ghost that logs in without a resurrectable corpse revives.
 pub(crate) fn revive_ghost_without_corpse(ctx: &ReducerContext, character_guid: u64) -> bool {
-    let has_resurrectable_corpse = ctx
-        .db
-        .game_corpse()
-        .guid()
-        .find(corpse_guid_for(character_guid))
-        .is_some_and(|corpse| !corpse.is_bones);
+    let has_resurrectable_corpse = resurrectable_corpse_map(ctx, character_guid).is_some();
     let Some(player) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return false;
     };
     if has_resurrectable_corpse || !player.dead || player.player_flags & player_flags::GHOST == 0 {
         return false;
     }
-    revive_at_half(ctx, player);
+    revive_at(ctx, player, 50);
     true
 }
 
@@ -288,15 +296,8 @@ pub(crate) fn convert_to_bones(ctx: &ReducerContext, corpse_guid: u64) {
 }
 
 pub(crate) fn delete_resurrectable_corpse(ctx: &ReducerContext, owner_guid: u64) {
-    let guid = corpse_guid_for(owner_guid);
-    if ctx
-        .db
-        .game_corpse()
-        .guid()
-        .find(guid)
-        .is_some_and(|corpse| !corpse.is_bones)
-    {
-        Corpse::delete(ctx, guid);
+    if resurrectable_corpse_map(ctx, owner_guid).is_some() {
+        Corpse::delete(ctx, corpse_guid_for(owner_guid));
     }
 }
 

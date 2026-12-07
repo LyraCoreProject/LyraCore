@@ -9,11 +9,15 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = [
   { id = "one_corpse_row_per_character", result = "A new release removes the bones of the Character's previous death. vmangos keeps old bones for up to 60 minutes under a new guid.", reason = "A Corpse row takes its guid from its owner, so a Character has one corpse or bones row at a time. This bounds the table and keeps reclaim and AOI keyed by owner.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp" },
+  { id = "inner_dungeons_linked_by_their_entrances", result = "A ghost whose corpse is in Molten Core or Blackwing Lair enters Blackrock Depths or Blackrock Spire, lands at its corpse's dungeon and revives. vmangos refuses it with \"You cannot enter %s while in ghost form.\", so a Molten Core corpse needs the attunement window and a Blackwing Lair corpse has no way back.", reason = "vmangos walks map_template.parent to find linked dungeons, and no row of the 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source sets it (0 of 66). LyraCore also links a dungeon to the dungeon its entrance trigger stands in, which is true of those two pairs only.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp" },
 ]
 prerequisites = []
 tests = [
     { path = "module/tests/ghost_instance_entry.rs", function = "a_ghost_revives_at_the_entrance_of_the_map_holding_its_corpse", rung = "durable_module" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_ghost_whose_dungeon_run_was_reaped_keeps_its_corpse_and_revives_at_the_entrance", rung = "durable_module" },
+    { path = "module/tests/ghost_instance_entry.rs", function = "a_ghost_whose_corpse_is_outside_is_refused_the_dungeon_with_a_message", rung = "durable_module" },
+    { path = "module/tests/ghost_instance_entry.rs", function = "a_ghost_whose_corpse_is_in_an_inner_dungeon_lands_at_its_entrance", rung = "durable_module" },
+    { path = "module/tests/ghost_instance_entry.rs", function = "a_ghost_gets_no_exploration_credit_from_an_area_trigger", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "a_ghost_reclaims_its_corpse_after_six_minutes", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "a_corpse_expires_to_bones_after_three_days_and_a_ghost_cannot_reclaim_it", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "a_ghost_that_logs_in_after_its_corpse_turned_to_bones_is_revived_at_half_health", rung = "durable_module" },
@@ -42,9 +46,9 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "A ghost enters a dungeon area trigger whose map does not hold its corpse. vmangos refuses it with \"You cannot enter %s while in ghost form.\" and lands a ghost whose corpse is in a linked inner dungeon at that dungeon's entrance."
+description = "On a split Realm no ghost is refused at a dungeon portal. A ghost whose corpse lies outside that dungeon enters it, and one whose Molten Core or Blackwing Lair corpse is on another Shard is not moved to that map's entrance. The corpse row stays on the Shard where the Character died, so a World Shard cannot tell that no Shard holds it in the dungeon."
 path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
+symbol = "dead_character_portal"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp"
 
 [[known_gaps]]
@@ -52,6 +56,12 @@ description = "On a Realm with an Instance Shard, the World Shard finds no corps
 path = "module/src/corpse.rs"
 symbol = "revive_ghost_bound_for_corpse_map"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "A Spirit Healer resurrects the Character where its ghost stands. vmangos then moves it to the graveyard nearest its corpse when that is not the one nearest the ghost, and that teleport casts Honorless Target in a PvP-enforced area."
+path = "module/src/ghost.rs"
+symbol = "do_spirit_healer_res"
+evidence = "At d9173eca, NPCHandler.cpp WorldSession::SendSpiritResurrect calls Player::TeleportTo with the corpse's closest graveyard when it differs from the ghost's. do_spirit_healer_res writes no position. The pinned World Source places 78 Spirit Healers, 39 on each of maps 0 and 1."
 
 [[known_gaps]]
 description = "Accepting a Character's resurrection revives where the dead Character lies or its ghost stands. vmangos teleports it to where the resurrector cast from, so Honorless Target and anything else the place decides can differ."

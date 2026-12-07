@@ -1252,6 +1252,16 @@ fn clear_flight(ctx: &ReducerContext, player: WorldEntity) {
     crate::native::taxi::aborted(ctx, character_guid, mounted);
 }
 
+/// Ends the Character's flight where it is, if it is in the world and flying.
+pub(crate) fn end_flight(ctx: &ReducerContext, character_guid: u64) {
+    if !is_in_flight(ctx, character_guid) {
+        return;
+    }
+    if let Some(player) = ctx.db.game_world_entity().guid().find(character_guid) {
+        clear_flight(ctx, player);
+    }
+}
+
 fn exact_landing(destination: &GameTaxiNode, orientation: f32) -> LandingPosition {
     LandingPosition {
         map_id: destination.map_id,
@@ -1282,6 +1292,7 @@ fn land_flight(
         },
     );
     crate::native::taxi::landed(ctx, character_guid);
+    crate::pvp::landed(ctx, character_guid);
 }
 
 pub(crate) fn is_in_flight(ctx: &ReducerContext, character_guid: u64) -> bool {
@@ -1839,10 +1850,11 @@ fn taxi_pass(ctx: &ReducerContext, schedule: TaxiFlightSchedule) {
         .place(position.x, position.y, position.z, MoveClock::Unchanged)
         .unexplored();
     let area = crate::terrain::area_at(ctx, player.map_id, player.x, player.y);
+    let left_zone_id = player.zone_id;
     let zone_id = area.as_ref().map(crate::terrain::zone_of);
     crate::world::apply_zone_transition(ctx, &mut player, zone_id);
-    if zone_id.is_some() {
-        crate::rest::check_rest_state(ctx, &mut player, area.as_ref());
+    if let Some(area) = &area {
+        crate::rest::check_flight_rest_state(ctx, &mut player, area, left_zone_id);
     }
     let (grid_x, grid_y) = (player.grid_x, player.grid_y);
     player.orientation = position.orientation;

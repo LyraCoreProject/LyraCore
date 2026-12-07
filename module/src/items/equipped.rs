@@ -465,7 +465,7 @@ mod fixture {
             ctx.db.game_world_entity().guid().find(guid).map(|e| {
                 format!(
                     "str {} agi {} sta {} int {} spi {} ap {}+{} x{}/{} dmg {}-{} crit {} \
-                     ranged ap {} x{}/{} dmg {}{:+}-{}{:+} crit {} swing {}/{}",
+                     ranged ap {} x{}/{} dmg {}{:+}-{}{:+} crit {} swing {}/{}/{}",
                     e.sheet_str_bonus,
                     e.sheet_agi_bonus,
                     e.sheet_sta_bonus,
@@ -488,6 +488,7 @@ mod fixture {
                     e.sheet_ranged_crit_bp,
                     e.swing_time_ms,
                     e.off_hand_swing_time_ms,
+                    e.ranged_swing_time_ms,
                 )
             })
         };

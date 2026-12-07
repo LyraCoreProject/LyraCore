@@ -429,10 +429,10 @@ removed.
 `game_creature_loot` and `game_fishing_loot` gain `event_entry`, `event_reversed` and
 `equal_chance`, end-appended with defaults 0, false and false. Rust Packages that construct
 `CreatureLoot` must supply all three fields. The stored EventAI `EventPredicate` gains
-`GameEventRunning` and `GameEventNotRunning` after its existing variants; SpacetimeDB classifies
-the appended variants as a client-breaking change, which a normal publish acknowledges without
-deleting data (see [command lists in EventAI](data-ingestion.md#command-lists-in-eventai)).
-`game_gossip_condition` gains kind 12 as data.
+`GameEventRunning` and `GameEventNotRunning` after its existing variants. Appended variants
+disconnect no client while the type keeps its size and alignment (see [command lists in
+EventAI](data-ingestion.md#command-lists-in-eventai)); the new columns disconnect every client. The
+publish deletes no data. `game_gossip_condition` gains kind 12 as data.
 
 Until a reimport, event loot drops all year, type-12 gossip options stay hidden and EventAI rules
 on an event stay out. Reimport `items` for creature loot (a cold import; see [vendor stock
@@ -1146,10 +1146,37 @@ advances the virtual clock past the swing.
 The private `game_swing_clock` table starts empty, so a Character may swing once early in the first
 seconds after the publish. Character Transfer does not carry it.
 
+### Swing interval migration
+
+`game_melee_attack` gains `swing_interval_ms` and `offhand_swing_interval_ms`, `game_swing_clock`
+gains `main_hand_interval_ms`, `off_hand_interval_ms` and `ranged_interval_ms`, and
+`game_world_entity` gains `ranged_swing_time_ms`, each END-appended with default 0. The added
+columns disconnect every client during the publish. A 0 interval waits the current one, so an
+attack running across the publish swings as before until its next swing. `game_melee_attack` is
+public: a client that decodes its rows by position sees two more columns.
+
+Reimport `--family spell` so aura 140 and 141 take `SPEED_RANGED_SWING` and aura 9
+`SPEED_EVERY_SWING`; until then ranged haste still slows or speeds melee and Auto Shot ignores it.
+Then run `debug_repair_after_publish`, which recomputes each sheet and so fills
+`ranged_swing_time_ms`; a Character entering the world gets it too.
+
 ### Leave world migration
 
 `game_pending_spell_impact` gains a `by_caster` index, which SpacetimeDB builds in the publish. No
 reimport or repair is needed.
+
+### Lockpicking and gift wrap migration
+
+`game_item_dynflags` (Character-owned) and `game_item_wrapper` (Row Loader table of the `items`
+family) are new tables. No column is added and no table removed, so World Sessions stay connected,
+and `debug_repair_after_publish` is not needed.
+
+Reimport the `items` and `spell` families. Until then wrapping answers "item not found", and Pick
+Lock and a skeleton key answer "bad targets" on every lockbox, because an old OPEN_LOCK effect names
+no lock type.
+
+`game_item_dynflags` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. An older destination refuses a
+blob that names it, so update every World Shard before moving active World Sessions.
 
 ### Party area Aura migration
 
@@ -1158,6 +1185,12 @@ The private `game_area_aura_source` and `game_area_aura_copy` tables start empty
 until then such an Aura stays on its caster alone. Reimport `spell` to set
 `CAST_FLAG_PET_AREA_AURA` on the effect 119 spells; until then they spread to the owner's Subgroup
 like a party Aura ([Area Auras](schema.md#area-auras)).
+
+### Periodic tick wake migration
+
+The scheduled `game_periodic_tick_schedule` table is new and starts empty; the publish disconnects
+no client. A periodic Aura held at the publish ticks at the next Aura pass, up to a second late, and
+that tick arms the wake. No reimport or repair is needed.
 
 ### Pet autocast migration
 
@@ -1498,9 +1531,10 @@ spell or is a breadcrumb. No `debug_repair_after_publish` is needed.
 
 The private `game_quest_script` and `game_gossip_script` tables start empty.
 `game_creature_ai_summon_expiry` gains `despawn`, END-appended with default `TimedOrCorpse`. The
-stored `RelayInstruction` gains `Move`, `Summon` and `TurnToTarget` after its existing variants;
-SpacetimeDB classifies appended variants as a client-breaking change, so publish as a planned
-update with gameplay closed. The publish deletes no data.
+stored `RelayInstruction` gains `Move`, `Summon` and `TurnToTarget` after its existing variants.
+Appended variants disconnect no client while the type keeps its size and alignment; the new column
+disconnects every client, so publish as a planned update with gameplay closed. The publish deletes
+no data.
 
 Reimport with one command: `--family creature-ai` with the updated importer, and `--packages` as
 for a `quests` or `gossip` import. It writes the `quests` and `gossip` families in the same run and
@@ -1563,6 +1597,18 @@ a spell.
 `game_durability_cost` and `game_durability_quality` are new private tables. Reimport the `dbc`
 family straight after the publish; until then a repair request repairs nothing and a damaged item
 cannot be sold.
+
+### Script summon type migration
+
+The stored `SummonDespawn` gains `AtDeath`, `CorpseTimed`, `WithCorpse`, `Manual` and `TimedDeath`,
+and `CreatureInstruction` gains `RuledSummon` and `RuledSpawnAtActor`, all after the existing
+variants and without changing either type's size. The publish deletes no data, disconnects no client
+and needs no `debug_repair_after_publish`.
+
+Reimport with `--family creature-ai` and the updated importer, as for the [quest and gossip script
+migration](#quest-and-gossip-script-migration), on each Shard of a split Realm. Until then an EventAI
+summon leaves at death as before and the newly translated scripts stay out. A Module older than the
+importer refuses the new definitions.
 
 ### Taxi multi-hop migration
 
