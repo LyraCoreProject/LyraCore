@@ -9,7 +9,22 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/gm_tickets.rs", function = "a_character_submits_reads_edits_and_deletes_its_ticket", rung = "durable_module" },
+    { path = "module/tests/gm_tickets.rs", function = "a_closed_queue_a_low_level_and_an_unknown_category_take_no_ticket", rung = "durable_module" },
+    { path = "module/tests/gm_tickets.rs", function = "an_operator_completes_or_closes_a_ticket_and_the_character_is_told", rung = "durable_module" },
+    { path = "module/tests/gm_tickets.rs", function = "a_ticket_moves_with_its_character_and_goes_with_a_deleted_one", rung = "durable_module" },
+    { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "a_create_request_carries_the_category_place_and_text", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "a_short_or_unterminated_request_is_refused", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "ticket_text_stops_at_the_longest_request_vmangos_reads", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "each_result_is_one_little_endian_word_under_its_opcode", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "the_system_status_says_whether_tickets_are_taken", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "no_ticket_is_the_status_word_alone", rung = "codec" },
+    { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "a_ticket_carries_its_text_category_ages_and_flags", rung = "codec" },
+    { path = "module/src/native/ticket.rs", function = "the_oldest_open_ticket_is_the_one_submitted_first", rung = "unit" },
+    { path = "module/src/native/ticket.rs", function = "an_open_ticket_shows_only_the_characters_text", rung = "unit" },
+    { path = "module/src/native/ticket.rs", function = "a_completed_ticket_shows_the_answer_under_the_text", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -20,7 +35,43 @@ symbol = "WorldSession::HandleGMTicketCreateOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_GMTICKET_CREATE, CMSG_GMTICKET_UPDATETEXT, CMSG_GMTICKET_GETTICKET, CMSG_GMTICKET_DELETETICKET, CMSG_GMTICKET_SYSTEMSTATUS."
-path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+description = "An online GM is not told about tickets. vmangos calls World::SendGMTicketText from 3 ticket handlers: a new ticket, a text update and an abandoned ticket."
+path = "module/src/native/ticket.rs"
+symbol = "create"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/GMTicketHandler.cpp"
+
+[[known_gaps]]
+description = "A GM-level Account has no .ticket dot-commands in game: none of the 24 command handlers in vmangos TicketCommands.cpp is offered. The Operator reducers and spacetime sql are the only way to a ticket."
+path = "module/src/gm.rs"
+symbol = "parse_gm_command"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"
+
+[[known_gaps]]
+description = "A ticket has no assigned, viewed, escalated or comment state, so SMSG_GMTICKET_GETTICKET always reports it as not escalated and not opened by a GM. 16 of the 24 command handlers in vmangos TicketCommands.cpp have no counterpart even through the Operator: AssignTo, UnAssign, Comment, Escalate, ListEscalated, ListClosed, DeleteById, Reset, ResponseReset, ResponseAppend, ResponseAppendLn, Notify, Counter, Next, Previous and Reload."
+path = "module/src/native/ticket.rs"
+symbol = "ticket_packet"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"
+
+[[known_gaps]]
+description = "A closed or abandoned ticket leaves no record but a log line. vmangos keeps the gm_tickets row with closed_by until a GM deletes it."
+path = "module/src/native/ticket.rs"
+symbol = "close_gm_ticket"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/GMTicketMgr.cpp"
+
+[[known_gaps]]
+description = "A split Realm has one ticket queue on each World Shard. set_gm_ticket_system changes one Shard, close_gm_ticket and complete_gm_ticket must run on the Shard that holds the Character, and the oldest-ticket and last-change ages cover that Shard only."
+path = "module/src/native/ticket.rs"
+symbol = "set_gm_ticket_system"
+evidence = "module/src/native/ticket.rs"
+
+[[known_gaps]]
+description = "A ticket carried by Transfer keeps its ticket_number, which the destination's own sequence also hands out, so two tickets on one Shard can hold the same number and both read 'Customer ticket #N completed.' once completed."
+path = "module/src/native/ticket.rs"
+symbol = "displayed"
+evidence = "module/src/native/ticket.rs"
+
+[[known_gaps]]
+description = "Character Migration does not bring the source gm_tickets table, so a ticket open at migration is lost."
+path = "migrator/src/read.rs"
+symbol = "read_character"
+evidence = "docs/character-migration.md"

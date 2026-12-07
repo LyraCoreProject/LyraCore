@@ -263,7 +263,7 @@ reimport of each family on `load_rows` does to the rows it does not import:
 | `quests` | – | Every quest template, text, flag, emote, objective, cast objective, reward, acceptance, availability, prerequisite, giver relation, reward mail, mail loot and `game_quest_script` row | The quest rows `debug_seed_scenario_fixtures` writes (ids from 5,090,000) and those the reward-letter and choice-reward debug fixtures stage, until those reducers run again | Package quests and their rows |
 | `trainers` | – | Every trainer offer | The spell family's curated offers (ids 5,200,000 up) and Operator-edited offers, until a spell import with `--trainer` writes the curated ones again; the offers `debug_seed_scenario_fixtures` writes (5,090,012 and 5,090,013) and those the playerbots Package's fixture writes directly (5,098,201 and 5,098,203), until those reducers run again | Package offers |
 | `casts` | Flat Cast rows (`game_creature_cast`, `game_creature_spell`) of creatures from the Operator Template Range up, Operator-authored and Package ones included | Every `game_creature_spell_list` and `game_creature_spell_list_slot` row | Every other Flat Cast row: a Flat Cast row outranks its entry's Spell List, and an Operator edit on a source creature cannot be told from a leftover Flat Cast row | Package Flat Casts on source creatures |
-| `spellmeta` | Proc events from spell id 50,000 up: the seeded fixture ones and those of Package spells | Every spell chain, learn, enchant proc rate, enchant charge, target position and threat row and every other proc event | – | Package chains and learns |
+| `spellmeta` | Proc events from spell id 50,000 up: the seeded fixture ones and those of Package spells | Every spell chain, learn, enchant proc rate, enchant charge, target position, threat and cone row and every other proc event | – | Package chains and learns |
 | `creature-ai` | – | Every broadcast text, summon and quest event requirement | – | Package broadcast texts, summons and requirements |
 | `pets` | – | Every pet create spell and level stat row | – | – (no Package writes them) |
 | battlegrounds | – | Every battleground template, battlemaster, spawn, entrance and text row | – | – |
@@ -290,11 +290,12 @@ alternatives. Population metadata retains entry choices, count limits and chance
 come from the `events` family.
 Creature pools retain supported count limits and chances. Nested or mixed memberships the Module
 cannot express stay inactive with Compatibility Manifest findings.
-The Module selects an initial population from that metadata. Selections last until reimport or
-Instance teardown; source pool rotation after deaths is not yet implemented. Groups with
-world-state conditions remain dormant. A member's spawn shows or hides with its Game Events, see
-[Game events](schema.md#game-events). Conditional squad positions with no
-SQL entry choices remain inspectable source rows with entry zero and never become live entities.
+The Module selects an initial population from that metadata. An open-world creature pool rolls a
+place again as each member's corpse goes, and the winner comes up at that member's respawn time, so
+the place moves among the pool's positions. Selections otherwise last until reimport, Instance
+teardown or a [Game Event](schema.md#game-events) that moves them. Groups with world-state conditions remain dormant. A member's spawn shows or hides with its
+Game Events, see [Game events](schema.md#game-events). Conditional squad positions with no SQL entry
+choices remain inspectable source rows with entry zero and never become live entities.
 
 Dungeon, raid and battleground source rows stay dormant in Instance zero. Creating a dungeon or
 raid Instance copies its selected creatures and patrols into that Instance. The copies respawn

@@ -40,15 +40,15 @@ use std::path::Path;
 
 use lyracore_shared::packing::power_type;
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, A_CONTROL, A_DAMAGE_SHIELD, A_FLAG, A_FORM_ENTRY_CHANCE, A_FORM_POWER_RETAINED,
-    A_IMMUNITY, A_INERT, A_MANA_REGEN_INTERRUPT, A_MOD_COMBAT, A_MOD_DAMAGE_DONE_FLAT,
-    A_MOD_DAMAGE_DONE_PCT, A_MOD_DAMAGE_TAKEN, A_MOD_DAMAGE_TAKEN_FLAT, A_MOD_HEALING,
-    A_MOD_HEALING_TAKEN, A_MOD_HEALTH_POWER, A_MOD_HEALTH_REGEN, A_MOD_HEALTH_REGEN_PCT,
-    A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT, A_MOD_POWER_REGEN, A_MOD_POWER_REGEN_PCT,
-    A_MOD_REGEN, A_MOD_RESISTANCE, A_MOD_SCHOOL_CRIT, A_MOD_SKILL, A_MOD_SPEED, A_MOD_STAT,
-    A_MOD_STAT_PCT, A_MOUNTED, A_PERIODIC_DAMAGE, A_PERIODIC_ENERGIZE, A_PERIODIC_HEAL,
-    A_PERIODIC_SELF_TRIGGER, A_PERIODIC_TRIGGER, A_PROC_DAMAGE, A_PROC_TRIGGER, A_SEAL,
-    A_SELF_RESURRECT, A_SHAPESHIFT, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, A_TRANSFORM,
+    harms_units, A_ABSORB, A_CONTROL, A_DAMAGE_SHIELD, A_FLAG, A_FORM_ENTRY_CHANCE,
+    A_FORM_POWER_RETAINED, A_IMMUNITY, A_INERT, A_MANA_REGEN_INTERRUPT, A_MOD_COMBAT,
+    A_MOD_DAMAGE_DONE_FLAT, A_MOD_DAMAGE_DONE_PCT, A_MOD_DAMAGE_TAKEN, A_MOD_DAMAGE_TAKEN_FLAT,
+    A_MOD_HEALING, A_MOD_HEALING_TAKEN, A_MOD_HEALTH_POWER, A_MOD_HEALTH_REGEN,
+    A_MOD_HEALTH_REGEN_PCT, A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT, A_MOD_POWER_REGEN,
+    A_MOD_POWER_REGEN_PCT, A_MOD_REGEN, A_MOD_RESISTANCE, A_MOD_SCHOOL_CRIT, A_MOD_SKILL,
+    A_MOD_SPEED, A_MOD_STAT, A_MOD_STAT_PCT, A_MOUNTED, A_PERIODIC_DAMAGE, A_PERIODIC_ENERGIZE,
+    A_PERIODIC_HEAL, A_PERIODIC_SELF_TRIGGER, A_PERIODIC_TRIGGER, A_PROC_DAMAGE, A_PROC_TRIGGER,
+    A_SEAL, A_SELF_RESURRECT, A_SHAPESHIFT, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, A_TRANSFORM,
     CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_ITEM_TARGET,
     CAST_FLAG_LEVEL_SKILL, CAST_FLAG_LOCKS_FORM, CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA,
     CAST_FLAG_RANGED_AUTO_REPEAT, CAST_FLAG_REFUSES_SELF_CAST, CAST_FLAG_RIGHTEOUSNESS,
@@ -68,10 +68,11 @@ use lyracore_shared::spell::taxonomy::{
     P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_EVERY_SWING,
     SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING,
     SPEED_SWIM, SPEED_SWING, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID,
-    SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET,
-    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
-    T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY,
-    T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER,
+    T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_CONE_ENEMY, T_GROUND_AREA,
+    T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA,
+    T_SCRIPTED, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS,
+    T_TARGET_SUBGROUP,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -512,6 +513,8 @@ fn resolve_target(target: i32, is_negative: bool) -> u8 {
             }
         }
         15 | 16 | 28 => T_AREA_ENEMY,
+        24 | 54 => T_CONE_ENEMY,
+        36 => T_AREA_ENEMY_AT_CASTER,
         20 | 33 | 34 => T_PARTY_AREA,
         56 => T_RAID_AREA,
         29 | 31 => T_AREA_ALLY,
@@ -1057,10 +1060,7 @@ fn spell_is_negative(s: &Spell) -> bool {
         let aura = AuraMod::from_int(s.effect_aura[i]).unwrap_or_default();
         if aura == AuraMod::ModDamageTaken {
             if s.effect_base_points[i].saturating_add(1) >= 0 {
-                is_negative |= matches!(
-                    resolve_target(s.implicit_target_a[i], false),
-                    T_TARGET_ENEMY | T_AREA_ENEMY
-                );
+                is_negative |= harms_units(resolve_target(s.implicit_target_a[i], false));
             }
             continue;
         }
@@ -5338,6 +5338,7 @@ pub(crate) mod tests {
         assert_eq!(aura_mod_to_kind(ModFear), A_CONTROL);
         assert_eq!(aura_mod_to_kind(SchoolImmunity), A_IMMUNITY);
         assert_eq!(aura_mod_to_kind(Dummy), A_FLAG);
+        assert_eq!(aura_mod_to_kind(ModReputationGain), A_FLAG);
         assert_eq!(aura_mod_to_kind(ModDamagePercentTaken), A_MOD_DAMAGE_TAKEN);
         assert_eq!(aura_mod_to_kind(ModDamageTaken), A_MOD_DAMAGE_TAKEN_FLAT);
         assert_eq!(aura_mod_to_kind(AddFlatModifier), A_SPELLMOD_FLAT);
@@ -5627,6 +5628,9 @@ pub(crate) mod tests {
         assert_eq!(resolve_target(30, false), T_AREA_NOT_HOSTILE);
         assert_eq!(resolve_target(8, true), T_AREA_ENEMY);
         assert_eq!(resolve_target(8, false), T_AREA_NOT_HOSTILE);
+        assert_eq!(resolve_target(24, true), T_CONE_ENEMY);
+        assert_eq!(resolve_target(54, true), T_CONE_ENEMY);
+        assert_eq!(resolve_target(36, true), T_AREA_ENEMY_AT_CASTER);
         assert_eq!(resolve_target(-5, true), T_SCRIPTED);
         assert_eq!(resolve_target(999, false), T_SCRIPTED);
     }

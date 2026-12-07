@@ -3855,7 +3855,7 @@ def check_decoder_bounds(host):
         ticket = b'\x02' + bytes(18) + struct.pack('<I', 0xffffffff) + bytes([0xff]) * 16
         client.send(0x205, ticket)
         if in_world:
-            assert (0x206, struct.pack('<I', 3)) in client.collect()
+            assert (0x206, struct.pack('<I', 2)) in client.collect()
         else:
             client.send(0x37)
             assert any(opcode == 0x3b for opcode, _ in client.collect())
@@ -4113,7 +4113,7 @@ def check_queries(host):
     client.send(0x2cd)
     assert client.collect() == [(0x2cc, bytes(4))]
     client.send(0x21a)
-    assert (0x21b, bytes(4)) in client.collect()
+    assert (0x21b, struct.pack('<I', 1)) in client.collect()
     client.send(0x60, struct.pack('<IQ', 51000, 0))
     queries = client.collect()
     assert any(opcode == 0x61 and body.startswith(struct.pack('<I', 51000) + b'Test Wolf\0') for opcode, body in queries)
