@@ -2201,13 +2201,7 @@ impl GateCheck<'_> {
                 }
                 Ok(())
             }
-            CastGate::Mount => crate::mount::check_mount_cast(
-                ctx,
-                caster,
-                spell_id,
-                self.run.is_trigger_child(),
-                effects,
-            ),
+            CastGate::Mount => self.check_mount(),
             CastGate::ReactWindow => check_react_window(ctx, caster, hdr),
             CastGate::TargetPartition => match self.target {
                 // World coordinates are meaningful only within the same map and instance.
@@ -2288,20 +2282,7 @@ impl GateCheck<'_> {
             CastGate::SpellFocus => check_spell_focus(ctx, caster, hdr, effects),
             CastGate::CastItem => check_cast_item(ctx, caster.guid, request.cast_item),
             CastGate::Reagents => self.check_reagents(),
-            CastGate::ProductStorage => {
-                product_storage(ctx, caster, spell, request.level).map_err(|refusal| {
-                    CastGateRefusal {
-                        item_refusal: Some(refusal),
-                        ..CastGateRefusal::other(
-                            CastRefusalReason::Unreported,
-                            format!(
-                                "spell {spell_id} product cannot be stored: {}",
-                                refusal.as_tag()
-                            ),
-                        )
-                    }
-                })
-            }
+            CastGate::ProductStorage => self.check_product_storage(),
             CastGate::ItemTarget => {
                 check_item_target(ctx, caster.guid, effects, request.item_target)?;
                 let resolves = matches!(
@@ -2357,6 +2338,32 @@ impl GateCheck<'_> {
             CastGate::SomethingToDispel => self.check_something_to_dispel(),
             CastGate::EffectData => check_effect_data(ctx, spell),
         }
+    }
+
+    fn check_mount(&self) -> Result<(), CastGateRefusal> {
+        crate::mount::check_mount_cast(
+            self.ctx,
+            self.caster,
+            self.request.spell_id,
+            self.run.is_trigger_child(),
+            &self.spell.effects,
+        )
+    }
+
+    fn check_product_storage(&self) -> Result<(), CastGateRefusal> {
+        product_storage(self.ctx, self.caster, self.spell, self.request.level).map_err(|refusal| {
+            CastGateRefusal {
+                item_refusal: Some(refusal),
+                ..CastGateRefusal::other(
+                    CastRefusalReason::Unreported,
+                    format!(
+                        "spell {} product cannot be stored: {}",
+                        self.request.spell_id,
+                        refusal.as_tag()
+                    ),
+                )
+            }
+        })
     }
 
     fn check_reagents(&self) -> Result<(), CastGateRefusal> {
