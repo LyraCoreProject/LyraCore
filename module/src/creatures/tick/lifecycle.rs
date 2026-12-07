@@ -114,6 +114,8 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
                 }
             };
             spawn.despawn_at = crate::time::timer_never(ctx);
+            // A pool place rolls here, at decay; its winner takes the respawn armed above.
+            crate::creatures::population::reroll_dead_members_place(ctx, &mut spawn);
             spawns.guid().update(spawn);
         }
     }
@@ -188,7 +190,7 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
 }
 
 /// The open-world spawn a population or Instance copy stands for, or the spawn itself.
-fn source_of(spawn: &CreatureSpawn) -> u64 {
+pub(crate) fn source_of(spawn: &CreatureSpawn) -> u64 {
     if spawn.source_guid == 0 {
         spawn.guid
     } else {
@@ -196,51 +198,81 @@ fn source_of(spawn: &CreatureSpawn) -> u64 {
     }
 }
 
-/// Shows or hides the spawn `source_guid` and its copies as its Game Events decide. A shown spawn
-/// whose respawn is off respawns on the next pass, unless its population leaves it out or a copy
-/// stands in for it; a hidden one leaves through `despawn_creature_entity` with both timers off.
-/// Returns the spawn rows it changed.
-pub(crate) fn show_spawn_for_events(ctx: &ReducerContext, source_guid: u64, shows: bool) -> usize {
+fn spawn_and_copies(ctx: &ReducerContext, source_guid: u64) -> Vec<CreatureSpawn> {
     let spawns = ctx.db.game_creature_spawn();
-    let entities = ctx.db.game_world_entity();
-    let rows: Vec<CreatureSpawn> = spawns
+    spawns
         .guid()
         .find(source_guid)
         .into_iter()
         .chain(spawns.by_source_guid().filter(source_guid))
-        .collect();
-    let world_copy = rows
+        .collect()
+}
+
+/// Shows or hides the spawn `source_guid` and its copies as its Game Events decide, and moves its
+/// pool's places with it. Returns the spawn rows it changed.
+pub(crate) fn show_spawn_for_events(ctx: &ReducerContext, source_guid: u64, shows: bool) -> usize {
+    if !shows {
+        return hide_spawn_for_events(ctx, source_guid)
+            + crate::creatures::population::follow_events(ctx, source_guid, false);
+    }
+    // A returned member can win an empty place before its own rows are armed.
+    crate::creatures::population::follow_events(ctx, source_guid, true)
+        + arm_shown_spawn(ctx, source_guid)
+}
+
+/// A hidden spawn and its copies leave through `despawn_creature_entity` with both timers off.
+pub(crate) fn hide_spawn_for_events(ctx: &ReducerContext, source_guid: u64) -> usize {
+    let spawns = ctx.db.game_creature_spawn();
+    let entities = ctx.db.game_world_entity();
+    let mut changed = 0;
+    for mut spawn in spawn_and_copies(ctx, source_guid) {
+        let in_world = entities.guid().find(spawn.guid).is_some();
+        let timers_off = crate::time::is_never(ctx, spawn.respawn_at)
+            && crate::time::is_never(ctx, spawn.despawn_at);
+        if !in_world && timers_off {
+            continue;
+        }
+        if in_world {
+            crate::creatures::despawn_creature_entity(ctx, spawn.guid);
+        }
+        spawn.respawn_at = crate::time::timer_never(ctx);
+        spawn.despawn_at = crate::time::timer_never(ctx);
+        spawns.guid().update(spawn);
+        changed += 1;
+    }
+    changed
+}
+
+/// A shown spawn whose respawn is off respawns on the next pass, unless its population leaves it
+/// out or another of its open-world rows holds the entry its population chose.
+fn arm_shown_spawn(ctx: &ReducerContext, source_guid: u64) -> usize {
+    let spawns = ctx.db.game_creature_spawn();
+    let entities = ctx.db.game_world_entity();
+    let rows = spawn_and_copies(ctx, source_guid);
+    let copied_entries: Vec<u32> = rows
         .iter()
-        .any(|spawn| spawn.source_guid == source_guid && spawn.instance_id == 0);
+        .filter(|spawn| spawn.source_guid == source_guid && spawn.instance_id == 0)
+        .map(|spawn| spawn.entry)
+        .collect();
     let mut changed = 0;
     for mut spawn in rows {
-        let in_world = entities.guid().find(spawn.guid).is_some();
-        if shows {
-            let instance_zero = spawn.instance_id == 0
-                && lyracore_shared::instance::has_instance_population(spawn.map_id);
-            if in_world || instance_zero || !crate::time::is_never(ctx, spawn.respawn_at) {
-                continue;
-            }
-            if spawn.source_guid == 0 {
-                match crate::creatures::population::entry_for_spawn(ctx, &spawn) {
-                    None => continue,
-                    Some(entry) if entry != spawn.entry && world_copy => continue,
-                    Some(_) => {}
-                }
-            }
-            spawn.respawn_at = crate::time::now(ctx);
-        } else {
-            let timers_off = crate::time::is_never(ctx, spawn.respawn_at)
-                && crate::time::is_never(ctx, spawn.despawn_at);
-            if !in_world && timers_off {
-                continue;
-            }
-            if in_world {
-                crate::creatures::despawn_creature_entity(ctx, spawn.guid);
-            }
-            spawn.respawn_at = crate::time::timer_never(ctx);
-            spawn.despawn_at = crate::time::timer_never(ctx);
+        let instance_zero = spawn.instance_id == 0
+            && lyracore_shared::instance::has_instance_population(spawn.map_id);
+        if entities.guid().find(spawn.guid).is_some()
+            || instance_zero
+            || !crate::time::is_never(ctx, spawn.respawn_at)
+        {
+            continue;
         }
+        if spawn.instance_id == 0 {
+            let Some(entry) = crate::creatures::population::entry_for_spawn(ctx, &spawn) else {
+                continue;
+            };
+            if entry != spawn.entry && (spawn.source_guid != 0 || copied_entries.contains(&entry)) {
+                continue;
+            }
+        }
+        spawn.respawn_at = crate::time::now(ctx);
         spawns.guid().update(spawn);
         changed += 1;
     }

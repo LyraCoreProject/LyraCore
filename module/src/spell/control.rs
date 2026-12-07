@@ -1,7 +1,7 @@
 use spacetimedb::{log, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
 use lyracore_shared::spell::taxonomy::{
-    A_TRANSFORM, ELEMENTAL_TYPE, E_THREAT, MECHANICAL_TYPE, P_RAW,
+    A_TRANSFORM, ELEMENTAL_TYPE, E_THREAT, MECHANICAL_TYPE, P_RAW, P_SCHOOL_MASK,
 };
 
 use super::tables::DamageResponse;
@@ -207,7 +207,7 @@ pub(crate) fn is_disarmed(ctx: &ReducerContext, unit_guid: u64) -> bool {
 // vmangos SpellAuraDefines.h SPELL_AURA_MOD_CONFUSE, which A_CONTROL keeps in p1.
 const AURA_MOD_CONFUSE: i32 = 5;
 
-/// vmangos UNIT_STATE_CAN_NOT_REACT: stunned, confused or fleeing. LyraCore has no Feign Death.
+/// vmangos UNIT_STATE_CAN_NOT_REACT: stunned, confused or fleeing. LyraCore keeps no feigned state.
 /// Pacify shares Polymorph's mechanic but leaves a unit able to react, as charm and possession do.
 pub(crate) fn cannot_react(ctx: &ReducerContext, unit_guid: u64) -> bool {
     is_stunned(ctx, unit_guid)
@@ -340,7 +340,7 @@ pub(crate) fn break_auras_on_leaving(ctx: &ReducerContext, unit_guid: u64) {
     });
 }
 
-/// A mount, stealth or helpful school immunity Aura that lands ends the Auras that name it.
+/// A landing Aura ends the Auras whose interrupt bit names it: docs/schema.md#aura-interrupt-bits.
 pub(crate) fn break_auras_on_aura_landed(
     ctx: &ReducerContext,
     spell: &crate::Spell,
@@ -350,24 +350,75 @@ pub(crate) fn break_auras_on_aura_landed(
     let breaks: fn(&crate::Spell) -> bool =
         match (effect.kind, effect.p0_kind, effect.p1 & SOURCE_AURA_MASK) {
             (A_MOUNTED, ..) => |held| held.aura_interrupt & BREAK_ON_MOUNT != 0,
-            (A_STEALTH, ..) => |held| held.aura_interrupt & BREAK_ON_STEALTH != 0,
-            (
-                A_IMMUNITY,
-                lyracore_shared::spell::taxonomy::P_SCHOOL_MASK,
-                super::school_immunity::SOURCE_SCHOOL_IMMUNITY,
-            ) if !spell.negative()
-                && ctx
-                    .db
-                    .game_world_entity()
-                    .guid()
-                    .find(target_guid)
-                    .is_some_and(|unit| unit.is_player()) =>
+            (A_STEALTH, ..)
+            | (A_FLAG, _, AURA_MOD_STEALTH | AURA_MOD_INVISIBILITY | AURA_FEIGN_DEATH) => {
+                |held| held.aura_interrupt & BREAK_ON_STEALTH != 0
+            }
+            (A_FLAG, _, AURA_MOD_UNATTACKABLE) => {
+                |held| held.aura_interrupt & BREAK_ON_INVULNERABILITY != 0
+            }
+            (A_IMMUNITY, P_SCHOOL_MASK, super::school_immunity::SOURCE_SCHOOL_IMMUNITY)
+                if !spell.negative()
+                    && ctx
+                        .db
+                        .game_world_entity()
+                        .guid()
+                        .find(target_guid)
+                        .is_some_and(|unit| unit.is_player()) =>
             {
                 |held| held.aura_interrupt & BREAK_ON_INVULNERABILITY != 0
             }
             _ => return,
         };
     break_flagged_auras(ctx, target_guid, spell.spell_id, breaks);
+}
+
+/// vmangos take-off ends stealth, Feign Death and the Auras that mounting ends.
+pub(crate) fn break_auras_on_take_off(ctx: &ReducerContext, unit_guid: u64) {
+    let auras: Vec<Aura> = auras_on(ctx, unit_guid).collect();
+    let grounded: std::collections::BTreeSet<u32> = auras
+        .iter()
+        .filter(|aura| {
+            matches!(
+                source_aura(aura.eff_kind, aura.eff_p1),
+                Some(AURA_MOD_STEALTH | AURA_FEIGN_DEATH)
+            )
+        })
+        .map(|aura| aura.spell_id)
+        .collect();
+    let ended = auras
+        .into_iter()
+        .filter(|aura| grounded.contains(&aura.spell_id))
+        .collect();
+    shed_auras(ctx, ended);
+    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+        spell.aura_interrupt & BREAK_ON_MOUNT != 0
+    });
+}
+
+/// vmangos `IsImmuneToSpell`: a flag carrier takes no school immunity that is aimed at an ally.
+fn carried_flag_refuses(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    effects: &[crate::SpellEffect],
+) -> bool {
+    effects.iter().any(|effect| {
+        effect.effect_index == 0
+            && matches!(
+                effect.target,
+                T_TARGET_ALLY | T_CHAIN_ALLY | T_TARGET_GROUP_CLASS
+            )
+    }) && effects.iter().any(|effect| {
+        effect.kind == A_IMMUNITY
+            && effect.p0_kind == P_SCHOOL_MASK
+            && effect.p1 & SOURCE_AURA_MASK == super::school_immunity::SOURCE_SCHOOL_IMMUNITY
+    }) && auras_on(ctx, unit_guid).any(|aura| {
+        ctx.db
+            .game_spell()
+            .spell_id()
+            .find(aura.spell_id)
+            .is_some_and(|held| held.aura_interrupt & BREAK_ON_INVULNERABILITY != 0)
+    })
 }
 
 /// `damaging_spell` is the Spell whose own Auras the hit spares, zero for none; `attacker_guid`
@@ -452,7 +503,7 @@ fn immunity_names_mechanic(source_aura: i32, p0: i32, mechanic: u8) -> bool {
 }
 
 fn aims_at_enemy(effect: &crate::SpellEffect) -> bool {
-    matches!(effect.target, T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY)
+    lyracore_shared::spell::taxonomy::harms_units(effect.target)
 }
 
 fn is_custom_positive(spell: &crate::Spell) -> bool {
@@ -611,6 +662,9 @@ const EFFECT_ATTACK_ME: i32 = 114;
 const AURA_PERIODIC_HEAL: i32 = 8;
 const AURA_MOD_TAUNT: i32 = 11;
 const AURA_MOD_STEALTH: i32 = 16;
+const AURA_MOD_INVISIBILITY: i32 = 18;
+const AURA_FEIGN_DEATH: i32 = 66;
+const AURA_MOD_UNATTACKABLE: i32 = 93;
 const AURA_PERIODIC_LEECH: i32 = 53;
 const AURA_TRANSFORM: i32 = 56;
 
@@ -688,7 +742,7 @@ fn sessile_refuses(unit: &crate::WorldEntity, effect: &crate::SpellEffect) -> bo
     moves && unit.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
 }
 
-/// vmangos `IsImmuneToSpell`, by header mechanic and dispel type:
+/// vmangos `IsImmuneToSpell`, by header mechanic, dispel type and carried flag:
 /// docs/schema.md#mechanic-numbering.
 pub(crate) fn is_immune_to_spell(
     ctx: &ReducerContext,
@@ -702,7 +756,8 @@ pub(crate) fn is_immune_to_spell(
         && (template_is_immune_to_mechanic(ctx, caster_guid, unit_guid, spell.mechanic)
             || (spell.attributes & SPELL_ATTR_PASSIVE == 0
                 && template_refuses_dispel_type(ctx, unit_guid, spell.dispel_type))
-            || held_immunity_refuses(ctx, unit_guid, spell, effects))
+            || held_immunity_refuses(ctx, unit_guid, spell, effects)
+            || carried_flag_refuses(ctx, unit_guid, effects))
 }
 
 fn template_refuses_dispel_type(ctx: &ReducerContext, unit_guid: u64, dispel_type: u8) -> bool {
@@ -717,7 +772,7 @@ fn template_refuses_dispel_type(ctx: &ReducerContext, unit_guid: u64, dispel_typ
             .is_some_and(|unit| template_immunity_refuses(ctx, &unit, flag))
 }
 
-/// vmangos `Spell::CheckCast` refuses a helpful spell on a target that is immune to its header.
+/// vmangos `Spell::CheckCast` refuses a helpful spell on a target that `IsImmuneToSpell`.
 pub(crate) fn refuses_helpful_spell(
     ctx: &ReducerContext,
     caster_guid: u64,
