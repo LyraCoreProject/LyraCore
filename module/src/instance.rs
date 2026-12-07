@@ -378,6 +378,15 @@ const MAP_TYPE_CONTINENT: u32 = 0;
 const MAP_TYPE_DUNGEON: u32 = 1;
 const MAP_TYPE_RAID: u32 = 2;
 
+/// The map row of a dungeon or a raid, which a battleground is not.
+pub(crate) fn dungeon_row(ctx: &ReducerContext, map_id: u32) -> Option<crate::GameMap> {
+    ctx.db
+        .game_map()
+        .id()
+        .find(map_id)
+        .filter(|map| matches!(map.map_type, MAP_TYPE_DUNGEON | MAP_TYPE_RAID))
+}
+
 pub(crate) fn is_instanceable(ctx: &ReducerContext, map_id: u32) -> bool {
     ctx.db
         .game_map()
