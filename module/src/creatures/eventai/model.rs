@@ -1,3 +1,4 @@
+use super::mobility::SummonDespawn;
 use super::presentation::CreaturePresentationInstruction;
 use crate::creatures::TickScope;
 use crate::quest::EventAiQuestCredit;
@@ -445,6 +446,24 @@ pub struct SpawnAtActorInstruction {
     pub lifetime_ms: u32,
 }
 
+/// A [`SummonInstruction`] that names what ends the summon.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RuledSummonInstruction {
+    pub creature_entry: u32,
+    pub summon_location_id: u32,
+    pub target: InstructionTarget,
+    pub despawn: SummonDespawn,
+}
+
+/// A [`SpawnAtActorInstruction`] that names what ends the summon.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RuledSpawnAtActorInstruction {
+    pub creature_entry: u32,
+    pub lifetime_ms: u32,
+    pub target: InstructionTarget,
+    pub despawn: SummonDespawn,
+}
+
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RemoveAuraInstruction {
     pub spell_id: u32,
@@ -646,6 +665,8 @@ pub enum CreatureInstruction {
     EmptyTextNoEffect,
     FleeWithText(u32),
     CheckedIncrementPhase(IncrementPhaseInstruction),
+    RuledSummon(RuledSummonInstruction),
+    RuledSpawnAtActor(RuledSpawnAtActorInstruction),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
@@ -866,6 +887,7 @@ pub(crate) struct SummonLocation {
     pub z: f32,
     pub orientation: f32,
     pub lifetime_ms: u32,
+    pub despawn: SummonDespawn,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
