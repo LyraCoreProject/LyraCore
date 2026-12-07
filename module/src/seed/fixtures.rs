@@ -754,7 +754,6 @@ fn seed_fixture_items(ctx: &ReducerContext) {
 }
 
 const FIXTURE_MOUNT_DISPLAY: i32 = 1147;
-const FIXTURE_MOUNT_ABILITY_ID: u64 = 5_090_020;
 
 pub(crate) fn seed_riding_skill_line(ctx: &ReducerContext) {
     use crate::{game_skill_line, SkillLine};
@@ -774,12 +773,11 @@ pub(crate) fn seed_riding_skill_line(ctx: &ReducerContext) {
 }
 
 pub(crate) fn seed_mount_fixture(ctx: &ReducerContext) {
-    use crate::{game_skill_ability, SkillAbility};
-
     let mount = Spell {
         gcd_ms: 0,
         duration_ms: u32::MAX,
-        attributes: crate::spell::tables::SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL,
+        attributes: crate::spell::tables::SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL
+            | crate::spell::tables::SPELL_ATTR_ONLY_OUTDOORS,
         ..Spell::blank(FIXTURE_MOUNT_SPELL, "Test Riding Horse")
     };
     if ctx
@@ -812,23 +810,6 @@ pub(crate) fn seed_mount_fixture(ctx: &ReducerContext) {
             ..SpellEffect::blank(FIXTURE_MOUNT_SPELL, 1)
         },
     );
-
-    ctx.db
-        .game_skill_ability()
-        .id()
-        .delete(FIXTURE_MOUNT_ABILITY_ID);
-    ctx.db.game_skill_ability().insert(SkillAbility {
-        id: FIXTURE_MOUNT_ABILITY_ID,
-        spell_id: FIXTURE_MOUNT_SPELL,
-        skill_line: crate::skill::skill_line::RIDING,
-        race_mask: 0,
-        class_mask: 0,
-        min_skill: 75,
-        acquire_method: 0,
-        gray: 0,
-        green: 0,
-        training_points: 0,
-    });
 
     let dazed = Spell {
         range_yd: 30,

@@ -56,6 +56,7 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
     let ground_area_effects = crate::spell::ground_area::repair_persistent_area_effects(ctx);
     let retired_rows = empty_retired_tables(ctx);
     let client_state = crate::client_state::backfill(ctx);
+    let learn_targets = crate::trainer::repair_missed_learn_targets(ctx);
 
     let repaired = stealth_remnants
         + absent_unit_auras
@@ -74,7 +75,8 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
         + ground_area_effects
         + retired_rows
         + retired_motion_rows
-        + client_state;
+        + client_state
+        + learn_targets;
     crate::import_meta::stamp(ctx, "debug_repair_after_publish", "", "", repaired);
     log::info!(
         "debug_repair_after_publish: {stealth_remnants} Stealth remnant Aura(s), \
@@ -86,7 +88,8 @@ pub fn debug_repair_after_publish(ctx: &ReducerContext) -> Result<(), String> {
          {summoned_copies} summoned Instance copy(ies), \
          {area_aura_sources} area Aura source(s), {ground_area_effects} Ground Area effect(s), \
          {retired_rows} retired row(s), \
-         {retired_motion_rows} retired motion row(s), {client_state} client state row(s)"
+         {retired_motion_rows} retired motion row(s), {client_state} client state row(s), \
+         {learn_targets} trainer learn target(s)"
     );
     Ok(())
 }

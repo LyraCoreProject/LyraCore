@@ -1548,6 +1548,14 @@ rewritten row has a new hash, so the scheduler queues only the new wait. A firin
 as its last write: the scheduler takes a rewrite's queue entry before the transaction commits, and a
 trap after the rewrite can leave that stale entry in place of the retry.
 
+### Trainer learn target migration
+
+No schema changes, so the publish disconnects no client and no Import Family needs a reimport. An
+older Module taught only the first spell of a two-learn offer (Judgement, Goblin Mortar), and the
+offer then reads as known. Call `debug_repair_after_publish` on every World Shard: it teaches each
+holder of a first learn target the others. Until then such a Paladin cannot buy Seal of
+Righteousness rank 2.
+
 ### Trainer skill requirement migration
 
 `game_trainer_spell` gains `required_skill` and `required_skill_value`, END-appended with default

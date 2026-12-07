@@ -150,15 +150,20 @@ pub fn learn_target_trigger(kind: u8, trigger_spell: u32) -> Option<u32> {
     (trigger_spell != 0 && kind == crate::spell::taxonomy::E_LEARN_SPELL).then_some(trigger_spell)
 }
 
-pub fn resolve_learn_target(spell_id: u32, effects: impl IntoIterator<Item = LearnEffect>) -> u32 {
-    effects
+/// Every spell a wrapper teaches, in effect order. Never empty: a plain spell teaches itself.
+pub fn learn_targets(spell_id: u32, effects: impl IntoIterator<Item = LearnEffect>) -> Vec<u32> {
+    let mut taught: Vec<_> = effects
         .into_iter()
         .filter_map(|effect| {
             learn_target_trigger(effect.kind, effect.trigger_spell)
                 .map(|target| (effect.index, effect.id, target))
         })
-        .min_by_key(|&(index, id, _)| (index, id))
-        .map_or(spell_id, |(_, _, target)| target)
+        .collect();
+    if taught.is_empty() {
+        return vec![spell_id];
+    }
+    taught.sort_unstable();
+    taught.into_iter().map(|(_, _, target)| target).collect()
 }
 
 // Weapon, ranged, unarmed and defense skill lines; their caps follow the level.
@@ -254,6 +259,10 @@ mod rule_tests {
         A_STEALTH, E_DAMAGE, E_LEARN_SPELL, E_SCRIPTED, E_SET_STANCE, E_TRIGGER,
     };
 
+    fn first_learn_target(spell_id: u32, effects: impl IntoIterator<Item = LearnEffect>) -> u32 {
+        learn_targets(spell_id, effects)[0]
+    }
+
     #[test]
     fn a_pet_learn_effect_names_its_trigger_spell_as_learn_target_but_other_scripted_effects_do_not(
     ) {
@@ -291,8 +300,8 @@ mod rule_tests {
                 trigger_spell: 300,
             },
         ];
-        assert_eq!(resolve_learn_target(1873, effects), 300);
-        assert_eq!(resolve_learn_target(1873, effects.into_iter().rev()), 300);
+        assert_eq!(first_learn_target(1873, effects), 300);
+        assert_eq!(first_learn_target(1873, effects.into_iter().rev()), 300);
     }
 
     #[test]
@@ -319,7 +328,7 @@ mod rule_tests {
                 trigger_spell: BATTLE_STANCE_PASSIVE,
             };
             assert_eq!(
-                resolve_learn_target(BATTLE_STANCE, [effect]),
+                first_learn_target(BATTLE_STANCE, [effect]),
                 BATTLE_STANCE,
                 "{label}"
             );
@@ -342,7 +351,7 @@ mod rule_tests {
                 trigger_spell: 0,
             },
         ];
-        assert_eq!(resolve_learn_target(2457, effects), 2457);
+        assert_eq!(first_learn_target(2457, effects), 2457);
     }
 
     #[test]
@@ -353,8 +362,22 @@ mod rule_tests {
             kind: E_LEARN_SPELL,
             trigger_spell,
         };
-        assert_eq!(resolve_learn_target(1873, [learn(639)]), 639);
-        assert_eq!(resolve_learn_target(1873, [learn(0)]), 1873);
+        assert_eq!(first_learn_target(1873, [learn(639)]), 639);
+        assert_eq!(first_learn_target(1873, [learn(0)]), 1873);
+    }
+
+    #[test]
+    fn a_wrapper_teaches_every_learn_effect_in_effect_order_and_a_plain_spell_itself() {
+        let learn = |index, trigger_spell| LearnEffect {
+            index,
+            id: u64::from(index),
+            kind: E_LEARN_SPELL,
+            trigger_spell,
+        };
+        // vmangos 10321 teaches Judgement 20271, then Seal of Righteousness 21084.
+        let judgement = [learn(1, 21084), learn(0, 20271)];
+        assert_eq!(learn_targets(10321, judgement), [20271, 21084]);
+        assert_eq!(learn_targets(133, []), [133]);
     }
 
     #[test]
@@ -365,7 +388,7 @@ mod rule_tests {
             kind: E_SCRIPTED,
             trigger_spell: 639,
         };
-        assert_eq!(resolve_learn_target(1873, [scripted]), 1873);
+        assert_eq!(first_learn_target(1873, [scripted]), 1873);
     }
 
     #[test]

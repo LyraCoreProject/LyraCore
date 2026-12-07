@@ -1,6 +1,6 @@
 mod support;
 
-use lyracore_package_delta::fixture_ids::PROFESSION_TRAINER_ENTRY;
+use lyracore_package_delta::fixture_ids::{FIXTURE_MOUNT_SPELL, PROFESSION_TRAINER_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{A_MOD_SKILL, T_SELF};
 use serde_json::json;
@@ -606,4 +606,98 @@ fn a_character_holding_only_the_apprentice_riding_skill_still_buys_journeyman() 
 
     buy(&shard, &npc, 33392);
     assert_eq!(skill_row(&shard, RIDING)[0]["max_rank"], "150");
+}
+
+fn mount_auras(shard: &Standalone) -> usize {
+    shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = 1 AND spell_id = {FIXTURE_MOUNT_SPELL}"
+        ))
+        .len()
+}
+
+fn mount_display(shard: &Standalone) -> String {
+    shard.query_rows("SELECT mount_display_id FROM game_world_entity WHERE guid = 1")[0]
+        ["mount_display_id"]
+        .clone()
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_trainer_purchase_dismounts_the_buyer() {
+    const RECIPE: u32 = 5_091_901;
+    let (shard, npc) = fixture("trainer-dismount");
+    offer(&shard, RECIPE, RECIPE, 0, 75);
+    shard.assert_call("debug_force_cast", &["1", &FIXTURE_MOUNT_SPELL.to_string()]);
+    assert_eq!(mount_auras(&shard), 2);
+
+    let money_before = money(&shard);
+    buy(&shard, &npc, RECIPE);
+    assert_eq!(mount_auras(&shard), 0);
+    assert_eq!(mount_display(&shard), "0");
+    assert_eq!(money(&shard), money_before - 10);
+}
+
+fn two_learn_wrapper(shard: &Standalone, spell: u32, first: u32, second: u32) {
+    wrapper(shard, spell, first);
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell, 1)),
+            ("spell_id", &spell),
+            ("effect_index", &1),
+            ("kind", &lyracore_shared::spell::taxonomy::E_LEARN_SPELL),
+            ("trigger_spell", &second),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_two_learn_offer_teaches_both_spells_and_unlocks_the_second_spells_next_rank() {
+    use lyracore_shared::trainer::TrainerRefusal;
+    const WRAPPER: u32 = 5_092_001;
+    const FIRST: u32 = 5_092_002;
+    const SECOND: u32 = 5_092_003;
+    const NEXT_RANK: u32 = 5_092_004;
+    let (shard, npc) = fixture("trainer-two-learn");
+    two_learn_wrapper(&shard, WRAPPER, FIRST, SECOND);
+    offer(&shard, WRAPPER, WRAPPER, 0, 75);
+    offer(&shard, NEXT_RANK, NEXT_RANK, 0, 75);
+    shard.insert_row(
+        "game_spell_chain",
+        &[
+            ("spell_id", &NEXT_RANK),
+            ("prev_spell", &SECOND),
+            ("first_spell", &SECOND),
+            ("rank", &2),
+        ],
+    );
+
+    buy(&shard, &npc, WRAPPER);
+    assert!(knows(&shard, FIRST));
+    assert!(knows(&shard, SECOND));
+    refused_buy(&shard, &npc, WRAPPER, TrainerRefusal::AlreadyKnown.as_tag());
+    buy(&shard, &npc, NEXT_RANK);
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn the_publish_repair_teaches_a_holder_the_learn_target_its_purchase_missed() {
+    // Judgement's offer, one of the two the repair reads.
+    const WRAPPER: u32 = 10321;
+    const FIRST: u32 = 20271;
+    const SECOND: u32 = 21084;
+    let (shard, _) = fixture("trainer-learn-repair");
+    two_learn_wrapper(&shard, WRAPPER, FIRST, SECOND);
+
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert!(
+        !knows(&shard, SECOND),
+        "a Character without the first learns nothing"
+    );
+
+    shard.assert_call("debug_learn_spell", &["1", &FIRST.to_string()]);
+    shard.assert_call("debug_repair_after_publish", &[]);
+    assert!(knows(&shard, SECOND));
 }

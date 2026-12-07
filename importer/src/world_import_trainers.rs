@@ -143,20 +143,6 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             let (line, cap) = skill_grant(spell)
                 .with_context(|| format!("trainer {entry} spell {}", offer.spell))?
                 .unwrap_or((0, 75));
-            let extra_learn = spell.number::<u32>("effect2")? == SpellEffect::LearnSpell.as_int()
-                || spell.number::<u32>("effect3")? == SpellEffect::LearnSpell.as_int();
-            if extra_learn {
-                findings
-                    .entry("trainers.multiple-learn-targets")
-                    .or_default()
-                    .insert(key);
-            }
-            if matches!(line, 148 | 149 | 150 | 152 | 533 | 553 | 554 | 713) {
-                findings
-                    .entry("trainers.racial-riding")
-                    .or_default()
-                    .insert(key);
-            }
             let id = rows.len() + 1;
             rows.push(
                 NamedRow::new()
@@ -336,14 +322,7 @@ pub(crate) mod tests {
         );
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
-        assert!(
-            manifest["findings"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|row| row["code"] == "trainers.multiple-learn-targets"
-                    && row["occurrences"] == 1)
-        );
+        assert_eq!(manifest["findings"], serde_json::json!([]));
     }
 
     /// One load of the table the `trainers` family builds, with rows.
