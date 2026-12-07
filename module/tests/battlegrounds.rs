@@ -3,7 +3,7 @@ mod support;
 use std::io::Cursor;
 
 use lyracore_package_delta::{packed_gameobject_spawn_guid, packed_spell_effect_id};
-use lyracore_shared::constants::unit_flags;
+use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
     A_FLAG, A_IMMUNITY, A_MOUNTED, E_DAMAGE, E_SUMMON_PET, E_SUMMON_PLAYER, P_DISPLAY_ID, P_ENTRY,
@@ -64,6 +64,12 @@ const CMSG_BATTLEFIELD_PORT: u32 = 0x02D5;
 const CMSG_LEAVE_BATTLEFIELD: u32 = 0x02E1;
 const MSG_MOVE_WORLDPORT_ACK: u32 = 0xDC;
 const CMSG_CAST_SPELL_OPCODE: u32 = 0x12E;
+const CMSG_MESSAGECHAT: u32 = 0x95;
+const CMSG_GROUP_DISBAND: u32 = 0x7B;
+const CMSG_GROUP_UNINVITE: u32 = 0x75;
+const CMSG_GROUP_UNINVITE_GUID: u32 = 0x76;
+const SMSG_PARTY_COMMAND_RESULT: u16 = 0x7F;
+const CMSG_GROUP_RAID_CONVERT: u32 = 0x28E;
 const SMSG_CLIENT_CONTROL_UPDATE: u16 = 0x0159;
 // One debug_advance_roll_batch tick is 50 ms of the virtual clock.
 const TICKS_PER_SECOND: u32 = 20;
@@ -1375,5 +1381,309 @@ fn after_the_end_a_character_stands_still_casts_nothing_and_sees_the_final_score
         scoreboard[..6],
         [&[1u8, 1][..], &2u32.to_le_bytes()[..]].concat(),
         "the Alliance won, and the scoreboard keeps both rows of the end"
+    );
+}
+
+/// A World Session whose Character holds an invitation to Warsong Gulch.
+fn invited_session(shard: &Standalone) -> (ReducerConnection, u64) {
+    let (mut connection, guid) = world_session(shard);
+    // A new Character is level 1, so its opponent queues in the same bracket.
+    fill_at_level(shard, 0, 1, 1);
+    connection
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    (connection, guid)
+}
+
+fn receive(connection: &mut ReducerConnection, opcode: u32, body: &[u8]) {
+    connection
+        .call("native_world_receive", json!([opcode, body]))
+        .unwrap();
+}
+
+/// A World Session whose Character stands in Warsong Gulch.
+fn entered_session(shard: &Standalone) -> (ReducerConnection, u64) {
+    let (mut connection, guid) = invited_session(shard);
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    (connection, guid)
+}
+
+/// CMSG_MESSAGECHAT `/afk` with no text.
+fn go_afk(connection: &mut ReducerConnection) {
+    let body = [0x14u32.to_le_bytes(), 0u32.to_le_bytes()].concat();
+    receive(connection, CMSG_MESSAGECHAT, &[body, vec![0]].concat());
+}
+
+fn stored_map(shard: &Standalone, guid: u64) -> String {
+    shard.query_rows(&format!(
+        "SELECT map_id FROM game_character WHERE guid = {guid}"
+    ))[0]["map_id"]
+        .clone()
+}
+
+fn entity_number(shard: &Standalone, guid: u64, column: &str) -> u32 {
+    let rows = shard.query_rows(&format!(
+        "SELECT {column} FROM game_world_entity WHERE guid = {guid}"
+    ));
+    number(&rows[0], column)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn going_afk_removes_a_character_from_its_battleground_unless_it_is_in_combat() {
+    let shard = warsong("battleground-afk", 1);
+    deserter_spell(&shard);
+    let (mut connection, guid) = entered_session(&shard);
+    let calm = entity_number(&shard, guid, "unit_flags");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {guid}",
+        calm | unit_flags::IN_COMBAT
+    ));
+
+    go_afk(&mut connection);
+    receive(
+        &mut connection,
+        CMSG_LEAVE_BATTLEFIELD,
+        &WARSONG_GULCH.to_le_bytes(),
+    );
+
+    assert!(
+        player(&shard, guid).is_some(),
+        "in combat, neither /afk nor a leave request takes it out"
+    );
+    assert_eq!(
+        entity_number(&shard, guid, "player_flags") & player_flags::AFK,
+        0
+    );
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {calm} WHERE guid = {guid}"
+    ));
+    go_afk(&mut connection);
+
+    assert!(player(&shard, guid).is_none());
+    assert_eq!(auras(&shard, guid, DESERTER), 1, "it deserted");
+    assert_eq!(
+        stored_map(&shard, guid),
+        "0",
+        "it returns to where it queued"
+    );
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    assert_ne!(
+        entity_number(&shard, guid, "player_flags") & player_flags::AFK,
+        0,
+        "it is still AFK after the return"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_battleground_ghost_reclaims_its_corpse_only_in_a_running_battle_and_rises_at_full_health() {
+    let shard = warsong("battleground-corpse-reclaim", 1);
+    fill(&shard, 1, 1);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+    let guid = FILLED.to_string();
+    shard.assert_call("debug_set_health", &[&guid, "0"]);
+    shard.assert_call("debug_repop", &[&guid]);
+    // The first death delays the reclaim for 30 seconds.
+    advance(&shard, 31);
+
+    support::refused(
+        &shard,
+        "gw_reclaim_corpse",
+        &[&support::actor(FILLED), "0"],
+        "not in progress",
+    );
+    assert_eq!(status(&shard), WAIT_JOIN);
+
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    shard.assert_call("gw_reclaim_corpse", &[&support::actor(FILLED), "0"]);
+
+    assert_eq!(
+        entity_number(&shard, FILLED, "health"),
+        entity_number(&shard, FILLED, "max_health")
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn accepting_on_a_taxi_flight_ends_the_flight_and_enters() {
+    let shard = warsong("battleground-accept-in-flight", 1);
+    let (mut connection, guid) = invited_session(&shard);
+    shard.insert_row(
+        "game_active_taxi_flight",
+        &[
+            ("character_guid", &guid),
+            ("path_id", &1),
+            ("source_node_id", &1),
+            ("destination_node_id", &2),
+        ],
+    );
+
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT character_guid FROM game_active_taxi_flight WHERE character_guid = {guid}"
+        ))
+        .is_empty());
+    assert_eq!(map_of(&shard, guid), WARSONG_GULCH);
+    assert_eq!(player(&shard, guid).unwrap()["entered"], "true");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn disconnecting_while_loading_into_a_battleground_makes_a_deserter() {
+    let shard = warsong("battleground-loading-disconnect", 1);
+    deserter_spell(&shard);
+    let (mut connection, guid) = invited_session(&shard);
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    assert_eq!(player(&shard, guid).unwrap()["entered"], "false");
+
+    drop(connection);
+
+    assert!(
+        support::poll_until(support::POLL_TIMEOUT, || player(&shard, guid).is_none()),
+        "the closed World Session leaves the battleground"
+    );
+    assert_eq!(auras(&shard, guid, DESERTER), 1);
+    assert_eq!(stored_map(&shard, guid), "0", "it rests where it queued");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn inside_a_battleground_a_character_cannot_leave_or_convert_its_group() {
+    let shard = warsong("battleground-party-requests", 1);
+    let (mut connection, guid) = entered_session(&shard);
+    stage(&shard, MEMBER, 1);
+    stage_group(&shard, guid, &[MEMBER]);
+    let groups = |shard: &Standalone| shard.query_rows("SELECT group_type FROM game_group");
+
+    receive(&mut connection, CMSG_GROUP_RAID_CONVERT, &[]);
+    receive(&mut connection, CMSG_GROUP_DISBAND, &[]);
+
+    assert_eq!(groups(&shard).len(), 1, "the Group stands");
+    assert_eq!(groups(&shard)[0]["group_type"], "0", "it is still a party");
+
+    receive(
+        &mut connection,
+        CMSG_LEAVE_BATTLEFIELD,
+        &WARSONG_GULCH.to_le_bytes(),
+    );
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    receive(&mut connection, CMSG_GROUP_DISBAND, &[]);
+
+    assert!(groups(&shard).is_empty(), "outside, it leaves its Group");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_afk_character_enters_a_battleground_not_afk() {
+    let shard = warsong("battleground-afk-entry", 1);
+    let (mut connection, guid) = invited_session(&shard);
+    go_afk(&mut connection);
+    assert_ne!(
+        entity_number(&shard, guid, "player_flags") & player_flags::AFK,
+        0
+    );
+
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+
+    assert_eq!(player(&shard, guid).unwrap()["entered"], "true");
+    assert_eq!(
+        entity_number(&shard, guid, "player_flags") & player_flags::AFK,
+        0
+    );
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT kind FROM game_character_away WHERE character_guid = {guid}"
+        ))
+        .is_empty());
+}
+
+/// The bodies of the SMSG_PARTY_COMMAND_RESULT packets a client request delivered.
+fn party_results(connection: &mut ReducerConnection, opcode: u32, body: &[u8]) -> Vec<Vec<u8>> {
+    connection
+        .call("native_world_receive", json!([opcode, body]))
+        .unwrap()
+        .packets()
+        .iter()
+        .filter(|packet| packet.opcode == Some(SMSG_PARTY_COMMAND_RESULT))
+        .map(|packet| packet.body.clone())
+        .collect()
+}
+
+/// SMSG_PARTY_COMMAND_RESULT: the leave operation 2, the member name, then the result.
+fn leave_result(member: &str, result: u32) -> Vec<u8> {
+    [
+        &2u32.to_le_bytes()[..],
+        member.as_bytes(),
+        &[0],
+        &result.to_le_bytes()[..],
+    ]
+    .concat()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_uninvite_inside_a_battleground_removes_nobody() {
+    let shard = warsong("battleground-uninvite", 1);
+    let (mut connection, guid) = world_session(&shard);
+    // The first Alliance test Character arrives first, so it leads the Battleground Raid.
+    fill_at_level(&shard, 1, 1, 1);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    advance(&shard, 1);
+    connection
+        .call(
+            "debug_queue_for_battleground",
+            json!([guid, WARSONG_GULCH, false]),
+        )
+        .unwrap();
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    stage(&shard, MEMBER, 1);
+
+    assert_eq!(
+        party_results(
+            &mut connection,
+            CMSG_GROUP_UNINVITE_GUID,
+            &MEMBER.to_le_bytes()
+        ),
+        [leave_result("", 6)],
+        "ERR_NOT_LEADER"
+    );
+
+    // An arrival that leads its own Group leads the Battleground Raid.
+    stage_group(&shard, guid, &[MEMBER]);
+    assert_eq!(
+        party_results(
+            &mut connection,
+            CMSG_GROUP_UNINVITE_GUID,
+            &MEMBER.to_le_bytes()
+        ),
+        [leave_result("", 10)],
+        "ERR_INTERNAL_BATTLEGROUND"
+    );
+    assert_eq!(
+        party_results(&mut connection, CMSG_GROUP_UNINVITE, b"Stranger\0"),
+        [leave_result("Stranger", 2)],
+        "ERR_TARGET_NOT_IN_GROUP_S"
+    );
+    assert_eq!(
+        shard
+            .query_rows("SELECT character_guid FROM game_group_member")
+            .len(),
+        2,
+        "its own Group keeps both members"
     );
 }
