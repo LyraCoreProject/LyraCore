@@ -25,7 +25,7 @@ entry in both files.
 
 **F** [Fake](CORE_TERMS.md#fake) · [Fan-out](#chat) · [Feature Ledger](#conformance) · [Fee Hold](#retired-terms) · [Fixed Rout](#creature-ai) · [Fixture Verb](#conformance) · [Fixture-Reserved Identifier](#packages) · [Flat Cast](#creature-ai) · [Follow-up Cast](#procs) · [Forced Death](#creature-ai) · [Form](#forms) · [Form Projection](#forms) · [Form Set](#forms) · [Fuel Budget](#runtime-scripts)
 
-**G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Ground Area](#area-auras) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
+**G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [GM Ticket](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Ground Area](#area-auras) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
 
 **H** [Handoff](#requests-and-delivery) · [Headless Client](CORE_TERMS.md#headless-client) · [Hold](#retired-terms) · [Honor Rank](#pvp) · [Honor Week](#pvp) · [Host Operation](#runtime-scripts)
 
@@ -43,7 +43,7 @@ entry in both files.
 
 **Q** [Quest Share](#groups)
 
-**R** [Raid](#groups) · [Raid Quest](#groups) · [Raid Slot](#groups) · [Random Property](#random-properties) · [Ranged Posture](#creature-ai) · [Rank Rights](#guilds) · [Ready Check](#groups) · [Realm](CORE_TERMS.md#realm) · [Realm Chat Line](#chat) · [Realm Clock](#world-clock-and-weather) · [Realm Shard](#realm-topology) · [Realm-core](#retired-terms) · [Recorded Revision](#packages) · [Reference Datascript](#packages) · [Reference Package](#packages) · [Reference Server](#conformance) · [Refusal](CORE_TERMS.md#refusal) · [Relay](CORE_TERMS.md#relay) · [Relay Arrival](#realm-topology) · [Relay Definition](#realm-topology) · [Relay Run](#realm-topology) · [Reserve Pool](#forms) · [Returned Mail](#mail) · [Review lane](CORE_TERMS.md#review-lane) · [Reward Letter](#mail) · [Ritual Participant](#summoning) · [Roll Conformance](#conformance) · [Rollback](#requests-and-delivery) · [Roster Revision](#groups) · [Route Path](#procs) · [Route Step](#procs) · [Row Loader](#realm-topology) · [Rule State](#creature-ai) · [Runtime Script](CORE_TERMS.md#runtime-script) · [Runtime Script Host](#runtime-scripts) · [Runtime Script Toolchain](#packages)
+**R** [Raid](#groups) · [Raid Lockout](#groups) · [Raid Quest](#groups) · [Raid Reset](#groups) · [Raid Slot](#groups) · [Random Property](#random-properties) · [Ranged Posture](#creature-ai) · [Rank Rights](#guilds) · [Ready Check](#groups) · [Realm](CORE_TERMS.md#realm) · [Realm Chat Line](#chat) · [Realm Clock](#world-clock-and-weather) · [Realm Shard](#realm-topology) · [Realm-core](#retired-terms) · [Recorded Revision](#packages) · [Reference Datascript](#packages) · [Reference Package](#packages) · [Reference Server](#conformance) · [Refusal](CORE_TERMS.md#refusal) · [Relay](CORE_TERMS.md#relay) · [Relay Arrival](#realm-topology) · [Relay Definition](#realm-topology) · [Relay Run](#realm-topology) · [Reserve Pool](#forms) · [Returned Mail](#mail) · [Review lane](CORE_TERMS.md#review-lane) · [Reward Letter](#mail) · [Ritual Participant](#summoning) · [Roll Conformance](#conformance) · [Rollback](#requests-and-delivery) · [Roster Revision](#groups) · [Route Path](#procs) · [Route Step](#procs) · [Row Loader](#realm-topology) · [Rule State](#creature-ai) · [Runtime Script](CORE_TERMS.md#runtime-script) · [Runtime Script Host](#runtime-scripts) · [Runtime Script Toolchain](#packages)
 
 **S** [Script Answer](#runtime-scripts) · [Script Artifact](#packages) · [Script Diagnostic](#runtime-scripts) · [Script Directive](#packages) · [Script Identity](#packages) · [Seam](CORE_TERMS.md#seam) · [Seeker](#meeting-stones) · [Self-Resurrection Option](#death-and-resurrection) · [Service Reconciliation](#realm-topology) · [Session](CORE_TERMS.md#session) · [Session Expiry](#accounts-characters-and-sessions) · [SessionActor](#accounts-characters-and-sessions) · [Sessionless Action Consent](#bots) · [Settlement](#auctions) · [Shard](CORE_TERMS.md#shard) · [Signature](#guilds) · [Soulstone](#death-and-resurrection) · [Source Profile](#realm-topology) · [Spatial Claim](#packages) · [Speaker Facts](#chat) · [Spec](#working-method) · [Speech](#chat) · [Spell Cast Event Kind](#procs) · [Spell List](#creature-ai) · [Staged Effect](#runtime-scripts) · [Standalone Supervisor](#realm-topology) · [Stat Kind](#random-properties) · [Stat Projection](#retired-terms) · [Stone Add](#meeting-stones) · [Store](CORE_TERMS.md#store) · [Subgroup](#groups) · [Suffix](#random-properties) · [Summon Offer](#summoning) · [Summoning Ritual](#summoning) · [Swing Check](#procs) · [Swing Clock](#procs) · [Swing Error](#procs)
 
@@ -365,6 +365,11 @@ Operator sets it with `set_gm_level`, which takes a Character name and writes th
 Account. Godmode (`.god`), not the GM level, keeps creatures from choosing a Character as a target.
 _Avoid_: GM character
 
+**GM Ticket**:
+The one support request a Character holds, submitted through the client's help window. It is open
+until the Operator completes it with an answer or closes it, or the Character abandons it.
+_Avoid_: bug report, complaint
+
 **Login Queue**:
 The Module's line of authenticated World Sessions waiting for admission in ticket order, held in
 `game_native_admission`. The vanilla client shows its position. Capacity, entry limits and
@@ -464,14 +469,26 @@ _Avoid_: raid mark, marker, raid target (for the icon)
 **Instance Removal**:
 The countdown that sends a Character to its hearthstone home when it stands in a Group's dungeon
 Instance without being a member of that Group, or in a solo run that neither it nor a member of its
-Group holds. Rejoining the Group or leaving the Instance cancels it. A GM and a session-less
-Character with a live entity are exempt. See `module/src/instance.rs`.
+Group holds. A Character whose Raid Lockout names the run stays. Rejoining the Group or leaving the
+Instance cancels it. A GM and a session-less Character with a live entity are exempt. See
+`module/src/instance.rs`.
 _Avoid_: homebind timer, instance kick, raid timer
 
 **Instance Lease**:
 The `game_instance` row that gives one dungeon Instance its id, and the Group or holder Character
 that owns the run. Removing an Instance's population keeps it, and reaping removes it last. See
 `docs/instance-lifecycle.md`.
+
+**Raid Lockout**:
+A Character's tie to one saved raid run until its map's next Raid Reset. A boss kill gives one to
+everyone inside, and entering a saved run gives one. It takes the Character back to that run, in or
+out of a Group. Stored in `game_raid_lockout`.
+_Avoid_: raid ID, raid save (for the Character's tie), permanent bind
+
+**Raid Reset**:
+The scheduled end of every run, save and Raid Lockout of a raid map, every `reset_delay` days at
+04:00 UTC. The raid inside is warned an hour, fifteen and five minutes ahead and sent home.
+_Avoid_: weekly reset, raid wipe
 
 **Ready Check**:
 A leader or Assistant poll. Every member is asked; answers reach the leader only. The Group keeps
@@ -706,7 +723,7 @@ _Avoid_: stance mask (for the set)
 A unit's own power pool, such as a druid's mana, held aside while its Form shows a pool of another
 power type. It pays costs and takes energizes in its power type, reserved mana keeps regenerating,
 the Character saves it and it is shown again when the unit leaves the Form. The Form's pool starts
-empty and ends with the Form.
+empty, ends with the Form and is saved with the Character.
 _Avoid_: secondary power, druid mana (for the general pool)
 
 ### Transports

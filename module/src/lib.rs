@@ -243,6 +243,7 @@ mod publish_safety;
 mod pvp;
 mod quest;
 
+mod raid_lockout;
 mod realm_chat;
 mod realm_core;
 mod refusal;

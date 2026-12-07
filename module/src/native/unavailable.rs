@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use lyracore_protocol::{
     codec::{self, *},
     messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
@@ -50,27 +50,9 @@ fn is_obsolete(opcode: u32) -> bool {
     )
 }
 
-fn word(opcode: u16, value: u32) -> Packet {
-    Packet {
-        opcode,
-        body: value.to_le_bytes().to_vec(),
-    }
-}
-
 pub(super) fn responses(msg: &ClientOpcodeMessage) -> Option<Vec<Packet>> {
     let response = match msg {
-        ClientOpcodeMessage::CMSG_GMTICKET_SYSTEMSTATUS => {
-            word(SMSG_GMTICKET_SYSTEMSTATUS_OPCODE, 0)
-        }
-        ClientOpcodeMessage::CMSG_GMTICKET_GETTICKET => word(SMSG_GMTICKET_GETTICKET_OPCODE, 10),
-        ClientOpcodeMessage::CMSG_GMTICKET_DELETETICKET => {
-            word(SMSG_GMTICKET_DELETETICKET_OPCODE, 9)
-        }
         ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
-        // Instance bindings end with their Instance, so no character holds a raid lockout.
-        ClientOpcodeMessage::CMSG_REQUEST_RAID_INFO => {
-            message(ServerOpcodeMessage::SMSG_RAID_INSTANCE_INFO(Box::default()))
-        }
         _ => return None,
     };
     Some(vec![response])
@@ -84,23 +66,6 @@ fn unavailable(service: &str) -> Packet {
 
 fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
     match opcode {
-        CMSG_GMTICKET_CREATE_OPCODE => {
-            anyhow::ensure!(body.len() >= 19, "short CMSG_GMTICKET_CREATE body");
-            let tail = after_cstring(after_cstring(&body[17..])?)?;
-            anyhow::ensure!(
-                tail.is_empty() || (body[0] == 2 && tail.len() >= 8),
-                "invalid CMSG_GMTICKET_CREATE transcript"
-            );
-            Ok(Some(vec![word(SMSG_GMTICKET_CREATE_OPCODE, 3)]))
-        }
-        CMSG_GMTICKET_UPDATETEXT_OPCODE => {
-            anyhow::ensure!(body.len() >= 2, "short CMSG_GMTICKET_UPDATETEXT body");
-            anyhow::ensure!(
-                after_cstring(&body[1..])?.is_empty(),
-                "invalid CMSG_GMTICKET_UPDATETEXT body"
-            );
-            Ok(Some(vec![word(SMSG_GMTICKET_UPDATETEXT_OPCODE, 5)]))
-        }
         CMSG_OPENING_CINEMATIC_OPCODE => {
             anyhow::ensure!(body.is_empty(), "invalid CMSG_OPENING_CINEMATIC body");
             Ok(Some(vec![unavailable("Opening cinematics")]))
@@ -125,15 +90,6 @@ fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
     }
 }
 
-fn after_cstring(body: &[u8]) -> Result<&[u8]> {
-    let end = body
-        .iter()
-        .position(|byte| *byte == 0)
-        .ok_or_else(|| anyhow!("unterminated ticket text"))?;
-    std::str::from_utf8(&body[..end])?;
-    Ok(&body[end + 1..])
-}
-
 /// In-world requests the Realm accepts without an answer.
 pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
     matches!(
@@ -142,7 +98,6 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
             | ClientOpcodeMessage::CMSG_FORCE_RUN_SPEED_CHANGE_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_SWIM_SPEED_CHANGE_ACK(_)
-            | ClientOpcodeMessage::CMSG_MOVE_KNOCK_BACK_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_HOVER_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_FEATHER_FALL_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_WALK_SPEED_CHANGE_ACK(_)

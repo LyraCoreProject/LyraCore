@@ -26,7 +26,7 @@ mod harness;
 mod pet_autocast;
 mod spell_list;
 
-pub(crate) use ctx::{character_arrived, leg_position, run, stop_on_stored_leg};
+pub(crate) use ctx::{character_arrived, leg_position, reselect_victim, run, stop_on_stored_leg};
 pub(crate) use pet_autocast::PetAutocastSink;
 pub(crate) use spell_list::{ListCaster, ListSlot, ListTimers, ListUnit, SpellListSink, Stance};
 
@@ -500,6 +500,8 @@ pub(crate) struct Pursuit {
     pub leg: Option<LegInFlight>,
     /// The template's SESSILE static flag: it faces its victim and never moves to it.
     pub sessile: bool,
+    /// How far from its victim a pet without melee holds; 0 closes to contact.
+    pub chase_distance: f32,
 }
 
 pub(crate) trait PursuitSink {
@@ -1314,52 +1316,71 @@ fn evades_without_source<W: ThreatSink>(w: &W, f: &Fighter, contenders: &[Conten
         && !(victim_outside_list && w.can_attack(f.guid, f.victim))
 }
 
+enum VictimChoice {
+    Switch(u64),
+    Evade,
+}
+
+/// A taunt holds the creature on its taunter; otherwise threat picks the victim.
+fn choose_victim<W: ThreatSink>(w: &W, f: &Fighter) -> Option<VictimChoice> {
+    if let Some(pinned) = w.taunted_onto(f.guid) {
+        return (pinned != f.victim).then_some(VictimChoice::Switch(pinned));
+    }
+    let held_in_place = w.held_in_place(f.guid);
+    let contenders: Vec<Contender> = w
+        .threat_sources(f.guid)
+        .into_iter()
+        .map(|source| {
+            let in_melee_reach = in_melee_reach(&f.body, &source.body);
+            // vmangos: a creature that cannot move ranks a source out of its melee reach low.
+            let standing = match source.standing {
+                SourceStanding::Free if held_in_place && !in_melee_reach => {
+                    SourceStanding::LowPriority
+                }
+                standing => standing,
+            };
+            Contender {
+                source_guid: source.guid,
+                threat: source.threat,
+                in_melee_reach,
+                standing,
+            }
+        })
+        .collect();
+    match select_victim(f.victim, &contenders) {
+        Some(victim) if victim != f.victim => Some(VictimChoice::Switch(victim)),
+        None if evades_without_source(w, f, &contenders) => Some(VictimChoice::Evade),
+        _ => None,
+    }
+}
+
 fn threat_retarget<W: ThreatSink>(w: &mut W, scope: &TickScope) -> usize {
     let fighters = w.fighters(scope);
-    let visited = fighters.len();
-    let mut switches: Vec<(u64, u64)> = Vec::new();
-    let mut evaders: Vec<u64> = Vec::new();
-    for f in &fighters {
-        if let Some(pinned) = w.taunted_onto(f.guid) {
-            if pinned != f.victim {
-                switches.push((f.guid, pinned));
-            }
-            continue;
-        }
-        let held_in_place = w.held_in_place(f.guid);
-        let contenders: Vec<Contender> = w
-            .threat_sources(f.guid)
-            .into_iter()
-            .map(|source| {
-                let in_melee_reach = in_melee_reach(&f.body, &source.body);
-                // vmangos: a creature that cannot move ranks a source out of its melee reach low.
-                let standing = match source.standing {
-                    SourceStanding::Free if held_in_place && !in_melee_reach => {
-                        SourceStanding::LowPriority
-                    }
-                    standing => standing,
-                };
-                Contender {
-                    source_guid: source.guid,
-                    threat: source.threat,
-                    in_melee_reach,
-                    standing,
-                }
-            })
-            .collect();
-        match select_victim(f.victim, &contenders) {
-            Some(victim) if victim != f.victim => switches.push((f.guid, victim)),
-            None if evades_without_source(w, f, &contenders) => evaders.push(f.guid),
-            _ => {}
+    let choices: Vec<(u64, VictimChoice)> = fighters
+        .iter()
+        .filter_map(|f| choose_victim(w, f).map(|choice| (f.guid, choice)))
+        .collect();
+    // Every switch lands before any creature evades.
+    for (creature, choice) in &choices {
+        if let VictimChoice::Switch(victim) = choice {
+            w.retarget(*creature, *victim);
         }
     }
-    for (creature, victim) in switches {
-        w.retarget(creature, victim);
+    for (creature, choice) in &choices {
+        if let VictimChoice::Evade = choice {
+            w.evade(*creature);
+        }
     }
-    for creature in evaders {
-        w.evade(creature);
+    fighters.len()
+}
+
+/// One creature's `threat_retarget` choice, taken now rather than at the next Sense tick.
+fn retarget_one<W: ThreatSink>(w: &mut W, f: &Fighter) {
+    match choose_victim(w, f) {
+        Some(VictimChoice::Switch(victim)) => w.retarget(f.guid, victim),
+        Some(VictimChoice::Evade) => w.evade(f.guid),
+        None => {}
     }
-    visited
 }
 
 const BOUNDING_RADIUS_YD: f32 = 0.389;
@@ -1441,6 +1462,10 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         if gap_sq > CHASE_LEASH_SQ {
             continue;
         }
+        if c.chase_distance > 0.0 {
+            hold_at_chase_distance(w, &c, gap_sq);
+            continue;
+        }
         let posture = w.authored_ranged_posture(c.guid);
         if let Some(aim) = posture.and_then(|(distance, angle)| {
             (distance > 0.0 && w.line_of_sight(c.guid, Some(c.at), c.victim_at))
@@ -1473,6 +1498,31 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         commit_chase_leg(w, &c, c.victim_at, CHASE_CONTACT_YD);
     }
     visited
+}
+
+// vmangos `UpdateForCaster` stops a chaser in range; `GetMaxChaseDistance` adds both reaches.
+fn hold_at_chase_distance<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
+    w: &mut W,
+    c: &Pursuit,
+    gap_sq: f32,
+) {
+    let hold = c.chase_distance;
+    let stand_within = if c.leg.is_some() {
+        hold
+    } else {
+        hold + c.combat_reach + c.victim_combat_reach
+    };
+    if gap_sq <= stand_within * stand_within && w.line_of_sight(c.guid, Some(c.at), c.victim_at) {
+        stand_and_face(w, c);
+        return;
+    }
+    // Without sight of its victim, it closes until it has it.
+    let stop = if gap_sq > hold * hold {
+        hold
+    } else {
+        CHASE_CONTACT_YD
+    };
+    commit_chase_leg(w, c, c.victim_at, stop);
 }
 
 // vmangos stops on `CanReachWithMeleeAutoAttack`; this stop needs a standing victim, so no leeway.
@@ -1981,6 +2031,7 @@ mod facing_tests {
             routing: false,
             leg,
             sessile: false,
+            chase_distance: 0.0,
         }
     }
 

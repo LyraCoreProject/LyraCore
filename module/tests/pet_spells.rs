@@ -6,7 +6,8 @@ use lyracore_shared::constants::unit_flags;
 use lyracore_shared::guid;
 use lyracore_shared::packing::power_type::FOCUS;
 use lyracore_shared::spell::taxonomy::{
-    A_INERT, E_DAMAGE, E_SUMMON_PET, P_ENTRY, T_SELF, T_TARGET_ENEMY,
+    A_INERT, CAST_FLAG_ALWAYS_HIT, E_DAMAGE, E_DISPEL, E_SUMMON_PET, P_ENTRY, T_SELF,
+    T_TARGET_ENEMY,
 };
 use serde_json::json;
 use support::{distance, number, position, ReducerConnection, Row, Standalone};
@@ -25,12 +26,18 @@ const SUMMON: u32 = 5_150_004;
 const FIREBOLT: u32 = 5_150_005;
 /// A harmful instant at a selected enemy with a 5 s cooldown and a 1.5 s global cooldown.
 const TORMENT: u32 = 5_150_006;
+/// A dispel of one magic Aura from a selected unit, as Devour Magic is.
+const DEVOUR: u32 = 5_150_007;
+/// A dispel of one magic Aura from the caster, and a negative magic Aura it removes.
+const CLEANSE: u32 = 5_150_008;
+const HEX: u32 = 5_150_009;
 /// The owner's faction, and one hostile to it that the wolf's template holds, as a demon's does.
 const OWNER_FACTION: u32 = 13_751;
 const ENEMY_FACTION: u32 = 13_752;
 const BITE_COST: u32 = 25;
 const MAX_FOCUS: u32 = 100;
 
+const CMSG_CAST_SPELL: u32 = 0x012E;
 const CMSG_PET_SET_ACTION: u32 = 0x0174;
 const CMSG_PET_ACTION: u32 = 0x0175;
 const CMSG_PET_CAST_SPELL: u32 = 0x01F0;
@@ -38,6 +45,7 @@ const CMSG_PET_CANCEL_AURA: u32 = 0x026B;
 const CMSG_PET_STOP_ATTACK: u32 = 0x02EA;
 const CMSG_PET_UNLEARN: u32 = 0x02F0;
 const CMSG_PET_SPELL_AUTOCAST: u32 = 0x02F3;
+const SMSG_CAST_RESULT: u16 = 0x0130;
 const SMSG_PET_CAST_FAILED: u16 = 0x0138;
 const SMSG_CLEAR_COOLDOWN: u16 = 0x01DE;
 
@@ -59,6 +67,9 @@ const SPELL_FAILED_BAD_TARGETS: u8 = 0x0A;
 const SPELL_FAILED_NOT_KNOWN: u8 = 0x38;
 const SPELL_FAILED_NOT_READY: u8 = 0x3C;
 const SPELL_FAILED_NO_POWER: u8 = 0x4D;
+const SPELL_FAILED_NOTHING_TO_DISPEL: u8 = 0x4E;
+/// vmangos `DISPEL_MAGIC`.
+const DISPEL_MAGIC: i32 = 1;
 
 type Packet = (u16, Vec<u8>);
 
@@ -520,6 +531,138 @@ fn an_unknown_spell_and_a_missing_target_are_refused_with_their_own_results() {
     );
     assert_eq!(hunter.focus(), MAX_FOCUS);
     assert!(!hunter.pet_holds(UNKNOWN));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_dispel() {
+    let mut hunter = owner("pet-spells-nothing-to-dispel");
+    seed_spell(
+        &hunter.shard,
+        DEVOUR,
+        "Devour fixture",
+        &[
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        DEVOUR,
+        &[
+            ("kind", &E_DISPEL),
+            ("target", &T_TARGET_ENEMY),
+            ("p_0", &DISPEL_MAGIC),
+        ],
+    );
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_pet_create_spell SET spell_3 = {DEVOUR} WHERE creature_entry = {BOAR}"
+    ));
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET dispel_type = {DISPEL_MAGIC} WHERE spell_id = {HOWL}"
+    ));
+    hunter.tame();
+    let boar = hunter.wild_boar_at(10);
+    let devour = button(DEVOUR, ACT_DISABLED);
+
+    assert_eq!(
+        hunter.press(devour, boar),
+        Err(vec![pet_cast_failed(
+            DEVOUR,
+            SPELL_FAILED_NOTHING_TO_DISPEL
+        )]),
+        "vmangos Spell::CheckCast refuses a dispel that finds no Aura to remove"
+    );
+
+    let boar_guid = boar.to_string();
+    hunter.shard.assert_call(
+        "debug_force_cast_at",
+        &[&boar_guid, &HOWL.to_string(), &boar_guid],
+    );
+    assert!(holds_howl(&hunter.shard, boar));
+    hunter
+        .press(devour, boar)
+        .expect("a positive magic Aura on an enemy is something to dispel");
+    assert!(!holds_howl(&hunter.shard, boar), "the dispel removes it");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dispel_a_character_casts_on_itself_without_a_target_checks_its_own_auras() {
+    let mut hunter = owner("pet-spells-self-dispel");
+    seed_spell(
+        &hunter.shard,
+        CLEANSE,
+        "Cleanse fixture",
+        &[
+            ("is_negative", &false),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        CLEANSE,
+        &[
+            ("kind", &E_DISPEL),
+            ("target", &T_SELF),
+            ("p_0", &DISPEL_MAGIC),
+        ],
+    );
+    seed_spell(
+        &hunter.shard,
+        HEX,
+        "Hex fixture",
+        &[
+            ("duration_ms", &60_000),
+            ("is_negative", &true),
+            ("dispel_type", &DISPEL_MAGIC),
+        ],
+    );
+    seed_effect(
+        &hunter.shard,
+        HEX,
+        &[("kind", &A_INERT), ("target", &T_SELF)],
+    );
+    hunter.shard.assert_call(
+        "debug_learn_spell",
+        &[&hunter.guid.to_string(), &CLEANSE.to_string()],
+    );
+    // CMSG_CAST_SPELL with no target flags: the client's self cast names no unit.
+    let mut self_cast = CLEANSE.to_le_bytes().to_vec();
+    self_cast.extend([0, 0]);
+
+    let refused = hunter
+        .send(CMSG_CAST_SPELL, self_cast.clone())
+        .expect_err("the caster holds nothing to dispel");
+    let mut nothing_to_dispel = CLEANSE.to_le_bytes().to_vec();
+    nothing_to_dispel.extend([2, SPELL_FAILED_NOTHING_TO_DISPEL]);
+    assert!(
+        refused.contains(&(SMSG_CAST_RESULT, nothing_to_dispel)),
+        "vmangos aims a cast that names no target at its caster: {refused:?}"
+    );
+
+    hunter.cast_on_self(&HEX.to_string());
+    let hexed = format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {HEX}",
+        hunter.guid
+    );
+    assert_eq!(hunter.shard.query_rows(&hexed).len(), 1);
+    hunter
+        .send(CMSG_CAST_SPELL, self_cast)
+        .expect("a negative magic Aura on the caster is something to dispel");
+    assert!(
+        hunter.shard.query_rows(&hexed).is_empty(),
+        "the dispel removes it"
+    );
+}
+
+fn holds_howl(shard: &Standalone, unit: u64) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {unit} AND spell_id = {HOWL}"
+        ))
+        .is_empty()
 }
 
 #[test]

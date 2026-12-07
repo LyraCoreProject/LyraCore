@@ -120,7 +120,7 @@ fn place_refuses_mount(
     } else {
         !triggered
             && !MOUNTABLE_INSTANCE_MAPS.contains(&map_id)
-            && crate::instance::is_dungeon_or_raid(ctx, map_id)
+            && crate::instance::dungeon_row(ctx, map_id).is_some()
     };
     map_refuses || crate::terrain::area_id_at(ctx, map_id, x, y) == Some(BOOTY_BAY_AREA)
 }

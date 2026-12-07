@@ -29,6 +29,7 @@ pub(crate) const MANIFEST_EXCLUDE: &[&str] = &[
     "game_native_player",
     "game_native_member_stats",
     "game_native_motion_permit",
+    "game_knock_back_flight",
     "game_charm",
     "game_character_relocation",
     "game_combat_check_schedule",
@@ -482,14 +483,15 @@ pub(crate) fn decode_blob(transfer_id: u64, bytes: &[u8]) -> Result<ExportBlob, 
 }
 
 // Defaults for older rows ending before `watched_faction_index`, `rest_state`, `drunk_value`,
-// `hide_equipment_flags`, `pvp_flagged` or `pvp_desired`.
-const CHARACTER_ROW_SUFFIX: [&[u8]; 6] = [
+// `hide_equipment_flags`, `pvp_flagged`, `pvp_desired` or `form_power`.
+const CHARACTER_ROW_SUFFIX: [&[u8]; 7] = [
     &[0xFF, 0xFF, 0xFF, 0xFF],
     &[0],
     &[0, 0],
     &[0, 0, 0, 0],
     &[0],
     &[0],
+    &[0, 0, 0, 0],
 ];
 
 pub(crate) fn decode_character_row(
@@ -539,6 +541,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_drunk_sobering",
     "game_duel_event",
     "game_fatigue_state",
+    "game_gm_ticket",
     "game_group_join_reset",
     "game_group_target_icon",
     "game_guild_fee_hold",
@@ -553,6 +556,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_pet_bar",
     "game_pet_state",
     "game_pvp_countdown_pause",
+    "game_raid_lockout",
     "game_spell_cd",
 ];
 

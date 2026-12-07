@@ -203,6 +203,7 @@ struct Scenario {
     channeling: RefCell<HashSet<u64>>,
     slowed: RefCell<HashSet<u64>>,
     sessile: RefCell<HashSet<u64>>,
+    chase_distances: RefCell<HashMap<u64, f32>>,
     not_ready: RefCell<HashSet<u32>>,
     eventai_spell_ranges: RefCell<HashMap<u32, u32>>,
     casts: RefCell<Vec<CastEffect>>,
@@ -1084,6 +1085,11 @@ impl Scenario {
 
     fn sessile(self, guid: u64) -> Self {
         self.sessile.borrow_mut().insert(guid);
+        self
+    }
+
+    fn holds_at(self, guid: u64, yards: f32) -> Self {
+        self.chase_distances.borrow_mut().insert(guid, yards);
         self
     }
 
@@ -3226,6 +3232,12 @@ impl PursuitSink for Scenario {
                     routing: self.is_routing(f.attacker),
                     leg: legs.iter().find(|l| l.guid == f.attacker).cloned(),
                     sessile: self.sessile.borrow().contains(&f.attacker),
+                    chase_distance: self
+                        .chase_distances
+                        .borrow()
+                        .get(&f.attacker)
+                        .copied()
+                        .unwrap_or(0.0),
                 })
             })
             .collect()
@@ -5561,6 +5573,67 @@ fn an_offensive_caster_holds_at_its_spell_range() {
             "a caster holds at its range only with line of sight ({case})"
         );
     }
+}
+
+#[test]
+fn a_pet_without_melee_holds_25_yards_from_a_victim_it_sees() {
+    let cases: [(&str, f32, Twist, Option<Point>); 4] = [
+        ("inside 25 yd", 20.0, |w| w, None),
+        (
+            "past 25 yd but inside both combat reaches",
+            27.0,
+            |w| w,
+            None,
+        ),
+        ("far off", 40.0, |w| w, Some(p(15.0, 0.0, 10.0))),
+        (
+            "a wall between them",
+            20.0,
+            |w| w.wall_between(WOLF, HUNTER),
+            Some(p(20.0 - CONTACT_YD, 0.0, 10.0)),
+        ),
+    ];
+    for (case, dist, twist, leg) in cases {
+        let mut w = twist(
+            wolf_fighting(p(dist, 0.0, 10.0))
+                .holds_at(WOLF, 25.0)
+                .attacking(WOLF, HUNTER),
+        );
+        let tick = w.tick(false, catch_all());
+        run_cycle(&mut w, tick);
+
+        match leg {
+            Some(to) => assert_running_legs_to(&w, &[to], case),
+            None => assert!(w.effects().is_empty(), "{case}: {:?}", w.effects()),
+        }
+    }
+}
+
+#[test]
+fn a_running_pet_without_melee_stops_once_its_victim_is_inside_25_yards() {
+    let launched = SETTLED - 500_000;
+    let mut w = wolf_fighting(p(29.0, 0.0, 10.0))
+        .holds_at(WOLF, 25.0)
+        .attacking(WOLF, HUNTER)
+        .flying(
+            WOLF,
+            p(0.0, 0.0, 10.0),
+            p(10.0, 0.0, 10.0),
+            launched,
+            LEG_MS,
+        );
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+
+    let rendered = p(5.0, 0.0, 10.0);
+    assert_eq!(
+        w.effects()
+            .iter()
+            .map(|e| (e.start, e.dest, e.dur_ms, e.facing))
+            .collect::<Vec<_>>(),
+        [(rendered, rendered, 0, true)],
+        "a pet 24 yd from its victim halts where it is"
+    );
 }
 
 #[test]

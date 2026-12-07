@@ -366,8 +366,7 @@ crate::outside_table_catalog!(
     game_gameobject_summoned_spawn
 );
 
-// Bit 47 keeps pool-point guids disjoint from imported and standalone gameobjects.
-pub const POOL_TAG: u64 = 1 << 47;
+pub const POOL_TAG: u64 = lyracore_shared::guid::GAMEOBJECT_POOL_TAG;
 // Bit 46 reserves gameobject Instance copies below pool bit 47; a pool member's copy sets both.
 pub(crate) const GO_COPY_BAND: u64 = 1 << 46;
 // Bit 45 reserves Duel flags below the Instance copies.
@@ -440,9 +439,7 @@ pub(crate) fn spawn_standalone(
     .insert(ctx)
 }
 
-pub(crate) fn pool_point_guid(point_id: u64) -> u64 {
-    gameobject_guid(POOL_TAG | (point_id & (GO_COPY_BAND - 1)))
-}
+pub(crate) use lyracore_shared::guid::gameobject_pool_point as pool_point_guid;
 
 /// The pool point of an open-world pool object's guid.
 pub(crate) fn pool_point_id_of(guid: u64) -> Option<u64> {
@@ -803,22 +800,27 @@ fn fill_members(
     timing: PoolTiming,
     fence: Option<&MapFence>,
     depth: u32,
-) -> u32 {
+) -> usize {
     let limit = pool_limit(ctx, pool_id) as usize;
     let members = pool_members(ctx, pool_id);
-    let mut active = active_points(ctx, scope, &members);
+    let mut taken = active_points(ctx, scope, &members);
     // Child pools and members share the limit, as vmangos `mSpawnedPools` counts both.
     let children_up = active_child_pools(ctx, scope, &child_pools(ctx, pool_id), None, depth).len();
+    let held = taken.len() + children_up;
     let mut brought_up = 0;
-    while active.len() + children_up < limit {
-        let candidates = eligible_pool_candidates(&members, &active, |map_id| {
+    while held + brought_up < limit {
+        let candidates = eligible_pool_candidates(&members, &taken, |map_id| {
             scope.admits_map(map_id) && fence.is_none_or(|fence| fence.admits(map_id))
         });
         let Some(chosen) = pick_weighted(ctx, &candidates, |m| m.weight) else {
             break;
         };
+        taken.insert(chosen.point_id);
+        // Checked on the pick, not on every candidate, to read one link list per object.
+        if crate::game_events::kept_out_of_pools(ctx, pool_point_guid(chosen.point_id)) {
+            continue;
+        }
         activate_point(ctx, scope, chosen, timing);
-        active.insert(chosen.point_id);
         brought_up += 1;
     }
     brought_up
@@ -976,6 +978,16 @@ fn is_world_root(ctx: &ReducerContext, pool_id: u32) -> bool {
         .pool_id()
         .find(pool_id)
         .is_none_or(|link| link.parent_pool_id == 0)
+}
+
+fn top_pool(ctx: &ReducerContext, mut pool_id: u32) -> u32 {
+    for _ in 0..MAX_POOL_DEPTH {
+        match ctx.db.game_gameobject_pool_link().pool_id().find(pool_id) {
+            Some(link) if link.parent_pool_id != 0 => pool_id = link.parent_pool_id,
+            _ => break,
+        }
+    }
+    pool_id
 }
 
 // One roll call takes at most 250 pools; the importer groups them to bring up at most 250 objects.
@@ -1300,6 +1312,9 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
 /// respawn time, and shows again in the state it had, a chest or node unused. A summoned spawn
 /// waits for its summon. Returns whether it changed.
 pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> bool {
+    if let Some(point_id) = pool_point_id_of(guid) {
+        return show_pool_point_for_events(ctx, point_id, shows);
+    }
     let Some(object) = ctx.db.game_gameobject().guid().find(guid) else {
         return false;
     };
@@ -1311,6 +1326,31 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
         _ => return false,
     }
     true
+}
+
+/// A pool point linked to an event's absence: a hidden one that is up leaves and its pool rolls
+/// again, and a returned one can win an empty place (vmangos `PoolManager::UpdatePool`).
+fn show_pool_point_for_events(ctx: &ReducerContext, point_id: u64, shows: bool) -> bool {
+    if !shows {
+        return PoolScope::World.active_guid(ctx, point_id).is_some()
+            && pool_member_used_up(ctx, pool_point_guid(point_id));
+    }
+    let Some(member) = ctx
+        .db
+        .game_gameobject_pool_member()
+        .point_id()
+        .find(point_id)
+    else {
+        return false;
+    };
+    let scope = PoolScope::World;
+    let timing = PoolTiming::AfterRespawnDelay;
+    let fence = MapFence::instanceable(ctx);
+    if pool_is_active(ctx, scope, member.pool_id, 0) {
+        return fill_members(ctx, scope, member.pool_id, timing, Some(&fence), 0) > 0;
+    }
+    let top = top_pool(ctx, member.pool_id);
+    crate::game_events::pool_shows(ctx, top) && spawn_pool(ctx, scope, top, timing, Some(&fence), 0)
 }
 
 fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) {

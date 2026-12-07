@@ -185,6 +185,74 @@ fn wisp_and_corpse_survive_logout_and_world_entry() {
     }
 }
 
+const CMSG_LOGOUT_REQUEST: u32 = 0x4b;
+const SMSG_CORPSE_RECLAIM_DELAY: u16 = 0x0269;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_logs_out_dead_logs_in_as_a_ghost_at_the_graveyard() {
+    let shard = fixture("ghost-dead-logout", 1);
+    shard.assert_sql("DELETE FROM game_graveyard_zone");
+    shard.assert_sql("DELETE FROM game_graveyard");
+    shard.insert_row(
+        "game_graveyard",
+        &[
+            ("id", &5_101_000),
+            ("x", &-9100.0f32),
+            ("y", &100.0f32),
+            ("z", &70.0f32),
+            ("name", &"Fixture graveyard"),
+        ],
+    );
+    let (sleeper, mut wire) = enter_viewer(&shard, "Sleeper");
+    let row = |table: &str, key: &str| {
+        shard
+            .query_rows(&format!("SELECT * FROM {table} WHERE {key} = {sleeper}"))
+            .remove(0)
+    };
+    let place = |row: &Row| ["x", "y", "z"].map(|axis| number::<f32>(row, axis));
+    let died_at = place(&row("game_world_entity", "guid"));
+    shard.assert_call("debug_set_health", &[&sleeper.to_string(), "0"]);
+
+    wire.call("native_world_receive", json!([CMSG_LOGOUT_REQUEST, []]))
+        .unwrap();
+
+    let stored = row("game_character", "guid");
+    assert_eq!(
+        (
+            &stored["online"][..],
+            &stored["pending_ghost"][..],
+            &stored["health"][..]
+        ),
+        ("false", "true", "1")
+    );
+    assert_eq!(place(&stored), [-9100.0, 100.0, 70.0]);
+    let corpse = row("game_corpse", "owner_guid");
+    assert_eq!(corpse["is_bones"], "false");
+    assert_eq!(place(&corpse), died_at);
+
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([43])).unwrap();
+    let entered = wire
+        .call("debug_native_enter_world", json!([sleeper]))
+        .unwrap();
+
+    let ghost = row("game_world_entity", "guid");
+    assert_eq!((&ghost["dead"][..], &ghost["health"][..]), ("true", "1"));
+    assert_ne!(
+        number::<u32>(&ghost, "player_flags") & player_flags::GHOST,
+        0
+    );
+    assert_eq!(place(&ghost), [-9100.0, 100.0, 70.0]);
+    assert!(
+        entered
+            .packets()
+            .iter()
+            .any(|packet| packet.opcode == Some(SMSG_CORPSE_RECLAIM_DELAY)),
+        "the returning ghost learns when it may reclaim its corpse"
+    );
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn corpse_reclaim_restores_native_form() {

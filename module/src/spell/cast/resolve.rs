@@ -1,5 +1,6 @@
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET,
+    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET, E_DISPEL,
+    T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
@@ -190,7 +191,7 @@ fn resolve_in_pass(
         ..
     } = *request;
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
-    let _link = TriggerLink::enter(ctx.timestamp, spell_id, false)?;
+    let _link = TriggerLink::enter(ctx.timestamp, spell_id, false, 0)?;
 
     let mut caster = crate::helpers::live_entity(ctx, caster_guid)
         .map_err(|_| format!("caster {caster_guid} not in world"))?;
@@ -269,9 +270,7 @@ fn resolve_in_pass(
         crate::items::take_cast_item(ctx, item_guid, item_use);
     }
 
-    let cast_hits_enemy = effects
-        .iter()
-        .any(|e| matches!(e.target, T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY));
+    let cast_hits_enemy = effects.iter().any(|e| names_enemy(e.target));
     let caster_is_player = ctx
         .db
         .game_world_entity()
@@ -313,10 +312,12 @@ fn resolve_in_pass(
 pub(crate) enum CastOrigin {
     Direct(CastPhase),
     Triggered,
-    /// A Proc or periodic trigger of an Aura; `source_spell` is the Aura's spell.
+    /// A Proc or periodic trigger of an Aura; `source_spell` is the Aura's spell, and
+    /// `raising_spell` the Spell whose hit raised a Proc Trigger, zero for none.
     AuraTriggered {
         source_spell: u32,
         periodic: bool,
+        raising_spell: u32,
     },
     DeadCreatureCallbackTriggered,
     ChanceOnHit,
@@ -372,6 +373,13 @@ impl CastOrigin {
                 .spell_id()
                 .find(source_spell)
                 .is_some_and(|source| source.proc_flags != 0)
+    }
+
+    fn raising_spell(self) -> u32 {
+        match self {
+            Self::AuraTriggered { raising_spell, .. } => raising_spell,
+            _ => 0,
+        }
     }
 
     fn allows_dead_self(self) -> bool {
@@ -772,7 +780,7 @@ impl ImmuneRefusals {
 // vmangos Spell::DoAllEffectOnTarget: a refused harmful spell still procs and draws the unit in.
 fn answer_whole_refusals(
     ctx: &ReducerContext,
-    immunity: &ImmuneRefusals,
+    targets: &CastTargets,
     caster_guid: u64,
     origin: CastOrigin,
     spell: &LoadedSpell,
@@ -781,9 +789,11 @@ fn answer_whole_refusals(
     if !crate::spell::spell_is_harmful(hdr, effects) {
         return;
     }
-    for t in immunity.whole_refusals() {
+    for t in targets.immunity.whole_refusals() {
         if origin.can_trigger(hdr) {
-            crate::spell::proc::run_immune_proc_pass(ctx, caster_guid, t, hdr.spell_id);
+            // vmangos swaps a later unit's melee flag before it handles an immunity.
+            let secondary = targets.is_secondary(t);
+            crate::spell::proc::run_immune_proc_pass(ctx, caster_guid, t, hdr.spell_id, secondary);
         }
         if t != caster_guid && !matches!(origin, CastOrigin::AuraTriggered { .. }) {
             engage_refusing_unit(ctx, caster_guid, t);
@@ -833,6 +843,9 @@ struct CastTargets<'a> {
     weapon_targets: Vec<u64>,
     seen_weapon_targets: std::collections::HashSet<u64>,
     capped: CappedPicks,
+    // The units each effect selected at settle, by effect index: vmangos fills a cast's target
+    // map once, then applies its effects.
+    selected: std::collections::HashMap<u8, Vec<u64>>,
     paid_cost: u32,
 }
 
@@ -862,11 +875,12 @@ impl<'a> CastTargets<'a> {
             weapon_targets: Vec::new(),
             seen_weapon_targets: std::collections::HashSet::new(),
             capped: CappedPicks::default(),
+            selected: std::collections::HashMap::new(),
             paid_cost: 0,
         }
     }
 
-    /// The units the effect reaches; a capped effect reaches only the units it picked at settle.
+    /// The units the effect reaches, cut to its cap as vmangos `SetTargetMap` cuts them.
     fn select(
         &mut self,
         e: &SpellEffect,
@@ -883,7 +897,7 @@ impl<'a> CastTargets<'a> {
         } else {
             target_guid
         };
-        self.capped.pick(e.effect_index, hits, cap, kept, || {
+        self.capped.pick(hits, cap, kept, || {
             crate::conformance_rolls::draw(
                 ctx,
                 crate::conformance_rolls::RollStream::Caster(caster_guid),
@@ -895,11 +909,30 @@ impl<'a> CastTargets<'a> {
     fn settle(&mut self, target_guid: u64, dest: Option<(f32, f32, f32)>) {
         let spell = self.spell;
         for e in &spell.effects {
-            for t in self.select(e, target_guid, dest) {
+            let units = self.select(e, target_guid, dest);
+            for &t in &units {
                 if self.may_reach(t) {
                     self.admit(e, t);
                 }
             }
+            self.selected.insert(e.effect_index, units);
+        }
+    }
+
+    /// The units `e` selected at settle, less any an earlier effect killed if `e` skips the dead.
+    fn settled(&self, e: &SpellEffect) -> Vec<u64> {
+        let units = self
+            .selected
+            .get(&e.effect_index)
+            .cloned()
+            .unwrap_or_default();
+        if gathers_living(e.target) {
+            units
+                .into_iter()
+                .filter(|&t| is_alive(self.ctx, t))
+                .collect()
+        } else {
+            units
         }
     }
 
@@ -910,7 +943,7 @@ impl<'a> CastTargets<'a> {
     }
 
     /// The target's roll and effect immunity, or `None` when it is immune to the whole spell.
-    /// A target an effect first selects after earlier effects ran is admitted now.
+    /// A target that settle could not reach is admitted when an effect first reaches it.
     fn admit(&mut self, e: &SpellEffect, t: u64) -> Option<(AttackOutcome, bool)> {
         if let Some(admission) = self.admitted.get(&(e.effect_index, t)) {
             return *admission;
@@ -968,9 +1001,20 @@ impl<'a> CastTargets<'a> {
             return;
         };
         if self.answered.insert(t) {
-            let triggered = self.origin.is_triggered();
-            let hdr = &self.spell.header;
-            answer_weapon_roll(self.ctx, self.caster_guid, t, roll, ranged, hdr, triggered);
+            let hit = (!self.origin.is_triggered()).then(|| {
+                let source = if ranged {
+                    crate::combat::HitSource::Ranged
+                } else {
+                    crate::combat::HitSource::MeleeSpell
+                };
+                let hit = crate::combat::Hit::spell(source, self.spell.header.spell_id, false);
+                if self.is_secondary(t) {
+                    hit.as_secondary_target()
+                } else {
+                    hit
+                }
+            });
+            answer_weapon_roll(self.ctx, self.caster_guid, t, roll, hit);
         }
     }
 
@@ -999,6 +1043,11 @@ impl<'a> CastTargets<'a> {
 
     fn roll(&self, t: u64) -> AttackOutcome {
         self.rolls.get(&t).copied().unwrap_or(AttackOutcome::Normal)
+    }
+
+    /// vmangos `m_targetNum > 1`: the unit is not the first the cast reached.
+    fn is_secondary(&self, t: u64) -> bool {
+        self.units.first().is_some_and(|&first| first != t)
     }
 
     /// The crit a weapon roll decided for the target, or `None` when its hit rolls its own crit.
@@ -1100,7 +1149,7 @@ fn run_spell_effects(
                 }
                 continue;
             }
-            for t in targets.select(e, target_guid, dest) {
+            for t in targets.settled(e) {
                 // vmangos applies a cast's auras before its damage, and the death strips them.
                 let aura_on_slain = e.kind & KIND_AURA_BIT != 0 && slain.contains(&t);
                 if !targets.may_reach(t) || aura_on_slain {
@@ -1149,6 +1198,7 @@ fn run_spell_effects(
                             triggered,
                             targets.weapon_crit(t),
                             request.item_target,
+                            targets.is_secondary(t),
                         )
                     }
                 };
@@ -1172,7 +1222,7 @@ fn run_spell_effects(
     let in_flight = flights.launch(ctx);
     targets.answer_rest();
     targets.refund_avoided_cost();
-    answer_whole_refusals(ctx, &targets.immunity, caster_guid, origin, spell);
+    answer_whole_refusals(ctx, &targets, caster_guid, origin, spell);
     // Spend after every effect has read the points; vmangos keeps them when a finisher misses.
     if hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0
         && !targets.roll(target_guid).refuses_spell()
@@ -1500,31 +1550,25 @@ fn hit_roll(
 }
 
 /// The reacts and unlanded procs a weapon roll arms, as vmangos `Spell::DoAllEffectOnTarget`.
+/// `hit` is the weapon roll's proc hit, `None` for a triggered cast, which raises no proc.
 fn answer_weapon_roll(
     ctx: &ReducerContext,
     caster_guid: u64,
     target_guid: u64,
     roll: AttackOutcome,
-    ranged: bool,
-    spell: &Spell,
-    triggered: bool,
+    hit: Option<crate::combat::Hit>,
 ) {
     let entities = ctx.db.game_world_entity();
     if entities.guid().find(caster_guid).is_none() || entities.guid().find(target_guid).is_none() {
         return;
     }
     arm_avoidance_reacts(ctx, caster_guid, target_guid, roll);
-    if !triggered {
-        let source = if ranged {
-            crate::combat::HitSource::Ranged
-        } else {
-            crate::combat::HitSource::MeleeSpell
-        };
+    if let Some(hit) = hit {
         crate::spell::proc::run_unlanded_proc_pass(
             ctx,
             caster_guid,
             target_guid,
-            &crate::combat::Hit::spell(source, spell.spell_id, false),
+            &hit,
             roll,
             (0, 0),
         );
@@ -1571,6 +1615,25 @@ pub(crate) fn cast_miss(roll: AttackOutcome, weapon: bool) -> u8 {
         | AttackOutcome::Glancing
         | AttackOutcome::Crushing => crate::spell::CAST_MISS_NONE,
     }
+}
+
+/// The targets whose selection skips a dead unit: all but the caster and the unit the cast names.
+fn gathers_living(target: u8) -> bool {
+    matches!(
+        target,
+        T_CASTER_PET
+            | T_PARTY_AREA
+            | T_RAID_AREA
+            | T_TARGET_SUBGROUP
+            | T_CHAIN_ALLY
+            | T_TARGET_GROUP_CLASS
+            | T_AREA_ENEMY
+            | T_AREA_ALLY
+            | T_AREA_NOT_HOSTILE
+            | T_CHAIN_ENEMY
+            | T_CONE_ENEMY
+            | T_AREA_ENEMY_AT_CASTER
+    )
 }
 
 fn is_alive(ctx: &ReducerContext, guid: u64) -> bool {
@@ -1628,6 +1691,7 @@ pub(crate) fn cast_unseen_on_self(
     .map_err(String::from)
 }
 
+/// `raising_spell` is the Spell whose hit raised the Proc Trigger casting it, zero for none.
 pub(crate) fn cast_aura_triggered(
     ctx: &ReducerContext,
     source_spell: u32,
@@ -1635,15 +1699,16 @@ pub(crate) fn cast_aura_triggered(
     spell_id: u32,
     level: u8,
     target_guid: u64,
+    raising_spell: u32,
 ) -> Result<(), CastGateRefusal> {
     cast_aura_trigger(
         ctx,
-        source_spell,
-        caster_guid,
-        spell_id,
-        level,
-        target_guid,
-        false,
+        &CastRequest::new(caster_guid, spell_id, level, target_guid),
+        CastOrigin::AuraTriggered {
+            source_spell,
+            periodic: false,
+            raising_spell,
+        },
     )
 }
 
@@ -1658,34 +1723,22 @@ pub(crate) fn cast_periodic_trigger(
 ) -> Result<(), CastGateRefusal> {
     cast_aura_trigger(
         ctx,
-        source_spell,
-        caster_guid,
-        spell_id,
-        level,
-        target_guid,
-        true,
+        &CastRequest::new(caster_guid, spell_id, level, target_guid),
+        CastOrigin::AuraTriggered {
+            source_spell,
+            periodic: true,
+            raising_spell: 0,
+        },
     )
 }
 
 fn cast_aura_trigger(
     ctx: &ReducerContext,
-    source_spell: u32,
-    caster_guid: u64,
-    spell_id: u32,
-    level: u8,
-    target_guid: u64,
-    periodic: bool,
+    request: &CastRequest,
+    origin: CastOrigin,
 ) -> Result<(), CastGateRefusal> {
-    let spell = LoadedSpell::load(ctx, spell_id)?;
-    cast_triggered_with_origin(
-        ctx,
-        &CastRequest::new(caster_guid, spell_id, level, target_guid),
-        &spell,
-        CastOrigin::AuraTriggered {
-            source_spell,
-            periodic,
-        },
-    )
+    let spell = LoadedSpell::load(ctx, request.spell_id)?;
+    cast_triggered_with_origin(ctx, request, &spell, origin)
 }
 
 pub(crate) fn cast_chance_on_hit(
@@ -1716,6 +1769,7 @@ fn cast_triggered_with_origin(
         ctx.timestamp,
         request.spell_id,
         origin.raised_by_proc(ctx, &spell.header),
+        origin.raising_spell(),
     )?;
     let caster = ctx
         .db
@@ -1957,11 +2011,12 @@ enum CastGate {
     Tame,
     Guardian,
     SummonTarget,
+    SomethingToDispel,
     EffectData,
 }
 
 /// vmangos `Spell::CheckCast` order, cut down to the Gates LyraCore has.
-const CHECK_CAST_ORDER: [CastGate; 37] = [
+const CHECK_CAST_ORDER: [CastGate; 38] = [
     CastGate::SpellReady,
     CastGate::CasterAlive,
     CastGate::CasterLevel,
@@ -1998,6 +2053,7 @@ const CHECK_CAST_ORDER: [CastGate; 37] = [
     CastGate::Tame,
     CastGate::Guardian,
     CastGate::SummonTarget,
+    CastGate::SomethingToDispel,
     CastGate::EffectData,
 ];
 
@@ -2020,6 +2076,7 @@ impl CastGate {
                 | Self::GroundPointRange
                 | Self::Power
                 | Self::CasterControl
+                | Self::SomethingToDispel
         )
     }
 
@@ -2297,6 +2354,7 @@ impl GateCheck<'_> {
                 .filter(|effect| effect.kind == E_SUMMON_GUARDIANS)
                 .try_for_each(|effect| crate::creatures::guardian::check(ctx, caster, effect)),
             CastGate::SummonTarget => self.check_summon_target(),
+            CastGate::SomethingToDispel => self.check_something_to_dispel(),
             CastGate::EffectData => check_effect_data(ctx, spell),
         }
     }
@@ -2331,6 +2389,50 @@ impl GateCheck<'_> {
 
     fn range_leeway_yd(&self) -> f32 {
         range_leeway_yd(self.run.is_strict(), self.caster.is_player())
+    }
+
+    /// vmangos `Spell::CheckCast` with `SpellInternal::IsNonPeriodicDispel`.
+    fn check_something_to_dispel(&self) -> Result<(), CastGateRefusal> {
+        let effects = &self.spell.effects;
+        if effects.is_empty()
+            || !effects
+                .iter()
+                .all(|effect| effect.kind == E_DISPEL && effect.radius_yd == 0.0)
+        {
+            return Ok(());
+        }
+        let hdr = &self.spell.header;
+        let categories: Vec<u8> = effects
+            .iter()
+            .map(|effect| match effect.p0 {
+                0 => hdr.dispel_type,
+                category => category as u8,
+            })
+            .collect();
+        let target =
+            if self.request.target_guid == self.caster.guid || names_no_target(self.request) {
+                Some(self.caster)
+            } else {
+                self.target
+            };
+        if target.is_some_and(|target| {
+            crate::spell::holds_something_to_dispel(
+                self.ctx,
+                self.caster,
+                target,
+                &categories,
+                hdr.school_mask,
+            )
+        }) {
+            return Ok(());
+        }
+        Err(CastGateRefusal::other(
+            CastRefusalReason::NothingToDispel,
+            format!(
+                "spell {} finds nothing to dispel on {}",
+                self.request.spell_id, self.request.target_guid
+            ),
+        ))
     }
 
     fn check_summon_target(&self) -> Result<(), CastGateRefusal> {
@@ -2470,7 +2572,7 @@ fn applies_aura(effects: &[SpellEffect]) -> bool {
         .any(|effect| effect.kind & KIND_AURA_BIT != 0)
 }
 
-/// Approximates vmangos `IsAreaOfEffectSpell`: one target per effect, misses 24 and 52, adds 29.
+/// Approximates vmangos `IsAreaOfEffectSpell`: one target per effect, adds 29 and 54, misses 52.
 pub(crate) fn is_area_spell(ctx: &ReducerContext, spell_id: u32) -> bool {
     let effects: Vec<SpellEffect> = ctx
         .db
@@ -2488,6 +2590,7 @@ fn is_area_effect(effects: &[SpellEffect]) -> bool {
             T_AREA_ENEMY
                 | T_AREA_ALLY
                 | T_AREA_NOT_HOSTILE
+                | T_CONE_ENEMY
                 | T_PARTY_AREA
                 | T_RAID_AREA
                 | T_TARGET_SUBGROUP
@@ -2553,6 +2656,12 @@ fn check_taxi_target(
     Ok(())
 }
 
+/// An enemy target that reads the unit the cast names; a cone or an area at the caster reads none,
+/// as vmangos `CheckCast` checks the named unit for an explicit negative target only.
+fn names_enemy(target: u8) -> bool {
+    matches!(target, T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY)
+}
+
 fn check_target_faction(
     ctx: &ReducerContext,
     caster: &WorldEntity,
@@ -2565,11 +2674,9 @@ fn check_target_faction(
         return Ok(());
     }
     // Inert DBC markers can name ally targets even when the spell is hostile.
-    let hits_enemy = effects.iter().any(|e| {
-        e.kind != A_FLAG
-            && e.kind != E_DUEL
-            && matches!(e.target, T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY)
-    });
+    let hits_enemy = effects
+        .iter()
+        .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && names_enemy(e.target));
     let hits_ally = effects
         .iter()
         .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && helps_units(e.target));
@@ -2579,7 +2686,8 @@ fn check_target_faction(
     let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return Ok(());
     };
-    let friendly = !crate::combat::may_harm(ctx, caster, &target);
+    let friendly = !crate::combat::may_harm(ctx, caster, &target)
+        || (hits_enemy && !crate::combat::flags_allow_harm(ctx, caster, &target));
     let hostile = !crate::combat::may_help(ctx, caster, &target);
     match faction_target_violation(hits_enemy, hits_ally, friendly, hostile) {
         Some(class) => Err(CastGateRefusal::other(
@@ -3060,20 +3168,23 @@ fn check_cast_range(
     Ok(())
 }
 
+// vmangos `PrepareForSpellSystem` aims a cast that names no unit, item or ground point at its
+// caster (TARGET_FLAG_SELF).
+fn names_no_target(request: &CastRequest) -> bool {
+    request.target_guid == 0 && request.dest.is_none() && request.item_target.is_none()
+}
+
 fn check_target_aura_state(
     ctx: &ReducerContext,
     spell: &LoadedSpell,
     caster_guid: u64,
     request: &CastRequest,
 ) -> Result<(), CastGateRefusal> {
-    // vmangos `PrepareForSpellSystem` aims a cast that names no unit, item or ground point at its
-    // caster (TARGET_FLAG_SELF).
-    let target_guid =
-        if request.target_guid == 0 && request.dest.is_none() && request.item_target.is_none() {
-            caster_guid
-        } else {
-            request.target_guid
-        };
+    let target_guid = if names_no_target(request) {
+        caster_guid
+    } else {
+        request.target_guid
+    };
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let Some(target) = (target_guid != 0)
         .then(|| ctx.db.game_world_entity().guid().find(target_guid))
@@ -3091,7 +3202,7 @@ fn check_target_aura_state(
         ))
     };
     if crate::spell::refuses_helpful_spell(ctx, caster_guid, target_guid, hdr, effects) {
-        return refusal("mechanic or dispel type");
+        return refusal("mechanic, dispel type or carried flag");
     }
     if !crate::spell::spell_is_harmful(hdr, effects)
         && crate::spell::school_refuses_spell(ctx, caster_guid, &target, hdr, false)
@@ -3552,6 +3663,11 @@ mod gate_order_tests {
             G::CasterControl,
             &[G::Tame, G::Guardian, G::SummonTarget, G::EffectData],
         );
+        assert_before(
+            START,
+            G::SummonTarget,
+            &[G::SomethingToDispel, G::EffectData],
+        );
     }
 
     #[test]
@@ -3599,6 +3715,7 @@ mod gate_order_tests {
             G::GroundPointRange,
             G::Power,
             G::CasterControl,
+            G::SomethingToDispel,
         ] {
             assert!(
                 !trigger.contains(&gate),
@@ -4097,6 +4214,7 @@ mod launch_packet_tests {
         CastOrigin::AuraTriggered {
             source_spell: 13810,
             periodic: true,
+            raising_spell: 0,
         }
     }
 
@@ -4127,6 +4245,7 @@ mod launch_packet_tests {
         let proc = CastOrigin::AuraTriggered {
             source_spell: 13810,
             periodic: false,
+            raising_spell: 0,
         };
         assert!(proc.sends_launch(&dummy));
         assert!(CastOrigin::Triggered.sends_launch(&dummy));

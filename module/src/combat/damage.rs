@@ -182,6 +182,8 @@ pub(crate) struct Hit {
     pub seated_victim: bool,
     /// The proc pass raised the cast that deals the hit, vmangos `Spell::IsTriggeredByProc`.
     pub raised_by_proc: bool,
+    /// The Spell whose hit raised the Proc Trigger that cast this hit's Spell, zero for none.
+    pub raising_spell: u32,
 }
 
 impl Hit {
@@ -195,6 +197,7 @@ impl Hit {
             secondary_target: false,
             seated_victim: false,
             raised_by_proc: false,
+            raising_spell: 0,
         }
     }
 
@@ -208,6 +211,7 @@ impl Hit {
             secondary_target: false,
             seated_victim: false,
             raised_by_proc: false,
+            raising_spell: 0,
         }
     }
 
@@ -220,6 +224,23 @@ impl Hit {
         Self {
             raised_by_proc: true,
             ..self
+        }
+    }
+
+    pub(crate) fn raised_by_spell(self, raising_spell: u32) -> Self {
+        Self {
+            raising_spell,
+            ..self
+        }
+    }
+
+    /// vmangos `Unit::DealDamage`: a landed hit spares the Auras of the Spell whose hit raised the
+    /// Proc Trigger that cast it, and otherwise those of its own Spell.
+    pub(crate) fn spared_spell(&self) -> u32 {
+        if self.raising_spell != 0 {
+            self.raising_spell
+        } else {
+            self.spell_id
         }
     }
 
@@ -473,7 +494,7 @@ pub(crate) fn apply_hit(
         target.update(ctx);
         // vmangos `Unit::DealDamage` breaks the loser's Auras and pushes back its cast and channel
         // before the Duel ends.
-        crate::spell::break_auras_on_damage(ctx, target_guid, 0, periodic, hit.spell_id);
+        crate::spell::break_auras_on_damage(ctx, target_guid, 0, periodic, hit.spared_spell());
         if !periodic {
             crate::spell::pushback_on_damage(ctx, target_guid, attacker_guid);
         }
@@ -545,7 +566,7 @@ pub(crate) fn apply_hit(
         target_guid,
         if weapon { attacker_guid } else { 0 },
         periodic,
-        hit.spell_id,
+        hit.spared_spell(),
     );
     // vmangos `Unit::DealDamage` neither delays nor cancels a cast or channel for DOT damage.
     if !periodic {

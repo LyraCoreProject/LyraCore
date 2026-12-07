@@ -174,6 +174,10 @@ hosting Shard explicitly. Transfer carries this column with the binding. See the
 upgrade](instance-lifecycle.md#upgrade-an-existing-realm) before enabling multiple hosts for
 existing leases.
 
+`game_raid_lockout`, `game_instance_save` and `game_raid_reset_schedule` are private. A lockout's
+and a save's `reset_at_micros` is the Raid Reset that ends it; rows past it are ignored until the
+reset deletes them. See [Raid lockouts](instance-lifecycle.md#raid-lockouts).
+
 ## 2. Inventory
 
 `game_item_aura` associates a runtime Aura with the Item that applied it. Aura deletion deletes
@@ -371,7 +375,8 @@ delivery limits.
 client's `Map.dbc`, joined by map id, and names the WDT/ADT archive directory. Missing client maps
 refuse the import. The gameplay fields are `map_type`, `linked_zone`, `parent`, `name`,
 `player_limit`, `reset_delay`, and `ghost_entrance_map/x/y`. A ghost map of -1 means no entrance.
-Instance admission, reset schedules and ghost routing do not yet consume these fields.
+Instance admission reads `player_limit` and the Raid Reset reads `reset_delay`. Ghost routing
+does not yet consume the ghost fields.
 
 ### Tavern AreaTriggers (`module/src/config.rs`)
 
@@ -498,12 +503,12 @@ hold the unit's own pool, the Reserve Pool; `reserve_power_type` 255 means the u
 `world::power_pool` keeps the pair consistent. A change to either pool, or to the power type, goes
 out in one partial VALUES mask to the owner and peers, as vmangos marks every `UNIT_FIELD_POWERn`
 and `MAXPOWERn` public. A Character's CREATE carries both pools; a creature's CREATE carries the
-non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. Logout
-saves the own pool to `game_character.power`; a Form's pool is not saved and starts empty when world
-entry shows it again. A pool that appears sends its current value, so the client never keeps the
-full energy that Character CREATE writes. A spell cost, an energize and an energize tick reach the
-pool of their power type, shown or reserved; an energize skips a pool whose max is 0. A Character's
-cost in a power type it holds in neither pool is refused with `NoPower`, as vmangos
+non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. A save
+writes the own pool to `game_character.power` and a Form's pool to `form_power`
+([saved vitals](#saved-vitals)). A pool that appears sends its current value, so the client never
+keeps the full energy that Character CREATE writes. A spell cost, an energize and an energize tick
+reach the pool of their power type, shown or reserved; an energize skips a pool whose max is 0. A
+Character's cost in a power type it holds in neither pool is refused with `NoPower`, as vmangos
 `Spell::CheckPower` does. Any other unit pays a cost from a pool it holds with a max above 0, down
 to 0, and pays nothing in a power type it lacks (`WorldEntity::pays_cost_in`). A short pool refuses
 a creature that is not a pet only for mana, and a pet for any pool it holds
@@ -710,6 +715,18 @@ time left, and the arrival resumes it, as vmangos counts the flag down only for 
 world. The pause crosses a Transfer, and a login drops it. A taxi take-off drops the flag and its
 countdown unless `PVP_DESIRED` is set.
 
+#### Saved vitals
+
+Logout, WorldPort and Transfer save health, the own pool (`power`) and the Form's pool
+(`form_power`, 0 without one). `form_power` records no power type: it returns into whichever pool
+the Form shows at entry. World entry restores all three after the Character's Auras and gear have
+set each max, so nothing a Form or its default grants on entry replaces them, as vmangos
+`Player::LoadFromDB` restores every power last. A row with `health` 0 was never saved from the
+world. It enters with full energy, no rage, and health and mana full at the max that its level and
+base attributes give; gear and Auras can then raise a max above that value. A saved Character that
+enters short of a max regenerates on the first tick. See the
+[Form pool persistence migration](danger-zones.md#form-pool-persistence-migration).
+
 #### Drunk value
 
 A Character's live Drunk Value is bits 1 to 15 of `player_bytes_3` on its `game_world_entity` row;
@@ -869,6 +886,27 @@ spelling, owner, password and flags. `game_chat_channel_member` is one Channel M
 is join order. `game_chat_channel_ban` holds bans, and `game_chat_channel_notice_event` is one
 Channel Notice with its recipients. `realm_channel_op` runs every channel op from an op byte. The
 last member to leave deletes the channel with its password and bans.
+
+### GM tickets (`module/src/native/ticket.rs`)
+
+`game_gm_ticket` is the one ticket of a Character, open or completed. A closed or abandoned ticket
+has no row. Transfer carries it and Character deletion removes it. `game_gm_ticket_system` is the
+queue of one World Shard: whether it takes tickets, from which level, and when it last changed. No
+row means open to every level.
+
+Each Shard has its own queue. The Operator reads it and answers on the Shard that holds the
+Character:
+
+```sh
+spacetime sql <shard> 'SELECT character_guid, ticket_number, category, message, answer FROM game_gm_ticket'
+spacetime call <shard> complete_gm_ticket '"<name>"' '"<answer>"'
+spacetime call <shard> close_gm_ticket '"<name>"'
+spacetime call <shard> set_gm_ticket_system <enabled> <min level>
+```
+
+`complete_gm_ticket` leaves the ticket in the Character's ticket window with the answer, which can
+be empty, until the Character deletes it or submits another. `close_gm_ticket` removes it without
+an answer.
 
 ### Buyback (`module/src/items/buyback.rs`)
 
@@ -1086,6 +1124,12 @@ by its first rank. Higher ranks take the first rank's rate through `game_spell_c
 `spell_enchant_charges` count: the charges a temporary enchantment spell puts on its item. An absent
 row means no charge limit. It is private. The `spellmeta` dump family loads it, and packages cannot
 claim it.
+
+`game_spell_cone` (`module/src/spell/tables.rs`) carries the vmangos `spell_cone` row: the width
+in degrees of a `T_CONE_ENEMY` spell, behind the caster when negative. A cone without a row is 60
+degrees wide. `turn_degrees` turns the cone counterclockwise from the caster's facing: the importer
+gives the eight Shadow Bolt Whirl spells vmangos's 120 degree arcs, turned in 45 degree steps, in
+place of their `spell_cone` rows. It is private. The `spellmeta` dump family loads it, and packages cannot claim it.
 
 `game_spell_target_position` (`module/src/spell/tables.rs`) carries the vmangos
 `spell_target_position` row: the map and point of a spell aimed at TARGET_LOCATION_DATABASE (17).
@@ -1338,9 +1382,10 @@ items, mail and the conditions that ask for one, as `GameEventMgr` does.
 `occurrence_mins` the event runs for `length_mins`. `scripted` marks a vmangos `hardcoded` event,
 which its script runs instead of the calendar, and `disabled` an event vmangos disables or leaves
 out of patch 1.12.
-`game_event_link` holds a Game Event Link: a creature spawn's source guid or a world GameObject's
-guid, its event, and `while_inactive` for a negative vmangos id. `game_event_pool` names a top-level
-GameObject pool that rolls only while its event runs. `game_event_quest` ties a quest to its event.
+`game_event_link` holds a Game Event Link: a creature spawn's source guid, a world GameObject's
+guid or, for a pooled placement tied to an event's absence, its pool point's guid; its event; and
+`while_inactive` for a negative vmangos id. `game_event_pool` names a top-level GameObject pool that
+rolls only while its event runs. `game_event_quest` ties a quest to its event.
 `game_event_creature_data` holds a vmangos `game_event_creature_data` row: the template, the three
 virtual equipment item entries and the start and end spells a creature spawn's source guid takes
 for its event, each 0 when the row leaves it as it is. `game_event_mail` holds a vmangos
@@ -1356,7 +1401,7 @@ comes back on its calendar date; see the deliberate deviations in
 seven days, in Elwynn in even months and Mulgore in odd ones, and its building event runs on the up
 to three days of the same month before that Monday. Every other scripted event stays stopped. A
 disabled or zero-length event, and one no row defines, is unscheduled: neither its spawns nor its
-absence spawns show. An Operator's `debug_event_start` or `debug_event_stop` holds on one Shard until
+absence spawns show, except a pool member tied to its absence. An Operator's `debug_event_start` or `debug_event_stop` holds on one Shard until
 `debug_event_clear` hands the event back to its calendar.
 
 A spawn shows when, of its links, one plain link's event runs (if it has any) and every
@@ -1390,6 +1435,17 @@ corpse waits for its respawn. `insert_creature_entity` gives every creature that
 the data its spawn wears, the template and equipment before it is inserted and the start spells
 after, so a respawn or an Instance copy comes in its event's data. See the
 deliberate deviations in `conformance/features/world/game_events.toml`.
+
+A pooled member whose `while_inactive` event runs is out of every roll of its pool. Only a running
+event excludes it: one tied to the absence of an unscheduled event shows and rolls like any other.
+When the event starts it leaves at once and another member takes its place, a creature at once and
+a GameObject after its respawn delay; the place stays empty when the roll gives it to no member.
+When the event stops, the member can take an empty place, and a full pool keeps its members. An
+open-world creature pool also rolls a place again as each member's corpse goes, and the winner comes
+up at that member's respawn time, so a returned member can win a place back. A creature pool tied to
+an event has no event pool row: its members carry the event's links, and the stop that hides one of
+them takes the whole pool down and drops its open-world selection, so the next start rolls it
+afresh. A running Instance keeps its selection.
 
 Every path that brings a spawn up asks the same question: the creature respawn pass, the GameObject
 respawn timer, import and Package insert claims, pool rolls (`arm_pools`, `arm_all_pools` and an
@@ -1537,10 +1593,10 @@ applied in the same Durable Request survives.
 | 0 | `DAMAGE_CANCELS` 0x2 | the unit takes damage |
 | 1 | `MOVING_CANCELS` 0x8 | the unit moves |
 | 2 | `SHAPESHIFTING_CANCELS` 0x8000 | the unit enters a Form |
-| 3 | `MOUNT_CANCELS` 0x20000 | an `A_MOUNTED` Aura lands on the unit |
+| 3 | `MOUNT_CANCELS` 0x20000 | an `A_MOUNTED` Aura lands on the unit, or the Character takes off on a taxi |
 | 4 | `LEAVE_WORLD_CANCELS` 0x80000 | the unit leaves its map or Instance, or the world |
-| 5 | `STEALTH_INVIS_CANCELS` 0x100000 | an `A_STEALTH` Aura lands on the unit |
-| 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character |
+| 5 | `STEALTH_INVIS_CANCELS` 0x100000 | a stealth, invisibility or Feign Death Aura lands on the unit |
+| 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character, or an unattackable Aura on any unit |
 | 7 | `INTERACTING_CANCELS` 0x400 | the Character uses an NPC |
 
 Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
@@ -1548,13 +1604,15 @@ requests whose vmangos handler does it: gossip hello and option, quest giver hel
 repair, trainer list and buy, innkeeper bind, spirit healer, tabard designer, battlemaster hello and
 the Stable Master's. Buying, selling, the bank, the auction house and the taxi map do neither.
 
-The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, gains Divine
-Shield or Ice Block, or leaves the map loses the flag Aura, and the flag drops because its Aura
-left.
+The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, turns
+invisible, feigns death, gains Divine Shield or Ice Block, or leaves the map loses the flag Aura, and
+the flag drops because its Aura left.
 
-vmangos also fires these flags where the Module has no single place for the event: a taxi
-take-off for bit 3, an invisibility Aura and Feign Death for bit 5, and an unattackable Aura for
-bit 6. The `battleground_state` Feature Ledger entry records them with the spells they affect.
+A unit that holds a bit 6 Aura is immune to a spell that grants a school immunity and whose first
+effect aims at an ally, so Blessing of Protection on a carrier is refused, the carrier's own cast
+included. Divine Intervention carries `SPELL_ATTR_NO_IMMUNITIES` and lands.
+
+A taxi take-off also ends stealth and Feign Death, whatever their bits.
 
 ### Interrupt flags
 
@@ -1599,10 +1657,11 @@ delays, and the next delay overwrites the row.
 
 `game_spell.max_affected_targets` is the source `MaxAffectedTargets`, kept verbatim. An instant
 area effect of a spell with a nonzero value reaches at most that many units. The cast's target is
-always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` does. A capped
-effect picks its units once, when the cast lands and before any effect runs; it later reaches only
-those units, so a picked unit that dies is not replaced and a unit that walks in is not added. One
-draw per cast ranks the units, so effects that select the same units keep the same ones. A chain
+always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` does. Every
+effect, capped or not, selects its units once, when the cast lands and before any effect runs, as
+vmangos `FillTargetMap` fills a cast's target map once; it later reaches only those units, so a
+picked unit that dies is not replaced and a unit that walks in is not added. One draw per cast
+ranks the units, so effects that select the same units keep the same ones. A chain
 effect stops at its jump count instead. A Ground Area has no cap, as vmangos
 `DynamicObject::Update` has none.
 
@@ -1633,6 +1692,15 @@ The effect targets that select units in an area:
 - `T_TARGET_GROUP_CLASS` (14, target 61): the members of the selected Character's whole Group that
   share its class, measured from that Character, that the caster is not hostile to. Without a
   Group, the selected unit alone.
+- `T_CONE_ENEMY` (18, targets 24 and 54): units the caster may attack within the radius of the
+  caster and inside the cone its `game_spell_cone` row draws around its facing.
+- `T_AREA_ENEMY_AT_CASTER` (19, target 36): units the caster may attack within the radius of the
+  caster, whatever unit the cast names.
+
+Targets 4, 5, 11, 18 and 19 skip a unit the caster has no line of sight to, unless the spell has
+`SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT`: one ray for each unit that passes the other checks. The
+attack rule of targets 4, 6, 18 and 19 skips a Character in godmode, where vmangos skips a game
+master.
 
 For these three targets the radius is the effect's radius, or the spell's maximum range when the
 effect has none, as vmangos `SetTargetMap`. Chain Heal has no radius, so its jumps come from units
@@ -2028,6 +2096,10 @@ While the row stands, `game_world_entity` of the held unit carries the charm:
   is a Character's charm; no row is read to tell.
 - `unit_flags` has `POSSESSED` under a possession.
 
+A viewer's CREATE reads `game_charm` for `UNIT_FIELD_CHARM` and `UNIT_FIELD_CHARMEDBY`. A charmed
+creature's `owner_guid` names its charmer, so it shows no `UNIT_FIELD_SUMMONEDBY`; a pet under Eyes
+of the Beast keeps its owner, so it shows its owner in both.
+
 A Character's charm of a creature has a Pet Bar in `game_charm.bar_buttons` and `bar_spells`,
 built from the creature's `game_creature_charm_spell` rows; it goes with the row.
 `game_creature_charm_spell` is imported by the `pets` family from `creature_charm_spells`: the
@@ -2043,7 +2115,9 @@ then names the possessed unit, so the Native Host relays the session's movement 
 `game_native_client_mover` holds the unit a client last named in CMSG_SET_ACTIVE_MOVER, and only
 while that is not its own Character. A session without a permit moves a unit only when that client
 mover is the unit the Module gave it, so a packet sent before the client took or gave back the
-possessed unit moves nothing. See the [charm migration](danger-zones.md#charm-migration).
+possessed unit moves nothing. The permit is withdrawn while the possessed unit is rooted, stunned,
+polymorphed, feared or confused; a feared or confused one moves on its own and its possessor's
+packets move nothing until that ends. See the [charm migration](danger-zones.md#charm-migration).
 
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 
@@ -2449,8 +2523,13 @@ when it is the strongest of its sign so far. The Holy school total reads 0, as v
 ### Flag auras
 
 An `A_FLAG` effect keeps its source aura id (`EffectApplyAuraName`) in `p1`, and its Aura copies it
-to `eff_p1`. The Module reads aura 149, `SPELL_AURA_RESIST_PUSHBACK`, by this id; see
-[Interrupt flags](#interrupt-flags).
+to `eff_p1`. The Module reads these by that id:
+
+- 149 `SPELL_AURA_RESIST_PUSHBACK`: [Interrupt flags](#interrupt-flags).
+- 16 `MOD_STEALTH`, 18 `MOD_INVISIBILITY`, 66 `FEIGN_DEATH` and 93 `MOD_UNATTACKABLE`:
+  [Aura interrupt bits](#aura-interrupt-bits).
+- 156 `MOD_REPUTATION_GAIN` raises a quest or battleground reputation gain by its amount in percent,
+  with the fraction of a point as the chance of one point more.
 
 ### Absorb auras
 
@@ -2539,7 +2618,28 @@ other source refuses nothing.
 A creature's template adds the immunities vmangos `Creature::InitEntry` gives its type: a mechanical
 creature (9) refuses heals, periodic heals and periodic leeches, and with an elemental one (4) every
 poison and disease. A creature immune to taunt refuses the `E_TAUNT` effect (Spell.dbc 114) and the
-taunt Aura (11), an `A_FLAG` that forces no victim; an `E_THREAT` effect (63) still adds its threat.
+taunt Aura (11); an `E_THREAT` effect (63) still adds its threat.
+
+### Taunt Auras
+
+A taunt Aura (Spell.dbc aura 11) imports as an `A_FLAG` row with 11 in `p1`. When one lands on a
+creature that can have a threat list (not a totem, and no Character owns or charms it),
+`game_taunt_lock` forces the creature onto its caster until `forced_until_ms`, the Aura's end. When
+it ends or its caster dies or leaves the map, the lock moves to the caster of the latest remaining
+taunt Aura, or goes, and threat picks the victim again. The creature turns as soon as the Aura lands
+or ends, as vmangos `Unit::TauntApply` does; a taunter's death waits for the creature's next Sense
+tick. `E_TAUNT` (114) only raises the caster's threat; the taunt Aura its spells also carry forces
+the victim.
+
+### Knock back
+
+`E_KNOCK_BACK` (Spell.dbc 98) keeps the horizontal speed in `p0` and the vertical speed in its
+points, both in tenths of a yard per second. Only a Character with a world session flies: it gets
+SMSG_MOVE_KNOCK_BACK, and `game_knock_back_flight` excuses its speed, not a teleport, until it
+reports a landing, a swim or a root, or for 10 seconds. The row's `climb_ms` comes off the landing's
+fall time, so fall damage counts from the highest point. A creature only loses its cast. The flight row
+belongs to the World Shard that threw the Character. It is in `MANIFEST_EXCLUDE`, so Transfer blobs do
+not change.
 
 ### Immunity purge
 

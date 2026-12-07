@@ -626,8 +626,13 @@ pub(crate) fn apply_item_use_on(
         };
         let refusal = match detail.reason {
             R::NoChargesRemain => ItemRefusal::NoChargesRemain(spell_id),
-            // A key or other opener names why the lock stays shut, a mount why not here.
-            R::AlreadyOpen | R::LowCastLevel | R::MountIndoors | R::NoMountsAllowed => cast_result,
+            // A key or other opener names why the lock stays shut, a mount why not here, and a dispel
+            // item that nothing is left to remove from says so.
+            R::AlreadyOpen
+            | R::LowCastLevel
+            | R::MountIndoors
+            | R::NoMountsAllowed
+            | R::NothingToDispel => cast_result,
             R::BadTargets if item_target.is_some() => cast_result,
             _ => detail.item_refusal.unwrap_or(ItemRefusal::NotRightNow),
         };

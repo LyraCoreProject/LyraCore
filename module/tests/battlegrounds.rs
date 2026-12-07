@@ -7,11 +7,11 @@ use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
     A_FLAG, A_IMMUNITY, A_MOUNTED, E_DAMAGE, E_SUMMON_PET, E_SUMMON_PLAYER, P_DISPLAY_ID, P_ENTRY,
-    P_SCHOOL_MASK, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
+    P_FLAG, P_SCHOOL_MASK, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
-use support::{number, stage_group, Row, Standalone};
+use support::{number, refused, stage_group, Row, Standalone};
 use wow_world_messages::vanilla::{
     ClientMessage, SpellCastTargets, SpellCastTargets_SpellCastTargetFlags, CMSG_CAST_SPELL,
 };
@@ -38,6 +38,13 @@ const FLAG_AURA_INTERRUPT: u16 = 0x78;
 const MOUNT_FIXTURE: u32 = 5_489_001;
 const IMMUNITY_FIXTURE: u32 = 5_489_002;
 const SUMMON_FIXTURE: u32 = 5_489_003;
+const PROTECTION_FIXTURE: u32 = 5_489_006;
+// vmangos SPELL_AURA_MOD_INVISIBILITY, SPELL_AURA_FEIGN_DEATH and SPELL_AURA_MOD_UNATTACKABLE.
+const HIDING_FIXTURES: [(u32, i32); 3] = [(5_489_007, 18), (5_489_008, 66), (5_489_009, 93)];
+const DIPLOMACY_FIXTURE: u32 = 5_489_011;
+// vmangos SPELL_AURA_MOD_REPUTATION_GAIN.
+const SOURCE_REPUTATION_GAIN: i32 = 156;
+const SILVERWING_SENTINELS: u32 = 890;
 const ALL_SCHOOLS: i32 = 0x7F;
 // vmangos SPELL_AURA_SCHOOL_IMMUNITY, the source aura an immunity Aura keeps in `p1`.
 const SOURCE_SCHOOL_IMMUNITY: i32 = 39;
@@ -523,6 +530,7 @@ fn a_killed_carrier_drops_the_flag_and_it_returns_to_its_base_after_ten_seconds(
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_ghost_goes_to_its_sides_graveyard_inside_the_battleground_and_waits_to_be_resurrected() {
     let (shard, instance_id) = started("battleground-graveyard");
+    shard.assert_sql("UPDATE game_graveyard SET o = 2.5 WHERE id = 771");
     shard.assert_call("debug_set_health", &[&FILLED.to_string(), "0"]);
     shard.assert_call("debug_repop", &[&FILLED.to_string()]);
 
@@ -531,9 +539,53 @@ fn a_ghost_goes_to_its_sides_graveyard_inside_the_battleground_and_waits_to_be_r
         (WARSONG_GULCH, instance_id, ALLIANCE_START),
         "graveyard 771, in the battleground's own Instance"
     );
+    let ghost = shard.query_rows(&format!(
+        "SELECT orientation FROM game_world_entity WHERE guid = {FILLED}"
+    ));
+    assert_eq!(
+        ghost[0]["orientation"], "2.5",
+        "facing as the graveyard does"
+    );
     assert_eq!(
         player(&shard, FILLED).unwrap()["awaits_resurrection"],
         "true"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_logs_out_dead_in_a_battleground_is_stored_alive_where_it_queued() {
+    let shard = warsong("battleground-dead-logout", 1);
+    fill(&shard, 1, 1);
+    let (queued_map, _, queued_at) = place(&shard, FILLED);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let max_health = shard.query_rows(&format!(
+        "SELECT max_health FROM game_world_entity WHERE guid = {FILLED}"
+    ))[0]["max_health"]
+        .clone();
+    shard.assert_call("debug_set_health", &[&FILLED.to_string(), "0"]);
+
+    shard.assert_call("debug_logout_character", &[&FILLED.to_string()]);
+
+    let stored = &shard.query_rows(&format!(
+        "SELECT * FROM game_character WHERE guid = {FILLED}"
+    ))[0];
+    assert_eq!(number::<u32>(stored, "map_id"), queued_map);
+    assert_eq!(
+        ["x", "y", "z"].map(|axis| number::<f32>(stored, axis)),
+        queued_at
+    );
+    assert_eq!(
+        (&stored["pending_ghost"][..], &stored["health"]),
+        ("false", &max_health)
+    );
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_corpse WHERE owner_guid = {FILLED}"
+            ))
+            .is_empty(),
+        "leaving the battleground revived it before a release"
     );
 }
 
@@ -575,7 +627,7 @@ fn aura_spell(shard: &Standalone, spell_id: u32, aura_interrupt: u16, effect: &[
         "game_spell",
         &[
             ("spell_id", &spell_id),
-            ("name", &"Battleground fixture"),
+            ("name", &format!("Battleground fixture {spell_id}")),
             ("duration_ms", &900_000),
             ("spell_level", &1),
             ("aura_interrupt", &aura_interrupt),
@@ -681,6 +733,136 @@ fn a_carrier_that_gains_a_school_immunity_drops_the_flag() {
         warsong_flag(&shard, instance_id, 1)["carrier"],
         "0",
         "an immune Character cannot take a flag"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_carrier_that_turns_invisible_feigns_death_or_becomes_unattackable_drops_the_flag() {
+    let (shard, instance_id) = carrying("battleground-flag-hidden");
+    let carrier = FILLED.to_string();
+    for (index, (spell, source_aura)) in HIDING_FIXTURES.into_iter().enumerate() {
+        aura_spell(
+            &shard,
+            spell,
+            0,
+            &[
+                ("kind", &A_FLAG),
+                ("target", &T_SELF),
+                ("p_0_kind", &P_FLAG),
+                ("p_1", &source_aura),
+            ],
+        );
+        if index > 0 {
+            // The dropped flag goes home after ten seconds.
+            advance(&shard, 12);
+            take_horde_flag(&shard, instance_id);
+            assert_eq!(auras(&shard, FILLED, WARSONG_FLAG_AURA), 1);
+            advance(&shard, 1);
+        }
+
+        shard.assert_call("debug_force_cast", &[&carrier, &spell.to_string()]);
+
+        assert_eq!(auras(&shard, FILLED, spell), 1);
+        assert_flag_dropped(&shard, instance_id);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_protection_aimed_at_a_flag_carrier_is_refused_and_the_flag_stays() {
+    let shard = warsong("battleground-flag-protection", 1);
+    flag_aura(&shard, WARSONG_FLAG_AURA, FLAG_AURA_INTERRUPT);
+    aura_spell(
+        &shard,
+        PROTECTION_FIXTURE,
+        0,
+        &[
+            ("kind", &A_IMMUNITY),
+            ("target", &T_TARGET_ALLY),
+            ("p_0", &1),
+            ("p_0_kind", &P_SCHOOL_MASK),
+            ("p_1", &SOURCE_SCHOOL_IMMUNITY),
+        ],
+    );
+    fill(&shard, 2, 1);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    take_horde_flag(&shard, instance_id);
+    advance(&shard, 1);
+    let (carrier, mate) = (FILLED.to_string(), (FILLED + 1).to_string());
+    let spell = PROTECTION_FIXTURE.to_string();
+
+    for caster in [&mate, &carrier] {
+        refused(
+            &shard,
+            "debug_force_cast_at",
+            &[caster, &spell, &carrier],
+            "carried flag",
+        );
+    }
+
+    assert_eq!(auras(&shard, FILLED, PROTECTION_FIXTURE), 0);
+    assert_eq!(
+        warsong_flag(&shard, instance_id, 1)["carrier"],
+        carrier,
+        "the flag stays"
+    );
+    shard.assert_call("debug_force_cast_at", &[&carrier, &spell, &mate]);
+    assert_eq!(
+        auras(&shard, FILLED + 1, PROTECTION_FIXTURE),
+        1,
+        "a teammate without a flag takes it"
+    );
+}
+
+fn standing(shard: &Standalone, guid: u64) -> i32 {
+    let rows = shard.query_rows(&format!(
+        "SELECT standing FROM game_player_reputation \
+         WHERE character_guid = {guid} AND faction_id = {SILVERWING_SENTINELS}"
+    ));
+    rows.first().map_or(0, |row| number(row, "standing"))
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn diplomacy_raises_the_reputation_of_a_flag_capture() {
+    let (shard, instance_id) = started("battleground-reputation-gain");
+    shard.insert_row(
+        "game_faction",
+        &[
+            ("faction_id", &SILVERWING_SENTINELS),
+            ("reputation_index", &1),
+        ],
+    );
+    aura_spell(
+        &shard,
+        DIPLOMACY_FIXTURE,
+        0,
+        &[
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("base_points", &20),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &SOURCE_REPUTATION_GAIN),
+        ],
+    );
+    shard.assert_call(
+        "debug_force_cast",
+        &[&FILLED.to_string(), &DIPLOMACY_FIXTURE.to_string()],
+    );
+    take_horde_flag(&shard, instance_id);
+
+    shard.assert_call("debug_enter_areatrigger", &[&FILLED.to_string(), "3646"]);
+
+    assert_eq!(
+        standing(&shard, FILLED),
+        42,
+        "35 for the capture, raised by 20%"
     );
 }
 

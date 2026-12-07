@@ -15,7 +15,8 @@ mod lifecycle;
 pub(crate) use lifecycle::{pass_decay, pass_gameobject_respawn, pass_respawn};
 
 pub(crate) use lifecycle::{
-    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
+    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, hide_spawn_for_events,
+    show_spawn_for_events, source_of,
 };
 
 #[table(
@@ -370,13 +371,23 @@ pub(crate) fn movable_creature(
     guid: u64,
     scope: &TickScope,
 ) -> Option<WorldEntity> {
+    // A possessed creature moves and casts by its possessor's client.
+    feared_creature(ctx, guid, scope)
+        .filter(|c| c.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED == 0)
+}
+
+/// A living creature a fear moves, possessed or not: vmangos `FearMovementGenerator` moves a
+/// possessed unit too.
+pub(crate) fn feared_creature(
+    ctx: &ReducerContext,
+    guid: u64,
+    scope: &TickScope,
+) -> Option<WorldEntity> {
     if !scope.slice().owns(guid) {
         return None;
     }
     let c = ctx.db.game_world_entity().guid().find(guid)?;
-    // A possessed creature moves and casts by its possessor's client.
-    let possessed = c.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED != 0;
-    if c.is_player() || c.dead || possessed || !scope.covers(c.instance_id) {
+    if c.is_player() || c.dead || !scope.covers(c.instance_id) {
         return None;
     }
     Some(c)

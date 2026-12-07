@@ -61,7 +61,7 @@ symbol = "list"
 evidence = "vmangos Player::IsSpellFitByClassAndRace in WorldSession::SendTrainerList at d9173eca3ea08dd985c52dabbcc826898d1d0b77; skill_line_ability race_mask in the pinned World Source."
 
 [[known_gaps]]
-description = "Package offers cannot carry a skill requirement, and the primary profession limit checks the offer's skill line, not the taught spell: a line-0 wrapper offer that teaches a primary first rank skips the limit."
-path = "module/src/package_import/trainers.rs"
-symbol = "blank_trainer_spell"
+description = "The primary profession limit checks the offer's skill line, not the taught spell: a line-0 wrapper offer, which a Package can add, that teaches a primary first rank skips the limit."
+path = "module/src/trainer.rs"
+symbol = "assess"
 evidence = "vmangos Player::GetTrainerSpellState and SpellMgr::IsPrimaryProfessionFirstRankSpell(triggerSpell) at d9173eca3ea08dd985c52dabbcc826898d1d0b77."

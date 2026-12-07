@@ -202,7 +202,7 @@ fn a_periodic_tick_a_shield_takes_whole_breaks_another_spells_aura_but_spares_it
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_pass_that_ticks_two_spells_on_one_unit_spares_neither_spells_aura() {
+fn a_pass_ticks_a_units_spells_in_id_order_so_the_first_tick_breaks_a_later_aura_before_it_ticks() {
     let standalone = stage_shielded_character("periodic-own-aura-pair", 10_000, 0, 30, 2);
     stage_damage_breakable_auras(&standalone);
     standalone.assert_sql(&format!(
@@ -216,13 +216,19 @@ fn a_pass_that_ticks_two_spells_on_one_unit_spares_neither_spells_aura() {
     );
 
     assert_eq!(number::<u32>(&tick, "damage"), 30);
-    assert!(
-        aura_ids(&standalone, DOT).is_empty(),
-        "the other Spell's tick breaks the DOT's Aura"
+    assert_eq!(
+        aura_ids(&standalone, DOT).len(),
+        1,
+        "no other Spell ticked before the DOT, whose tick spares its own Aura"
     );
     assert!(
         aura_ids(&standalone, DAMAGE_BROKEN_ROOT).is_empty(),
         "the DOT's tick breaks the other Spell's Aura"
+    );
+    assert_eq!(
+        health(&standalone, CHARACTER),
+        10_000 - 30,
+        "vmangos Unit::Update breaks the later Aura before its tick"
     );
 }
 

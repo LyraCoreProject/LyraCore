@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::*;
 
@@ -6,6 +6,10 @@ pub(super) const FAMILY: &str = lyracore_package_delta::PET_FAMILY;
 
 // Spell.dbc SPELL_EFFECT_LEARN_SPELL and SPELL_EFFECT_LEARN_PET_SPELL.
 const LEARN_EFFECTS: [u32; 2] = [36, 57];
+// Spell.dbc SPELL_EFFECT_DUMMY, SPELL_EFFECT_APPLY_AURA and SPELL_AURA_DUMMY.
+const EFFECT_DUMMY: u32 = 3;
+const EFFECT_APPLY_AURA: u32 = 6;
+const AURA_DUMMY: u32 = 4;
 
 /// vmangos `ObjectMgr::LoadPetCreateSpells`: a `pet_spell_data` list wins over the create row.
 /// Beside each pet's create spells it returns the learn spell that taught one: the create row's
@@ -154,9 +158,37 @@ fn level_stat_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
     Ok(rows.into_values().collect())
 }
 
+/// vmangos `Unit::AddPetAura` runs only from `Aura::HandleAuraDummy` and `Spell::EffectDummy`:
+/// the spells with a dummy Aura or a dummy effect.
+fn dummy_spells(dump: &impl TableRows) -> Result<HashSet<u32>> {
+    const EFFECTS: [(&str, &str); 3] = [
+        ("effect1", "effectApplyAuraName1"),
+        ("effect2", "effectApplyAuraName2"),
+        ("effect3", "effectApplyAuraName3"),
+    ];
+    let mut columns = vec!["entry"];
+    for (effect, aura) in EFFECTS {
+        columns.extend([effect, aura]);
+    }
+    let mut spells = HashSet::new();
+    for row in dump.columns("spell_template", &columns)?.iter() {
+        let mut dummy = false;
+        for (effect, aura) in EFFECTS {
+            let effect: u32 = row.number(effect)?;
+            dummy |= effect == EFFECT_DUMMY
+                || (effect == EFFECT_APPLY_AURA && row.number::<u32>(aura)? == AURA_DUMMY);
+        }
+        if dummy {
+            spells.insert(row.number("entry")?);
+        }
+    }
+    Ok(spells)
+}
+
 /// vmangos `SpellMgr::LoadSpellPetAuras`: the Aura a pet of `pet_entry` takes while its owner
 /// holds `spell_id`; entry 0 is every pet.
 fn owner_aura_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
+    let dummy = dummy_spells(dump)?;
     let mut rows = BTreeMap::new();
     for row in dump.rows("spell_pet_auras")?.iter() {
         let (spell, pet, aura): (u32, u32, u32) = (
@@ -164,7 +196,7 @@ fn owner_aura_rows(dump: &impl TableRows) -> Result<Vec<Row>> {
             row.number("pet")?,
             row.number("aura")?,
         );
-        if spell == 0 || aura == 0 {
+        if spell == 0 || aura == 0 || !dummy.contains(&spell) {
             continue;
         }
         let id = (u64::from(spell) << 32) | u64::from(pet);
@@ -292,18 +324,45 @@ pub(crate) mod tests {
 
     const INTEGER: &str = "INTEGER";
 
+    const SPELL_COLUMNS: [(&str, &str); 12] = [
+        ("entry", INTEGER),
+        ("build", INTEGER),
+        ("effect1", INTEGER),
+        ("effect2", INTEGER),
+        ("effect3", INTEGER),
+        ("effectApplyAuraName1", INTEGER),
+        ("effectApplyAuraName2", INTEGER),
+        ("effectApplyAuraName3", INTEGER),
+        ("effectTriggerSpell1", INTEGER),
+        ("effectImplicitTargetA1", INTEGER),
+        ("effectImplicitTargetA2", INTEGER),
+        ("effectImplicitTargetA3", INTEGER),
+    ];
+
+    /// A `spell_template` row with one effect, aimed at the caster unless it deals damage.
+    fn spell(
+        entry: i64,
+        effect: i64,
+        aura: i64,
+        trigger: i64,
+    ) -> [(&'static str, rusqlite::types::Value); 12] {
+        [
+            ("entry", N(entry)),
+            ("build", N(5875)),
+            ("effect1", N(effect)),
+            ("effect2", N(0)),
+            ("effect3", N(0)),
+            ("effectApplyAuraName1", N(aura)),
+            ("effectApplyAuraName2", N(0)),
+            ("effectApplyAuraName3", N(0)),
+            ("effectTriggerSpell1", N(trigger)),
+            ("effectImplicitTargetA1", N(if effect == 2 { 6 } else { 1 })),
+            ("effectImplicitTargetA2", N(0)),
+            ("effectImplicitTargetA3", N(0)),
+        ]
+    }
+
     fn pet_source() -> crate::world_source::WorldSource {
-        let spell = |entry, effect, trigger| {
-            [
-                ("entry", N(entry)),
-                ("build", N(5875)),
-                ("effect1", N(effect)),
-                ("effectTriggerSpell1", N(trigger)),
-                ("effectImplicitTargetA1", N(if effect == 2 { 6 } else { 1 })),
-                ("effectImplicitTargetA2", N(0)),
-                ("effectImplicitTargetA3", N(0)),
-            ]
-        };
         let template = |entry, list| {
             [
                 ("entry", N(entry)),
@@ -365,23 +424,19 @@ pub(crate) mod tests {
         sqlite_fixture(&[
             FixtureTable {
                 name: "spell_template",
-                columns: &[
-                    ("entry", INTEGER),
-                    ("build", INTEGER),
-                    ("effect1", INTEGER),
-                    ("effectTriggerSpell1", INTEGER),
-                    ("effectImplicitTargetA1", INTEGER),
-                    ("effectImplicitTargetA2", INTEGER),
-                    ("effectImplicitTargetA3", INTEGER),
-                ],
+                columns: &SPELL_COLUMNS,
                 key: &["entry", "build"],
                 rows: &[
-                    &spell(3110, 6, 0),
-                    &spell(4000, 36, 3110),
-                    &spell(17253, 2, 0),
-                    &spell(17254, 36, 17253),
-                    &spell(17260, 57, 17253),
-                    &spell(23145, 6, 0),
+                    &spell(3110, 6, 0, 0),
+                    &spell(4000, 36, 0, 3110),
+                    &spell(17253, 2, 0, 0),
+                    &spell(17254, 36, 0, 17253),
+                    &spell(17260, 57, 0, 17253),
+                    &spell(19028, 3, 0, 0),
+                    &spell(19578, 6, 4, 0),
+                    &spell(19590, 6, 42, 19591),
+                    &spell(23145, 6, 0, 0),
+                    &spell(23785, 6, 4, 0),
                 ],
             },
             FixtureTable {
@@ -479,7 +534,9 @@ pub(crate) mod tests {
                 columns: &[("spell", INTEGER), ("pet", INTEGER), ("aura", INTEGER)],
                 key: &["spell", "pet"],
                 rows: &[
+                    &owner_aura(19028, 0, 25228),
                     &owner_aura(19578, 0, 19579),
+                    &owner_aura(19590, 0, 19591),
                     &owner_aura(23785, 416, 23759),
                     &owner_aura(23785, 417, 0),
                 ],
@@ -507,10 +564,12 @@ pub(crate) mod tests {
                 "id=106517,entry=416,level=21,health=400,mana=677,armor=900,intellect=70,spirit=80,strength=60,agility=50,stamina=90,damage_min=30.5,damage_max=42.25",
             ]
         );
-        // A row with no Aura is dropped; entry 0 serves every pet.
+        // A row with no Aura, or whose spell has no dummy Aura or effect, is dropped; entry 0
+        // serves every pet.
         assert_eq!(
             crate::load::loaded_text(&plan.loads, "game_pet_owner_aura"),
             [
+                "id=81724637708288,spell_id=19028,pet_entry=0,aura_spell=25228",
                 "id=84086869721088,spell_id=19578,pet_entry=0,aura_spell=19579",
                 "id=102155797135776,spell_id=23785,pet_entry=416,aura_spell=23759",
             ]
@@ -535,7 +594,7 @@ pub(crate) mod tests {
                  cooldown_min_secs=10,cooldown_max_secs=15,only_self_cast=true",
             ]
         );
-        assert_eq!(plan.stamps, [("pets", 11)]);
+        assert_eq!(plan.stamps, [("pets", 12)]);
         let manifest: serde_json::Value =
             serde_json::from_str(plan.world_source_manifest.as_ref().unwrap()).unwrap();
         assert_eq!(manifest["findings"][0]["code"], "pets.missing-spell");

@@ -1013,6 +1013,14 @@ destination refuses the longer `game_character` row, so update both Shards befor
 Character. `migrate_character` takes a new last argument, `hide_equipment_flags`, so use the
 Character Migration tool from the same revision as the Module.
 
+### GM ticket migration
+
+The private `game_gm_ticket` and `game_gm_ticket_system` tables are new and start empty. No column is
+added and no table removed, so World Sessions stay connected. No import or repair is needed.
+`game_gm_ticket` is Character-owned and goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`, so a blob
+from before the publish imports with no ticket. An older destination refuses a blob that names it, so
+update every World Shard before moving active World Sessions.
+
 ### Gossip greeting migration
 
 The public `game_gossip_greeting` and `game_gossip_menu_profile_greeting` tables start empty, so
@@ -1213,6 +1221,14 @@ an `E_SCRIPTED` effect with a trigger spell as a learn effect only when its targ
 No vmangos trainer offers a pet-learn wrapper. A trainer row that offers one directly, such as one
 a Package adds, is refused with `TrainerRefusal::Unavailable` and takes no money: vmangos casts a
 wrapper whose SpellVisual is not 222 from the trainer NPC, which has no pet, so the cast fails.
+
+### Pet owner Aura migration
+
+`game_pet_owner_aura` gains a `by_spell` index, which the publish builds; clients stay connected
+and no repair is needed. The `pets` import now keeps only rows whose owner spell has a dummy Aura
+or effect; at the pinned World Source that is all 23, so no reimport is needed. A pet already out when its owner gains or loses an owner pet
+Aura after the publish takes or loses that Aura at once; one out before keeps what it had until
+its next build.
 
 ### Pet spell migration
 
@@ -1485,6 +1501,13 @@ Character.
 condition). Before play resumes, publish, reimport `spell` with `--dbc` for Leader of the Pack and
 Heart of the Wild, then call `debug_repair_after_publish` to project each online Character.
 
+### Form pool persistence migration
+
+`game_character` gains `form_power`, END-appended with default 0, so the publish disconnects every
+client. A Character that logged out in a Form before the publish enters with that Form's pool empty
+once. An older destination refuses the longer row, so publish every World Shard before Transfers
+resume. No repair or reimport is needed.
+
 ### Cast item migration
 
 `game_pending_cast` gains `cast_item_guid`, END-appended with default 0, which means no cast item.
@@ -1600,6 +1623,16 @@ relied on the level-based fallback must set `reward_xp`.
 Reimport the `spell` and `quests` families straight after the publish; until then no quest teaches
 a spell.
 
+### Raid lockout migration
+
+`game_raid_lockout`, `game_instance_save` and the `game_raid_reset_schedule` interval schedule are
+new private tables; `debug_repair_after_publish` arms one schedule row per raid map. Reimport the
+`creatures` family straight after the publish; until then no boss carries `LOCKS_RAID` and no raid
+run saves. Entry now follows each map's `player_limit` instead of Group size, so the 10-player
+dungeons admit ten. `game_raid_lockout` travels with Transfer and is in
+`TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`, so a Transfer from a Shard not yet upgraded, or a blob saved
+before the publish, arrives without lockouts instead of failing with a manifest mismatch.
+
 ### Repair cost migration
 
 `game_durability_cost` and `game_durability_quality` are new private tables. Reimport the `dbc`
@@ -1648,6 +1681,14 @@ grey. No repair is needed.
 
 The private `game_spell_threat` table starts empty. Until you reimport the `spellmeta` family, no
 spell adds flat threat and every multiplier is 1.
+
+### Spell cone migration
+
+No column changes, so the publish disconnects no client. The private `game_spell_cone` table starts
+empty. Reimport `spell` and then `spellmeta` before play resumes: until the `spell` reimport, a cone
+(targets 24 and 54) and an enemy area around the caster (target 36) keep `T_SCRIPTED` and land as
+they did before; until the `spellmeta` reimport, every cone is 60 degrees wide, none points behind
+and no Shadow Bolt Whirl turns. No repair is needed.
 
 ### Native Relay events
 

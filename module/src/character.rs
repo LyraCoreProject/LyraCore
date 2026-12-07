@@ -99,6 +99,9 @@ pub struct Character {
     pub pvp_flagged: bool,
     #[default(false)]
     pub pvp_desired: bool,
+    // The Form's pool at the last save, 0 without one, with no power type; `power` is the own pool.
+    #[default(0u32)]
+    pub form_power: u32,
 }
 
 // The 5875 client refuses a Character list longer than this limit.
@@ -305,6 +308,7 @@ pub(crate) fn insert_new_character(
         hide_equipment_flags: 0,
         pvp_flagged: false,
         pvp_desired: false,
+        form_power: 0,
     };
 
     if chars.try_insert(row).is_err() {
@@ -572,7 +576,12 @@ pub(crate) fn apply_player_login(
     }
     crate::away::at_world_entry(ctx, &mut entity, entry);
     crate::pvp::enter_world(ctx, &character, &mut entity, entry == WorldEntry::WorldPort);
+    let (entered_map, entered_run) = (entity.map_id, entity.instance_id);
     entity.insert(ctx);
+    // vmangos `DungeonMap::Add` binds at login too, and on the Shard a Transfer brought it to.
+    if entered_run != 0 {
+        crate::raid_lockout::lock_on_entry(ctx, character_guid, entered_map, entered_run);
+    }
     if entry == WorldEntry::Login {
         crate::drunk::sweep_delete_game_drunk_sobering(ctx, character_guid);
     }
@@ -616,7 +625,7 @@ pub(crate) fn apply_player_login(
         );
         crate::form::project_form(ctx, character.guid);
     });
-    crate::spell::recompute_vitals(ctx, character.guid);
+    crate::world::restore_vitals(ctx, &character);
     crate::spell::recompute_sheet(ctx, character.guid);
     if entry == WorldEntry::Login && crate::corpse::revive_ghost_without_corpse(ctx, character_guid)
     {
@@ -770,6 +779,7 @@ pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_off
         // Zero means uninitialized health; pending_ghost restores a released ghost separately.
         c.health = entity.health.max(1);
         c.power = entity.own_pool().current;
+        c.form_power = entity.form_pool_power();
 
         c.death_expire_micros = entity.death_expire_micros;
         c.drunk_value = crate::drunk::drunk_value(entity);
@@ -810,8 +820,10 @@ pub(crate) fn remove_live_character(
 ) {
     if departure == CharacterDeparture::Logout {
         crate::battleground::logged_out(ctx, entity.guid);
+        // vmangos `WorldSession::LogoutPlayer` releases a dead body; an Err means it already left.
+        let _ = crate::ghost::do_repop(ctx, entity.guid);
     }
-    // A battleground sends its leaver to where it queued, and it rests there without an entity.
+    // A battleground or a release can send its leaver to another map, to rest without an entity.
     let Some(entity) = ctx.db.game_world_entity().guid().find(entity.guid) else {
         return remove_loading_character(ctx, entity.guid, departure);
     };

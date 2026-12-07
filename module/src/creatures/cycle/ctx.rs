@@ -172,7 +172,53 @@ pub(crate) fn character_arrived(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+/// Picks a creature's victim now, as the threat pass of the next Sense tick would. vmangos
+/// `Unit::TauntApply` starts the attack on the taunter at once, and after `Unit::TauntFadeOut` the
+/// creature's next update picks its victim again.
+pub(crate) fn reselect_victim(ctx: &ReducerContext, guid: u64) {
+    let Some(creature) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let mut world = CtxWorld {
+        ctx,
+        regen_window: crate::combat::RegenWindow::new(crate::time::now_ms(ctx), 0),
+        profile: false,
+        chase_expansions: std::cell::Cell::new(0),
+        combat_rows: CombatRows::default(),
+        legs: RefCell::new(None),
+    };
+    if let Some(fighter) = world.fighter(guid, &TickScope::Only(creature.instance_id)) {
+        super::retarget_one(&mut world, &fighter);
+    }
+}
+
 impl CtxWorld<'_> {
+    /// A creature the threat pass picks a victim for: one that moves by itself and is not passive.
+    fn fighter(&self, guid: u64, scope: &TickScope) -> Option<Fighter> {
+        let c = tick::movable_creature(self.ctx, guid, scope)?;
+        (crate::creatures::react_state(self.ctx, guid)
+            != crate::creatures::CreatureReactState::Passive)
+            .then(|| Fighter {
+                guid: c.guid,
+                body: self.melee_body(&c),
+                victim: self
+                    .ctx
+                    .db
+                    .game_melee_attack()
+                    .attacker_guid()
+                    .find(guid)
+                    .map_or(0, |a| a.target_guid),
+                serves_character: c.owner_guid != 0
+                    && self
+                        .ctx
+                        .db
+                        .game_world_entity()
+                        .guid()
+                        .find(c.owner_guid)
+                        .is_some_and(|owner| owner.is_player()),
+            })
+    }
+
     /// Where a route planned on other navigation data halts: a creature where the client draws
     /// it, a Character at its stored position, which its advance firings keep one firing old.
     fn stale_route_halt(&self, leg: &LegInFlight, now_micros: u64) -> Point {
@@ -1397,7 +1443,6 @@ impl SpellListSink for CtxWorld<'_> {
 
 impl ThreatSink for CtxWorld<'_> {
     fn fighters(&self, scope: &TickScope) -> Vec<Fighter> {
-        let melee = self.ctx.db.game_melee_attack();
         let mut candidates = self
             .combat_rows
             .melee(self.ctx)
@@ -1414,27 +1459,7 @@ impl ThreatSink for CtxWorld<'_> {
         candidates.dedup();
         candidates
             .into_iter()
-            .filter_map(|guid| {
-                let c = tick::movable_creature(self.ctx, guid, scope)?;
-                (crate::creatures::react_state(self.ctx, guid)
-                    != crate::creatures::CreatureReactState::Passive)
-                    .then(|| Fighter {
-                        guid: c.guid,
-                        body: self.melee_body(&c),
-                        victim: melee
-                            .attacker_guid()
-                            .find(guid)
-                            .map_or(0, |a| a.target_guid),
-                        serves_character: c.owner_guid != 0
-                            && self
-                                .ctx
-                                .db
-                                .game_world_entity()
-                                .guid()
-                                .find(c.owner_guid)
-                                .is_some_and(|owner| owner.is_player()),
-                    })
-            })
+            .filter_map(|guid| self.fighter(guid, scope))
             .collect()
     }
     fn taunted_onto(&self, guid: u64) -> Option<u64> {
@@ -1537,6 +1562,7 @@ impl PursuitSink for CtxWorld<'_> {
                     leg: leg.map(|s| as_leg(s, false)),
                     sessile: c.has_trait(constants::creature_traits::SESSILE)
                         && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
+                    chase_distance: crate::creatures::pet_chase_distance(&c),
                 })
             })
             .collect()
@@ -1645,7 +1671,7 @@ impl FearSink for CtxWorld<'_> {
             .by_kind_param()
             .filter((crate::spell::A_CONTROL, crate::spell::M_FEAR))
             .filter_map(|a| {
-                let c = tick::movable_creature(self.ctx, a.target_guid, scope)?;
+                let c = tick::feared_creature(self.ctx, a.target_guid, scope)?;
                 let source = crate::spell::fear_source(self.ctx, c.guid)?;
                 let at = entities.guid().find(source).or_else(|| {
                     melee

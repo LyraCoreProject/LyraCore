@@ -19,7 +19,7 @@ mod position;
 pub(crate) mod power_pool;
 mod simulation;
 
-pub(crate) use character_entity::build_player_entity;
+pub(crate) use character_entity::{build_player_entity, restore_vitals};
 pub(crate) use placement::MoveClock;
 pub(crate) use plausibility::{score_and_log_movement, MovementDelta};
 pub(crate) use position::{
@@ -535,8 +535,18 @@ pub(crate) fn teleport(
     instance_id: u64,
     pose: [f32; 4],
 ) -> Result<(), crate::actor::ActionRefusal> {
+    let instance_id = crate::raid_lockout::own_run(ctx, player_guid, map_id, instance_id)?;
+    // Another Shard's run may share this id, so only an arrival on this Shard takes a lockout.
+    let local_save = instance_id != 0
+        && crate::raid_lockout::save_of(ctx, map_id, instance_id).is_some()
+        && crate::native::directory::transfer_destination(ctx, player_guid, map_id, instance_id)
+            .is_none();
     leap(ctx, player_guid, map_id, instance_id, pose)?;
     crate::pvp::landed(ctx, player_guid);
+    // vmangos `DungeonMap::Add` binds an arrival after `CanEnter`, so a refused entry binds nothing.
+    if local_save {
+        crate::raid_lockout::lock_on_entry(ctx, player_guid, map_id, instance_id);
+    }
     Ok(())
 }
 
@@ -912,6 +922,10 @@ fn apply_movement(
     if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         return Ok(());
     }
+    // vmangos drops a packet for a mover the server moves.
+    if crate::spell::charm::moves_on_its_own(ctx, &mover) {
+        return Ok(());
+    }
 
     // Rooted landings still need fall damage; stop receipts and turning remain accepted.
     if movement.carries(movement_flags::STEERING)
@@ -943,6 +957,7 @@ fn apply_movement(
     let (grid_x, grid_y) = (mover.grid_x, mover.grid_y);
     mover.orientation = o;
     mover.movement_flags = movement.flags();
+    let rose = !mover.is_player() && mover.rise_on_move(mover.movement_flags);
     let boarding = crate::transport::passenger_moved(
         ctx,
         &mover,
@@ -963,7 +978,9 @@ fn apply_movement(
         && !movement.carries(movement_flags::ON_TRANSPORT)
         && !crate::combat::immune_to_environmental_damage(ctx, &mover)
     {
-        fall_dmg = fall_damage(movement.fall_time_ms(), mover.max_health);
+        let falling_ms =
+            crate::spell::knock_back::falling_ms(ctx, mover.guid, movement.fall_time_ms());
+        fall_dmg = fall_damage(falling_ms, mover.max_health);
         crate::native::environment::fall_damage(ctx, mover.guid, fall_dmg);
     }
     crossing.explore(ctx, &mut mover);
@@ -1012,7 +1029,7 @@ fn apply_movement(
         opcode,
         grid_x != old_gx || grid_y != old_gy,
         mover.movement_flags != old_flags,
-        mover.resting != old_resting || mover.health != old_health,
+        rose || mover.resting != old_resting || mover.health != old_health,
         drift_sq,
     ) {
         mover.update(ctx)
@@ -1045,8 +1062,9 @@ fn apply_movement(
     if moved && boarding == crate::transport::Boarding::Ashore {
         score_and_log_movement(ctx, &mover, &delta);
     }
-    // After the score, which forgives the report that ends a server leg.
+    // After the score, which forgives the report that ends a server leg or a knock back.
     crate::creatures::leg::drop_finished(ctx, &mover);
+    crate::spell::knock_back::landed(ctx, mover_guid, opcode, delta.flags);
     if moved {
         crate::battleground::moved(ctx, &mover);
     }
@@ -1128,7 +1146,7 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     }
 }
 
-const GRAVITY_YD_PER_S2: f32 = 19.29;
+pub(crate) const GRAVITY_YD_PER_S2: f32 = 19.29;
 
 // Client fall_time_ms includes jump ascent.
 fn fall_damage(fall_time_ms: u32, max_health: u32) -> u32 {

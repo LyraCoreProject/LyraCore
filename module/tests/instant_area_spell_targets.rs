@@ -2,12 +2,14 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
-use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
+use lyracore_shared::spatial::{grid_cell, grid_cell_id, GRID_CELL_SIZE, MAP_COORD_MAX};
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, T_AREA_ALLY, T_AREA_ENEMY, T_PARTY_AREA,
+    A_INERT, A_PERIODIC_DAMAGE, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES,
+    E_DAMAGE, E_HEAL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    T_PARTY_AREA, T_SELF, T_TARGET_ENEMY,
 };
 use support::{
-    event_rows, fence_subscription, leg, number, subscribe_with_fence, Field, Standalone,
+    event_rows, fence_subscription, leg, number, refused, subscribe_with_fence, Field, Standalone,
 };
 
 const CHARACTER: u64 = 1;
@@ -17,6 +19,28 @@ const CAPPED_BURST: u32 = 5_129_002;
 const CAPPED_TARGETS: u32 = 1;
 const PARTY_HEAL: u32 = 5_129_003;
 const FRIENDLY_HEAL: u32 = 5_129_004;
+const CONE_BURST: u32 = 5_129_005;
+const REAR_CONE_BURST: u32 = 5_129_006;
+const CASTER_AREA_BURST: u32 = 5_129_007;
+const SINGLE_BOLT: u32 = 5_129_008;
+const AREA_SORE: u32 = 5_129_009;
+// Tail Sweep 15847's spell_cone width: the 120 degrees behind the caster.
+const REAR_CONE_DEGREES: i16 = -120;
+// vmangos UnitDefines.h UNIT_FLAG_IMMUNE_TO_PLAYER.
+const IMMUNE_TO_PLAYER: u32 = 0x0000_0100;
+// vmangos UnitDefines.h UNIT_FLAG_NOT_SELECTABLE.
+const NOT_SELECTABLE: u32 = 0x0200_0000;
+const SWIPE_LIKE: u32 = 5_129_010;
+const MELEE_ABILITY_PROC: u32 = 5_129_011;
+const MELEE_ABILITY_STACK: u32 = 5_129_012;
+const HARMFUL_SPELL_PROC: u32 = 5_129_013;
+const HARMFUL_SPELL_STACK: u32 = 5_129_014;
+// vmangos PROC_FLAG_DEAL_MELEE_ABILITY and PROC_FLAG_DEAL_HARMFUL_SPELL.
+const DEAL_MELEE_ABILITY: u32 = 0x10;
+const DEAL_HARMFUL_SPELL: u32 = 0x1_0000;
+const DAMAGE_CLASS_MELEE: u8 = 2;
+// vmangos SPELL_ATTR_NO_ACTIVE_DEFENSE: the target cannot dodge, parry or block it.
+const NO_ACTIVE_DEFENSE: u32 = 0x0020_0000;
 const PARTY: u64 = 9_216;
 const AREA_RADIUS_YD: f32 = 10.0;
 // One wolf more than a cap of 20 units would hit.
@@ -176,6 +200,57 @@ fn an_instant_area_spell_with_max_affected_targets_hits_only_that_many_and_keeps
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_melee_area_spell_raises_the_melee_ability_flag_on_its_first_unit_only() {
+    let (shard, wolf) = stage("melee-area-first-unit");
+    let second = spawn_wolf(&shard, 2.0);
+    // Only the two wolves are the Character's enemies in the area.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {CHARACTER_FACTION} \
+         WHERE entry != {TEST_WOLF_ENTRY}"
+    ));
+    insert_burst(
+        &shard,
+        SWIPE_LIKE,
+        T_AREA_ENEMY,
+        &[
+            ("school_mask", &0x01),
+            ("damage_class", &DAMAGE_CLASS_MELEE),
+            ("attributes", &NO_ACTIVE_DEFENSE),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+    );
+    insert_proc(
+        &shard,
+        MELEE_ABILITY_PROC,
+        DEAL_MELEE_ABILITY,
+        MELEE_ABILITY_STACK,
+    );
+    insert_proc(
+        &shard,
+        HARMFUL_SPELL_PROC,
+        DEAL_HARMFUL_SPELL,
+        HARMFUL_SPELL_STACK,
+    );
+    // A Proc fires only from a request after the one that applied it.
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+
+    cast(&shard, SWIPE_LIKE);
+
+    assert!(health(&shard, wolf) < WOLF_HEALTH && health(&shard, second) < WOLF_HEALTH);
+    assert_eq!(
+        stacks(&shard, MELEE_ABILITY_STACK),
+        1,
+        "vmangos DoAllEffectOnTarget: the melee ability flag on the first unit only"
+    );
+    assert_eq!(
+        stacks(&shard, HARMFUL_SPELL_STACK),
+        1,
+        "the second unit gives its attacker a harmful spell hit instead"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_party_area_spell_heals_the_casters_group_and_spares_every_other_unit() {
     let (shard, wolf) = stage("party-area-group");
     let member = provision_group_member(&shard);
@@ -258,6 +333,224 @@ fn an_instant_area_spell_hits_a_walking_creature_where_its_leg_has_taken_it() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_cone_hits_the_enemies_ahead_within_its_radius_and_spares_the_rest() {
+    let (shard, ahead) = stage("cone-ahead");
+    let [behind, aside, beyond] = [2.0, 2.0, 2.0].map(|offset| spawn_wolf(&shard, offset));
+    let (x, y) = face_east(&shard);
+    move_unit(&shard, ahead, (x + 4.0, y));
+    move_unit(&shard, behind, (x - 4.0, y));
+    // 45 degrees off the facing, outside the 60 degree cone of a spell without a spell_cone row.
+    move_unit(&shard, aside, (x + 3.0, y + 3.0));
+    move_unit(&shard, beyond, (x + AREA_RADIUS_YD + 4.0, y));
+
+    cast(&shard, CONE_BURST);
+
+    assert!(health(&shard, ahead) < WOLF_HEALTH, "vmangos PUSH_IN_CONE");
+    assert_eq!(
+        [behind, aside, beyond].map(|guid| health(&shard, guid)),
+        [WOLF_HEALTH; 3],
+        "a unit behind, beside or past the radius is spared"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creatures_cone_named_at_a_friendly_unselectable_unit_still_hits_the_enemies_in_it() {
+    let (shard, breather) = stage("cone-named-friend");
+    let named = spawn_wolf(&shard, 2.0);
+    let (x, y) = face_east(&shard);
+    move_unit(&shard, breather, (x - 4.0, y));
+    move_unit(&shard, named, (x - 2.0, y + 0.5));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET orientation = 0.0 WHERE guid = {breather}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {NOT_SELECTABLE} WHERE guid = {named}"
+    ));
+    let before = health(&shard, CHARACTER);
+
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &breather.to_string(),
+            &CONE_BURST.to_string(),
+            &named.to_string(),
+        ],
+    );
+
+    assert!(
+        health(&shard, CHARACTER) < before,
+        "vmangos CheckCast judges the named unit of an explicit negative target only"
+    );
+    assert_eq!(health(&shard, named), WOLF_HEALTH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_cone_with_a_negative_spell_cone_width_hits_only_behind_the_caster() {
+    let (shard, ahead) = stage("cone-behind");
+    let behind = spawn_wolf(&shard, 2.0);
+    let (x, y) = face_east(&shard);
+    move_unit(&shard, ahead, (x + 4.0, y));
+    move_unit(&shard, behind, (x - 4.0, y));
+
+    cast(&shard, REAR_CONE_BURST);
+
+    assert_eq!(health(&shard, ahead), WOLF_HEALTH);
+    assert!(
+        health(&shard, behind) < WOLF_HEALTH,
+        "vmangos PUSH_IN_CONE: a negative angle is the cone behind"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_enemy_area_around_the_caster_hits_every_enemy_near_it_whatever_unit_the_cast_names() {
+    let (shard, ahead) = stage("caster-area");
+    let [behind, named] = [2.0, 2.0].map(|offset| spawn_wolf(&shard, offset));
+    let (x, y) = face_east(&shard);
+    move_unit(&shard, ahead, (x + 4.0, y));
+    move_unit(&shard, behind, (x - 4.0, y));
+    move_unit(&shard, named, (x + AREA_RADIUS_YD + 4.0, y));
+
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &CHARACTER.to_string(),
+            &CASTER_AREA_BURST.to_string(),
+            &named.to_string(),
+        ],
+    );
+
+    assert!(health(&shard, ahead) < WOLF_HEALTH);
+    assert!(health(&shard, behind) < WOLF_HEALTH);
+    assert_eq!(
+        health(&shard, named),
+        WOLF_HEALTH,
+        "vmangos PUSH_SELF_CENTER measures from the caster, not the named unit"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_instant_area_spell_spares_a_unit_behind_a_wall() {
+    let (shard, sheltered) = stage("instant-area-wall");
+    let exposed = spawn_wolf(&shard, 2.0);
+    let (x, y) = face_east(&shard);
+    move_unit(&shard, sheltered, (x + 6.0, y));
+    move_unit(&shard, exposed, (x - 4.0, y));
+    shard.assert_call("debug_raise_wall", &[&CHARACTER.to_string(), "3.0"]);
+
+    cast(&shard, AREA_BURST);
+
+    assert_eq!(
+        health(&shard, sheltered),
+        WOLF_HEALTH,
+        "vmangos SpellNotifierCreatureAndPlayer: IsWithinLOSInMap"
+    );
+    assert!(health(&shard, exposed) < WOLF_HEALTH);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_instant_area_spell_spares_a_character_in_godmode() {
+    let (shard, wolf) = stage("instant-area-godmode");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = true WHERE guid = {CHARACTER}"
+    ));
+    let cast_by_wolf = || {
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[&wolf.to_string(), &AREA_SORE.to_string(), &wolf.to_string()],
+        );
+    };
+
+    cast_by_wolf();
+    assert_eq!(
+        sores(&shard, CHARACTER),
+        0,
+        "vmangos IsTargetableBy refuses a harmful spell on a game master"
+    );
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET godmode = false WHERE guid = {CHARACTER}"
+    ));
+    cast_by_wolf();
+    assert_eq!(sores(&shard, CHARACTER), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_single_target_spell_is_refused_on_a_creature_immune_to_players_that_an_area_spares() {
+    let (shard, wolf) = stage("single-target-immune-to-players");
+    let immune = spawn_wolf(&shard, 2.0);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {IMMUNE_TO_PLAYER} WHERE guid = {immune}"
+    ));
+
+    refused(
+        &shard,
+        "debug_force_cast_at",
+        &[
+            &CHARACTER.to_string(),
+            &SINGLE_BOLT.to_string(),
+            &immune.to_string(),
+        ],
+        "targets enemies",
+    );
+    cast(&shard, AREA_BURST);
+
+    assert_eq!(
+        health(&shard, immune),
+        WOLF_HEALTH,
+        "vmangos CheckCast: IsValidAttackTarget fails with SPELL_FAILED_BAD_TARGETS"
+    );
+    let after_area = health(&shard, wolf);
+    assert!(after_area < WOLF_HEALTH);
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &CHARACTER.to_string(),
+            &SINGLE_BOLT.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+    assert!(health(&shard, wolf) < after_area);
+}
+
+/// Faces the Character along +X and returns where it stands.
+fn face_east(shard: &Standalone) -> (f32, f32) {
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET orientation = 0.0 WHERE guid = {CHARACTER}"
+    ));
+    let row = shard
+        .query_rows(&format!(
+            "SELECT x, y FROM game_world_entity WHERE guid = {CHARACTER}"
+        ))
+        .remove(0);
+    (number(&row, "x"), number(&row, "y"))
+}
+
+// The area finds units by their packed cell, so a move must update it with the position.
+fn move_unit(shard: &Standalone, guid: u64, (x, y): (f32, f32)) {
+    let (grid_x, grid_y) = grid_cell(x, y);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {x}, y = {y}, grid_x = {grid_x}, grid_y = {grid_y}, \
+         cell = {} WHERE guid = {guid}",
+        grid_cell_id(grid_x, grid_y)
+    ));
+}
+
+fn sores(shard: &Standalone, guid: u64) -> usize {
+    shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {AREA_SORE}"
+        ))
+        .len()
+}
+
 fn stand(shard: &Standalone, guid: u64, x: f32, y: f32, z: f32) {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET x = {x}, y = {y}, z = {z} WHERE guid = {guid}"
@@ -299,12 +592,26 @@ fn stage(name: &str) -> (Standalone, u64) {
     factions(&shard);
     set_faction(&shard, CHARACTER, CHARACTER_FACTION);
     let wolf = spawn_wolf(&shard, 1.0);
-    insert_burst(&shard, AREA_BURST, &[]);
+    insert_burst(&shard, AREA_BURST, T_AREA_ENEMY, &[]);
     insert_burst(
         &shard,
         CAPPED_BURST,
+        T_AREA_ENEMY,
         &[("max_affected_targets", &CAPPED_TARGETS)],
     );
+    insert_burst(&shard, CONE_BURST, T_CONE_ENEMY, &[]);
+    insert_burst(&shard, REAR_CONE_BURST, T_CONE_ENEMY, &[]);
+    shard.insert_row(
+        "game_spell_cone",
+        &[
+            ("spell_id", &REAR_CONE_BURST),
+            ("cone_degrees", &REAR_CONE_DEGREES),
+            ("turn_degrees", &0_i16),
+        ],
+    );
+    insert_burst(&shard, CASTER_AREA_BURST, T_AREA_ENEMY_AT_CASTER, &[]);
+    insert_burst(&shard, SINGLE_BOLT, T_TARGET_ENEMY, &[]);
+    insert_sore(&shard);
     insert_heal(&shard, PARTY_HEAL, T_PARTY_AREA);
     insert_heal(&shard, FRIENDLY_HEAL, T_AREA_ALLY);
     (shard, wolf)
@@ -478,7 +785,7 @@ fn spawn_wolf(shard: &Standalone, offset: f32) -> u64 {
 }
 
 // No range check and no speed, so no flight; CAST_FLAG_IGNORE_RESISTANCES never misses.
-fn insert_burst(shard: &Standalone, spell_id: u32, extra: &[Field]) {
+fn insert_burst(shard: &Standalone, spell_id: u32, target: u8, extra: &[Field]) {
     let name = format!("Instant area fixture {spell_id}");
     let mut spell_row: Vec<Field> = vec![
         ("spell_id", &spell_id),
@@ -490,6 +797,7 @@ fn insert_burst(shard: &Standalone, spell_id: u32, extra: &[Field]) {
         ("cooldown_ms", &0),
         ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
     ];
+    spell_row.retain(|(column, _)| !extra.iter().any(|(given, _)| given == column));
     spell_row.extend_from_slice(extra);
     shard.insert_row("game_spell", &spell_row);
     shard.insert_row(
@@ -498,11 +806,93 @@ fn insert_burst(shard: &Standalone, spell_id: u32, extra: &[Field]) {
             ("id", &packed_spell_effect_id(spell_id, 0)),
             ("spell_id", &spell_id),
             ("kind", &E_DAMAGE),
-            ("target", &T_AREA_ENEMY),
+            ("target", &target),
             ("base_points", &10),
             ("radius_yd", &AREA_RADIUS_YD),
         ],
     );
+}
+
+// An instant area Aura that lasts a minute, so its row stays to be counted.
+fn insert_sore(shard: &Standalone) {
+    let name = format!("Instant area Aura fixture {AREA_SORE}");
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &AREA_SORE),
+            ("name", &name),
+            ("school_mask", &0x20),
+            ("range_yd", &0),
+            ("is_negative", &true),
+            ("gcd_ms", &0),
+            ("cooldown_ms", &0),
+            ("duration_ms", &60_000),
+            ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(AREA_SORE, 0)),
+            ("spell_id", &AREA_SORE),
+            ("kind", &A_PERIODIC_DAMAGE),
+            ("target", &T_AREA_ENEMY),
+            ("base_points", &1),
+            ("period_ms", &3_000),
+            ("radius_yd", &AREA_RADIUS_YD),
+        ],
+    );
+}
+
+/// The Character holds a Proc on `proc_flags` that always adds a stack of `stack_spell` to it.
+fn insert_proc(shard: &Standalone, spell_id: u32, proc_flags: u32, stack_spell: u32) {
+    insert_buff(
+        shard,
+        spell_id,
+        &[("proc_flags", &proc_flags), ("proc_chance", &100u8)],
+    );
+    insert_buff(shard, stack_spell, &[("max_stacks", &10u8)]);
+    for (id, kind, trigger_spell) in [
+        (spell_id, A_PROC_TRIGGER, stack_spell),
+        (stack_spell, A_INERT, 0),
+    ] {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("trigger_spell", &trigger_spell),
+            ],
+        );
+    }
+    cast(shard, spell_id);
+    assert_eq!(stacks(shard, spell_id), 1, "the Proc must land");
+}
+
+fn insert_buff(shard: &Standalone, spell_id: u32, extra: &[Field]) {
+    let name = format!("Melee area proc fixture {spell_id}");
+    let mut spell_row: Vec<Field> = vec![
+        ("spell_id", &spell_id),
+        ("name", &name),
+        ("is_negative", &false),
+        ("duration_ms", &600_000),
+        ("gcd_ms", &0),
+        ("cooldown_ms", &0),
+    ];
+    spell_row.extend_from_slice(extra);
+    shard.insert_row("game_spell", &spell_row);
+}
+
+fn stacks(shard: &Standalone, spell_id: u32) -> u32 {
+    shard
+        .query_rows(&format!(
+            "SELECT stacks FROM game_aura WHERE target_guid = {CHARACTER} \
+             AND spell_id = {spell_id}"
+        ))
+        .first()
+        .map_or(0, |row| number(row, "stacks"))
 }
 
 fn cast(shard: &Standalone, spell_id: u32) {

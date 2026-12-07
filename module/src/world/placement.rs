@@ -11,9 +11,11 @@ pub(crate) enum MoveClock {
 }
 
 impl MoveClock {
-    /// Native World Sessions supply client time; bots and creatures use the Realm Clock.
+    /// Native World Sessions supply client time, and a possessor's client the time of the unit it
+    /// possesses; bots and other creatures use the Realm Clock.
     pub(crate) fn realm(ctx: &ReducerContext, mover: &WorldEntity, now_ms: u32) -> Self {
-        if mover.is_player() && crate::native::has_world_session(ctx, mover.guid) {
+        let possessed = mover.unit_flags & lyracore_shared::constants::unit_flags::POSSESSED != 0;
+        if possessed || (mover.is_player() && crate::native::has_world_session(ctx, mover.guid)) {
             Self::Unchanged
         } else {
             Self::At(now_ms)

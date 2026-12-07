@@ -140,6 +140,15 @@ pub(super) fn area_trigger(source: &(impl TableRows + ?Sized)) -> Result<TableLo
     )
 }
 
+/// vmangos `GetWorldSafeLocFacing`: WorldSafeLocs.dbc has no orientation.
+pub(super) fn safe_loc_facings(source: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, f32>> {
+    let mut facings = BTreeMap::new();
+    for row in source.rows("world_safe_locs_facing")?.iter() {
+        facings.insert(row.number::<u32>("id")?, finite(row, "orientation")?);
+    }
+    Ok(facings)
+}
+
 pub(super) fn skill_ability(source: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
     use Kind::*;
     translated(
@@ -218,22 +227,16 @@ pub(crate) fn findings(source: &impl TableRows) -> Result<serde_json::Value> {
             .collect::<Result<Vec<_>>>()?;
         findings.push(serde_json::json!({"code":code,"classification":"unsupported","occurrences":ids.len(),"source_ids":ids}));
     }
-    for (column, code, sentinel) in [
-        ("player_limit", "dbc.map-player-limit", 0),
-        ("reset_delay", "dbc.map-reset-delay", 0),
-        ("ghost_entrance_map", "dbc.map-ghost-entrance", -1),
-    ] {
-        let ids = source
-            .rows("map_template")?
-            .iter()
-            .filter_map(|row| match row.number::<i32>(column) {
-                Ok(value) if value == sentinel => None,
-                Ok(_) => Some(row.number::<u32>("entry")),
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<Result<Vec<_>>>()?;
-        findings.push(serde_json::json!({"code":code,"classification":"unsupported","occurrences":ids.len(),"source_ids":ids}));
-    }
+    let ids = source
+        .rows("map_template")?
+        .iter()
+        .filter_map(|row| match row.number::<i32>("ghost_entrance_map") {
+            Ok(-1) => None,
+            Ok(_) => Some(row.number::<u32>("entry")),
+            Err(error) => Some(Err(error)),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    findings.push(serde_json::json!({"code":"dbc.map-ghost-entrance","classification":"unsupported","occurrences":ids.len(),"source_ids":ids}));
     Ok(
         serde_json::json!({"format_version":1,"source":"vmangos","family":"dbc","patch":crate::source_selection::PATCH,"client_build":crate::source_selection::CLIENT_BUILD,"findings":findings}),
     )
@@ -296,6 +299,16 @@ pub(crate) mod tests {
             CREATE TABLE skill_line_ability (id INTEGER,build INTEGER,spell_id INTEGER,skill_id INTEGER,race_mask INTEGER,class_mask INTEGER,req_skill_value INTEGER,learn_on_get_skill INTEGER,max_value INTEGER,min_value INTEGER,req_train_points INTEGER,PRIMARY KEY(id,build)); INSERT INTO skill_line_ability VALUES(1,5875,10,20,3,4,5,2,100,75,15);
             CREATE TABLE taxi_nodes (id INTEGER,build INTEGER,map_id INTEGER,x REAL,y REAL,z REAL,name TEXT,mount_creature_id1 INTEGER,mount_creature_id2 INTEGER,PRIMARY KEY(id,build)); INSERT INTO taxi_nodes VALUES (1,5875,0,1,2,3,'Source',100,200),(1,6000,0,9,9,9,'Future',1,2);").unwrap();
         WorldSource::fixture(connection)
+    }
+
+    #[test]
+    fn a_safe_location_takes_the_source_facing() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch("CREATE TABLE world_safe_locs_facing (id INTEGER PRIMARY KEY, orientation REAL); INSERT INTO world_safe_locs_facing VALUES (105, 2.72271);")
+            .unwrap();
+        let facings = safe_loc_facings(&WorldSource::fixture(connection)).unwrap();
+        assert_eq!(facings, BTreeMap::from([(105, 2.72271)]));
     }
 
     #[test]
