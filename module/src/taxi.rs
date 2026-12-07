@@ -1282,6 +1282,7 @@ fn land_flight(
         },
     );
     crate::native::taxi::landed(ctx, character_guid);
+    crate::pvp::landed(ctx, character_guid);
 }
 
 pub(crate) fn is_in_flight(ctx: &ReducerContext, character_guid: u64) -> bool {

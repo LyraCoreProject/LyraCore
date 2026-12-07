@@ -30,7 +30,7 @@ pub struct PvpFlagTimer {
     pub in_enforced_zone: bool,
 }
 
-/// The countdown time left while a far teleport keeps the Character out of the world.
+/// The countdown time left while a far teleport or a Transfer keeps the Character out of the world.
 #[table(accessor = game_pvp_countdown_pause)]
 pub struct PvpCountdownPause {
     #[primary_key]
@@ -194,24 +194,24 @@ pub(crate) fn update_zone(
 }
 
 /// Restores the saved PvP Flag and `PVP_DESIRED`, then runs the zone check, before viewers build
-/// the CREATE. A WorldPort resumes the countdown its far teleport paused, as vmangos
-/// `Player::Update` counts it only in world. Any other entry starts a fresh countdown, as vmangos
+/// the CREATE. With `resume_paused`, an arrival resumes the paused countdown, as vmangos
+/// `Player::Update` counts it only in world. Without it the countdown starts fresh, as vmangos
 /// `Player::LoadFromDB` calls `UpdatePvP(true)`.
 pub(crate) fn enter_world(
     ctx: &ReducerContext,
     saved: &Character,
     character: &mut WorldEntity,
-    world_port: bool,
+    resume_paused: bool,
 ) {
     let timers = ctx.db.game_pvp_flag_timer();
-    if !world_port {
+    if !resume_paused {
         timers.character_guid().delete(character.guid);
     }
     let pauses = ctx.db.game_pvp_countdown_pause();
     let paused = pauses
         .character_guid()
         .find(character.guid)
-        .filter(|_| world_port);
+        .filter(|_| resume_paused);
     pauses.character_guid().delete(character.guid);
     if saved.pvp_desired {
         character.player_flags |= player_flags::PVP_DESIRED;
@@ -230,7 +230,13 @@ pub(crate) fn enter_world(
     crate::honor::enter_world(ctx, character);
 }
 
-/// Stops the countdown of a Character that leaves the world on a far teleport.
+/// Whether a countdown stopped by [`pause_countdown`] still waits for its arrival.
+pub(crate) fn countdown_paused(ctx: &ReducerContext, character_guid: u64) -> bool {
+    let pauses = ctx.db.game_pvp_countdown_pause();
+    pauses.character_guid().find(character_guid).is_some()
+}
+
+/// Stops the countdown of a Character that leaves the world on a far teleport or a Transfer.
 pub(crate) fn pause_countdown(ctx: &ReducerContext, character_guid: u64) {
     let timers = ctx.db.game_pvp_flag_timer();
     let Some(timer) = timers.character_guid().find(character_guid) else {
@@ -257,8 +263,8 @@ pub(crate) fn pause_countdown(ctx: &ReducerContext, character_guid: u64) {
     });
 }
 
-/// vmangos `DELAYED_CAST_HONORLESS_TARGET`: a teleport or WorldPort that lands a living Character
-/// in a PvP-enforced area casts 2479.
+/// vmangos `DELAYED_CAST_HONORLESS_TARGET` and `FlightPathMovementGenerator::Finalize`: an arrival
+/// by teleport, WorldPort or taxi of a living Character in a PvP-enforced area casts 2479.
 pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
     let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
