@@ -40,7 +40,13 @@ symbol = "create"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/GMTicketHandler.cpp"
 
 [[known_gaps]]
-description = "An Operator cannot assign, view-mark, escalate or comment on a ticket, so SMSG_GMTICKET_GETTICKET always reports it as not escalated and not opened by a GM. Of the 24 handlers in vmangos TicketCommands.cpp, 16 have no Operator equivalent: AssignTo, UnAssign, Comment, Escalate, ListEscalated, ListClosed, DeleteById, Reset, ResponseReset, ResponseAppend, ResponseAppendLn, Notify, Counter, Next, Previous and Reload."
+description = "A GM-level Account has no .ticket dot-commands in game: none of the 24 command handlers in vmangos TicketCommands.cpp is offered. The Operator reducers and spacetime sql are the only way to a ticket."
+path = "module/src/gm.rs"
+symbol = "parse_gm_command"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"
+
+[[known_gaps]]
+description = "A ticket has no assigned, viewed, escalated or comment state, so SMSG_GMTICKET_GETTICKET always reports it as not escalated and not opened by a GM. 16 of the 24 command handlers in vmangos TicketCommands.cpp have no counterpart even through the Operator: AssignTo, UnAssign, Comment, Escalate, ListEscalated, ListClosed, DeleteById, Reset, ResponseReset, ResponseAppend, ResponseAppendLn, Notify, Counter, Next, Previous and Reload."
 path = "module/src/native/ticket.rs"
 symbol = "ticket_packet"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Commands/TicketCommands.cpp"
@@ -52,9 +58,15 @@ symbol = "close_gm_ticket"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/GMTicketMgr.cpp"
 
 [[known_gaps]]
-description = "A split Realm has one ticket queue on each World Shard. set_gm_ticket_system changes one Shard, close_gm_ticket and complete_gm_ticket must run on the Shard that holds the Character, the oldest-ticket and last-change ages cover that Shard only, and two Shards can give the same ticket number."
+description = "A split Realm has one ticket queue on each World Shard. set_gm_ticket_system changes one Shard, close_gm_ticket and complete_gm_ticket must run on the Shard that holds the Character, and the oldest-ticket and last-change ages cover that Shard only."
 path = "module/src/native/ticket.rs"
 symbol = "set_gm_ticket_system"
+evidence = "module/src/native/ticket.rs"
+
+[[known_gaps]]
+description = "A ticket carried by Transfer keeps its ticket_number, which the destination's own sequence also hands out, so two tickets on one Shard can hold the same number and both read 'Customer ticket #N completed.' once completed. The oldest-ticket age in SMSG_GMTICKET_GETTICKET is the last-modified age of the open ticket with the lowest ticket_number, so after a Transfer it compares numbers from two sequences and can report a newer ticket's age instead of the oldest one's."
+path = "module/src/native/ticket.rs"
+symbol = "ticket_packet"
 evidence = "module/src/native/ticket.rs"
 
 [[known_gaps]]

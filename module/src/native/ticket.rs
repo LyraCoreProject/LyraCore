@@ -25,7 +25,7 @@ const ANSWERED: &str = "Your ticket has been edited with a response.";
 pub struct GmTicket {
     #[primary_key]
     pub character_guid: u64,
-    /// The number a completed ticket shows. It travels with the row, so Shards can repeat one.
+    /// The number a completed ticket shows. Transfer carries it, so a Shard can hold one twice.
     #[auto_inc]
     pub ticket_number: u64,
     pub category: u8,
