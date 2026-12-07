@@ -1252,6 +1252,16 @@ fn clear_flight(ctx: &ReducerContext, player: WorldEntity) {
     crate::native::taxi::aborted(ctx, character_guid, mounted);
 }
 
+/// Ends the Character's flight where it is, if it is in the world and flying.
+pub(crate) fn end_flight(ctx: &ReducerContext, character_guid: u64) {
+    if !is_in_flight(ctx, character_guid) {
+        return;
+    }
+    if let Some(player) = ctx.db.game_world_entity().guid().find(character_guid) {
+        clear_flight(ctx, player);
+    }
+}
+
 fn exact_landing(destination: &GameTaxiNode, orientation: f32) -> LandingPosition {
     LandingPosition {
         map_id: destination.map_id,
@@ -1282,6 +1292,7 @@ fn land_flight(
         },
     );
     crate::native::taxi::landed(ctx, character_guid);
+    crate::pvp::landed(ctx, character_guid);
 }
 
 pub(crate) fn is_in_flight(ctx: &ReducerContext, character_guid: u64) -> bool {

@@ -256,6 +256,14 @@ fn resolve_in_pass(
         launched,
     );
     modifier_charges.spend(ctx);
+    // An item target is no unit, so its OPEN_LOCK effect lands outside the target pass.
+    crate::items::unlock_item_target(
+        ctx,
+        caster_guid,
+        effects,
+        request.item_target,
+        request.cast_item,
+    );
 
     // vmangos Spell::TakeCastItem runs after SMSG_SPELL_GO and the effects.
     if let Some((item_guid, item_use)) = cast_item.filter(|_| !plan_takes_cast_item) {
@@ -2273,7 +2281,19 @@ impl GateCheck<'_> {
                 })
             }
             CastGate::ItemTarget => {
-                check_item_target(ctx, caster.guid, effects, request.item_target)
+                check_item_target(ctx, caster.guid, effects, request.item_target)?;
+                let resolves = matches!(
+                    self.run,
+                    GateRun::Resolve(CastPhase::Start | CastPhase::Completion)
+                );
+                crate::items::check_item_lock(
+                    ctx,
+                    caster.guid,
+                    effects,
+                    request.item_target,
+                    request.cast_item,
+                    resolves,
+                )
             }
             CastGate::RangedWeapon => {
                 if caster.is_player() && is_ranged_weapon_strike(hdr, effects) {

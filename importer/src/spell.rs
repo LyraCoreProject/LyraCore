@@ -488,6 +488,8 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
         E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
         E_SEND_EVENT => (misc as i32, P_RAW),
+        // The LockType.dbc id of the locks it opens.
+        E_OPEN_LOCK => (misc as i32, P_RAW),
         _ => (0, P_NONE),
     }
 }
@@ -4876,6 +4878,11 @@ pub(crate) mod tests {
             correct_script_effect_kind("Summon Imp", E_SUMMON_PET, AuraMod::default()),
             E_SUMMON_PET
         );
+    }
+
+    #[test]
+    fn an_open_lock_effect_keeps_its_lock_type_in_p0() {
+        assert_eq!(resolve_instant_params(E_OPEN_LOCK, 1, 0), (1, P_RAW));
     }
 
     #[test]

@@ -1165,6 +1165,19 @@ Then run `debug_repair_after_publish`, which recomputes each sheet and so fills
 `game_pending_spell_impact` gains a `by_caster` index, which SpacetimeDB builds in the publish. No
 reimport or repair is needed.
 
+### Lockpicking and gift wrap migration
+
+`game_item_dynflags` (Character-owned) and `game_item_wrapper` (Row Loader table of the `items`
+family) are new tables. No column is added and no table removed, so World Sessions stay connected,
+and `debug_repair_after_publish` is not needed.
+
+Reimport the `items` and `spell` families. Until then wrapping answers "item not found", and Pick
+Lock and a skeleton key answer "bad targets" on every lockbox, because an old OPEN_LOCK effect names
+no lock type.
+
+`game_item_dynflags` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. An older destination refuses a
+blob that names it, so update every World Shard before moving active World Sessions.
+
 ### Party area Aura migration
 
 The private `game_area_aura_source` and `game_area_aura_copy` tables start empty. Run
@@ -1172,6 +1185,12 @@ The private `game_area_aura_source` and `game_area_aura_copy` tables start empty
 until then such an Aura stays on its caster alone. Reimport `spell` to set
 `CAST_FLAG_PET_AREA_AURA` on the effect 119 spells; until then they spread to the owner's Subgroup
 like a party Aura ([Area Auras](schema.md#area-auras)).
+
+### Periodic tick wake migration
+
+The scheduled `game_periodic_tick_schedule` table is new and starts empty; the publish disconnects
+no client. A periodic Aura held at the publish ticks at the next Aura pass, up to a second late, and
+that tick arms the wake. No reimport or repair is needed.
 
 ### Pet autocast migration
 
