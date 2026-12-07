@@ -1,7 +1,7 @@
 schema_version = 1
 id = "trainer_purchases"
 system = "trainers"
-scope = "A Character can browse and buy spells from a trainer when eligible."
+scope = "A Character can browse and buy spells from a trainer when eligible. A purchase that passes its checks dismounts the Character; a refused one leaves it mounted."
 requests = ["0x01B0", "0x01B2"]
 replies = []
 dependencies = []
@@ -30,6 +30,7 @@ tests = [
     { path = "module/tests/trainer_professions.rs", function = "a_skill_line_offer_lists_and_enforces_its_required_spell", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "journeyman_riding_is_bought_after_apprentice_riding_taught_its_spell", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_character_holding_only_the_apprentice_riding_skill_still_buys_journeyman", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_trainer_purchase_dismounts_the_buyer_and_a_refused_one_leaves_it_mounted", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -41,7 +42,7 @@ symbol = "WorldSession::HandleTrainerListOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "A trainer purchase leaves the Character mounted. vmangos HandleTrainerBuySpellOpcode removes every SPELL_AURA_MOUNTED Aura once the purchase passes its checks; 126 spells in the World Source apply that Aura."
-path = "module/src/native/trainer.rs"
-symbol = "receive"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp#L321"
+description = "A trainer casts nothing at a purchase, so no client sees a cast. vmangos casts the offered spell from the trainer at the buyer, or from the buyer when its SpellVisual is 222: of the 1815 offered wrapper spells, 1806 have SpellVisual 107 and 9 have 222."
+path = "module/src/trainer.rs"
+symbol = "apply_trainer_buy"
+evidence = "vmangos WorldSession::HandleTrainerBuySpellOpcode at d9173eca3ea08dd985c52dabbcc826898d1d0b77; npc_trainer, npc_trainer_template and spell_template at build 5875 in the pinned World Source."

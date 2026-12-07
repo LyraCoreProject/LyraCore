@@ -26,7 +26,16 @@ fn fixture(name: &str) -> Standalone {
     shard.assert_call("debug_set_level", &[RIDER, "20"]);
     shard.assert_call("debug_set_money", &[RIDER, "1000"]);
     shard.assert_call("debug_grant_item", &[RIDER, REINS, "1"]);
+    require_on_reins(&shard, 762, 75);
     shard
+}
+
+// A real mount item names its riding skill; the shared fixture reins stay a plain Item.
+fn require_on_reins(shard: &Standalone, skill_line: u32, rank: u32) {
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET required_skill = {skill_line}, required_skill_rank = {rank} \
+         WHERE entry = {FIXTURE_REINS}"
+    ));
 }
 
 fn bind_session(shard: &Standalone) {
@@ -87,7 +96,7 @@ fn an_untrained_mount_refusal_keeps_the_item_vitals_and_auras_unchanged() {
     );
     assert!(!refused.status.success(), "{text}");
     assert!(
-        text.contains(lyracore_shared::item::ItemRefusal::NotRightNow.as_tag()),
+        text.contains(lyracore_shared::item::ItemRefusal::NoProficiency.as_tag()),
         "{text}"
     );
     assert_eq!(reins(&shard), items);
@@ -307,4 +316,26 @@ fn world_entry_preserves_godmode_and_the_unmounted_speed_multiplier() {
         assert_eq!(durable[0]["pending_godmode"], "true");
         assert_eq!(durable[0]["pending_run_speed_mult_bp"], "15000");
     }
+}
+
+// vmangos item 16338 asks for the old Horse Riding line 148, not Riding 762.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_mount_item_naming_an_old_riding_line_ignores_the_riding_skill() {
+    let shard = fixture("mount-racial-line");
+    train_riding(&shard);
+    require_on_reins(&shard, 148, 1);
+    let items = reins(&shard);
+
+    let refused = shard.call("gw_use_item", &[&actor(RIDER), &items[0]["slot"]]);
+    assert!(
+        String::from_utf8_lossy(&refused.stderr)
+            .contains(lyracore_shared::item::ItemRefusal::NoProficiency.as_tag()),
+        "{refused:?}"
+    );
+    assert!(mount_auras(&shard).is_empty());
+
+    shard.assert_call("debug_set_skill", &[RIDER, "148", "1"]);
+    use_reins(&shard);
+    assert_eq!(mount_auras(&shard).len(), 2);
 }

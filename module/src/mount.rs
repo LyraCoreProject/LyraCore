@@ -1,13 +1,10 @@
 use spacetimedb::ReducerContext;
 
 use crate::game_aura;
-use crate::game_player_skill;
-use crate::game_skill_ability;
 use crate::game_world_entity;
 use crate::spell::{CastGateRefusal, CastRefusalReason, A_MOD_SPEED, A_MOUNTED, SPEED_MOUNTED};
 use crate::SpellEffect;
 use crate::WorldEntity;
-use lyracore_shared::race_class::{mask_admits, ZeroMask};
 
 pub(crate) fn mount_aura_moves_mount(eff_kind: u8, eff_p0: i32) -> bool {
     eff_kind == A_MOUNTED || (eff_kind == A_MOD_SPEED && eff_p0 == SPEED_MOUNTED as i32)
@@ -80,29 +77,6 @@ pub(crate) fn restore_mount_on_rebuild(ctx: &ReducerContext, guid: u64) {
     }
 }
 
-fn rank_satisfies(rank: u16, min_skill: i32) -> bool {
-    i32::from(rank) >= min_skill.max(0)
-}
-
-fn trained_for_spell(ctx: &ReducerContext, guid: u64, spell_id: u32, race: u8, class: u8) -> bool {
-    let abilities = ctx.db.game_skill_ability();
-    ctx.db
-        .game_player_skill()
-        .by_character()
-        .filter(&guid)
-        .any(|learned| {
-            abilities
-                .by_skill_line()
-                .filter(&learned.skill_line)
-                .any(|a| {
-                    a.spell_id == spell_id
-                        && mask_admits(a.race_mask, race, ZeroMask::AdmitsAll)
-                        && mask_admits(a.class_mask, class, ZeroMask::AdmitsAll)
-                        && rank_satisfies(learned.current, a.min_skill)
-                })
-        })
-}
-
 pub(crate) fn indoor_check_is_due(old_move_ms: u32, move_time_ms: u32) -> bool {
     move_time_ms / 100 != old_move_ms / 100
 }
@@ -123,17 +97,14 @@ fn is_submerged_here(ctx: &ReducerContext, entity: &WorldEntity) -> bool {
     crate::terrain::is_submerged(at.z, level, entity.movement_flags)
 }
 
+/// Asks no riding skill, as vmangos `Spell::CheckCast`: the mount item's required skill does.
 pub(crate) fn check_mount_cast(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     effects: &[SpellEffect],
-    spell_id: u32,
 ) -> Result<(), CastGateRefusal> {
     if !effects.iter().any(|e| e.kind == A_MOUNTED) || !caster.is_player() {
         return Ok(());
-    }
-    if !trained_for_spell(ctx, caster.guid, spell_id, caster.race(), caster.class()) {
-        return Err(format!("spell {spell_id} requires riding training").into());
     }
     if caster.dead || caster.player_flags & lyracore_shared::constants::player_flags::GHOST != 0 {
         return Err(CastGateRefusal::other(

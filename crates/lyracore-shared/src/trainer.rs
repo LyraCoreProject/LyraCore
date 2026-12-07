@@ -150,15 +150,25 @@ pub fn learn_target_trigger(kind: u8, trigger_spell: u32) -> Option<u32> {
     (trigger_spell != 0 && kind == crate::spell::taxonomy::E_LEARN_SPELL).then_some(trigger_spell)
 }
 
-pub fn resolve_learn_target(spell_id: u32, effects: impl IntoIterator<Item = LearnEffect>) -> u32 {
-    effects
+/// Every spell a wrapper teaches, in effect order. Never empty: a plain spell teaches itself.
+pub fn learn_targets(spell_id: u32, effects: impl IntoIterator<Item = LearnEffect>) -> Vec<u32> {
+    let mut taught: Vec<_> = effects
         .into_iter()
         .filter_map(|effect| {
             learn_target_trigger(effect.kind, effect.trigger_spell)
                 .map(|target| (effect.index, effect.id, target))
         })
-        .min_by_key(|&(index, id, _)| (index, id))
-        .map_or(spell_id, |(_, _, target)| target)
+        .collect();
+    if taught.is_empty() {
+        return vec![spell_id];
+    }
+    taught.sort_unstable();
+    taught.into_iter().map(|(_, _, target)| target).collect()
+}
+
+/// The learn target a trainer's list and Gates read: vmangos `EffectTriggerSpell[0]`.
+pub fn resolve_learn_target(spell_id: u32, effects: impl IntoIterator<Item = LearnEffect>) -> u32 {
+    learn_targets(spell_id, effects)[0]
 }
 
 // Weapon, ranged, unarmed and defense skill lines; their caps follow the level.
@@ -355,6 +365,21 @@ mod rule_tests {
         };
         assert_eq!(resolve_learn_target(1873, [learn(639)]), 639);
         assert_eq!(resolve_learn_target(1873, [learn(0)]), 1873);
+    }
+
+    #[test]
+    fn a_wrapper_teaches_every_learn_effect_in_effect_order_and_a_plain_spell_itself() {
+        let learn = |index, trigger_spell| LearnEffect {
+            index,
+            id: u64::from(index),
+            kind: E_LEARN_SPELL,
+            trigger_spell,
+        };
+        // vmangos 10321 teaches Judgement 20271, then Seal of Righteousness 21084.
+        let judgement = [learn(1, 21084), learn(0, 20271)];
+        assert_eq!(learn_targets(10321, judgement), [20271, 21084]);
+        assert_eq!(resolve_learn_target(10321, judgement), 20271);
+        assert_eq!(learn_targets(133, []), [133]);
     }
 
     #[test]
