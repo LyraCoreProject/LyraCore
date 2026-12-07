@@ -45,7 +45,6 @@ const DIPLOMACY_FIXTURE: u32 = 5_489_011;
 // vmangos SPELL_AURA_MOD_REPUTATION_GAIN.
 const SOURCE_REPUTATION_GAIN: i32 = 156;
 const SILVERWING_SENTINELS: u32 = 890;
-const RIDING: u32 = 762;
 const ALL_SCHOOLS: i32 = 0x7F;
 // vmangos SPELL_AURA_SCHOOL_IMMUNITY, the source aura an immunity Aura keeps in `p1`.
 const SOURCE_SCHOOL_IMMUNITY: i32 = 39;
@@ -695,16 +694,7 @@ fn a_carrier_that_mounts_drops_the_flag() {
             ("p_0_kind", &P_DISPLAY_ID),
         ],
     );
-    shard.insert_row(
-        "game_skill_ability",
-        &[
-            ("id", &MOUNT_FIXTURE),
-            ("spell_id", &MOUNT_FIXTURE),
-            ("skill_line", &RIDING),
-        ],
-    );
     let rider = FILLED.to_string();
-    shard.assert_call("debug_set_skill", &[&rider, &RIDING.to_string(), "75"]);
 
     shard.assert_call("debug_force_cast", &[&rider, &MOUNT_FIXTURE.to_string()]);
 

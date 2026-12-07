@@ -1082,11 +1082,10 @@ a Character export. Successful settlement deletes it.
 
 ### Riding (`module/src/skill.rs`, `module/src/skilldata.rs`, `module/src/trainer.rs`)
 
-Riding is an ordinary skill line, 762. A Character's learned rank is a normal `game_player_skill`
-row on it. `game_skill_ability` joins a mount spell to line 762 with the `min_skill` threshold for
-vanilla's 75 (Apprentice) and 150 (Journeyman) tiers, plus race and class masks. The cast Gate
-walks the Character's learned lines and probes `by_skill_line`, so it never scans the whole ability
-catalogue. It fails closed: a mount whose skill data was never imported cannot be cast.
+Riding is an ordinary skill line, 762, with 75 (Apprentice) and 150 (Journeyman) tiers. The mount
+item's `required_skill` is the riding Gate, an old racial line included. The mount cast asks no
+skill: client data links only the four class mount spells to a skill line. `module/src/mount.rs`
+holds where a mount is refused: indoors, some maps and areas, and most of a ship or zeppelin.
 
 `game_trainer_spell.learn_skill_line` names a profession, a weapon line or riding, and
 `learn_skill_cap` carries the tier the purchase grants. A riding offering's `spell_id` is a marker

@@ -7,8 +7,8 @@ use lyracore_shared::trainer::{
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{
-    game_creature_template, game_player_skill, game_spell, game_spell_chain, game_spell_effect,
-    game_world_entity, spell::spellbook::game_player_spell, WorldEntity,
+    game_character, game_creature_template, game_player_skill, game_spell, game_spell_chain,
+    game_spell_effect, game_world_entity, spell::spellbook::game_player_spell, WorldEntity,
 };
 
 pub(crate) fn refused(refusal: TrainerRefusal, detail: &str) -> TrainerRefusal {
@@ -44,7 +44,7 @@ pub struct TrainerSpell {
 pub(crate) enum BuyGrant {
     Profession(u32, u32),
     Riding(u32),
-    Spell(u32),
+    Spell,
 }
 
 pub(crate) fn prerequisite_met(required_spell: u32, knows_required: bool) -> bool {
@@ -196,28 +196,60 @@ fn learn_target_trigger(effect: &crate::SpellEffect) -> Option<u32> {
     )
 }
 
-fn learn_target_from_effects(spell_id: u32, effects: &[crate::SpellEffect]) -> u32 {
-    lyracore_shared::trainer::resolve_learn_target(
+fn shared_learn_effect(effect: &crate::SpellEffect) -> lyracore_shared::trainer::LearnEffect {
+    lyracore_shared::trainer::LearnEffect {
+        index: effect.effect_index,
+        id: effect.id,
+        kind: learn_kind(effect.kind, effect.target),
+        trigger_spell: effect.trigger_spell,
+    }
+}
+
+fn learn_targets(ctx: &ReducerContext, spell_id: u32) -> Vec<u32> {
+    lyracore_shared::trainer::learn_targets(
         spell_id,
-        effects
-            .iter()
-            .map(|effect| lyracore_shared::trainer::LearnEffect {
-                index: effect.effect_index,
-                id: effect.id,
-                kind: learn_kind(effect.kind, effect.target),
-                trigger_spell: effect.trigger_spell,
-            }),
+        ctx.db
+            .game_spell_effect()
+            .by_spell()
+            .filter(&spell_id)
+            .map(|effect| shared_learn_effect(&effect)),
     )
 }
 
+/// The learn target a trainer's list and Gates read: vmangos `EffectTriggerSpell[0]`.
 pub(crate) fn resolve_learn_target(ctx: &ReducerContext, spell_id: u32) -> u32 {
-    let effects: Vec<_> = ctx
-        .db
-        .game_spell_effect()
-        .by_spell()
-        .filter(&spell_id)
+    learn_targets(ctx, spell_id)[0]
+}
+
+/// The 1.12 trainer offers with two learn effects: Judgement and Goblin Mortar.
+const TWO_LEARN_OFFERS: [u32; 2] = [10321, 12768];
+
+/// For purchases made before: docs/danger-zones.md#trainer-learn-target-migration.
+pub(crate) fn repair_missed_learn_targets(ctx: &ReducerContext) -> u64 {
+    let offers: Vec<Vec<u32>> = TWO_LEARN_OFFERS
+        .into_iter()
+        .map(|wrapper| learn_targets(ctx, wrapper))
+        .filter(|targets| targets.len() > 1)
         .collect();
-    learn_target_from_effects(spell_id, &effects)
+    if offers.is_empty() {
+        return 0;
+    }
+    let guids: Vec<u64> = ctx.db.game_character().iter().map(|c| c.guid).collect();
+    let mut taught = 0;
+    for guid in guids {
+        for targets in &offers {
+            if !crate::spell::knows_spell(ctx, guid, targets[0]) {
+                continue;
+            }
+            for &spell in &targets[1..] {
+                if !crate::spell::knows_spell(ctx, guid, spell) {
+                    crate::spell::learn_spell_with_dependents(ctx, guid, spell);
+                    taught += 1;
+                }
+            }
+        }
+    }
+    taught
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]
@@ -233,10 +265,10 @@ fn profile_limit(detail: impl Into<String>) -> crate::actor::ActionRefusal {
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]
-fn profile_learn_target(
+fn profile_learn_targets(
     ctx: &ReducerContext,
     wrapper_spell: u32,
-) -> Result<u32, crate::actor::ActionRefusal> {
+) -> Result<Vec<u32>, crate::actor::ActionRefusal> {
     let effects: Vec<_> = ctx
         .db
         .game_spell_effect()
@@ -249,7 +281,10 @@ fn profile_learn_target(
             "spell {wrapper_spell} has more than {PROFILE_SPELL_EFFECT_LIMIT} effects"
         )));
     }
-    Ok(learn_target_from_effects(wrapper_spell, &effects))
+    Ok(lyracore_shared::trainer::learn_targets(
+        wrapper_spell,
+        effects.iter().map(shared_learn_effect),
+    ))
 }
 
 #[derive(Default)]
@@ -340,7 +375,7 @@ fn admit_profile_spell(
     let direct_matches = if direct.is_empty() {
         false
     } else {
-        profile_learn_target(ctx, spell_id)? == spell_id
+        profile_learn_targets(ctx, spell_id)?.contains(&spell_id)
     };
     if direct_matches {
         for offering in &direct {
@@ -375,7 +410,7 @@ fn admit_profile_spell(
     wrappers.dedup();
 
     for wrapper in wrappers {
-        if profile_learn_target(ctx, wrapper)? != spell_id {
+        if !profile_learn_targets(ctx, wrapper)?.contains(&spell_id) {
             continue;
         }
         let remaining = PROFILE_TRAINER_OFFERING_LIMIT.saturating_sub(scan.examined);
@@ -544,7 +579,7 @@ pub(crate) fn apply_trainer_buy(
     let profession_line = offered.learn_skill_line;
     let is_weapon_learn =
         profession_line != 0 && crate::skill::is_combat_skill_line(profession_line);
-    let learn_target = resolve_learn_target(ctx, spell_id);
+    let learn_targets = learn_targets(ctx, spell_id);
     let grant = if crate::skill::is_riding_skill_line(profession_line) {
         if ctx
             .db
@@ -567,9 +602,9 @@ pub(crate) fn apply_trainer_buy(
     } else if profession_line != 0 {
         BuyGrant::Profession(profession_line, offered.learn_skill_cap)
     } else {
-        BuyGrant::Spell(learn_target)
+        BuyGrant::Spell
     };
-    let assessment = Trainee::load(ctx, caster_guid).assess(ctx, &offered, learn_target);
+    let assessment = Trainee::load(ctx, caster_guid).assess(ctx, &offered, learn_targets[0]);
     let state = offering_state(
         assessment.known,
         caster.level,
@@ -610,16 +645,17 @@ pub(crate) fn apply_trainer_buy(
     }
     caster.money = caster.money.saturating_sub(cost);
     caster.update(ctx);
+    // vmangos dismounts a buyer; after the money write, whose row snapshot is still mounted.
+    crate::mount::dismount(ctx, caster_guid);
     match grant {
         BuyGrant::Profession(line, cap) => {
             crate::skill::learn_profession(ctx, caster_guid, line, cap as u16);
-            crate::spell::learn_spell_with_dependents(ctx, caster_guid, learn_target);
         }
-        BuyGrant::Riding(tier) => {
-            crate::skill::learn_riding(ctx, caster_guid, tier as u16);
-            crate::spell::learn_spell_with_dependents(ctx, caster_guid, learn_target);
-        }
-        BuyGrant::Spell(id) => crate::spell::learn_spell_with_dependents(ctx, caster_guid, id),
+        BuyGrant::Riding(tier) => crate::skill::learn_riding(ctx, caster_guid, tier as u16),
+        BuyGrant::Spell => {}
+    }
+    for spell in learn_targets {
+        crate::spell::learn_from_effect(ctx, caster_guid, spell);
     }
     Ok(())
 }

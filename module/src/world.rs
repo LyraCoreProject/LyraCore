@@ -807,9 +807,7 @@ fn relocate(
         e.update(ctx);
     }
 
-    if !crate::mount::mount_cast_allowed_here(ctx, map_id, x, y, z) {
-        crate::mount::dismount(ctx, player_guid);
-    }
+    crate::mount::dismount_where_refused(ctx, player_guid, map_id, [x, y, z], cross_map);
 
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(player_guid) {
@@ -1007,9 +1005,9 @@ fn apply_movement(
             crate::terrain::is_in_deep_water(mover.z, deep_water_level, mover.movement_flags);
         crate::fatigue::update_fatigue_edge(ctx, &mover, in_deep_water);
     }
-    let mount_indoor_due = mover.is_player()
+    let mount_check_due = mover.is_player()
         && mover.mount_display_id != 0
-        && crate::mount::indoor_check_is_due(old_move_ms, move_time_ms);
+        && crate::mount::place_check_is_due(old_move_ms, move_time_ms);
     let drift_sq = (x - old_x).powi(2) + (y - old_y).powi(2) + (z - old_z).powi(2);
     let delta = MovementDelta {
         opcode,
@@ -1049,8 +1047,8 @@ fn apply_movement(
     }
 
     // Dismount after the entity write so its projection cannot be overwritten by the old snapshot.
-    if mount_indoor_due && !crate::mount::mount_cast_allowed_here(ctx, map_id, x, y, z) {
-        crate::mount::dismount(ctx, mover_guid);
+    if mount_check_due {
+        crate::mount::dismount_where_refused(ctx, mover_guid, map_id, [x, y, z], false);
     }
 
     if moved {

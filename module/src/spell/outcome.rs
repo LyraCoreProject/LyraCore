@@ -116,6 +116,7 @@ cast_refusal_reasons! {
     AlreadyOpen = 48,
     LowCastLevel = 49,
     NothingToDispel = 50,
+    NoMountsAllowed = 51,
 }
 
 impl CastRefusalReason {

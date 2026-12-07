@@ -26,7 +26,16 @@ fn fixture(name: &str) -> Standalone {
     shard.assert_call("debug_set_level", &[RIDER, "20"]);
     shard.assert_call("debug_set_money", &[RIDER, "1000"]);
     shard.assert_call("debug_grant_item", &[RIDER, REINS, "1"]);
+    require_on_reins(&shard, 762, 75);
     shard
+}
+
+// A real mount item names its riding skill; the shared fixture reins stay a plain Item.
+fn require_on_reins(shard: &Standalone, skill_line: u32, rank: u32) {
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET required_skill = {skill_line}, required_skill_rank = {rank} \
+         WHERE entry = {FIXTURE_REINS}"
+    ));
 }
 
 fn bind_session(shard: &Standalone) {
@@ -87,7 +96,7 @@ fn an_untrained_mount_refusal_keeps_the_item_vitals_and_auras_unchanged() {
     );
     assert!(!refused.status.success(), "{text}");
     assert!(
-        text.contains(lyracore_shared::item::ItemRefusal::NotRightNow.as_tag()),
+        text.contains(lyracore_shared::item::ItemRefusal::NoProficiency.as_tag()),
         "{text}"
     );
     assert_eq!(reins(&shard), items);
@@ -307,4 +316,118 @@ fn world_entry_preserves_godmode_and_the_unmounted_speed_multiplier() {
         assert_eq!(durable[0]["pending_godmode"], "true");
         assert_eq!(durable[0]["pending_run_speed_mult_bp"], "15000");
     }
+}
+
+// vmangos item 16338 asks for the old Horse Riding line 148, not Riding 762.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_mount_item_naming_an_old_riding_line_ignores_the_riding_skill() {
+    let shard = fixture("mount-racial-line");
+    train_riding(&shard);
+    require_on_reins(&shard, 148, 1);
+    let items = reins(&shard);
+
+    let refused = shard.call("gw_use_item", &[&actor(RIDER), &items[0]["slot"]]);
+    assert!(
+        String::from_utf8_lossy(&refused.stderr)
+            .contains(lyracore_shared::item::ItemRefusal::NoProficiency.as_tag()),
+        "{refused:?}"
+    );
+    assert!(mount_auras(&shard).is_empty());
+
+    shard.assert_call("debug_set_skill", &[RIDER, "148", "1"]);
+    use_reins(&shard);
+    assert_eq!(mount_auras(&shard).len(), 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dungeon_refuses_a_mount_and_dismounts_an_arriving_rider_but_zul_farrak_does_neither() {
+    const ZUL_FARRAK: u32 = 209;
+    const DEADMINES: u32 = 36;
+    let shard = fixture("mount-dungeon");
+    shard.clear_schedule("game_creature_move_schedule");
+    for map_id in [ZUL_FARRAK, DEADMINES] {
+        shard.insert_row(
+            "game_map",
+            &[
+                ("id", &map_id),
+                ("internal_name", &"Fixture"),
+                ("name", &"Fixture"),
+                ("map_type", &1),
+            ],
+        );
+    }
+    let enter = |map_id: u32| {
+        shard.assert_call(
+            "debug_teleport",
+            &[RIDER, &map_id.to_string(), "0.0", "0.0", "0.0", "0.0"],
+        );
+    };
+    train_riding(&shard);
+    use_reins(&shard);
+
+    enter(ZUL_FARRAK);
+    assert_eq!(mount_auras(&shard).len(), 2);
+    enter(DEADMINES);
+    assert!(mount_auras(&shard).is_empty());
+    assert_projection(&shard, 0, 10_000);
+
+    shard.assert_call("debug_learn_spell", &[RIDER, MOUNT]);
+    assert!(
+        poll_until(POLL_TIMEOUT, || {
+            let refused = shard.call("debug_cast_spell", &[RIDER, MOUNT, "0"]);
+            !refused.status.success()
+                && String::from_utf8_lossy(&refused.stderr).contains("you cannot mount here")
+        }),
+        "a dungeon map must refuse the mount cast"
+    );
+    let items = reins(&shard);
+    assert!(
+        poll_until(POLL_TIMEOUT, || {
+            let refused = shard.call("gw_use_item", &[&actor(RIDER), &items[0]["slot"]]);
+            !refused.status.success()
+                && String::from_utf8_lossy(&refused.stderr).contains("item:cast_refused")
+        }),
+        "a mount item must carry the cast's own reason to the client"
+    );
+    assert!(mount_auras(&shard).is_empty());
+
+    enter(ZUL_FARRAK);
+    use_reins(&shard);
+    assert_eq!(mount_auras(&shard).len(), 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn booty_bay_dismounts_an_arriving_rider_and_refuses_the_mount() {
+    const BOOTY_BAY: u32 = 35;
+    const SPOT: f32 = 500.0;
+    let shard = fixture("mount-booty-bay");
+    shard.clear_schedule("game_creature_move_schedule");
+    let cell = lyracore_shared::terrain::cell_index(SPOT).unwrap();
+    support::put_terrain_cells(
+        &shard,
+        0,
+        &[support::flat_terrain_cell(cell, cell, 0.0, BOOTY_BAY)],
+    );
+    train_riding(&shard);
+    use_reins(&shard);
+    assert_eq!(mount_auras(&shard).len(), 2);
+
+    let spot = SPOT.to_string();
+    shard.assert_call("debug_teleport", &[RIDER, "0", &spot, &spot, "0.0", "0.0"]);
+    assert!(mount_auras(&shard).is_empty());
+    assert_projection(&shard, 0, 10_000);
+
+    shard.assert_call("debug_learn_spell", &[RIDER, MOUNT]);
+    assert!(
+        poll_until(POLL_TIMEOUT, || {
+            let refused = shard.call("debug_cast_spell", &[RIDER, MOUNT, "0"]);
+            !refused.status.success()
+                && String::from_utf8_lossy(&refused.stderr).contains("you cannot mount here")
+        }),
+        "Booty Bay must refuse the mount cast"
+    );
+    assert!(mount_auras(&shard).is_empty());
 }

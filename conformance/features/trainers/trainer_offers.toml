@@ -1,7 +1,7 @@
 schema_version = 1
 id = "trainer_offers"
 system = "trainers"
-scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class."
+scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
 requests = []
 replies = []
 dependencies = []
@@ -13,6 +13,13 @@ tests = [
     { path = "importer/src/world_import_trainers.rs", function = "selected_shared_offers_win_and_skill_steps_replace_synthetic_tiers", rung = "unit" },
     { path = "crates/lyracore-shared/src/trainer.rs", function = "a_pet_trainer_serves_only_hunters_whatever_its_trainer_class", rung = "unit" },
     { path = "crates/lyracore-shared/src/trainer.rs", function = "mount_and_profession_trainers_serve_every_class_even_with_a_populated_trainer_class", rung = "unit" },
+    { path = "crates/lyracore-shared/src/trainer.rs", function = "a_wrapper_teaches_every_learn_effect_in_effect_order_and_a_plain_spell_itself", rung = "unit" },
+    { path = "module/tests/trainer_professions.rs", function = "a_two_learn_offer_teaches_both_spells_and_unlocks_the_second_spells_next_rank", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "the_publish_repair_teaches_a_holder_the_learn_target_its_purchase_missed", rung = "durable_module" },
+    { path = "module/tests/mount.rs", function = "an_untrained_mount_refusal_keeps_the_item_vitals_and_auras_unchanged", rung = "durable_module" },
+    { path = "module/tests/mount.rs", function = "a_mount_item_naming_an_old_riding_line_ignores_the_riding_skill", rung = "durable_module" },
+    { path = "module/tests/mount.rs", function = "a_dungeon_refuses_a_mount_and_dismounts_an_arriving_rider_but_zul_farrak_does_neither", rung = "durable_module" },
+    { path = "module/tests/mount.rs", function = "booty_bay_dismounts_an_arriving_rider_and_refuses_the_mount", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -24,19 +31,37 @@ symbol = "ObjectMgr::LoadTrainers"
 status = "unverified"
 
 [[known_gaps]]
-description = "trainers.multiple-learn-targets full-world 14, alliance-single 10: The Module grants the first learn target."
-path = "importer/src/world_import_trainers.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest trainers.multiple-learn-targets; conformance/vmangos-port-census/trainers.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "A Paladin that buys Judgement (12 offers of spell 10321) keeps Seal of Righteousness 20154 in its spellbook beside 21084. vmangos replaces 20154 with SMSG_SUPERCEDED_SPELL, from the SkillLineAbility superseded_by_spell link that game_skill_ability does not carry."
+path = "module/src/native/book.rs"
+symbol = "spell_learned"
+evidence = "vmangos Player::AddSpell and SpellMgr::GetSpellBookSuccessorSpellId at d9173eca3ea08dd985c52dabbcc826898d1d0b77; skill_line_ability for spell 20154 in the pinned World Source."
 
 [[known_gaps]]
-description = "trainers.racial-riding full-world 7, alliance-single 0: The Module's mount gates use skill 762, not the older racial riding lines."
-path = "importer/src/world_import_trainers.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest trainers.racial-riding; conformance/vmangos-port-census/trainers.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "No riding skill is converted at login. vmangos swaps an old racial riding line for Apprentice Riding 33388, or Journeyman 33391 for a holder of a rank 150 mount, and gives the same to a holder of a class mount spell (13819, 5784, 23214, 23161). So a Paladin or Warlock with its class mount has no Riding skill here and cannot use the 103 mount items that ask for it until it buys Riding. The old lines come only from 7 offers on 7 riding trainer templates that have no spawn."
+path = "module/src/skill.rs"
+symbol = "learn_riding"
+evidence = "vmangos Player::UpdateOldRidingSkillToNew at d9173eca3ea08dd985c52dabbcc826898d1d0b77; npc_trainer, creature and item_template in the pinned World Source."
 
 [[known_gaps]]
-description = "Package offers cannot carry a skill requirement, and the primary profession limit checks the offer's skill line, not the taught spell: a line-0 wrapper offer that teaches a primary first rank skips the limit."
-path = "module/src/package_import/trainers.rs"
-symbol = "blank_trainer_spell"
+description = "The Module does not import spell_area (71 rows for 67 spells). vmangos binds the 5 Ahn'Qiraj Battle Tank spells to area 3428 from it; mount.rs names those spells and map 531 instead. Used outside (4 crystal items), they answer SPELL_FAILED_NO_MOUNTS_ALLOWED, where vmangos answers SPELL_FAILED_REQUIRES_AREA and the client names the zone."
+path = "module/src/mount.rs"
+symbol = "place_refuses_mount"
+evidence = "vmangos SpellMgr::GetSpellAllowedInLocationError and Spell::SendCastResult at d9173eca3ea08dd985c52dabbcc826898d1d0b77; spell_area and item_template in the pinned World Source."
+
+[[known_gaps]]
+description = "A mount cast through cast_triggered runs no cast Gate, so it mounts in Booty Bay and aboard a ship or zeppelin away from a mounting spot until the rider next moves. vmangos refuses a triggered mount there too. No imported spell effect triggers a mount spell (the 5 that name one are learn effects), so only Rust code reaches it."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "cast_triggered"
+evidence = "vmangos Spell::CheckCast SPELL_AURA_MOUNTED at d9173eca3ea08dd985c52dabbcc826898d1d0b77; Spell.dbc effects at build 5875."
+
+[[known_gaps]]
+description = "The trainer list and purchase ignore race. vmangos hides an offer whose taught spell the Character's race cannot learn: 1224 of the 34484 imported offers, teaching 52 spells, are closed to at least one race."
+path = "module/src/native/trainer.rs"
+symbol = "list"
+evidence = "vmangos Player::IsSpellFitByClassAndRace in WorldSession::SendTrainerList at d9173eca3ea08dd985c52dabbcc826898d1d0b77; skill_line_ability race_mask in the pinned World Source."
+
+[[known_gaps]]
+description = "The primary profession limit checks the offer's skill line, not the taught spell: a line-0 wrapper offer, which a Package can add, that teaches a primary first rank skips the limit."
+path = "module/src/trainer.rs"
+symbol = "assess"
 evidence = "vmangos Player::GetTrainerSpellState and SpellMgr::IsPrimaryProfessionFirstRankSpell(triggerSpell) at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
