@@ -7,7 +7,7 @@ use spacetimedb::{log, reducer, table, ReducerContext, ScheduleAt, Table, Timest
 use crate::{
     game_character, game_creature_move_schedule, game_creature_spawn, game_creature_template,
     game_creature_waypoint, game_encounter_spawn, game_gameobject, game_gameobject_template,
-    game_group, game_group_member, game_map, game_world_entity,
+    game_group, game_map, game_world_entity,
 };
 
 pub(crate) use lyracore_shared::instance::is_dungeon_map;
@@ -248,6 +248,7 @@ crate::character_owned!(not_transported, fn sweep_transfer_game_instance_removal
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum InstanceRoute {
+    Locked(u64),
     Own(u64),
     Party(u64),
     Create,
@@ -260,8 +261,17 @@ pub(crate) struct BoundRun {
     pub(crate) party_id: u64,
 }
 
-/// A binding to a Group's run never routes: vmangos keeps that run with the Group, not its members.
-pub(crate) fn route_instance(bound: Option<BoundRun>, party_live: Option<u64>) -> InstanceRoute {
+/// A Raid Lockout routes first, as vmangos `Player::GetBoundInstanceSaveForSelfOrGroup` takes a
+/// permanent bind before the Group's. A binding to a Group's run never routes: vmangos keeps that
+/// run with the Group, not its members.
+pub(crate) fn route_instance(
+    locked: Option<u64>,
+    bound: Option<BoundRun>,
+    party_live: Option<u64>,
+) -> InstanceRoute {
+    if let Some(id) = locked {
+        return InstanceRoute::Locked(id);
+    }
     match (bound, party_live) {
         (_, Some(id)) => InstanceRoute::Party(id),
         (
@@ -275,17 +285,75 @@ pub(crate) fn route_instance(bound: Option<BoundRun>, party_live: Option<u64>) -
     }
 }
 
-fn instance_capacity(map_id: u32) -> usize {
-    match map_id {
-        249 | 409 | 469 | 531 | 533 => lyracore_shared::group::RAID_MAX_MEMBERS,
-        309 | 509 => 20,
-        229 => 10,
-        _ => crate::group::GROUP_MAX_MEMBERS,
+/// Why a dungeon entry was refused.
+#[derive(Debug)]
+pub(crate) enum EntryRefusal {
+    /// vmangos `DungeonMap::CanEnter`: the run holds its map's player limit.
+    Full,
+    Other(String),
+}
+
+impl std::fmt::Display for EntryRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Full => f.write_str("the Instance holds its map's player limit"),
+            Self::Other(detail) => f.write_str(detail),
+        }
     }
 }
 
-pub(crate) fn party_size_allows_entry(map_id: u32, member_count: usize) -> bool {
-    member_count <= instance_capacity(map_id)
+impl From<String> for EntryRefusal {
+    fn from(detail: String) -> Self {
+        Self::Other(detail)
+    }
+}
+
+impl From<EntryRefusal> for String {
+    fn from(refusal: EntryRefusal) -> Self {
+        refusal.to_string()
+    }
+}
+
+pub(crate) fn players_in(ctx: &ReducerContext, map_id: u32, instance_id: u64) -> Vec<u64> {
+    ctx.db
+        .game_world_entity()
+        .by_cell()
+        .filter((map_id, instance_id))
+        .filter(|entity| entity.is_player())
+        .map(|entity| entity.guid)
+        .collect()
+}
+
+pub(crate) fn runs_of_map(ctx: &ReducerContext, map_id: u32) -> Vec<u64> {
+    ctx.db
+        .game_instance()
+        .by_map()
+        .filter(&map_id)
+        .map(|run| run.instance_id)
+        .collect()
+}
+
+fn full_at(inside: usize, limit: u32) -> bool {
+    limit > 0 && inside >= limit as usize
+}
+
+/// vmangos `DungeonMap::CanEnter`: a GM enters a full run and does not count. A map without a
+/// limit admits everyone; vmangos admits only a GM there, and no such map has an entrance.
+fn instance_full(ctx: &ReducerContext, character_guid: u64, map_id: u32, instance_id: u64) -> bool {
+    let limit = ctx
+        .db
+        .game_map()
+        .id()
+        .find(map_id)
+        .map_or(0, |map| map.player_limit);
+    if limit == 0 || crate::auth::is_game_master(ctx, character_guid) {
+        return false;
+    }
+    let inside = players_in(ctx, map_id, instance_id)
+        .into_iter()
+        .filter(|guid| *guid != character_guid && !crate::auth::is_game_master(ctx, *guid))
+        .count();
+    full_at(inside, limit)
 }
 
 #[derive(Debug, PartialEq)]
@@ -484,7 +552,8 @@ fn release_run(ctx: &ReducerContext, mut run: GameInstance, holder: Option<u64>)
     );
     run.party_id = 0;
     run.holder_guid = holder.unwrap_or(0);
-    run.reset_requested |= holder.is_none();
+    run.reset_requested |=
+        holder.is_none() && !crate::raid_lockout::keeps_run(ctx, run.instance_id);
     ctx.db.game_instance().instance_id().update(run);
 }
 
@@ -577,64 +646,60 @@ pub(crate) fn bind_character(
     });
 }
 
+/// Refuses before it changes anything, so a refused entry leaves bindings and runs as they were.
 pub(crate) fn resolve_or_create_instance(
     ctx: &ReducerContext,
     character_guid: u64,
     target_map: u32,
-) -> Result<u64, String> {
+) -> Result<u64, EntryRefusal> {
     let group = crate::group::group_of(ctx, character_guid);
-    let member_count = group
-        .as_ref()
-        .map(|g| crate::group::members_of(ctx, g.group_id).len())
-        .unwrap_or(1);
-    if !party_size_allows_entry(target_map, member_count) {
-        return Err(format!(
-            "party of {member_count} exceeds the {}-player dungeon cap",
-            instance_capacity(target_map)
-        ));
-    }
-
+    let locked = crate::raid_lockout::locked_run(ctx, character_guid, target_map)
+        .filter(|id| live_instance_for(ctx, *id, target_map).is_some());
     let bindings = ctx.db.game_instance_binding();
     let own_binding = bindings
         .by_character()
         .filter(&character_guid)
         .find(|b| b.map_id == target_map);
-    let bound = own_binding.and_then(|b| {
-        let live = if binding_is_local(ctx, b.map_id, b.world) {
-            live_instance_for(ctx, b.instance_id, target_map)
-                .filter(|run| !held_by_another(run, character_guid))
-        } else {
-            None
-        };
-        if live.is_none() {
-            bindings.id().delete(b.id);
-        }
-        live.map(|instance| BoundRun {
+    let bound = own_binding
+        .as_ref()
+        .filter(|b| binding_is_local(ctx, b.map_id, b.world))
+        .and_then(|b| live_instance_for(ctx, b.instance_id, target_map))
+        .filter(|run| !held_by_another(run, character_guid))
+        .map(|instance| BoundRun {
             instance_id: instance.instance_id,
             party_id: instance.party_id,
-        })
-    });
-
+        });
     let party_live = group
         .as_ref()
         .and_then(|g| party_run(ctx, g.group_id, target_map));
+    let route = route_instance(locked, bound, party_live);
+    if let InstanceRoute::Locked(id) | InstanceRoute::Own(id) | InstanceRoute::Party(id) = route {
+        if instance_full(ctx, character_guid, target_map, id) {
+            return Err(EntryRefusal::Full);
+        }
+    }
+    if let Some(stale) = own_binding.filter(|_| bound.is_none()) {
+        bindings.id().delete(stale.id);
+    }
 
     let party_id = group.as_ref().map(|g| g.group_id).unwrap_or(0);
-    match route_instance(bound, party_live) {
+    let id = match route {
         InstanceRoute::Own(id) => {
             adopt_instance_for_party(ctx, id, party_id);
-            Ok(id)
+            id
         }
-        InstanceRoute::Party(id) => {
+        InstanceRoute::Locked(id) | InstanceRoute::Party(id) => {
             bind_character(ctx, character_guid, id, target_map, ctx.database_identity());
-            Ok(id)
+            id
         }
         InstanceRoute::Create => {
             let id = create_instance(ctx, 0, target_map, party_id)?;
             bind_character(ctx, character_guid, id, target_map, ctx.database_identity());
-            Ok(id)
+            id
         }
-    }
+    };
+    crate::raid_lockout::lock_on_entry(ctx, character_guid, target_map, id);
+    Ok(id)
 }
 
 pub(crate) fn admit_existing_party_instance(
@@ -645,21 +710,11 @@ pub(crate) fn admit_existing_party_instance(
 ) -> Result<u64, String> {
     let group = crate::group::group_of(ctx, character_guid)
         .ok_or("Character has no party for the expected instance")?;
-    let member_count = ctx
-        .db
-        .game_group_member()
-        .by_group()
-        .filter(&group.group_id)
-        .take(instance_capacity(target_map) + 1)
-        .count();
-    if !party_size_allows_entry(target_map, member_count) {
-        return Err(format!(
-            "party of {member_count} exceeds the {}-player dungeon cap",
-            instance_capacity(target_map)
-        ));
-    }
     live_instance_for(ctx, expected_instance, target_map)
         .ok_or("expected party instance is unavailable")?;
+    if instance_full(ctx, character_guid, target_map, expected_instance) {
+        return Err(EntryRefusal::Full.to_string());
+    }
     if !adopt_instance_for_party(ctx, expected_instance, group.group_id) {
         return Err("expected instance cannot be the party's run".to_string());
     }
@@ -670,6 +725,7 @@ pub(crate) fn admit_existing_party_instance(
         target_map,
         ctx.database_identity(),
     );
+    crate::raid_lockout::lock_on_entry(ctx, character_guid, target_map, expected_instance);
     Ok(expected_instance)
 }
 
@@ -1027,7 +1083,9 @@ pub fn reap_instances(ctx: &ReducerContext, _schedule: InstanceReaperSchedule) {
                 ctx.db.game_instance().instance_id().update(inst);
             }
             OccupancyAction::Reap => {
-                if reaped < REAP_MAX_PER_FIRING {
+                if reaped < REAP_MAX_PER_FIRING
+                    && !crate::raid_lockout::keeps_run(ctx, inst.instance_id)
+                {
                     teardown_instance(ctx, inst.instance_id);
                     reaped += 1;
                 }
@@ -1142,12 +1200,40 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
     for id in stale {
         bindings.id().delete(id);
     }
+    crate::raid_lockout::forget_run(ctx, instance_id);
     ctx.db.game_instance().instance_id().delete(instance_id);
     log::info!(
         "teardown_instance: instance {instance_id} reaped ({} entities, {} GO copies)",
         doomed.len(),
         copies.len()
     );
+}
+
+/// vmangos `MapPersistentStateManager::_ResetOrWarnAll`: every run of the map ends and loses its
+/// bindings on this Shard, and whoever stands in one goes home.
+pub(crate) fn reset_runs_of_map(ctx: &ReducerContext, map_id: u32) {
+    let runs: Vec<GameInstance> = ctx.db.game_instance().by_map().filter(&map_id).collect();
+    let bindings = ctx.db.game_instance_binding();
+    for mut run in runs {
+        for binding in bindings
+            .by_instance()
+            .filter(&run.instance_id)
+            .filter(|b| b.map_id == map_id && binding_is_local(ctx, b.map_id, b.world))
+            .collect::<Vec<_>>()
+        {
+            bindings.id().delete(binding.id);
+        }
+        let inside = players_in(ctx, map_id, run.instance_id);
+        if !run.reset_requested {
+            run.reset_requested = true;
+            ctx.db.game_instance().instance_id().update(run);
+        }
+        for guid in inside {
+            if let Err(refusal) = crate::character::recall_to_home(ctx, guid) {
+                log::warn!("Raid Reset of map {map_id} left {guid} inside: {refusal}");
+            }
+        }
+    }
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone)]
@@ -1290,6 +1376,7 @@ fn instance_removal_standing(ctx: &ReducerContext, character_guid: u64) -> Optio
             (run.holder_guid, group)
         });
         run_is_theirs(run.party_id, holder, character_guid, own_group)
+            || crate::raid_lockout::holds_lockout(ctx, character_guid, run.instance_id)
     });
     instance_removal_due(
         map_id,
@@ -1410,58 +1497,61 @@ mod tests {
 
     #[test]
     fn a_character_without_a_run_starts_a_fresh_one() {
-        assert_eq!(route_instance(None, None), InstanceRoute::Create);
+        assert_eq!(route_instance(None, None, None), InstanceRoute::Create);
     }
 
     #[test]
     fn a_solo_run_takes_its_holder_back() {
-        assert_eq!(route_instance(bound(7, 0), None), InstanceRoute::Own(7));
+        assert_eq!(
+            route_instance(None, bound(7, 0), None),
+            InstanceRoute::Own(7)
+        );
     }
 
     #[test]
     fn the_groups_run_comes_before_a_members_solo_run() {
         assert_eq!(
-            route_instance(bound(7, 0), Some(9)),
+            route_instance(None, bound(7, 0), Some(9)),
             InstanceRoute::Party(9)
         );
-        assert_eq!(route_instance(None, Some(9)), InstanceRoute::Party(9));
+        assert_eq!(route_instance(None, None, Some(9)), InstanceRoute::Party(9));
     }
 
     #[test]
     fn a_binding_to_a_groups_run_starts_a_fresh_run_outside_that_group() {
-        assert_eq!(route_instance(bound(7, 42), None), InstanceRoute::Create);
+        assert_eq!(
+            route_instance(None, bound(7, 42), None),
+            InstanceRoute::Create
+        );
     }
 
     #[test]
     fn a_binding_to_a_former_groups_run_gives_way_to_the_new_groups_run() {
         assert_eq!(
-            route_instance(bound(7, 42), Some(9)),
+            route_instance(None, bound(7, 42), Some(9)),
             InstanceRoute::Party(9)
         );
     }
 
     #[test]
-    fn raid_admission_uses_its_map_capacity() {
-        assert!(party_size_allows_entry(533, 40));
-        assert!(!party_size_allows_entry(533, 41));
-        assert!(party_size_allows_entry(309, 20));
-        assert!(!party_size_allows_entry(309, 21));
-        assert!(party_size_allows_entry(229, 10));
-        assert!(!party_size_allows_entry(229, 11));
+    fn a_raid_lockout_routes_before_the_groups_run_and_a_solo_run() {
+        assert_eq!(
+            route_instance(Some(3), bound(7, 0), Some(9)),
+            InstanceRoute::Locked(3)
+        );
+        assert_eq!(
+            route_instance(Some(3), None, None),
+            InstanceRoute::Locked(3)
+        );
     }
 
     #[test]
-    fn party_size_cap_admits_up_to_five_and_refuses_six() {
-        for n in 1..=5 {
-            assert!(
-                party_size_allows_entry(36, n),
-                "a party of {n} fits a 5-man"
-            );
-        }
-        assert!(
-            !party_size_allows_entry(36, 6),
-            "a 6th player must be refused at the portal"
-        );
+    fn a_run_is_full_at_its_maps_player_limit() {
+        assert!(!full_at(39, 40));
+        assert!(full_at(40, 40));
+        assert!(!full_at(4, 5));
+        assert!(full_at(5, 5));
+        assert!(!full_at(100, 0), "a map without a limit");
     }
 
     #[test]

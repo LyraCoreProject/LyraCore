@@ -344,6 +344,10 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
             }
             match crate::instance::resolve_or_create_instance(ctx, player_guid, target_map) {
                 Ok(id) => id,
+                Err(crate::instance::EntryRefusal::Full) => {
+                    crate::native::instance::instance_full(ctx, player_guid);
+                    return;
+                }
                 Err(e) => {
                     spacetimedb::log::warn!(
                         "areatrigger {trigger_id}: dungeon entry refused for {player_guid}: {e}"

@@ -173,6 +173,10 @@ hosting Shard explicitly. Transfer carries this column with the binding. See the
 upgrade](instance-lifecycle.md#upgrade-an-existing-realm) before enabling multiple hosts for
 existing leases.
 
+`game_raid_lockout`, `game_instance_save` and `game_raid_reset_schedule` are private. A lockout's
+and a save's `reset_at_micros` is the Raid Reset that ends it; rows past it are ignored until the
+reset deletes them. See [Raid lockouts](instance-lifecycle.md#raid-lockouts).
+
 ## 2. Inventory
 
 `game_item_aura` associates a runtime Aura with the Item that applied it. Aura deletion deletes
@@ -370,7 +374,8 @@ delivery limits.
 client's `Map.dbc`, joined by map id, and names the WDT/ADT archive directory. Missing client maps
 refuse the import. The gameplay fields are `map_type`, `linked_zone`, `parent`, `name`,
 `player_limit`, `reset_delay`, and `ghost_entrance_map/x/y`. A ghost map of -1 means no entrance.
-Instance admission, reset schedules and ghost routing do not yet consume these fields.
+Instance admission reads `player_limit` and the Raid Reset reads `reset_delay`. Ghost routing
+does not yet consume the ghost fields.
 
 ### Tavern AreaTriggers (`module/src/config.rs`)
 

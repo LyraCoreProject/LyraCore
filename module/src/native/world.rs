@@ -261,7 +261,7 @@ fn replay_features(
     super::progression::replay_exploration(ctx, connection_id, guid);
     super::combat::replay_combo_points(ctx, connection_id, guid);
     super::death::replay(ctx, guid);
-    super::instance::replay(ctx, guid);
+    super::instance::replay(ctx, guid, entry);
     super::petition::replay(ctx, guid, connection_id);
     super::chat::replay_system_messages(ctx, guid);
     super::social::enter(ctx, account_id, guid, entry);
@@ -529,6 +529,13 @@ pub(super) fn receive(
     let response = match message {
         ClientOpcodeMessage::CMSG_RESET_INSTANCES => {
             return super::instance_reset::receive(ctx, connection.connection_id, guid);
+        }
+        ClientOpcodeMessage::CMSG_REQUEST_RAID_INFO => {
+            return Ok(super::instance::raid_info(
+                ctx,
+                connection.connection_id,
+                guid,
+            )?);
         }
         ClientOpcodeMessage::CMSG_REQUEST_PARTY_MEMBER_STATS(request) => {
             return super::member_stats::request(

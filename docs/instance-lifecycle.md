@@ -97,7 +97,9 @@ type; see [Battlegrounds](#battlegrounds).
 
 Dungeon exits and graveyard release use imported Area Trigger, area, and graveyard metadata.
 Missing exit metadata sends a reaped-instance login to the Character's home. The small fixture keeps
-its Deadmines bootstrap fallback. Raid admission uses map capacity. A map whose imported `game_map.map_type` is 2 (raid) admits only a member of a Raid or a GM.
+its Deadmines bootstrap fallback. A run admits players up to its map's imported `player_limit`, as
+vmangos `DungeonMap::CanEnter` does; GMs enter a full run and do not count. A refused entry gets
+`SMSG_TRANSFER_ABORTED` with `TRANSFER_ABORT_MAX_PLAYERS`. Group size does not limit entry. A map whose imported `game_map.map_type` is 2 (raid) admits only a member of a Raid or a GM.
 `world::teleport_gate` refuses every other teleport into it. Only the Area Trigger and the Instance
 entry of a remote Shard also send `SMSG_RAID_GROUP_ONLY` with no countdown and error 1. vmangos sends
 it on every far teleport through `Player::TeleportTo` and `MapManager::CanPlayerEnter`, so a refused
@@ -107,7 +109,8 @@ Creature copies set `INSTANCE_POP_LOW_BAND` (bit 23) in the low field, and skip 
 spawn row or entity already holds.
 
 A Character standing in a Group's dungeon Instance without membership, or in a solo run that
-neither it nor a member of its Group holds, gets a removal timer (`INSTANCE_REMOVAL_MS`).
+neither it nor a member of its Group holds, and that no [Raid Lockout](#raid-lockouts) of its own
+names, gets a removal timer (`INSTANCE_REMOVAL_MS`).
 `reconcile_instance_removal` runs when membership or location changes, including login and Group
 projection. `expire_instance_removal` checks the rule again before moving the Character home.
 
@@ -218,7 +221,7 @@ Existing multi-Shard data needs the reviewed migration described in [danger zone
 For a remote dungeon, `native::instance_shard::enter` queues admission before teleport. Entry,
 admission and their answer travel as [Peer Calls](architecture.md#peer-calls) of the Instance kind
 (11). The Realm checks the source World Session and supplies its current Group snapshot. The
-destination applies that snapshot, checks party capacity, resolves the party lease or personal
+destination applies that snapshot, checks the map's player limit, resolves the party lease or personal
 binding, and creates population there when needed. A sixty-second admission reservation keeps the
 lease occupied until Transfer import. Admission refusal leaves the Character on its source Shard. A
 Realm Shard or an Instance host that refuses the call, or cannot run it, ends the entry refused at
@@ -357,5 +360,26 @@ Reset work and its results travel as Peer Calls of the Instance kind. A reset ta
 the call or cannot run it answers the source unavailable at once, and the other targets answer as
 usual. Reset bindings include their hosting Shard; drain the kind's calls before upgrading their
 internal payload ([Instance outbox removal](danger-zones.md#instance-outbox-removal)).
-IDC signatures and Host delivery layouts are unchanged. Raid lockouts, scheduled raid resets and dungeon difficulty
-selection remain outside this path.
+IDC signatures and Host delivery layouts are unchanged. Raid maps reset only through the
+[Raid Reset](#raid-lockouts).
+
+## Raid lockouts
+
+A creature whose template carries `LOCKS_RAID` (vmangos `LOCK_TAPPERS_TO_RAID_ON_DEATH`) saves its
+raid run when it dies to a player, a player's pet, or itself with a Loot Tag. Everyone inside then
+takes a Raid Lockout to that run and gets `SMSG_INSTANCE_SAVE_CREATED`; whoever enters a saved run
+later takes one too. A lockout routes its holder back to the saved run before any Group or solo
+run, and keeps it there outside the Group. The reaper keeps a saved run until the Raid Reset.
+
+A raid map whose `reset_delay` is N resets every N days at 04:00 UTC, counted from the Unix
+epoch, so the seven-day raids reset on Thursdays. vmangos counts from its first start; only the
+phase differs, and every Shard keeps the same schedule. One `game_raid_reset_schedule` row per map
+warns the raid inside an hour, fifteen and five minutes before. A minute before the reset, as
+vmangos does at `RESET_EVENT_INFORM_LAST`, it deletes the map's lockouts and saves, marks its runs
+for reset and sends the Characters inside home. `CMSG_REQUEST_RAID_INFO` and the welcome on
+entering a raid report the seconds to the reset itself.
+
+On a split Realm each Shard resets its own runs on the same schedule. Lockouts travel with Transfer
+and lapse on read once their reset has passed. The Instance Shard admission carries a binding, not a
+lockout, so a lockout does not route a remote entry; the `map_and_trigger_rules` Feature Ledger
+entry records this and the other split-Realm gaps.
