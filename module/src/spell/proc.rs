@@ -33,6 +33,7 @@ pub(crate) const PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT: u32 = 0x0002_0000;
 pub(crate) const PROC_FLAG_DEAL_HARMFUL_PERIODIC: u32 = 0x0004_0000;
 pub(crate) const PROC_FLAG_TAKE_HARMFUL_PERIODIC: u32 = 0x0008_0000;
 pub(crate) const PROC_FLAG_TAKEN_ANY_DAMAGE: u32 = 0x0010_0000;
+pub(crate) const PROC_FLAG_ON_TRAP_ACTIVATION: u32 = 0x0020_0000;
 pub(crate) const PROC_FLAG_SUCCESSFUL_OFFHAND_HIT: u32 = 0x0080_0000;
 
 pub(crate) const PROC_EX_NORMAL_HIT: u32 = 0x0000_0001;
@@ -95,12 +96,14 @@ impl ProcProfile {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TriggeringSpell {
+    pub spell_id: u32,
     pub school_mask: u8,
     pub family_name: u8,
     pub family_flags: u64,
     pub mechanic: u8,
     pub cast_time_ms: u32,
     pub cost: u32,
+    pub damage_class: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -214,6 +217,24 @@ fn secondary_target_dealer_bits(hit: &Hit, dealer_bits: u32) -> u32 {
             | PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT
     } else {
         dealer_bits
+    }
+}
+
+const SPELL_FAMILY_HUNTER: u8 = 9;
+// vmangos SpellClassMask.h CF_HUNTER_FIRE_TRAP_EFFECTS, CF_HUNTER_FREEZING_TRAP_EFFECT and
+// CF_HUNTER_FROST_TRAP_AURA.
+const HUNTER_TRAP_EFFECTS: u64 = 0x4 | 0x8 | 0x10;
+
+/// vmangos `Spell::prepareDataForTriggerSystem` adds PROC_FLAG_ON_TRAP_ACTIVATION to every hit of
+/// a hunter trap effect that is neither a melee nor a ranged Spell.
+fn trap_activation_bits(spell: &TriggeringSpell) -> u32 {
+    let trap = spell.family_name == SPELL_FAMILY_HUNTER
+        && spell.family_flags & HUNTER_TRAP_EFFECTS != 0
+        && !matches!(spell.damage_class, DAMAGE_CLASS_MELEE | DAMAGE_CLASS_RANGED);
+    if trap {
+        PROC_FLAG_ON_TRAP_ACTIVATION
+    } else {
+        0
     }
 }
 
@@ -424,11 +445,13 @@ pub(crate) fn run_unlanded_proc_pass(
 }
 
 /// The proc pass of a harmful spell that an immunity refused whole, with PROC_EX_IMMUNE.
+/// `secondary_target` marks a unit after the first that the cast reached.
 pub(crate) fn run_immune_proc_pass(
     ctx: &ReducerContext,
     caster_guid: u64,
     target_guid: u64,
     spell_id: u32,
+    secondary_target: bool,
 ) {
     let damage_class = ctx
         .db
@@ -441,12 +464,37 @@ pub(crate) fn run_immune_proc_pass(
         DAMAGE_CLASS_RANGED => HitSource::Ranged,
         _ => HitSource::Spell,
     };
+    let hit = Hit::spell(source, spell_id, false);
+    let hit = if secondary_target {
+        hit.as_secondary_target()
+    } else {
+        hit
+    };
     fire_aura_procs(
         ctx,
         caster_guid,
         target_guid,
-        &Hit::spell(source, spell_id, false),
+        &hit,
         (PROC_EX_IMMUNE, false),
+        true,
+    );
+}
+
+/// vmangos `HunterFrostTrapAuraScript::OnPeriodicTrigger`: each periodic trigger of the area's
+/// Aura raises PROC_FLAG_ON_TRAP_ACTIVATION, as a normal hit of the Aura's Spell, for the area's
+/// caster against the unit inside.
+pub(crate) fn run_trap_activation_proc_pass(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    unit_guid: u64,
+    spell_id: u32,
+) {
+    fire_procs_for_bits(
+        ctx,
+        (caster_guid, unit_guid),
+        &Hit::spell(HitSource::Spell, spell_id, false),
+        (PROC_FLAG_ON_TRAP_ACTIVATION, 0),
+        (PROC_EX_NORMAL_HIT, true),
         true,
     );
 }
@@ -532,20 +580,44 @@ fn fire_aura_procs(
     attacker_guid: u64,
     target_guid: u64,
     hit: &Hit,
-    (result, dealt_damage): (u32, bool),
+    outcome: (u32, bool),
     target_survived: bool,
 ) {
     let (dealer_bits, victim_bits) = hit_bits(hit);
     let dealer_bits = secondary_target_dealer_bits(hit, dealer_bits);
-    let victim_bits = taken_damage_bits(hit, victim_bits, dealt_damage);
-    if dealer_bits == 0 && victim_bits == 0 {
+    let victim_bits = taken_damage_bits(hit, victim_bits, outcome.1);
+    fire_procs_for_bits(
+        ctx,
+        (attacker_guid, target_guid),
+        hit,
+        (dealer_bits, victim_bits),
+        outcome,
+        target_survived,
+    );
+}
+
+fn fire_procs_for_bits(
+    ctx: &ReducerContext,
+    (attacker_guid, target_guid): (u64, u64),
+    hit: &Hit,
+    (dealer_bits, victim_bits): (u32, u32),
+    (result, dealt_damage): (u32, bool),
+    target_survived: bool,
+) {
+    // Whether the hit's Spell is a trap effect is known only once its row is read.
+    let maybe_trap = if hit.source == HitSource::Spell && !hit.periodic {
+        PROC_FLAG_ON_TRAP_ACTIVATION
+    } else {
+        0
+    };
+    if dealer_bits | maybe_trap == 0 && victim_bits == 0 {
         return;
     }
     // Triggered Casts can change aura rows, so snapshot all candidates before firing any.
     let mut candidates: Vec<(Vec<Aura>, ProcSide, u64)> = Vec::new();
     // Guid zero targets the Carrier, so a missing Counterparty must not trigger a cast.
     if in_world(ctx, target_guid) {
-        for holder in proc_holders(ctx, attacker_guid, dealer_bits) {
+        for holder in proc_holders(ctx, attacker_guid, dealer_bits | maybe_trap) {
             candidates.push((holder, ProcSide::Dealer, target_guid));
         }
     }
@@ -557,10 +629,16 @@ fn fire_aura_procs(
     if candidates.is_empty() {
         return;
     }
+    let spell = triggering_spell(ctx, hit.spell_id);
+    let dealer_bits =
+        dealer_bits | spell.map_or(0, |spell| trap_activation_bits(&spell) & maybe_trap);
+    candidates.retain(|(holder, side, _)| {
+        *side == ProcSide::Victim || holder[0].proc_flags & dealer_bits != 0
+    });
     let proc_hit = ProcHit {
         dealer_bits,
         victim_bits,
-        spell: triggering_spell(ctx, hit.spell_id),
+        spell,
         result,
         dealt_damage,
         periodic: hit.periodic,
@@ -570,12 +648,7 @@ fn fire_aura_procs(
             .guid()
             .find(attacker_guid)
             .map_or(0, |a| {
-                let damage_class = ctx
-                    .db
-                    .game_spell()
-                    .spell_id()
-                    .find(hit.spell_id)
-                    .map(|spell| spell.damage_class);
+                let damage_class = spell.map(|spell| spell.damage_class);
                 crate::combat::attack_time(ctx, &a, proc_attack(hit.source, damage_class))
             }),
     };
@@ -730,7 +803,10 @@ fn aura_proc(
 ) -> AuraProc {
     match row.eff_kind {
         A_PROC_TRIGGER | A_PROC_DAMAGE => {
-            if !refuses_extra_attacks(ctx, row) && fire_proc(ctx, row, counterparty_guid) {
+            let raising_spell = hit.spell.map_or(0, |spell| spell.spell_id);
+            if !refuses_extra_attacks(ctx, row)
+                && fire_proc(ctx, row, counterparty_guid, raising_spell)
+            {
                 AuraProc::Fired
             } else {
                 AuraProc::Failed
@@ -866,6 +942,7 @@ fn retaliation_proc(ctx: &ReducerContext, row: &Aura, attacker_guid: u64) -> Aur
         RETALIATION_STRIKE,
         row.level,
         attacker_guid,
+        0,
     ) {
         log::info!(
             "proc: Retaliation on {} could not strike {attacker_guid}: {err}",
@@ -940,16 +1017,18 @@ fn triggering_spell(ctx: &ReducerContext, spell_id: u32) -> Option<TriggeringSpe
         .spell_id()
         .find(spell_id)
         .map(|s| TriggeringSpell {
+            spell_id: s.spell_id,
             school_mask: s.school_mask,
             family_name: s.family_name,
             family_flags: s.family_flags,
             mechanic: s.mechanic,
             cast_time_ms: s.cast_time_ms,
             cost: s.cost,
+            damage_class: s.damage_class,
         })
 }
 
-fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
+fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, raising_spell: u32) -> bool {
     match row.eff_kind {
         A_PROC_TRIGGER => {
             let trigger_spell = row.eff_p1.max(0) as u32;
@@ -976,6 +1055,7 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64) -> bool {
                 trigger_spell,
                 row.level,
                 counterparty_guid,
+                raising_spell,
             ) {
                 Ok(()) => true,
                 Err(err) => {
@@ -1135,13 +1215,42 @@ mod tests {
 
     fn spell_facts() -> TriggeringSpell {
         TriggeringSpell {
+            spell_id: 0,
             school_mask: 0,
             family_name: 0,
             family_flags: 0,
             mechanic: 0,
             cast_time_ms: 0,
             cost: 0,
+            damage_class: DAMAGE_CLASS_MAGIC,
         }
+    }
+
+    #[test]
+    fn a_hunter_trap_effect_raises_trap_activation_and_its_neighbours_do_not() {
+        let trap = |family_flags, damage_class| TriggeringSpell {
+            family_name: SPELL_FAMILY_HUNTER,
+            family_flags,
+            damage_class,
+            ..spell_facts()
+        };
+        // Explosive Trap Effect, Freezing Trap Effect and Frost Trap Aura.
+        for family_flags in [0x4, 0x8, 0x10] {
+            assert_eq!(
+                trap_activation_bits(&trap(family_flags, DAMAGE_CLASS_MAGIC)),
+                PROC_FLAG_ON_TRAP_ACTIVATION
+            );
+        }
+        // Freezing Trap, the placing spell, and a melee or ranged hunter Spell of a trap flag.
+        assert_eq!(trap_activation_bits(&trap(0x80, DAMAGE_CLASS_MAGIC)), 0);
+        assert_eq!(trap_activation_bits(&trap(0x4, DAMAGE_CLASS_MELEE)), 0);
+        assert_eq!(trap_activation_bits(&trap(0x4, DAMAGE_CLASS_RANGED)), 0);
+        let mage = TriggeringSpell {
+            family_name: 3,
+            family_flags: 0x4,
+            ..spell_facts()
+        };
+        assert_eq!(trap_activation_bits(&mage), 0);
     }
 
     fn always() -> ProcProfile {

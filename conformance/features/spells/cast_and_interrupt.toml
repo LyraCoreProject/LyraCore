@@ -562,6 +562,16 @@ function = "an_instant_area_spell_logs_the_damage_it_deals_each_unit"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/instant_area_spell_targets.rs"
+function = "a_melee_area_spell_raises_the_melee_ability_flag_on_its_first_unit_only"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_of_righteousness_raises_the_melee_ability_flag_and_another_judgement_does_not"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/native/spell.rs"
 function = "a_log_for_a_further_unit_a_cast_healed_sends_its_heal_log"
 rung = "unit"
@@ -723,7 +733,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/aura_tick.rs"
-function = "a_pass_that_ticks_two_spells_on_one_unit_spares_neither_spells_aura"
+function = "a_pass_ticks_a_units_spells_in_id_order_so_the_first_tick_breaks_a_later_aura_before_it_ticks"
 rung = "durable_module"
 
 [[tests]]
@@ -774,6 +784,11 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/periodic_ticks.rs"
 function = "an_arcane_missiles_channel_casts_each_trigger_when_it_falls_due"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/periodic_ticks.rs"
+function = "a_spell_a_dots_tick_procs_spares_the_dots_aura_that_damage_breaks"
 rung = "durable_module"
 
 [[tests]]
@@ -1052,6 +1067,31 @@ function = "two_casters_areas_of_different_ranks_both_tick_a_unit"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "frost_trap_auras_periodic_trigger_activates_its_casters_trap_proc_on_each_unit_inside"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_fire_trap_effects_hit_activates_its_casters_trap_proc_and_another_hunter_spell_does_not"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_banished_unit_inside_an_area_casts_no_periodic_trigger"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_unit_in_combat_inside_an_area_casts_no_trigger_that_is_only_cast_in_peace"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "a_hunter_trap_effect_raises_trap_activation_and_its_neighbours_do_not"
+rung = "unit"
+
+[[tests]]
 path = "module/src/spell/ground_area.rs"
 function = "an_area_gives_every_aura_kind_but_a_channels_periodic_trigger"
 rung = "unit"
@@ -1252,16 +1292,28 @@ symbol = "build_creature_from_template"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
 
 [[known_gaps]]
-description = "No spell raises PROC_FLAG_ON_TRAP_ACTIVATION (0x200000), so Entrapment (19184, 19387 to 19390), the 5 spells with that proc flag, never roots. vmangos raises it each time Frost Trap Aura's periodic trigger fires, its only effect, since the trigger 18350 Dummy Trigger does nothing, and when a fire trap effect, Freezing Trap Effect or Frost Trap Aura is cast."
-path = "module/src/spell/proc.rs"
-symbol = "hit_bits"
-evidence = "Source reading, not measured. At d9173eca, spell_hunter.cpp HunterFrostTrapAuraScript::OnPeriodicTrigger calls ProcDamageAndSpell with PROC_FLAG_ON_TRAP_ACTIVATION, and Spell.cpp 793 adds it to m_procAttacker for the trap spells. The Module defines no proc flag for it."
+description = "A Hunter places no trap: the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), among them the 12 Freezing, Frost, Explosive and Immolation Trap ranks a Hunter learns, such as Frost Trap (13809), import as scripted effects. A trap's effect spell reaches Entrapment (19184, 19387 to 19390) only when cast directly, and when a trigger casts it, it raises no procs. vmangos casts the trap's effect from the placed trap and lets a triggered Explosive or Immolation Trap Effect or Frost Trap Aura raise procs."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::prepareDataForTriggerSystem sets m_canTrigger for a triggered spell of CF_HUNTER_FIRE_TRAP_EFFECTS or CF_HUNTER_FROST_TRAP_AURA (672-674). instant_effect_to_kind maps effect 104 to E_SCRIPTED. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, with effect 104 in any slot."
 
 [[known_gaps]]
-description = "The periodic trigger of a Ground Area runs its spell as the unit inside, with no original caster, so what the trigger deals or gives is credited to that unit. It also fires for a banished unit and ignores SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL on the trigger. vmangos passes the area's caster as the original caster, skips a unit with UNIT_STATE_ISOLATED and skips a peaceful-only trigger while the unit is in combat. 4 spells have such a trigger: Frost Trap Aura (13810), Air Bubbles (17441) and Summoning Portal (16136, 16139)."
+description = "Immolation Trap Effect (13797, 14298 to 14301), whose only effect applies periodic damage, raises no PROC_FLAG_ON_TRAP_ACTIVATION when it lands, so it never fires Entrapment; a landed Spell that deals no damage runs no proc pass. vmangos raises the trap flag for a landed trap effect. Freezing Trap Effect (3355, 14308, 14309) raises none either, but no Proc could fire from it: Entrapment's spell_proc_event family mask 0x14 leaves out its 0x8."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "run_spell_effects"
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoAllEffectOnTarget runs ProcDamageAndSpell for a landed Spell without damage (1458), and Spell::prepareDataForTriggerSystem adds PROC_FLAG_ON_TRAP_ACTIVATION for CF_HUNTER_FIRE_TRAP_EFFECTS, CF_HUNTER_FREEZING_TRAP_EFFECT and CF_HUNTER_FROST_TRAP_AURA (792-793). spell_proc_event at 464179081673cfd240f7ffe7f0daf96bca0b5a70 holds one row for 19184, family 9, mask 20."
+
+[[known_gaps]]
+description = "Judgement deals nothing and leaves the Seal on unless the Seal holds A_SEAL, which only Seal of Righteousness and Seal of the Crusader 21082 do. Under Seal of Command (20375, 20915, 20918 to 20920) no Judgement of Command lands. vmangos casts the Seal's Judgement: the Judgement of Command dummy (20425, 20961, 20962, 20967, 20968) casts its damage spell (20467, 20963 to 20966), a melee Spell whose hit raises the melee ability proc flags. The JoR and JoC block of DoAllEffectOnTarget matches only the dummy, which deals no damage, so it changes nothing for Judgement of Command."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_damage_effect"
+evidence = "Source reading, not measured. At d9173eca, spell_paladin.cpp PaladinJudgementOfCommandDummyScript casts the spell its base points name, and Spell.cpp Spell::DoAllEffectOnTarget (1435-1436) forces PROC_FLAG_DEAL_MELEE_ABILITY for a family 10 spell of icon 561 and visual 0. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875: the 5 dummies are family 10, icon 561, visual 0, effect 3; the 5 damage spells are family 0, damage class 2, effect 2. apply_damage_effect deals the A_SEAL total and removes the Seal only when that total is above 0."
+
+[[known_gaps]]
+description = "The periodic trigger of a Ground Area runs its spell as the unit inside, with no original caster, so what the trigger gives is credited to that unit: the Water Breathing (18733) that Air Bubbles (17441) gives names the unit inside as its caster. vmangos passes the area's caster as the original caster. 4 spells have such a trigger: Frost Trap Aura (13810), Air Bubbles (17441) and Summoning Portal (16136, 16139). Frost Trap Aura's trap activation already raises the area caster's procs."
 path = "module/src/spell/scheduler.rs"
 symbol = "fire_self_trigger"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::TriggerSpell returns for UNIT_STATE_ISOLATED (1135), skips SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL in combat (1556) and casts with casterGUID as the original caster (1570)."
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::TriggerSpell casts with casterGUID as the original caster (1570)."
 
 [[known_gaps]]
 description = "SPELL_EFFECT_TELEPORT_UNITS aimed at TARGET_LOCATION_DATABASE (17) does not read the spell's spell_target_position row, because a teleport that is not a Hearthstone's imports as E_SCRIPTED. 137 effects in 137 spells name target 17 in A or B: 3 in A alone, such as Teleport to Blackwing Lair DND, and 134 in B alone, such as the Mage Teleport spells and Teleport: Moonglade. Only a Ground Area reads the position. vmangos teleports the unit there."
@@ -1294,12 +1346,6 @@ symbol = "select_targets"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp SpellNotifierCreatureAndPlayer skips a unit out of line of sight unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and adds GetCombatReach to the radius for a unit no Character controls; SetTargetMap adds GetLeewayBonusRadius for targets 15, 20 and 24, fills targets 2 and 6 by chain jumps of at most 10 yd, searched within the radius plus 10 yd per jump for a spell that is not melee, checked for line of sight between jumps unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and for SPELL_ATTR_EX3_ONLY_ON_PLAYER, and targets 7 and 8 from spell_script_target. SetTargetMap fills TARGET_ENUM_UNITS_ENEMY_WITHIN_CASTER_RANGE (36) with SPELL_TARGETS_HOSTILE. importer/src/spell.rs resolve_target maps 24 and 54 to T_CONE_ENEMY and 36 to T_AREA_ENEMY_AT_CASTER. spell_template at build 5875 in the vmangos 4641790 snapshot, counted by query: target 54 in 12 effects of 11 spells, target 36 in 5 effects of 5 spells as target A."
 
 [[known_gaps]]
-description = "A cast melee Spell that hits more than one unit, such as Swipe, Holy Cleave, Strong Cleave or Sundering Cleave, raises the caster's melee ability proc flag on every unit. A queued strike chain such as Cleave 845 marks its later units as secondary targets, which swap that flag for the harmful spell flag. vmangos raises it on the first unit only and raises a harmful spell proc flag on each later unit, so a caster's melee-only proc such as Sweeping Strikes fires once a cast there and can fire once a unit here."
-path = "module/src/spell/proc.rs"
-symbol = "hit_bits"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoAllEffectOnTarget (L1172-L1185) replaces PROC_FLAG_DEAL_MELEE_ABILITY with PROC_FLAG_DEAL_HARMFUL_SPELL in procAttacker when m_targetNum is above 1; it leaves procVictim as it is. LyraCore hit_bits gives the caster PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT from each hit alone; only module/src/combat/swing.rs MainHandHit::Chained marks a hit, through MainHandHit::hit calling Hit::as_secondary_target, which fire_aura_procs reads, and the cast path in module/src/spell/cast/resolve.rs does not."
-
-[[known_gaps]]
 description = "A single-target harmful spell lands on a Character in godmode, where an area spell passes over it: durable tests have creatures cast single-target spells at Characters in godmode, so the single-target gate reads only unit flags. vmangos refuses a game master as the target of every harmful spell. A creature's single-target harmful spell also lands on a unit in feign death, and a harmful spell, single or area, lands on a Character watching a cinematic; a single-target harmful spell also lands on a unit its caster cannot detect. vmangos refuses all three."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_target_faction"
@@ -1312,16 +1358,10 @@ symbol = "break_auras_on_absorbed_hit"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_DAMAGE_CANCELS, ..., checkProcFlags = true), which skips a spell with procFlags. UnitAuraProcHandler.cpp HandleRemoveByDamageChanceProc (roots, aura 26) rolls amount / (25 * level - 150), so 0% at zero damage, and HandleRemoveFearByDamageChanceProc rolls on originalAmount. The Module runs no proc pass for an absorbed spell hit."
 
 [[known_gaps]]
-description = "A landed hit of a Spell that an Aura's spell trigger effect fired spares only an Aura of the Spell it deals. vmangos spares the Aura whose trigger fired the Spell."
-path = "module/src/combat/damage.rs"
-symbol = "apply_hit"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage (L897-L905) passes spell->m_triggeredByParentSpellInfo->Id as the except argument of RemoveAurasWithInterruptFlags for a landed hit when m_triggeredBySpellInfo->HasAuraWithSpellTriggerEffect (SPELL_AURA_PROC_TRIGGER_SPELL), and spellProto->Id for any other landed hit including a DOT tick. A hit absorbed whole always spares its own spellProto->Id (L741). apply_hit passes the hit's own Spell id for both."
-
-[[known_gaps]]
-description = "Two damage-breakable Auras that both tick damage on one unit break each other when their ticks fall in one pass, so neither Aura survives and both Spells deal their tick. vmangos updates a unit's Auras in spell id order and breaks per tick, sparing that tick's own Spell, so the Aura of the lower spell id ticks first, survives, and removes the other before it ticks."
-path = "module/src/spell/scheduler.rs"
-symbol = "tick_due"
-evidence = "Source reading, not measured. At d9173eca, Unit.h L310 declares SpellAuraHolderMap as a multimap keyed by spell id, Unit.cpp Unit::Update (L2688-L2698) updates the holders in that order, and Unit::DealDamage passes the ticking Spell's id as the except argument of RemoveAurasWithInterruptFlags. tick_due batches a pass's tick damage per target, and spares a Spell's Aura only when no other Spell ticked that target."
+description = "A Proc Trigger's Spell that travels lands in a later request, where its hit spares only its own Spell's Auras. vmangos keeps the Spell whose hit raised the Proc Trigger until the travelling Spell lands, and spares that Spell's Auras. 4 Proc Trigger spells travel and deal damage: Shadow Bolt (16783, 16784), Force Reactive Disk (22600) and Wail of Souls (28459)."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "hit_of"
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage (L897-L905) passes spell->m_triggeredByParentSpellInfo->Id as the except argument, which the Spell keeps until it lands. hit_of reads the raising Spell from TriggerLink, which keeps it only for the request that fired the Proc. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, named by an aura 42 effect, with speed above 0 and effect 2, 17, 31, 58 or 121."
 
 [[known_gaps]]
 description = "A Subgroup spell (target 37) always reaches its caster when the caster is in the selected Character's Subgroup, and measures the selected Character's pet from that Character when there is no Group. vmangos measures the caster from the selected Character and that pet from the caster. Any owned selected unit, a totem or a guardian too, stands for its owner; vmangos does that only for a pet."

@@ -212,13 +212,20 @@ pub(crate) fn do_cancel_aura(
 }
 
 /// The targets a tick pass hit, each with the one Spell that dealt all its ticks, or zero when
-/// several did. A tick spares its own Aura only for a target no other Spell ticked; the
-/// `cast_and_interrupt` Ledger gap "Two damage-breakable Auras" gives vmangos's per-tick order.
+/// several did. vmangos breaks at each tick, sparing that tick's Spell, so an Aura survives the
+/// pass only when every tick on its unit was of its own Spell.
 struct TickedSpells(std::collections::HashMap<u64, u32>);
 
 impl TickedSpells {
     fn new() -> Self {
         Self(std::collections::HashMap::new())
+    }
+
+    /// Whether a tick of another Spell has already hit the target in this pass.
+    fn hit_by_other_than(&self, target_guid: u64, spell_id: u32) -> bool {
+        self.0
+            .get(&target_guid)
+            .is_some_and(|&ticked| ticked != spell_id)
     }
 
     fn note(&mut self, target_guid: u64, spell_id: u32) {
@@ -267,6 +274,28 @@ impl TickBreaks {
             break_auras_on_damage(ctx, target_guid, 0, true, spared_spell);
         }
     }
+}
+
+/// vmangos `Unit::Update` ticks a unit's Auras in spell id order and breaks at each tick, so an Aura
+/// that an earlier tick of another Spell broke in this pass does not tick.
+fn broken_earlier_in_pass(
+    ctx: &ReducerContext,
+    aura: &Aura,
+    damaged: &TickedSpells,
+    absorbed: &TickedSpells,
+) -> bool {
+    let by_damage = damaged.hit_by_other_than(aura.target_guid, aura.spell_id);
+    let by_absorb = absorbed.hit_by_other_than(aura.target_guid, aura.spell_id);
+    (by_damage || by_absorb)
+        && aura.applied_at != crate::time::now(ctx)
+        && ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(aura.spell_id)
+            .is_some_and(|spell| {
+                breaks_on_damage(spell.aura_interrupt) && (by_damage || spell.proc_flags == 0)
+            })
 }
 
 fn tick_hit(spell_id: u32) -> crate::combat::Hit {
@@ -364,8 +393,8 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
 pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     let auras = ctx.db.game_aura();
     let entities = ctx.db.game_world_entity();
-    // Aura id order determines killing-blow credit when several DoTs share a target.
-    due.sort_unstable_by_key(|a| a.id);
+    // vmangos ticks a unit's Auras in spell id order; this order also picks the killing blow.
+    due.sort_unstable_by_key(|a| (a.spell_id, a.id));
 
     let mut pending: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
     let mut pending_power: std::collections::HashMap<u64, u32> = std::collections::HashMap::new();
@@ -389,7 +418,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         let Some(target) = entities.guid().find(a.target_guid) else {
             continue;
         };
-        if target.dead {
+        if target.dead || broken_earlier_in_pass(ctx, a, &dot_damaged, &dot_absorbed) {
             continue;
         }
         if !crate::spell::source_behavior::channel_target_in_range(ctx, a) {
@@ -821,8 +850,10 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
     }
 }
 
+const FROST_TRAP_AURA: u32 = 13810;
+
 /// vmangos `Aura::TriggerSpell` for a persistent area Aura: the unit holding the Aura casts the
-/// trigger spell at itself.
+/// trigger spell at itself, unless banished, or in combat for a spell only cast in peace.
 fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
     let trigger_spell = aura.eff_p1 as u32;
     let Some(unit) = ctx
@@ -830,10 +861,27 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
         .game_world_entity()
         .guid()
         .find(aura.target_guid)
-        .filter(|unit| !unit.dead && trigger_spell != 0)
+        .filter(|unit| !unit.dead)
     else {
         return;
     };
+    if super::school_immunity::isolated(ctx, unit.guid) {
+        return;
+    }
+    if aura.spell_id == FROST_TRAP_AURA {
+        super::proc::run_trap_activation_proc_pass(ctx, aura.caster_guid, unit.guid, aura.spell_id);
+    }
+    let in_combat = unit.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0;
+    let peaceful_only = |spell_id: u32| {
+        ctx.db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .is_some_and(|spell| spell.non_combat())
+    };
+    if trigger_spell == 0 || (in_combat && peaceful_only(trigger_spell)) {
+        return;
+    }
     let level = unit.level.min(u32::from(u8::MAX)) as u8;
     if let Err(e) = cast_periodic_trigger(
         ctx,

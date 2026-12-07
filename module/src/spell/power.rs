@@ -59,10 +59,6 @@ pub(crate) fn healing_power(ctx: &ReducerContext, caster_guid: u64, school_mask:
         ))
 }
 
-pub(crate) fn seal_amount(ctx: &ReducerContext, unit_guid: u64) -> i32 {
-    crate::modifiers::aura_total(ctx, unit_guid, |a| a.eff_kind == A_SEAL)
-}
-
 pub(crate) fn seal_amount_and_spell(ctx: &ReducerContext, unit_guid: u64) -> (i32, u32) {
     auras_on(ctx, unit_guid)
         .filter(|a| a.eff_kind == A_SEAL)

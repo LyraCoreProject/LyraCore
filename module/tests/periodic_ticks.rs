@@ -4,8 +4,8 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_INERT, A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_TRIGGER, A_PROC_TRIGGER,
-    CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, P_SCHOOL_MASK, T_SELF,
-    T_TARGET_ENEMY,
+    CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
+    P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT;
 use support::{
@@ -29,6 +29,11 @@ const TAKEN_DAMAGE_STACK: u32 = 5_153_511;
 const RANGED_DRAIN: u32 = 5_153_512;
 const LONG_DOT: u32 = 5_153_513;
 const CHANNEL_TRIGGER: u32 = 5_153_514;
+const PROC_STRIKE_PROC: u32 = 5_153_515;
+const PROC_STRIKE: u32 = 5_153_516;
+const STRIKE_DAMAGE: i32 = 25;
+// AURA_INTERRUPT_DAMAGE_CANCELS, kept in `aura_interrupt` bit 0.
+const BREAKS_ON_DAMAGE: u16 = 0x1;
 // Two ticks 1.25 s apart: the second falls due at the Aura's end, half a second before a pass.
 const DURATION_MS: u32 = 2_500;
 const PERIOD_MS: u32 = 1_250;
@@ -336,6 +341,69 @@ fn a_periodic_damage_tick_raises_the_dealers_periodic_proc() {
     shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
 
     assert_eq!(stacks(&shard, CHARACTER, DEALT_PERIODIC_STACK), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spell_a_dots_tick_procs_spares_the_dots_aura_that_damage_breaks() {
+    let (shard, wolf) = stage("periodic-proc-spares-raising-spell");
+    dot(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET aura_interrupt = {BREAKS_ON_DAMAGE} WHERE spell_id = {DOT}"
+    ));
+    spell(
+        &shard,
+        PROC_STRIKE_PROC,
+        &[
+            ("duration_ms", &60_000u32),
+            ("proc_flags", &DEAL_HARMFUL_PERIODIC),
+            ("proc_chance", &100u8),
+        ],
+    );
+    effect(
+        &shard,
+        PROC_STRIKE_PROC,
+        &[
+            ("kind", &A_PROC_TRIGGER),
+            ("target", &T_SELF),
+            ("trigger_spell", &PROC_STRIKE),
+        ],
+    );
+    spell(
+        &shard,
+        PROC_STRIKE,
+        &[
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+            ("is_negative", &true),
+        ],
+    );
+    effect(
+        &shard,
+        PROC_STRIKE,
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &STRIKE_DAMAGE),
+        ],
+    );
+    cast(&shard, CHARACTER, PROC_STRIKE_PROC, CHARACTER);
+    assert_eq!(auras(&shard, CHARACTER, PROC_STRIKE_PROC), 1);
+
+    cast(&shard, CHARACTER, DOT, wolf);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
+
+    assert!(
+        health(&shard, wolf) < HEALTH - TICK as u32,
+        "the Proc's strike lands beside the tick"
+    );
+    assert_eq!(
+        auras(&shard, wolf, DOT),
+        1,
+        "vmangos DealDamage spares the Spell whose hit raised the Proc Trigger"
+    );
 }
 
 #[test]

@@ -235,6 +235,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
                     impact.triggered,
                     None,
                     None,
+                    false,
                 );
                 logs.add(target_guid, &hit);
                 landed = true;
@@ -313,6 +314,7 @@ fn answer_immune_impact(
             impact.caster_guid,
             impact.target_guid,
             impact.spell_id,
+            false,
         );
     }
     if impact.caster_guid != impact.target_guid {

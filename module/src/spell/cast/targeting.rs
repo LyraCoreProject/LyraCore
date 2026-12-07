@@ -1371,6 +1371,7 @@ pub(crate) fn apply_effect(
     triggered: bool,
     weapon_crit: Option<bool>,
     item_target: Option<u64>,
+    secondary_target: bool,
 ) -> EffectHit {
     use lyracore_shared::spell::taxonomy::EffectKind;
 
@@ -1439,6 +1440,7 @@ pub(crate) fn apply_effect(
             points,
             triggered,
             weapon_crit,
+            secondary_target,
         ),
         EffectKind::Heal
         | EffectKind::HealMaxHealth
@@ -1601,12 +1603,14 @@ fn apply_aura_effect(
     EffectHit::none()
 }
 
+/// `secondary_target` marks a unit after the first that the cast reached.
 fn hit_of(
     ctx: &ReducerContext,
     hdr: &Spell,
     triggered: bool,
     source: crate::combat::HitSource,
     crit: bool,
+    secondary_target: bool,
 ) -> crate::combat::Hit {
     let hit = crate::combat::Hit::spell(
         if triggered {
@@ -1617,7 +1621,17 @@ fn hit_of(
         hdr.spell_id,
         crit,
     );
-    if triggered && super::depth::TriggerLink::innermost_raised_by_proc(ctx.timestamp) {
+    let hit = if secondary_target {
+        hit.as_secondary_target()
+    } else {
+        hit
+    };
+    if !triggered {
+        return hit;
+    }
+    let raising_spell = super::depth::TriggerLink::innermost_raising_spell(ctx.timestamp);
+    let hit = hit.raised_by_spell(raising_spell);
+    if super::depth::TriggerLink::innermost_raised_by_proc(ctx.timestamp) {
         hit.raised_by_proc()
     } else {
         hit
@@ -1754,6 +1768,7 @@ fn apply_damage_effect(
     points: i32,
     triggered: bool,
     weapon_crit: Option<bool>,
+    secondary_target: bool,
 ) -> EffectHit {
     match e.kind {
         E_DAMAGE | E_FINISHER_DAMAGE => {
@@ -1771,12 +1786,16 @@ fn apply_damage_effect(
                         ctx,
                         hdr,
                         triggered,
-                        if e.kind == E_FINISHER_DAMAGE {
+                        // vmangos `prepareDataForTriggerSystem` gives a melee Spell its melee flags.
+                        if e.kind == E_FINISHER_DAMAGE
+                            || hdr.damage_class == crate::spell::proc::DAMAGE_CLASS_MELEE
+                        {
                             crate::combat::HitSource::MeleeSpell
                         } else {
                             crate::combat::HitSource::Spell
                         },
                         roll.is_crit,
+                        secondary_target,
                     ),
                 )
             } else {
@@ -1844,6 +1863,7 @@ fn apply_damage_effect(
                     triggered,
                     crate::combat::HitSource::MeleeSpell,
                     strike_crit,
+                    secondary_target,
                 ),
             );
             EffectHit {
@@ -1853,7 +1873,7 @@ fn apply_damage_effect(
             }
         }
         E_JUDGEMENT => {
-            let seal = seal_amount(ctx, caster_guid);
+            let (seal, seal_spell) = seal_amount_and_spell(ctx, caster_guid);
             if seal > 0 {
                 let seal =
                     bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, seal as f32, false);
@@ -1865,7 +1885,14 @@ fn apply_damage_effect(
                     target_guid,
                     bonuses::round_damage(ctx, target_guid, seal),
                     crate::spell::damage_school_mask(hdr.school_mask),
-                    hit_of(ctx, hdr, triggered, crate::combat::HitSource::Spell, false),
+                    hit_of(
+                        ctx,
+                        hdr,
+                        triggered,
+                        judgement_source(ctx, seal_spell),
+                        false,
+                        secondary_target,
+                    ),
                 );
                 remove_seal_auras(ctx, caster_guid);
                 EffectHit::dmg(dealt, absorbed)
@@ -1874,6 +1901,29 @@ fn apply_damage_effect(
             }
         }
         _ => EffectHit::none(),
+    }
+}
+
+const SPELL_FAMILY_PALADIN: u8 = 10;
+// vmangos SpellClassMask.h CF_PALADIN_SEALS.
+const CF_PALADIN_SEALS: u64 = 0x0800_0000;
+
+/// vmangos `Spell::DoAllEffectOnTarget` gives Judgement of Righteousness, the Judgement of Seal of
+/// Righteousness, the melee ability proc flags. Of the Seals that hold `A_SEAL`, only Seal of
+/// Righteousness has the Seals family flag; Seal of the Crusader has its own.
+fn judgement_source(ctx: &ReducerContext, seal_spell: u32) -> crate::combat::HitSource {
+    let righteousness = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(seal_spell)
+        .is_some_and(|seal| {
+            seal.family_name == SPELL_FAMILY_PALADIN && seal.family_flags & CF_PALADIN_SEALS != 0
+        });
+    if righteousness {
+        crate::combat::HitSource::MeleeSpell
+    } else {
+        crate::combat::HitSource::Spell
     }
 }
 
@@ -1954,7 +2004,14 @@ fn apply_restore_effect(
                 target_guid,
                 bonuses::round_damage(ctx, target_guid, damage),
                 crate::spell::damage_school_mask(hdr.school_mask),
-                hit_of(ctx, hdr, triggered, crate::combat::HitSource::Spell, false),
+                hit_of(
+                    ctx,
+                    hdr,
+                    triggered,
+                    crate::combat::HitSource::Spell,
+                    false,
+                    false,
+                ),
             );
             EffectHit::dmg(dealt, absorbed)
         }

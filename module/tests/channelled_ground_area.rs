@@ -2,10 +2,11 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spatial::{grid_cell, grid_cell_id};
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, A_FLAG, A_IMMUNITY, A_MOD_SPEED, A_MOD_STAT, A_PERIODIC_DAMAGE,
-    A_PERIODIC_SELF_TRIGGER, A_STEALTH, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED,
+    A_ABSORB, A_FLAG, A_IMMUNITY, A_INERT, A_MOD_SPEED, A_MOD_STAT, A_PERIODIC_DAMAGE,
+    A_PERIODIC_SELF_TRIGGER, A_PROC_TRIGGER, A_STEALTH, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED,
     CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, P_FLAG, P_SCHOOL_MASK, P_SPEED_KIND, P_STAT_ID,
     SPEED_MOVE, SPEED_SWING, STAT_STA, T_AREA_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
     T_GROUND_AREA_AT_TARGET_POSITION, T_SELF, T_TARGET_ENEMY,
@@ -65,6 +66,23 @@ const AREA_TRIGGERED: u32 = 5_123_421;
 const HEATED_GROUND_LIKE: u32 = 5_123_422;
 const FLARE_LIKE: u32 = 5_123_423;
 const STEALTH_LIKE: u32 = 5_123_424;
+const EXPLOSIVE_TRAP_EFFECT_LIKE: u32 = 5_123_425;
+// A Proc on the Character that each trap activation adds a stack of TRAP_ACTIVATED to.
+const TRAP_ACTIVATION_PROC: u32 = 5_123_426;
+const TRAP_ACTIVATED: u32 = 5_123_427;
+const BANISH_LIKE: u32 = 5_123_428;
+// The Module names Frost Trap Aura by its id, as vmangos's AuraScript does.
+const FROST_TRAP_AURA: u32 = 13_810;
+// vmangos PROC_FLAG_ON_TRAP_ACTIVATION.
+const ON_TRAP_ACTIVATION: u32 = 0x20_0000;
+const SPELL_FAMILY_HUNTER: u8 = 9;
+// vmangos CF_HUNTER_FIRE_TRAP_EFFECTS and the Freezing Trap that places a trap, which is not one.
+const FIRE_TRAP_EFFECTS: u64 = 0x4;
+const FREEZING_TRAP_PLACEMENT: u64 = 0x80;
+const MECHANIC_BANISH: u8 = 18;
+const HOLY: i32 = 0x02;
+// vmangos SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL.
+const NOT_IN_COMBAT_ONLY_PEACEFUL: u32 = 0x1000_0000;
 const TRIGGER_PERIOD_MS: u32 = 2_000;
 // 50 ms scheduler ticks past one, and then two, 2 s trigger periods, with a pass of slack.
 const ONE_TRIGGER_TICKS: &str = "45";
@@ -959,7 +977,7 @@ fn a_unit_inside_an_areas_periodic_trigger_casts_it_at_itself_each_period_until_
     let (shard, wolf) = stage("ground-area-periodic-trigger");
     let outside = spawn_wolf(&shard, OUTSIDE_YD);
     set_faction(&shard, outside, WOLF_FACTION);
-    insert_frost_trap_trigger_like(&shard);
+    insert_frost_trap_trigger_like(&shard, FROST_TRAP_TRIGGER_LIKE);
 
     cast_area(&shard, FROST_TRAP_TRIGGER_LIKE);
     assert_eq!(slows(&shard, wolf, FROST_TRAP_TRIGGER_LIKE), 1);
@@ -993,6 +1011,165 @@ fn a_unit_inside_an_areas_periodic_trigger_casts_it_at_itself_each_period_until_
     assert_eq!(slows(&shard, wolf, FROST_TRAP_TRIGGER_LIKE), 0);
     shard.assert_call("debug_advance_roll_batch", &[ONE_TRIGGER_TICKS]);
     assert_eq!(triggered_stacks(&shard, wolf), Some(2));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn frost_trap_auras_periodic_trigger_activates_its_casters_trap_proc_on_each_unit_inside() {
+    let (shard, wolf) = stage("ground-area-frost-trap-activation");
+    insert_frost_trap_trigger_like(&shard, FROST_TRAP_AURA);
+    insert_trap_activation_proc(&shard);
+
+    cast_area(&shard, FROST_TRAP_AURA);
+    assert_eq!(
+        trap_activations(&shard),
+        0,
+        "placing the area activates no trap"
+    );
+    shard.assert_call("debug_advance_roll_batch", &[ONE_TRIGGER_TICKS]);
+
+    assert_eq!(triggered_stacks(&shard, wolf), Some(1));
+    let inside = shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE spell_id = {FROST_TRAP_AURA} \
+             AND eff_kind = {A_PERIODIC_SELF_TRIGGER}"
+        ))
+        .len() as u32;
+    assert_eq!(
+        trap_activations(&shard),
+        inside,
+        "vmangos HunterFrostTrapAuraScript: the caster's trap proc, once for each unit inside"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_fire_trap_effects_hit_activates_its_casters_trap_proc_and_another_hunter_spell_does_not() {
+    let (shard, wolf) = stage("ground-area-fire-trap-activation");
+    insert_trap_activation_proc(&shard);
+    insert_spell(
+        &shard,
+        EXPLOSIVE_TRAP_EFFECT_LIKE,
+        &[
+            (
+                "cast_flags",
+                &(CAST_FLAG_IGNORE_RESISTANCES | CAST_FLAG_ALWAYS_HIT),
+            ),
+            ("family_name", &SPELL_FAMILY_HUNTER),
+            ("family_flags", &FREEZING_TRAP_PLACEMENT),
+        ],
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &TICK_DAMAGE),
+        ],
+    );
+    // A Proc fires only from a request after the one that applied it.
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    let strike = || {
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[
+                &CHARACTER.to_string(),
+                &EXPLOSIVE_TRAP_EFFECT_LIKE.to_string(),
+                &wolf.to_string(),
+            ],
+        );
+    };
+
+    strike();
+    assert!(health(&shard, wolf) < WOLF_HEALTH);
+    assert_eq!(
+        trap_activations(&shard),
+        0,
+        "a hunter Spell that is no trap effect"
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET family_flags = {FIRE_TRAP_EFFECTS} \
+         WHERE spell_id = {EXPLOSIVE_TRAP_EFFECT_LIKE}"
+    ));
+    strike();
+
+    assert_eq!(
+        trap_activations(&shard),
+        1,
+        "vmangos prepareDataForTriggerSystem: a fire trap effect's hit activates a trap"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_banished_unit_inside_an_area_casts_no_periodic_trigger() {
+    let (shard, wolf) = stage("ground-area-trigger-banished");
+    insert_frost_trap_trigger_like(&shard, FROST_TRAP_TRIGGER_LIKE);
+    // A banish's school immunity, here to Holy alone so the fire area still reaches the wolf.
+    insert_spell(
+        &shard,
+        BANISH_LIKE,
+        &[
+            ("duration_ms", &600_000),
+            ("mechanic", &MECHANIC_BANISH),
+            (
+                "cast_flags",
+                &(CAST_FLAG_IGNORE_RESISTANCES | CAST_FLAG_ALWAYS_HIT),
+            ),
+        ],
+        &[
+            ("kind", &A_IMMUNITY),
+            ("target", &T_TARGET_ENEMY),
+            ("p_0", &HOLY),
+            ("p_0_kind", &P_SCHOOL_MASK),
+            ("p_1", &SOURCE_SCHOOL_IMMUNITY),
+        ],
+    );
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &CHARACTER.to_string(),
+            &BANISH_LIKE.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+    assert_eq!(auras(&shard, wolf, BANISH_LIKE).len(), 1);
+
+    cast_area(&shard, FROST_TRAP_TRIGGER_LIKE);
+    assert_eq!(
+        self_triggers(&shard, wolf),
+        1,
+        "the banished unit holds the trigger"
+    );
+    shard.assert_call("debug_advance_roll_batch", &[ONE_TRIGGER_TICKS]);
+
+    assert_eq!(
+        triggered_stacks(&shard, wolf),
+        None,
+        "vmangos Aura::TriggerSpell skips a unit with UNIT_STATE_ISOLATED"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_unit_in_combat_inside_an_area_casts_no_trigger_that_is_only_cast_in_peace() {
+    let (shard, wolf) = stage("ground-area-trigger-peaceful-only");
+    insert_frost_trap_trigger_like(&shard, FROST_TRAP_TRIGGER_LIKE);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = {NOT_IN_COMBAT_ONLY_PEACEFUL} \
+         WHERE spell_id = {AREA_TRIGGERED}"
+    ));
+
+    cast_area(&shard, FROST_TRAP_TRIGGER_LIKE);
+    assert_eq!(self_triggers(&shard, wolf), 1);
+    assert!(
+        in_combat(&shard, wolf),
+        "the harmful area puts the wolf in combat"
+    );
+    shard.assert_call("debug_advance_roll_batch", &[ONE_TRIGGER_TICKS]);
+
+    assert_eq!(
+        triggered_stacks(&shard, wolf),
+        None,
+        "vmangos Aura::TriggerSpell skips SPELL_ATTR_NOT_IN_COMBAT_ONLY_PEACEFUL in combat"
+    );
 }
 
 #[test]
@@ -1388,10 +1565,10 @@ fn insert_effect(shard: &Standalone, spell_id: u32, effect_index: u8, effect: &[
 }
 
 // Frost Trap Aura: a slow and a 2 s periodic trigger, here a stacking self buff.
-fn insert_frost_trap_trigger_like(shard: &Standalone) {
+fn insert_frost_trap_trigger_like(shard: &Standalone, spell_id: u32) {
     insert_spell(
         shard,
-        FROST_TRAP_TRIGGER_LIKE,
+        spell_id,
         &[("duration_ms", &30_000)],
         &[
             ("kind", &A_MOD_SPEED),
@@ -1404,7 +1581,7 @@ fn insert_frost_trap_trigger_like(shard: &Standalone) {
     );
     insert_effect(
         shard,
-        FROST_TRAP_TRIGGER_LIKE,
+        spell_id,
         1,
         &[
             ("kind", &A_PERIODIC_SELF_TRIGGER),
@@ -1430,6 +1607,66 @@ fn insert_frost_trap_trigger_like(shard: &Standalone) {
             ("p_0_kind", &P_STAT_ID),
         ],
     );
+}
+
+/// Gives the Character a Proc on trap activation that always adds a stack of TRAP_ACTIVATED.
+fn insert_trap_activation_proc(shard: &Standalone) {
+    insert_spell(
+        shard,
+        TRAP_ACTIVATION_PROC,
+        &[
+            ("is_negative", &false),
+            ("duration_ms", &600_000),
+            ("proc_flags", &ON_TRAP_ACTIVATION),
+            ("proc_chance", &100u8),
+        ],
+        &[
+            ("kind", &A_PROC_TRIGGER),
+            ("target", &T_SELF),
+            ("trigger_spell", &TRAP_ACTIVATED),
+        ],
+    );
+    insert_spell(
+        shard,
+        TRAP_ACTIVATED,
+        &[
+            ("is_negative", &false),
+            ("max_stacks", &10u8),
+            ("duration_ms", &600_000),
+        ],
+        &[("kind", &A_INERT), ("target", &T_SELF)],
+    );
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[
+            &CHARACTER.to_string(),
+            &TRAP_ACTIVATION_PROC.to_string(),
+            &CHARACTER.to_string(),
+        ],
+    );
+    assert_eq!(auras(shard, CHARACTER, TRAP_ACTIVATION_PROC).len(), 1);
+}
+
+fn trap_activations(shard: &Standalone) -> u32 {
+    shard
+        .query_rows(&format!(
+            "SELECT stacks FROM game_aura WHERE target_guid = {CHARACTER} \
+             AND spell_id = {TRAP_ACTIVATED}"
+        ))
+        .first()
+        .map_or(0, |row| number(row, "stacks"))
+}
+
+fn in_combat(shard: &Standalone, guid: u64) -> bool {
+    let flags: u32 = number(
+        &shard
+            .query_rows(&format!(
+                "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
+            ))
+            .remove(0),
+        "unit_flags",
+    );
+    flags & IN_COMBAT != 0
 }
 
 fn self_triggers(shard: &Standalone, unit: u64) -> usize {

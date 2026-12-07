@@ -54,6 +54,24 @@ pub(crate) fn totally_immune(ctx: &ReducerContext, unit_guid: u64) -> bool {
     covered & ALL_SCHOOLS == ALL_SCHOOLS
 }
 
+// vmangos SharedDefines.h MECHANIC_BANISH.
+const MECHANIC_BANISH: u8 = 18;
+
+/// vmangos UNIT_STATE_ISOLATED: the unit holds a school immunity Aura of a banish Spell.
+pub(crate) fn isolated(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    super::auras_on(ctx, unit_guid).any(|aura| {
+        aura.eff_kind == A_IMMUNITY
+            && aura.eff_p0_kind == P_SCHOOL_MASK
+            && aura.eff_p1 & SOURCE_AURA_MASK == SOURCE_SCHOOL_IMMUNITY
+            && ctx
+                .db
+                .game_spell()
+                .spell_id()
+                .find(aura.spell_id)
+                .is_some_and(|spell| spell.mechanic == MECHANIC_BANISH)
+    })
+}
+
 /// `immune_to_school` for one Aura, for a caller that already scans the unit's Auras.
 pub(crate) fn aura_refuses_damage(ctx: &ReducerContext, aura: &Aura, school_mask: u8) -> bool {
     immunity_aura(ctx, aura, school_mask).is_some_and(|immunity| immunity.refuses_damage())
