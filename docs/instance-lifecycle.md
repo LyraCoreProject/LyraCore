@@ -369,11 +369,13 @@ IDC signatures and Host delivery layouts are unchanged. Raid maps reset only thr
 
 A creature whose template carries `LOCKS_RAID` (vmangos `LOCK_TAPPERS_TO_RAID_ON_DEATH`) saves its
 raid run when it dies to a player, a player's pet, or itself with a Loot Tag. Everyone inside then
-takes a Raid Lockout to that run and gets `SMSG_INSTANCE_SAVE_CREATED`. A Character that arrives
-in a saved run on its own Shard takes one too, after the teleport succeeds, as vmangos binds in
-`DungeonMap::Add`. A lockout routes its holder back to the saved run before any Group or solo run,
-on both Area Trigger paths, and keeps it there outside the Group. The reaper keeps a saved run until
-the Raid Reset.
+takes a Raid Lockout to that run and gets `SMSG_INSTANCE_SAVE_CREATED`. A Character that arrives in
+a saved run on its own Shard, by a teleport that succeeds or at login, takes one too, as vmangos
+binds in `DungeonMap::Add`. A lockout stays with its run until the reset; no later kill or entry
+moves it. Every teleport into the map, a summon included, lands the holder in its own run, as
+vmangos `MapManager::CreateInstance` does, and is refused when that run is gone. A lockout routes
+its holder back to the saved run before any Group or solo run, on both Area Trigger paths, and keeps
+it there outside the Group. The reaper keeps a saved run until the Raid Reset.
 
 A new leader's lockouts become the Group's runs, and the Group drops a saved run that the new
 leader holds no lockout to, as vmangos `Group::_setLeader` and `Player::ConvertInstancesToGroup`
@@ -388,6 +390,7 @@ for reset and sends the Characters inside home. `CMSG_REQUEST_RAID_INFO` and the
 entering a raid report the seconds to the reset itself.
 
 On a split Realm each Shard resets its own runs on the same schedule. Lockouts travel with Transfer
-and lapse on read once their reset has passed. The Instance Shard admission sees none of the
-Character's lockouts and gives none, so a lockout does not route a remote entry; the
-`map_and_trigger_rules` Feature Ledger entry records this and the other split-Realm gaps.
+and lapse on read once their reset has passed. The Instance Shard admission runs before they
+arrive, so a lockout does not route a remote entry; the Character takes a lockout when it enters
+the world in a saved run there. The `map_and_trigger_rules` Feature Ledger entry records this and
+the other split-Realm gaps.

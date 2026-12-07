@@ -443,7 +443,17 @@ pub(crate) fn run_is_theirs(
 }
 
 const MAP_TYPE_CONTINENT: u32 = 0;
+const MAP_TYPE_DUNGEON: u32 = 1;
 pub(crate) const MAP_TYPE_RAID: u32 = 2;
+
+/// The map row of a dungeon or a raid, which a battleground is not.
+pub(crate) fn dungeon_row(ctx: &ReducerContext, map_id: u32) -> Option<crate::GameMap> {
+    ctx.db
+        .game_map()
+        .id()
+        .find(map_id)
+        .filter(|map| matches!(map.map_type, MAP_TYPE_DUNGEON | MAP_TYPE_RAID))
+}
 
 pub(crate) fn is_instanceable(ctx: &ReducerContext, map_id: u32) -> bool {
     ctx.db
@@ -490,6 +500,10 @@ fn binding_is_local(ctx: &ReducerContext, map: u32, world: Option<spacetimedb::I
                 .map(|owner| owner.world)
         })
         .is_none_or(|world| world == ctx.database_identity())
+}
+
+pub(crate) fn run_is_live(ctx: &ReducerContext, instance_id: u64, map_id: u32) -> bool {
+    live_instance_for(ctx, instance_id, map_id).is_some()
 }
 
 fn live_instance_for(ctx: &ReducerContext, instance_id: u64, map_id: u32) -> Option<GameInstance> {
@@ -597,7 +611,8 @@ pub(crate) fn hand_runs_to_leader(
             }
             let keeps_it = !saved
                 && crate::helpers::character_by_guid(ctx, previous).is_some()
-                && solo_run_of(ctx, previous, run.map_id).is_none();
+                && solo_run_of(ctx, previous, run.map_id).is_none()
+                && crate::raid_lockout::locked_run(ctx, previous, run.map_id).is_none();
             release_run(ctx, run, keeps_it.then_some(previous));
             changed = true;
         }

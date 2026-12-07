@@ -5,7 +5,7 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_shared::constants::creature_traits;
 use serde_json::json;
-use support::{group_op, number, NativePacket, ReducerConnection, Standalone};
+use support::{group_op, number, refused, NativePacket, ReducerConnection, Standalone};
 
 const MOLTEN_CORE: u32 = 409;
 const DEADMINES: u32 = 36;
@@ -338,6 +338,110 @@ fn a_new_leader_takes_the_group_off_its_saved_run_and_brings_its_own() {
         owner(fresh),
         ("0".to_owned(), heir),
         "the old leader keeps the run it led, as for a solo run"
+    );
+}
+
+fn locked(shard: &Standalone) -> Vec<(u64, u64)> {
+    lockouts(shard)
+        .into_iter()
+        .map(|(guid, _, run, _)| (guid, run))
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summon_into_another_saved_run_lands_a_locked_character_in_its_own_run() {
+    let shard = realm("raid-lockout-summon");
+    let raider = create_character(&shard, "1", "Raider");
+    let summoner = create_character(&shard, "1", "Summoner");
+    let ally = create_character(&shard, "1", "Ally");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, own) = standing(&shard, 1);
+    kill_boss(&shard, 1);
+    walk_out(&shard, 1);
+
+    join(&shard, summoner, ally);
+    group_op(&shard, RAID_CONVERT, summoner, 0, 0);
+    enter(&shard, summoner, TO_MOLTEN_CORE);
+    enter(&shard, ally, TO_MOLTEN_CORE);
+    let (_, other) = standing(&shard, summoner);
+    assert_ne!(other, own);
+    kill_boss(&shard, summoner);
+    let before = locked(&shard);
+
+    let offer = |run: u64| {
+        shard.assert_call(
+            "debug_offer_summon",
+            &[
+                "1",
+                &summoner.to_string(),
+                &MOLTEN_CORE.to_string(),
+                &run.to_string(),
+                "10",
+                "20",
+                "30",
+            ],
+        );
+    };
+    offer(other);
+    shard.assert_call("debug_accept_summon", &["1", &summoner.to_string()]);
+    assert_eq!(
+        standing(&shard, 1),
+        (MOLTEN_CORE, own),
+        "vmangos MapManager::CreateInstance takes the Character's own permanent bind first"
+    );
+    assert_eq!(
+        locked(&shard),
+        before,
+        "a lockout stays with its run until the reset; nobody can kill a boss twice a week"
+    );
+
+    walk_out(&shard, 1);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_instance WHERE instance_id = {own}"
+    ));
+    offer(other);
+    refused(
+        &shard,
+        "debug_accept_summon",
+        &["1", &summoner.to_string()],
+        "names a run that is gone",
+    );
+    assert_eq!(
+        standing(&shard, 1).0,
+        0,
+        "a summon to another run is refused"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_logs_in_inside_a_saved_run_takes_its_lockout() {
+    let shard = realm("raid-lockout-login");
+    let raider = create_character(&shard, "1", "Raider");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, run) = standing(&shard, 1);
+    shard.assert_call("debug_logout_character", &[&raider.to_string()]);
+
+    kill_boss(&shard, 1);
+    assert_eq!(
+        locked(&shard),
+        [(1, run)],
+        "an offline Character is not inside"
+    );
+
+    let _wire = session(&shard, raider);
+    assert_eq!(standing(&shard, raider), (MOLTEN_CORE, run));
+    assert_eq!(
+        locked(&shard),
+        [(1, run), (raider, run)],
+        "vmangos DungeonMap::Add binds a Character that logs in inside a saved run"
     );
 }
 

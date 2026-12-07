@@ -285,6 +285,8 @@ fn save_run(ctx: &ReducerContext, map_id: u32, instance_id: u64, reset_days: u32
     }
 }
 
+/// A Character keeps a lockout until its reset, as vmangos binds only `if (!bind || !bind->perm)`:
+/// a lockout to another run of the map stays, and a lapsed one gives way.
 fn lock(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64, reset_at: i64) {
     let now = now_micros(ctx);
     let lockouts = ctx.db.game_raid_lockout();
@@ -295,7 +297,7 @@ fn lock(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64, reset_at
         .collect();
     if held
         .iter()
-        .any(|lockout| lockout.instance_id == instance_id && !lapsed(lockout.reset_at_micros, now))
+        .any(|lockout| !lapsed(lockout.reset_at_micros, now))
     {
         return;
     }
@@ -312,17 +314,47 @@ fn lock(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64, reset_at
     crate::native::instance::instance_save_created(ctx, guid);
 }
 
-/// vmangos `DungeonMap::BindPlayerOrGroupOnEnter`: entering a saved run locks the Character to it.
-pub(crate) fn lock_on_entry(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64) {
-    if let Some(save) = ctx
-        .db
+/// The unlapsed save of a run on this Shard: one primary-key read.
+pub(crate) fn save_of(ctx: &ReducerContext, map_id: u32, instance_id: u64) -> Option<InstanceSave> {
+    ctx.db
         .game_instance_save()
         .instance_id()
         .find(instance_id)
         .filter(|save| save.map_id == map_id && !lapsed(save.reset_at_micros, now_micros(ctx)))
-    {
+}
+
+/// vmangos `DungeonMap::BindPlayerOrGroupOnEnter`: entering a saved run locks the Character to it.
+pub(crate) fn lock_on_entry(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64) {
+    if let Some(save) = save_of(ctx, map_id, instance_id) {
         lock(ctx, guid, map_id, instance_id, save.reset_at_micros);
     }
+}
+
+/// vmangos `MapManager::CreateInstance` takes the Character's own permanent bind before the run
+/// it was sent to, so a summon or a teleport into another run of the map lands in the locked run.
+/// The run must be live on this Shard; a teleport to another Shard keeps its destination.
+pub(crate) fn own_run(
+    ctx: &ReducerContext,
+    guid: u64,
+    map_id: u32,
+    instance_id: u64,
+) -> Result<u64, crate::actor::ActionRefusal> {
+    if instance_id == 0 {
+        return Ok(0);
+    }
+    let Some(locked) = locked_run(ctx, guid, map_id).filter(|run| *run != instance_id) else {
+        return Ok(instance_id);
+    };
+    if crate::native::directory::transfer_destination(ctx, guid, map_id, instance_id).is_some() {
+        return Ok(instance_id);
+    }
+    if crate::instance::run_is_live(ctx, locked, map_id) {
+        return Ok(locked);
+    }
+    Err(crate::actor::ActionRefusal::new(
+        crate::actor::ActionRefusalKind::CannotAct,
+        "the Character's Raid Lockout names a run that is gone",
+    ))
 }
 
 /// The run the Character's Raid Lockout of the map names.

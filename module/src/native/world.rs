@@ -439,6 +439,7 @@ pub(super) fn receive(
         &message,
         ClientOpcodeMessage::CMSG_FORCE_MOVE_ROOT_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_MOVE_UNROOT_ACK(_)
+            | ClientOpcodeMessage::CMSG_MOVE_KNOCK_BACK_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_WATER_WALK_ACK(_)
     ) {
         return movement_receipt(ctx, guid, &message);
@@ -765,14 +766,13 @@ fn movement_receipt(
         info.position.y = stored.y;
         info.position.z = stored.z;
         info.orientation = stored.orientation;
-        let bytes = codec::movement_info_to_bytes(&info).map_err(|error| error.to_string())?;
+        let bytes = receipt_relay_body(opcode, &info)?;
         if let Some((opcode, body)) = codec::build_movement_relay_raw(opcode, guid, &bytes) {
             super::visibility::broadcast(ctx, guid, opcode, body, true);
         }
         return Ok(());
     }
-    let bytes =
-        codec::movement_info_to_bytes(movement.info()).map_err(|error| error.to_string())?;
+    let bytes = receipt_relay_body(opcode, movement.info())?;
     let relayed = crate::world::RelayedMotion {
         body: &bytes,
         sender_guid: guid,
@@ -780,4 +780,16 @@ fn movement_receipt(
     crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, Some(relayed))?;
     super::motion_permit::refresh_character(ctx, guid);
     Ok(())
+}
+
+/// The MovementInfo observers get for a receipt; a knock back relay also carries its jump.
+fn receipt_relay_body(
+    opcode: u32,
+    info: &lyracore_protocol::messages::vanilla::MovementInfo,
+) -> Result<Vec<u8>, String> {
+    let mut bytes = codec::movement_info_to_bytes(info).map_err(|error| error.to_string())?;
+    if opcode == lyracore_shared::opcodes::movement::MSG_MOVE_KNOCK_BACK {
+        bytes.extend(codec::knock_back_relay_tail(info));
+    }
+    Ok(bytes)
 }
