@@ -5196,6 +5196,7 @@ pub(crate) mod tests {
         assert_eq!(aura_mod_to_kind(ModFear), A_CONTROL);
         assert_eq!(aura_mod_to_kind(SchoolImmunity), A_IMMUNITY);
         assert_eq!(aura_mod_to_kind(Dummy), A_FLAG);
+        assert_eq!(aura_mod_to_kind(ModReputationGain), A_FLAG);
         assert_eq!(aura_mod_to_kind(ModDamagePercentTaken), A_MOD_DAMAGE_TAKEN);
         assert_eq!(aura_mod_to_kind(ModDamageTaken), A_MOD_DAMAGE_TAKEN_FLAT);
         assert_eq!(aura_mod_to_kind(AddFlatModifier), A_SPELLMOD_FLAT);

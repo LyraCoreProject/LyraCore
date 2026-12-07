@@ -1706,6 +1706,7 @@ pub(crate) fn activate_route(
         player.money = player_state.money;
         crate::pvp::take_off(ctx, &mut player);
         player.update(ctx);
+        crate::spell::break_auras_on_take_off(ctx, character_guid);
         Ok(())
     })();
 

@@ -190,6 +190,12 @@ reason = "The Module keeps no raw implicit target. Both casters land the same Au
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
 [[known_gaps]]
+description = "Quest reputation is not reduced for a Character above the quest's level. vmangos gives 80, 60, 40 and then 20 percent from six levels above it. 1617 of the 2628 quests with a reputation reward have a level of 54 or lower, so a level 60 Character gets their full reputation."
+path = "module/src/reputation.rs"
+symbol = "gain_reputation"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::CalculateReputationGain; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 quest_template at patch 10"
+
+[[known_gaps]]
 description = "Quest reward text and title differ in tier 1 because the fixture authors its own quest text; the Reference Server text stays out of the repository."
 path = "module/src/native/quest.rs"
 symbol = "offer_reward"

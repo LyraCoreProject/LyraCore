@@ -176,6 +176,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | ModSilence
         | SpiritOfRedemption
         | AllowChampionSpells
+        | ModReputationGain
         | UseNormalMovementSpeed => A_FLAG,
 
         _ => A_INERT,

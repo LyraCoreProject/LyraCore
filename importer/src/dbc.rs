@@ -2,7 +2,7 @@
 mod source;
 pub(crate) use source::{findings, world_plan as replacement_plan};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -192,7 +192,8 @@ pub(crate) fn catalogue_loads(
     let triggers = source::area_trigger(mount_dump)?;
     let trigger_count = triggers.rows.len();
     let safe_locs: DbcWorldSafeLocs = read_table(&mut chain)?;
-    let (graveyard_load, graveyard_count) = graveyards(&safe_locs);
+    let (graveyard_load, graveyard_count) =
+        graveyards(&safe_locs, &source::safe_loc_facings(mount_dump)?);
 
     let families: DbcCreatureFamily = read_table(&mut chain)?;
     let (family_load, family_count) = creature_families(&families);
@@ -505,7 +506,7 @@ fn race_info(races: &ChrRaces) -> (TableLoad, usize) {
     (catalogue("game_race_info", rows), n)
 }
 
-fn graveyards(table: &DbcWorldSafeLocs) -> (TableLoad, usize) {
+fn graveyards(table: &DbcWorldSafeLocs, facings: &BTreeMap<u32, f32>) -> (TableLoad, usize) {
     let rows: Vec<Row> = table
         .rows()
         .iter()
@@ -516,8 +517,7 @@ fn graveyards(table: &DbcWorldSafeLocs) -> (TableLoad, usize) {
                 .with("x", r.location_x)
                 .with("y", r.location_y)
                 .with("z", r.location_z)
-                // WorldSafeLocs.dbc has no orientation.
-                .with("o", 0)
+                .with("o", facings.get(&r.id.id).copied().unwrap_or(0.0))
                 .with("name", r.area_name.en_gb.as_str())
         })
         .collect();
@@ -1775,13 +1775,13 @@ pub(crate) mod tests {
                 world_safe_locs_row(80, 0, -10650.0, 1180.0, 34.0, "Sentinel Hill"),
             ],
         };
-        let (load, n) = graveyards(&table);
+        let (load, n) = graveyards(&table, &BTreeMap::from([(105, 2.72271)]));
         assert_eq!(n, 2);
         assert_eq!((load.family, load.table), ("dbc", "game_graveyard"));
         assert_eq!(
             load.text(),
             [
-                "id=105,map_id=0,x=-8935.33,y=-188.646,z=80.4165,o=0,name='Northshire Abbey'",
+                "id=105,map_id=0,x=-8935.33,y=-188.646,z=80.4165,o=2.72271,name='Northshire Abbey'",
                 "id=80,map_id=0,x=-10650,y=1180,z=34,o=0,name='Sentinel Hill'",
             ]
         );
@@ -2125,11 +2125,14 @@ pub(crate) mod tests {
                 rows: vec![skill_availability_row(1, 185, 0xFFFF_FFFF, 1, 0, 1, 10)],
             })
             .0,
-            graveyards(&DbcWorldSafeLocs {
-                rows: vec![world_safe_locs_row(
-                    105, 0, -8935.33, -188.646, 80.4165, "Abbey",
-                )],
-            })
+            graveyards(
+                &DbcWorldSafeLocs {
+                    rows: vec![world_safe_locs_row(
+                        105, 0, -8935.33, -188.646, 80.4165, "Abbey",
+                    )],
+                },
+                &BTreeMap::new(),
+            )
             .0,
             creature_families(&DbcCreatureFamily {
                 rows: vec![creature_family_row(1, "Wolf", 1, 0, 8)],

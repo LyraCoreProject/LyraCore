@@ -3085,7 +3085,7 @@ fn check_target_aura_state(
         ))
     };
     if crate::spell::refuses_helpful_spell(ctx, caster_guid, target_guid, hdr, effects) {
-        return refusal("mechanic or dispel type");
+        return refusal("mechanic, dispel type or carried flag");
     }
     if !crate::spell::spell_is_harmful(hdr, effects)
         && crate::spell::school_refuses_spell(ctx, caster_guid, &target, hdr, false)
