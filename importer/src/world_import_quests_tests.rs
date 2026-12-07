@@ -471,20 +471,22 @@ fn emitted_credit_and_classic_script_gates_determine_event_requirements() {
 #[test]
 fn a_quest_complete_spell_a_rod_or_an_item_casts_and_arathi_basin_are_event_sources() {
     // Tame Ice Claw Bear 19597 ends a rod channel; Shrine Bauble 15877 uses 19719 in its second
-    // slot; nothing casts 23658, which Alterac Valley's end casts in vmangos.
+    // slot; nothing casts 23658, which Alterac Valley's end casts in vmangos; the Voodoo Charm's
+    // Release Rageclaw 10617 is refused on Rageclaw's corpse.
     let source = crate::world_source::fixture_sql(
         "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
             effectMiscValue3 INTEGER, PRIMARY KEY(entry,build));
          INSERT INTO spell_template VALUES (19597,5875,6,16,6,0,6085,0),
             (19719,5875,61,16,16,2,28,29),(19677,5875,6,6,6,0,6064,0),
-            (23658,5875,16,0,0,7141,0,0),(5000,5875,16,0,0,900,0,0);
+            (23658,5875,16,0,0,7141,0,0),(5000,5875,16,0,0,900,0,0),
+            (10617,5875,3,16,0,0,2561,0);
          CREATE TABLE item_template (entry INTEGER, patch INTEGER,
             spellid_1 INTEGER, spelltrigger_1 INTEGER, spellid_2 INTEGER, spelltrigger_2 INTEGER,
             spellid_3 INTEGER, spelltrigger_3 INTEGER, spellid_4 INTEGER, spelltrigger_4 INTEGER,
             spellid_5 INTEGER, spelltrigger_5 INTEGER, PRIMARY KEY(entry,patch));
          INSERT INTO item_template VALUES (15877,10,7,1,19719,0,0,0,0,0,0,0),
-            (9,10,5000,1,0,0,0,0,0,0,0,0);",
+            (9,10,5000,1,0,0,0,0,0,0,0,0),(8149,10,10617,0,0,0,0,0,0,0,0,0);",
     );
     assert_eq!(
         with_module_credit_quests(&source, &BTreeSet::from([41])).unwrap(),

@@ -158,6 +158,11 @@ fn placed_creatures(dump: &impl TableRows, scope: &WorldImportScope) -> Result<H
 // vmangos SPELL_EFFECT_QUEST_COMPLETE.
 const QUEST_COMPLETE_EFFECT: u32 = 16;
 
+/// Item spells whose cast the Module refuses on the target their item names. Release Rageclaw
+/// 10617's item must be used on Rageclaw's corpse, a hostile unit, and its dummy effect aims at an
+/// ally, so `check_target_faction` refuses it.
+const REFUSED_ITEM_CREDIT_SPELLS: [u32; 1] = [10617];
+
 /// The spell each item's use casts: its first on-use slot, as the Module picks it.
 fn item_use_spells(dump: &impl TableRows) -> Result<BTreeSet<u32>> {
     let columns: Vec<String> = (1..=5)
@@ -169,7 +174,9 @@ fn item_use_spells(dump: &impl TableRows) -> Result<BTreeSet<u32>> {
         for slot in 1..=5 {
             let spell: u32 = row.number(&format!("spellid_{slot}"))?;
             if spell != 0 && row.number::<u32>(&format!("spelltrigger_{slot}"))? == 0 {
-                spells.insert(spell);
+                if !REFUSED_ITEM_CREDIT_SPELLS.contains(&spell) {
+                    spells.insert(spell);
+                }
                 break;
             }
         }
