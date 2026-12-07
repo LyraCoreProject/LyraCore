@@ -637,6 +637,8 @@ fn a_migrated_gift_stays_wrapped_and_a_picked_lockbox_stays_open() {
     let mut plan = migration(&catalogue, 7, "Migrant");
     plan["items"][0]["unlocked"] = json!(true);
     plan["items"][2]["gift"] = gift.clone();
+    plan["items"][1]["gift"] =
+        json!({"some": {"entry": catalogue.bag, "unlocked": false, "creator_source_guid": 99}});
     shard.assert_output_success(&migrate(&shard, &plan), "migrate_character");
     let mut parcel = letter(&catalogue, 40, 0);
     parcel["attachment"]["some"]["gift"] = gift;
@@ -668,6 +670,12 @@ fn a_migrated_gift_stays_wrapped_and_a_picked_lockbox_stays_open() {
     assert_eq!(wrapped["wrapped_entry"], catalogue.bag.to_string());
     assert_eq!(wrapped["wrapped_unlocked"], "true");
     assert_eq!(wrapped["gift_creator_guid"], wrapper);
+    let unsigned = flags_of(item_at(123));
+    assert_eq!(unsigned["wrapped_entry"], catalogue.bag.to_string());
+    assert_eq!(
+        unsigned["gift_creator_guid"], "0",
+        "its wrapper is not migrated"
+    );
 
     let mailed = shard.query_rows("SELECT dynflags FROM game_mail_dynflags");
     assert_eq!(mailed.len(), 1, "{mailed:?}");

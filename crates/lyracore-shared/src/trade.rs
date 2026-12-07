@@ -78,7 +78,11 @@ pub fn decode_offer(payload: &str) -> Option<(u32, Vec<OfferSlot>)> {
             durability: f[5].parse().ok()?,
             max_durability: f[6].parse().ok()?,
             random_property_id: f.get(7).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
-            wrapped: f.get(8).is_some_and(|&v| v == "1"),
+            wrapped: match f.get(8) {
+                None | Some(&"0") => false,
+                Some(&"1") => true,
+                Some(_) => return None,
+            },
             gift_creator_guid: f.get(9).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
         });
     }
@@ -125,6 +129,11 @@ mod tests {
         assert_eq!(decode_offer(""), None, "no delimiter");
         assert_eq!(decode_offer("abc|"), None, "non-numeric gold");
         assert_eq!(decode_offer("5|1,2,3"), None, "truncated slot");
+        assert_eq!(
+            decode_offer("5|1,2,3,4,5,6,7,8,x,0"),
+            None,
+            "a wrapped field is 0 or 1"
+        );
         assert_eq!(
             decode_offer("5|1,2,3,4,5,6,x"),
             None,

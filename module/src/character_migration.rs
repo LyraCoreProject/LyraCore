@@ -269,6 +269,16 @@ pub fn migrate_character(
     }
     let account = migrated_account(ctx, migration.account.clone())?;
     let character_guid = insert_character(ctx, &account, &migration)?;
+    // Written before the Items, so a Character's own gift resolves its wrapper.
+    ctx.db
+        .game_character_migration()
+        .insert(CharacterMigrationRecord {
+            source_key,
+            source: migration.source.clone(),
+            source_guid: migration.source_guid,
+            character_guid,
+            migrated_at: ctx.timestamp,
+        });
     let character = Arrival {
         ctx,
         source: &migration.source,
@@ -287,15 +297,6 @@ pub fn migrate_character(
         character.hunter_pet(pet, migration.class, migration.level)?;
     }
     crate::native::directory::changed(ctx, account.id, character_guid, true);
-    ctx.db
-        .game_character_migration()
-        .insert(CharacterMigrationRecord {
-            source_key,
-            source: migration.source,
-            source_guid: migration.source_guid,
-            character_guid,
-            migrated_at: ctx.timestamp,
-        });
     Ok(())
 }
 
@@ -363,15 +364,8 @@ pub fn migrate_letter(ctx: &ReducerContext, letter: LetterMigration) -> Result<(
     let deliver_micros = i64::try_from(letter.deliver_secs.saturating_mul(1_000_000))
         .map_err(|_| format!("letter {source_key}: delivery time is out of range"))?;
     let read_flag = lyracore_shared::mail::CHECK_MASK_READ;
-    let dynflags = item.and_then(|(item, _, _)| {
-        migrated_dynflags(
-            ctx,
-            &letter.source,
-            recipient_guid,
-            item.unlocked,
-            item.gift,
-        )
-    });
+    let dynflags = item
+        .and_then(|(item, _, _)| migrated_dynflags(ctx, &letter.source, item.unlocked, item.gift));
     let mail = crate::mail::receive_letter(
         ctx,
         crate::Mail {
@@ -714,11 +708,10 @@ fn durability_cap(
     })
 }
 
-// The client needs a wrapper to show a gift, so the holder stands in for one not migrated yet.
+// A wrapper that is not migrated yet leaves the gift without a name.
 fn migrated_dynflags(
     ctx: &ReducerContext,
     source: &str,
-    holder_guid: u64,
     unlocked: bool,
     gift: Option<MigratedGift>,
 ) -> Option<DynFlags> {
@@ -728,7 +721,7 @@ fn migrated_dynflags(
         wrapped_unlocked: gift.is_some_and(|gift| gift.unlocked),
         gift_creator_guid: gift.map_or(0, |gift| {
             migrated_character(ctx, source, gift.creator_source_guid)
-                .map_or(holder_guid, |creator| creator.guid)
+                .map_or(0, |creator| creator.guid)
         }),
     })
 }
@@ -985,8 +978,7 @@ impl Arrival<'_> {
             .durability
             .min(durability_cap(self.ctx, &template, item.gift)?);
         let guid = crate::items::next_item_guid(self.ctx)?;
-        let dynflags =
-            migrated_dynflags(self.ctx, self.source, self.guid, item.unlocked, item.gift);
+        let dynflags = migrated_dynflags(self.ctx, self.source, item.unlocked, item.gift);
         crate::items::dynflags::restore(self.ctx, guid, self.guid, dynflags);
         Ok(ItemInstance {
             guid,

@@ -24,6 +24,8 @@ tests = [
     { path = "module/tests/item_state_transfers.rs", function = "a_mailed_picked_lockbox_arrives_unlocked", rung = "durable_module" },
     { path = "module/tests/peer_auction.rs", function = "a_wrapped_gift_sold_to_a_buyer_on_another_shard_arrives_wrapped", rung = "durable_module" },
     { path = "module/tests/item_state_transfers.rs", function = "a_trade_window_shows_a_gift_wrapped_and_names_its_wrapper", rung = "durable_module" },
+    { path = "module/tests/item_state_transfers.rs", function = "a_transfer_keeps_a_gift_in_the_inbox_wrapped", rung = "durable_module" },
+    { path = "module/tests/peer_auction.rs", function = "a_cancelled_gift_listing_returns_the_gift_wrapped", rung = "durable_module" },
     { path = "module/tests/character_migration.rs", function = "a_migrated_gift_stays_wrapped_and_a_picked_lockbox_stays_open", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/trade.rs", function = "a_gifts_trade_slot_says_it_is_wrapped_and_names_its_wrapper", rung = "unit" },
     { path = "module/src/native/realm_mail.rs", function = "a_waiting_parcel_keeps_its_items_dynflags", rung = "unit" },
@@ -84,10 +86,10 @@ symbol = "check_cast_gates"
 evidence = "vmangos Spell::CheckItems answers SPELL_FAILED_ITEM_GONE or ITEM_NOT_READY without the Totem item; game_spell has no totem columns."
 
 [[known_gaps]]
-description = "A migrated gift names its holder as the wrapper when the wrapper migrates after it or not at all. The Migration Source names the wrapper."
+description = "A migrated gift names no wrapper when the wrapper migrates after its holder or not at all. The Migration Source names one."
 path = "module/src/character_migration.rs"
 symbol = "migrated_dynflags"
-evidence = "A source wrapper resolves only to a Character already migrated, and the client shows a gift only with a wrapper."
+evidence = "Character Migration copies one Character at a time, and a source wrapper resolves only to a Character already migrated."
 
 [[known_gaps]]
 description = "The Operator Content API and Package Deltas cannot name the gift a wrapping paper makes, so an Operator-made or Package-made paper wraps nothing."

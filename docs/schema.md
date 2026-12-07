@@ -990,12 +990,12 @@ row `(quality + 1) * 2`. Only the importer writes both.
 `game_auction_house` is the public `AuctionHouse.dbc` catalogue. It resolves an auctioneer's house
 and economic policy through its imported faction. In `game_auction`, the item columns and
 `game_auction_dynflags` (keyed by listing operation id) are the complete item-instance snapshot
-while no inventory row exists, and the house and rate columns keep the policy from listing time. `game_auction_operation_receipt` makes a repeated sell request
-idempotent and keeps the snapshot for expiry. `game_auction_expiry` is a private one-shot schedule
-at the listing's original deadline; it returns an unbid item or settles a winning bid, then does
-nothing when replayed. Native requests create no `game_auction_hold`, `game_auction_bid_hold` or
-`game_auction_bid_decision` rows; those are legacy Gateway rows. Deletion is refused while a
-Character owns Auction value.
+while no inventory row exists, and the house and rate columns keep the policy from listing time.
+`game_auction_operation_receipt` makes a repeated sell request idempotent and keeps the snapshot for
+expiry. `game_auction_expiry` is a private one-shot schedule at the listing's original deadline; it
+returns an unbid item or settles a winning bid, then does nothing when replayed. Native requests
+create no `game_auction_hold`, `game_auction_bid_hold` or `game_auction_bid_decision` rows; those
+are legacy Gateway rows. Deletion is refused while a Character owns Auction value.
 
 Every mail a bid, buyout, expiry, Cancellation or refused listing sends is an Auction Mail:
 `MailSender::AuctionHouse(house)`, `checked = COPIED`, and a machine subject

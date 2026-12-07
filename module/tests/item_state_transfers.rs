@@ -2,7 +2,7 @@ mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY};
 use lyracore_shared::trade::{decode_offer, event_kind};
-use support::{refused, Standalone};
+use support::{actor, refused, Standalone};
 
 const ACTOR: &str = r#"{"guid":1,"ownership":null}"#;
 
@@ -367,6 +367,80 @@ fn a_mailed_picked_lockbox_arrives_unlocked() {
         (f.other.as_str(), "true")
     );
     assert!(f
+        .shard
+        .query_rows("SELECT mail_id FROM game_mail_dynflags")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_transfer_keeps_a_gift_in_the_inbox_wrapped() {
+    let source = fixture("gift-mail-transfer-source");
+    let item = source.grant_at(FIXTURE_BLADE, 1, 23);
+    source.wrap(&item);
+    source.shard.assert_call("debug_set_money", &["1", "1000"]);
+    source.shard.assert_call(
+        "realm_mail_send",
+        &[
+            ACTOR,
+            &source.other,
+            "\"Gift\"",
+            "\"\"",
+            "0",
+            "0",
+            &item,
+            "true",
+        ],
+    );
+    let sent = source.shard.query_rows(&format!(
+        "SELECT id FROM game_mail WHERE item_entry = {FIXTURE_BLADE}"
+    ))[0]["id"]
+        .clone();
+    source.shard.assert_call(
+        "begin_transfer",
+        &[
+            "5090097",
+            &actor(&source.other),
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "true",
+        ],
+    );
+    let out = source
+        .shard
+        .query_rows("SELECT blob FROM game_transfer_out WHERE transfer_id = 5090097");
+    let blob = serde_json::to_string(out[0]["blob"].strip_prefix("0x").unwrap()).unwrap();
+
+    let mut destination = Standalone::start("gift-mail-transfer-destination");
+    destination.publish_module();
+    destination.assert_call("claim_operator", &[]);
+    destination.assert_call("install_guid_range", &["1000000000"]);
+    // An earlier Mail, so the arriving one cannot keep its id.
+    destination.assert_call("debug_seed_mail", &["1", "2", "\"First\"", "\"\"", "0"]);
+    let system = actor(0);
+    destination.assert_call("import_character_blob", &["5090097", &blob, &system]);
+    source
+        .shard
+        .assert_call("confirm_import", &["5090097", &system]);
+    source
+        .shard
+        .assert_call("finish_transfer", &["5090097", &system]);
+
+    let arrived = destination.query_rows(&format!(
+        "SELECT id FROM game_mail WHERE recipient_guid = {}",
+        source.other
+    ));
+    assert_eq!(arrived.len(), 1, "{arrived:?}");
+    assert_ne!(arrived[0]["id"], sent);
+    let flags = destination.query_rows("SELECT mail_id, dynflags FROM game_mail_dynflags");
+    assert_eq!(flags.len(), 1, "{flags:?}");
+    assert_eq!(flags[0]["mail_id"], arrived[0]["id"]);
+    assert!(flags[0]["dynflags"].contains("999"), "{flags:?}");
+    assert!(source
         .shard
         .query_rows("SELECT mail_id FROM game_mail_dynflags")
         .is_empty());

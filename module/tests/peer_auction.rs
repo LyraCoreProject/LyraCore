@@ -2,7 +2,7 @@ mod support;
 
 use std::time::Duration;
 
-use support::{database_identity, module_bytes, poll_until, Standalone};
+use support::{actor, database_identity, module_bytes, poll_until, Standalone};
 
 // The fixture Characters; each starts with 1,000 copper.
 const BUYER: u64 = 9_800;
@@ -161,6 +161,32 @@ impl Realm {
             &format!("UPDATE game_item_instance SET soulbound = false WHERE guid = {item}"),
         );
         item
+    }
+
+    // Lists the seller's sword as a gift they wrapped, and waits for the Listing.
+    fn list_gift(&self, buyout: u32) {
+        let sword = self.in_world_with_sword(&self.second, SELLER);
+        self.shard.insert_row_database(
+            &self.second,
+            "game_item_dynflags",
+            &[
+                ("item_guid", &sword),
+                ("owner_guid", &SELLER),
+                ("unlocked", &false),
+                ("wrapped_entry", &ITEM),
+                ("wrapped_unlocked", &false),
+                ("gift_creator_guid", &SELLER),
+            ],
+        );
+        self.call(
+            &self.second,
+            "debug_auction_list_from_bags",
+            &[&SELLER.to_string(), &sword, "100", &buyout.to_string()],
+        );
+        self.eventually("the Listing did not reach the Realm Shard", || {
+            self.listing().is_some()
+        });
+        self.settled();
     }
 
     fn sword_in_bags(&self, world: &str, guid: u64) -> usize {
@@ -395,28 +421,7 @@ fn a_listing_the_realm_shard_refuses_returns_its_item_and_deposit() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_wrapped_gift_sold_to_a_buyer_on_another_shard_arrives_wrapped() {
     let realm = Realm::start("auction-gift");
-    let sword = realm.in_world_with_sword(&realm.second.clone(), SELLER);
-    realm.shard.insert_row_database(
-        &realm.second,
-        "game_item_dynflags",
-        &[
-            ("item_guid", &sword),
-            ("owner_guid", &SELLER),
-            ("unlocked", &false),
-            ("wrapped_entry", &ITEM),
-            ("wrapped_unlocked", &false),
-            ("gift_creator_guid", &SELLER),
-        ],
-    );
-    realm.call(
-        &realm.second,
-        "debug_auction_list_from_bags",
-        &[&SELLER.to_string(), &sword, "100", "500"],
-    );
-    realm.eventually("the Listing did not reach the Realm Shard", || {
-        realm.listing().is_some()
-    });
-    realm.settled();
+    realm.list_gift(500);
     assert_eq!(
         realm.count(
             &realm.realm,
@@ -451,6 +456,58 @@ fn a_wrapped_gift_sold_to_a_buyer_on_another_shard_arrives_wrapped() {
         )
         .expect("the buyer's Mail holds the gift's flags");
     assert!(flags.contains(&SELLER.to_string()), "{flags}");
+    assert_eq!(
+        realm.count(
+            &realm.realm,
+            "SELECT listing_operation_id FROM game_auction_dynflags"
+        ),
+        0
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_cancelled_gift_listing_returns_the_gift_wrapped() {
+    let realm = Realm::start("auction-gift-cancel");
+    realm.list_gift(0);
+    let listing = realm.listing().unwrap();
+
+    realm.call(
+        &realm.second,
+        "debug_auction_cancel",
+        &[&SELLER.to_string(), &listing],
+    );
+    realm.settled();
+    realm.mail_settled();
+
+    realm.eventually("the gift did not come back by Mail", || {
+        realm.mail(&realm.second, SELLER, &format!("item_entry = {SWORD}")) == 1
+    });
+    let mail = realm
+        .value(
+            &realm.second,
+            &format!(
+                "SELECT id FROM game_mail WHERE recipient_guid = {SELLER} AND item_entry = {SWORD}"
+            ),
+            "id",
+        )
+        .unwrap();
+    realm.call(
+        &realm.second,
+        "realm_mail_take_item",
+        &[&actor(SELLER), &mail],
+    );
+    let flags = realm
+        .shard
+        .query_database_rows(&realm.second, "SELECT * FROM game_item_dynflags");
+    assert_eq!(flags.len(), 1, "{flags:?}");
+    assert_eq!(
+        (
+            flags[0]["wrapped_entry"].as_str(),
+            flags[0]["gift_creator_guid"].as_str()
+        ),
+        (ITEM.to_string().as_str(), SELLER.to_string().as_str())
+    );
     assert_eq!(
         realm.count(
             &realm.realm,
