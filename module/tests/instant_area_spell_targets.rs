@@ -4,7 +4,8 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, T_AREA_ALLY, T_AREA_ENEMY, T_PARTY_AREA,
+    A_INERT, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL,
+    T_AREA_ALLY, T_AREA_ENEMY, T_PARTY_AREA, T_SELF,
 };
 use support::{
     event_rows, fence_subscription, leg, number, subscribe_with_fence, Field, Standalone,
@@ -17,6 +18,17 @@ const CAPPED_BURST: u32 = 5_129_002;
 const CAPPED_TARGETS: u32 = 1;
 const PARTY_HEAL: u32 = 5_129_003;
 const FRIENDLY_HEAL: u32 = 5_129_004;
+const SWIPE_LIKE: u32 = 5_129_005;
+const MELEE_ABILITY_PROC: u32 = 5_129_006;
+const MELEE_ABILITY_STACK: u32 = 5_129_007;
+const HARMFUL_SPELL_PROC: u32 = 5_129_008;
+const HARMFUL_SPELL_STACK: u32 = 5_129_009;
+// vmangos PROC_FLAG_DEAL_MELEE_ABILITY and PROC_FLAG_DEAL_HARMFUL_SPELL.
+const DEAL_MELEE_ABILITY: u32 = 0x10;
+const DEAL_HARMFUL_SPELL: u32 = 0x1_0000;
+const DAMAGE_CLASS_MELEE: u8 = 2;
+// vmangos SPELL_ATTR_NO_ACTIVE_DEFENSE: the target cannot dodge, parry or block it.
+const NO_ACTIVE_DEFENSE: u32 = 0x0020_0000;
 const PARTY: u64 = 9_216;
 const AREA_RADIUS_YD: f32 = 10.0;
 // One wolf more than a cap of 20 units would hit.
@@ -171,6 +183,54 @@ fn an_instant_area_spell_with_max_affected_targets_hits_only_that_many_and_keeps
             .count(),
         0,
         "MaxAffectedTargets {CAPPED_TARGETS} leaves room for the target alone"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_melee_area_spell_raises_the_melee_ability_flag_on_its_first_unit_only() {
+    let (shard, wolf) = stage("melee-area-first-unit");
+    let second = spawn_wolf(&shard, 2.0);
+    // Only the two wolves are the Character's enemies in the area.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {CHARACTER_FACTION} \
+         WHERE entry != {TEST_WOLF_ENTRY}"
+    ));
+    insert_burst(
+        &shard,
+        SWIPE_LIKE,
+        &[
+            ("school_mask", &0x01),
+            ("damage_class", &DAMAGE_CLASS_MELEE),
+            ("attributes", &NO_ACTIVE_DEFENSE),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+    );
+    insert_proc(
+        &shard,
+        MELEE_ABILITY_PROC,
+        DEAL_MELEE_ABILITY,
+        MELEE_ABILITY_STACK,
+    );
+    insert_proc(
+        &shard,
+        HARMFUL_SPELL_PROC,
+        DEAL_HARMFUL_SPELL,
+        HARMFUL_SPELL_STACK,
+    );
+
+    cast(&shard, SWIPE_LIKE);
+
+    assert!(health(&shard, wolf) < WOLF_HEALTH && health(&shard, second) < WOLF_HEALTH);
+    assert_eq!(
+        stacks(&shard, MELEE_ABILITY_STACK),
+        1,
+        "vmangos DoAllEffectOnTarget: the melee ability flag on the first unit only"
+    );
+    assert_eq!(
+        stacks(&shard, HARMFUL_SPELL_STACK),
+        1,
+        "the second unit gives its attacker a harmful spell hit instead"
     );
 }
 
@@ -490,6 +550,7 @@ fn insert_burst(shard: &Standalone, spell_id: u32, extra: &[Field]) {
         ("cooldown_ms", &0),
         ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
     ];
+    spell_row.retain(|(column, _)| !extra.iter().any(|(given, _)| given == column));
     spell_row.extend_from_slice(extra);
     shard.insert_row("game_spell", &spell_row);
     shard.insert_row(
@@ -503,6 +564,57 @@ fn insert_burst(shard: &Standalone, spell_id: u32, extra: &[Field]) {
             ("radius_yd", &AREA_RADIUS_YD),
         ],
     );
+}
+
+/// The Character holds a Proc on `proc_flags` that always adds a stack of `stack_spell` to it.
+fn insert_proc(shard: &Standalone, spell_id: u32, proc_flags: u32, stack_spell: u32) {
+    insert_buff(
+        shard,
+        spell_id,
+        &[("proc_flags", &proc_flags), ("proc_chance", &100u8)],
+    );
+    insert_buff(shard, stack_spell, &[("max_stacks", &10u8)]);
+    for (id, kind, trigger_spell) in [
+        (spell_id, A_PROC_TRIGGER, stack_spell),
+        (stack_spell, A_INERT, 0),
+    ] {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("trigger_spell", &trigger_spell),
+            ],
+        );
+    }
+    cast(shard, spell_id);
+    assert_eq!(stacks(shard, spell_id), 1, "the Proc must land");
+}
+
+fn insert_buff(shard: &Standalone, spell_id: u32, extra: &[Field]) {
+    let name = format!("Melee area proc fixture {spell_id}");
+    let mut spell_row: Vec<Field> = vec![
+        ("spell_id", &spell_id),
+        ("name", &name),
+        ("is_negative", &false),
+        ("duration_ms", &600_000),
+        ("gcd_ms", &0),
+        ("cooldown_ms", &0),
+    ];
+    spell_row.extend_from_slice(extra);
+    shard.insert_row("game_spell", &spell_row);
+}
+
+fn stacks(shard: &Standalone, spell_id: u32) -> u32 {
+    shard
+        .query_rows(&format!(
+            "SELECT stacks FROM game_aura WHERE target_guid = {CHARACTER} \
+             AND spell_id = {spell_id}"
+        ))
+        .first()
+        .map_or(0, |row| number(row, "stacks"))
 }
 
 fn cast(shard: &Standalone, spell_id: u32) {

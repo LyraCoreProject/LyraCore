@@ -1305,6 +1305,7 @@ pub(crate) fn apply_effect(
     triggered: bool,
     weapon_crit: Option<bool>,
     item_target: Option<u64>,
+    secondary_target: bool,
 ) -> EffectHit {
     use lyracore_shared::spell::taxonomy::EffectKind;
 
@@ -1373,6 +1374,7 @@ pub(crate) fn apply_effect(
             points,
             triggered,
             weapon_crit,
+            secondary_target,
         ),
         EffectKind::Heal
         | EffectKind::HealMaxHealth
@@ -1531,12 +1533,14 @@ fn apply_aura_effect(
     EffectHit::none()
 }
 
+/// `secondary_target` marks a unit after the first that the cast reached.
 fn hit_of(
     ctx: &ReducerContext,
     hdr: &Spell,
     triggered: bool,
     source: crate::combat::HitSource,
     crit: bool,
+    secondary_target: bool,
 ) -> crate::combat::Hit {
     let hit = crate::combat::Hit::spell(
         if triggered {
@@ -1547,7 +1551,17 @@ fn hit_of(
         hdr.spell_id,
         crit,
     );
-    if triggered && super::depth::TriggerLink::innermost_raised_by_proc(ctx.timestamp) {
+    let hit = if secondary_target {
+        hit.as_secondary_target()
+    } else {
+        hit
+    };
+    if !triggered {
+        return hit;
+    }
+    let raising_spell = super::depth::TriggerLink::innermost_raising_spell(ctx.timestamp);
+    let hit = hit.raised_by_spell(raising_spell);
+    if super::depth::TriggerLink::innermost_raised_by_proc(ctx.timestamp) {
         hit.raised_by_proc()
     } else {
         hit
@@ -1684,6 +1698,7 @@ fn apply_damage_effect(
     points: i32,
     triggered: bool,
     weapon_crit: Option<bool>,
+    secondary_target: bool,
 ) -> EffectHit {
     match e.kind {
         E_DAMAGE | E_FINISHER_DAMAGE => {
@@ -1701,12 +1716,16 @@ fn apply_damage_effect(
                         ctx,
                         hdr,
                         triggered,
-                        if e.kind == E_FINISHER_DAMAGE {
+                        // vmangos `prepareDataForTriggerSystem` gives a melee Spell its melee flags.
+                        if e.kind == E_FINISHER_DAMAGE
+                            || hdr.damage_class == crate::spell::proc::DAMAGE_CLASS_MELEE
+                        {
                             crate::combat::HitSource::MeleeSpell
                         } else {
                             crate::combat::HitSource::Spell
                         },
                         roll.is_crit,
+                        secondary_target,
                     ),
                 )
             } else {
@@ -1774,6 +1793,7 @@ fn apply_damage_effect(
                     triggered,
                     crate::combat::HitSource::MeleeSpell,
                     strike_crit,
+                    secondary_target,
                 ),
             );
             EffectHit {
@@ -1795,7 +1815,14 @@ fn apply_damage_effect(
                     target_guid,
                     bonuses::round_damage(ctx, target_guid, seal),
                     crate::spell::damage_school_mask(hdr.school_mask),
-                    hit_of(ctx, hdr, triggered, crate::combat::HitSource::Spell, false),
+                    hit_of(
+                        ctx,
+                        hdr,
+                        triggered,
+                        crate::combat::HitSource::Spell,
+                        false,
+                        secondary_target,
+                    ),
                 );
                 remove_seal_auras(ctx, caster_guid);
                 EffectHit::dmg(dealt, absorbed)
@@ -1884,7 +1911,14 @@ fn apply_restore_effect(
                 target_guid,
                 bonuses::round_damage(ctx, target_guid, damage),
                 crate::spell::damage_school_mask(hdr.school_mask),
-                hit_of(ctx, hdr, triggered, crate::combat::HitSource::Spell, false),
+                hit_of(
+                    ctx,
+                    hdr,
+                    triggered,
+                    crate::combat::HitSource::Spell,
+                    false,
+                    false,
+                ),
             );
             EffectHit::dmg(dealt, absorbed)
         }
