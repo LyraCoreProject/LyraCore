@@ -4,6 +4,7 @@ pub(crate) mod chance_on_hit;
 mod channel_cost;
 pub(crate) mod charm;
 mod outcome;
+pub(crate) mod periodic_tick;
 mod presentation;
 mod repair;
 pub(crate) use repair::{repair_cast_auras, shed_absent_unit_auras, shed_stealth_remnants};

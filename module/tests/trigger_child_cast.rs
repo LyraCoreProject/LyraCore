@@ -319,7 +319,7 @@ fn a_channel_delivers_the_trigger_that_falls_due_at_its_end_between_aura_passes(
     };
 
     cast_parent(&shard, PLAYER);
-    // Some pass falls between 1.25 s and 2.25 s, and none at or after 2.5 s has run yet.
+    // 2.3 s holds the first trigger at 1.25 s, not the second at the channel's end.
     shard.assert_call("debug_advance_roll_batch", &["46"]);
     assert_eq!(stacks(&shard), 1, "the first trigger lands");
     shard.assert_call("debug_advance_roll_batch", &["60"]);

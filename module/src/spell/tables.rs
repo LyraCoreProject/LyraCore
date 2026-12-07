@@ -644,6 +644,7 @@ impl Aura {
     pub(crate) fn insert_from_item(self, ctx: &ReducerContext, item_guid: u64) -> Self {
         let aura = ctx.db.game_aura().insert(self);
         crate::pass::forget_auras(aura.target_guid);
+        super::periodic_tick::arm_for(ctx, &aura);
         if item_guid != 0 {
             ctx.db.game_item_aura().insert(ItemAura {
                 aura_id: aura.id,
@@ -693,6 +694,12 @@ impl Aura {
             crate::pass::forget_auras(old.target_guid);
         }
         crate::pass::forget_auras(aura.target_guid);
+        if previous
+            .as_ref()
+            .is_none_or(|old| old.next_tick_micros != aura.next_tick_micros)
+        {
+            super::periodic_tick::arm_for(ctx, &aura);
+        }
         if previous
             .as_ref()
             .is_some_and(|old| old.expires_at != aura.expires_at)
