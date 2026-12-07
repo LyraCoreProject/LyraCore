@@ -815,8 +815,10 @@ pub(crate) fn remove_live_character(
 ) {
     if departure == CharacterDeparture::Logout {
         crate::battleground::logged_out(ctx, entity.guid);
+        // vmangos `WorldSession::LogoutPlayer` releases a dead body; an Err means it already left.
+        let _ = crate::ghost::do_repop(ctx, entity.guid);
     }
-    // A battleground sends its leaver to where it queued, and it rests there without an entity.
+    // A battleground or a release can send its leaver to another map, to rest without an entity.
     let Some(entity) = ctx.db.game_world_entity().guid().find(entity.guid) else {
         return remove_loading_character(ctx, entity.guid, departure);
     };

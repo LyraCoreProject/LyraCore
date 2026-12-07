@@ -2,7 +2,9 @@ mod support;
 
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{player_flags, unit_flags};
-use lyracore_shared::spell::taxonomy::{A_CONTROL, A_INERT, M_STUN, P_MECHANIC, T_SELF};
+use lyracore_shared::spell::taxonomy::{
+    A_CONTROL, A_FLAG, A_INERT, M_STUN, P_FLAG, P_MECHANIC, T_SELF,
+};
 use lyracore_shared::trade::event_kind;
 use lyracore_test_support::NativePacket;
 use serde_json::json;
@@ -47,6 +49,12 @@ const ALLIANCE_RACE: u32 = 1;
 const MOUNT_DISPLAY: u32 = 1147;
 const SLOW_CAST: u32 = 5_090_391;
 const STUN_SELF: u32 = 5_090_392;
+const ENDS_ON_MOUNT: u32 = 5_090_395;
+const SNEAK: u32 = 5_090_396;
+const PLAY_DEAD: u32 = 5_090_397;
+const OUTLASTS_FLIGHT: u32 = 5_090_398;
+// `game_spell.aura_interrupt` bit 3, vmangos AURA_INTERRUPT_MOUNT_CANCELS.
+const MOUNT_CANCELS: u16 = 0x8;
 const CAT_FORM: u32 = 768;
 const HOSTILE_FACTION_TEMPLATE: u32 = 14;
 const FRIENDLY_FACTION_TEMPLATE: u32 = 1;
@@ -322,6 +330,64 @@ fn a_take_off_keeps_the_pvp_flag_of_a_character_that_wants_pvp() {
 
     assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
     assert_eq!(pvp_state(&shard), (true, true, true));
+}
+
+/// A self Aura that keeps the Spell.dbc aura type it comes from in `p1`.
+fn insert_flag_aura(shard: &Standalone, spell_id: u32, aura_interrupt: u16, source_aura: i32) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell_id),
+            ("name", &format!("Take-off fixture {spell_id}")),
+            ("duration_ms", &600_000u32),
+            ("spell_level", &1),
+            ("aura_interrupt", &aura_interrupt),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell_id, 0)),
+            ("spell_id", &spell_id),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &source_aura),
+        ],
+    );
+}
+
+fn held_spells(shard: &Standalone, spells: &[u32]) -> Vec<u32> {
+    let mut held: Vec<u32> = shard
+        .query_rows("SELECT spell_id FROM game_aura WHERE target_guid = 1")
+        .iter()
+        .map(|row| number(row, "spell_id"))
+        .filter(|spell| spells.contains(spell))
+        .collect();
+    held.sort_unstable();
+    held
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_take_off_ends_stealth_feign_death_and_the_auras_that_mounting_ends() {
+    let (shard, mut wire, master) = stage("taxi-activation-auras", 1000);
+    // vmangos SPELL_AURA_MOD_STEALTH is 16 and SPELL_AURA_FEIGN_DEATH 66.
+    let fixtures = [
+        (ENDS_ON_MOUNT, MOUNT_CANCELS, 0),
+        (SNEAK, 0, 16),
+        (PLAY_DEAD, 0, 66),
+        (OUTLASTS_FLIGHT, 0, 0),
+    ];
+    for (spell, aura_interrupt, source_aura) in fixtures {
+        insert_flag_aura(&shard, spell, aura_interrupt, source_aura);
+        shard.assert_call("debug_force_cast", &["1", &spell.to_string()]);
+    }
+    let spells = fixtures.map(|(spell, ..)| spell);
+    assert_eq!(held_spells(&shard, &spells), spells);
+
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
+    assert_eq!(held_spells(&shard, &spells), [OUTLASTS_FLIGHT]);
 }
 
 #[test]
