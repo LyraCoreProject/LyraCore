@@ -35,6 +35,7 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
         109 => E_REVIVE_PET,
         102 => E_DISMISS_PET,
         61 => E_SEND_EVENT,
+        98 => E_KNOCK_BACK,
         _ => E_SCRIPTED,
     }
 }

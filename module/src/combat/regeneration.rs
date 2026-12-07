@@ -68,6 +68,16 @@ pub(crate) fn enter_character_regeneration(ctx: &ReducerContext, e: &WorldEntity
     }
 }
 
+/// Makes the Character's next tick due now instead of on its two-second grid.
+pub(crate) fn regenerate_at_once(ctx: &ReducerContext, e: &WorldEntity) {
+    let mut row = state(ctx, e);
+    row.next_tick_ms = now_ms(ctx);
+    ctx.db
+        .game_character_regeneration()
+        .character_guid()
+        .update(row);
+}
+
 pub(crate) fn activate_character_regeneration(
     ctx: &ReducerContext,
     old: &WorldEntity,
