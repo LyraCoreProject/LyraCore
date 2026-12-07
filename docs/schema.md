@@ -882,6 +882,27 @@ is join order. `game_chat_channel_ban` holds bans, and `game_chat_channel_notice
 Channel Notice with its recipients. `realm_channel_op` runs every channel op from an op byte. The
 last member to leave deletes the channel with its password and bans.
 
+### GM tickets (`module/src/native/ticket.rs`)
+
+`game_gm_ticket` is the one ticket of a Character, open or completed. A closed or abandoned ticket
+has no row. Transfer carries it and Character deletion removes it. `game_gm_ticket_system` is the
+queue of one World Shard: whether it takes tickets, from which level, and when it last changed. No
+row means open to every level.
+
+Each Shard has its own queue. The Operator reads it and answers on the Shard that holds the
+Character:
+
+```sh
+spacetime sql <shard> 'SELECT character_guid, ticket_number, category, message, answer FROM game_gm_ticket'
+spacetime call <shard> complete_gm_ticket '"<name>"' '"<answer>"'
+spacetime call <shard> close_gm_ticket '"<name>"'
+spacetime call <shard> set_gm_ticket_system <enabled> <min level>
+```
+
+`complete_gm_ticket` leaves the ticket in the Character's ticket window with the answer, which can
+be empty, until the Character deletes it or submits another. `close_gm_ticket` removes it without
+an answer.
+
 ### Buyback (`module/src/items/buyback.rs`)
 
 `game_buyback_item` holds a sold Item's complete instance and any paused Temporary Enchantment.
