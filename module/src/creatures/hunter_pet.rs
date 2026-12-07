@@ -462,6 +462,7 @@ fn tame_creature(
             .checked_add(TimeDuration::from_micros(delay_micros))
             .unwrap_or_else(|| crate::time::timer_never(ctx));
         spawn.despawn_at = crate::time::timer_never(ctx);
+        crate::creatures::population::reroll_dead_members_place(ctx, &mut spawn);
         ctx.db.game_creature_spawn().guid().update(spawn);
     }
 

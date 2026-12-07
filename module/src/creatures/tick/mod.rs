@@ -15,7 +15,8 @@ mod lifecycle;
 pub(crate) use lifecycle::{pass_decay, pass_gameobject_respawn, pass_respawn};
 
 pub(crate) use lifecycle::{
-    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
+    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, hide_spawn_for_events,
+    show_spawn_for_events, source_of,
 };
 
 #[table(
