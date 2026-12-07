@@ -3,8 +3,8 @@ use spacetimedb::{table, ReducerContext, Table};
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::WorldEntity;
 use crate::{
-    game_character_quest, game_gameobject, game_item_instance, game_item_template,
-    game_quest_objective, game_world_entity,
+    game_character_quest, game_creature_template, game_gameobject, game_item_instance,
+    game_item_template, game_quest_objective, game_world_entity,
 };
 use crate::{game_corpse_loot_eligible, game_loot_roll, game_loot_roll_vote};
 use lyracore_shared::loot_roll::event_kind as roll_event_kind;
@@ -13,7 +13,7 @@ pub(crate) mod rolls;
 
 pub(crate) use rolls::{
     apply_group_loot_rules, apply_master_give, cast_vote_on, force_resolve_rolls_for_disband,
-    release_designated_rows, sweep_loot_rolls,
+    master_loot_list, release_designated_rows, sweep_loot_rolls,
 };
 
 pub(crate) mod tag;
@@ -412,44 +412,69 @@ fn quest_take_allowed(reserved_for: u64, taker_guid: u64, taker_needs_item: bool
     taker_needs_item && (reserved_for == 0 || reserved_for == taker_guid)
 }
 
-fn group_loot_take_allowed(
+/// How a Loot Window lists a row to one viewer; vmangos `LootView::WriteLoot` slot types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LootRowListing {
+    Take,
+    RollOngoing,
+    MasterGive,
+}
+
+fn group_loot_listing(
     withheld: bool,
     reserved_for: u64,
     master_only: bool,
     designated_looter_guid: u64,
-    taker_guid: u64,
-) -> bool {
+    viewer_guid: u64,
+) -> Option<LootRowListing> {
+    if reserved_for != 0 && reserved_for != viewer_guid {
+        return None;
+    }
     if withheld {
-        return false;
+        return Some(LootRowListing::RollOngoing);
     }
     if reserved_for != 0 {
-        return reserved_for == taker_guid;
+        return Some(LootRowListing::Take);
     }
-    !master_only && (designated_looter_guid == 0 || designated_looter_guid == taker_guid)
+    if master_only {
+        return Some(LootRowListing::MasterGive);
+    }
+    (designated_looter_guid == 0 || designated_looter_guid == viewer_guid)
+        .then_some(LootRowListing::Take)
 }
 
 impl CorpseLoot {
-    pub(crate) fn takeable_by(&self, ctx: &ReducerContext, taker_guid: u64) -> bool {
+    /// The row as `viewer_guid`'s Loot Window lists it; `None` hides it.
+    pub(crate) fn listed_for(
+        &self,
+        ctx: &ReducerContext,
+        viewer_guid: u64,
+    ) -> Option<LootRowListing> {
         if self.condition_id != 0
-            && !conditions::holds_for(ctx, self.corpse_guid, taker_guid, self.condition_id)
+            && !conditions::holds_for(ctx, self.corpse_guid, viewer_guid, self.condition_id)
         {
-            return false;
+            return None;
         }
         if self.quest_only {
             quest_take_allowed(
                 self.reserved_for,
-                taker_guid,
-                killer_needs_item(ctx, Some(taker_guid), self.item_entry),
+                viewer_guid,
+                killer_needs_item(ctx, Some(viewer_guid), self.item_entry),
             )
+            .then_some(LootRowListing::Take)
         } else {
-            group_loot_take_allowed(
+            group_loot_listing(
                 self.withheld,
                 self.reserved_for,
                 self.master_only,
                 self.designated_looter_guid,
-                taker_guid,
+                viewer_guid,
             )
         }
+    }
+
+    pub(crate) fn takeable_by(&self, ctx: &ReducerContext, taker_guid: u64) -> bool {
+        self.listed_for(ctx, taker_guid) == Some(LootRowListing::Take)
     }
 }
 
@@ -1104,6 +1129,8 @@ fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> 
         .collect()
 }
 
+const PLAYER_BOUNDING_RADIUS: f32 = 0.389;
+
 // The looter's map instance: any distance on a raid map, elsewhere 74 yards in 2D beyond both
 // players' bounding radii. vmangos takes each model's radius; this takes the default 0.389.
 fn shares_loot_money(
@@ -1112,14 +1139,80 @@ fn shares_loot_money(
     member: &WorldEntity,
     member_at: &crate::world::Position,
 ) -> bool {
-    const PLAYER_BOUNDING_RADIUS: f32 = 0.389;
     if (member.map_id, member.instance_id) != (looter.map_id, looter.instance_id) {
         return false;
     }
-    let reach =
-        crate::group::GROUP_XP_RANGE + PLAYER_BOUNDING_RADIUS * (looter.scale_x + member.scale_x);
-    let (dx, dy) = (member_at.x - looter_at.x, member_at.y - looter_at.y);
-    raid_map(looter.map_id) || dx * dx + dy * dy < reach * reach
+    reaches_loot_reward(
+        raid_map(looter.map_id),
+        false,
+        PLAYER_BOUNDING_RADIUS * (looter.scale_x + member.scale_x),
+        looter_at.dist_2d_sq(member_at),
+    )
+}
+
+/// vmangos `WorldObject::IsWithinLootXPDist` to one corpse, which it reads once for every member.
+struct LootRewardReach {
+    map_id: u32,
+    instance_id: u64,
+    raid: bool,
+    world_boss: bool,
+    corpse_radius: f32,
+    corpse_at: crate::world::Position,
+}
+
+impl LootRewardReach {
+    fn of_corpse(ctx: &ReducerContext, corpse: &WorldEntity) -> Self {
+        const CREATURE_ELITE_WORLDBOSS: u8 = 3;
+        let raid = raid_map(corpse.map_id);
+        let (world_boss, corpse_radius) = if raid {
+            (false, 0.0)
+        } else {
+            (
+                ctx.db
+                    .game_creature_template()
+                    .entry()
+                    .find(corpse.entry)
+                    .is_some_and(|template| template.rank == CREATURE_ELITE_WORLDBOSS),
+                crate::creatures::presentation::model_extents(ctx, corpse).bounding_radius,
+            )
+        };
+        let corpse_at = crate::world::position(ctx, corpse);
+        Self {
+            map_id: corpse.map_id,
+            instance_id: corpse.instance_id,
+            raid,
+            world_boss,
+            corpse_radius,
+            corpse_at,
+        }
+    }
+
+    fn includes(&self, ctx: &ReducerContext, member: &WorldEntity) -> bool {
+        if (member.map_id, member.instance_id) != (self.map_id, self.instance_id) {
+            return false;
+        }
+        self.raid
+            || reaches_loot_reward(
+                false,
+                self.world_boss,
+                PLAYER_BOUNDING_RADIUS * member.scale_x + self.corpse_radius,
+                self.corpse_at
+                    .dist_2d_sq(&crate::world::position(ctx, member)),
+            )
+    }
+}
+
+// Any distance on a raid map, elsewhere 74 yards in 2D beyond both bounding radii, 150 more for a
+// world boss.
+fn reaches_loot_reward(raid_map: bool, world_boss: bool, radii: f32, distance_sq_2d: f32) -> bool {
+    const WORLD_BOSS_EXTRA_REACH: f32 = 150.0;
+    let extra = if world_boss {
+        WORLD_BOSS_EXTRA_REACH
+    } else {
+        0.0
+    };
+    let reach = crate::group::GROUP_XP_RANGE + extra + radii;
+    raid_map || distance_sq_2d < reach * reach
 }
 
 fn raid_map(map_id: u32) -> bool {
@@ -1385,33 +1478,45 @@ mod tests {
     }
 
     #[test]
-    fn group_loot_take_allowed_gates_withheld_reserved_master_and_designated_rows() {
-        assert!(
-            !group_loot_take_allowed(true, 0, false, 0, 7),
+    fn group_loot_listing_shows_rolls_and_master_rows_and_hides_others_rows() {
+        use LootRowListing::*;
+        assert_eq!(
+            group_loot_listing(true, 0, false, 0, 7),
+            Some(RollOngoing),
             "a live roll owns the row"
         );
-        assert!(
-            !group_loot_take_allowed(true, 7, false, 0, 7),
+        assert_eq!(
+            group_loot_listing(true, 7, false, 0, 7),
+            Some(RollOngoing),
             "even the future reservee waits for resolution"
         );
-        assert!(group_loot_take_allowed(false, 0, false, 0, 7));
-        assert!(group_loot_take_allowed(false, 7, false, 0, 7));
-        assert!(
-            !group_loot_take_allowed(false, 7, false, 0, 8),
+        assert_eq!(group_loot_listing(false, 0, false, 0, 7), Some(Take));
+        assert_eq!(group_loot_listing(false, 7, false, 0, 7), Some(Take));
+        assert_eq!(
+            group_loot_listing(false, 7, false, 0, 8),
+            None,
             "reserved for someone else"
         );
-        assert!(
-            !group_loot_take_allowed(false, 7, true, 99, 8),
+        assert_eq!(
+            group_loot_listing(false, 7, true, 99, 8),
+            None,
             "reserved wins over master_only/designated too"
         );
-        assert!(
-            !group_loot_take_allowed(false, 0, true, 42, 42),
-            "master_only blocks even the master's OWN take"
+        assert_eq!(
+            group_loot_listing(false, 7, true, 99, 7),
+            Some(Take),
+            "the reservee takes a reserved row"
         );
-        assert!(!group_loot_take_allowed(false, 0, true, 42, 8));
-        assert!(group_loot_take_allowed(false, 0, false, 42, 42));
-        assert!(
-            !group_loot_take_allowed(false, 0, false, 42, 8),
+        assert_eq!(
+            group_loot_listing(false, 0, true, 42, 42),
+            Some(MasterGive),
+            "master_only blocks even the master's own take"
+        );
+        assert_eq!(group_loot_listing(false, 0, true, 0, 8), Some(MasterGive));
+        assert_eq!(group_loot_listing(false, 0, false, 42, 42), Some(Take));
+        assert_eq!(
+            group_loot_listing(false, 0, false, 42, 8),
+            None,
             "not the designated looter"
         );
     }
@@ -1462,6 +1567,16 @@ mod tests {
         let looter = player_at(409, 3, 0.0, 0.0);
         assert!(shares(&looter, &player_at(409, 3, 5_000.0, 0.0)));
         assert!(!shares(&looter, &player_at(409, 4, 10.0, 0.0)));
+    }
+
+    #[test]
+    fn the_master_loot_list_reaches_74_yards_beyond_both_radii_and_150_more_for_a_world_boss() {
+        let square = |yards: f32| yards * yards;
+        assert!(reaches_loot_reward(false, false, 1.0, square(74.9)));
+        assert!(!reaches_loot_reward(false, false, 1.0, square(75.1)));
+        assert!(reaches_loot_reward(false, true, 1.0, square(224.9)));
+        assert!(!reaches_loot_reward(false, true, 1.0, square(225.1)));
+        assert!(reaches_loot_reward(true, false, 1.0, square(5_000.0)));
     }
 
     // vmangos map_type 2 (MAP_RAID), apart from map 169, which no 1.12 content uses.
