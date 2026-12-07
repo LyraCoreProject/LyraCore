@@ -363,7 +363,7 @@ fn listing_accepts_only_one_owned_mailable_bag_stack_and_valid_terms() {
         Ok(10)
     );
 
-    for slot in [15, 19, 39, 63, 119, 192] {
+    for slot in [15, 19, 39, 63, 119, 248] {
         assert_eq!(
             prepare_listing(Some(&item(slot)), 7, 10, terms(), policy()),
             Err(AuctionRefusal::ItemNotListable),

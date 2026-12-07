@@ -20,6 +20,7 @@ tests = [
     { path = "module/tests/mail_recipient_cap.rs", function = "a_send_to_a_mailbox_holding_more_than_a_hundred_mails_is_refused_and_charges_nothing", rung = "durable_module" },
     { path = "module/src/native/mail.rs", function = "a_full_recipient_mailbox_answers_the_recipient_cap_error", rung = "unit" },
     { path = "module/tests/mail_delivery.rs", function = "deleting_a_character_returns_only_its_priced_item_mail_from_characters", rung = "durable_module" },
+    { path = "module/tests/mail_delivery.rs", function = "taking_an_item_tops_up_a_partial_stack_when_no_slot_is_empty", rung = "durable_module" },
     { path = "module/tests/peer_mail.rs", function = "deleting_a_character_returns_its_priced_item_mail_to_a_sender_on_another_shard", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "only_a_characters_priced_item_mail_goes_back_when_its_recipient_is_deleted", rung = "unit" },
     { path = "module/src/mail.rs", function = "a_parcel_to_a_deleted_recipient_bounces_unless_it_is_a_cod_payment", rung = "unit" },
@@ -50,9 +51,3 @@ description = "On a split Realm, a Mail still on its way when its recipient was 
 path = "module/src/mail.rs"
 symbol = "bounces_from_deleted"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4362-L4476"
-
-[[known_gaps]]
-description = "Taking a Mail's item never merges it into a partial stack, so it needs an empty slot. vmangos HandleMailTakeItem stores through Player::CanStoreItem, which tops up partial stacks first, so full bags with room in a partial stack still take the item."
-path = "module/src/items/ops.rs"
-symbol = "store_instance_state"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L597"

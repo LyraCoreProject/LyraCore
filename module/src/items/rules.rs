@@ -379,10 +379,10 @@ pub(crate) mod tests {
 
     #[test]
     fn repair_all_covers_carried_slots_and_bag_contents_but_not_keyring_or_bank() {
-        for slot in [0u8, 18, 19, 22, 23, 38, 120, 191] {
+        for slot in [0u8, 18, 19, 22, 23, 38, 120, 191, 192, 247] {
             assert!(repaired_by_repair_all(slot), "slot {slot} is repaired");
         }
-        for slot in [39u8, 62, 63, 81, 112, 119, 192, 255] {
+        for slot in [39u8, 62, 63, 81, 112, 119, 248, 255] {
             assert!(!repaired_by_repair_all(slot), "slot {slot} is not repaired");
         }
     }
