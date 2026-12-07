@@ -9,6 +9,9 @@ pub const PET: u64 = 0xF140;
 
 pub const LOW_MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
 
+// Bit 47 keeps pool-point guids disjoint from imported and standalone GameObjects.
+pub const GAMEOBJECT_POOL_TAG: u64 = 1 << 47;
+
 // A creature guid's low part gives 24 bits each to the template entry and the spawn identifier.
 pub const CREATURE_COMPONENT_MASK: u32 = 0x00FF_FFFF;
 
@@ -56,6 +59,13 @@ pub const fn is_unit(guid: u64) -> bool {
 #[must_use]
 pub const fn is_gameobject(guid: u64) -> bool {
     high(guid) == GAMEOBJECT
+}
+
+/// The guid of an open-world GameObject pool point's object; bit 46 marks Instance copies.
+#[must_use]
+pub const fn gameobject_pool_point(point_id: u64) -> u64 {
+    let point = point_id & ((GAMEOBJECT_POOL_TAG >> 1) - 1);
+    compose(GAMEOBJECT, GAMEOBJECT_POOL_TAG | point)
 }
 
 #[must_use]

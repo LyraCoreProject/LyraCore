@@ -12,6 +12,15 @@ use crate::load::{Row, TableLoad};
 // Imported points sit far above the ids the member table's own sequence hands out.
 const IMPORTED_POINT_BAND: u64 = 1 << 40;
 
+fn point_id(db_guid: u32) -> u64 {
+    IMPORTED_POINT_BAND | u64::from(db_guid)
+}
+
+/// The guid the Module gives a pooled placement's open-world object.
+pub(super) fn point_guid(db_guid: u32) -> u64 {
+    lyracore_shared::guid::gameobject_pool_point(point_id(db_guid))
+}
+
 // One `arm_pools` call brings up at most this many objects, as one static spawn batch loads.
 const ROLL_BATCH_OBJECTS: u64 = 250;
 
@@ -276,7 +285,7 @@ pub(super) fn collect(
             let (respawn_min, respawn_max) = placement.respawn;
             member_rows.push(
                 Row::new()
-                    .with("point_id", IMPORTED_POINT_BAND | u64::from(guid))
+                    .with("point_id", point_id(guid))
                     .with("pool_id", pool)
                     .with("template_entry", placement.entry)
                     .with("map_id", placement.map)

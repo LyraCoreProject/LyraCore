@@ -8,6 +8,7 @@ use lyracore_shared::game_event::{
     DARKMOON_FAIRE_ELWYNN, DARKMOON_FAIRE_ELWYNN_BUILDING, DARKMOON_FAIRE_EVENTS,
     DARKMOON_FAIRE_MULGORE,
 };
+use lyracore_shared::guid::gameobject_pool_point;
 use support::{
     load_placements, load_spawns, number, refused, wolves_beside, world_placement, world_spawn,
     Standalone,
@@ -28,6 +29,13 @@ const WOLF_WHILE_STOPPED: u32 = 3_000_002;
 const LANTERN_WHILE_RUNNING: u32 = 5_300_401;
 const LANTERN_WHILE_STOPPED: u32 = 5_300_402;
 const PARTIAL_LANTERNS: u32 = 5_300_501;
+
+const WOLF_POOL: u64 = 5_300_800;
+const FIRST_POOL_WOLF: u32 = 3_000_005;
+const SECOND_POOL_WOLF: u32 = 3_000_006;
+// In basis points: the member that always wins its pool's roll, and one that takes what is left.
+const ALWAYS: u32 = 10_000;
+const OTHERWISE: u32 = 0;
 
 // 2026-12-06 23:59:30 UTC, thirty seconds before the Darkmoon Faire opens in Elwynn.
 const FAIRE_BUILDING_SECS: i64 = 1_796_601_570;
@@ -452,6 +460,238 @@ fn a_pool_tied_to_an_event_rolls_only_while_the_event_runs() {
 
     shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
     assert!(pooled().is_empty(), "the event's end takes its pool down");
+}
+
+/// A creature pool with one place; each member respawns 60 seconds after its death.
+fn wolf_pool(shard: &Standalone, at: &Place, members: &[(u32, u32)]) {
+    shard.insert_row(
+        "game_creature_population",
+        &[
+            ("population_id", &WOLF_POOL),
+            ("max_count", &1),
+            ("is_pool", &true),
+        ],
+    );
+    for &(low, chance_bp) in members {
+        shard.insert_row(
+            "game_creature_population_member",
+            &[
+                ("source_guid", &wolf_guid(low)),
+                ("population_id", &WOLF_POOL),
+                ("entry", &TEST_WOLF_ENTRY),
+                ("chance_bp", &chance_bp),
+            ],
+        );
+    }
+    let lows: Vec<u32> = members.iter().map(|&(low, _)| low).collect();
+    import_wolves(shard, at, &lows);
+}
+
+fn pool_wolves(shard: &Standalone) -> [bool; 2] {
+    [FIRST_POOL_WOLF, SECOND_POOL_WOLF].map(|low| in_world(shard, wolf_guid(low)))
+}
+
+/// Hands the certain roll to the second wolf, so the next roll shows which way it went.
+fn favour_second_pool_wolf(shard: &Standalone) {
+    for (low, chance_bp) in [(FIRST_POOL_WOLF, OTHERWISE), (SECOND_POOL_WOLF, ALWAYS)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_creature_population_member SET chance_bp = {chance_bp} \
+             WHERE source_guid = {}",
+            wolf_guid(low)
+        ));
+    }
+}
+
+fn kill_pool_wolf(shard: &Standalone, low: u32) {
+    shard.assert_call(
+        "debug_kill_creature",
+        &[&CHARACTER.to_string(), &wolf_guid(low).to_string()],
+    );
+    // A minute of corpse, which covers the dead member's minute of respawn delay.
+    shard.assert_call("debug_advance_roll_batch", &["1400"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dead_pool_members_place_rolls_again_as_its_corpse_goes() {
+    let (shard, at) = realm("game-event-pool-rotation");
+    wolf_pool(
+        &shard,
+        &at,
+        &[(FIRST_POOL_WOLF, ALWAYS), (SECOND_POOL_WOLF, OTHERWISE)],
+    );
+    settle(&shard);
+    assert_eq!(pool_wolves(&shard), [true, false]);
+
+    favour_second_pool_wolf(&shard);
+    kill_pool_wolf(&shard, FIRST_POOL_WOLF);
+    assert_eq!(pool_wolves(&shard), [false, true]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pool_member_tied_to_the_absence_of_a_missing_event_still_takes_its_place() {
+    let (shard, at) = realm("game-event-pool-missing-event");
+    link(&shard, wolf_guid(FIRST_POOL_WOLF), true);
+    wolf_pool(
+        &shard,
+        &at,
+        &[(FIRST_POOL_WOLF, ALWAYS), (SECOND_POOL_WOLF, OTHERWISE)],
+    );
+    settle(&shard);
+    assert_eq!(pool_wolves(&shard), [true, false]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pooled_creature_its_event_hides_gives_up_its_place_and_can_win_it_back() {
+    let (shard, at) = realm("game-event-pool-absence");
+    festival(&shard, VIRTUAL_START_SECS - 30, 1, Kind::Scripted);
+    link(&shard, wolf_guid(FIRST_POOL_WOLF), true);
+    wolf_pool(
+        &shard,
+        &at,
+        &[(FIRST_POOL_WOLF, ALWAYS), (SECOND_POOL_WOLF, OTHERWISE)],
+    );
+    settle(&shard);
+    assert_eq!(pool_wolves(&shard), [true, false]);
+
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert!(
+        !in_world(&shard, wolf_guid(FIRST_POOL_WOLF)),
+        "the hidden member leaves at once"
+    );
+    settle(&shard);
+    assert_eq!(
+        pool_wolves(&shard),
+        [false, true],
+        "its replacement comes up without waiting out a respawn delay"
+    );
+
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert_eq!(
+        pool_wolves(&shard),
+        [false, true],
+        "the replacement keeps its place until it dies"
+    );
+
+    kill_pool_wolf(&shard, SECOND_POOL_WOLF);
+    assert_eq!(pool_wolves(&shard), [true, false]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_hidden_pool_member_with_no_replacement_leaves_and_comes_back_after_its_event() {
+    let (shard, at) = realm("game-event-pool-no-replacement");
+    festival(&shard, VIRTUAL_START_SECS - 30, 1, Kind::Scripted);
+    link(&shard, wolf_guid(FIRST_POOL_WOLF), true);
+    wolf_pool(&shard, &at, &[(FIRST_POOL_WOLF, OTHERWISE)]);
+    settle(&shard);
+    assert!(in_world(&shard, wolf_guid(FIRST_POOL_WOLF)));
+
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert!(!in_world(&shard, wolf_guid(FIRST_POOL_WOLF)));
+
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert!(in_world(&shard, wolf_guid(FIRST_POOL_WOLF)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_pool_tied_to_an_event_rolls_again_at_each_start() {
+    let (shard, at) = realm("game-event-creature-pool-reroll");
+    festival(&shard, VIRTUAL_START_SECS - 30, 1, Kind::Scripted);
+    link(&shard, wolf_guid(FIRST_POOL_WOLF), false);
+    link(&shard, wolf_guid(SECOND_POOL_WOLF), false);
+    wolf_pool(
+        &shard,
+        &at,
+        &[(FIRST_POOL_WOLF, ALWAYS), (SECOND_POOL_WOLF, OTHERWISE)],
+    );
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert_eq!(pool_wolves(&shard), [true, false]);
+
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert_eq!(pool_wolves(&shard), [false, false]);
+    assert!(shard
+        .query_rows("SELECT id FROM game_creature_population_selection")
+        .is_empty());
+
+    // Swapped chances show whether the next start rolls or keeps what it had.
+    favour_second_pool_wolf(&shard);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    settle(&shard);
+    assert_eq!(pool_wolves(&shard), [false, true]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pooled_lantern_its_event_hides_stays_out_of_its_pools_rolls() {
+    const FIRST_POINT: u64 = LANTERN_POINT + 1;
+    const SECOND_POINT: u64 = LANTERN_POINT + 2;
+    let (shard, at) = realm("game-event-pooled-absence");
+    festival(&shard, VIRTUAL_START_SECS - 30, 1, Kind::Scripted);
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &POOLED_LANTERN),
+            ("type_id", &5),
+            ("name", &"Pooled festival lantern"),
+        ],
+    );
+    shard.insert_row(
+        "game_gameobject_pool",
+        &[("pool_id", &LANTERN_POOL), ("max_active", &1)],
+    );
+    let point = |point_id: u64| {
+        shard.insert_row(
+            "game_gameobject_pool_member",
+            &[
+                ("point_id", &point_id),
+                ("pool_id", &LANTERN_POOL),
+                ("template_entry", &POOLED_LANTERN),
+                ("map_id", &at.map_id),
+                ("x", &at.x),
+                ("y", &at.y),
+                ("z", &at.z),
+                ("weight", &1),
+            ],
+        );
+    };
+    point(FIRST_POINT);
+    link(&shard, gameobject_pool_point(FIRST_POINT), true);
+    // Each lantern of the pool as its guid and whether it shows.
+    let up = || -> Vec<(u64, bool)> {
+        shard
+            .query_rows(&format!(
+                "SELECT guid, despawned FROM game_gameobject \
+                 WHERE template_entry = {POOLED_LANTERN}"
+            ))
+            .iter()
+            .map(|row| (number(row, "guid"), row["despawned"] == "false"))
+            .collect()
+    };
+    let first = gameobject_pool_point(FIRST_POINT);
+    let second = gameobject_pool_point(SECOND_POINT);
+
+    shard.assert_call("arm_all_pools", &[]);
+    assert_eq!(up(), [(first, true)]);
+
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert!(up().is_empty(), "no other point can take its place");
+
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert_eq!(up(), [(first, false)], "it waits out its respawn delay");
+
+    point(SECOND_POINT);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert_eq!(up(), [(second, false)]);
+
+    shard.assert_call("arm_all_pools", &[]);
+    assert_eq!(up(), [(second, true)]);
 }
 
 /// A Darkmoon Faire event as the pinned World Source has it: scripted, with no calendar dates.

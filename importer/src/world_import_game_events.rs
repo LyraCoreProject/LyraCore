@@ -36,7 +36,6 @@ struct Links {
     spawns: Vec<(u64, u32, bool)>,
     pools: BTreeMap<u64, u32>,
     absent: usize,
-    pooled_absences: usize,
 }
 
 impl Links {
@@ -47,8 +46,8 @@ impl Links {
 }
 
 /// Resolves `game_event_gameobject` rows against where their placements went. A positive event on
-/// a pooled placement gates its whole top-level pool, the first such event winning, as vmangos
-/// `GameEventMgr::LoadFromDB` does.
+/// a pooled placement gates its whole top-level pool, the first such event winning, and a negative
+/// one links the placement's pool point, as vmangos `GameEventMgr::LoadFromDB` does.
 fn resolve_object_links(
     links: &mut Links,
     rows: impl IntoIterator<Item = (u32, i32)>,
@@ -60,7 +59,7 @@ fn resolve_object_links(
             Placement::Pooled { root } if event > 0 => {
                 links.pools.entry(root).or_insert(event.unsigned_abs());
             }
-            Placement::Pooled { .. } => links.pooled_absences += 1,
+            Placement::Pooled { .. } => links.add(gameobject_pools::point_guid(guid), event),
             Placement::Absent => links.absent += 1,
         }
     }
@@ -437,16 +436,14 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
     };
     eprintln!(
         "game events: {} links, {} event pools, {} event quests, {} creature data rows and {} \
-         event mails; {} links and {} creature data rows name a spawn the import leaves out, {} \
-         negative links on pooled placements are unsupported",
+         event mails; {} links and {} creature data rows name a spawn the import leaves out",
         rows("game_event_link"),
         rows("game_event_pool"),
         rows("game_event_quest"),
         rows("game_event_creature_data"),
         rows("game_event_mail"),
         links.absent,
-        event_creatures.absent,
-        links.pooled_absences
+        event_creatures.absent
     );
 
     let scripted = unscripted_events(
@@ -464,7 +461,6 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         "client_build": crate::source_selection::CLIENT_BUILD,
         "findings": [
             {"code": "events.scripted", "classification": "unsupported", "occurrences": scripted.len(), "source_ids": scripted},
-            {"code": "events.pooled-absence", "classification": "unsupported", "occurrences": links.pooled_absences},
             {"code": "events.creature-display", "classification": "unsupported", "occurrences": event_creatures.displays.len(), "source_ids": event_creatures.displays},
             {"code": "events.equipment-choice", "classification": "unsupported", "occurrences": event_creatures.equipment_choices.len(), "source_ids": event_creatures.equipment_choices},
         ],
@@ -609,10 +605,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_negative_event_on_a_pooled_placement_is_counted_and_not_linked() {
+    fn a_negative_event_on_a_pooled_placement_links_its_pool_point() {
         let links = resolved(&[(5, -7)], |_| Placement::Pooled { root: 40 });
         assert!(links.pools.is_empty());
-        assert_eq!(links.pooled_absences, 1);
+        // The GameObject high part, the pool tag, the imported point band and the source guid.
+        assert_eq!(links.spawns, [(0xF110_8100_0000_0005, 7, true)]);
     }
 
     #[test]
