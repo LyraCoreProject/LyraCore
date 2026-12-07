@@ -292,10 +292,8 @@ pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timest
     expires_at <= now && eff_kind != A_STEALTH
 }
 
-/// vmangos `Aura::Update` ticks at `m_periodicTimer == 0`, so a periodic effect's tick due no later
-/// than its Aura's end is owed to the first pass after it: Corruption's fourth tick lands at its
-/// twelfth second. A charm's heartbeat or a channel's range check ends with its Aura.
-pub(crate) fn owes_last_tick(aura: &Aura) -> bool {
+/// Whether the Aura deals, heals, energizes or triggers on a tick still to come.
+pub(crate) fn is_periodic_effect(aura: &Aura) -> bool {
     matches!(
         aura.eff_kind,
         A_PERIODIC_DAMAGE
@@ -305,6 +303,13 @@ pub(crate) fn owes_last_tick(aura: &Aura) -> bool {
             | A_PERIODIC_SELF_TRIGGER
     ) && aura.period_ms > 0
         && aura.next_tick_micros != 0
+}
+
+/// vmangos `Aura::Update` ticks at `m_periodicTimer == 0`, so a periodic effect's tick due no later
+/// than its Aura's end is owed, even to a pass after that end: Corruption's fourth tick lands at
+/// its twelfth second. A charm's heartbeat or a channel's range check ends with its Aura.
+pub(crate) fn owes_last_tick(aura: &Aura) -> bool {
+    is_periodic_effect(aura)
         && aura.next_tick_micros <= aura.expires_at.to_micros_since_unix_epoch()
 }
 
@@ -1046,5 +1051,21 @@ mod expiry_tests {
             assert!(!ticks_at(&aura, past_end));
         }
         assert!(ticks_at(&periodic(A_PERIODIC_DAMAGE, 20_000_000), past_end));
+    }
+
+    #[test]
+    fn a_charm_a_range_check_or_an_unplaced_tick_is_left_to_the_aura_pass() {
+        assert!(is_periodic_effect(&periodic(
+            A_PERIODIC_TRIGGER,
+            20_000_000
+        )));
+        let range_check = Aura {
+            period_ms: 100,
+            ..periodic(A_MOD_SPEED, 19_900_000)
+        };
+        let unplaced = periodic(A_PERIODIC_HEAL, 0);
+        for aura in [periodic(A_CONTROL, 20_000_000), range_check, unplaced] {
+            assert!(!is_periodic_effect(&aura));
+        }
     }
 }
