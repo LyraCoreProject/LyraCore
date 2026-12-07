@@ -12,15 +12,13 @@ use super::control::{
     is_mechanic_immunity_mask, source_aura, SOURCE_AURA_MASK, SOURCE_STATE_IMMUNITY,
     SPELL_ATTR_NO_IMMUNITIES,
 };
+use super::formulas::dispel_mask;
 use super::school_immunity::SOURCE_SCHOOL_IMMUNITY;
 use super::{auras_on, is_action_blocked, shed_auras};
 use crate::{game_spell, game_spell_effect, Aura, Spell, SpellEffect};
 
 const SPELL_ATTR_EX_IMMUNITY_PURGES_EFFECT: u32 = 0x8000;
 const SOURCE_DISPEL_IMMUNITY: i32 = 41;
-const DISPEL_ALL: i32 = 7;
-// vmangos DISPEL_ALL_MASK: Magic, Curse, Disease and Poison.
-const DISPEL_ALL_MASK: u32 = 0b1_1110;
 
 enum Purge {
     Mechanics(u32),
@@ -71,14 +69,6 @@ fn mechanic_bit(mechanic: i32) -> u32 {
         1 << (mechanic - 1)
     } else {
         0
-    }
-}
-
-fn dispel_mask(dispel_type: i32) -> Option<u32> {
-    match dispel_type {
-        DISPEL_ALL => Some(DISPEL_ALL_MASK),
-        1..=31 => Some(1 << dispel_type),
-        _ => None,
     }
 }
 

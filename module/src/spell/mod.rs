@@ -70,7 +70,8 @@ pub(crate) use control::{
 pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use effects::{
-    absorb_incoming, arm_spell_retaliation, dispel_target, recompute_sheet, recompute_vitals,
+    absorb_incoming, arm_spell_retaliation, dispel_target, holds_something_to_dispel,
+    recompute_sheet, recompute_vitals,
 };
 #[cfg(test)]
 pub(crate) use formulas::absorb_draw;

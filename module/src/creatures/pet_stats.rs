@@ -7,16 +7,17 @@ use lyracore_shared::spell::taxonomy::{
 };
 use spacetimedb::ReducerContext;
 
-use super::catalogue::{pet_level_stats, HUNTER_PET_STATS_ENTRY};
+use super::catalogue::{pet_level_stats, PetLevelStats, HUNTER_PET_STATS_ENTRY};
 use super::hunter_pet::PetKind;
-use crate::WorldEntity;
+use crate::{game_creature_template, game_world_entity, WorldEntity};
 
 /// vmangos `Pet::UpdateAttackPowerAndDamage` gives the Imp its Strength less 10.
 const IMP_ENTRY: u32 = 416;
 
 /// vmangos `Pet::InitStatsForLevel`: the pet takes `level` and that level's create stats at full
 /// health, a Hunter pet from the row every Hunter pet shares and a summoned pet from its own
-/// entry's. `false` when the level has no row; the pet is then left as it was.
+/// entry's. A summoned pet whose entry has no row at `level` still takes it. `false` for a Hunter
+/// pet whose level has no row; the pet is then left as it was.
 pub(super) fn take_level(
     ctx: &ReducerContext,
     pet: &mut WorldEntity,
@@ -30,11 +31,12 @@ pub(super) fn take_level(
         pet.entry
     };
     let Some(stats) = pet_level_stats(ctx, entry, level) else {
-        return false;
+        if !hunter {
+            take_template_level(ctx, pet, level);
+        }
+        return !hunter;
     };
     pet.level = level;
-    pet.max_health = stats.health.max(1);
-    pet.health = pet.max_health;
     // A summoned pet's row with no armor leaves the template's.
     if hunter || stats.armor != 0 {
         pet.armor = stats.armor;
@@ -44,10 +46,96 @@ pub(super) fn take_level(
     pet.stamina = stats.stamina;
     pet.intellect = stats.intellect;
     pet.spirit = stats.spirit;
-    if !hunter {
+    let pools = pools(ctx, pet, &stats, hunter);
+    pet.max_health = pools.max_health;
+    pet.health = pet.max_health;
+    if let Some(mana) = pools.max_mana {
+        pet.power = mana;
+        pet.max_power = mana;
+    }
+    true
+}
+
+/// vmangos `Pet::InitStatsForLevel` without a pet level stats row, from the template's range.
+fn take_template_level(ctx: &ReducerContext, pet: &mut WorldEntity, level: u32) {
+    pet.level = level;
+    let stats = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(pet.entry)
+        .and_then(|template| super::catalogue::level_stats(ctx, &template, level));
+    if let Some(stats) = stats {
+        pet.max_health = stats.health.max(1);
+        pet.armor = stats.armor;
         pet.power = stats.mana;
         pet.max_power = stats.mana;
     }
+    pet.health = pet.max_health;
+}
+
+/// vmangos `Pet::LoadPetFromDB`: health, and mana if `fill_mana`, settle after the pet Auras.
+pub(super) fn settle_vitals(
+    ctx: &ReducerContext,
+    pet_guid: u64,
+    health: impl FnOnce(u32) -> u32,
+    fill_mana: bool,
+) {
+    let Some(mut pet) = ctx.db.game_world_entity().guid().find(pet_guid) else {
+        return;
+    };
+    let health = health(pet.max_health);
+    let power = if fill_mana { pet.max_power } else { pet.power };
+    if (health, power) != (pet.health, pet.power) {
+        pet.health = health;
+        pet.power = power;
+        pet.update(ctx);
+    }
+}
+
+struct PetPools {
+    max_health: u32,
+    /// `None` for a Hunter pet, whose pool is focus.
+    max_mana: Option<u32>,
+}
+
+/// vmangos `Creature::UpdateMaxHealth` and `Creature::UpdateMaxPower` for a pet.
+fn pools(ctx: &ReducerContext, pet: &WorldEntity, row: &PetLevelStats, hunter: bool) -> PetPools {
+    let stat = |stat| crate::modifiers::effective_stat(ctx, pet, stat);
+    PetPools {
+        max_health: pool_from_stat(row.health, pet.stamina, stat(STAT_STA), 10).max(1),
+        max_mana: (!hunter).then(|| pool_from_stat(row.mana, pet.intellect, stat(STAT_INT), 15)),
+    }
+}
+
+fn pool_from_stat(create_pool: u32, create_stat: u32, stat: u32, per_point: i64) -> u32 {
+    let gained = i64::from(stat) - i64::from(create_stat);
+    (i64::from(create_pool) + gained * per_point).clamp(0, i64::from(u32::MAX)) as u32
+}
+
+/// Caps what the pet has at its refolded pools; `false` for no pet with a level row, or no change.
+pub(crate) fn refold_pools(ctx: &ReducerContext, pet: &mut WorldEntity) -> bool {
+    if pet.owner_guid == 0 || pet.guid != super::pet_guid_for(pet.owner_guid) {
+        return false;
+    }
+    let hunter = matches!(super::live_pet_kind(ctx, pet.guid), PetKind::Hunter { .. });
+    let entry = if hunter {
+        HUNTER_PET_STATS_ENTRY
+    } else {
+        pet.entry
+    };
+    let Some(row) = pet_level_stats(ctx, entry, pet.level) else {
+        return false;
+    };
+    let pools = pools(ctx, pet, &row, hunter);
+    let max_mana = pools.max_mana.unwrap_or(pet.max_power);
+    if (pools.max_health, max_mana) == (pet.max_health, pet.max_power) {
+        return false;
+    }
+    pet.max_health = pools.max_health;
+    pet.health = pet.health.min(pet.max_health);
+    pet.max_power = max_mana;
+    pet.power = pet.power.min(max_mana);
     true
 }
 
@@ -184,6 +272,14 @@ mod tests {
         assert!((min - 72.45).abs() < 0.01 && (max - 91.35).abs() < 0.01);
         let (min, max) = hunter_pet_base_swing(10, 1_500);
         assert!((min - 9.056).abs() < 0.01 && (max - 11.418).abs() < 0.01);
+    }
+
+    #[test]
+    fn each_point_of_a_stat_above_or_below_the_create_stat_moves_the_pool() {
+        assert_eq!(pool_from_stat(457, 60, 60, 10), 457);
+        assert_eq!(pool_from_stat(457, 60, 70, 10), 557);
+        assert_eq!(pool_from_stat(643, 70, 50, 15), 343);
+        assert_eq!(pool_from_stat(100, 70, 0, 15), 0);
     }
 
     #[test]

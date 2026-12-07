@@ -1,7 +1,7 @@
 schema_version = 1
 id = "pet_commands"
 system = "pets"
-scope = "A Character's pet casts the spells it knows. A pet takes its owner's faction, so its spells judge friend and enemy as its owner's would. A tamed or first summoned pet, unless it was untrained, knows its entry's create spells: a passive one is applied to it, any other takes the first empty of the four spell buttons with autocast off. A spell button (CMSG_PET_ACTION) and CMSG_PET_CAST_SPELL cast through the pet with the pet as caster, so the spell's cooldown, global cooldown, range, line of sight and cost apply, and the pet turns to face a target the spell must face. A request that names a unit other than the sender's pet or the unit it holds under a charm is dropped, and so are a button and a command for a dead pet. A refused button cast answers SMSG_PET_CAST_FAILED: SPELL_FAILED_NOT_READY on cooldown, SPELL_FAILED_NOT_KNOWN for an unknown or passive spell, SPELL_FAILED_BAD_IMPLICIT_TARGETS without the target its first effect selects, SPELL_FAILED_BAD_TARGETS for a caster-excluding spell, or a negative spell whose first effect selects a unit, aimed at the pet, SPELL_FAILED_SPELL_IN_PROGRESS while it casts, else the cast's own result. CMSG_PET_CAST_SPELL drops a spell that is on cooldown, unknown or passive without a reply; an empty target mask aims at the pet. It is then refused as vmangos Spell::CheckPetCast refuses: SPELL_FAILED_CASTER_DEAD for a dead pet or a dead owner, SPELL_FAILED_SPELL_IN_PROGRESS while the pet casts, SPELL_FAILED_BAD_IMPLICIT_TARGETS when any effect aims at a unit and none is given, SPELL_FAILED_BAD_TARGETS for a negative spell whose first effect selects a unit aimed at the pet itself, else the cast's own result. A refused one also clears the client's cooldown with SMSG_CLEAR_COOLDOWN while the spell is ready. A pet keeps its cooldowns while it is away, until its owner has another pet out: a different pet of the same owner starts without them, and they go with a deleted Character. A Hunter pet holds 100 focus, full at every build, and regains 25 on each 4 s step, scaled by its focus regeneration Auras. A Hunter pet takes the health, armor, Strength, Agility, Stamina, Intellect and Spirit of its level from pet level stats entry 1, at each build and each level it gains, at full health, and swings for its level times 1.15 to 1.45, times 1.05 and its attack time over 2 s. A summoned pet takes its owner's level when summoned and when its owner gains a level while it is out, with the same stats and its mana from its own entry's row, and swings for the row's damage when it names one. Attack power is twice Strength less 20, the Imp's Strength less 10, and moves 30 percent of the swing. Each point of Agility adds 2 armor to a focus pet and 1 to any other. These are computed on read; the owner's pet tab shows them, the training points and the attack power in the pet's VALUES. A built pet takes the passives of its family's skill lines and the Aura of each owner pet Aura its owner holds. A Hunter pet earns its level in training points for each loyalty level above the first, and its known spells spend them. A spell that teaches the caster's pet (Beast Training) is refused with SPELL_FAILED_NO_PET without a pet, SPELL_FAILED_NOT_KNOWN for a spell outside the pet's skill lines, SPELL_FAILED_TOO_MANY_SKILLS for a fifth spell chain, SPELL_FAILED_LOWLEVEL below the spell's level and SPELL_FAILED_TRAINING_POINTS when the pet is short of the spell's cost less the dearest rank it knows; the pet learns it in place of a lower rank, keeping that rank's button and autocast. When a Hunter pet casts a spell it came with, its owner learns the spell that teaches it in 10 rolls of 101, and a tamed pet's passive create spells teach theirs at once. A pet pays a spell cost from its pool and is refused with SPELL_FAILED_NO_POWER when the pool is short. CMSG_PET_SPELL_AUTOCAST stores autocast on a known spell that is not passive and not marked SPELL_ATTR_EX_NO_AUTOCAST_AI, and on its bar button. A command button acts at the request: Follow and the Passive reaction end the pet's attack and interrupt its cast or channel, and Passive also ends an attack order; an Attack order on a unit the pet may attack gives the pet that victim at once and leaves its cast; Stay, Defensive and Aggressive store the state only. A living pet whose owner lives, and that is neither casting nor unable to react, considers its autocast spells at the first creature cycle firing after it can cast again, and every 500 ms while a spell that needs no victim has nothing to be cast at, and skips a spell on its cooldown or its global cooldown: a negative spell at its victim, unless the pet is Passive without an attack order or damage would end a stun, confuse or transform on the victim; a positive one at its victim or its owner's enemy when the spell reaches it, else at the first of the owner, the owner's Subgroup and the pet, in GUID order, so a party buff lands on the pet itself when no one else is in its radius. It skips a target that already holds the spell's Aura, a full-health target for a heal, a speed buff once the victim is in melee reach, a stun on a stunned target, a spell with SPELL_ATTR_CANCELS_AUTO_ATTACK_COMBAT while it has a victim, and, without a victim, a positive spell whose cooldown exceeds its duration or that has a SPELL_AURA_MOD_DAMAGE_DONE Aura. One ready spell is chosen at random and the pet turns to its target. CMSG_PET_STOP_ATTACK makes a living pet drop its victim and its attack order. CMSG_PET_CANCEL_AURA removes an Aura from a living pet. A pet trainer offers to untrain a Hunter pet that is out and knows more than one spell, its family passives counted, with SMSG_PET_UNLEARN_CONFIRM naming the cost: 10 silver, then 50 silver, 1 gold and 1 gold more each time up to 10 gold, and 10 silver again a day after the last. CMSG_PET_UNLEARN for that pet takes the cost, the pet forgets every spell, its spell buttons empty and its training points return; an owner short of the cost gets SMSG_BUY_FAILED and any other request is dropped. An untrained pet learns no create spell at its next build. While the owner is mounted the pet's bar is disabled (SMSG_PET_MODE), its button and cast requests are dropped and the pet does not pick a victim; dismounting enables it. Each pet keeps its own react state, which it takes back at each build. CMSG_REQUEST_PET_INFO sends the pet's SMSG_PET_SPELLS again. A Character's pet no longer casts its creature template's spell list."
+scope = "A Character's pet casts the spells it knows. A pet takes its owner's faction, so its spells judge friend and enemy as its owner's would. A tamed or first summoned pet, unless it was untrained, knows its entry's create spells: a passive one is applied to it, any other takes the first empty of the four spell buttons with autocast off. A spell button (CMSG_PET_ACTION) and CMSG_PET_CAST_SPELL cast through the pet with the pet as caster, so the spell's cooldown, global cooldown, range, line of sight and cost apply, and the pet turns to face a target the spell must face. A request that names a unit other than the sender's pet or the unit it holds under a charm is dropped, and so are a button and a command for a dead pet. A refused button cast answers SMSG_PET_CAST_FAILED: SPELL_FAILED_NOT_READY on cooldown, SPELL_FAILED_NOT_KNOWN for an unknown or passive spell, SPELL_FAILED_BAD_IMPLICIT_TARGETS without the target its first effect selects, SPELL_FAILED_BAD_TARGETS for a caster-excluding spell, or a negative spell whose first effect selects a unit, aimed at the pet, SPELL_FAILED_SPELL_IN_PROGRESS while it casts, else the cast's own result. CMSG_PET_CAST_SPELL drops a spell that is on cooldown, unknown or passive without a reply; an empty target mask aims at the pet. It is then refused as vmangos Spell::CheckPetCast refuses: SPELL_FAILED_CASTER_DEAD for a dead pet or a dead owner, SPELL_FAILED_SPELL_IN_PROGRESS while the pet casts, SPELL_FAILED_BAD_IMPLICIT_TARGETS when any effect aims at a unit and none is given, SPELL_FAILED_BAD_TARGETS for a negative spell whose first effect selects a unit aimed at the pet itself, else the cast's own result. A refused one also clears the client's cooldown with SMSG_CLEAR_COOLDOWN while the spell is ready. A pet keeps its cooldowns while it is away, until its owner has another pet out: a different pet of the same owner starts without them, and they go with a deleted Character. A Hunter pet holds 100 focus, full at every build, and regains 25 on each 4 s step, scaled by its focus regeneration Auras. A Hunter pet takes the health, armor, Strength, Agility, Stamina, Intellect and Spirit of its level from pet level stats entry 1, at each build and each level it gains, at full health, and swings for its level times 1.15 to 1.45, times 1.05 and its attack time over 2 s. A summoned pet takes its owner's level when summoned and when its owner gains a level while it is out, with the same stats and its mana from its own entry's row, and swings for the row's damage when it names one; without a row at that level it still takes the level. A pet's maximum health and mana are its row's, with 10 health for each point of Stamina and 15 mana for each point of Intellect its Auras add or take, and an Aura that moves either keeps what the pet has up to the new maximum. Attack power is twice Strength less 20, the Imp's Strength less 10, and moves 30 percent of the swing. Each point of Agility adds 2 armor to a focus pet and 1 to any other. These are computed on read; the owner's pet tab shows them, the training points and the attack power in the pet's VALUES. A built pet takes the passives of its family's skill lines and the Aura of each owner pet Aura its owner holds, and a pet that is out takes that Aura when its owner gains the owner pet Aura and loses it, dead or alive, when its owner loses it. Only an owner spell with a dummy Aura or a dummy effect gives a pet an Aura, as vmangos calls Unit::AddPetAura from nowhere else. A built pet's health is set after its passives and pet Auras: full for a summoned pet, its saved health up to the new maximum for a Hunter pet. The Imp makes no melee swing: it stands once its victim is within 25 yd and in sight, moves again once the victim is past 25 yd and both combat reaches, and closes on a victim it cannot see. A Hunter pet earns its level in training points for each loyalty level above the first, and its known spells spend them. A spell that teaches the caster's pet (Beast Training) is refused with SPELL_FAILED_NO_PET without a pet, SPELL_FAILED_NOT_KNOWN for a spell outside the pet's skill lines, SPELL_FAILED_TOO_MANY_SKILLS for a fifth spell chain, SPELL_FAILED_LOWLEVEL below the spell's level and SPELL_FAILED_TRAINING_POINTS when the pet is short of the spell's cost less the dearest rank it knows; the pet learns it in place of a lower rank, keeping that rank's button and autocast. When a Hunter pet casts a spell it came with, its owner learns the spell that teaches it in 10 rolls of 101, and a tamed pet's passive create spells teach theirs at once. A pet pays a spell cost from its pool and is refused with SPELL_FAILED_NO_POWER when the pool is short. A spell whose every effect is a dispel without a radius, such as Devour Magic, is refused with SPELL_FAILED_NOTHING_TO_DISPEL, by button, by autocast or for any other caster, when its target holds no Aura it removes: a friend's negative magic or poison, an enemy's positive magic or poison, or any Aura of another dispel type it names; an enemy immune to its school holds none. A cast that names no unit is checked against its caster, and a dispel of every type removes magic, curse, disease and poison. CMSG_PET_SPELL_AUTOCAST stores autocast on a known spell that is not passive and not marked SPELL_ATTR_EX_NO_AUTOCAST_AI, and on its bar button. A command button acts at the request: Follow and the Passive reaction end the pet's attack and interrupt its cast or channel, and Passive also ends an attack order; an Attack order on a unit the pet may attack gives the pet that victim at once and leaves its cast; Stay, Defensive and Aggressive store the state only. A living pet whose owner lives, and that is neither casting nor unable to react, considers its autocast spells at the first creature cycle firing after it can cast again, and every 500 ms while a spell that needs no victim has nothing to be cast at, and skips a spell on its cooldown or its global cooldown: a negative spell at its victim, unless the pet is Passive without an attack order or damage would end a stun, confuse or transform on the victim; a positive one at its victim or its owner's enemy when the spell reaches it, else at the first of the owner, the owner's Subgroup and the pet, in GUID order, so a party buff lands on the pet itself when no one else is in its radius. It skips a target that already holds the spell's Aura, a full-health target for a heal, a speed buff once the victim is in melee reach, a stun on a stunned target, a spell with SPELL_ATTR_CANCELS_AUTO_ATTACK_COMBAT while it has a victim, and, without a victim, a positive spell whose cooldown exceeds its duration or that has a SPELL_AURA_MOD_DAMAGE_DONE Aura. One ready spell is chosen at random and the pet turns to its target. CMSG_PET_STOP_ATTACK makes a living pet drop its victim and its attack order. CMSG_PET_CANCEL_AURA removes an Aura from a living pet. A pet trainer offers to untrain a Hunter pet that is out and knows more than one spell, its family passives counted, with SMSG_PET_UNLEARN_CONFIRM naming the cost: 10 silver, then 50 silver, 1 gold and 1 gold more each time up to 10 gold, and 10 silver again a day after the last. CMSG_PET_UNLEARN for that pet takes the cost, the pet forgets every spell, its spell buttons empty and its training points return; an owner short of the cost gets SMSG_BUY_FAILED and any other request is dropped. An untrained pet learns no create spell at its next build. While the owner is mounted the pet's bar is disabled (SMSG_PET_MODE), its button and cast requests are dropped and the pet does not pick a victim; dismounting enables it. Each pet keeps its own react state, which it takes back at each build. CMSG_REQUEST_PET_INFO sends the pet's SMSG_PET_SPELLS again. A Character's pet no longer casts its creature template's spell list."
 requests = ["0x0175", "0x01F0", "0x02EA", "0x02F0", "0x02F3", "0x026B", "0x0279"]
 replies = ["0x0138", "0x0179", "0x01DE"]
 dependencies = []
@@ -42,34 +42,34 @@ symbol = "allies"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::UpdateAllies and m_updateAlliesTimer"
 
 [[known_gaps]]
-description = "The Imp (416) closes to melee and swings at its victim. vmangos PetAI gives entry 416 no melee attack and holds it 25 yd from its target (SetCasterChaseDistance)."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "pet_victim"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::PetAI and PetAI::DoAttack"
-
-[[known_gaps]]
 description = "Autocast lacks three per-spell rules of vmangos: Fire Shield is cast on a party member only while a unit attacks it, and Tainted Blood (SpellIconID 153) and Sacrifice (an instakill effect) wait for a victim. The Module stores no SpellIconID and reads no instakill effect. A positive spell with a cooldown and a permanent Aura also waits for a victim, because game_spell holds a permanent duration as 0."
 path = "module/src/creatures/pet_spell.rs"
 symbol = "waits_for_combat"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::UpdateAI and https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CanAutoCast"
 
 [[known_gaps]]
-description = "An owner pet Aura reaches the pet only when the pet is built: an owner who gains one, such as a Hunter who learns a talent, while the pet is out gives the pet nothing until Call Pet, and one who loses it leaves the pet its Aura. vmangos Unit::AddPetAura casts the Aura on the live pet at once and Unit::RemovePetAura removes it."
+description = "A summoned pet with no pet level stats row at its owner's level takes that level with its template's level stats when the template's own level range holds it, and otherwise keeps the health, mana, armor and stats it had. vmangos Pet::InitStatsForLevel takes the creature class level stats at that level, scaled by the template's multipliers. The Module holds class level stats only inside each template's level range. 20 of the 24 creature entries a Summon Pet effect names have no pet_levelstats row, and no item, trainer, create spell or quest reward gives a Character any of the 22 spells that summon them, so only a creature owner reaches it."
+path = "module/src/creatures/pet_stats.rs"
+symbol = "take_template_level"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::InitStatsForLevel; World Source census at vmangos db 464179081673cfd240f7ffe7f0daf96bca0b5a70: spell_template SUMMON_PET (56) entries against pet_levelstats, item_template spellid_1..5, npc_trainer, playercreateinfo_spell and quest_template RewSpell and RewSpellCast."
+
+[[known_gaps]]
+description = "A pet folds Stamina and Intellect into its maximum health and mana only at a level with a pet level stats row: a summoned pet without one, and a Hunter pet on a Shard that has not imported entry 1, keep their pools when an Aura moves either stat. vmangos Creature::UpdateMaxHealth and Creature::UpdateMaxPower fold them over whatever create health and mana the pet took. They also fold the BASE_PCT, TOTAL_VALUE and TOTAL_PCT groups of the health and power unit modifiers, which Auras such as SPELL_AURA_MOD_INCREASE_HEALTH fill; nothing in the Module reads those Auras (A_MOD_HEALTH_POWER), for a pet or any other unit."
+path = "module/src/creatures/pet_stats.rs"
+symbol = "refold_pools"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/StatSystem.cpp Creature::UpdateMaxHealth and Creature::UpdateMaxPower"
+
+[[known_gaps]]
+description = "An owner pet Aura whose owner spell is a dummy effect rather than a dummy Aura reaches no pet: the owner holds no Aura of it. vmangos Spell::EffectDummy gives the pet that is out its Aura when the owner casts it. 1 of the 23 spell_pet_auras rows is such a spell, Soul Link (19028, Aura 25228); the other 22 are dummy Auras and reach the pet."
 path = "module/src/creatures/pet_training.rs"
-symbol = "apply_passives"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::AddPetAura and Unit::RemovePetAura"
+symbol = "owner_aura_changed"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectDummy; World Source census at vmangos db 464179081673cfd240f7ffe7f0daf96bca0b5a70: spell_pet_auras against spell_template effect1..3 and effectApplyAuraName1..3 at the latest build up to 5875."
 
 [[known_gaps]]
-description = "A pet's maximum health and mana are its level row's: an Aura that changes its Stamina or Intellect changes neither. vmangos Pet::UpdateMaxHealth and Pet::UpdateMaxPower add health and mana for each point above the create stat."
-path = "module/src/creatures/pet_stats.rs"
-symbol = "take_level"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/StatSystem.cpp Pet::UpdateMaxHealth and Pet::UpdateMaxPower"
-
-[[known_gaps]]
-description = "A summoned pet with no pet level stats row at its owner's level keeps its template's level and stats. vmangos Pet::InitStatsForLevel still gives it its owner's level."
-path = "module/src/creatures/pet_stats.rs"
-symbol = "take_level"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::InitStatsForLevel"
+description = "The dispel refusal leaves out two vmangos checks: a dispel at an enemy finds a charm Aura on a unit whose original faction is friendly to the caster, and Anti-Venom (7932), Strong Anti-Venom (7933) and Powerful Anti-Venom (23786) refuse a poison above spell level 25, 35 and 60 with SPELL_FAILED_HIGHLEVEL. A spell counts as a dispel by its imported effects, so one whose other effects the Module does not import is checked as a dispel."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_something_to_dispel"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CheckCast and https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellMgr.cpp SpellInternal::IsNonPeriodicDispel"
 
 [[known_gaps]]
 description = "Training points are a closed form, a Hunter pet's level for each loyalty level above the first less the cost of each known spell, so they differ from vmangos's running counter in three cases normal play does not reach: a summoned pet whose level falls when it syncs with its owner, a create spell that is not taught by a learn spell, which vmangos charges nothing for, and a counter edited by hand in the source database, which Character Migration does not read."
@@ -101,12 +101,6 @@ description = "A pet's autocast at an enemy follows vmangos PetAI::CanAttack in 
 path = "module/src/creatures/pet_spell.rs"
 symbol = "can_attack"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::UpdateAI and PetAI::CanAttack"
-
-[[known_gaps]]
-description = "A pet casts a dispel, such as Devour Magic, at a target that holds nothing to dispel, by button or by autocast. vmangos Spell::CheckCast refuses a dispel with SPELL_FAILED_NOTHING_TO_DISPEL when no effect finds an Aura to remove; the Module's cast Gates have no such check for any caster."
-path = "module/src/creatures/pet_spell.rs"
-symbol = "can_autocast"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CheckCast"
 
 [[tests]]
 path = "module/tests/pet_spells.rs"
@@ -397,6 +391,51 @@ rung = "durable_module"
 path = "module/tests/pet_training.rs"
 function = "a_mounted_owners_pet_bar_is_disabled_and_its_orders_are_dropped_until_the_owner_dismounts"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_training.rs"
+function = "a_pets_maximum_health_and_mana_follow_the_stamina_and_intellect_its_auras_add"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_training.rs"
+function = "an_owner_who_gains_or_loses_an_owner_pet_aura_gives_its_aura_to_or_takes_it_from_the_pet_out"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_dispel"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_pet_without_melee_holds_25_yards_from_a_victim_it_sees"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_running_pet_without_melee_stops_once_its_victim_is_inside_25_yards"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/pet_stats.rs"
+function = "each_point_of_a_stat_above_or_below_the_create_stat_moves_the_pool"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/pet_training.rs"
+function = "a_pet_with_a_stamina_passive_is_built_and_called_back_at_its_full_health"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_dispel_a_character_casts_on_itself_without_a_target_checks_its_own_auras"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/formulas.rs"
+function = "dispel_all_removes_magic_curse_disease_and_poison_only"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/pet_training.rs"

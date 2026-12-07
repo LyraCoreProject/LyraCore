@@ -85,8 +85,23 @@ pub(crate) fn school_index(school_mask: u8) -> u8 {
 pub(crate) const DISPEL_MAGIC: u8 = 1;
 pub(crate) const DISPEL_POISON: u8 = 4;
 
+const DISPEL_ALL: i32 = 7;
+// vmangos DISPEL_ALL_MASK: Magic, Curse, Disease and Poison.
+const DISPEL_ALL_MASK: u32 = 0b1_1110;
+
+/// vmangos `GetDispellMask`: the dispel types bit by bit.
+pub(super) fn dispel_mask(dispel_type: i32) -> Option<u32> {
+    match dispel_type {
+        DISPEL_ALL => Some(DISPEL_ALL_MASK),
+        1..=31 => Some(1 << dispel_type),
+        _ => None,
+    }
+}
+
 pub(crate) fn dispel_category_matches(dispel_cat: u8, aura_cat: u8) -> bool {
-    dispel_cat == 0 || dispel_cat == aura_cat
+    dispel_cat == 0
+        || dispel_mask(i32::from(dispel_cat))
+            .is_some_and(|mask| mask & 1u32.checked_shl(u32::from(aura_cat)).unwrap_or(0) != 0)
 }
 
 pub(crate) fn apply_spell_mod(base: u32, flat: i32, pct: i32) -> u32 {
@@ -213,6 +228,18 @@ mod tests {
         A_ABSORB, A_MOD_RESISTANCE, P_NONE, P_SCHOOL_MASK, RESIST_ARMOR,
     };
     use spacetimedb::Timestamp;
+
+    #[test]
+    fn dispel_all_removes_magic_curse_disease_and_poison_only() {
+        const STEALTH: u8 = 5;
+        for aura in [DISPEL_MAGIC, 2, 3, DISPEL_POISON] {
+            assert!(dispel_category_matches(7, aura), "type {aura}");
+        }
+        assert!(!dispel_category_matches(7, STEALTH));
+        assert!(!dispel_category_matches(DISPEL_MAGIC, DISPEL_POISON));
+        assert!(dispel_category_matches(DISPEL_POISON, DISPEL_POISON));
+        assert!(!dispel_category_matches(DISPEL_POISON, 40));
+    }
 
     #[test]
     fn a_health_shortfall_reports_the_caster_aura_state_and_any_other_cost_no_power() {
