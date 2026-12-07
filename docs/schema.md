@@ -95,12 +95,13 @@ API](package-api.md#package-identifier-ranges)); an authored template with no cl
 These stored bits do not implement the gameplay rules for every flag; the import Compatibility
 Manifest continues to report that gap.
 
-`game_quest_share` holds each Character's Quest Share: the sharer and quest pushed to it. A row ends
-when the receiver accepts any quest, fails to accept one, or declines, and when either Character
-logs out, transfers or is removed from the Group; it stops counting once the two Characters are not
-in one Group. A refused accept commits the end of the row and the sharer's result, and leaves the
-quest log and bags unchanged. Only a quest whose `game_quest_flags` row has the shareable bit can be
-pushed.
+`game_quest_share` holds each Character's Quest Share: the sharer and quest offered to it, by a push
+or by the sharer's accept of a party-accept quest. A newer offer from a party accept replaces the
+row. A row ends when the receiver accepts any quest, fails to accept one, or declines, when its
+confirm finds the log or bags full, and when either Character logs out, transfers or is removed from
+the Group; it stops counting once the two Characters are not in one Group. A refused accept or
+confirm commits the end of the row, and leaves the quest log and bags unchanged. Only a quest whose
+`game_quest_flags` row has the shareable bit can be pushed.
 
 `game_quest_availability` and `game_quest_prerequisite` hold the source quest availability rules. An
 availability row holds a quest's signed `ExclusiveGroup` and its `MaxLevel`; absence means neither.
@@ -497,12 +498,12 @@ hold the unit's own pool, the Reserve Pool; `reserve_power_type` 255 means the u
 `world::power_pool` keeps the pair consistent. A change to either pool, or to the power type, goes
 out in one partial VALUES mask to the owner and peers, as vmangos marks every `UNIT_FIELD_POWERn`
 and `MAXPOWERn` public. A Character's CREATE carries both pools; a creature's CREATE carries the
-non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. Logout
-saves the own pool to `game_character.power`; a Form's pool is not saved and starts empty when world
-entry shows it again. A pool that appears sends its current value, so the client never keeps the
-full energy that Character CREATE writes. A spell cost, an energize and an energize tick reach the
-pool of their power type, shown or reserved; an energize skips a pool whose max is 0. A Character's
-cost in a power type it holds in neither pool is refused with `NoPower`, as vmangos
+non-zero words of both, as vmangos `Object::_SetCreateBits` writes only non-zero fields. A save
+writes the own pool to `game_character.power` and a Form's pool to `form_power`
+([saved vitals](#saved-vitals)). A pool that appears sends its current value, so the client never
+keeps the full energy that Character CREATE writes. A spell cost, an energize and an energize tick
+reach the pool of their power type, shown or reserved; an energize skips a pool whose max is 0. A
+Character's cost in a power type it holds in neither pool is refused with `NoPower`, as vmangos
 `Spell::CheckPower` does. Any other unit pays a cost from a pool it holds with a max above 0, down
 to 0, and pays nothing in a power type it lacks (`WorldEntity::pays_cost_in`). A short pool refuses
 a creature that is not a pet only for mana, and a pet for any pool it holds
@@ -708,6 +709,18 @@ out of the world, or a Transfer, replaces it with a `game_pvp_countdown_pause` r
 time left, and the arrival resumes it, as vmangos counts the flag down only for a Player in the
 world. The pause crosses a Transfer, and a login drops it. A taxi take-off drops the flag and its
 countdown unless `PVP_DESIRED` is set.
+
+#### Saved vitals
+
+Logout, WorldPort and Transfer save health, the own pool (`power`) and the Form's pool
+(`form_power`, 0 without one). `form_power` records no power type: it returns into whichever pool
+the Form shows at entry. World entry restores all three after the Character's Auras and gear have
+set each max, so nothing a Form or its default grants on entry replaces them, as vmangos
+`Player::LoadFromDB` restores every power last. A row with `health` 0 was never saved from the
+world. It enters with full energy, no rage, and health and mana full at the max that its level and
+base attributes give; gear and Auras can then raise a max above that value. A saved Character that
+enters short of a max regenerates on the first tick. See the
+[Form pool persistence migration](danger-zones.md#form-pool-persistence-migration).
 
 #### Drunk value
 
@@ -2555,7 +2568,28 @@ other source refuses nothing.
 A creature's template adds the immunities vmangos `Creature::InitEntry` gives its type: a mechanical
 creature (9) refuses heals, periodic heals and periodic leeches, and with an elemental one (4) every
 poison and disease. A creature immune to taunt refuses the `E_TAUNT` effect (Spell.dbc 114) and the
-taunt Aura (11), an `A_FLAG` that forces no victim; an `E_THREAT` effect (63) still adds its threat.
+taunt Aura (11); an `E_THREAT` effect (63) still adds its threat.
+
+### Taunt Auras
+
+A taunt Aura (Spell.dbc aura 11) imports as an `A_FLAG` row with 11 in `p1`. When one lands on a
+creature that can have a threat list (not a totem, and no Character owns or charms it),
+`game_taunt_lock` forces the creature onto its caster until `forced_until_ms`, the Aura's end. When
+it ends or its caster dies or leaves the map, the lock moves to the caster of the latest remaining
+taunt Aura, or goes, and threat picks the victim again. The creature turns as soon as the Aura lands
+or ends, as vmangos `Unit::TauntApply` does; a taunter's death waits for the creature's next Sense
+tick. `E_TAUNT` (114) only raises the caster's threat; the taunt Aura its spells also carry forces
+the victim.
+
+### Knock back
+
+`E_KNOCK_BACK` (Spell.dbc 98) keeps the horizontal speed in `p0` and the vertical speed in its
+points, both in tenths of a yard per second. Only a Character with a world session flies: it gets
+SMSG_MOVE_KNOCK_BACK, and `game_knock_back_flight` excuses its speed, not a teleport, until it
+reports a landing, a swim or a root, or for 10 seconds. The row's `climb_ms` comes off the landing's
+fall time, so fall damage counts from the highest point. A creature only loses its cast. The flight row
+belongs to the World Shard that threw the Character. It is in `MANIFEST_EXCLUDE`, so Transfer blobs do
+not change.
 
 ### Immunity purge
 

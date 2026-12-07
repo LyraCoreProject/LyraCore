@@ -429,10 +429,10 @@ removed.
 `game_creature_loot` and `game_fishing_loot` gain `event_entry`, `event_reversed` and
 `equal_chance`, end-appended with defaults 0, false and false. Rust Packages that construct
 `CreatureLoot` must supply all three fields. The stored EventAI `EventPredicate` gains
-`GameEventRunning` and `GameEventNotRunning` after its existing variants; SpacetimeDB classifies
-the appended variants as a client-breaking change, which a normal publish acknowledges without
-deleting data (see [command lists in EventAI](data-ingestion.md#command-lists-in-eventai)).
-`game_gossip_condition` gains kind 12 as data.
+`GameEventRunning` and `GameEventNotRunning` after its existing variants. Appended variants
+disconnect no client while the type keeps its size and alignment (see [command lists in
+EventAI](data-ingestion.md#command-lists-in-eventai)); the new columns disconnect every client. The
+publish deletes no data. `game_gossip_condition` gains kind 12 as data.
 
 Until a reimport, event loot drops all year, type-12 gossip options stay hidden and EventAI rules
 on an event stay out. Reimport `items` for creature loot (a cold import; see [vendor stock
@@ -1485,6 +1485,13 @@ Character.
 condition). Before play resumes, publish, reimport `spell` with `--dbc` for Leader of the Pack and
 Heart of the Wild, then call `debug_repair_after_publish` to project each online Character.
 
+### Form pool persistence migration
+
+`game_character` gains `form_power`, END-appended with default 0, so the publish disconnects every
+client. A Character that logged out in a Form before the publish enters with that Form's pool empty
+once. An older destination refuses the longer row, so publish every World Shard before Transfers
+resume. No repair or reimport is needed.
+
 ### Cast item migration
 
 `game_pending_cast` gains `cast_item_guid`, END-appended with default 0, which means no cast item.
@@ -1531,9 +1538,10 @@ spell or is a breadcrumb. No `debug_repair_after_publish` is needed.
 
 The private `game_quest_script` and `game_gossip_script` tables start empty.
 `game_creature_ai_summon_expiry` gains `despawn`, END-appended with default `TimedOrCorpse`. The
-stored `RelayInstruction` gains `Move`, `Summon` and `TurnToTarget` after its existing variants;
-SpacetimeDB classifies appended variants as a client-breaking change, so publish as a planned
-update with gameplay closed. The publish deletes no data.
+stored `RelayInstruction` gains `Move`, `Summon` and `TurnToTarget` after its existing variants.
+Appended variants disconnect no client while the type keeps its size and alignment; the new column
+disconnects every client, so publish as a planned update with gameplay closed. The publish deletes
+no data.
 
 Reimport with one command: `--family creature-ai` with the updated importer, and `--packages` as
 for a `quests` or `gossip` import. It writes the `quests` and `gossip` families in the same run and
@@ -1596,6 +1604,18 @@ a spell.
 `game_durability_cost` and `game_durability_quality` are new private tables. Reimport the `dbc`
 family straight after the publish; until then a repair request repairs nothing and a damaged item
 cannot be sold.
+
+### Script summon type migration
+
+The stored `SummonDespawn` gains `AtDeath`, `CorpseTimed`, `WithCorpse`, `Manual` and `TimedDeath`,
+and `CreatureInstruction` gains `RuledSummon` and `RuledSpawnAtActor`, all after the existing
+variants and without changing either type's size. The publish deletes no data, disconnects no client
+and needs no `debug_repair_after_publish`.
+
+Reimport with `--family creature-ai` and the updated importer, as for the [quest and gossip script
+migration](#quest-and-gossip-script-migration), on each Shard of a split Realm. Until then an EventAI
+summon leaves at death as before and the newly translated scripts stay out. A Module older than the
+importer refuses the new definitions.
 
 ### Taxi multi-hop migration
 

@@ -2,8 +2,8 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_REVIVE_PET, E_SEND_EVENT, E_THREAT,
-    SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_REVIVE_PET,
+    E_SEND_EVENT, E_THREAT, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -1452,8 +1452,12 @@ pub(crate) fn apply_effect(
         EffectKind::Taunt | EffectKind::Threat | EffectKind::Interrupt | EffectKind::NextSwing => {
             apply_threat_effect(ctx, e, hdr, caster_guid, target_guid, points)
         }
-        EffectKind::Charge | EffectKind::Blink | EffectKind::RecallHome | EffectKind::Dismount => {
-            apply_reposition_effect(ctx, e, caster_guid, target_guid)
+        EffectKind::Charge
+        | EffectKind::Blink
+        | EffectKind::RecallHome
+        | EffectKind::Dismount
+        | EffectKind::KnockBack => {
+            apply_reposition_effect(ctx, e, caster_guid, target_guid, points)
         }
         // A row from before the publish repair, which `spell::ground_area` reads as its Aura.
         EffectKind::PersistentArea => EffectHit::none(),
@@ -2064,8 +2068,13 @@ fn apply_reposition_effect(
     e: &SpellEffect,
     caster_guid: u64,
     target_guid: u64,
+    points: i32,
 ) -> EffectHit {
     match e.kind {
+        E_KNOCK_BACK => {
+            crate::spell::knock_back::knock_back(ctx, caster_guid, target_guid, e.p0, points);
+            EffectHit::none()
+        }
         E_CHARGE => {
             charge_to_target(ctx, caster_guid, target_guid);
             EffectHit::none()

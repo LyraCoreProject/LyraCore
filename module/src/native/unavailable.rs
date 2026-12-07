@@ -67,9 +67,6 @@ pub(super) fn responses(msg: &ClientOpcodeMessage) -> Option<Vec<Packet>> {
             word(SMSG_GMTICKET_DELETETICKET_OPCODE, 9)
         }
         ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
-        ClientOpcodeMessage::CMSG_QUEST_CONFIRM_ACCEPT(_) => {
-            unavailable("Quest sharing confirmations")
-        }
         // Instance bindings end with their Instance, so no character holds a raid lockout.
         ClientOpcodeMessage::CMSG_REQUEST_RAID_INFO => {
             message(ServerOpcodeMessage::SMSG_RAID_INSTANCE_INFO(Box::default()))
@@ -145,7 +142,6 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
             | ClientOpcodeMessage::CMSG_FORCE_RUN_SPEED_CHANGE_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_SWIM_SPEED_CHANGE_ACK(_)
-            | ClientOpcodeMessage::CMSG_MOVE_KNOCK_BACK_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_HOVER_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_FEATHER_FALL_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_WALK_SPEED_CHANGE_ACK(_)

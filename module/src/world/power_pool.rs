@@ -59,6 +59,20 @@ impl WorldEntity {
         }
     }
 
+    /// The power of the pool a Form shows beside the unit's own; 0 without such a Form.
+    pub(crate) fn form_pool_power(&self) -> u32 {
+        self.reserve_pool().map_or(0, |_| self.power)
+    }
+
+    /// Writes saved power back, capped at each max. `form` reaches only a shown Form pool.
+    pub(crate) fn restore_pools(&mut self, own: u32, form: u32) {
+        let own_max = self.own_pool().max;
+        self.set_own_pool(own.min(own_max), own_max);
+        if self.reserve_pool().is_some() {
+            self.power = form.min(self.max_power);
+        }
+    }
+
     /// The unit's pool of `power_type`, shown or reserved.
     pub(crate) fn pool(&self, power_type: u8) -> Option<PowerPool> {
         [Some(self.shown_pool()), self.reserve_pool()]
@@ -405,6 +419,22 @@ mod tests {
         assert_eq!(request_resurrected_power(pool(ENERGY), 35), 200);
         assert_eq!(request_resurrected_power(pool(RAGE), 35), 0);
         assert_eq!(request_resurrected_power(pool(FOCUS), 35), 40);
+    }
+
+    #[test]
+    fn saved_power_returns_to_the_pool_it_was_saved_from() {
+        let mut unit = druid(0, 1000);
+        unit.show_pool(ENERGY);
+        unit.restore_pools(700, 80);
+        assert_eq!((unit.power, unit.reserve_power), (80, 700));
+        assert_eq!(unit.form_pool_power(), 80);
+        unit.restore_pools(1200, 150);
+        assert_eq!((unit.power, unit.reserve_power), (100, 1000), "capped");
+
+        unit.show_pool(MANA);
+        assert_eq!(unit.form_pool_power(), 0);
+        unit.restore_pools(500, 80);
+        assert_eq!((unit.power, unit.reserve_pool()), (500, None));
     }
 
     #[test]

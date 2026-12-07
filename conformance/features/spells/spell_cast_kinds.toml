@@ -1193,22 +1193,40 @@ symbol = "instant_effect_to_kind"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectQuestComplete; module/src/battleground/arathi.rs node_occupied"
 
 [[known_gaps]]
-description = "SPELL_AURA_MOD_TAUNT (aura 11) imports as an A_FLAG that forces no victim, so the 16 spells that taunt only through it, among them Mocking Blow (6 ranks), Challenging Shout 1161 and Challenging Roar 5209, change no creature's target. 20 spells carry aura 11; the other 4, such as Taunt 355, taunt through effect 114."
+description = "Effect 114 raises the taunter's threat one above the creature's highest, where vmangos Spell::EffectTaunt raises it to the current victim's threat and does nothing when the creature already attacks the caster. 4 spells carry effect 114: Taunt 355, Growl 6795, Stoneclaw Totem Effect TEST 23790 and Taunt 29060. A taunt Aura (aura 11) gives the taunter no temporary threat, where vmangos Unit::TauntApply and ThreatManager::tauntApply raise it to the victim's threat until Unit::TauntFadeOut."
 path = "module/src/threat.rs"
 symbol = "taunt"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModTaunt calls Unit::TauntApply when the Aura lands and Unit::TauntFadeOut when it ends; spell_template at build 5875 in the vmangos 4641790 snapshot, counted by query."
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectTaunt; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModTaunt; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::TauntApply and Unit::TauntFadeOut; ThreatManager.cpp ThreatManager::tauntApply; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 114 counted by query."
 
 [[known_gaps]]
-description = "An E_THREAT effect with an area target lands only on the cast's enemy target: the importer gives E_THREAT T_TARGET_ENEMY whatever its implicit targets. 30 of the 119 threat effects (Spell.dbc effect 63) name an area, among them Stoneclaw Totem Effect, Fire Nova and Incite Hostility."
+description = "A threat effect with a script target (38) lands only on the cast's target, where vmangos selects the spell_script_target units. 4 of the 119 threat effects (Spell.dbc effect 63) name one: Crystal Prison 23015 and Dirk's Rememberin' Poison Effect DND 27583 with targets (38, 0), Frostwolf Muzzle DND 21794 and Alterac Ram Collar DND 21866 with (25, 38). The 3 with targets (22, 7), Sacred Cleansing 8913, Attract Rager 20544 and Mark of Arlokk 24211, also select spell_script_target units in vmangos: a harmful one here reaches every enemy in its area and a helpful one only the cast's target. The 27 with an enemy area, (22, 15) and (18, 16), reach every enemy in it."
 path = "importer/src/spell.rs"
 symbol = "resolve_effect_target"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellEffects.cpp Spell::EffectThreat runs at each unit its implicit targets select; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 63 with implicit targets (22, 15), (22, 7) or (18, 16), counted by query."
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectThreat runs at each unit its implicit targets select; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 63 grouped by implicit targets, counted by query."
 
 [[known_gaps]]
-description = "SPELL_EFFECT_KNOCK_BACK, effect 98, moves no unit: the spell family imports it as E_SCRIPTED, which the Module does not run, so the quest start spell 17168 applies its auras and throws nobody."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectKnockBack; effect 98 on spell 17168 in the pinned World Source's spell_template at build 5302."
+description = "A taunt Aura forces a creature with CREATURE_FLAG_EXTRA_NO_THREAT_LIST (0x800), which the import drops; vmangos Unit::CanHaveThreatList refuses it a threat list, so Aura::HandleModTaunt leaves it alone. 18 of the 10381 creature templates carry the flag, among them Sul'lithuz Warder 8149, Crimson Cannon 11199 and the Alterac Valley battle standards 14465 and 14466."
+path = "module/src/threat.rs"
+symbol = "can_have_threat_list"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::CanHaveThreatList; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/CreatureDefines.h CREATURE_FLAG_EXTRA_NO_THREAT_LIST; creature_template at patch 10 or lower in the vmangos 4641790 snapshot, flags_extra & 0x800 counted by query."
+
+[[known_gaps]]
+description = "A queued on-next-swing strike runs only its weapon damage, so the knock back of Cleave 20666 (effects 58 and 98) throws nobody; vmangos casts the whole spell at the swing. It is the one physical on-next-swing spell with effect 98."
+path = "module/src/combat/queued_strike.rs"
+symbol = "damage"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectKnockBack; spell_template at build 5875 in the vmangos 4641790 snapshot, attributes & 0x404 with effect 98 and school 0 counted by query."
+
+[[known_gaps]]
+description = "A trap's spell is cast by the unit that sprang it, so a trap's knock back throws that unit backwards from its own facing; vmangos Unit::KnockBackFrom measures the angle from the GameObject that casts it. 1 trap GameObject carries a knock back: Might of Ragnaros 178424, spell 21155."
+path = "module/src/gameobject.rs"
+symbol = "activate_trap_from_relay"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::KnockBackFrom; gameobject_template type 6 whose data3 spell carries effect 98 in the vmangos 4641790 snapshot, counted by query."
+
+[[known_gaps]]
+description = "A knock back throws no creature a Character possesses: only a Character with a world session gets SMSG_MOVE_KNOCK_BACK. vmangos Unit::KnockBack sends it to the Character that moves the unit, so a possessed creature flies."
+path = "module/src/spell/knock_back.rs"
+symbol = "knock_back"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::KnockBack and Unit::GetPlayerMovingMe; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Movement/MovementPacketSender.cpp MovementPacketSender::SendKnockBackToController."
 
 [[tests]]
 path = "module/tests/school_immunity.rs"
@@ -1248,4 +1266,49 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/school_immunity.rs"
 function = "a_sessile_creature_cannot_be_rooted"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_victim_margin.rs"
+function = "a_taunt_aura_forces_the_creature_onto_its_caster_until_it_fades"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_victim_margin.rs"
+function = "an_area_taunt_aura_turns_every_enemy_around_its_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/school_immunity.rs"
+function = "an_area_threat_effect_adds_its_threat_at_every_enemy_it_reaches"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/knock_back.rs"
+function = "a_knock_back_throws_a_character_whose_flight_is_excused_until_it_lands"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/knock_back.rs"
+function = "a_knock_back_breaks_a_creatures_cast_and_leaves_it_where_it_stands"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_threat_effect_reaches_the_area_its_implicit_targets_name"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_knock_back_keeps_its_horizontal_speed_and_its_area"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/knock_back.rs"
+function = "a_knock_back_that_lands_where_it_rose_deals_no_fall_damage"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/threat_victim_margin.rs"
+function = "a_taunt_aura_leaves_a_characters_pet_on_its_own_target"
 rung = "durable_module"

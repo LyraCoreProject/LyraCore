@@ -671,6 +671,7 @@ impl Aura {
         crate::skill::aura_changed(ctx, None, Some(&aura));
         crate::combat::disarm_changed(ctx, None, Some(&aura));
         crate::native::aura::changed(ctx, None, Some(&aura));
+        crate::threat::taunt_aura_changed(ctx, None, Some(&aura));
         super::area_aura::record_source(ctx, &aura);
         if aura.releases_loot() {
             crate::native::loot::close_window(ctx, aura.target_guid);
@@ -726,6 +727,7 @@ impl Aura {
         crate::skill::aura_changed(ctx, previous.as_ref(), Some(&aura));
         crate::combat::disarm_changed(ctx, previous.as_ref(), Some(&aura));
         crate::native::aura::changed(ctx, previous.as_ref(), Some(&aura));
+        crate::threat::taunt_aura_changed(ctx, previous.as_ref(), Some(&aura));
         aura
     }
 
@@ -759,6 +761,7 @@ impl Aura {
             crate::skill::aura_changed(ctx, Some(aura), None);
             crate::combat::disarm_changed(ctx, Some(aura), None);
             crate::native::aura::changed(ctx, Some(aura), None);
+            crate::threat::taunt_aura_changed(ctx, Some(aura), None);
             super::area_aura::deleted(ctx, aura);
             super::ground_area::aura_deleted(ctx, aura.id);
             crate::battleground::aura_removed(ctx, aura.target_guid, aura.spell_id);
