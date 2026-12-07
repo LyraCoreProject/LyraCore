@@ -491,6 +491,43 @@ fn pool_wolves(shard: &Standalone) -> [bool; 2] {
     [FIRST_POOL_WOLF, SECOND_POOL_WOLF].map(|low| in_world(shard, wolf_guid(low)))
 }
 
+/// Hands the certain roll to the second wolf, so the next roll shows which way it went.
+fn favour_second_pool_wolf(shard: &Standalone) {
+    for (low, chance_bp) in [(FIRST_POOL_WOLF, OTHERWISE), (SECOND_POOL_WOLF, ALWAYS)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_creature_population_member SET chance_bp = {chance_bp} \
+             WHERE source_guid = {}",
+            wolf_guid(low)
+        ));
+    }
+}
+
+fn kill_pool_wolf(shard: &Standalone, low: u32) {
+    shard.assert_call(
+        "debug_kill_creature",
+        &[&CHARACTER.to_string(), &wolf_guid(low).to_string()],
+    );
+    // A minute of corpse, which covers the dead member's minute of respawn delay.
+    shard.assert_call("debug_advance_roll_batch", &["1400"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dead_pool_members_place_rolls_again_at_its_respawn() {
+    let (shard, at) = realm("game-event-pool-rotation");
+    wolf_pool(
+        &shard,
+        &at,
+        &[(FIRST_POOL_WOLF, ALWAYS), (SECOND_POOL_WOLF, OTHERWISE)],
+    );
+    settle(&shard);
+    assert_eq!(pool_wolves(&shard), [true, false]);
+
+    favour_second_pool_wolf(&shard);
+    kill_pool_wolf(&shard, FIRST_POOL_WOLF);
+    assert_eq!(pool_wolves(&shard), [false, true]);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_pooled_creature_its_event_hides_gives_up_its_place_and_can_win_it_back() {
@@ -506,13 +543,16 @@ fn a_pooled_creature_its_event_hides_gives_up_its_place_and_can_win_it_back() {
     assert_eq!(pool_wolves(&shard), [true, false]);
 
     shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert!(
+        !in_world(&shard, wolf_guid(FIRST_POOL_WOLF)),
+        "the hidden member leaves at once"
+    );
+    settle(&shard);
     assert_eq!(
         pool_wolves(&shard),
-        [false, false],
-        "the hidden member leaves at once and its replacement waits out its respawn delay"
+        [false, true],
+        "its replacement comes up without waiting out a respawn delay"
     );
-    shard.assert_call("debug_advance_roll_batch", &["1400"]);
-    assert_eq!(pool_wolves(&shard), [false, true]);
 
     shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
     settle(&shard);
@@ -522,15 +562,7 @@ fn a_pooled_creature_its_event_hides_gives_up_its_place_and_can_win_it_back() {
         "the replacement keeps its place until it dies"
     );
 
-    shard.assert_call(
-        "debug_kill_creature",
-        &[
-            &CHARACTER.to_string(),
-            &wolf_guid(SECOND_POOL_WOLF).to_string(),
-        ],
-    );
-    // A minute of corpse and a minute of the winner's respawn delay.
-    shard.assert_call("debug_advance_roll_batch", &["2600"]);
+    kill_pool_wolf(&shard, SECOND_POOL_WOLF);
     assert_eq!(pool_wolves(&shard), [true, false]);
 }
 
@@ -548,7 +580,7 @@ fn a_hidden_pool_member_with_no_replacement_leaves_and_comes_back_after_its_even
     assert!(!in_world(&shard, wolf_guid(FIRST_POOL_WOLF)));
 
     shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
-    shard.assert_call("debug_advance_roll_batch", &["1400"]);
+    settle(&shard);
     assert!(in_world(&shard, wolf_guid(FIRST_POOL_WOLF)));
 }
 
@@ -575,13 +607,7 @@ fn a_creature_pool_tied_to_an_event_rolls_again_at_each_start() {
         .is_empty());
 
     // Swapped chances show whether the next start rolls or keeps what it had.
-    for (low, chance_bp) in [(FIRST_POOL_WOLF, OTHERWISE), (SECOND_POOL_WOLF, ALWAYS)] {
-        shard.assert_sql(&format!(
-            "UPDATE game_creature_population_member SET chance_bp = {chance_bp} \
-             WHERE source_guid = {}",
-            wolf_guid(low)
-        ));
-    }
+    favour_second_pool_wolf(&shard);
     shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
     settle(&shard);
     assert_eq!(pool_wolves(&shard), [false, true]);

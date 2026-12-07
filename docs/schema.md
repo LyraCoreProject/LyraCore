@@ -1384,13 +1384,13 @@ after, so a respawn or an Instance copy comes in its event's data. See the
 deliberate deviations in `conformance/features/world/game_events.toml`.
 
 A pooled member whose `while_inactive` event is not stopped is out of every roll of its pool. When
-the event starts it leaves at once and another member takes its place after that member's respawn
-delay; the place stays empty when none is free. When the event stops, the member can take an empty
-place, and a full pool keeps its members. While a creature pool has a member tied to an absence, a
-dead member's place rolls again, so the returned one can win it. A creature pool tied to an event
-has no event pool row: its members carry the event's links, and the stop that hides one of them
-takes the whole pool down and drops its open-world selection, so the next start rolls it afresh.
-A running Instance keeps its selection.
+the event starts it leaves at once and another member takes its place, a creature at once and a
+GameObject after its respawn delay; the place stays empty when none is free. When the event stops,
+the member can take an empty place, and a full pool keeps its members. An open-world creature pool
+also rolls a place again at each member's respawn, so the returned one can win it then. A creature
+pool tied to an event has no event pool row: its members carry the event's links, and the stop that
+hides one of them takes the whole pool down and drops its open-world selection, so the next start
+rolls it afresh. A running Instance keeps its selection.
 
 Every path that brings a spawn up asks the same question: the creature respawn pass, the GameObject
 respawn timer, import and Package insert claims, pool rolls (`arm_pools`, `arm_all_pools` and an

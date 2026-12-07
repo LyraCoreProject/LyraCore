@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use spacetimedb::{log, table, ReducerContext, SpacetimeType, Table, TimeDuration, Timestamp};
+use spacetimedb::{log, table, ReducerContext, SpacetimeType, Table, Timestamp};
 
 use crate::{game_creature_spawn, game_creature_template, CreatureSpawn};
 
@@ -230,39 +230,71 @@ fn choose_index(len: usize, draw: &mut impl FnMut() -> u64) -> usize {
     (draw() % len as u64) as usize
 }
 
+/// One roll for a place of a pool with `limit` places (vmangos `PoolGroup::RollOne`). A one-place
+/// pool takes its chanced members' shares off one roll and picks evenly among the others only when
+/// none of them wins. A kept-out member never wins, but its share still counts.
+fn roll_one<'a>(
+    limit: u32,
+    members: &'a [Member],
+    draw: &mut impl FnMut() -> u64,
+) -> Option<&'a Member> {
+    let chanced = |member: &Member| limit == 1 && member.chance_bp != 0;
+    if members.iter().any(chanced) {
+        let mut roll = (draw() % 10_000) as i64;
+        for member in members.iter().filter(|member| chanced(member)) {
+            roll -= i64::from(member.chance_bp);
+            if roll < 0 && !member.kept_out {
+                return Some(member);
+            }
+        }
+    }
+    let equal: Vec<&Member> = members
+        .iter()
+        .filter(|member| !member.kept_out && !chanced(member))
+        .collect();
+    (!equal.is_empty()).then(|| equal[choose_index(equal.len(), draw)])
+}
+
+/// A roll for an empty place. A miss takes the first free member: the Reference Server leaves the
+/// place empty, and nothing here would roll it again.
+fn fill_one<'a>(
+    limit: u32,
+    members: &'a [Member],
+    draw: &mut impl FnMut() -> u64,
+) -> Option<&'a Member> {
+    roll_one(limit, members, draw).or_else(|| members.iter().find(|member| !member.kept_out))
+}
+
+fn assignment(member: &Member, draw: &mut impl FnMut() -> u64) -> PopulationAssignment {
+    PopulationAssignment {
+        source_guid: member.guid,
+        entry: if member.choices.is_empty() {
+            member.entry
+        } else {
+            member.choices[choose_index(member.choices.len(), draw)]
+        },
+    }
+}
+
 fn select_pool(
     limit: u32,
     members: &[Member],
     draw: &mut impl FnMut() -> u64,
 ) -> Vec<PopulationAssignment> {
-    let mut eligible: Vec<_> = members.iter().filter(|member| !member.kept_out).collect();
-    for index in (1..eligible.len()).rev() {
-        let other = choose_index(index + 1, draw);
-        eligible.swap(index, other);
-    }
-    if limit == 1 {
-        // Source chances share one roll; they are not cumulative probability ranges.
-        let roll = draw() % 10_000;
-        let chosen = eligible
-            .iter()
-            .find(|member| member.chance_bp != 0 && roll < u64::from(member.chance_bp))
-            .or_else(|| eligible.iter().find(|member| member.chance_bp == 0))
-            .or_else(|| eligible.first())
-            .copied();
-        eligible = chosen.into_iter().collect();
+    let chosen: Vec<&Member> = if limit == 1 {
+        fill_one(limit, members, draw).into_iter().collect()
     } else {
+        let mut eligible: Vec<&Member> = members.iter().filter(|member| !member.kept_out).collect();
+        for index in (1..eligible.len()).rev() {
+            let other = choose_index(index + 1, draw);
+            eligible.swap(index, other);
+        }
         eligible.truncate(limit as usize);
-    }
-    eligible
+        eligible
+    };
+    chosen
         .into_iter()
-        .map(|member| PopulationAssignment {
-            source_guid: member.guid,
-            entry: if member.choices.is_empty() {
-                member.entry
-            } else {
-                member.choices[choose_index(member.choices.len(), draw)]
-            },
-        })
+        .map(|member| assignment(member, draw))
         .collect()
 }
 
@@ -461,17 +493,14 @@ fn rolled_world_pool(
     Some((population, selection))
 }
 
-/// A roll for one more place among the members that hold none.
-fn roll_place(
-    ctx: &ReducerContext,
-    members: &mut Vec<Member>,
-    held: &[PopulationAssignment],
-) -> Option<PopulationAssignment> {
-    members.retain(|member| held.iter().all(|place| place.source_guid != member.guid));
-    select_pool(1, members, &mut || ctx.random::<u64>()).pop()
+/// A member holds one place at most.
+fn keep_out_holders(members: &mut [Member], held: &[PopulationAssignment]) {
+    for member in members {
+        member.kept_out |= held.iter().any(|place| place.source_guid == member.guid);
+    }
 }
 
-/// Arms the open-world spawn that stands for `place` to come up one respawn delay after `from`.
+/// Arms the open-world spawn that stands for `place` to come up at `from`.
 fn arm_place(ctx: &ReducerContext, place: &PopulationAssignment, from: Timestamp) {
     let spawns = ctx.db.game_creature_spawn();
     let copy = spawns
@@ -481,14 +510,7 @@ fn arm_place(ctx: &ReducerContext, place: &PopulationAssignment, from: Timestamp
     let Some(mut spawn) = copy.or_else(|| spawns.guid().find(place.source_guid)) else {
         return;
     };
-    let delay_micros = if spawn.respawn_secs == 0 && spawn.respawn_max_secs == 0 {
-        crate::combat::RESPAWN_MICROS
-    } else {
-        i64::from(spawn.respawn_delay_secs(ctx.random(), ctx.random())) * 1_000_000
-    };
-    spawn.respawn_at = from
-        .checked_add(TimeDuration::from_micros(delay_micros))
-        .unwrap_or(from);
+    spawn.respawn_at = from;
     spawns.guid().update(spawn);
 }
 
@@ -500,6 +522,8 @@ pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool)
     };
     let selections = ctx.db.game_creature_population_selection();
     if !shows && crate::game_events::pool_event_stopped(ctx, source_guid) {
+        // The `events` import links every member of an event's pool to that event, so one member's
+        // stop is the whole pool's.
         selections.id().delete(&selection.id);
         let members: Vec<u64> = ctx
             .db
@@ -533,11 +557,14 @@ pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool)
             return 0;
         }
     };
+    let mut draw = || ctx.random::<u64>();
     let mut taken = 0;
     while selection.assignments.len() < population.max_count as usize {
-        let Some(place) = roll_place(ctx, &mut members, &selection.assignments) else {
+        keep_out_holders(&mut members, &selection.assignments);
+        let Some(member) = fill_one(population.max_count, &members, &mut draw) else {
             break;
         };
+        let place = assignment(member, &mut draw);
         arm_place(ctx, &place, crate::time::now(ctx));
         selection.assignments.push(place);
         taken += 1;
@@ -548,9 +575,9 @@ pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool)
     taken
 }
 
-/// Rolls a dead member's place again where an event's absence takes members out of the pool, so a
-/// returned member can win it back (vmangos `PoolManager::UpdatePool`). `spawn` holds the dead
-/// member's armed respawn, which moves to the winner.
+/// Rolls a gone member's place again, as the Reference Server does at every pool member's respawn
+/// (vmangos `PoolManager::UpdatePool`). `spawn` holds the member's armed respawn, which moves to
+/// the winner. Instances keep their places.
 pub(crate) fn reroll_dead_members_place(ctx: &ReducerContext, spawn: &mut CreatureSpawn) {
     if spawn.instance_id != 0 {
         return;
@@ -566,25 +593,19 @@ pub(crate) fn reroll_dead_members_place(ctx: &ReducerContext, spawn: &mut Creatu
     else {
         return;
     };
-    let loses_members_to_events = ctx
-        .db
-        .game_creature_population_member()
-        .by_population()
-        .filter(population.population_id)
-        .any(|member| crate::game_events::has_absence_link(ctx, member.source_guid));
-    if !loses_members_to_events {
-        return;
-    }
     let Ok(mut members) = rollable_members(ctx, &population, false) else {
         return;
     };
     selection.assignments.remove(place);
-    let Some(next) = roll_place(ctx, &mut members, &selection.assignments) else {
+    keep_out_holders(&mut members, &selection.assignments);
+    let mut draw = || ctx.random::<u64>();
+    let Some(member) = roll_one(population.max_count, &members, &mut draw) else {
         return;
     };
-    if next.source_guid == source_guid {
+    if member.guid == source_guid {
         return;
     }
+    let next = assignment(member, &mut draw);
     arm_place(ctx, &next, spawn.respawn_at);
     spawn.respawn_at = crate::time::timer_never(ctx);
     selection.assignments.push(next);
@@ -648,6 +669,38 @@ mod tests {
         assert_eq!(select_pool(1, &members, &mut || 749)[0].entry, 10);
         assert_eq!(select_pool(1, &members, &mut || 750)[0].entry, 20);
         assert_eq!(select_pool(1, &members, &mut || 9_999)[0].entry, 20);
+    }
+
+    fn chanced(guid: u64, chance_bp: u32) -> Member {
+        let mut member = member(guid, 10);
+        member.chance_bp = chance_bp;
+        member
+    }
+
+    fn rolled(members: &[Member], roll: u64) -> Option<u64> {
+        roll_one(1, members, &mut || roll).map(|member| member.guid)
+    }
+
+    #[test]
+    fn a_one_place_pool_rolls_its_chanced_members_before_its_equal_ones() {
+        let mut members = [
+            chanced(1, 200),
+            chanced(2, 200),
+            chanced(3, 200),
+            chanced(4, 0),
+        ];
+        assert_eq!(rolled(&members, 0), Some(1));
+        assert_eq!(rolled(&members, 399), Some(2));
+        assert_eq!(rolled(&members, 599), Some(3));
+        assert_eq!(rolled(&members, 600), Some(4));
+
+        // A kept-out member's share passes to the next chanced one.
+        members[0].kept_out = true;
+        assert_eq!(rolled(&members, 0), Some(2));
+
+        let halves = [chanced(1, 5_000), chanced(2, 5_000), chanced(3, 0)];
+        assert_eq!(rolled(&halves, 4_999), Some(1));
+        assert_eq!(rolled(&halves, 9_999), Some(2));
     }
 
     #[test]

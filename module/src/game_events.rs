@@ -347,14 +347,6 @@ pub(crate) fn pool_event_stopped(ctx: &ReducerContext, spawn_guid: u64) -> bool 
     !links_show(ctx, spawn_guid, false)
 }
 
-pub(crate) fn has_absence_link(ctx: &ReducerContext, spawn_guid: u64) -> bool {
-    ctx.db
-        .game_event_link()
-        .by_spawn()
-        .filter(spawn_guid)
-        .any(|link| link.while_inactive)
-}
-
 /// Whether the top-level GameObject pool `pool_id` may roll now.
 pub(crate) fn pool_shows(ctx: &ReducerContext, pool_id: u32) -> bool {
     let now = crate::time::now_secs(ctx) as i64;
