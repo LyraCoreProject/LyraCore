@@ -269,14 +269,14 @@ impl ItemStoragePlan {
     ) -> Result<u8, super::economy::BuyRefusal> {
         use lyracore_protocol::messages::vanilla::InventoryResult;
         crate::helpers::live_entity(ctx, self.character_guid)?;
-        if self.items.iter().any(|item| item.slot == slot) {
-            return Err(InventoryResult::ItemCantBeEquipped.into());
-        }
         super::inventory::validate_equipment(ctx, self.character_guid, template, slot, None)
             .map_err(|result| super::economy::BuyRefusal::Equipment {
                 result,
                 required_level: template.required_level,
             })?;
+        if self.items.iter().any(|item| item.slot == slot) {
+            return Err(InventoryResult::ItemCantBeEquipped.into());
+        }
         if slot == 16
             && matches!(template.inventory_type, 13 | 22)
             && !crate::spell::knows_spell(
@@ -399,6 +399,10 @@ impl ItemStoragePlan {
                     || current.stack_count >= template.max_stack.max(1)
                 {
                     return Err(InventoryResult::ItemCantStack.into());
+                }
+                // vmangos Item::CanBeMergedPartlyWith.
+                if current.guid != 0 && crate::loot::has_generated_loot(ctx, current.guid) {
+                    return Err(InventoryResult::AlreadyLooted.into());
                 }
             }
         }

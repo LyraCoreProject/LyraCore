@@ -33,7 +33,7 @@ pub fn bag_content_slot(bag_slot: u8, position: u8) -> Option<u8> {
     match position {
         0..FIRST_POSITIONS => Some(BAG_CONTENT_START + bag * FIRST_POSITIONS + position),
         FIRST_POSITIONS..MAX_BAG_POSITIONS => {
-            Some(LATER_POSITIONS_START + bag * LATER_POSITIONS + position - FIRST_POSITIONS)
+            Some(LATER_POSITIONS_START + bag * LATER_POSITIONS + (position - FIRST_POSITIONS))
         }
         _ => None,
     }

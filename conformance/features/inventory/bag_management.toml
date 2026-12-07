@@ -229,10 +229,22 @@ symbol = "apply_item_move"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9791-L9840"
 
 [[known_gaps]]
-description = "An autostore, unequip or auto-bank that tops up a partial stack offered in an open trade is refused with EQUIP_ERR_CANT_DO_RIGHT_NOW. vmangos merges into the offered stack, and the trade then carries the larger stack."
+description = "A store, grant, purchase or Mail take never tops up a partial stack offered in an open trade; it takes another slot where vmangos merges into the offered stack, and the trade then carries the larger stack."
 path = "module/src/items/inventory.rs"
-symbol = "store_item"
+symbol = "merges_into"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp"
+
+[[known_gaps]]
+description = "Bank bag slots 63 to 68 are not modelled, so an auto-bank uses only the 24 bank slots. vmangos Player::CanBankItem also merges into the bank bags' partial stacks and fills them, the item's specialised bank bags first."
+path = "module/src/items/inventory.rs"
+symbol = "bank_placement"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9956-L10023"
+
+[[known_gaps]]
+description = "An in-combat weapon or relic change starts no weapon switch timer and no global cooldown. vmangos Player::EquipItem starts a 1.5 second timer and its global cooldown (1 second for a rogue), and Player::CanEquipItem refuses another weapon change in combat with EQUIP_ERR_CANT_DO_RIGHT_NOW until the timer ends."
+path = "module/src/items/inventory.rs"
+symbol = "validate_equipment"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L10347-L10366"
 
 [[tests]]
 path = "module/tests/bag_families.rs"

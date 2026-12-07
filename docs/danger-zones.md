@@ -1134,8 +1134,10 @@ A bag holds 32 Items; positions 18 to 31 use slots 192 to 247
 ([Bag content slots](schema.md#bag-content-slots)). The publish changes no schema and moves no row.
 A Shard that runs an older Module reads only slots 120 to 191 as bag contents. There, a bag whose
 Items sit at slots 192 to 247 reads as empty: it can be unequipped, destroyed, sold or mailed, and
-its Items are orphaned. A Character gets such Items only on an upgraded Shard, so the one route is a
-Transfer from an upgraded Shard. Make no Transfer to a Shard that is not yet published.
+its Items are orphaned. A Character gets such Items only on an upgraded Shard, so two routes reach
+an older Module: a Transfer from an upgraded Shard to one that is not yet published, and a publish
+of an older Module onto an upgraded Shard. Make no Transfer to a Shard that is not yet published. A
+rollback orphans the Items at slots 192 to 247 the same way.
 
 ### Melee swing check migration
 

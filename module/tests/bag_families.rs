@@ -5,6 +5,7 @@ use lyracore_package_delta::fixture_ids::{
 };
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::npc_flags::BANKER;
+use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{A_CONTROL, M_STUN, P_MECHANIC, T_SELF};
 use serde_json::json;
 use support::{number, ReducerConnection, Standalone};
@@ -375,10 +376,10 @@ fn armour_waits_out_combat_and_a_stun_but_a_weapon_does_not_wait_for_combat() {
     grant(&shard, RECRUITS_TUNIC, 1);
     grant(&shard, FIXTURE_BLADE, 1);
     assert_eq!(held(&shard, RECRUITS_TUNIC), [(23, 1)]);
-    shard.assert_sql(
-        "UPDATE game_world_entity SET combat_active = true, combat_until_ms = 4000000000000 \
-         WHERE guid = 1",
-    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {IN_COMBAT}, combat_active = true, \
+         combat_until_ms = 4000000000000 WHERE guid = 1"
+    ));
 
     assert_eq!(
         refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![INVENTORY, 23]),
@@ -396,7 +397,8 @@ fn armour_waits_out_combat_and_a_stun_but_a_weapon_does_not_wait_for_combat() {
     assert_eq!(held(&shard, FIXTURE_BLADE), [(MAIN_HAND, 1)]);
 
     shard.assert_sql(
-        "UPDATE game_world_entity SET combat_active = false, combat_until_ms = 0 WHERE guid = 1",
+        "UPDATE game_world_entity SET unit_flags = 0, combat_active = false, combat_until_ms = 0 \
+         WHERE guid = 1",
     );
     shard.insert_row(
         "game_spell",
