@@ -105,15 +105,20 @@ fn coordinate(position: f32, size: f32, center: i32) -> i32 {
         as i32
 }
 
-fn active_objects_near_grid(ctx: &ReducerContext, grid: Grid) -> bool {
-    let (map_id, instance_id, grid_x, grid_y) = grid;
-    let visibility = if lyracore_shared::instance::BATTLEGROUND_MAPS.contains(&map_id) {
+/// vmangos `Map::GetGridActivationDistance` at its default visibility distances, in yards.
+pub(crate) fn grid_activation_distance(map_id: u32) -> f32 {
+    if lyracore_shared::instance::BATTLEGROUND_MAPS.contains(&map_id) {
         533.0
     } else if lyracore_shared::instance::is_dungeon_map(map_id) {
         170.0
     } else {
         100.0
-    };
+    }
+}
+
+fn active_objects_near_grid(ctx: &ReducerContext, grid: Grid) -> bool {
+    let (map_id, instance_id, grid_x, grid_y) = grid;
+    let visibility = grid_activation_distance(map_id);
     let margin = (visibility / CELL_SIZE).ceil() as i32 + 1;
     let center_x = (grid_x as f32 - 32.0 + 0.5) * GRID_SIZE;
     let center_y = (grid_y as f32 - 32.0 + 0.5) * GRID_SIZE;

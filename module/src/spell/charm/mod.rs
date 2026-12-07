@@ -201,19 +201,6 @@ pub(crate) fn runs_pet_ai(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
     unit.owner_guid != 0 && !unit.is_player() && is_charmed(ctx, unit.guid)
 }
 
-/// A charm's hit puts the creature in combat, which stands it up, ends its emote state and
-/// dismounts it (vmangos `Creature::OnEnterCombat`); every MOD_CHARM spell at build 5875 has that
-/// threat. A possession's hit does not, and its possessor's first move stands the creature up and
-/// ends its emote state (`HandleInterruptsOnMovement`), so a possessed creature keeps its mount.
-/// The rest trait stays, so a freed creature that evades rests again at home.
-fn leave_rest_for(unit: &mut WorldEntity, hold: Hold) {
-    let mount_display_id = unit.mount_display_id;
-    unit.leave_rest();
-    if hold == Hold::Possession {
-        unit.mount_display_id = mount_display_id;
-    }
-}
-
 /// Whether a charm may hold `unit`, read from its own row; docs/schema.md#charm.
 pub(crate) fn may_be_held(unit: &WorldEntity) -> bool {
     unit.is_player() || unit.owner_guid != 0
@@ -312,10 +299,81 @@ pub(crate) fn possessor_of(ctx: &ReducerContext, unit_guid: u64) -> Option<u64> 
         .map(|charm| charm.charmer_guid)
 }
 
-/// A unit gained or lost an Aura that holds it in place: its possessor's Motion Permit follows.
-pub(crate) fn hold_in_place_changed(ctx: &ReducerContext, unit_guid: u64) {
-    if let Some(possessor_guid) = possessor_of(ctx, unit_guid) {
-        crate::native::motion_permit::refresh_character(ctx, possessor_guid);
+/// vmangos `Unit::UpdateControl`: a possessed unit that flees or is confused is moved by the
+/// Realm, not by its possessor's client.
+pub(crate) fn moves_on_its_own(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    unit.unit_flags & POSSESSED != 0 && crate::spell::is_fleeing_or_confused(ctx, unit.guid)
+}
+
+/// Aura effects that root `unit_guid` or move it on its own came or went; `auras` are the unit's
+/// Auras now. Its possessor's client is rooted with it (vmangos `Unit::SetRooted`) and steers it
+/// only while it neither flees nor is confused (`Unit::UpdateControl`).
+pub(crate) fn control_auras_changed(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    auras: &[Aura],
+    changed: &[&Aura],
+) {
+    let roots = |aura: &Aura| crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0);
+    let takes =
+        |aura: &Aura| crate::spell::flees_or_confuses(aura.eff_kind, aura.eff_p0, aura.eff_p1);
+    let (rooting, taking) = (
+        changed.iter().any(|aura| roots(*aura)),
+        changed.iter().any(|aura| takes(*aura)),
+    );
+    if !rooting && !taking {
+        return;
+    }
+    let Some(possessor_guid) = possessor_of(ctx, unit_guid) else {
+        return;
+    };
+    crate::native::motion_permit::refresh_character(ctx, possessor_guid);
+    if rooting {
+        let rooted = auras.iter().any(roots);
+        crate::native::charm::rooted(ctx, possessor_guid, unit_guid, rooted);
+    }
+    if taking {
+        let steers = !auras.iter().any(takes);
+        crate::native::charm::steers(ctx, possessor_guid, unit_guid, steers);
+    }
+}
+
+/// vmangos `HandleSetActiveMoverOpcode`: a client that takes its Character back from its pet after
+/// Eyes of the Beast dismisses a pet beyond the map's grid activation distance.
+pub(crate) fn mover_returned(ctx: &ReducerContext, character_guid: u64, unit_guid: u64) {
+    let Some(pet) =
+        crate::creatures::pet_of(ctx, character_guid).filter(|pet| pet.guid == unit_guid)
+    else {
+        return;
+    };
+    let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
+        return;
+    };
+    let reach = crate::combat::grid_activation_distance(character.map_id);
+    let (from, to) = (
+        crate::world::position(ctx, &character),
+        crate::world::position(ctx, &pet),
+    );
+    let near = pet.map_id == character.map_id
+        && pet.instance_id == character.instance_id
+        && (to.x - from.x).powi(2) + (to.y - from.y).powi(2) + (to.z - from.z).powi(2)
+            <= reach * reach;
+    if !near {
+        crate::creatures::dismiss_live_pet(ctx, character_guid);
+    }
+}
+
+/// UNIT_FIELD_CHARM, UNIT_FIELD_CHARMEDBY and UNIT_FIELD_SUMMONEDBY as a viewer's CREATE shows
+/// them; a charmed creature's `owner_guid` names its charmer, which no SUMMONEDBY shows.
+pub(crate) fn create_fields(ctx: &ReducerContext, unit: &WorldEntity) -> (u64, u64, u64) {
+    if ctx.db.game_charm().count() == 0 {
+        return (0, 0, unit.owner_guid);
+    }
+    let charm = charm_of(ctx, unit.guid).map_or(0, |charm| charm.charmed_guid);
+    match held(ctx, unit.guid) {
+        Some(held) if !held.holds_own_pet() => (charm, held.charmer_guid, 0),
+        Some(held) => (charm, held.charmer_guid, unit.owner_guid),
+        None => (charm, 0, unit.owner_guid),
     }
 }
 
@@ -470,8 +528,15 @@ fn land(ctx: &ReducerContext, hold: Hold, aura: &Aura) {
         crate::creatures::leg::stop(ctx, &mut unit);
         // vmangos resets the motion master on release, so a freed patroller goes to its spawn.
         crate::creatures::patrol::forget(ctx, unit.guid);
+        // A charm's hit puts the creature in combat, which stands it up, ends its emote state and
+        // dismounts it (vmangos `Creature::OnEnterCombat`); every MOD_CHARM spell at build 5875
+        // has that threat. A possession's hit does not: its possessor's first move stands it up
+        // (`WorldEntity::rise_on_move`). The rest trait stays, so a freed creature that evades
+        // rests again at home.
+        if hold == Hold::Charm {
+            unit.leave_rest();
+        }
         if hold != Hold::PetPossession {
-            leave_rest_for(&mut unit, hold);
             unit.owner_guid = charmer.guid;
             if charmer.is_player() {
                 unit.unit_flags |= PLAYER_CONTROLLED;

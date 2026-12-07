@@ -2029,6 +2029,9 @@ While the row stands, `game_world_entity` of the held unit carries the charm:
   is a Character's charm; no row is read to tell.
 - `unit_flags` has `POSSESSED` under a possession.
 
+A viewer's CREATE reads `game_charm` for `UNIT_FIELD_CHARM` and `UNIT_FIELD_CHARMEDBY`, and shows
+a charmed creature's `owner_guid` as no `UNIT_FIELD_SUMMONEDBY`, because there it names the charmer.
+
 A Character's charm of a creature has a Pet Bar in `game_charm.bar_buttons` and `bar_spells`,
 built from the creature's `game_creature_charm_spell` rows; it goes with the row.
 `game_creature_charm_spell` is imported by the `pets` family from `creature_charm_spells`: the
@@ -2044,7 +2047,9 @@ then names the possessed unit, so the Native Host relays the session's movement 
 `game_native_client_mover` holds the unit a client last named in CMSG_SET_ACTIVE_MOVER, and only
 while that is not its own Character. A session without a permit moves a unit only when that client
 mover is the unit the Module gave it, so a packet sent before the client took or gave back the
-possessed unit moves nothing. See the [charm migration](danger-zones.md#charm-migration).
+possessed unit moves nothing. The permit is withdrawn while the possessed unit is rooted, stunned,
+feared or confused; a feared or confused one moves on its own and its possessor's packets move
+nothing until that ends. See the [charm migration](danger-zones.md#charm-migration).
 
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 

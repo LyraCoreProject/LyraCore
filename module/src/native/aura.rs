@@ -421,12 +421,7 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
         super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, false);
     }
     let changed: Vec<&Aura> = change.rows.iter().collect();
-    if changed
-        .iter()
-        .any(|aura| crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0))
-    {
-        crate::spell::charm::hold_in_place_changed(ctx, unit_guid);
-    }
+    crate::spell::charm::control_auras_changed(ctx, unit_guid, &auras, &changed);
     for packet in movement(ctx, unit_guid, &auras, &changed, false) {
         super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
     }

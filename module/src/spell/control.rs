@@ -210,13 +210,19 @@ const AURA_MOD_CONFUSE: i32 = 5;
 /// vmangos UNIT_STATE_CAN_NOT_REACT: stunned, confused or fleeing. LyraCore has no Feign Death.
 /// Pacify shares Polymorph's mechanic but leaves a unit able to react, as charm and possession do.
 pub(crate) fn cannot_react(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    is_stunned(ctx, unit_guid)
-        || is_feared(ctx, unit_guid)
-        || auras_on(ctx, unit_guid).any(|a| {
-            a.eff_kind == A_CONTROL
-                && a.eff_p0 == M_POLY
-                && a.eff_p1 & SOURCE_AURA_MASK == AURA_MOD_CONFUSE
-        })
+    is_stunned(ctx, unit_guid) || is_fleeing_or_confused(ctx, unit_guid)
+}
+
+/// Whether the Aura effect fears or confuses its unit: vmangos UNIT_STATE_FLEEING or
+/// UNIT_STATE_CONFUSED.
+pub(crate) fn flees_or_confuses(kind: u8, mechanic: i32, source: i32) -> bool {
+    kind == A_CONTROL
+        && (mechanic == M_FEAR
+            || (mechanic == M_POLY && source & SOURCE_AURA_MASK == AURA_MOD_CONFUSE))
+}
+
+pub(crate) fn is_fleeing_or_confused(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    auras_on(ctx, unit_guid).any(|a| flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1))
 }
 
 pub(crate) fn is_rooted(ctx: &ReducerContext, unit_guid: u64) -> bool {

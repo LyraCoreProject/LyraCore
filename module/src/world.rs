@@ -914,6 +914,10 @@ fn apply_movement(
     if mover.dead && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         return Ok(());
     }
+    // vmangos drops a packet for a mover the server moves.
+    if crate::spell::charm::moves_on_its_own(ctx, &mover) {
+        return Ok(());
+    }
 
     // Rooted landings still need fall damage; stop receipts and turning remain accepted.
     if movement.carries(movement_flags::STEERING)
@@ -945,6 +949,7 @@ fn apply_movement(
     let (grid_x, grid_y) = (mover.grid_x, mover.grid_y);
     mover.orientation = o;
     mover.movement_flags = movement.flags();
+    let rose = !mover.is_player() && mover.rise_on_move(mover.movement_flags);
     let boarding = crate::transport::passenger_moved(
         ctx,
         &mover,
@@ -1014,7 +1019,7 @@ fn apply_movement(
         opcode,
         grid_x != old_gx || grid_y != old_gy,
         mover.movement_flags != old_flags,
-        mover.resting != old_resting || mover.health != old_health,
+        rose || mover.resting != old_resting || mover.health != old_health,
         drift_sq,
     ) {
         mover.update(ctx)

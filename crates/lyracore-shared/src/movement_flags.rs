@@ -4,6 +4,8 @@ pub const FORWARD: u32 = 0x1;
 pub const BACKWARD: u32 = 0x2;
 pub const STRAFE_LEFT: u32 = 0x4;
 pub const STRAFE_RIGHT: u32 = 0x8;
+pub const TURN_LEFT: u32 = 0x10;
+pub const TURN_RIGHT: u32 = 0x20;
 pub const PITCH_UP: u32 = 0x40;
 pub const PITCH_DOWN: u32 = 0x80;
 pub const WALK_MODE: u32 = 0x100;
@@ -26,5 +28,7 @@ pub const STEERING: u32 = FORWARD | BACKWARD | STRAFE_LEFT | STRAFE_RIGHT;
 pub const MOVING: u32 = STEERING | JUMPING | FALLING_FAR;
 /// vmangos `MOVEFLAG_MASK_MOVING`: `MOVING` plus pitch and spline elevation.
 pub const MASK_MOVING: u32 = MOVING | PITCH_UP | PITCH_DOWN | SPLINE_ELEVATION;
+/// vmangos `MOVEFLAG_MASK_MOVING_OR_TURN`.
+pub const MASK_MOVING_OR_TURN: u32 = MASK_MOVING | TURN_LEFT | TURN_RIGHT;
 /// Jumping or falling far: the client is in the air under gravity.
 pub const AIRBORNE: u32 = JUMPING | FALLING_FAR;

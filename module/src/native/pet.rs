@@ -472,8 +472,7 @@ pub(super) struct PetReplay {
     identity: Option<(u16, Vec<u8>)>,
 }
 
-/// `None` when `entity` is neither a Character's pet nor a unit under charm. A charmed
-/// Character's CREATE carries no UNIT_FIELD_CHARMEDBY, so every viewer gets it after.
+/// `None` when `entity` is neither a Character's pet nor a unit under charm.
 pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Option<PetReplay> {
     if entity.is_player() {
         let charm = crate::spell::charm::held(ctx, entity.guid)?;
@@ -482,12 +481,7 @@ pub(super) fn replay_of(ctx: &ReducerContext, entity: &crate::WorldEntity) -> Op
             owner: charm.charmer_guid,
             charmed: true,
             protocol: None,
-            identity: Some(codec::build_charmed_values(
-                entity.guid,
-                charm.charmer_guid,
-                entity.faction_template,
-                entity.unit_flags,
-            )),
+            identity: None,
         });
     }
     if entity.owner_guid == 0 {
@@ -527,8 +521,7 @@ impl PetReplay {
         connection: ConnectionId,
         viewer: u64,
     ) -> Result<(), String> {
-        let charmed_character = lyracore_shared::guid::high(self.guid) == 0;
-        if viewer != self.owner || charmed_character {
+        if viewer != self.owner {
             if let Some((opcode, body)) = &self.identity {
                 super::send_raw(ctx, connection, *opcode, body.clone(), false);
             }

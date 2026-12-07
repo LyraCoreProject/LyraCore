@@ -1645,7 +1645,7 @@ impl FearSink for CtxWorld<'_> {
             .by_kind_param()
             .filter((crate::spell::A_CONTROL, crate::spell::M_FEAR))
             .filter_map(|a| {
-                let c = tick::movable_creature(self.ctx, a.target_guid, scope)?;
+                let c = tick::feared_creature(self.ctx, a.target_guid, scope)?;
                 let source = crate::spell::fear_source(self.ctx, c.guid)?;
                 let at = entities.guid().find(source).or_else(|| {
                     melee

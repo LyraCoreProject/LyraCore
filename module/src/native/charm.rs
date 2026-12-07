@@ -29,6 +29,19 @@ fn client_control(ctx: &ReducerContext, character_guid: u64, unit_guid: u64, all
     );
 }
 
+/// vmangos `Unit::UpdateControl` for a possessed unit that starts or stops fleeing or being
+/// confused.
+pub(crate) fn steers(ctx: &ReducerContext, possessor_guid: u64, unit_guid: u64, allowed: bool) {
+    client_control(ctx, possessor_guid, unit_guid, allowed);
+}
+
+/// SMSG_FORCE_MOVE_ROOT or UNROOT for the unit a Character's client moves, as vmangos
+/// `MovementPacketSender::AddMovementFlagChangeToController` sends its controller.
+pub(crate) fn rooted(ctx: &ReducerContext, possessor_guid: u64, unit_guid: u64, rooted: bool) {
+    let (opcode, body) = codec::build_force_move_root_raw(unit_guid, rooted);
+    super::send_raw_to_character(ctx, possessor_guid, opcode, body);
+}
+
 fn far_sight(ctx: &ReducerContext, character_guid: u64, viewed_guid: u64) {
     let (opcode, body) = codec::build_far_sight_values(character_guid, viewed_guid);
     super::send_raw_to_character(ctx, character_guid, opcode, body);
@@ -106,7 +119,8 @@ pub(crate) fn landed(ctx: &ReducerContext, charm: &Charm, unit: &WorldEntity) {
         super::pet::charm_bar(ctx, charm, unit);
     }
     if charm.moves_the_unit() {
-        client_control(ctx, charmer_guid, unit.guid, true);
+        let steers = !crate::spell::charm::moves_on_its_own(ctx, unit);
+        client_control(ctx, charmer_guid, unit.guid, steers);
     }
 }
 
