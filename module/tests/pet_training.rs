@@ -965,11 +965,15 @@ fn a_pets_maximum_health_and_mana_follow_the_stamina_and_intellect_its_auras_add
             (u64::from(TEST_WOLF_ENTRY) << 8) | u64::from(level)
         ));
     }
-    for (spell, stat, points) in [(STAMINA_BUFF, STAT_STA, 10), (INTELLECT_BUFF, STAT_INT, 20)] {
+    // Two names: one name would make the second buff displace the first as another rank.
+    for (spell, name, stat, points) in [
+        (STAMINA_BUFF, "Stamina fixture", STAT_STA, 10),
+        (INTELLECT_BUFF, "Intellect fixture", STAT_INT, 20),
+    ] {
         seed_spell(
             &warlock.shard,
             spell,
-            "Stat fixture",
+            name,
             &[
                 ("duration_ms", &60_000),
                 ("is_negative", &false),
