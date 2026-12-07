@@ -1,6 +1,7 @@
-use lyracore_package_delta::fixture_ids::FIXTURE_JERKY;
+use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY};
 use lyracore_shared::loot_roll::vote_kind;
-use lyracore_test_support::{ReducerConnection, Standalone};
+use lyracore_test_support::{NativeAudience, ReducerConnection, Standalone};
+use serde_json::json;
 
 use super::buy_in_slot::request;
 use super::loot_refusals::{carried_by, open_corpse_on, stage, Stage};
@@ -10,12 +11,22 @@ const CMSG_LOOT_METHOD: u32 = 0x07a;
 const CMSG_AUTOSTORE_LOOT_ITEM: u32 = 0x108;
 const CMSG_LOOT_ROLL: u32 = 0x2a0;
 const CMSG_LOOT_MASTER_GIVE: u32 = 0x2a3;
+const CMSG_LOOT: u32 = 0x15d;
+const SMSG_LOOT_RESPONSE: u16 = 0x160;
+const SMSG_LOOT_REMOVED: u16 = 0x162;
+const SMSG_LOOT_MASTER_LIST: u16 = 0x2a4;
+
+// vmangos LootSlotType.
+const ALLOW_LOOT: u8 = 0;
+const ROLL_ONGOING: u8 = 1;
+const MASTER: u8 = 2;
 
 const ROUND_ROBIN: u8 = 1;
 const MASTER_LOOT: u32 = 2;
 const UNCOMMON: u32 = 2;
 
 const JERKY_ROW: u64 = 900_001;
+const FREE_ROW: u64 = 900_005;
 const ROLL: u64 = 917_100;
 
 fn group_with(stage: &Stage, members: &[u64]) -> String {
@@ -108,18 +119,120 @@ fn stage_roll(shard: &Standalone, corpse: u64, group: &str, voters: &[(u64, Opti
     }
 }
 
-fn vote(connection: &mut ReducerConnection, corpse: u64, vote: u8) {
+fn vote_body(corpse: u64, vote: u8) -> Vec<u8> {
     let mut body = corpse.to_le_bytes().to_vec();
     body.extend(0u32.to_le_bytes());
     body.push(vote);
-    request(connection, CMSG_LOOT_ROLL, body);
+    body
 }
 
-fn master_give(connection: &mut ReducerConnection, corpse: u64, target: u64) {
+fn vote(connection: &mut ReducerConnection, corpse: u64, vote: u8) {
+    request(connection, CMSG_LOOT_ROLL, vote_body(corpse, vote));
+}
+
+fn master_give_body(corpse: u64, target: u64) -> Vec<u8> {
     let mut body = corpse.to_le_bytes().to_vec();
     body.push(0);
     body.extend(target.to_le_bytes());
-    request(connection, CMSG_LOOT_MASTER_GIVE, body);
+    body
+}
+
+fn master_give(connection: &mut ReducerConnection, corpse: u64, target: u64) {
+    request(
+        connection,
+        CMSG_LOOT_MASTER_GIVE,
+        master_give_body(corpse, target),
+    );
+}
+
+/// Sends one world request and returns each packet it delivered with the connection it went to.
+pub(super) fn exchange(
+    connection: &mut ReducerConnection,
+    opcode: u32,
+    body: Vec<u8>,
+) -> Vec<(u128, u16, Vec<u8>)> {
+    connection
+        .call("native_world_receive", json!([0x1dcu32, vec![0u8; 8]]))
+        .unwrap();
+    connection.drain_packets();
+    connection
+        .call("native_world_receive", json!([opcode, body]))
+        .unwrap();
+    connection
+        .drain_packets()
+        .into_iter()
+        .filter_map(|packet| match packet.audience {
+            NativeAudience::Connection(to) => packet.opcode.map(|opcode| (to, opcode, packet.body)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The connections a delivery took `slot` out of a Loot Window on.
+pub(super) fn removed_from(delivered: &[(u128, u16, Vec<u8>)], slot: u8) -> Vec<u128> {
+    let mut windows: Vec<u128> = delivered
+        .iter()
+        .filter(|(_, opcode, body)| *opcode == SMSG_LOOT_REMOVED && body[..] == [slot])
+        .map(|(to, _, _)| *to)
+        .collect();
+    windows.sort_unstable();
+    windows
+}
+
+struct Window {
+    /// Each listed row's loot slot and slot type.
+    rows: Vec<(u8, u8)>,
+    master_list: Option<Vec<u64>>,
+}
+
+fn open_window(connection: &mut ReducerConnection, corpse: u64) -> Window {
+    let own = connection.connection_id();
+    let delivered: Vec<(u16, Vec<u8>)> =
+        exchange(connection, CMSG_LOOT, corpse.to_le_bytes().into())
+            .into_iter()
+            .filter(|(to, _, _)| *to == own)
+            .map(|(_, opcode, body)| (opcode, body))
+            .collect();
+    let (_, body) = delivered
+        .iter()
+        .find(|(opcode, body)| *opcode == SMSG_LOOT_RESPONSE && body[8] != 0)
+        .expect("a Loot Window opens");
+    // Guid, loot type and money take 13 bytes, then the item count and 22 bytes per item.
+    let rows = (0..usize::from(body[13]))
+        .map(|item| (body[14 + item * 22], body[14 + item * 22 + 21]))
+        .collect();
+    // A u8 count, then each eligible looter's full guid.
+    let master_list = delivered
+        .iter()
+        .find(|(opcode, _)| *opcode == SMSG_LOOT_MASTER_LIST)
+        .map(|(_, body)| {
+            let mut listed: Vec<u64> = body[1..]
+                .chunks_exact(8)
+                .map(|guid| u64::from_le_bytes(guid.try_into().unwrap()))
+                .collect();
+            listed.sort_unstable();
+            listed
+        });
+    Window { rows, master_list }
+}
+
+/// A row that is not master_only, which every looter may take.
+fn free_row(stage: &Stage) {
+    stage.shard.insert_row(
+        "game_corpse_loot",
+        &[
+            ("id", &FREE_ROW),
+            ("corpse_guid", &stage.corpse),
+            ("slot", &1),
+            ("item_entry", &FIXTURE_BLADE),
+            ("count", &1),
+        ],
+    );
+}
+
+fn sorted(mut guids: Vec<u64>) -> Vec<u64> {
+    guids.sort_unstable();
+    guids
 }
 
 fn set_loot_method(connection: &mut ReducerConnection, method: u32, master: u64) {
@@ -291,4 +404,106 @@ fn a_master_give_to_a_character_who_left_the_group_is_refused() {
     assert_eq!(stage.loot_rows(), 1);
     master_give(&mut stage.connection, stage.corpse, second);
     assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_master_sees_its_give_list_and_gives_a_master_row_to_a_member() {
+    let mut stage = stage("group-loot-master-window");
+    let (second, _second_connection) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    free_row(&stage);
+
+    let window = open_window(&mut stage.connection, stage.corpse);
+    assert_eq!(window.rows, [(0, MASTER), (1, ALLOW_LOOT)]);
+    assert_eq!(
+        window.master_list,
+        Some(sorted(vec![stage.character, second]))
+    );
+
+    let delivered = exchange(
+        &mut stage.connection,
+        CMSG_LOOT_MASTER_GIVE,
+        master_give_body(stage.corpse, second),
+    );
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+    assert_eq!(
+        removed_from(&delivered, 0),
+        [stage.connection.connection_id()]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_member_under_master_loot_sees_the_master_row_and_takes_only_the_free_row() {
+    let mut stage = stage("group-loot-master-member-window");
+    let (second, mut second_connection) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    free_row(&stage);
+
+    let window = open_window(&mut second_connection, stage.corpse);
+    assert_eq!(window.rows, [(0, MASTER), (1, ALLOW_LOOT)]);
+    assert_eq!(
+        window.master_list,
+        Some(sorted(vec![stage.character, second]))
+    );
+
+    request(&mut second_connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![0]);
+    request(&mut second_connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![1]);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 0);
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_BLADE), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_master_list_leaves_out_a_member_beyond_loot_reward_reach() {
+    let mut stage = stage("group-loot-master-list-reach");
+    let (second, _second_connection) = stage.second_looter();
+    let third = third_looter(&stage);
+    master_loot_by(&mut stage, &[second, third]);
+    let corpse_x: f32 = stage.shard.query_rows(&format!(
+        "SELECT x FROM game_world_entity WHERE guid = {}",
+        stage.corpse
+    ))[0]["x"]
+        .parse()
+        .unwrap();
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = {third}",
+        corpse_x + 100.0
+    ));
+
+    let window = open_window(&mut stage.connection, stage.corpse);
+
+    assert_eq!(
+        window.master_list,
+        Some(sorted(vec![stage.character, second]))
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_row_under_a_loot_roll_shows_as_roll_ongoing_and_leaves_open_windows_when_won() {
+    let mut stage = stage("group-loot-roll-ongoing-window");
+    let (second, mut second_connection) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+
+    let window = open_window(&mut second_connection, stage.corpse);
+    assert_eq!(window.rows, [(0, ROLL_ONGOING)]);
+
+    let delivered = exchange(
+        &mut stage.connection,
+        CMSG_LOOT_ROLL,
+        vote_body(stage.corpse, vote_kind::NEED),
+    );
+    assert_eq!(stage.carried(FIXTURE_JERKY), 1);
+    assert_eq!(
+        removed_from(&delivered, 0),
+        [second_connection.connection_id()]
+    );
 }

@@ -1,10 +1,9 @@
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, TEST_WOLF_ENTRY};
 use lyracore_shared::guid;
-use lyracore_test_support::{NativeAudience, ReducerConnection, Standalone};
-
-use serde_json::json;
+use lyracore_test_support::{ReducerConnection, Standalone};
 
 use super::buy_in_slot::{delivered_until, request};
+use super::group_loot::{exchange, removed_from};
 use super::{enter, fixture};
 
 const CMSG_LOOT: u32 = 0x15d;
@@ -129,31 +128,8 @@ impl Stage {
     }
 
     fn removed_recipients_of_take(&mut self, slot: u8) -> Vec<u128> {
-        self.connection
-            .call("native_world_receive", json!([0x1dcu32, vec![0u8; 8]]))
-            .unwrap();
-        self.connection.drain_packets();
-        self.connection
-            .call(
-                "native_world_receive",
-                json!([CMSG_AUTOSTORE_LOOT_ITEM, vec![slot]]),
-            )
-            .unwrap();
-        let mut recipients: Vec<u128> = self
-            .connection
-            .drain_packets()
-            .iter()
-            .filter_map(|packet| match packet.audience {
-                NativeAudience::Connection(connection)
-                    if packet.opcode == Some(SMSG_LOOT_REMOVED) && packet.body == [slot] =>
-                {
-                    Some(connection)
-                }
-                _ => None,
-            })
-            .collect();
-        recipients.sort_unstable();
-        recipients
+        let delivered = exchange(&mut self.connection, CMSG_AUTOSTORE_LOOT_ITEM, vec![slot]);
+        removed_from(&delivered, slot)
     }
 
     fn corpse_money(&self) -> String {

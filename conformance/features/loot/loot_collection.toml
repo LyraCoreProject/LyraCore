@@ -3,7 +3,7 @@ id = "loot_collection"
 system = "loot"
 scope = "Eligible Characters can collect, assign and roll for loot from an open source."
 requests = ["0x015F", "0x02A3", "0x02A0", "0x0109"]
-replies = []
+replies = ["0x0162", "0x02A4"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
@@ -21,7 +21,13 @@ tests = [
     { path = "module/tests/conformance/group_loot.rs", function = "a_master_give_to_a_character_who_left_the_group_is_refused", rung = "durable_module" },
     { path = "module/src/loot/rolls.rs", function = "an_unstored_roll_item_stays_with_a_need_winner_or_one_out_of_the_world", rung = "unit" },
     { path = "module/src/loot/rolls.rs", function = "the_giving_master_is_the_chosen_master_else_the_leader", rung = "unit" },
-    { path = "module/src/loot/rolls.rs", function = "the_master_list_goes_to_the_eligible_master_else_the_first_eligible_recipient", rung = "unit" },
+    { path = "module/tests/conformance/group_loot.rs", function = "the_master_sees_its_give_list_and_gives_a_master_row_to_a_member", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_member_under_master_loot_sees_the_master_row_and_takes_only_the_free_row", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "the_master_list_leaves_out_a_member_beyond_loot_reward_reach", rung = "durable_module" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_row_under_a_loot_roll_shows_as_roll_ongoing_and_leaves_open_windows_when_won", rung = "durable_module" },
+    { path = "module/src/loot/mod.rs", function = "group_loot_listing_shows_rolls_and_master_rows_and_hides_others_rows", rung = "unit" },
+    { path = "module/src/loot/mod.rs", function = "the_master_loot_list_reaches_74_yards_beyond_both_radii_and_150_more_for_a_world_boss", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/loot.rs", function = "each_row_carries_its_own_slot_type_as_vmangos_numbers_it", rung = "codec" },
     { path = "module/src/loot/rolls.rs", function = "group_loot_decision_matches_the_threshold_split_matrix", rung = "unit" },
 ]
 
@@ -53,14 +59,26 @@ symbol = "apply_master_give"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp"
 
 [[known_gaps]]
-description = "A Loot Window lists only the rows its viewer may take, all as LOOT_SLOT_TYPE_ALLOW_LOOT, and SMSG_LOOT_MASTER_LIST reaches only the master chosen at the kill. vmangos LootView::WriteLoot also lists master-loot rows as LOOT_SLOT_TYPE_MASTER and rows under a Loot Roll as LOOT_SLOT_TYPE_ROLL_ONGOING, and Group::MasterLoot sends the list to each Character that opens the corpse under master loot, so a master chosen after the kill can give from the client's menu. Of the creature_loot_template rows at patch 10 that are neither quest drops (2,588) nor references (28,295), 110,644 of 196,352 drop Uncommon or better items, the rows the default threshold holds back."
+description = "SMSG_LOOT_MASTER_LIST leaves out a member beyond 74 yards of a dungeon boss flagged CREATURE_STATIC_FLAG_CORPSE_RAID, which LyraCore does not import. vmangos WorldObject::IsWithinLootXPDist lists every member in the map instance for such a corpse. At patch 10, 354 creature templates carry static_flags1 0x1000; 116 of them have 126 spawns (by creature.id) on non-raid dungeon maps. The reach also adds the default player bounding radius of 0.389 yards, as shares_loot_money does, where vmangos adds each model's own."
+path = "module/src/loot/mod.rs"
+symbol = "LootRewardReach::includes"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
+
+[[known_gaps]]
+description = "A stock 1.12.1 client is not yet seen to show the give menu for a LOOT_SLOT_TYPE_MASTER row, to offer the members of SMSG_LOOT_MASTER_LIST and to send CMSG_LOOT_MASTER_GIVE. Durable tests check the bytes only."
 path = "module/src/native/loot.rs"
-symbol = "items"
+symbol = "master_list"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/LootMgr.cpp"
 needs_real_client = true
 
 [[known_gaps]]
-description = "Loot rules keep the loot method of the kill. A master-loot row stays locked to the master's give after the leader switches away from master loot, because the corpse does not record its kill Group (the Loot Tag is cleared at death) and the taker's current Group could be another one. A switch to master loot after the kill locks nothing, and a row keeps the round-robin designation it got at the kill. vmangos HandleAutostoreLootItemOpcode refuses auto-store of every creature item at or above the threshold, other than quest and party-loot copies, while the taker's current Group uses master loot, free-for-all, round-robin and a Need winner's reserved rows included, and allows it otherwise; a groupless original tagger has OWNER_PERMISSION and no master check. Player::SendLoot takes the permission from the method at each open, so after a switch to free-for-all every looter takes round-robin rows."
+description = "Master loot holds back no row when only one member is eligible for the corpse: apply_group_loot_rules returns before the rules with fewer than two eligible recipients, so that member takes every row from the window. vmangos Player::SendLoot gives every member of the loot recipient's Group MASTER_PERMISSION, so LootView::WriteLoot lists rows at or above the threshold as LOOT_SLOT_TYPE_MASTER and only the master can give them, to that one eligible member."
+path = "module/src/loot/rolls.rs"
+symbol = "apply_group_loot_rules"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/LootMgr.cpp"
+
+[[known_gaps]]
+description = "Loot rules keep the loot method of the kill. A master-loot row stays locked to the master's give after the leader switches away from master loot, because the corpse does not record its kill Group (the Loot Tag is cleared at death) and the taker's current Group could be another one. A switch to master loot after the kill locks nothing, and a row keeps the round-robin designation it got at the kill. vmangos HandleAutostoreLootItemOpcode refuses auto-store of every creature item at or above the threshold, other than quest and party-loot copies, while the taker's current Group uses master loot, free-for-all, round-robin and a Need winner's reserved rows included, and allows it otherwise; a groupless original tagger has OWNER_PERMISSION and no master check. Player::SendLoot takes the permission from the method at each open, so after a switch to free-for-all every looter takes round-robin rows. The loot threshold also stays the one of the kill: vmangos Group::MasterLoot marks the rows below the current threshold as is_underthreshold at each open."
 path = "module/src/loot/mod.rs"
 symbol = "CorpseLoot::takeable_by"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
