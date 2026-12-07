@@ -305,36 +305,62 @@ pub(crate) fn moves_on_its_own(ctx: &ReducerContext, unit: &WorldEntity) -> bool
     unit.unit_flags & POSSESSED != 0 && crate::spell::is_fleeing_or_confused(ctx, unit.guid)
 }
 
-/// Aura effects that root `unit_guid` or move it on its own came or went; `auras` are the unit's
-/// Auras now. Its possessor's client is rooted with it (vmangos `Unit::SetRooted`) and steers it
-/// only while it neither flees nor is confused (`Unit::UpdateControl`).
+fn roots(aura: &Aura) -> bool {
+    crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0)
+}
+
+fn takes(aura: &Aura) -> bool {
+    crate::spell::flees_or_confuses(aura.eff_kind, aura.eff_p0, aura.eff_p1)
+}
+
+/// Aura effects that root `unit_guid` or move it on its own came or went; `now` are the unit's
+/// Auras, and `before` gives them as they stood before the change. A possessor's client is rooted
+/// with its unit (vmangos `Unit::SetRooted`) and steers it only while it neither flees nor is
+/// confused (`Unit::UpdateControl`), each sent only when that state flips.
 pub(crate) fn control_auras_changed(
     ctx: &ReducerContext,
     unit_guid: u64,
-    auras: &[Aura],
+    now: &[Aura],
     changed: &[&Aura],
+    before: impl FnOnce() -> Vec<Aura>,
 ) {
-    let roots = |aura: &Aura| crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0);
-    let takes =
-        |aura: &Aura| crate::spell::flees_or_confuses(aura.eff_kind, aura.eff_p0, aura.eff_p1);
     let (rooting, taking) = (
-        changed.iter().any(|aura| roots(*aura)),
-        changed.iter().any(|aura| takes(*aura)),
+        changed.iter().any(|aura| roots(aura)),
+        changed.iter().any(|aura| takes(aura)),
     );
     if !rooting && !taking {
         return;
     }
-    let Some(possessor_guid) = possessor_of(ctx, unit_guid) else {
+    let possessor = possessor_of(ctx, unit_guid);
+    if possessor.is_none() && !taking {
         return;
-    };
-    crate::native::motion_permit::refresh_character(ctx, possessor_guid);
-    if rooting {
-        let rooted = auras.iter().any(roots);
-        crate::native::charm::rooted(ctx, possessor_guid, unit_guid, rooted);
     }
-    if taking {
-        let steers = !auras.iter().any(takes);
-        crate::native::charm::steers(ctx, possessor_guid, unit_guid, steers);
+    let before = before();
+    let flipped = |rule: fn(&Aura) -> bool| {
+        let now = now.iter().any(rule);
+        (before.iter().any(rule) != now).then_some(now)
+    };
+    let rooted = rooting.then(|| flipped(roots)).flatten();
+    let taken = taking.then(|| flipped(takes)).flatten();
+    match possessor {
+        Some(possessor_guid) if rooted.is_some() || taken.is_some() => {
+            crate::native::motion_permit::refresh_character(ctx, possessor_guid);
+            if let Some(rooted) = rooted {
+                crate::native::charm::rooted(ctx, possessor_guid, unit_guid, rooted);
+            }
+            if let Some(taken) = taken {
+                crate::native::charm::client_control(ctx, possessor_guid, unit_guid, !taken);
+            }
+        }
+        // `FearMovementGenerator::Finalize` gives a Character its client back, which a charm or
+        // possession that ended during the fear took (`native::charm::lifted`).
+        None if taken == Some(false)
+            && lyracore_shared::guid::high(unit_guid) == 0
+            && mover_of(ctx, unit_guid) == Mover::Itself =>
+        {
+            crate::native::charm::client_control(ctx, unit_guid, unit_guid, true);
+        }
+        _ => {}
     }
 }
 
@@ -350,14 +376,9 @@ pub(crate) fn mover_returned(ctx: &ReducerContext, character_guid: u64, unit_gui
         return;
     };
     let reach = crate::combat::grid_activation_distance(character.map_id);
-    let (from, to) = (
-        crate::world::position(ctx, &character),
-        crate::world::position(ctx, &pet),
-    );
     let near = pet.map_id == character.map_id
         && pet.instance_id == character.instance_id
-        && (to.x - from.x).powi(2) + (to.y - from.y).powi(2) + (to.z - from.z).powi(2)
-            <= reach * reach;
+        && crate::world::distance_sq(ctx, &character, &pet) <= reach * reach;
     if !near {
         crate::creatures::dismiss_live_pet(ctx, character_guid);
     }

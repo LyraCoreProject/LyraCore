@@ -17,7 +17,12 @@ fn is_character(guid: u64) -> bool {
 }
 
 /// vmangos `Player::SetClientControl`: whether the Character's client moves `unit_guid`.
-fn client_control(ctx: &ReducerContext, character_guid: u64, unit_guid: u64, allow_movement: bool) {
+pub(crate) fn client_control(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    unit_guid: u64,
+    allow_movement: bool,
+) {
     super::send_to_character(
         ctx,
         character_guid,
@@ -27,12 +32,6 @@ fn client_control(ctx: &ReducerContext, character_guid: u64, unit_guid: u64, all
         })),
         super::EncodeFailure::Log,
     );
-}
-
-/// vmangos `Unit::UpdateControl` for a possessed unit that starts or stops fleeing or being
-/// confused.
-pub(crate) fn steers(ctx: &ReducerContext, possessor_guid: u64, unit_guid: u64, allowed: bool) {
-    client_control(ctx, possessor_guid, unit_guid, allowed);
 }
 
 /// SMSG_FORCE_MOVE_ROOT or UNROOT for the unit a Character's client moves, as vmangos
@@ -122,6 +121,11 @@ pub(crate) fn landed(ctx: &ReducerContext, charm: &Charm, unit: &WorldEntity) {
         let steers = !crate::spell::charm::moves_on_its_own(ctx, unit);
         client_control(ctx, charmer_guid, unit.guid, steers);
     }
+    // vmangos `Player::ModPossessPet` roots a pet held in place for its controller; `ModPossess`
+    // leaves that to `HandleSetActiveMoverOpcode`.
+    if charm.holds_own_pet() && crate::spell::is_movement_blocked(ctx, unit.guid) {
+        rooted(ctx, charmer_guid, unit.guid, true);
+    }
 }
 
 /// `unit` is `None` when the charmed unit has left the world.
@@ -131,10 +135,11 @@ pub(crate) fn lifted(ctx: &ReducerContext, charm: &Charm, unit: Option<&WorldEnt
     }
     let charmer_guid = charm.charmer_guid;
     if is_character(charmer_guid) {
-        // vmangos `ModPossess` unapply: `UpdateControl` gives the possessor its own body back,
-        // then takes the unit; `ModPossessPet` sends neither.
+        // vmangos `ModPossess` unapply: `UpdateControl` gives the possessor its own body back
+        // unless it flees or is confused, then takes the unit; `ModPossessPet` sends neither.
         if charm.moves_the_unit() && !charm.holds_own_pet() {
-            client_control(ctx, charmer_guid, charmer_guid, true);
+            let steers = !crate::spell::is_fleeing_or_confused(ctx, charmer_guid);
+            client_control(ctx, charmer_guid, charmer_guid, steers);
             client_control(ctx, charmer_guid, charm.charmed_guid, false);
         }
         if charm.moves_the_unit() {
@@ -158,6 +163,7 @@ pub(crate) fn lifted(ctx: &ReducerContext, charm: &Charm, unit: Option<&WorldEnt
         codec::build_charmed_values(unit.guid, 0, unit.faction_template, unit.unit_flags);
     super::visibility::broadcast(ctx, unit.guid, opcode, body, false);
     if unit.is_player() {
-        client_control(ctx, unit.guid, unit.guid, true);
+        let steers = !crate::spell::is_fleeing_or_confused(ctx, unit.guid);
+        client_control(ctx, unit.guid, unit.guid, steers);
     }
 }

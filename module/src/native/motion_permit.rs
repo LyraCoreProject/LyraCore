@@ -76,7 +76,11 @@ pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, mov
     let (connection_id, guid) = (player.connection_id, player.character_guid);
     let movers = ctx.db.game_native_client_mover();
     if mover_guid == guid {
-        // A client that names its own Character and named no other unit changes nothing.
+        // vmangos refuses "Incorrect mover guid" while the Character moves another unit, and a
+        // client that names its own Character and named no other unit changes nothing.
+        if crate::spell::charm::mover_of(ctx, guid) != Mover::Itself {
+            return;
+        }
         let Some(previous) = (movers.count() != 0)
             .then(|| movers.connection_id().find(connection_id))
             .flatten()
@@ -118,6 +122,13 @@ fn client_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) ->
         .connection_id()
         .find(connection_id)
         .map_or(guid, |row| row.mover_guid)
+}
+
+/// Whether `mover_guid` is the unit the Character's client confirmed it moves.
+pub(super) fn is_confirmed_mover(ctx: &ReducerContext, guid: u64, mover_guid: u64) -> bool {
+    super::world_session(ctx, guid)
+        .and_then(|player| confirmed_mover(ctx, player.connection_id, guid))
+        == Some(mover_guid)
 }
 
 /// vmangos `Player::GetConfirmedMover`: the Module's mover once the client has taken it, else the

@@ -688,9 +688,8 @@ fn template_immunity_refuses(ctx: &ReducerContext, unit: &crate::WorldEntity, fl
 // vmangos `Creature::InitEntry` makes a sessile creature immune to being moved or sent running.
 fn sessile_refuses(unit: &crate::WorldEntity, effect: &crate::SpellEffect) -> bool {
     let moves = effect.kind == E_DISTRACT
-        || (effect.kind == A_CONTROL
-            && ([M_FEAR, M_ROOT].contains(&effect.p0)
-                || (effect.p0 == M_POLY && effect.p1 & SOURCE_AURA_MASK == AURA_MOD_CONFUSE)));
+        || (effect.kind == A_CONTROL && effect.p0 == M_ROOT)
+        || flees_or_confuses(effect.kind, effect.p0, effect.p1);
     moves && unit.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
 }
 

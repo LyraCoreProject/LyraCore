@@ -192,7 +192,13 @@ fn movement(
     if touched(holds) && own {
         super::motion_permit::refresh_character(ctx, guid);
     }
-    if touched(holds) && (own || lyracore_shared::guid::is_unit(guid)) {
+    // A possessed unit's root reaches observers as MSG_MOVE_ROOT once its possessor's client
+    // acknowledges it (vmangos `HandleMoveRootAck`).
+    if touched(holds)
+        && (own
+            || (lyracore_shared::guid::is_unit(guid)
+                && crate::spell::charm::possessor_of(ctx, guid).is_none()))
+    {
         let corpse = own
             && ctx
                 .db
@@ -307,10 +313,17 @@ struct UnitChange {
     rows: Vec<Aura>,
     visible: bool,
     timed: Vec<u64>,
+    /// Each changed Aura's id and its row before its first change, `None` when it was new.
+    first: Vec<(u64, Option<Aura>)>,
 }
 
 impl UnitChange {
     fn record(&mut self, previous: Option<&Aura>, current: Option<&Aura>) {
+        if let Some(id) = previous.or(current).map(|aura| aura.id) {
+            if !self.first.iter().any(|(first, _)| *first == id) {
+                self.first.push((id, previous.cloned()));
+            }
+        }
         self.visible |= previous.into_iter().chain(current).any(is_visible);
         if previous
             .zip(current)
@@ -320,6 +333,17 @@ impl UnitChange {
         }
         self.rows
             .extend(previous.into_iter().chain(current).cloned());
+    }
+
+    /// The unit's Auras before this change, from `now`.
+    fn before(&self, now: &[Aura]) -> Vec<Aura> {
+        let untouched = now
+            .iter()
+            .filter(|aura| !self.first.iter().any(|(id, _)| *id == aura.id));
+        untouched
+            .chain(self.first.iter().filter_map(|(_, aura)| aura.as_ref()))
+            .cloned()
+            .collect()
     }
 }
 
@@ -421,7 +445,9 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
         super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, false);
     }
     let changed: Vec<&Aura> = change.rows.iter().collect();
-    crate::spell::charm::control_auras_changed(ctx, unit_guid, &auras, &changed);
+    crate::spell::charm::control_auras_changed(ctx, unit_guid, &auras, &changed, || {
+        change.before(&auras)
+    });
     for packet in movement(ctx, unit_guid, &auras, &changed, false) {
         super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
     }

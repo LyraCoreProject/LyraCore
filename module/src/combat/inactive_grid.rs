@@ -105,7 +105,8 @@ fn coordinate(position: f32, size: f32, center: i32) -> i32 {
         as i32
 }
 
-/// vmangos `Map::GetGridActivationDistance` at its default visibility distances, in yards.
+/// vmangos `Map::GetGridActivationDistance` at its code's default visibility distances, in yards.
+/// 533 is `DEFAULT_VISIBILITY_BG`; the shipped `mangosd.conf` sets battlegrounds to 180.
 pub(crate) fn grid_activation_distance(map_id: u32) -> f32 {
     if lyracore_shared::instance::BATTLEGROUND_MAPS.contains(&map_id) {
         533.0

@@ -748,10 +748,11 @@ fn movement_receipt(
     let Some((mover, opcode, movement)) = codec::acknowledged_move(message) else {
         return Ok(());
     };
-    if mover != guid {
+    // vmangos `GetMoverFromGuid`: a receipt moves the Character or the unit its client took.
+    if mover != guid && !super::motion_permit::is_confirmed_mover(ctx, guid, mover) {
         return Ok(());
     }
-    let entity = crate::helpers::live_entity(ctx, guid)?;
+    let entity = crate::helpers::live_entity(ctx, mover)?;
     if entity.dead && entity.player_flags & lyracore_shared::constants::player_flags::GHOST == 0 {
         let mut info = movement.info().clone();
         let stored = crate::world::Position::stored(&entity);
@@ -760,8 +761,8 @@ fn movement_receipt(
         info.position.z = stored.z;
         info.orientation = stored.orientation;
         let bytes = receipt_relay_body(opcode, &info)?;
-        if let Some((opcode, body)) = codec::build_movement_relay_raw(opcode, guid, &bytes) {
-            super::visibility::broadcast(ctx, guid, opcode, body, true);
+        if let Some((opcode, body)) = codec::build_movement_relay_raw(opcode, mover, &bytes) {
+            super::visibility::broadcast(ctx, mover, opcode, body, true);
         }
         return Ok(());
     }
