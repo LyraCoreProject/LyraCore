@@ -5,12 +5,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::read::{
     Ban, LegacyAccount, LegacyCharacter, LegacyGuild, LegacyItem, LegacyLetter, LegacyPosition,
+    WRAPPED_FLAG,
 };
 
 pub(crate) const PLAN_FORMAT_VERSION: u32 = 5;
 // Linux limits one argv string to 128 KiB; `spacetime call` passes each argument as one.
 const MAX_REDUCER_ARGUMENT_BYTES: usize = 120_000;
 const SOULBOUND_FLAG: u32 = 0x1;
+const UNLOCKED_FLAG: u32 = 0x4;
 const VISIBLE_FLAG: u32 = 0x1;
 const AT_WAR_FLAG: u32 = 0x2;
 const INACTIVE_FLAG: u32 = 0x20;
@@ -41,6 +43,12 @@ pub(crate) enum SatsOption<T> {
     Some(T),
     #[serde(rename = "none")]
     None([(); 0]),
+}
+
+impl<T> Default for SatsOption<T> {
+    fn default() -> Self {
+        Self::None([])
+    }
 }
 
 impl<T> From<Option<T>> for SatsOption<T> {
@@ -81,6 +89,13 @@ pub(crate) enum MigratedItemLocation {
     Bag(MigratedBagSlot),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MigratedGift {
+    pub(crate) entry: u32,
+    pub(crate) unlocked: bool,
+    pub(crate) creator_source_guid: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MigratedItem {
     pub(crate) entry: u32,
@@ -91,6 +106,10 @@ pub(crate) struct MigratedItem {
     pub(crate) random_property_id: u32,
     pub(crate) soulbound: bool,
     pub(crate) text: SatsOption<String>,
+    #[serde(default)]
+    pub(crate) unlocked: bool,
+    #[serde(default)]
+    pub(crate) gift: SatsOption<MigratedGift>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -102,6 +121,10 @@ pub(crate) struct MigratedAttachment {
     pub(crate) random_property_id: u32,
     pub(crate) soulbound: bool,
     pub(crate) text: SatsOption<String>,
+    #[serde(default)]
+    pub(crate) unlocked: bool,
+    #[serde(default)]
+    pub(crate) gift: SatsOption<MigratedGift>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1148,6 +1171,8 @@ fn items(
             random_property_id: state.random_property_id,
             soulbound: state.soulbound,
             text: state.text,
+            unlocked: state.unlocked,
+            gift: state.gift,
         });
     }
     Ok(migrated)
@@ -1192,6 +1217,27 @@ fn attachment(
             ),
         );
     }
+    let gift = match &item.gift {
+        Some(gift) if !catalogue.items.contains(&gift.entry) => {
+            bail!("Item entry {} is not imported", gift.entry)
+        }
+        Some(gift) => Some(MigratedGift {
+            entry: gift.entry,
+            unlocked: gift.flags & UNLOCKED_FLAG != 0,
+            creator_source_guid: gift.creator,
+        }),
+        None => None,
+    };
+    if gift.is_none() && item.flags & WRAPPED_FLAG != 0 {
+        report.add(
+            subject,
+            Outcome::Dropped,
+            format!(
+                "contents of gift Item {}, which the source does not hold",
+                item.item_guid
+            ),
+        );
+    }
     Ok(MigratedAttachment {
         entry: item.entry,
         stack_count: item.count.max(1),
@@ -1200,6 +1246,8 @@ fn attachment(
         random_property_id,
         soulbound: item.flags & SOULBOUND_FLAG != 0,
         text: item.text.clone().into(),
+        unlocked: item.flags & UNLOCKED_FLAG != 0,
+        gift: gift.into(),
     })
 }
 
@@ -1307,7 +1355,7 @@ fn migrated_letters(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::read::{LegacyPet, LegacyQuest, LegacyReputation};
+    use crate::read::{LegacyGift, LegacyPet, LegacyQuest, LegacyReputation};
 
     fn account() -> LegacyAccount {
         LegacyAccount {
@@ -1499,6 +1547,7 @@ mod tests {
             durability: 20,
             text_id: 0,
             text: None,
+            gift: None,
         };
         source.items = vec![item(500, 0, 20, 4500), item(501, 500, 3, 2589)];
         let items = &plan_one(source).characters[0].items;
@@ -1529,6 +1578,7 @@ mod tests {
             durability: 0,
             text_id: 0,
             text: None,
+            gift: None,
         }];
         let plan = plan_one(source);
         assert!(plan.characters.is_empty());
@@ -1793,7 +1843,50 @@ mod tests {
             durability: 0,
             text_id: 9,
             text: Some("Dear Migrant".to_string()),
+            gift: None,
         }
+    }
+
+    #[test]
+    fn a_gift_brings_what_it_holds_and_a_picked_lockbox_stays_open() {
+        let mut source = character();
+        source.items = vec![
+            LegacyItem {
+                slot: 23,
+                flags: WRAPPED_FLAG,
+                gift: Some(LegacyGift {
+                    entry: 4500,
+                    flags: UNLOCKED_FLAG,
+                    creator: 99,
+                }),
+                ..letter_item(70, 2589)
+            },
+            LegacyItem {
+                slot: 24,
+                flags: UNLOCKED_FLAG,
+                ..letter_item(71, 4500)
+            },
+            LegacyItem {
+                slot: 25,
+                flags: WRAPPED_FLAG,
+                ..letter_item(72, 2589)
+            },
+        ];
+        let plan = plan_one(source);
+        let items = &plan.characters[0].items;
+        assert_eq!(
+            items[0].gift,
+            SatsOption::Some(MigratedGift {
+                entry: 4500,
+                unlocked: true,
+                creator_source_guid: 99,
+            })
+        );
+        assert!(!items[0].unlocked && items[1].unlocked);
+        assert!(plan
+            .findings
+            .iter()
+            .any(|finding| finding.detail.starts_with("contents of gift Item 72")));
     }
 
     #[test]

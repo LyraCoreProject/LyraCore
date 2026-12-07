@@ -4,6 +4,7 @@ use spacetimedb::{reducer, table, ReducerContext, Table, Timestamp};
 use crate::game_item_instance;
 use crate::game_item_template;
 
+use crate::items::dynflags::{self, DynFlags};
 use crate::items::{ItemSnapshot, StoreRefusal};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +94,31 @@ pub struct Mail {
     #[default(0u32)]
     pub item_text_id: u32,
 }
+/// The `game_item_dynflags` state of the Item a Mail carries; no row means none.
+#[table(accessor = game_mail_dynflags)]
+pub struct MailDynFlags {
+    #[primary_key]
+    pub mail_id: u64,
+    pub dynflags: DynFlags,
+}
+crate::outside_table_catalog!(game_mail_dynflags);
+
+pub(crate) fn attached_dynflags(ctx: &ReducerContext, mail_id: u64) -> Option<DynFlags> {
+    ctx.db
+        .game_mail_dynflags()
+        .mail_id()
+        .find(mail_id)
+        .map(|row| row.dynflags)
+}
+
+fn attach_dynflags(ctx: &ReducerContext, mail_id: u64, dynflags: Option<DynFlags>) {
+    if let Some(dynflags) = dynflags {
+        ctx.db
+            .game_mail_dynflags()
+            .insert(MailDynFlags { mail_id, dynflags });
+    }
+}
+
 // Deletion and Transfer release Item Text first; deletion sends its Returned Mails before that.
 crate::character_owned!(delete, fn sweep_delete_game_mail(ctx, character_guid) {
     let mails = ctx.db.game_mail();
@@ -104,7 +130,8 @@ crate::character_owned!(transfer, fn sweep_transfer_game_mail(ctx, character_gui
     crate::transfer::move_rows(
         ctx, io,
         || ctx.db.game_mail().by_recipient().filter(character_guid).collect::<Vec<_>>(),
-        |ctx, row| { receive_letter(ctx, row); },
+        // `transfer::mail_dynflags` takes these rows first when one of them has dynflags.
+        |ctx, row| { receive_letter(ctx, row, None); },
     );
 });
 impl Mail {
@@ -123,6 +150,8 @@ impl Mail {
             soulbound: self.item_soulbound,
             random_property_id: self.random_property_id,
             item_text_id: self.item_text_id,
+            // Read with `attached_dynflags`; the Mail row does not hold them.
+            dynflags: None,
         }
     }
 }
@@ -179,11 +208,10 @@ pub(crate) fn detach_item(
             .to_string()
             .into());
     }
-    // A wrapped gift is refused too; see the item_use Feature Ledger known gap.
-    if crate::items::dynflags::is_gift(ctx, inst.guid) {
-        return Err(lyracore_shared::mail::ITEM_IS_GIFT.to_string().into());
-    }
-    let snapshot = ItemSnapshot::from(&inst);
+    let snapshot = ItemSnapshot {
+        dynflags: dynflags::carried(ctx, inst.guid),
+        ..ItemSnapshot::from(&inst)
+    };
     if snapshot.item_text_id != 0 {
         use crate::mail_text::game_item_text;
         if ctx
@@ -359,6 +387,7 @@ pub(crate) fn insert_letter(ctx: &ReducerContext, letter: Letter) -> u64 {
             deliver_micros: letter.deliver_micros,
         },
     );
+    attach_dynflags(ctx, mail.id, letter.item.dynflags);
     deliver_or_route(ctx, &mail);
     mail.id
 }
@@ -377,8 +406,9 @@ fn store_letter(ctx: &ReducerContext, mut mail: Mail) -> Mail {
     }
 }
 
-pub(crate) fn receive_letter(ctx: &ReducerContext, mail: Mail) -> Mail {
+pub(crate) fn receive_letter(ctx: &ReducerContext, mail: Mail, dynflags: Option<DynFlags>) -> Mail {
     let mail = store_letter(ctx, mail);
+    attach_dynflags(ctx, mail.id, dynflags);
     crate::mail_timer::start(ctx, &mail);
     mail
 }
@@ -594,6 +624,7 @@ pub(crate) fn clear_mail_item(ctx: &ReducerContext, mail_id: u64) {
             ..row
         });
     }
+    ctx.db.game_mail_dynflags().mail_id().delete(mail_id);
 }
 pub(crate) fn clear_mail_cod(ctx: &ReducerContext, mail_id: u64) {
     let mails = ctx.db.game_mail();
@@ -648,7 +679,11 @@ pub(crate) fn apply_take_item(
     if let Some(s) = &settlement {
         debit_purse(ctx, s.payer_guid, s.copper, MailRefusal::CodNotAffordable)?;
     }
-    grant_snapshot(ctx, recipient_guid, &row.snapshot())?;
+    let attached = ItemSnapshot {
+        dynflags: attached_dynflags(ctx, mail_id),
+        ..row.snapshot()
+    };
+    grant_snapshot(ctx, recipient_guid, &attached)?;
     clear_mail_item(ctx, mail_id);
     if let Some(s) = settlement {
         clear_mail_cod(ctx, mail_id);
@@ -808,6 +843,7 @@ pub(crate) fn delete_mail(ctx: &ReducerContext, mail_id: u64) {
 }
 fn remove_mail(ctx: &ReducerContext, mail_id: u64) {
     ctx.db.game_mail().id().delete(mail_id);
+    ctx.db.game_mail_dynflags().mail_id().delete(mail_id);
     crate::mail_timer::stop(ctx, mail_id);
 }
 pub(crate) fn returned(row: Mail, arrives: Timestamp) -> Mail {

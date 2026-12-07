@@ -1,6 +1,8 @@
 use super::*;
 use crate::mail_text::game_item_text;
 
+pub(crate) type Reserved = (AuctionOperationReceipt, Option<DynFlags>);
+
 pub(crate) fn reserve_listing(
     ctx: &ReducerContext,
     operation_id: u64,
@@ -8,7 +10,7 @@ pub(crate) fn reserve_listing(
     auctioneer_guid: u64,
     item_guid: u64,
     terms: ListingTerms,
-) -> Result<AuctionOperationReceipt, AuctionRefusal> {
+) -> Result<Reserved, AuctionRefusal> {
     let house = auction_house_for_interaction(ctx, seller_guid, auctioneer_guid)
         .ok_or(AuctionRefusal::Database)?;
     reserve(ctx, operation_id, seller_guid, item_guid, house, terms)
@@ -22,7 +24,7 @@ pub(crate) fn reserve_fixture_listing(
     seller_guid: u64,
     item_guid: u64,
     terms: ListingTerms,
-) -> Result<AuctionOperationReceipt, AuctionRefusal> {
+) -> Result<Reserved, AuctionRefusal> {
     let house = AuctionHousePolicy {
         id: 1,
         deposit_rate: 15,
@@ -38,7 +40,7 @@ fn reserve(
     item_guid: u64,
     house: AuctionHousePolicy,
     terms: ListingTerms,
-) -> Result<AuctionOperationReceipt, AuctionRefusal> {
+) -> Result<Reserved, AuctionRefusal> {
     let listing = prepare_from_source(
         &CtxSource { ctx },
         ListingRequest {
@@ -60,11 +62,17 @@ fn reserve(
         return Err(AuctionRefusal::Database);
     }
     consume_listing_value(ctx, &listing);
-    Ok(receipt_from_listing(listing, 0))
+    let dynflags = listing.snapshot.dynflags;
+    Ok((receipt_from_listing(listing, 0), dynflags))
 }
 
-pub(crate) fn accept_listing(ctx: &ReducerContext, receipt: AuctionOperationReceipt) -> u32 {
-    let listing = listing_from_receipt(receipt).listing;
+pub(crate) fn accept_listing(
+    ctx: &ReducerContext,
+    receipt: AuctionOperationReceipt,
+    dynflags: Option<DynFlags>,
+) -> u32 {
+    let mut listing = listing_from_receipt(receipt).listing;
+    listing.snapshot.dynflags = dynflags;
     let id = insert_active_auction(ctx, &listing);
     ctx.db
         .game_auction_operation_receipt()
@@ -72,8 +80,13 @@ pub(crate) fn accept_listing(ctx: &ReducerContext, receipt: AuctionOperationRece
     id
 }
 
-pub(crate) fn return_listing(ctx: &ReducerContext, receipt: AuctionOperationReceipt) {
-    let listing = listing_from_receipt(receipt).listing;
+pub(crate) fn return_listing(
+    ctx: &ReducerContext,
+    receipt: AuctionOperationReceipt,
+    dynflags: Option<DynFlags>,
+) {
+    let mut listing = listing_from_receipt(receipt).listing;
+    listing.snapshot.dynflags = dynflags;
     insert_auction_mail(
         ctx,
         AuctionMail {

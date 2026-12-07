@@ -5,7 +5,7 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, E_OPEN_LOCK, M_FEAR, M_POLY, M_ROOT, M_STUN, P_MECHANIC, P_RAW, T_SCRIPTED, T_SELF,
 };
-use lyracore_test_support::{Field, ReducerConnection, Standalone};
+use lyracore_test_support::{actor, Field, ReducerConnection, Standalone};
 use wow_world_messages::vanilla::{
     ClientMessage, SpellCastTargets, SpellCastTargets_SpellCastTargetFlags,
     SpellCastTargets_SpellCastTargetFlags_Item, CMSG_CAST_SPELL,
@@ -590,6 +590,34 @@ impl Stage {
             vec![BACKPACK, paper_slot, BACKPACK, item_slot],
         )
     }
+
+    /// Mails a gift and takes it as the recipient; returns the new Item's guid and slot.
+    fn mail_gift(&self, from: &str, to: &str, gift: u64) -> (u64, u8) {
+        self.shard.assert_call(
+            "realm_mail_send",
+            &[
+                &actor(from),
+                to,
+                "\"Gift\"",
+                "\"\"",
+                "0",
+                "0",
+                &gift.to_string(),
+                "true",
+            ],
+        );
+        let mail = self.shard.query_rows(&format!(
+            "SELECT id FROM game_mail WHERE recipient_guid = {to} AND item_entry = {GIFT}"
+        ))[0]["id"]
+            .clone();
+        self.shard
+            .assert_call("realm_mail_take_item", &[&actor(to), &mail]);
+        let row = self.shard.query_rows(&format!(
+            "SELECT guid, slot FROM game_item_instance WHERE owner_guid = {to} AND entry = {GIFT}"
+        ))[0]
+            .clone();
+        (row["guid"].parse().unwrap(), row["slot"].parse().unwrap())
+    }
 }
 
 fn cast_refused(reason: u8) -> (u16, Vec<u8>) {
@@ -785,6 +813,66 @@ fn opening_a_wrapped_gift_gives_the_item_back() {
 
     assert_eq!(stage.entry_of(trinket), TRINKET.to_string());
     assert_eq!(stage.open_loot(), "0");
+    assert!(stage
+        .shard
+        .query_rows("SELECT item_guid FROM game_item_dynflags")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_gift_mailed_there_and_back_stays_wrapped_and_opens_into_its_item() {
+    let mut stage = stage("item-loot-gift-mail");
+    stage.wrapping_templates();
+    let me = stage.character.to_string();
+    // A Mail between two Characters of one Account arrives at once.
+    let account = stage.shard.query_rows(&format!(
+        "SELECT account_id FROM game_character WHERE guid = {me}"
+    ))[0]["account_id"]
+        .clone();
+    stage.shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            "\"Friend\"",
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let friend = stage
+        .shard
+        .query_rows("SELECT guid FROM game_character WHERE name = 'Friend'")[0]["guid"]
+        .clone();
+    stage
+        .shard
+        .assert_call("debug_spawn_player_entity", &[&friend]);
+    for guid in [&me, &friend] {
+        stage.shard.assert_call("debug_set_money", &[guid, "100"]);
+    }
+    let (_, paper_slot) = stage.grant(WRAPPING_PAPER);
+    let (trinket, slot) = stage.grant(TRINKET);
+    stage.wrap(paper_slot, slot);
+
+    let (gift, _) = stage.mail_gift(&me, &friend, trinket);
+    let (gift, slot) = stage.mail_gift(&friend, &me, gift);
+
+    let flags = stage
+        .shard
+        .query_rows("SELECT item_guid, gift_creator_guid FROM game_item_dynflags");
+    assert_eq!(flags.len(), 1, "{flags:?}");
+    assert_eq!(flags[0]["item_guid"], gift.to_string());
+    assert_eq!(flags[0]["gift_creator_guid"], me, "Mail keeps the wrapper");
+
+    stage.connection.drain_packets();
+    stage.open(slot);
+
+    assert_eq!(stage.entry_of(gift), TRINKET.to_string());
     assert!(stage
         .shard
         .query_rows("SELECT item_guid FROM game_item_dynflags")

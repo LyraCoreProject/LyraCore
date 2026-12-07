@@ -173,6 +173,7 @@ pub(super) fn item(ctx: &ReducerContext, item: &crate::ItemInstance) -> codec::I
     let flags = crate::items::dynflags::of(ctx, item.guid);
     codec::ItemInstanceView {
         unlocked: flags.as_ref().is_some_and(|flags| flags.unlocked),
+        wrapped: flags.as_ref().is_some_and(|flags| flags.wrapped_entry != 0),
         gift_creator_guid: flags.map_or(0, |flags| flags.gift_creator_guid),
         guid: item.guid,
         entry: item.entry,

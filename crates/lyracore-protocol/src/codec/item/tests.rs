@@ -706,6 +706,7 @@ fn item_create_object_is_item_typed_and_serializes() {
         contained_guid: None,
         soulbound: false,
         unlocked: false,
+        wrapped: false,
         gift_creator_guid: 0,
         slot: 23,
         stack_count: 1,
@@ -737,6 +738,7 @@ fn a_copied_letters_create_block_carries_its_item_text_id() {
         contained_guid: None,
         soulbound: false,
         unlocked: false,
+        wrapped: false,
         gift_creator_guid: 0,
         slot: 23,
         stack_count: 1,
@@ -768,6 +770,7 @@ fn a_gifts_create_block_names_its_wrapper_and_an_unlocked_item_keeps_its_flags()
         guid: lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, (1 << 8) | 23),
         entry: 5043,
         owner_guid: 1,
+        wrapped: true,
         gift_creator_guid: 9,
         ..Default::default()
     };
@@ -775,9 +778,18 @@ fn a_gifts_create_block_names_its_wrapper_and_an_unlocked_item_keeps_its_flags()
     assert_eq!(create.field(idx::ITEM_FLAGS), Some(0x8));
     assert_eq!(create.field(idx::ITEM_GIFTCREATOR), Some(9));
 
+    let unsigned = ItemInstanceView {
+        gift_creator_guid: 0,
+        ..gift.clone()
+    };
+    let create = item_create(&unsigned);
+    assert_eq!(create.field(idx::ITEM_FLAGS), Some(0x8));
+    assert_eq!(create.field(idx::ITEM_GIFTCREATOR), None);
+
     let picked = ItemInstanceView {
         soulbound: true,
         unlocked: true,
+        wrapped: false,
         gift_creator_guid: 0,
         ..gift
     };
@@ -795,6 +807,7 @@ fn item_create_object_bag_slots_build_a_container_with_num_slots() {
         contained_guid: None,
         soulbound: false,
         unlocked: false,
+        wrapped: false,
         gift_creator_guid: 0,
         slot: 19,
         stack_count: 1,
@@ -839,6 +852,7 @@ fn a_felcloth_bag_shows_24_slots_and_addresses_its_last_position() {
         contained_guid: None,
         soulbound: false,
         unlocked: false,
+        wrapped: false,
         gift_creator_guid: 0,
         slot: 20,
         stack_count: 1,

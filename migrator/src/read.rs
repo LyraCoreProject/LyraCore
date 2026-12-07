@@ -47,7 +47,19 @@ pub(crate) struct LegacyItem {
     pub(crate) durability: u32,
     pub(crate) text_id: u32,
     pub(crate) text: Option<String>,
+    pub(crate) gift: Option<LegacyGift>,
 }
+
+/// What a wrapped Item holds, from its `character_gifts` row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LegacyGift {
+    pub(crate) entry: u32,
+    pub(crate) flags: u32,
+    pub(crate) creator: u64,
+}
+
+// MaNGOS ITEM_DYNFLAG_WRAPPED.
+pub(crate) const WRAPPED_FLAG: u32 = 0x8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LegacyPet {
@@ -247,6 +259,8 @@ pub(crate) struct Dialect {
     item_entry: &'static str,
     item_random_property: &'static str,
     item_text: &'static str,
+    item_gift_creator: &'static str,
+    gift_entry: &'static str,
     quest_mob_count: [&'static str; 4],
     ban_account: &'static str,
     ban_date: &'static str,
@@ -287,6 +301,8 @@ const VMANGOS: Dialect = Dialect {
     item_entry: "item_id",
     item_random_property: "random_property_id",
     item_text: "text",
+    item_gift_creator: "gift_creator_guid",
+    gift_entry: "item_id",
     quest_mob_count: ["mob_count1", "mob_count2", "mob_count3", "mob_count4"],
     ban_account: "id",
     ban_date: "bandate",
@@ -333,6 +349,8 @@ const CMANGOS: Dialect = Dialect {
     item_entry: "itemEntry",
     item_random_property: "randomPropertyId",
     item_text: "itemTextId",
+    item_gift_creator: "giftCreatorGuid",
+    gift_entry: "entry",
     quest_mob_count: ["mobcount1", "mobcount2", "mobcount3", "mobcount4"],
     ban_account: "account_id",
     ban_date: "banned_at",
@@ -517,6 +535,15 @@ impl Dialect {
                     (self.item_random_property, Integer),
                     ("durability", Integer),
                     (self.item_text, Integer),
+                    (self.item_gift_creator, Integer),
+                ],
+            ),
+            (
+                "character_gifts",
+                vec![
+                    ("item_guid", Integer),
+                    (self.gift_entry, Integer),
+                    ("flags", Integer),
                 ],
             ),
             (
@@ -1037,7 +1064,7 @@ fn pet_buttons(words: &[u32]) -> Vec<u32> {
         .collect()
 }
 
-fn item_columns(dialect: &Dialect) -> [&'static str; 8] {
+fn item_columns(dialect: &Dialect) -> [&'static str; 9] {
     [
         "guid",
         dialect.item_entry,
@@ -1047,6 +1074,7 @@ fn item_columns(dialect: &Dialect) -> [&'static str; 8] {
         dialect.item_random_property,
         "durability",
         dialect.item_text,
+        dialect.item_gift_creator,
     ]
 }
 
@@ -1070,7 +1098,35 @@ fn legacy_item(
         durability: instance.number("durability")?,
         text_id,
         text: item_text(database, text_id)?,
+        gift: item_gift(database, dialect, instance)?,
     })
+}
+
+fn item_gift(
+    database: &mut dyn SourceDatabase,
+    dialect: &Dialect,
+    instance: &Row,
+) -> Result<Option<LegacyGift>> {
+    let flags: u32 = instance.number("flags")?;
+    if flags & WRAPPED_FLAG == 0 {
+        return Ok(None);
+    }
+    let creator: u64 = instance.number(dialect.item_gift_creator)?;
+    database
+        .select(
+            "character_gifts",
+            &[dialect.gift_entry, "flags"],
+            Filter::Equals("item_guid", instance.number("guid")?),
+        )?
+        .first()
+        .map(|row| {
+            Ok(LegacyGift {
+                entry: row.number(dialect.gift_entry)?,
+                flags: row.number("flags")?,
+                creator,
+            })
+        })
+        .transpose()
 }
 
 fn item_text(database: &mut dyn SourceDatabase, text_id: u32) -> Result<Option<String>> {
@@ -1510,7 +1566,53 @@ pub(crate) mod tests {
                 durability: 0,
                 text_id: 0,
                 text: None,
+                gift: None,
             }]
+        );
+    }
+
+    #[test]
+    fn a_wrapped_item_reads_what_it_holds() {
+        let mut database = source(SourceKind::Cmangos);
+        database.row(
+            "characters",
+            &[("guid", Value::Int(10)), ("account", Value::Int(1))],
+        );
+        database.row(
+            "character_inventory",
+            &[
+                ("guid", Value::Int(10)),
+                ("slot", Value::Int(23)),
+                ("item", Value::Int(501)),
+            ],
+        );
+        database.row(
+            "item_instance",
+            &[
+                ("guid", Value::Int(501)),
+                ("owner_guid", Value::Int(10)),
+                ("itemEntry", Value::Int(5043)),
+                ("flags", Value::Int(i64::from(WRAPPED_FLAG))),
+                ("giftCreatorGuid", Value::Int(11)),
+            ],
+        );
+        database.row(
+            "character_gifts",
+            &[
+                ("item_guid", Value::Int(501)),
+                ("entry", Value::Int(2589)),
+                ("flags", Value::Int(4)),
+            ],
+        );
+        let character =
+            &read_characters(&mut database, Dialect::of(SourceKind::Cmangos), &[1]).unwrap()[0];
+        assert_eq!(
+            character.items[0].gift,
+            Some(LegacyGift {
+                entry: 2589,
+                flags: 4,
+                creator: 11,
+            })
         );
     }
 }

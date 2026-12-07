@@ -1,8 +1,8 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY};
-use lyracore_shared::trade::event_kind;
-use support::{refused, Standalone};
+use lyracore_shared::trade::{decode_offer, event_kind};
+use support::{actor, refused, Standalone};
 
 const ACTOR: &str = r#"{"guid":1,"ownership":null}"#;
 
@@ -317,20 +317,159 @@ fn a_traded_item_keeps_its_spent_charges_under_its_new_guid() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_wrapped_gift_cannot_be_mailed() {
-    let f = fixture("gift-mail");
+fn a_mailed_picked_lockbox_arrives_unlocked() {
+    let f = fixture("unlocked-mail");
     let item = f.grant_at(FIXTURE_BLADE, 1, 23);
-    f.wrap(&item);
+    f.shard.insert_row(
+        "game_item_dynflags",
+        &[
+            ("item_guid", &item),
+            ("owner_guid", &1),
+            ("unlocked", &true),
+            ("wrapped_entry", &0),
+            ("wrapped_unlocked", &false),
+            ("gift_creator_guid", &0),
+        ],
+    );
     f.shard.assert_call("debug_set_money", &["1", "1000"]);
-
-    refused(
-        &f.shard,
+    f.shard.assert_call(
         "realm_mail_send",
-        &[ACTOR, &f.other, "\"Gift\"", "\"\"", "0", "0", &item, "true"],
-        lyracore_shared::mail::ITEM_IS_GIFT,
+        &[ACTOR, &f.other, "\"Box\"", "\"\"", "0", "0", &item, "true"],
+    );
+    let mail = f.shard.query_rows(&format!(
+        "SELECT id FROM game_mail WHERE item_entry = {FIXTURE_BLADE}"
+    ))[0]["id"]
+        .clone();
+    assert!(
+        f.shard
+            .query_rows("SELECT item_guid FROM game_item_dynflags")
+            .is_empty(),
+        "the sender's Item is gone, and its flags with it"
     );
 
-    assert_eq!(f.owner_of(&item), ["1"]);
+    f.shard.assert_call(
+        "realm_mail_take_item",
+        &[
+            &format!(r#"{{"guid":{},"ownership":null}}"#, f.other),
+            &mail,
+        ],
+    );
+
+    let flags = f
+        .shard
+        .query_rows("SELECT owner_guid, unlocked FROM game_item_dynflags");
+    assert_eq!(flags.len(), 1, "{flags:?}");
+    assert_eq!(
+        (
+            flags[0]["owner_guid"].as_str(),
+            flags[0]["unlocked"].as_str()
+        ),
+        (f.other.as_str(), "true")
+    );
+    assert!(f
+        .shard
+        .query_rows("SELECT mail_id FROM game_mail_dynflags")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_transfer_keeps_a_gift_in_the_inbox_wrapped() {
+    let source = fixture("gift-mail-transfer-source");
+    let item = source.grant_at(FIXTURE_BLADE, 1, 23);
+    source.wrap(&item);
+    source.shard.assert_call("debug_set_money", &["1", "1000"]);
+    source.shard.assert_call(
+        "realm_mail_send",
+        &[
+            ACTOR,
+            &source.other,
+            "\"Gift\"",
+            "\"\"",
+            "0",
+            "0",
+            &item,
+            "true",
+        ],
+    );
+    let sent = source.shard.query_rows(&format!(
+        "SELECT id FROM game_mail WHERE item_entry = {FIXTURE_BLADE}"
+    ))[0]["id"]
+        .clone();
+    source.shard.assert_call(
+        "begin_transfer",
+        &[
+            "5090097",
+            &actor(&source.other),
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "true",
+        ],
+    );
+    let out = source
+        .shard
+        .query_rows("SELECT blob FROM game_transfer_out WHERE transfer_id = 5090097");
+    let blob = serde_json::to_string(out[0]["blob"].strip_prefix("0x").unwrap()).unwrap();
+
+    let mut destination = Standalone::start("gift-mail-transfer-destination");
+    destination.publish_module();
+    destination.assert_call("claim_operator", &[]);
+    destination.assert_call("install_guid_range", &["1000000000"]);
+    // An earlier Mail, so the arriving one cannot keep its id.
+    destination.assert_call("debug_seed_mail", &["1", "2", "\"First\"", "\"\"", "0"]);
+    let system = actor(0);
+    destination.assert_call("import_character_blob", &["5090097", &blob, &system]);
+    source
+        .shard
+        .assert_call("confirm_import", &["5090097", &system]);
+    source
+        .shard
+        .assert_call("finish_transfer", &["5090097", &system]);
+
+    let arrived = destination.query_rows(&format!(
+        "SELECT id FROM game_mail WHERE recipient_guid = {}",
+        source.other
+    ));
+    assert_eq!(arrived.len(), 1, "{arrived:?}");
+    assert_ne!(arrived[0]["id"], sent);
+    let flags = destination.query_rows("SELECT mail_id, dynflags FROM game_mail_dynflags");
+    assert_eq!(flags.len(), 1, "{flags:?}");
+    assert_eq!(flags[0]["mail_id"], arrived[0]["id"]);
+    assert!(flags[0]["dynflags"].contains("999"), "{flags:?}");
+    assert!(source
+        .shard
+        .query_rows("SELECT mail_id FROM game_mail_dynflags")
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_trade_window_shows_a_gift_wrapped_and_names_its_wrapper() {
+    let f = fixture("gift-trade-window");
+    let item = f.grant_at(FIXTURE_BLADE, 1, 23);
+    f.wrap(&item);
+    let partner = format!(r#"{{"guid":{},"ownership":null}}"#, f.other);
+    f.shard.assert_call("gw_initiate_trade", &[ACTOR, &f.other]);
+    f.shard.assert_call("gw_begin_trade", &[&partner]);
+
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
+
+    let offers = f.shard.query_rows(&format!(
+        "SELECT payload FROM game_trade_event WHERE recipient_guid = {} AND kind = {}",
+        f.other,
+        event_kind::OFFER_PARTNER
+    ));
+    let (_, slots) = offers
+        .iter()
+        .filter_map(|row| decode_offer(&row["payload"]))
+        .find(|(_, slots)| !slots.is_empty())
+        .unwrap_or_else(|| panic!("the partner sees the offered Item: {offers:?}"));
+    assert_eq!((slots[0].wrapped, slots[0].gift_creator_guid), (true, 999));
 }
 
 #[test]
