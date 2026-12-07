@@ -261,6 +261,7 @@ pub(crate) struct ItemSnapshot {
     pub random_property_id: u32,
     // ITEM_FIELD_ITEM_TEXT_ID; zero except on a Letter Copy.
     pub item_text_id: u32,
+    pub dynflags: Option<super::dynflags::DynFlags>,
 }
 
 impl ItemSnapshot {
@@ -279,6 +280,8 @@ impl From<&ItemInstance> for ItemSnapshot {
             soulbound: item.soulbound,
             random_property_id: item.random_property_id,
             item_text_id: item.item_text_id,
+            // Read with `dynflags::carried`; an Item row does not hold them.
+            dynflags: None,
         }
     }
 }
@@ -295,6 +298,7 @@ pub(crate) fn store_instance_state(
         Some(guid) => guid,
         None => next_item_guid(ctx)?,
     };
+    super::dynflags::restore(ctx, guid, player_guid, snapshot.dynflags);
     crate::ItemInstance::insert(
         ctx,
         ItemInstance {

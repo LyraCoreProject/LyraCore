@@ -107,6 +107,7 @@ fn mail_marks(ctx: &ReducerContext, kind: u8, character_guid: u64, item: u32, co
             soulbound: false,
             random_property_id: 0,
             item_text_id: 0,
+            dynflags: None,
         },
         mail_template_id: 0,
         check_flags: mail::CHECK_MASK_COPIED | mail::CHECK_MASK_HAS_BODY,

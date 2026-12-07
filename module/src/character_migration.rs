@@ -7,6 +7,7 @@ use spacetimedb::{reducer, table, ReducerContext, SpacetimeType, Table, Timestam
 use crate::auth::next_character_guid;
 use crate::character::{account_has_room, check_new_character, RUN_SPEED_BP_1X};
 use crate::helpers::require_operator;
+use crate::items::dynflags::DynFlags;
 use crate::{
     game_account, game_area, game_character, game_character_explored, game_character_talent,
     game_character_taxi_node, game_creature_template, game_faction, game_hunter_pet,
@@ -58,6 +59,15 @@ pub enum MigratedItemLocation {
     Bag(MigratedBagSlot),
 }
 
+// What a wrapped gift holds, from the source's `character_gifts`.
+#[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MigratedGift {
+    pub entry: u32,
+    pub unlocked: bool,
+    // The source guid of the Character who wrapped it.
+    pub creator_source_guid: u64,
+}
+
 #[derive(SpacetimeType, Clone, Debug, PartialEq, Eq)]
 pub struct MigratedItem {
     pub entry: u32,
@@ -69,6 +79,9 @@ pub struct MigratedItem {
     pub soulbound: bool,
     // The Item Text of a Letter Copy.
     pub text: Option<String>,
+    // A picked lockbox.
+    pub unlocked: bool,
+    pub gift: Option<MigratedGift>,
 }
 
 #[derive(SpacetimeType, Clone, Debug, PartialEq, Eq)]
@@ -80,6 +93,8 @@ pub struct MigratedAttachment {
     pub random_property_id: u32,
     pub soulbound: bool,
     pub text: Option<String>,
+    pub unlocked: bool,
+    pub gift: Option<MigratedGift>,
 }
 
 #[derive(SpacetimeType, Clone, Debug, PartialEq, Eq)]
@@ -256,6 +271,7 @@ pub fn migrate_character(
     let character_guid = insert_character(ctx, &account, &migration)?;
     let character = Arrival {
         ctx,
+        source: &migration.source,
         guid: character_guid,
     };
     character.items(&migration.items)?;
@@ -331,7 +347,9 @@ pub fn migrate_letter(ctx: &ReducerContext, letter: LetterMigration) -> Result<(
             Some((
                 attachment,
                 letter_text(ctx, attachment.text.clone())?,
-                attachment.durability.min(template.max_durability),
+                attachment
+                    .durability
+                    .min(durability_cap(ctx, &template, attachment.gift)?),
             ))
         }
         None => None,
@@ -345,6 +363,15 @@ pub fn migrate_letter(ctx: &ReducerContext, letter: LetterMigration) -> Result<(
     let deliver_micros = i64::try_from(letter.deliver_secs.saturating_mul(1_000_000))
         .map_err(|_| format!("letter {source_key}: delivery time is out of range"))?;
     let read_flag = lyracore_shared::mail::CHECK_MASK_READ;
+    let dynflags = item.and_then(|(item, _, _)| {
+        migrated_dynflags(
+            ctx,
+            &letter.source,
+            recipient_guid,
+            item.unlocked,
+            item.gift,
+        )
+    });
     let mail = crate::mail::receive_letter(
         ctx,
         crate::Mail {
@@ -370,6 +397,7 @@ pub fn migrate_letter(ctx: &ReducerContext, letter: LetterMigration) -> Result<(
             mail_template_id: letter.mail_template_id,
             deliver_micros,
         },
+        dynflags,
     );
     ctx.db.game_mail_migration().insert(MailMigrationRecord {
         source_key,
@@ -674,6 +702,37 @@ fn checked_template(
     Ok(template)
 }
 
+// A gift keeps the durability of what it holds, and its own template has none.
+fn durability_cap(
+    ctx: &ReducerContext,
+    template: &crate::ItemTemplate,
+    gift: Option<MigratedGift>,
+) -> Result<u32, String> {
+    Ok(match gift {
+        Some(gift) => checked_template(ctx, gift.entry, 1)?.max_durability,
+        None => template.max_durability,
+    })
+}
+
+// The client needs a wrapper to show a gift, so the holder stands in for one not migrated yet.
+fn migrated_dynflags(
+    ctx: &ReducerContext,
+    source: &str,
+    holder_guid: u64,
+    unlocked: bool,
+    gift: Option<MigratedGift>,
+) -> Option<DynFlags> {
+    (unlocked || gift.is_some()).then(|| DynFlags {
+        unlocked,
+        wrapped_entry: gift.map_or(0, |gift| gift.entry),
+        wrapped_unlocked: gift.is_some_and(|gift| gift.unlocked),
+        gift_creator_guid: gift.map_or(0, |gift| {
+            migrated_character(ctx, source, gift.creator_source_guid)
+                .map_or(holder_guid, |creator| creator.guid)
+        }),
+    })
+}
+
 fn letter_text(ctx: &ReducerContext, text: Option<String>) -> Result<u32, String> {
     text.map_or(Ok(0), |text| crate::mail_text::import_text(ctx, text, 1))
 }
@@ -869,6 +928,7 @@ fn require_map(ctx: &ReducerContext, name: &str, map_id: u32) -> Result<(), Stri
 
 struct Arrival<'a> {
     ctx: &'a ReducerContext,
+    source: &'a str,
     guid: u64,
 }
 
@@ -920,14 +980,21 @@ impl Arrival<'_> {
 
     fn item(&self, item: &MigratedItem, slot: u8) -> Result<ItemInstance, String> {
         let template = checked_template(self.ctx, item.entry, item.stack_count)?;
+        let durability = item
+            .durability
+            .min(durability_cap(self.ctx, &template, item.gift)?);
+        let guid = crate::items::next_item_guid(self.ctx)?;
+        let dynflags =
+            migrated_dynflags(self.ctx, self.source, self.guid, item.unlocked, item.gift);
+        crate::items::dynflags::restore(self.ctx, guid, self.guid, dynflags);
         Ok(ItemInstance {
-            guid: crate::items::next_item_guid(self.ctx)?,
+            guid,
             entry: item.entry,
             owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             owner_guid: self.guid,
             slot,
             stack_count: item.stack_count,
-            durability: item.durability.min(template.max_durability),
+            durability,
             created_at: self.ctx.timestamp,
             enchant_id: item.enchant_id,
             soulbound: item.soulbound,

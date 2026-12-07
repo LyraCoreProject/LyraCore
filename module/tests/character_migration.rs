@@ -176,6 +176,8 @@ fn item(entry: u32, location: Value, stack_count: u32) -> Value {
         "random_property_id": 0,
         "soulbound": true,
         "text": {"none": []},
+        "unlocked": false,
+        "gift": {"none": []},
     })
 }
 
@@ -554,6 +556,8 @@ fn letter(catalogue: &Catalogue, source_mail_id: u64, sender_kind: u8) -> Value 
             "random_property_id": 0,
             "soulbound": false,
             "text": {"some": "A copied letter"},
+            "unlocked": false,
+            "gift": {"none": []},
         }},
         "money": 500,
         "cod": 0,
@@ -621,6 +625,53 @@ fn a_letter_copy_in_the_inventory_keeps_its_text() {
     ));
     assert_eq!(text[0]["text"], "Dear Migrant");
     assert_eq!(text[0]["letters"], "1");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_migrated_gift_stays_wrapped_and_a_picked_lockbox_stays_open() {
+    let (shard, catalogue) = realm("character-migration-gift");
+    shard.assert_output_success(&migrate(&shard, &migration(&catalogue, 8, "Alt")), "Alt");
+    let gift =
+        json!({"some": {"entry": catalogue.bag, "unlocked": true, "creator_source_guid": 8}});
+    let mut plan = migration(&catalogue, 7, "Migrant");
+    plan["items"][0]["unlocked"] = json!(true);
+    plan["items"][2]["gift"] = gift.clone();
+    shard.assert_output_success(&migrate(&shard, &plan), "migrate_character");
+    let mut parcel = letter(&catalogue, 40, 0);
+    parcel["attachment"]["some"]["gift"] = gift;
+    shard.assert_call("migrate_letter", &[&parcel.to_string()]);
+
+    let (guid, wrapper) = (guid_of(&shard, "Migrant"), guid_of(&shard, "Alt"));
+    let item_at = |slot: u8| {
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid} AND slot = {slot}"
+        ))[0]["guid"]
+            .clone()
+    };
+    let flags_of = |item: String| {
+        shard.query_rows(&format!(
+            "SELECT unlocked, wrapped_entry, wrapped_unlocked, gift_creator_guid FROM game_item_dynflags WHERE item_guid = {item}"
+        ))[0]
+            .clone()
+    };
+    let lockbox = flags_of(item_at(19));
+    assert_eq!(
+        (
+            lockbox["unlocked"].as_str(),
+            lockbox["wrapped_entry"].as_str()
+        ),
+        ("true", "0")
+    );
+    // The bank bag at vanilla slot 63 moves to the first bank slot, 39.
+    let wrapped = flags_of(item_at(39));
+    assert_eq!(wrapped["wrapped_entry"], catalogue.bag.to_string());
+    assert_eq!(wrapped["wrapped_unlocked"], "true");
+    assert_eq!(wrapped["gift_creator_guid"], wrapper);
+
+    let mailed = shard.query_rows("SELECT dynflags FROM game_mail_dynflags");
+    assert_eq!(mailed.len(), 1, "{mailed:?}");
+    assert!(mailed[0]["dynflags"].contains(&wrapper), "{mailed:?}");
 }
 
 // An empty game_char_base_info admits every race and class pair, Dwarf Hunter included.

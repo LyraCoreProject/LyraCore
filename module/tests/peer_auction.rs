@@ -393,6 +393,75 @@ fn a_listing_the_realm_shard_refuses_returns_its_item_and_deposit() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_wrapped_gift_sold_to_a_buyer_on_another_shard_arrives_wrapped() {
+    let realm = Realm::start("auction-gift");
+    let sword = realm.in_world_with_sword(&realm.second.clone(), SELLER);
+    realm.shard.insert_row_database(
+        &realm.second,
+        "game_item_dynflags",
+        &[
+            ("item_guid", &sword),
+            ("owner_guid", &SELLER),
+            ("unlocked", &false),
+            ("wrapped_entry", &ITEM),
+            ("wrapped_unlocked", &false),
+            ("gift_creator_guid", &SELLER),
+        ],
+    );
+    realm.call(
+        &realm.second,
+        "debug_auction_list_from_bags",
+        &[&SELLER.to_string(), &sword, "100", "500"],
+    );
+    realm.eventually("the Listing did not reach the Realm Shard", || {
+        realm.listing().is_some()
+    });
+    realm.settled();
+    assert_eq!(
+        realm.count(
+            &realm.realm,
+            "SELECT listing_operation_id FROM game_auction_dynflags"
+        ),
+        1,
+        "the Listing does not hold the gift's flags"
+    );
+
+    let listing = realm.listing().unwrap();
+    realm.bid(&listing, 500, false);
+    realm.settled();
+    realm.mail_settled();
+
+    realm.eventually("the buyer did not get the gift", || {
+        realm.mail(&realm.first, BUYER, &format!("item_entry = {SWORD}")) == 1
+    });
+    let mail = realm
+        .value(
+            &realm.first,
+            &format!(
+                "SELECT id FROM game_mail WHERE recipient_guid = {BUYER} AND item_entry = {SWORD}"
+            ),
+            "id",
+        )
+        .unwrap();
+    let flags = realm
+        .value(
+            &realm.first,
+            &format!("SELECT dynflags FROM game_mail_dynflags WHERE mail_id = {mail}"),
+            "dynflags",
+        )
+        .expect("the buyer's Mail holds the gift's flags");
+    assert!(flags.contains(&SELLER.to_string()), "{flags}");
+    assert_eq!(
+        realm.count(
+            &realm.realm,
+            "SELECT listing_operation_id FROM game_auction_dynflags"
+        ),
+        0
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_answer_the_world_shard_cannot_run_resends_settles_once_and_a_duplicate_changes_nothing() {
     let realm = Realm::start("auction-answer-resent");
     let listing = realm.list(&realm.second.clone(), SELLER, 0, false);

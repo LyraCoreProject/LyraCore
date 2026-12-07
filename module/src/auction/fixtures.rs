@@ -112,6 +112,7 @@ const EXPIRY_FIXTURE_ITEM: crate::items::ItemSnapshot = crate::items::ItemSnapsh
     soulbound: false,
     random_property_id: 117,
     item_text_id: 0,
+    dynflags: None,
 };
 const EXPIRY_FIXTURE_UNSOLD_AUCTION_ID: u32 = 509_0065;
 const EXPIRY_FIXTURE_UNSOLD_OPERATION_ID: u64 = 509_0065;
@@ -124,6 +125,7 @@ const EXPIRY_FIXTURE_UNSOLD_ITEM: crate::items::ItemSnapshot = crate::items::Ite
     soulbound: false,
     random_property_id: 0,
     item_text_id: 0,
+    dynflags: None,
 };
 
 #[reducer]
@@ -582,6 +584,7 @@ pub fn debug_stage_legacy_auction_mail_fixture(ctx: &ReducerContext) -> Result<(
                 soulbound: false,
                 random_property_id: 0,
                 item_text_id: 0,
+                dynflags: None,
             },
         ),
     );
@@ -602,6 +605,7 @@ pub fn debug_stage_legacy_auction_mail_fixture(ctx: &ReducerContext) -> Result<(
                 soulbound: false,
                 random_property_id: 0,
                 item_text_id: 0,
+                dynflags: None,
             },
         ),
     );
@@ -622,6 +626,7 @@ pub fn debug_stage_legacy_auction_mail_fixture(ctx: &ReducerContext) -> Result<(
                 soulbound: false,
                 random_property_id: 0,
                 item_text_id: 0,
+                dynflags: None,
             },
         ),
     );

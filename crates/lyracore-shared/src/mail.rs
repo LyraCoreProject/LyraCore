@@ -194,7 +194,6 @@ pub const ITEM_IS_SOULBOUND: &str = "mail: soulbound items cannot be mailed";
 pub const ITEM_IS_CONJURED: &str = "mail: a conjured item cannot be mailed";
 pub const ITEM_HAS_LOOT: &str = "mail: an opened item cannot be mailed";
 pub const ITEM_HAS_SPENT_CHARGES: &str = "mail: an item with spent charges cannot be mailed";
-pub const ITEM_IS_GIFT: &str = "mail: a wrapped gift cannot be mailed";
 pub const ITEM_IN_BANK_OR_BAG_SLOT: &str = "mail: a bank item or an equipped bag cannot be mailed";
 pub const ITEM_CANNOT_BE_UNEQUIPPED: &str = "mail: that item cannot be unequipped right now";
 pub const RECIPIENT_MAILBOX_FULL: &str = "mail: the recipient mailbox is full";

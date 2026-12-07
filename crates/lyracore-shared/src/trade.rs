@@ -33,6 +33,8 @@ pub struct OfferSlot {
     pub durability: u32,
     pub max_durability: u32,
     pub random_property_id: u32,
+    pub wrapped: bool,
+    pub gift_creator_guid: u64,
 }
 
 pub fn encode_offer(gold: u32, slots: &[OfferSlot]) -> String {
@@ -40,7 +42,7 @@ pub fn encode_offer(gold: u32, slots: &[OfferSlot]) -> String {
         .iter()
         .map(|s| {
             format!(
-                "{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{}",
                 s.trade_slot,
                 s.entry,
                 s.display_id,
@@ -48,7 +50,9 @@ pub fn encode_offer(gold: u32, slots: &[OfferSlot]) -> String {
                 s.enchantment,
                 s.durability,
                 s.max_durability,
-                s.random_property_id
+                s.random_property_id,
+                u8::from(s.wrapped),
+                s.gift_creator_guid
             )
         })
         .collect();
@@ -61,7 +65,8 @@ pub fn decode_offer(payload: &str) -> Option<(u32, Vec<OfferSlot>)> {
     let mut slots = Vec::new();
     for part in body.split(';').filter(|p| !p.is_empty()) {
         let f: Vec<&str> = part.split(',').collect();
-        if f.len() != 7 && f.len() != 8 {
+        // A trade event queued by an older Module has 7 or 8 fields.
+        if !matches!(f.len(), 7 | 8 | 10) {
             return None;
         }
         slots.push(OfferSlot {
@@ -73,6 +78,8 @@ pub fn decode_offer(payload: &str) -> Option<(u32, Vec<OfferSlot>)> {
             durability: f[5].parse().ok()?,
             max_durability: f[6].parse().ok()?,
             random_property_id: f.get(7).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
+            wrapped: f.get(8).is_some_and(|&v| v == "1"),
+            gift_creator_guid: f.get(9).map(|v| v.parse()).transpose().ok()?.unwrap_or(0),
         });
     }
     Some((gold, slots))
@@ -94,6 +101,8 @@ mod tests {
                 durability: 0,
                 max_durability: 0,
                 random_property_id: 117,
+                wrapped: false,
+                gift_creator_guid: 0,
             },
             OfferSlot {
                 trade_slot: 6,
@@ -104,6 +113,8 @@ mod tests {
                 durability: 34,
                 max_durability: 40,
                 random_property_id: 0,
+                wrapped: true,
+                gift_creator_guid: 4_294_967_297,
             },
         ];
         let payload = encode_offer(1_2345, &slots);

@@ -20,7 +20,14 @@ tests = [
     { path = "module/tests/conformance/item_loot.rs", function = "opening_a_wrapped_gift_gives_the_item_back", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_stack_cannot_be_gift_wrapped", rung = "durable_module" },
     { path = "module/tests/item_state_transfers.rs", function = "a_traded_gift_stays_wrapped_under_its_new_guid", rung = "durable_module" },
-    { path = "module/tests/item_state_transfers.rs", function = "a_wrapped_gift_cannot_be_mailed", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_gift_mailed_there_and_back_stays_wrapped_and_opens_into_its_item", rung = "durable_module" },
+    { path = "module/tests/item_state_transfers.rs", function = "a_mailed_picked_lockbox_arrives_unlocked", rung = "durable_module" },
+    { path = "module/tests/peer_auction.rs", function = "a_wrapped_gift_sold_to_a_buyer_on_another_shard_arrives_wrapped", rung = "durable_module" },
+    { path = "module/tests/item_state_transfers.rs", function = "a_trade_window_shows_a_gift_wrapped_and_names_its_wrapper", rung = "durable_module" },
+    { path = "module/tests/character_migration.rs", function = "a_migrated_gift_stays_wrapped_and_a_picked_lockbox_stays_open", rung = "durable_module" },
+    { path = "crates/lyracore-protocol/src/codec/trade.rs", function = "a_gifts_trade_slot_says_it_is_wrapped_and_names_its_wrapper", rung = "unit" },
+    { path = "module/src/native/realm_mail.rs", function = "a_waiting_parcel_keeps_its_items_dynflags", rung = "unit" },
+    { path = "migrator/src/plan.rs", function = "a_gift_brings_what_it_holds_and_a_picked_lockbox_stays_open", rung = "unit" },
     { path = "module/src/items/lockpicking.rs", function = "a_lock_opens_to_the_casters_skill_plus_the_spells_bonus", rung = "unit" },
     { path = "module/src/items/lockpicking.rs", function = "a_skeleton_key_opens_with_its_own_bonus_alone", rung = "unit" },
     { path = "module/src/items/lockpicking.rs", function = "a_locks_own_key_opens_it_and_another_item_does_not", rung = "unit" },
@@ -65,28 +72,10 @@ symbol = "WorldSession::HandleUseItemOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "Mail refuses a wrapped gift and the Auction House will not list one. vmangos sends and sells it wrapped, so a gift reaches another Character only through a trade."
-path = "module/src/mail.rs"
-symbol = "detach_item"
-evidence = "game_mail, game_auction and their cross-Shard parcels have no column for game_item_dynflags; the gift entry alone would lose the Item inside."
-
-[[known_gaps]]
-description = "A picked Practice Lock (6712) or Lucius's Lockbox (7869), which hold no loot, arrives locked again when mailed or sold at the Auction House; vmangos keeps ITEM_DYNFLAG_UNLOCKED on it."
-path = "module/src/mail.rs"
-symbol = "detach_item"
-evidence = "A Mail row stores an ItemSnapshot and the Item is made again under a new guid."
-
-[[known_gaps]]
 description = "Pick Lock cannot open the lockbox a trade partner puts in the slot that will not be traded; the cast is refused."
 path = "module/src/native/cast.rs"
 symbol = "route_for"
 evidence = "vmangos Spell::CheckCast accepts TARGET_FLAG_TRADE_ITEM for an OPEN_LOCK spell; only an own item target reaches the lock Gate."
-
-[[known_gaps]]
-description = "A trade window shows a wrapped gift without its wrapper's name or wrapped state."
-path = "crates/lyracore-shared/src/trade.rs"
-symbol = "encode_offer"
-evidence = "vmangos SendUpdateTrade writes the wrapped flag and ITEM_FIELD_GIFTCREATOR for each slot; OfferSlot has neither."
 
 [[known_gaps]]
 description = "No cast needs its tool: Pick Lock works without Thieves' Tools. 686 spells of build 5875 or earlier name a tool in totem1."
@@ -95,10 +84,10 @@ symbol = "check_cast_gates"
 evidence = "vmangos Spell::CheckItems answers SPELL_FAILED_ITEM_GONE or ITEM_NOT_READY without the Totem item; game_spell has no totem columns."
 
 [[known_gaps]]
-description = "Character Migration drops the unlocked and wrapped state of an item, so a migrated gift arrives with nothing inside and a picked lockbox arrives locked."
-path = "migrator/src/plan.rs"
-symbol = "items"
-evidence = "The migrator reads only the soulbound bit of item_instance.flags and does not read character_gifts."
+description = "A migrated gift names its holder as the wrapper when the wrapper migrates after it or not at all. The Migration Source names the wrapper."
+path = "module/src/character_migration.rs"
+symbol = "migrated_dynflags"
+evidence = "A source wrapper resolves only to a Character already migrated, and the client shows a gift only with a wrapper."
 
 [[known_gaps]]
 description = "The Operator Content API and Package Deltas cannot name the gift a wrapping paper makes, so an Operator-made or Package-made paper wraps nothing."

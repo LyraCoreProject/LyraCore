@@ -78,6 +78,7 @@ rerun never brings back a Character that its player deleted.
 | Items | Vanilla slots 0 to 62 and keyring slots 81 to 112 keep their address. Bag contents use the flat bag-content slot of their bag. |
 | Bank bags, large bags | This model has no bank bag slots and addresses 18 slots in each bag. A bank bag, its contents and Items past slot 18 of a bag move to the first free bank, backpack or bag slot whose bag can hold them, or the Character is refused. |
 | Item state | Entry, stack, durability (capped at the template), permanent enchantment, random property and soulbound. A Letter Copy gets its own Item Text row. |
+| Picked locks, wrapped gifts | Kept. A gift brings what its `character_gifts` row holds, with durability capped at that Item's template. Its wrapper is the migrated Character, or the holder when the wrapper is not migrated yet. A gift without a row arrives empty, with a finding. |
 | Spells | Kept. A spell that is a talent rank becomes a talent row at its highest rank instead; world entry relearns the rank spell. Spent points cannot exceed the level's points. |
 | Skills, action buttons | Kept. First login adds a missing combat skill at the level cap, as for any existing Character. Buttons are 0 to 119. |
 | Ammunition, action bar toggles | The chosen ammunition (`ammo_id`) and the extra action bars (`action_bars`) are kept. |
@@ -156,5 +157,4 @@ with other `--account` names does not join. The guild event log does not migrate
 
 Health starts full and power starts at its class default at the first world entry. The Character
 does not see the opening cinematic. GM levels, Auras, cooldowns, Instance bindings, temporary
-enchantments and item charges do not migrate. A picked lockbox arrives locked and a wrapped gift
-arrives with nothing inside.
+enchantments and item charges do not migrate.

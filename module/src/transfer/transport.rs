@@ -205,6 +205,7 @@ pub(crate) fn export_rows(
 ) -> Result<Vec<TableRows>, String> {
     let mut payload = export_rows_via(ctx, character_guid, crate::CHARACTER_OWNED_TRANSFERS)?;
     super::mail_text::export(ctx, &mut payload)?;
+    super::mail_dynflags::export(ctx, &mut payload)?;
     legacy_item_rows::mark_current(&mut payload);
     Ok(payload)
 }
@@ -261,6 +262,7 @@ pub(crate) fn import_rows(
 ) -> Result<(), String> {
     let mut payload = legacy_item_rows::prepare(payload)?;
     super::mail_text::import(ctx, &mut payload)?;
+    super::mail_dynflags::import(ctx, &mut payload)?;
     let mut guids = std::collections::BTreeSet::new();
     if let Some(entry) = payload
         .iter()

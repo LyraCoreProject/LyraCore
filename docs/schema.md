@@ -926,6 +926,10 @@ the delivery instant of an undelivered Mail and at the expiry of every other Mai
 returns a Character's Mail that still carries an item, in place, and deletes every other Mail with
 its copper. `game_mail_arrival` is the Mail Arrival event, reaped by the event GC.
 
+`game_mail_dynflags` holds the `game_item_dynflags` state of an attached Item: a picked lock or a
+gift's contents. The row goes when the Item is taken or the Mail is removed. A Transfer adds it to
+the payload only when a departing Mail has one, and a Mail Parcel carries it in its own variant.
+
 `game_item_text` is a Letter Copy's durable text, keyed by its mail id narrowed to u32.
 `mail_text::apply_copy_text` sets the COPIED bit and files the row in one reducer, so a Mail and
 its item text always agree. The row outlives the Mail. Its END-appended `letters` counts the Plain
@@ -972,9 +976,9 @@ row `(quality + 1) * 2`. Only the importer writes both.
 ### Auctions (`module/src/auction.rs`)
 
 `game_auction_house` is the public `AuctionHouse.dbc` catalogue. It resolves an auctioneer's house
-and economic policy through its imported faction. In `game_auction`, the item columns are the
-complete item-instance snapshot while no inventory row exists, and the house and rate columns keep
-the policy from listing time. `game_auction_operation_receipt` makes a repeated sell request
+and economic policy through its imported faction. In `game_auction`, the item columns and
+`game_auction_dynflags` (keyed by listing operation id) are the complete item-instance snapshot
+while no inventory row exists, and the house and rate columns keep the policy from listing time. `game_auction_operation_receipt` makes a repeated sell request
 idempotent and keeps the snapshot for expiry. `game_auction_expiry` is a private one-shot schedule
 at the listing's original deadline; it returns an unbid item or settles a winning bid, then does
 nothing when replayed. Native requests create no `game_auction_hold`, `game_auction_bid_hold` or
@@ -1113,9 +1117,8 @@ Item. It is private and Character-owned; deleting the Item deletes it.
 
 `game_item_dynflags` (`module/src/items/dynflags.rs`) holds what an Item's `ITEM_FIELD_FLAGS` adds
 to its binding: that it was picked open, or that it is a gift, with the entry inside and who wrapped
-it. No row means neither. A gift is the same Item under its gift entry until it is opened. Trade and
-buyback keep the row. Mail and the Auction House cannot, so they refuse a gift, and a picked item
-with no loot arrives locked when they carry it.
+it. No row means neither. A gift is the same Item under its gift entry until it is opened. Trade,
+buyback, Mail and the Auction House keep this state; only a trade renames the wrapper, to the giver.
 
 `game_gameobject_ritual` (`module/src/gameobject.rs`) holds a type-18 template's vmangos
 summoning-ritual data: the participants it needs, the spell its owner then casts, the channel spell

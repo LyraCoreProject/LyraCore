@@ -1178,6 +1178,16 @@ no lock type.
 `game_item_dynflags` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. An older destination refuses a
 blob that names it, so update every World Shard before moving active World Sessions.
 
+### Mail and Listing dynflags migration
+
+`game_mail_dynflags` and `game_auction_dynflags` are new tables, so World Sessions stay connected.
+No reimport or `debug_repair_after_publish` is needed.
+
+Update every Shard of a split Realm together. An older Realm Shard or World Shard cannot read a
+Mail Parcel or Listing request whose Item has dynflags: the call resends until that Shard is
+published. An older destination refuses a Transfer whose Mail has them. A Character Migration plan
+written before this release reads as nothing unlocked or wrapped.
+
 ### Party area Aura migration
 
 The private `game_area_aura_source` and `game_area_aura_copy` tables start empty. Run
