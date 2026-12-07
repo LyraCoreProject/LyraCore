@@ -191,7 +191,7 @@ fn resolve_in_pass(
         ..
     } = *request;
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
-    let _link = TriggerLink::enter(ctx.timestamp, spell_id, false)?;
+    let _link = TriggerLink::enter(ctx.timestamp, spell_id, false, 0)?;
 
     let mut caster = crate::helpers::live_entity(ctx, caster_guid)
         .map_err(|_| format!("caster {caster_guid} not in world"))?;
@@ -312,10 +312,12 @@ fn resolve_in_pass(
 pub(crate) enum CastOrigin {
     Direct(CastPhase),
     Triggered,
-    /// A Proc or periodic trigger of an Aura; `source_spell` is the Aura's spell.
+    /// A Proc or periodic trigger of an Aura; `source_spell` is the Aura's spell, and
+    /// `raising_spell` the Spell whose hit raised a Proc Trigger, zero for none.
     AuraTriggered {
         source_spell: u32,
         periodic: bool,
+        raising_spell: u32,
     },
     DeadCreatureCallbackTriggered,
     ChanceOnHit,
@@ -371,6 +373,13 @@ impl CastOrigin {
                 .spell_id()
                 .find(source_spell)
                 .is_some_and(|source| source.proc_flags != 0)
+    }
+
+    fn raising_spell(self) -> u32 {
+        match self {
+            Self::AuraTriggered { raising_spell, .. } => raising_spell,
+            _ => 0,
+        }
     }
 
     fn allows_dead_self(self) -> bool {
@@ -771,7 +780,7 @@ impl ImmuneRefusals {
 // vmangos Spell::DoAllEffectOnTarget: a refused harmful spell still procs and draws the unit in.
 fn answer_whole_refusals(
     ctx: &ReducerContext,
-    immunity: &ImmuneRefusals,
+    targets: &CastTargets,
     caster_guid: u64,
     origin: CastOrigin,
     spell: &LoadedSpell,
@@ -780,9 +789,11 @@ fn answer_whole_refusals(
     if !crate::spell::spell_is_harmful(hdr, effects) {
         return;
     }
-    for t in immunity.whole_refusals() {
+    for t in targets.immunity.whole_refusals() {
         if origin.can_trigger(hdr) {
-            crate::spell::proc::run_immune_proc_pass(ctx, caster_guid, t, hdr.spell_id);
+            // vmangos swaps a later unit's melee flag before it handles an immunity.
+            let secondary = targets.is_secondary(t);
+            crate::spell::proc::run_immune_proc_pass(ctx, caster_guid, t, hdr.spell_id, secondary);
         }
         if t != caster_guid && !matches!(origin, CastOrigin::AuraTriggered { .. }) {
             engage_refusing_unit(ctx, caster_guid, t);
@@ -990,9 +1001,20 @@ impl<'a> CastTargets<'a> {
             return;
         };
         if self.answered.insert(t) {
-            let triggered = self.origin.is_triggered();
-            let hdr = &self.spell.header;
-            answer_weapon_roll(self.ctx, self.caster_guid, t, roll, ranged, hdr, triggered);
+            let hit = (!self.origin.is_triggered()).then(|| {
+                let source = if ranged {
+                    crate::combat::HitSource::Ranged
+                } else {
+                    crate::combat::HitSource::MeleeSpell
+                };
+                let hit = crate::combat::Hit::spell(source, self.spell.header.spell_id, false);
+                if self.is_secondary(t) {
+                    hit.as_secondary_target()
+                } else {
+                    hit
+                }
+            });
+            answer_weapon_roll(self.ctx, self.caster_guid, t, roll, hit);
         }
     }
 
@@ -1021,6 +1043,11 @@ impl<'a> CastTargets<'a> {
 
     fn roll(&self, t: u64) -> AttackOutcome {
         self.rolls.get(&t).copied().unwrap_or(AttackOutcome::Normal)
+    }
+
+    /// vmangos `m_targetNum > 1`: the unit is not the first the cast reached.
+    fn is_secondary(&self, t: u64) -> bool {
+        self.units.first().is_some_and(|&first| first != t)
     }
 
     /// The crit a weapon roll decided for the target, or `None` when its hit rolls its own crit.
@@ -1171,6 +1198,7 @@ fn run_spell_effects(
                             triggered,
                             targets.weapon_crit(t),
                             request.item_target,
+                            targets.is_secondary(t),
                         )
                     }
                 };
@@ -1194,7 +1222,7 @@ fn run_spell_effects(
     let in_flight = flights.launch(ctx);
     targets.answer_rest();
     targets.refund_avoided_cost();
-    answer_whole_refusals(ctx, &targets.immunity, caster_guid, origin, spell);
+    answer_whole_refusals(ctx, &targets, caster_guid, origin, spell);
     // Spend after every effect has read the points; vmangos keeps them when a finisher misses.
     if hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0
         && !targets.roll(target_guid).refuses_spell()
@@ -1522,31 +1550,25 @@ fn hit_roll(
 }
 
 /// The reacts and unlanded procs a weapon roll arms, as vmangos `Spell::DoAllEffectOnTarget`.
+/// `hit` is the weapon roll's proc hit, `None` for a triggered cast, which raises no proc.
 fn answer_weapon_roll(
     ctx: &ReducerContext,
     caster_guid: u64,
     target_guid: u64,
     roll: AttackOutcome,
-    ranged: bool,
-    spell: &Spell,
-    triggered: bool,
+    hit: Option<crate::combat::Hit>,
 ) {
     let entities = ctx.db.game_world_entity();
     if entities.guid().find(caster_guid).is_none() || entities.guid().find(target_guid).is_none() {
         return;
     }
     arm_avoidance_reacts(ctx, caster_guid, target_guid, roll);
-    if !triggered {
-        let source = if ranged {
-            crate::combat::HitSource::Ranged
-        } else {
-            crate::combat::HitSource::MeleeSpell
-        };
+    if let Some(hit) = hit {
         crate::spell::proc::run_unlanded_proc_pass(
             ctx,
             caster_guid,
             target_guid,
-            &crate::combat::Hit::spell(source, spell.spell_id, false),
+            &hit,
             roll,
             (0, 0),
         );
@@ -1669,6 +1691,7 @@ pub(crate) fn cast_unseen_on_self(
     .map_err(String::from)
 }
 
+/// `raising_spell` is the Spell whose hit raised the Proc Trigger casting it, zero for none.
 pub(crate) fn cast_aura_triggered(
     ctx: &ReducerContext,
     source_spell: u32,
@@ -1676,15 +1699,16 @@ pub(crate) fn cast_aura_triggered(
     spell_id: u32,
     level: u8,
     target_guid: u64,
+    raising_spell: u32,
 ) -> Result<(), CastGateRefusal> {
     cast_aura_trigger(
         ctx,
-        source_spell,
-        caster_guid,
-        spell_id,
-        level,
-        target_guid,
-        false,
+        &CastRequest::new(caster_guid, spell_id, level, target_guid),
+        CastOrigin::AuraTriggered {
+            source_spell,
+            periodic: false,
+            raising_spell,
+        },
     )
 }
 
@@ -1699,34 +1723,22 @@ pub(crate) fn cast_periodic_trigger(
 ) -> Result<(), CastGateRefusal> {
     cast_aura_trigger(
         ctx,
-        source_spell,
-        caster_guid,
-        spell_id,
-        level,
-        target_guid,
-        true,
+        &CastRequest::new(caster_guid, spell_id, level, target_guid),
+        CastOrigin::AuraTriggered {
+            source_spell,
+            periodic: true,
+            raising_spell: 0,
+        },
     )
 }
 
 fn cast_aura_trigger(
     ctx: &ReducerContext,
-    source_spell: u32,
-    caster_guid: u64,
-    spell_id: u32,
-    level: u8,
-    target_guid: u64,
-    periodic: bool,
+    request: &CastRequest,
+    origin: CastOrigin,
 ) -> Result<(), CastGateRefusal> {
-    let spell = LoadedSpell::load(ctx, spell_id)?;
-    cast_triggered_with_origin(
-        ctx,
-        &CastRequest::new(caster_guid, spell_id, level, target_guid),
-        &spell,
-        CastOrigin::AuraTriggered {
-            source_spell,
-            periodic,
-        },
-    )
+    let spell = LoadedSpell::load(ctx, request.spell_id)?;
+    cast_triggered_with_origin(ctx, request, &spell, origin)
 }
 
 pub(crate) fn cast_chance_on_hit(
@@ -1757,6 +1769,7 @@ fn cast_triggered_with_origin(
         ctx.timestamp,
         request.spell_id,
         origin.raised_by_proc(ctx, &spell.header),
+        origin.raising_spell(),
     )?;
     let caster = ctx
         .db
@@ -4138,6 +4151,7 @@ mod launch_packet_tests {
         CastOrigin::AuraTriggered {
             source_spell: 13810,
             periodic: true,
+            raising_spell: 0,
         }
     }
 
@@ -4168,6 +4182,7 @@ mod launch_packet_tests {
         let proc = CastOrigin::AuraTriggered {
             source_spell: 13810,
             periodic: false,
+            raising_spell: 0,
         };
         assert!(proc.sends_launch(&dummy));
         assert!(CastOrigin::Triggered.sends_launch(&dummy));

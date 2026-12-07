@@ -3,8 +3,8 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_DAMAGE_DONE_PCT, A_SEAL, CAST_FLAG_ALWAYS_HIT, E_JUDGEMENT, P_SCHOOL_MASK, T_SELF,
-    T_TARGET_ENEMY,
+    A_INERT, A_MOD_DAMAGE_DONE_PCT, A_PROC_TRIGGER, A_SEAL, CAST_FLAG_ALWAYS_HIT, E_JUDGEMENT,
+    P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
 use support::Standalone;
 
@@ -15,6 +15,16 @@ const DAMAGE_DONE_BUFF: u32 = 5090400;
 const SEAL: u32 = 5090401;
 const JUDGEMENT: u32 = 5090402;
 const HOLY_AND_SHADOW: i32 = 2 | 32;
+const MELEE_ABILITY_PROC: u32 = 5090403;
+const MELEE_ABILITY_STACK: u32 = 5090404;
+const HARMFUL_SPELL_PROC: u32 = 5090405;
+const HARMFUL_SPELL_STACK: u32 = 5090406;
+// vmangos PROC_FLAG_DEAL_MELEE_ABILITY and PROC_FLAG_DEAL_HARMFUL_SPELL.
+const DEAL_MELEE_ABILITY: u32 = 0x10;
+const DEAL_HARMFUL_SPELL: u32 = 0x1_0000;
+const SPELL_FAMILY_PALADIN: u8 = 10;
+// vmangos CF_PALADIN_SEALS, which of the Seals that hold A_SEAL only Seal of Righteousness has.
+const CF_PALADIN_SEALS: u64 = 0x0800_0000;
 
 fn stage() -> (Standalone, u64) {
     let mut shard = Standalone::start("spell-damage-done");
@@ -124,6 +134,93 @@ fn damage_from(shard: &Standalone, wolf: u64, spell_id: u32) -> u32 {
         .parse()
         .unwrap();
     WOLF_HEALTH - health
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_judgement_of_righteousness_raises_the_melee_ability_flag_and_another_judgement_does_not() {
+    let (shard, wolf) = stage();
+    proc_aura(
+        &shard,
+        MELEE_ABILITY_PROC,
+        DEAL_MELEE_ABILITY,
+        MELEE_ABILITY_STACK,
+    );
+    proc_aura(
+        &shard,
+        HARMFUL_SPELL_PROC,
+        DEAL_HARMFUL_SPELL,
+        HARMFUL_SPELL_STACK,
+    );
+
+    shard.assert_call("debug_cast_at", &["1", &SEAL.to_string(), "1"]);
+    assert!(damage_from(&shard, wolf, JUDGEMENT) > 0);
+    assert_eq!(stacks(&shard, MELEE_ABILITY_STACK), 0);
+    assert_eq!(stacks(&shard, HARMFUL_SPELL_STACK), 1);
+
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET family_name = {SPELL_FAMILY_PALADIN}, \
+         family_flags = {CF_PALADIN_SEALS} WHERE spell_id = {SEAL}"
+    ));
+    shard.assert_call("debug_cast_at", &["1", &SEAL.to_string(), "1"]);
+    assert!(damage_from(&shard, wolf, JUDGEMENT) > 0);
+    assert_eq!(
+        stacks(&shard, MELEE_ABILITY_STACK),
+        1,
+        "vmangos DoAllEffectOnTarget gives Judgement of Righteousness the melee ability flag"
+    );
+    assert_eq!(stacks(&shard, HARMFUL_SPELL_STACK), 1);
+}
+
+/// The Character holds a Proc on `proc_flags` that always adds a stack of `stack_spell` to it.
+fn proc_aura(shard: &Standalone, spell_id: u32, proc_flags: u32, stack_spell: u32) {
+    let proc_name = format!("Judgement proc fixture {spell_id}");
+    let stack_name = format!("Judgement proc stack fixture {stack_spell}");
+    shard.insert_rows(
+        "game_spell",
+        &[
+            &[
+                ("spell_id", &spell_id),
+                ("name", &proc_name),
+                ("duration_ms", &600_000),
+                ("gcd_ms", &0),
+                ("proc_flags", &proc_flags),
+                ("proc_chance", &100u8),
+            ],
+            &[
+                ("spell_id", &stack_spell),
+                ("name", &stack_name),
+                ("duration_ms", &600_000),
+                ("gcd_ms", &0),
+                ("max_stacks", &10u8),
+            ],
+        ],
+    );
+    for (id, kind, trigger_spell) in [
+        (spell_id, A_PROC_TRIGGER, stack_spell),
+        (stack_spell, A_INERT, 0),
+    ] {
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(id, 0)),
+                ("spell_id", &id),
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("trigger_spell", &trigger_spell),
+            ],
+        );
+    }
+    shard.assert_call("debug_cast_at", &["1", &spell_id.to_string(), "1"]);
+}
+
+fn stacks(shard: &Standalone, spell_id: u32) -> u32 {
+    shard
+        .query_rows(&format!(
+            "SELECT stacks FROM game_aura WHERE target_guid = {PLAYER} AND spell_id = {spell_id}"
+        ))
+        .first()
+        .map_or(0, |row| row["stacks"].parse().unwrap())
 }
 
 #[test]
