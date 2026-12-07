@@ -36,6 +36,7 @@ pub(crate) fn area_may_harm(
         (caster.unit_flags, by.is_some()),
         (target.unit_flags, of.is_some()),
     ) || immune_to_area(ctx, target)
+        || (target.is_player() && target.godmode)
     {
         return false;
     }
@@ -43,6 +44,24 @@ pub(crate) fn area_may_harm(
     let to_target = reaction(ctx, (caster, by), (target, of), dueling);
     let to_caster = reaction(ctx, (target, of), (caster, by), dueling);
     attack_allowed(by, of, to_target, to_caster, dueling)
+}
+
+/// The unit flags of vmangos `Unit::IsTargetableBy` that refuse a harmful spell, single or area.
+pub(crate) fn flags_allow_harm(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target: &WorldEntity,
+) -> bool {
+    targetable_by(
+        (
+            caster.unit_flags,
+            crate::pvp::affecting_character(ctx, caster).is_some(),
+        ),
+        (
+            target.unit_flags,
+            crate::pvp::affecting_character(ctx, target).is_some(),
+        ),
+    )
 }
 
 /// vmangos `SPELL_TARGETS_FRIENDLY`: whether a friendly area spell of `caster` helps `target`.

@@ -1,8 +1,6 @@
 use lyracore_shared::constants::starter_item::{CLASS_WEAPON, MAINHAND_SLOT};
 use lyracore_shared::item_property::COMBAT_SPELL;
-use lyracore_shared::spell::taxonomy::{
-    E_ADD_EXTRA_ATTACKS, T_AREA_ENEMY, T_CHAIN_ENEMY, T_TARGET_ENEMY,
-};
+use lyracore_shared::spell::taxonomy::{harms_units, E_ADD_EXTRA_ATTACKS};
 use spacetimedb::{log, table, ReducerContext};
 
 use crate::form::CombatProfile;
@@ -166,7 +164,7 @@ fn helps_wielder(is_negative: bool, effect_targets: impl IntoIterator<Item = u8>
     !is_negative
         && effect_targets
             .into_iter()
-            .all(|target| !matches!(target, T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY))
+            .all(|target| !harms_units(target))
 }
 
 // vmangos CanUseEquippedWeapon: natural attacks set weapons aside and Disarm takes the main hand.
@@ -370,11 +368,14 @@ mod tests {
 
     #[test]
     fn a_helpful_spell_lands_on_the_wielder_unless_an_effect_aims_at_an_enemy() {
-        use lyracore_shared::spell::taxonomy::T_SELF;
+        use lyracore_shared::spell::taxonomy::{
+            T_AREA_ENEMY, T_CONE_ENEMY, T_SELF, T_TARGET_ENEMY,
+        };
         // Holy Strength buffs the wielder; Life Steal drains the victim though no aura marks it.
         assert!(helps_wielder(false, [T_SELF]));
         assert!(!helps_wielder(false, [T_TARGET_ENEMY]));
         assert!(!helps_wielder(false, [T_SELF, T_AREA_ENEMY]));
+        assert!(!helps_wielder(false, [T_SELF, T_CONE_ENEMY]));
         assert!(!helps_wielder(true, [T_SELF]));
     }
 

@@ -539,25 +539,23 @@ fn crosses_refresh(from_micros: i64, to_micros: i64) -> bool {
 
 /// The target rules of vmangos `DynamicObjectUpdater::VisitHelper`, before its sight check.
 fn admits(ctx: &ReducerContext, caster: &WorldEntity, unit: &WorldEntity, helpful: bool) -> bool {
+    if !unit.is_player()
+        && (crate::combat::immune_to_area(ctx, unit)
+            || crate::creatures::eventai::movement::returning_home(ctx, unit.guid))
+    {
+        return false;
+    }
+    if !helpful {
+        // `area_may_harm` refuses a Character in godmode.
+        return crate::combat::area_may_harm(ctx, caster, unit);
+    }
     let owner_guid = if caster.owner_guid != 0 {
         caster.owner_guid
     } else {
         caster.guid
     };
-    if unit.is_player() {
-        if unit.godmode && unit.guid != owner_guid {
-            return false;
-        }
-    } else if crate::combat::immune_to_area(ctx, unit)
-        || crate::creatures::eventai::movement::returning_home(ctx, unit.guid)
-    {
-        return false;
-    }
-    if helpful {
-        crate::combat::area_may_help(ctx, caster, unit)
-    } else {
-        crate::combat::area_may_harm(ctx, caster, unit)
-    }
+    !(unit.is_player() && unit.godmode && unit.guid != owner_guid)
+        && crate::combat::area_may_help(ctx, caster, unit)
 }
 
 /// vmangos checks the line from the DynamicObject to the unit for a Character's area only.

@@ -1121,6 +1121,12 @@ by its first rank. Higher ranks take the first rank's rate through `game_spell_c
 row means no charge limit. It is private. The `spellmeta` dump family loads it, and packages cannot
 claim it.
 
+`game_spell_cone` (`module/src/spell/tables.rs`) carries the vmangos `spell_cone` row: the width
+in degrees of a `T_CONE_ENEMY` spell, behind the caster when negative. A cone without a row is 60
+degrees wide. `turn_degrees` turns the cone counterclockwise from the caster's facing: the importer
+gives the eight Shadow Bolt Whirl spells vmangos's 120 degree arcs, turned in 45 degree steps, in
+place of their `spell_cone` rows. It is private. The `spellmeta` dump family loads it, and packages cannot claim it.
+
 `game_spell_target_position` (`module/src/spell/tables.rs`) carries the vmangos
 `spell_target_position` row: the map and point of a spell aimed at TARGET_LOCATION_DATABASE (17).
 Only a [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` reads it. It is private.
@@ -1647,10 +1653,11 @@ delays, and the next delay overwrites the row.
 
 `game_spell.max_affected_targets` is the source `MaxAffectedTargets`, kept verbatim. An instant
 area effect of a spell with a nonzero value reaches at most that many units. The cast's target is
-always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` does. A capped
-effect picks its units once, when the cast lands and before any effect runs; it later reaches only
-those units, so a picked unit that dies is not replaced and a unit that walks in is not added. One
-draw per cast ranks the units, so effects that select the same units keep the same ones. A chain
+always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` does. Every
+effect, capped or not, selects its units once, when the cast lands and before any effect runs, as
+vmangos `FillTargetMap` fills a cast's target map once; it later reaches only those units, so a
+picked unit that dies is not replaced and a unit that walks in is not added. One draw per cast
+ranks the units, so effects that select the same units keep the same ones. A chain
 effect stops at its jump count instead. A Ground Area has no cap, as vmangos
 `DynamicObject::Update` has none.
 
@@ -1681,6 +1688,15 @@ The effect targets that select units in an area:
 - `T_TARGET_GROUP_CLASS` (14, target 61): the members of the selected Character's whole Group that
   share its class, measured from that Character, that the caster is not hostile to. Without a
   Group, the selected unit alone.
+- `T_CONE_ENEMY` (18, targets 24 and 54): units the caster may attack within the radius of the
+  caster and inside the cone its `game_spell_cone` row draws around its facing.
+- `T_AREA_ENEMY_AT_CASTER` (19, target 36): units the caster may attack within the radius of the
+  caster, whatever unit the cast names.
+
+Targets 4, 5, 11, 18 and 19 skip a unit the caster has no line of sight to, unless the spell has
+`SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT`: one ray for each unit that passes the other checks. The
+attack rule of targets 4, 6, 18 and 19 skips a Character in godmode, where vmangos skips a game
+master.
 
 For these three targets the radius is the effect's radius, or the spell's maximum range when the
 effect has none, as vmangos `SetTargetMap`. Chain Heal has no radius, so its jumps come from units

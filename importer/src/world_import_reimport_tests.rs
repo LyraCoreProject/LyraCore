@@ -329,6 +329,7 @@ fn a_spellmeta_reimport_replaces_proc_events_below_spell_50_000_and_every_other_
         &[
             below("game_spell_proc_event", "spell_id", FIXTURE_SPELL_ID_FLOOR),
             over("game_spell_chain", "spell_id", 14_000_001),
+            over("game_spell_cone", "spell_id", 14_000_001),
             over("game_spell_learn", "id", 14_000_001),
             over("game_enchant_proc_rate", "spell_id", 14_000_001),
             over("game_spell_enchant_charges", "spell_id", 14_000_001),
