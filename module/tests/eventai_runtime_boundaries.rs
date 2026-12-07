@@ -1,6 +1,6 @@
 mod support;
 
-use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::fixture_ids::{FLIGHT_MASTER_ENTRY, TEST_WOLF_ENTRY};
 use support::{poll_until, Standalone, POLL_TIMEOUT};
 
 #[test]
@@ -51,6 +51,62 @@ fn obsolete_callbacks_leave_replacement_summons_and_living_summons_expire_natura
             "SELECT * FROM game_creature_ai_summon_origin WHERE creature_guid = {natural}"
         ))
         .is_empty());
+}
+
+// vmangos CreatureEventAI runs the summon script command, which names its own TempSummonType.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_eventai_summon_keeps_the_despawn_type_its_instruction_names() {
+    let mut standalone = Standalone::start("eventai-summon-type");
+    standalone.publish_module();
+    standalone.assert_call("claim_operator", &[]);
+    standalone.assert_call("debug_spawn_player_entity", &["1"]);
+    // With no time, the unnamed type would remove the summon at its first check.
+    let rules = format!(
+        "1,spawn,100,4294967295,once,all,ordinary,\
+         spawn-at-actor:{TEST_WOLF_ENTRY}:self:0:with-corpse"
+    );
+    standalone.assert_call(
+        "import_creature_ai_definitions",
+        &[
+            &serde_json::to_string(&lyracore_shared::eventai::encode_definition(
+                &format!("entry:{FLIGHT_MASTER_ENTRY}"),
+                &rules,
+            ))
+            .unwrap(),
+        ],
+    );
+    standalone.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &FLIGHT_MASTER_ENTRY.to_string(), "2"],
+    );
+    let expiry = || {
+        standalone.query_rows(
+            "SELECT creature_guid, remaining_ms FROM game_creature_ai_summon_expiry \
+             WHERE lifetime_ms = 0",
+        )
+    };
+    let summon = expiry().remove(0)["creature_guid"].clone();
+    let dead = || {
+        standalone
+            .query_rows(&format!(
+                "SELECT dead FROM game_world_entity WHERE guid = {summon}"
+            ))
+            .first()
+            .map(|row| row["dead"] == "true")
+    };
+    assert_eq!(dead(), Some(false));
+
+    standalone.assert_call("debug_kill_creature", &["1", &summon]);
+
+    // The corpse time starts counting, so a lifetime check has run and kept the summon.
+    assert!(
+        poll_until(POLL_TIMEOUT, || expiry()
+            .iter()
+            .any(|row| row["remaining_ms"] != "0")),
+        "the dead summon never took the corpse time"
+    );
+    assert_eq!(dead(), Some(true), "the summon lost its corpse");
 }
 
 #[test]

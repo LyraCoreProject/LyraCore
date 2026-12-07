@@ -516,6 +516,8 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         }
         CreatureInstruction::Summon(_)
         | CreatureInstruction::SpawnAtActor(_)
+        | CreatureInstruction::RuledSummon(_)
+        | CreatureInstruction::RuledSpawnAtActor(_)
         | CreatureInstruction::SetRangedPosture(_)
         | CreatureInstruction::Movement(_)
         | CreatureInstruction::SetFacing(_) => {
@@ -923,6 +925,8 @@ fn instruction_uses_random(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::RandomEmote(_) => true,
         CreatureInstruction::Summon(summon) => random_target(summon.target),
         CreatureInstruction::SpawnAtActor(spawn) => random_target(spawn.target),
+        CreatureInstruction::RuledSummon(summon) => random_target(summon.target),
+        CreatureInstruction::RuledSpawnAtActor(spawn) => random_target(spawn.target),
         CreatureInstruction::RemoveAura(remove) => random_target(remove.target),
         CreatureInstruction::ThrowAiEvent(event) => random_target(event.target),
         CreatureInstruction::ScaleSelectedThreat(scale) => random_target(scale.target),
@@ -1358,6 +1362,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 z: row.z,
                 orientation: row.orientation,
                 lifetime_ms: row.lifetime_ms,
+                despawn: super::mobility::SummonDespawn::TimedOrCorpse,
             })
     }
 

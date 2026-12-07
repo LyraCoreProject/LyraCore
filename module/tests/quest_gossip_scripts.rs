@@ -14,6 +14,7 @@ const REWARD_SCRIPT: u32 = 5_117_002;
 const OPTION_SCRIPT: u32 = 5_117_003;
 const GREETING_SCRIPT: u32 = 5_117_004;
 const REFUSED_SCRIPT: u32 = 5_117_005;
+const SUMMON_SCRIPT: u32 = 5_117_006;
 const OPTION: u32 = 5_117_100;
 const GREETING_TEXT: u32 = 5_117_200;
 const DELAY_MS: u32 = 8000;
@@ -127,6 +128,93 @@ fn accept(shard: &Standalone, npc: u64) {
         "debug_accept_quest",
         &[CHARACTER, &npc.to_string(), &QUEST.to_string()],
     );
+}
+
+struct Summon {
+    lifetime_ms: u32,
+    despawn: &'static str,
+    // The generic script the summon starts with; 0 starts none.
+    script: u32,
+}
+
+impl Summon {
+    fn new(lifetime_ms: u32, despawn: &'static str) -> Self {
+        Self {
+            lifetime_ms,
+            despawn,
+            script: 0,
+        }
+    }
+}
+
+/// Accepts a quest whose script summons each creature beside `npc`; returns their guids in order.
+/// Each lifetime must differ: it is what tells the summons apart.
+fn script_summons<const N: usize>(
+    shard: &Standalone,
+    npc: u64,
+    summons: [Summon; N],
+    child_scripts: &[(ScriptTable, u32, String)],
+) -> [String; N] {
+    let at = shard
+        .query_rows(&format!(
+            "SELECT x, y, z FROM game_world_entity WHERE guid = {npc}"
+        ))
+        .remove(0);
+    let steps = summons
+        .iter()
+        .enumerate()
+        .map(|(order, summon)| {
+            format!(
+                "~0,0,{},source>optional-selected,summon:{SCENARIO_QUESTGIVER_ENTRY}:\
+                 {}:0:0:{}:{}:{}:0:{}:0:0:0:0:{}:0",
+                order + 1,
+                summon.lifetime_ms,
+                at["x"],
+                at["y"],
+                at["z"],
+                summon.despawn,
+                summon.script
+            )
+        })
+        .collect::<String>();
+    let mut scripts = vec![(
+        ScriptTable::QuestStart,
+        ACCEPT_SCRIPT,
+        format!("0,0,0,source>source,failure-policy:continue{steps}"),
+    )];
+    scripts.extend_from_slice(child_scripts);
+    quest_scripts(shard, ACCEPT_SCRIPT, 0);
+    load_scripts(shard, &scripts);
+
+    accept(shard, npc);
+
+    assert!(
+        poll_until(POLL_TIMEOUT, || summons.iter().all(|summon| expiries(
+            shard,
+            summon.lifetime_ms
+        )
+        .len()
+            == 1)),
+        "the script summoned nothing"
+    );
+    summons.map(|summon| expiries(shard, summon.lifetime_ms)[0]["creature_guid"].clone())
+}
+
+fn expiries(shard: &Standalone, lifetime_ms: u32) -> Vec<support::Row> {
+    shard.query_rows(&format!(
+        "SELECT creature_guid, remaining_ms FROM game_creature_ai_summon_expiry \
+         WHERE lifetime_ms = {lifetime_ms}"
+    ))
+}
+
+/// Whether the creature is dead, or `None` once it has left the world.
+fn dead(shard: &Standalone, guid: &str) -> Option<bool> {
+    shard
+        .query_rows(&format!(
+            "SELECT dead FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .first()
+        .map(|row| row["dead"] == "true")
 }
 
 #[test]
@@ -329,70 +417,158 @@ fn a_script_the_import_refused_runs_nothing() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_script_summon_that_dies_keeps_its_corpse_and_a_timed_one_goes_at_its_time() {
     const STAYING_MS: u32 = 300_000;
-    const TIMED_MS: u32 = 2_000;
     let (shard, npc) = stage("quest-script-summons");
-    let at = shard
-        .query_rows(&format!(
-            "SELECT x, y, z FROM game_world_entity WHERE guid = {npc}"
-        ))
-        .remove(0);
-    let summon = |order: u32, lifetime_ms: u32, despawn: &str| {
-        format!(
-            "0,0,{order},source>optional-selected,summon:{SCENARIO_QUESTGIVER_ENTRY}:\
-             {lifetime_ms}:0:0:{}:{}:{}:0:{despawn}:0:0:0:0:0:0",
-            at["x"], at["y"], at["z"]
-        )
-    };
+    let [staying, timed] = script_summons(
+        &shard,
+        npc,
+        [
+            Summon::new(STAYING_MS, "timed-or-dead"),
+            Summon::new(2_000, "timed"),
+        ],
+        &[],
+    );
+    shard.assert_call("debug_kill_creature", &[CHARACTER, &staying]);
+
+    assert!(
+        poll_until(POLL_TIMEOUT, || dead(&shard, &timed).is_none()),
+        "the timed summon outlived its time"
+    );
+    // A corpse counts down the 60 s corpse time, far below the summon's own five minutes.
+    assert!(
+        poll_until(POLL_TIMEOUT, || expiries(&shard, STAYING_MS).iter().any(
+            |row| { row["remaining_ms"].parse::<u32>().unwrap() <= 59_000 }
+        )),
+        "the dead summon never took the corpse time"
+    );
+    assert_eq!(
+        dead(&shard, &staying),
+        Some(true),
+        "the dead summon lost its corpse"
+    );
+}
+
+// vmangos CORPSE_DESPAWN, CORPSE_TIMED_DESPAWN and DEAD_DESPAWN count no time while alive.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summon_with_no_time_lives_until_it_dies_and_then_keeps_the_corpse_its_type_says() {
+    let (shard, npc) = stage("quest-script-summon-death-types");
+    let [at_death, corpse_timed, with_corpse, clock] = script_summons(
+        &shard,
+        npc,
+        [
+            Summon::new(1_000, "at-death"),
+            Summon::new(8_000, "corpse-timed"),
+            Summon::new(1_500, "with-corpse"),
+            Summon::new(4_000, "timed"),
+        ],
+        &[],
+    );
+    assert!(
+        poll_until(POLL_TIMEOUT, || dead(&shard, &clock).is_none()),
+        "the timed summon outlived its time"
+    );
+    for summon in [&at_death, &corpse_timed, &with_corpse] {
+        assert_eq!(
+            dead(&shard, summon),
+            Some(false),
+            "a summon counted a time its type does not count while it lives"
+        );
+        shard.assert_call("debug_kill_creature", &[CHARACTER, summon]);
+    }
+
+    assert!(
+        poll_until(POLL_TIMEOUT, || dead(&shard, &at_death).is_none()),
+        "CORPSE_DESPAWN kept a corpse"
+    );
+    assert_eq!(
+        dead(&shard, &corpse_timed),
+        Some(true),
+        "CORPSE_TIMED_DESPAWN lost its corpse before its time"
+    );
+    assert!(
+        poll_until(POLL_TIMEOUT, || dead(&shard, &corpse_timed).is_none()),
+        "CORPSE_TIMED_DESPAWN outlived its time after death"
+    );
+    assert_eq!(
+        dead(&shard, &with_corpse),
+        Some(true),
+        "DEAD_DESPAWN left before its corpse did"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_manual_summon_stays_until_its_script_despawns_it_and_a_timed_death_one_dies() {
+    let (shard, npc) = stage("quest-script-summon-manual");
+    let despawn_later = (
+        ScriptTable::Generic,
+        SUMMON_SCRIPT,
+        "0,0,0,source>source,failure-policy:continue\
+         ~10000,0,1,source>optional-selected,despawn-source:0"
+            .to_owned(),
+    );
+    let [manual, timed_death, clock] = script_summons(
+        &shard,
+        npc,
+        [
+            Summon {
+                script: SUMMON_SCRIPT,
+                ..Summon::new(2_000, "manual")
+            },
+            Summon::new(2_500, "timed-death"),
+            Summon::new(4_000, "timed"),
+        ],
+        &[despawn_later],
+    );
+
+    assert!(
+        poll_until(POLL_TIMEOUT, || dead(&shard, &clock).is_none()),
+        "the timed summon outlived its time"
+    );
+    assert_eq!(
+        dead(&shard, &manual),
+        Some(false),
+        "a manual summon left at its despawn delay"
+    );
+    assert!(
+        poll_until(POLL_TIMEOUT, || dead(&shard, &timed_death) == Some(true)),
+        "the summon did not die at its time and keep its corpse"
+    );
+    assert!(
+        poll_until(POLL_TIMEOUT, || dead(&shard, &manual).is_none()),
+        "the script's despawn left the manual summon in the world"
+    );
+    assert!(expiries(&shard, 2_000).is_empty());
+}
+
+// vmangos `Unit::HandleEmote`: emote 0 clears UNIT_NPC_EMOTESTATE.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_script_emote_of_zero_clears_the_state_a_creature_holds() {
+    const WORKING: u32 = 69;
+    let (shard, npc) = stage("quest-script-emote-clear");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET emote_state = {WORKING} WHERE guid = {npc}"
+    ));
     quest_scripts(&shard, ACCEPT_SCRIPT, 0);
     load_scripts(
         &shard,
         &[(
             ScriptTable::QuestStart,
             ACCEPT_SCRIPT,
-            format!(
-                "0,0,0,source>source,failure-policy:continue~{}~{}",
-                summon(1, STAYING_MS, "timed-or-dead"),
-                summon(3, TIMED_MS, "timed")
-            ),
+            "0,0,0,source>source,failure-policy:continue\
+             ~0,0,1,source>optional-selected,emote:0"
+                .to_owned(),
         )],
     );
 
     accept(&shard, npc);
 
-    let expiries = |lifetime_ms: u32| {
-        shard.query_rows(&format!(
-            "SELECT creature_guid, remaining_ms FROM game_creature_ai_summon_expiry \
-             WHERE lifetime_ms = {lifetime_ms}"
-        ))
-    };
     assert!(
-        poll_until(POLL_TIMEOUT, || expiries(STAYING_MS).len() == 1
-            && expiries(TIMED_MS).len() == 1),
-        "the script summoned nothing"
-    );
-    let staying = expiries(STAYING_MS)[0]["creature_guid"].clone();
-    let timed = expiries(TIMED_MS)[0]["creature_guid"].clone();
-    shard.assert_call("debug_kill_creature", &[CHARACTER, &staying]);
-
-    let in_world = |guid: &str| {
-        shard.query_rows(&format!(
-            "SELECT dead FROM game_world_entity WHERE guid = {guid}"
-        ))
-    };
-    assert!(
-        poll_until(POLL_TIMEOUT, || in_world(&timed).is_empty()),
-        "the timed summon outlived its time"
-    );
-    // A corpse counts down the 60 s corpse time, far below the summon's own five minutes.
-    assert!(
-        poll_until(POLL_TIMEOUT, || expiries(STAYING_MS).iter().any(|row| {
-            row["remaining_ms"].parse::<u32>().unwrap() <= 59_000
-        })),
-        "the dead summon never took the corpse time"
-    );
-    assert_eq!(
-        in_world(&staying)[0]["dead"],
-        "true",
-        "the dead summon lost its corpse"
+        poll_until(POLL_TIMEOUT, || shard.query_rows(&format!(
+            "SELECT emote_state FROM game_world_entity WHERE guid = {npc}"
+        ))[0]["emote_state"]
+            == "0"),
+        "the creature kept its emote state"
     );
 }

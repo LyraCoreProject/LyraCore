@@ -16,7 +16,6 @@ pub(crate) use lifecycle::{pass_decay, pass_gameobject_respawn, pass_respawn};
 
 pub(crate) use lifecycle::{
     corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
-    CREATURE_CORPSE_DECAY_MICROS,
 };
 
 #[table(

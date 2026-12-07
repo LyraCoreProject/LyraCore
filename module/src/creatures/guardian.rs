@@ -93,6 +93,7 @@ pub(crate) fn summon(
                     at.orientation
                 },
                 lifetime_ms: spell.duration_ms,
+                despawn: super::eventai::mobility::SummonDespawn::TimedOrCorpse,
             },
             level_roll,
         )?;

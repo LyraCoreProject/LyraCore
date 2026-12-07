@@ -102,6 +102,7 @@ pub(crate) fn summon_hostile(
             z: focus.z,
             orientation: focus.orientation,
             lifetime_ms: spell.duration_ms,
+            despawn: super::eventai::mobility::SummonDespawn::TimedOrCorpse,
         },
     )?;
     Ok(())

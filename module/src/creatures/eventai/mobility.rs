@@ -4,12 +4,11 @@ use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuratio
 use super::engine::EventAiWorld;
 use super::{
     ActionResult, CreatureInstruction, CreatureReactState, EventAiUnit, EventContext,
-    InstructionTarget, SummonLocation,
+    InstructionTarget, RuledSpawnAtActorInstruction, RuledSummonInstruction, SummonLocation,
 };
 use crate::{game_creature_ai_state, game_creature_template, game_world_entity};
 
 const SUMMON_CHECK_MS: u32 = 500;
-const CORPSE_MS: u32 = (crate::creatures::CREATURE_CORPSE_DECAY_MICROS / 1_000) as u32;
 use crate::creatures::population::SUMMON_LOW_BAND;
 const SUMMON_SEQUENCE_MASK: u64 = SUMMON_LOW_BAND - 1;
 
@@ -47,6 +46,16 @@ pub enum SummonDespawn {
     TimedCombatOrCorpse,
     /// A corpse vmangos leaves to decay: it goes at its time, once its loot is settled.
     Corpse,
+    /// vmangos CORPSE_DESPAWN: no time and no corpse.
+    AtDeath,
+    /// vmangos CORPSE_TIMED_DESPAWN: its time starts at death.
+    CorpseTimed,
+    /// vmangos DEAD_DESPAWN: no time; it goes with its corpse.
+    WithCorpse,
+    /// vmangos MANUAL_DESPAWN: no time; a despawn command removes it while it lives.
+    Manual,
+    /// vmangos TIMED_DEATH_AND_DEAD_DESPAWN: it dies at its time, once out of combat.
+    TimedDeath,
 }
 
 /// One lifetime check of a summon that is still in the world.
@@ -56,25 +65,46 @@ pub(crate) struct SummonCheck {
     pub engaged: bool,
     /// An open Loot Roll or a withheld item on the corpse.
     pub loot_open: bool,
+    /// How long this creature's corpse lies.
+    pub corpse_ms: u32,
     pub lifetime_ms: u32,
     pub remaining_ms: u32,
     pub elapsed_ms: u32,
 }
 
 impl SummonDespawn {
+    /// The rule a Relay step or an EventAI summon instruction names.
+    pub(crate) fn from_name(name: &str) -> Result<Self, String> {
+        Ok(match name {
+            "timed-or-dead" => Self::TimedOrDead,
+            "timed-or-corpse" => Self::TimedOrCorpse,
+            "timed" => Self::Timed,
+            "timed-out-of-combat" => Self::TimedOutOfCombat,
+            "at-death" => Self::AtDeath,
+            "corpse-timed" => Self::CorpseTimed,
+            "with-corpse" => Self::WithCorpse,
+            "manual" => Self::Manual,
+            "timed-combat-or-dead" => Self::TimedCombatOrDead,
+            "timed-combat-or-corpse" => Self::TimedCombatOrCorpse,
+            "timed-death" => Self::TimedDeath,
+            other => return Err(format!("unknown summon despawn rule: {other}")),
+        })
+    }
+
     /// The rule and the time left after the check, or `None` when the summon goes.
     pub(crate) fn after(self, check: SummonCheck) -> Option<(Self, u32)> {
         let SummonCheck {
             dead,
             engaged,
             loot_open,
+            corpse_ms,
             lifetime_ms,
             remaining_ms,
             elapsed_ms,
         } = check;
         let counted = remaining_ms.saturating_sub(elapsed_ms);
         let stays = |remaining_ms| (remaining_ms != 0).then_some((self, remaining_ms));
-        let corpse = |time_ms: u32| Some((Self::Corpse, time_ms.clamp(1, CORPSE_MS)));
+        let corpse = |time_ms: u32| Some((Self::Corpse, time_ms.min(corpse_ms).max(1)));
         let out_of_combat = || {
             summon_lifetime_after(engaged, lifetime_ms, remaining_ms, elapsed_ms)
                 .map(|remaining_ms| (self, remaining_ms))
@@ -90,11 +120,17 @@ impl SummonDespawn {
         match (self, dead) {
             (Self::Corpse, _) if counted == 0 && loot_open => Some((self, 0)),
             (Self::Corpse, _) | (Self::Timed, false) => stays(counted),
-            (Self::TimedOrCorpse | Self::TimedCombatOrCorpse, true) => None,
-            (Self::TimedOrDead, true) => corpse(CORPSE_MS),
+            (Self::TimedOrCorpse | Self::TimedCombatOrCorpse | Self::AtDeath, true) => None,
+            (Self::TimedOrDead | Self::WithCorpse | Self::Manual | Self::TimedDeath, true) => {
+                corpse(corpse_ms)
+            }
             (Self::Timed | Self::TimedOutOfCombat, true) if counted == 0 => None,
             (Self::Timed | Self::TimedOutOfCombat, true) => corpse(counted),
-            (Self::TimedCombatOrDead, true) => corpse(lifetime_ms),
+            (Self::TimedCombatOrDead | Self::CorpseTimed, true) => corpse(lifetime_ms),
+            (Self::AtDeath | Self::CorpseTimed | Self::WithCorpse | Self::Manual, false) => {
+                Some((self, 0))
+            }
+            (Self::TimedDeath, false) => Some((self, counted)),
             (Self::TimedOrCorpse | Self::TimedOrDead | Self::TimedOutOfCombat, false) => {
                 out_of_combat()
             }
@@ -131,22 +167,34 @@ pub(super) fn execute<W: EventAiWorld>(
     choice: u64,
 ) -> ActionResult {
     match instruction {
-        CreatureInstruction::Summon(summon_instruction) => summon(
+        CreatureInstruction::Summon(instruction) => summon(
             world,
             context,
-            summon_instruction.creature_entry,
-            summon_instruction.summon_location_id,
-            summon_instruction.target,
+            RuledSummonInstruction {
+                creature_entry: instruction.creature_entry,
+                summon_location_id: instruction.summon_location_id,
+                target: instruction.target,
+                despawn: SummonDespawn::TimedOrCorpse,
+            },
             choice,
         ),
+        CreatureInstruction::RuledSummon(instruction) => {
+            summon(world, context, *instruction, choice)
+        }
         CreatureInstruction::SpawnAtActor(spawn) => spawn_at_actor(
             world,
             context,
-            spawn.creature_entry,
-            spawn.lifetime_ms,
-            spawn.target,
+            RuledSpawnAtActorInstruction {
+                creature_entry: spawn.creature_entry,
+                target: spawn.target,
+                lifetime_ms: spawn.lifetime_ms,
+                despawn: SummonDespawn::TimedOrCorpse,
+            },
             choice,
         ),
+        CreatureInstruction::RuledSpawnAtActor(spawn) => {
+            spawn_at_actor(world, context, *spawn, choice)
+        }
         CreatureInstruction::SetRangedPosture(posture) => {
             let distance = posture.distance_yd as f32;
             let angle_rad = if posture.distance_yd == 0 {
@@ -180,11 +228,15 @@ pub(super) fn execute<W: EventAiWorld>(
 fn spawn_at_actor<W: EventAiWorld>(
     world: &mut W,
     context: &EventContext,
-    creature_entry: u32,
-    lifetime_ms: u32,
-    target: InstructionTarget,
+    spawn: RuledSpawnAtActorInstruction,
     choice: u64,
 ) -> ActionResult {
+    let RuledSpawnAtActorInstruction {
+        creature_entry,
+        target,
+        lifetime_ms,
+        despawn,
+    } = spawn;
     let Some(summoner) = world.eventai_unit(context.creature_guid) else {
         return ActionResult::Refused;
     };
@@ -203,6 +255,7 @@ fn spawn_at_actor<W: EventAiWorld>(
         z: summoner.z,
         orientation: summoner.orientation,
         lifetime_ms,
+        despawn,
     };
     world.eventai_place_summon(sequence, guid, creature_entry, &location, &summoner);
     if target != InstructionTarget::SelfActor {
@@ -430,17 +483,22 @@ pub(crate) fn drop_summon_expiry(ctx: &ReducerContext, creature_guid: u64) {
 fn summon<W: EventAiWorld>(
     world: &mut W,
     context: &EventContext,
-    creature_entry: u32,
-    summon_location_id: u32,
-    target: InstructionTarget,
+    instruction: RuledSummonInstruction,
     choice: u64,
 ) -> ActionResult {
+    let RuledSummonInstruction {
+        creature_entry,
+        summon_location_id,
+        target,
+        despawn,
+    } = instruction;
     let Some(summoner) = world.eventai_unit(context.creature_guid) else {
         return ActionResult::Refused;
     };
-    let Some(location) = world.eventai_summon_location(summon_location_id) else {
+    let Some(mut location) = world.eventai_summon_location(summon_location_id) else {
         return ActionResult::Refused;
     };
+    location.despawn = despawn;
     if !world.eventai_summon_template_exists(creature_entry) {
         return ActionResult::Refused;
     }
@@ -530,6 +588,7 @@ fn place_summon_entity(
         expiry.guardian_faction = guardian.then_some(summoner.faction_template);
         // Capture the claim id before re-insertion can assign a different lifetime-check id.
         expiry.life_seq = sequence;
+        expiry.despawn = location.despawn;
         expiry_table.scheduled_id().update(expiry);
     }
     ctx.db
@@ -587,7 +646,6 @@ pub(super) fn place_relay_summon(
     summoner_guid: u64,
     entry: u32,
     location: SummonLocation,
-    despawn: SummonDespawn,
     active: bool,
     run_by_default: bool,
 ) -> Result<u64, String> {
@@ -599,12 +657,6 @@ pub(super) fn place_relay_summon(
         .filter(|unit| !unit.dead)
         .ok_or_else(|| format!("relay summoner {summoner_guid} is unavailable"))?;
     let guid = place_temporary_summon(ctx, &summoner, entry, location)?;
-    let expiries = ctx.db.game_creature_ai_summon_expiry();
-    if let Some(expiry) = expiries.creature_guid().find(guid) {
-        expiries
-            .scheduled_id()
-            .update(CreatureAiSummonExpiry { despawn, ..expiry });
-    }
     if active {
         set_active_object(ctx, guid, true)?;
     }
@@ -761,6 +813,7 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
             engaged,
             loot_open: creature.dead
                 && crate::creatures::corpse_loot_is_open(ctx, expiry.creature_guid),
+            corpse_ms: (crate::creatures::corpse_decay_micros(&creature) / 1_000) as u32,
             lifetime_ms: expiry.lifetime_ms,
             remaining_ms: expiry.remaining_ms,
             elapsed_ms,
@@ -791,6 +844,10 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         guardian_faction: expiry.guardian_faction,
         despawn,
     });
+    // After the next check is stored: a death command can despawn the summon and drop it.
+    if despawn == SummonDespawn::TimedDeath && remaining_ms == 0 && !engaged && !creature.dead {
+        crate::combat::force_creature_death(ctx, expiry.creature_guid);
+    }
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -806,6 +863,7 @@ pub(crate) fn verify_summon_expiry_boundaries_for_debug(
         z: at.z,
         orientation: at.orientation,
         lifetime_ms,
+        despawn: SummonDespawn::TimedOrCorpse,
     };
 
     let replaced_guid = place_temporary_summon(ctx, caster, entry, location(60_000))?;
@@ -913,12 +971,14 @@ mod tests {
     }
 
     const LIFETIME_MS: u32 = 300_000;
+    const CORPSE_MS: u32 = 60_000;
 
     fn check(dead: bool, engaged: bool, remaining_ms: u32) -> SummonCheck {
         SummonCheck {
             dead,
             engaged,
             loot_open: false,
+            corpse_ms: CORPSE_MS,
             lifetime_ms: LIFETIME_MS,
             remaining_ms,
             elapsed_ms: 500,
@@ -979,6 +1039,55 @@ mod tests {
         assert_eq!(
             TimedOutOfCombat.after(check(true, false, 4_000)),
             Some((Corpse, 3_500))
+        );
+    }
+
+    #[test]
+    fn a_summon_with_no_time_waits_for_its_death() {
+        use SummonDespawn::{AtDeath, Corpse, CorpseTimed, Manual, WithCorpse};
+        for rule in [AtDeath, CorpseTimed, WithCorpse, Manual] {
+            for engaged in [false, true] {
+                assert_eq!(
+                    rule.after(check(false, engaged, 500)),
+                    Some((rule, 0)),
+                    "{rule:?}"
+                );
+            }
+        }
+        let died = check(true, false, 0);
+        assert_eq!(AtDeath.after(died), None);
+        for rule in [WithCorpse, Manual] {
+            assert_eq!(rule.after(died), Some((Corpse, CORPSE_MS)), "{rule:?}");
+        }
+        let short = SummonCheck {
+            lifetime_ms: 10_000,
+            ..died
+        };
+        assert_eq!(CorpseTimed.after(short), Some((Corpse, 10_000)));
+        // A creature that despawns instantly keeps no corpse for its summon to wait on.
+        let no_corpse = SummonCheck {
+            corpse_ms: 0,
+            ..died
+        };
+        assert_eq!(WithCorpse.after(no_corpse), Some((Corpse, 1)));
+    }
+
+    #[test]
+    fn a_summon_that_dies_at_its_time_counts_it_in_and_out_of_combat() {
+        use SummonDespawn::{Corpse, TimedDeath};
+        for engaged in [false, true] {
+            assert_eq!(
+                TimedDeath.after(check(false, engaged, 4_000)),
+                Some((TimedDeath, 3_500))
+            );
+            assert_eq!(
+                TimedDeath.after(check(false, engaged, 500)),
+                Some((TimedDeath, 0))
+            );
+        }
+        assert_eq!(
+            TimedDeath.after(check(true, false, 0)),
+            Some((Corpse, CORPSE_MS))
         );
     }
 

@@ -1851,6 +1851,7 @@ impl EventAiWorld for Scenario {
                 z: summon.at.z,
                 orientation: summon.orientation,
                 lifetime_ms: summon.lifetime_ms,
+                despawn: crate::creatures::eventai::mobility::SummonDespawn::TimedOrCorpse,
             })
     }
 
