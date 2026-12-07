@@ -214,7 +214,7 @@ evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70
 description = "quests.event-credit-without-source full-world 108, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists the taming rods' credit spells 12 more, quest complete spells an item's use casts 17 more and Arathi Basin 4 more; the count is 109 if an EventAI rule already credited one of the 34."
 path = "importer/src/world_import_quests.rs"
 symbol = "plan"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, less the 33 quests of the C++ spell effect category that conformance/vmangos-port-census/event-credit-m4.md now gates, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, less the 33 quests of the C++ spell effect category that the event credit census (event-credit-m4.md in conformance/vmangos-port-census) now gates, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
 
 [[known_gaps]]
 description = "quests.flags full-world 3048, alliance-single 1034: Raw QuestFlags and SpecialFlags beyond repeatable/event are not carried."
