@@ -21,6 +21,7 @@ mod formulas;
 pub(crate) mod ground_area;
 mod immunity_purge;
 pub(crate) use immunity_purge::caster_is_blocked;
+pub(crate) mod knock_back;
 mod leech;
 mod power;
 pub(crate) mod proc;
@@ -65,7 +66,7 @@ pub(crate) use control::{
     is_self_movement_suppressed, is_stunned, pushback_on_damage, refuses_helpful_spell,
     remove_auras_on_death, spell_control, spell_is_harmful,
 };
-pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift};
+pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use effects::{
     absorb_incoming, arm_spell_retaliation, dispel_target, holds_something_to_dispel,
@@ -154,6 +155,9 @@ pub(crate) use tables::{SpellCastEventKind, StrikeSwingReport};
 pub(crate) use taxonomy::DISARM_SWING_RETAINED_PCT;
 
 pub(crate) use charm::{sweep_delete_game_charm, sweep_transfer_game_charm};
+pub(crate) use knock_back::{
+    sweep_delete_game_knock_back_flight, sweep_transfer_game_knock_back_flight,
+};
 pub(crate) use tables::{
     sweep_delete_game_aura, sweep_delete_game_spell_cd, sweep_transfer_game_aura,
     sweep_transfer_game_spell_cd,
