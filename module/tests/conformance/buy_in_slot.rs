@@ -93,9 +93,17 @@ pub(super) fn delivered_until(
     connection: &mut ReducerConnection,
     wanted: &(u16, Vec<u8>),
 ) -> Vec<(u16, Vec<u8>)> {
+    delivered_while(connection, Vec::new(), |packets| !packets.contains(wanted))
+}
+
+/// `packets` and those that follow, read while `waiting` holds, for ten seconds at most.
+pub(super) fn delivered_while(
+    connection: &mut ReducerConnection,
+    mut packets: Vec<(u16, Vec<u8>)>,
+    waiting: impl Fn(&[(u16, Vec<u8>)]) -> bool,
+) -> Vec<(u16, Vec<u8>)> {
     let deadline = Instant::now() + Duration::from_secs(10);
-    let mut packets = Vec::new();
-    while !packets.contains(wanted) && Instant::now() < deadline {
+    while waiting(&packets) && Instant::now() < deadline {
         let batch = connection.wait_for_packets(Duration::from_secs(1)).unwrap();
         packets.extend(
             batch

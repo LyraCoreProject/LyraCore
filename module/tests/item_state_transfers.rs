@@ -65,6 +65,21 @@ impl Fixture {
         );
     }
 
+    // The row wrapping leaves on a gift.
+    fn wrap(&self, item: &str) {
+        self.shard.insert_row(
+            "game_item_dynflags",
+            &[
+                ("item_guid", &item),
+                ("owner_guid", &1),
+                ("unlocked", &false),
+                ("wrapped_entry", &FIXTURE_JERKY),
+                ("wrapped_unlocked", &false),
+                ("gift_creator_guid", &999),
+            ],
+        );
+    }
+
     fn owner_of(&self, item: &str) -> Vec<String> {
         self.shard
             .query_rows(&format!(
@@ -297,5 +312,62 @@ fn a_traded_item_keeps_its_spent_charges_under_its_new_guid() {
             charges[0]["spent"].as_str()
         ),
         (new_guid.as_str(), f.other.as_str(), "1")
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_wrapped_gift_cannot_be_mailed() {
+    let f = fixture("gift-mail");
+    let item = f.grant_at(FIXTURE_BLADE, 1, 23);
+    f.wrap(&item);
+    f.shard.assert_call("debug_set_money", &["1", "1000"]);
+
+    refused(
+        &f.shard,
+        "realm_mail_send",
+        &[ACTOR, &f.other, "\"Gift\"", "\"\"", "0", "0", &item, "true"],
+        lyracore_shared::mail::ITEM_IS_GIFT,
+    );
+
+    assert_eq!(f.owner_of(&item), ["1"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_traded_gift_stays_wrapped_under_its_new_guid() {
+    let f = fixture("gift-trade");
+    let item = f.grant_at(FIXTURE_BLADE, 1, 23);
+    f.wrap(&item);
+    let partner = format!(r#"{{"guid":{},"ownership":null}}"#, f.other);
+    f.shard.assert_call("gw_initiate_trade", &[ACTOR, &f.other]);
+    f.shard.assert_call("gw_begin_trade", &[&partner]);
+    f.shard
+        .assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
+    f.shard.assert_call("gw_accept_trade", &[ACTOR]);
+    f.shard.assert_call("gw_accept_trade", &[&partner]);
+
+    let received = f.shard.query_rows(&format!(
+        "SELECT guid FROM game_item_instance WHERE owner_guid = {} AND entry = {FIXTURE_BLADE}",
+        f.other
+    ));
+    assert_eq!(received.len(), 1, "the trade completes");
+    let gifts = f.shard.query_rows("SELECT * FROM game_item_dynflags");
+    assert_eq!(gifts.len(), 1, "{gifts:?}");
+    assert_eq!(
+        (
+            gifts[0]["item_guid"].as_str(),
+            gifts[0]["owner_guid"].as_str(),
+            gifts[0]["wrapped_entry"].as_str()
+        ),
+        (
+            received[0]["guid"].as_str(),
+            f.other.as_str(),
+            FIXTURE_JERKY.to_string().as_str()
+        )
+    );
+    assert_eq!(
+        gifts[0]["gift_creator_guid"], "1",
+        "vmangos names the giver"
     );
 }

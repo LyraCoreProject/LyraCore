@@ -138,6 +138,7 @@ pub(crate) mod it {
     pub const SPELLCHARGES_5: &str = "spellcharges_5";
     pub const BONDING: &str = "bonding";
     pub const PAGE_TEXT: &str = "page_text";
+    pub const WRAPPED_GIFT: &str = "wrapped_gift";
     pub const START_QUEST: &str = "start_quest";
     pub const SHEATH: &str = "sheath";
     pub const RANDOM_PROPERTY: &str = "random_property";

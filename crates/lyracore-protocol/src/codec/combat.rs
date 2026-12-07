@@ -146,6 +146,7 @@ pub mod cast_failure {
     pub const ALREADY_BEING_TAMED: u8 = 0x03;
     pub const ALREADY_HAVE_CHARM: u8 = 0x04;
     pub const ALREADY_HAVE_SUMMON: u8 = 0x05;
+    pub const ALREADY_OPEN: u8 = 0x06;
     pub const BAD_IMPLICIT_TARGETS: u8 = 0x09;
     pub const BAD_TARGETS: u8 = 0x0A;
     pub const CANT_BE_CHARMED: u8 = 0x0B;
@@ -162,6 +163,7 @@ pub mod cast_failure {
     pub const LEVEL_REQUIREMENT: u8 = 0x29;
     pub const LOW_LEVEL: u8 = 0x2b;
     pub const LINE_OF_SIGHT: u8 = 0x2A;
+    pub const LOW_CASTLEVEL: u8 = 0x2C;
     pub const NOT_BEHIND: u8 = 0x33;
     pub const NOT_HERE: u8 = 0x35;
     pub const NOT_KNOWN: u8 = 0x38;

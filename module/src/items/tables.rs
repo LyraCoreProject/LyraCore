@@ -319,6 +319,7 @@ impl ItemInstance {
         }
         super::forget_temporary_enchantment(ctx, guid);
         super::spell_charges::forget_item(ctx, guid);
+        super::dynflags::forget_item(ctx, guid);
         crate::loot::forget_item_loot(ctx, guid);
         if let Some(row) = previous {
             release_cast_item(ctx, &row);
@@ -478,6 +479,16 @@ pub struct PageText {
 }
 
 crate::outside_table_catalog!(game_page_text);
+
+/// A wrapping paper and the gift it makes, as vmangos `item_template.wrapped_gift`.
+#[table(accessor = game_item_wrapper)]
+pub struct ItemWrapper {
+    #[primary_key]
+    pub entry: u32,
+    pub gift_entry: u32,
+}
+
+crate::outside_table_catalog!(game_item_wrapper);
 
 // DurabilityCosts.dbc: one repair price multiplier per item level and column.
 // Column 0..=20 is a weapon subclass and 21..=28 an armor subclass; id is item_level * 32 + column.

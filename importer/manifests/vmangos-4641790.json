@@ -2287,7 +2287,8 @@
           "stat_value7",
           "stat_value8",
           "stat_value9",
-          "subclass"
+          "subclass",
+          "wrapped_gift"
         ],
         "real": [
           "dmg_max1",

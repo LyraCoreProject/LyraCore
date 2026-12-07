@@ -25,3 +25,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "Pick Lock on a locked chest only unlocks it: no Loot Window opens until the Character uses the chest, and that window carries loot type 1. vmangos opens it as the cast lands, with loot type 2 (pickpocketing)."
+path = "module/src/gameobject.rs"
+symbol = "apply_pick_lock"
+evidence = "vmangos Spell::SendLoot uses the chest and sends LOOT_SKINNING, which Player::SendLoot writes as LOOT_PICKPOCKETING."

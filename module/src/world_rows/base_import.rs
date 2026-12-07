@@ -41,7 +41,8 @@ use crate::gameobject::{
 };
 use crate::gossip::{game_gossip_option_detail, game_gossip_script, game_point_of_interest};
 use crate::items::tables::{
-    game_durability_cost, game_durability_quality, game_page_text, game_vendor_stock,
+    game_durability_cost, game_durability_quality, game_item_wrapper, game_page_text,
+    game_vendor_stock,
 };
 use crate::items::temporary_enchantment::game_spell_enchant_charges;
 use crate::meeting_stone::game_meeting_stone;
@@ -159,6 +160,9 @@ pub(super) fn load(
             |row| row.id,
             |id| db.game_item_property_weight().id().delete(id),
         ),
+        (ITEM_FAMILY, "game_item_wrapper") => {
+            keyed!(db, mode, rows, game_item_wrapper.entry, |row| row.entry > 0)
+        }
         (ITEM_FAMILY, "game_page_text") => {
             keyed!(db, mode, rows, game_page_text.page_id, |row| row.page_id
                 > 0)

@@ -2,7 +2,7 @@ use spacetimedb::ReducerContext;
 
 use super::{game_item_loot, game_loot_money, LootRow};
 use crate::{game_corpse_loot, game_item_instance, game_item_template, game_lock};
-use crate::{ItemInstance, WorldEntity};
+use crate::{ItemInstance, ItemTemplate, WorldEntity};
 
 const ITEM_FLAG_LOOTABLE: u32 = 0x4;
 const INVTYPE_NON_EQUIP: u8 = 0;
@@ -26,13 +26,19 @@ impl OpenItemRefusal {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OpenedItem {
+    Loot,
+    Unwrapped,
+}
+
 /// vmangos `HandleOpenItemOpcode` and the item branch of `Player::SendLoot`. The first open rolls
 /// the item's loot and money, which stay on the item until it is emptied.
 pub(crate) fn open_item(
     ctx: &ReducerContext,
     looter: &WorldEntity,
     item: Option<ItemInstance>,
-) -> Result<(), OpenItemRefusal> {
+) -> Result<OpenedItem, OpenItemRefusal> {
     let item = item.ok_or(OpenItemRefusal::ItemMissing)?;
     let template = ctx
         .db
@@ -43,16 +49,50 @@ pub(crate) fn open_item(
     if looter.dead {
         return Err(OpenItemRefusal::LooterDead);
     }
-    if needs_lockpicking(ctx, template.lock_id) {
+    if needs_lockpicking(ctx, template.lock_id)
+        && !crate::items::dynflags::is_unlocked(ctx, item.guid)
+    {
         return Err(OpenItemRefusal::ItemLocked);
     }
-    // vmangos keeps ITEM_FLAG_LOOTABLE only on items that cannot be equipped.
-    if template.item_flags & ITEM_FLAG_LOOTABLE == 0 || template.inventory_type != INVTYPE_NON_EQUIP
-    {
+    crate::spell::interrupt_cast(ctx, looter.guid);
+    if crate::items::unwrap_gift(ctx, &item) {
+        return Ok(OpenedItem::Unwrapped);
+    }
+    if !is_lootable(&template) {
         return Err(OpenItemRefusal::NotLootable);
     }
+    generate_loot(ctx, looter.guid, &item, &template);
+    Ok(OpenedItem::Loot)
+}
+
+/// An Item that is not lootable only stays unlocked; see the item_use Feature Ledger deviation.
+pub(crate) fn open_picked_item(ctx: &ReducerContext, looter_guid: u64, item: &ItemInstance) {
+    let Some(template) = ctx
+        .db
+        .game_item_template()
+        .entry()
+        .find(item.entry)
+        .filter(is_lootable)
+    else {
+        return;
+    };
+    generate_loot(ctx, looter_guid, item, &template);
+    crate::native::loot::show_item(ctx, looter_guid, item.guid);
+}
+
+// vmangos keeps ITEM_FLAG_LOOTABLE only on items that cannot be equipped.
+fn is_lootable(template: &ItemTemplate) -> bool {
+    template.item_flags & ITEM_FLAG_LOOTABLE != 0 && template.inventory_type == INVTYPE_NON_EQUIP
+}
+
+fn generate_loot(
+    ctx: &ReducerContext,
+    looter_guid: u64,
+    item: &ItemInstance,
+    template: &ItemTemplate,
+) {
     if has_generated_loot(ctx, item.guid) {
-        return Ok(());
+        return;
     }
     let rows = ctx
         .db
@@ -60,13 +100,13 @@ pub(crate) fn open_item(
         .by_lootable()
         .filter(&item.entry)
         .map(LootRow::from);
-    let mut conditions = super::LootConditions::new(ctx, None, &[looter.guid]);
+    let mut conditions = super::LootConditions::new(ctx, None, &[looter_guid]);
     let winners = super::roll_loot_rows(ctx, item.guid, rows, &mut conditions);
     super::insert_corpse_rows(
         ctx,
         item.guid,
         winners,
-        &[looter.guid],
+        &[looter_guid],
         super::UnneededQuestDrop::Drop,
         &mut conditions,
     );
@@ -76,7 +116,6 @@ pub(crate) fn open_item(
         item.owner_guid,
         (template.money_min, template.money_max),
     );
-    Ok(())
 }
 
 /// vmangos `Item::HasGeneratedLoot`: the item was opened and still holds its rolled loot. Such an
@@ -89,7 +128,7 @@ pub(crate) fn has_generated_loot(ctx: &ReducerContext, item_guid: u64) -> bool {
         .is_some()
 }
 
-// vmangos refuses a lock whose first two openers need a skill; no item here is ever unlocked.
+// vmangos refuses a lock whose first two openers need a skill, until the Item is unlocked.
 fn needs_lockpicking(ctx: &ReducerContext, lock_id: u32) -> bool {
     if lock_id == 0 {
         return false;
