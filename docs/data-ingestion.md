@@ -246,7 +246,7 @@ reimport of each family on `load_rows` does to the rows it does not import:
 
 | Pass | Keeps | Replaces | Clears | Lost until Package replay |
 | --- | --- | --- | --- | --- |
-| `items` | Item templates from the Operator Template Range up, Package items included; loot and vendor rows that name such a creature or item | Every other item template, creature loot row, vendor offer, Property Pool weight and book page (`game_page_text`; a `next_page` that closes a loop imports as 0) | The stock of every vendor, an Operator NPC's included; seeded item templates and loot below the Operator Template Range | Package `update` claims on base item templates |
+| `items` | Item templates from the Operator Template Range up, Package items included; loot and vendor rows that name such a creature or item | Every other item template, creature loot row, vendor offer, Property Pool weight, book page (`game_page_text`; a `next_page` that closes a loop imports as 0) and wrapping paper | The stock of every vendor, an Operator NPC's included; seeded item templates and loot below the Operator Template Range | Package `update` claims on base item templates |
 | Standalone DBC pass (`--dbc --taxi-mounts`) or the `dbc` part of a full import | `game_start_item` rows from id 1,000,000 up, which `globals` owns | Every row of the client catalogues: maps, factions, areas and area triggers, skills, auction houses, mail templates, race and class info, start items, graveyards, creature families, locks, durability, taxi nodes, paths and points, transports, and the Random Property and enchantment catalogue | The seed and fixture rows the Module writes into those tables (`seed.rs`, `seed/fixtures.rs`, `seed_compatibility_enchantments`); the pass writes the reserved taxi fixture and the compatibility enchantments again | – (no Package claims these tables) |
 | `--family dbc` | Every other client catalogue | `game_faction`, `game_faction_template`, `game_area`, `game_area_trigger`, `game_skill_ability`, `game_map` and `game_taxi_node` | The seed and fixture rows in those seven tables, the reserved taxi nodes included, which this pass writes again | – |
 | `--talents` | – | `game_talent_tab` and `game_talent` | The talents `seed_talents` writes | – |
@@ -616,8 +616,8 @@ These policies follow `CreatureEventAI::ProcessEvent`, `ProcessAction` and
 [`4641790`](https://github.com/vmangos/core/tree/464179081673cfd240f7ffe7f0daf96bca0b5a70/src/game).
 The Rust implementation stores LyraCore policies, not source flag numbers. New persisted enum
 variants follow the existing variants, so stored classic rules retain their discriminants.
-SpacetimeDB classifies appended variants as a client-breaking schema change. A normal publish
-acknowledges its pre-publish plan without deleting data; subscriptions then reconnect.
+Appended variants disconnect no client while the type keeps its size and alignment, and publishing
+them deletes no data.
 
 The published rule stores fieldless selection and execution enums. Command-list boundaries and
 script event policies live in `game_creature_ai_script_policy`, keyed by definition revision and

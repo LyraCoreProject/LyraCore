@@ -9,12 +9,12 @@ use lyracore_protocol::codec::{self, HonorView};
 use lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage;
 use lyracore_shared::constants::{creature_traits, unit_flags};
 use lyracore_shared::spell::taxonomy::{
-    A_FLAG, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_BLINK, E_DAMAGE, E_RESURRECT,
+    A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_BLINK, E_DAMAGE, E_RESURRECT,
     T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
-use support::{actor, number, refused, Standalone};
+use support::{actor, number, refused, Standalone, HONORLESS_TARGET};
 
 const ALLIANCE_FACTION: u32 = 5_200_400;
 const HORDE_FACTION: u32 = 5_200_401;
@@ -26,9 +26,6 @@ const LEAP: u32 = 5_200_406;
 const RESURRECTION: u32 = 5_200_407;
 // Faction.dbc Stormwind, one of the factions vmangos GetReputationPriceDiscount names.
 const STORMWIND: u32 = 72;
-// vmangos Player::ExecuteTeleportFar casts Honorless Target; its Aura is SPELL_AURA_NO_PVP_CREDIT.
-const HONORLESS_TARGET: u32 = 2479;
-const AURA_NO_PVP_CREDIT: i32 = 159;
 const HUMAN: &str = "1";
 const ORC: &str = "2";
 const MSG_MOVE_WORLDPORT_ACK: u32 = 0xdc;
@@ -188,12 +185,16 @@ fn a_victim_with_honorless_target_is_no_honorable_kill() {
     spawn(&shard, killer);
     spawn_beside(&shard, victim, killer, 2.0);
     rivals(&shard, &[killer], &[victim]);
-    honorless_target_spell(&shard);
+    support::honorless_target_spell(&shard, shard.shard_name());
     shard.assert_call(
         "debug_force_cast",
         &[&victim.to_string(), &HONORLESS_TARGET.to_string()],
     );
-    assert!(holds_honorless_target(&shard, victim));
+    assert!(support::holds_honorless_target(
+        &shard,
+        shard.shard_name(),
+        victim
+    ));
 
     kill(&shard, killer, victim);
 
@@ -211,11 +212,11 @@ fn a_teleport_to_another_map_into_an_enemy_capital_casts_honorless_target() {
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = 1, x = 300.0, y = 300.0, z = 30.0 WHERE guid = {raider}"
     ));
-    honorless_target_spell(&shard);
+    support::honorless_target_spell(&shard, shard.shard_name());
     stormwind(&shard, 0.0, 0.0);
     let mut wire = enter(&shard, raider);
     assert!(
-        !holds_honorless_target(&shard, raider),
+        !support::holds_honorless_target(&shard, shard.shard_name(), raider),
         "a login casts nothing"
     );
 
@@ -227,7 +228,7 @@ fn a_teleport_to_another_map_into_an_enemy_capital_casts_honorless_target() {
         .unwrap();
 
     assert!(
-        holds_honorless_target(&shard, raider),
+        support::holds_honorless_target(&shard, shard.shard_name(), raider),
         "vmangos DELAYED_CAST_HONORLESS_TARGET in a PvP-enforced area"
     );
 }
@@ -240,7 +241,7 @@ fn a_teleport_on_one_map_casts_honorless_target_on_the_living_only() {
     shard.assert_sql(&format!(
         "UPDATE game_character SET map_id = 0, x = 500.0, y = 500.0, z = 30.0 WHERE guid = {raider}"
     ));
-    honorless_target_spell(&shard);
+    support::honorless_target_spell(&shard, shard.shard_name());
     stormwind(&shard, 10.0, 10.0);
     let _wire = enter(&shard, raider);
 
@@ -249,13 +250,21 @@ fn a_teleport_on_one_map_casts_honorless_target_on_the_living_only() {
         "UPDATE game_world_entity SET dead = true WHERE guid = {raider}"
     ));
     teleport_into_stormwind(&shard, raider);
-    assert!(!holds_honorless_target(&shard, raider));
+    assert!(!support::holds_honorless_target(
+        &shard,
+        shard.shard_name(),
+        raider
+    ));
 
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET dead = false WHERE guid = {raider}"
     ));
     teleport_into_stormwind(&shard, raider);
-    assert!(holds_honorless_target(&shard, raider));
+    assert!(support::holds_honorless_target(
+        &shard,
+        shard.shard_name(),
+        raider
+    ));
 }
 
 #[test]
@@ -267,7 +276,7 @@ fn a_spell_leap_inside_an_enemy_capital_casts_no_honorless_target() {
         "UPDATE game_character SET map_id = 0, x = 10.0, y = 10.0, z = 0.0, orientation = 0.0 \
          WHERE guid = {raider}"
     ));
-    honorless_target_spell(&shard);
+    support::honorless_target_spell(&shard, shard.shard_name());
     leap_spell(&shard);
     stormwind(&shard, 10.0, 10.0);
     let _wire = enter(&shard, raider);
@@ -279,7 +288,7 @@ fn a_spell_leap_inside_an_enemy_capital_casts_no_honorless_target() {
 
     assert!((position(&shard, raider).1 - 15.0).abs() < 0.1, "it leapt");
     assert!(
-        !holds_honorless_target(&shard, raider),
+        !support::holds_honorless_target(&shard, shard.shard_name(), raider),
         "vmangos Unit::NearTeleportTo keeps combat and casts nothing"
     );
 }
@@ -295,7 +304,7 @@ fn a_resurrection_from_a_player_in_an_enemy_capital_casts_honorless_target() {
     ));
     spawn(&shard, raider);
     spawn_beside(&shard, healer, raider, 1.0);
-    honorless_target_spell(&shard);
+    support::honorless_target_spell(&shard, shard.shard_name());
     resurrection_spell(&shard);
     stormwind(&shard, 10.0, 10.0);
     shard.assert_sql(&format!(
@@ -313,7 +322,11 @@ fn a_resurrection_from_a_player_in_an_enemy_capital_casts_honorless_target() {
     shard.assert_call("debug_resurrect_response", &[&raider.to_string(), "true"]);
 
     assert!(!dead(&shard, raider));
-    assert!(holds_honorless_target(&shard, raider));
+    assert!(support::holds_honorless_target(
+        &shard,
+        shard.shard_name(),
+        raider
+    ));
 }
 
 #[test]
@@ -954,38 +967,6 @@ fn burning_ground_spell(shard: &Standalone) {
             ("radius_yd", &10.0),
         ],
     );
-}
-
-/// Honorless Target as the spell import shapes it: a 30 s Aura whose p1 names NO_PVP_CREDIT.
-fn honorless_target_spell(shard: &Standalone) {
-    shard.insert_row(
-        "game_spell",
-        &[
-            ("spell_id", &HONORLESS_TARGET),
-            ("name", &"Honorless Target"),
-            ("duration_ms", &30_000),
-            ("spell_level", &1),
-            ("gcd_ms", &0),
-        ],
-    );
-    shard.insert_row(
-        "game_spell_effect",
-        &[
-            ("id", &packed_spell_effect_id(HONORLESS_TARGET, 0)),
-            ("spell_id", &HONORLESS_TARGET),
-            ("kind", &A_FLAG),
-            ("target", &T_SELF),
-            ("p_1", &AURA_NO_PVP_CREDIT),
-        ],
-    );
-}
-
-fn holds_honorless_target(shard: &Standalone, guid: u64) -> bool {
-    !shard
-        .query_rows(&format!(
-            "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {HONORLESS_TARGET}"
-        ))
-        .is_empty()
 }
 
 /// Stormwind City (area 1519, an Alliance capital) under the terrain cell holding `x`, `y`.

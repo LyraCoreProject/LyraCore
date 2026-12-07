@@ -66,19 +66,7 @@ pub(super) fn responses(msg: &ClientOpcodeMessage) -> Option<Vec<Packet>> {
         ClientOpcodeMessage::CMSG_GMTICKET_DELETETICKET => {
             word(SMSG_GMTICKET_DELETETICKET_OPCODE, 9)
         }
-        ClientOpcodeMessage::CMSG_WRAP_ITEM(_) => {
-            message(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
-                Box::new(codec::build_inventory_refusal(
-                    lyracore_shared::item::ItemRefusal::NotRightNow,
-                    0,
-                    0,
-                )),
-            ))
-        }
         ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
-        ClientOpcodeMessage::CMSG_QUEST_CONFIRM_ACCEPT(_) => {
-            unavailable("Quest sharing confirmations")
-        }
         // Instance bindings end with their Instance, so no character holds a raid lockout.
         ClientOpcodeMessage::CMSG_REQUEST_RAID_INFO => {
             message(ServerOpcodeMessage::SMSG_RAID_INSTANCE_INFO(Box::default()))

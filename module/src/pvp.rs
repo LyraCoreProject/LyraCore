@@ -30,7 +30,7 @@ pub struct PvpFlagTimer {
     pub in_enforced_zone: bool,
 }
 
-/// The countdown time left while a far teleport keeps the Character out of the world.
+/// The countdown time left while a far teleport or a Transfer keeps the Character out of the world.
 #[table(accessor = game_pvp_countdown_pause)]
 pub struct PvpCountdownPause {
     #[primary_key]
@@ -194,24 +194,24 @@ pub(crate) fn update_zone(
 }
 
 /// Restores the saved PvP Flag and `PVP_DESIRED`, then runs the zone check, before viewers build
-/// the CREATE. A WorldPort resumes the countdown its far teleport paused, as vmangos
-/// `Player::Update` counts it only in world. Any other entry starts a fresh countdown, as vmangos
+/// the CREATE. With `resume_paused`, an arrival resumes the paused countdown, as vmangos
+/// `Player::Update` counts it only in world. Without it the countdown starts fresh, as vmangos
 /// `Player::LoadFromDB` calls `UpdatePvP(true)`.
 pub(crate) fn enter_world(
     ctx: &ReducerContext,
     saved: &Character,
     character: &mut WorldEntity,
-    world_port: bool,
+    resume_paused: bool,
 ) {
     let timers = ctx.db.game_pvp_flag_timer();
-    if !world_port {
+    if !resume_paused {
         timers.character_guid().delete(character.guid);
     }
     let pauses = ctx.db.game_pvp_countdown_pause();
     let paused = pauses
         .character_guid()
         .find(character.guid)
-        .filter(|_| world_port);
+        .filter(|_| resume_paused);
     pauses.character_guid().delete(character.guid);
     if saved.pvp_desired {
         character.player_flags |= player_flags::PVP_DESIRED;
@@ -230,7 +230,13 @@ pub(crate) fn enter_world(
     crate::honor::enter_world(ctx, character);
 }
 
-/// Stops the countdown of a Character that leaves the world on a far teleport.
+/// Whether a countdown stopped by [`pause_countdown`] still waits for its arrival.
+pub(crate) fn countdown_paused(ctx: &ReducerContext, character_guid: u64) -> bool {
+    let pauses = ctx.db.game_pvp_countdown_pause();
+    pauses.character_guid().find(character_guid).is_some()
+}
+
+/// Stops the countdown of a Character that leaves the world on a far teleport or a Transfer.
 pub(crate) fn pause_countdown(ctx: &ReducerContext, character_guid: u64) {
     let timers = ctx.db.game_pvp_flag_timer();
     let Some(timer) = timers.character_guid().find(character_guid) else {
@@ -257,8 +263,8 @@ pub(crate) fn pause_countdown(ctx: &ReducerContext, character_guid: u64) {
     });
 }
 
-/// vmangos `DELAYED_CAST_HONORLESS_TARGET`: a teleport or WorldPort that lands a living Character
-/// in a PvP-enforced area casts 2479.
+/// vmangos `DELAYED_CAST_HONORLESS_TARGET` and `FlightPathMovementGenerator::Finalize`: an arrival
+/// by teleport, WorldPort or taxi of a living Character in a PvP-enforced area casts 2479.
 pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
     let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
@@ -406,7 +412,7 @@ pub(crate) fn spell_targeted(
     match crate::combat::relation(ctx, &caster, &target) {
         crate::combat::Relation::SelfUnit => {}
         crate::combat::Relation::Friendly => {
-            if in_combat(&target) && spell.attributes_ex & SPELL_ATTR_EX_NO_THREAT == 0 {
+            if target.in_combat() && spell.attributes_ex & SPELL_ATTR_EX_NO_THREAT == 0 {
                 if spell.attributes_ex_2 & SPELL_ATTR_EX2_NO_INITIAL_THREAT == 0 {
                     helped(ctx, &caster, &target, true);
                 }
@@ -466,7 +472,7 @@ pub fn expire_pvp_flag(ctx: &ReducerContext, timer: PvpFlagTimer) {
         arm(ctx, &character, held);
         return;
     }
-    let frozen = (held.last_pvp_pulse_ms.is_some() && in_combat(&character))
+    let frozen = (held.last_pvp_pulse_ms.is_some() && character.in_combat())
         || held.in_enforced_zone
         || character.player_flags & player_flags::PVP_DESIRED != 0;
     if frozen {
@@ -503,7 +509,7 @@ fn arm(ctx: &ReducerContext, character: &WorldEntity, held: Hold) {
     let start_ms = countdown_start_ms(
         crate::time::now_ms(ctx),
         held.last_pvp_pulse_ms,
-        in_combat(character),
+        character.in_combat(),
         character.combat_until_ms,
     );
     let due_ms = start_ms.saturating_add(PVP_FLAG_MS);
@@ -539,10 +545,6 @@ fn countdown_start_ms(
         Some(_) if in_combat => combat_until_ms.max(now_ms),
         Some(_) => now_ms,
     }
-}
-
-fn in_combat(unit: &WorldEntity) -> bool {
-    unit.unit_flags & unit_flags::IN_COMBAT != 0
 }
 
 #[cfg(test)]

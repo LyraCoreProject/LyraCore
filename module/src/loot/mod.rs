@@ -29,7 +29,8 @@ pub(crate) use conditions::LootConditions;
 
 mod item;
 pub(crate) use item::{
-    forget_item_loot, has_generated_loot, open_item, release_item, OpenItemRefusal,
+    forget_item_loot, has_generated_loot, open_item, open_picked_item, release_item,
+    OpenItemRefusal, OpenedItem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -466,6 +467,7 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
         .collect();
     let objectives = active.iter().flat_map(|quest_entry| {
         let quest_type = crate::quest::quest_type_of(ctx, *quest_entry);
+        let quest_flags = crate::quest::quest_flags(ctx, *quest_entry);
         ctx.db
             .game_quest_objective()
             .by_quest()
@@ -473,6 +475,7 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
             .map(move |objective| QuestItemObjective {
                 quest_entry: objective.quest_entry,
                 quest_type,
+                quest_flags,
                 kind: objective.kind,
                 target_entry: objective.target_entry,
                 required_count: objective.required_count,
@@ -491,6 +494,7 @@ pub(crate) fn killer_needs_item(ctx: &ReducerContext, killer: Option<u64>, item:
 struct QuestItemObjective {
     quest_entry: u32,
     quest_type: u32,
+    quest_flags: u32,
     kind: u8,
     target_entry: u32,
     required_count: u32,
@@ -508,7 +512,11 @@ fn needs_quest_item(
             && active_quests.contains(&objective.quest_entry)
             && objective.target_entry == item
             && held < objective.required_count.max(1)
-            && lyracore_shared::quest::quest_progresses_for_raid(in_raid, objective.quest_type)
+            && lyracore_shared::quest::quest_progresses_for_raid(
+                in_raid,
+                objective.quest_type,
+                objective.quest_flags,
+            )
     })
 }
 
@@ -1339,6 +1347,7 @@ mod tests {
         let collect = |quest_type, target_entry, required_count| QuestItemObjective {
             quest_entry: 100,
             quest_type,
+            quest_flags: 0,
             kind: crate::quest::objective_kind::COLLECT_ITEM,
             target_entry,
             required_count,
@@ -1353,6 +1362,11 @@ mod tests {
         ));
         assert!(!needs_quest_item(true, &[100], [collect(0, 55, 10)], 55, 0));
         assert!(needs_quest_item(true, &[100], [collect(62, 55, 10)], 55, 0));
+        let raid_flagged = QuestItemObjective {
+            quest_flags: lyracore_shared::quest::QUEST_FLAG_RAID,
+            ..collect(0, 55, 10)
+        };
+        assert!(needs_quest_item(true, &[100], [raid_flagged], 55, 0));
         assert!(needs_quest_item(false, &[100], [collect(0, 55, 0)], 55, 0));
         assert!(!needs_quest_item(false, &[100], [collect(0, 55, 0)], 55, 1));
         assert!(!needs_quest_item(

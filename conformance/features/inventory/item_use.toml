@@ -15,6 +15,21 @@ tests = [
     { path = "module/tests/conformance/item_loot.rs", function = "a_root_on_a_character_with_a_loot_window_open_leaves_it_open", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "opening_an_item_that_is_not_lootable_is_refused", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "opening_a_lockbox_that_needs_lockpicking_answers_item_locked", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "picking_a_lockbox_opens_it_for_good_and_raises_lockpicking", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "picking_a_lockbox_above_the_rogues_skill_is_refused", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "opening_a_wrapped_gift_gives_the_item_back", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_stack_cannot_be_gift_wrapped", rung = "durable_module" },
+    { path = "module/tests/item_state_transfers.rs", function = "a_traded_gift_stays_wrapped_under_its_new_guid", rung = "durable_module" },
+    { path = "module/tests/item_state_transfers.rs", function = "a_wrapped_gift_cannot_be_mailed", rung = "durable_module" },
+    { path = "module/src/items/lockpicking.rs", function = "a_lock_opens_to_the_casters_skill_plus_the_spells_bonus", rung = "unit" },
+    { path = "module/src/items/lockpicking.rs", function = "a_skeleton_key_opens_with_its_own_bonus_alone", rung = "unit" },
+    { path = "module/src/items/lockpicking.rs", function = "a_locks_own_key_opens_it_and_another_item_does_not", rung = "unit" },
+    { path = "module/src/items/lockpicking.rs", function = "an_attempt_stops_failing_25_points_above_the_lock", rung = "unit" },
+    { path = "module/src/items/wrapping.rs", function = "only_a_loose_unbound_single_item_can_be_wrapped", rung = "unit" },
+    { path = "module/src/skill.rs", function = "a_lock_teaches_less_the_further_the_skill_is_above_it", rung = "unit" },
+    { path = "importer/src/world_import_items_tests.rs", function = "a_wrapping_paper_imports_the_gift_it_makes", rung = "unit" },
+    { path = "importer/src/spell.rs", function = "an_open_lock_effect_keeps_its_lock_type_in_p0", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "a_gifts_create_block_names_its_wrapper_and_an_unlocked_item_keeps_its_flags", rung = "unit" },
     { path = "module/tests/conformance/item_equip.rs", function = "an_item_cast_sends_its_spell_go_before_it_destroys_the_used_up_item", rung = "durable_module" },
     { path = "module/tests/item_cast.rs", function = "an_item_spell_without_charges_keeps_its_item", rung = "durable_module" },
     { path = "module/tests/item_cast.rs", function = "an_item_without_charges_left_stays_and_refuses_its_use", rung = "durable_module" },
@@ -50,16 +65,46 @@ symbol = "WorldSession::HandleUseItemOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_WRAP_ITEM."
-path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+description = "Mail refuses a wrapped gift and the Auction House will not list one. vmangos sends and sells it wrapped, so a gift reaches another Character only through a trade."
+path = "module/src/mail.rs"
+symbol = "detach_item"
+evidence = "game_mail, game_auction and their cross-Shard parcels have no column for game_item_dynflags; the gift entry alone would lose the Item inside."
 
 [[known_gaps]]
-description = "No spell unlocks an item, so CMSG_OPEN_ITEM refuses every item whose lock needs a skill with ITEM_LOCKED."
-path = "module/src/loot/item.rs"
-symbol = "needs_lockpicking"
-evidence = "vmangos HandleOpenItemOpcode opens a lockbox once ITEM_DYNFLAG_UNLOCKED is set; LyraCore item rows have no unlocked flag."
+description = "A picked Practice Lock (6712) or Lucius's Lockbox (7869), which hold no loot, arrives locked again when mailed or sold at the Auction House; vmangos keeps ITEM_DYNFLAG_UNLOCKED on it."
+path = "module/src/mail.rs"
+symbol = "detach_item"
+evidence = "A Mail row stores an ItemSnapshot and the Item is made again under a new guid."
+
+[[known_gaps]]
+description = "Pick Lock cannot open the lockbox a trade partner puts in the slot that will not be traded; the cast is refused."
+path = "module/src/native/cast.rs"
+symbol = "route_for"
+evidence = "vmangos Spell::CheckCast accepts TARGET_FLAG_TRADE_ITEM for an OPEN_LOCK spell; only an own item target reaches the lock Gate."
+
+[[known_gaps]]
+description = "A trade window shows a wrapped gift without its wrapper's name or wrapped state."
+path = "crates/lyracore-shared/src/trade.rs"
+symbol = "encode_offer"
+evidence = "vmangos SendUpdateTrade writes the wrapped flag and ITEM_FIELD_GIFTCREATOR for each slot; OfferSlot has neither."
+
+[[known_gaps]]
+description = "No cast needs its tool: Pick Lock works without Thieves' Tools. 686 spells of build 5875 or earlier name a tool in totem1."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos Spell::CheckItems answers SPELL_FAILED_ITEM_GONE or ITEM_NOT_READY without the Totem item; game_spell has no totem columns."
+
+[[known_gaps]]
+description = "Character Migration drops the unlocked and wrapped state of an item, so a migrated gift arrives with nothing inside and a picked lockbox arrives locked."
+path = "migrator/src/plan.rs"
+symbol = "items"
+evidence = "The migrator reads only the soulbound bit of item_instance.flags and does not read character_gifts."
+
+[[known_gaps]]
+description = "The Operator Content API and Package Deltas cannot name the gift a wrapping paper makes, so an Operator-made or Package-made paper wraps nothing."
+path = "module/src/operator_content/items.rs"
+symbol = "item_fields"
+evidence = "game_item_wrapper is loaded only by the items Import Family."
 
 [[known_gaps]]
 description = "A Transfer keeps an opened item's money but drops its remaining items; vmangos keeps item loot on the item guid."
@@ -78,3 +123,9 @@ description = "The Operator Content API and Package Deltas cannot set spellcharg
 path = "module/src/operator_content/items.rs"
 symbol = "item_fields"
 evidence = "operator_content/items.rs keeps the spellcharges, required_spell and required_honor_rank columns and a create sets them to zero; the Package Delta item schema in crates/lyracore-package-delta/src/schema.rs has none of them."
+
+[[deliberate_deviations]]
+id = "picked_item_without_loot_stays"
+result = "Picking a locked item that holds no loot (Practice Lock 6712, Lucius's Lockbox 7869, a wrapped Locked Gift 5046) unlocks it and keeps it. The Reference Server opens an empty Loot Window on it and destroys it at the release, with the Item inside a Locked Gift."
+reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLootRelease destroys an item whose loot is empty. A player who picks a Locked Gift must not lose the present."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
