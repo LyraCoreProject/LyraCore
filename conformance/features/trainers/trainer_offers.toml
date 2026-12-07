@@ -1,7 +1,7 @@
 schema_version = 1
 id = "trainer_offers"
 system = "trainers"
-scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, and aboard a ship or zeppelin away from its mounting spots; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj, indoors too. A teleport or a step to a place that refuses the mount dismounts its rider."
+scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
 requests = []
 replies = []
 dependencies = []
@@ -19,6 +19,7 @@ tests = [
     { path = "module/tests/mount.rs", function = "an_untrained_mount_refusal_keeps_the_item_vitals_and_auras_unchanged", rung = "durable_module" },
     { path = "module/tests/mount.rs", function = "a_mount_item_naming_an_old_riding_line_ignores_the_riding_skill", rung = "durable_module" },
     { path = "module/tests/mount.rs", function = "a_dungeon_refuses_a_mount_and_dismounts_an_arriving_rider_but_zul_farrak_does_neither", rung = "durable_module" },
+    { path = "module/tests/mount.rs", function = "booty_bay_dismounts_an_arriving_rider_and_refuses_the_mount", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -42,16 +43,16 @@ symbol = "learn_riding"
 evidence = "vmangos Player::UpdateOldRidingSkillToNew at d9173eca3ea08dd985c52dabbcc826898d1d0b77; npc_trainer, creature and item_template in the pinned World Source."
 
 [[known_gaps]]
-description = "An Ahn'Qiraj Battle Tank used outside Ahn'Qiraj (4 crystal items) answers SPELL_FAILED_NO_MOUNTS_ALLOWED. vmangos answers SPELL_FAILED_REQUIRES_AREA with area 3428, so the client names the zone."
+description = "The Module does not import spell_area (71 rows for 67 spells). vmangos binds the 5 Ahn'Qiraj Battle Tank spells to area 3428 from it; mount.rs names those spells and map 531 instead. Used outside (4 crystal items), they answer SPELL_FAILED_NO_MOUNTS_ALLOWED, where vmangos answers SPELL_FAILED_REQUIRES_AREA and the client names the zone."
 path = "module/src/mount.rs"
-symbol = "check_mount_cast"
+symbol = "place_refuses_mount"
 evidence = "vmangos SpellMgr::GetSpellAllowedInLocationError and Spell::SendCastResult at d9173eca3ea08dd985c52dabbcc826898d1d0b77; spell_area and item_template in the pinned World Source."
 
 [[known_gaps]]
-description = "A rider that mounts on one of the 4 mounting spots of a ship or zeppelin keeps the mount wherever it then walks aboard. vmangos asks again at each area change and dismounts it away from a spot."
-path = "module/src/mount.rs"
-symbol = "dismount_on_boarding"
-evidence = "vmangos Player::UpdateArea, Player::DismountCheck and Player::IsOutdoorOnTransport at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
+description = "A mount cast through cast_triggered runs no cast Gate, so it mounts in Booty Bay and aboard a ship or zeppelin away from a mounting spot until the rider next moves. vmangos refuses a triggered mount there too. No imported spell effect triggers a mount spell (the 5 that name one are learn effects), so only Rust code reaches it."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "cast_triggered"
+evidence = "vmangos Spell::CheckCast SPELL_AURA_MOUNTED at d9173eca3ea08dd985c52dabbcc826898d1d0b77; Spell.dbc effects at build 5875."
 
 [[known_gaps]]
 description = "The trainer list and purchase ignore race. vmangos hides an offer whose taught spell the Character's race cannot learn: 1224 of the 34484 imported offers, teaching 52 spells, are closed to at least one race."

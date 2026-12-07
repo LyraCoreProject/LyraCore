@@ -797,7 +797,7 @@ fn relocate(
         e.update(ctx);
     }
 
-    crate::mount::dismount_where_refused(ctx, player_guid, map_id, [x, y, z], true);
+    crate::mount::dismount_where_refused(ctx, player_guid, map_id, [x, y, z], cross_map);
 
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(player_guid) {
@@ -991,9 +991,6 @@ fn apply_movement(
     let mount_check_due = mover.is_player()
         && mover.mount_display_id != 0
         && crate::mount::place_check_is_due(old_move_ms, move_time_ms);
-    let boarded_mounted = mover.mount_display_id != 0
-        && old_flags & movement_flags::ON_TRANSPORT == 0
-        && mover.movement_flags & movement_flags::ON_TRANSPORT != 0;
     let drift_sq = (x - old_x).powi(2) + (y - old_y).powi(2) + (z - old_z).powi(2);
     let delta = MovementDelta {
         opcode,
@@ -1035,9 +1032,6 @@ fn apply_movement(
     // Dismount after the entity write so its projection cannot be overwritten by the old snapshot.
     if mount_check_due {
         crate::mount::dismount_where_refused(ctx, mover_guid, map_id, [x, y, z], false);
-    }
-    if boarded_mounted {
-        crate::mount::dismount_on_boarding(ctx, mover_guid);
     }
 
     if moved {

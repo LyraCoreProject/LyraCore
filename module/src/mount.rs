@@ -1,9 +1,11 @@
 use spacetimedb::ReducerContext;
 
 use crate::game_aura;
+use crate::game_spell;
 use crate::game_world_entity;
+use crate::spell::tables::SPELL_ATTR_ONLY_OUTDOORS;
 use crate::spell::{CastGateRefusal, CastRefusalReason, A_MOD_SPEED, A_MOUNTED, SPEED_MOUNTED};
-use crate::transport::game_transport;
+use crate::transport::{game_transport, TransportPassenger};
 use crate::SpellEffect;
 use crate::WorldEntity;
 
@@ -86,8 +88,7 @@ pub(crate) fn place_check_is_due(old_move_ms: u32, move_time_ms: u32) -> bool {
 const MOUNTABLE_INSTANCE_MAPS: [u32; 4] = [209, 269, 309, 509];
 const BOOTY_BAY_AREA: u32 = 35;
 const AHN_QIRAJ_MAP: u32 = 531;
-/// The Qiraji Battle Tanks. vmangos `spell_area` binds them to Ahn'Qiraj, which is all of map 531,
-/// and they lack the outdoors-only attribute.
+/// The Qiraji Battle Tanks. vmangos `spell_area` binds them to Ahn'Qiraj, which is all of map 531.
 const AHN_QIRAJ_MOUNTS: [u32; 5] = [25863, 25953, 26054, 26055, 26056];
 /// vmangos `Player::IsOutdoorOnTransport`: where a ship or zeppelin takes a mount, as
 /// (Transport display id, deck offset, radius).
@@ -98,13 +99,12 @@ const TRANSPORT_MOUNT_SPOTS: [(u32, [f32; 3], f32); 4] = [
     (3031, [-21.77, -7.90, -13.27], 1.1),
 ];
 
-fn indoors_refuses_mount(
-    ctx: &ReducerContext,
-    spell_id: u32,
-    map_id: u32,
-    [x, y, z]: [f32; 3],
-) -> bool {
-    !AHN_QIRAJ_MOUNTS.contains(&spell_id) && crate::vmap::is_indoor(ctx, map_id, x, y, z)
+fn is_outdoors_only(ctx: &ReducerContext, spell_id: u32) -> bool {
+    ctx.db
+        .game_spell()
+        .spell_id()
+        .find(spell_id)
+        .is_some_and(|spell| spell.attributes & SPELL_ATTR_ONLY_OUTDOORS != 0)
 }
 
 /// As vmangos, a triggered cast may mount in a dungeon or raid, but not in Booty Bay.
@@ -125,10 +125,7 @@ fn place_refuses_mount(
     map_refuses || crate::terrain::area_id_at(ctx, map_id, x, y) == Some(BOOTY_BAY_AREA)
 }
 
-fn transport_refuses_mount(ctx: &ReducerContext, guid: u64) -> bool {
-    let Some(passenger) = crate::transport::passenger(ctx, guid) else {
-        return false;
-    };
+fn is_off_mount_spot(ctx: &ReducerContext, passenger: &TransportPassenger) -> bool {
     let display = ctx
         .db
         .game_transport()
@@ -146,28 +143,27 @@ fn transport_refuses_mount(ctx: &ReducerContext, guid: u64) -> bool {
         })
 }
 
-/// Takes a rider off where its mount is not allowed. A dungeon or raid map does so only to one a
-/// teleport put there, as vmangos `HandleMoveWorldportAck`; a walking rider is asked as a triggered
-/// cast, as `Player::DismountCheck` asks.
+/// Takes a rider off where its mount is not allowed. A dungeon or raid map does so only at a far
+/// teleport, as vmangos `HandleMoveWorldportAck`. Aboard a Transport, its mounting spots are the
+/// outdoors, as in `Player::CheckAreaExploreAndOutdoor`.
 pub(crate) fn dismount_where_refused(
     ctx: &ReducerContext,
     guid: u64,
     map_id: u32,
     position: [f32; 3],
-    teleported: bool,
+    far_teleport: bool,
 ) {
     let Some(spell_id) = active_mount_spell(ctx, guid) else {
         return;
     };
-    if indoors_refuses_mount(ctx, spell_id, map_id, position)
-        || place_refuses_mount(ctx, spell_id, !teleported, map_id, position)
+    let [x, y, z] = position;
+    let indoors = || match crate::transport::passenger(ctx, guid) {
+        Some(passenger) => is_off_mount_spot(ctx, &passenger),
+        None => crate::vmap::is_indoor(ctx, map_id, x, y, z),
+    };
+    if (is_outdoors_only(ctx, spell_id) && indoors())
+        || place_refuses_mount(ctx, spell_id, !far_teleport, map_id, position)
     {
-        dismount(ctx, guid);
-    }
-}
-
-pub(crate) fn dismount_on_boarding(ctx: &ReducerContext, guid: u64) {
-    if transport_refuses_mount(ctx, guid) {
         dismount(ctx, guid);
     }
 }
@@ -202,15 +198,18 @@ pub(crate) fn check_mount_cast(
         ));
     }
     let at = crate::world::position(ctx, caster);
-    let position = [at.x, at.y, at.z];
-    if indoors_refuses_mount(ctx, spell_id, caster.map_id, position) {
+    if is_outdoors_only(ctx, spell_id)
+        && crate::vmap::is_indoor(ctx, caster.map_id, at.x, at.y, at.z)
+    {
         return Err(CastGateRefusal::other(
             CastRefusalReason::MountIndoors,
             "you cannot mount indoors",
         ));
     }
-    if transport_refuses_mount(ctx, caster.guid)
-        || place_refuses_mount(ctx, spell_id, triggered, caster.map_id, position)
+    let off_mount_spot = crate::transport::passenger(ctx, caster.guid)
+        .is_some_and(|passenger| is_off_mount_spot(ctx, &passenger));
+    if off_mount_spot
+        || place_refuses_mount(ctx, spell_id, triggered, caster.map_id, [at.x, at.y, at.z])
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::NoMountsAllowed,

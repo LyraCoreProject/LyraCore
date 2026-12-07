@@ -115,7 +115,7 @@ cast_refusal_reasons! {
     CantBeCharmed = 47,
     AlreadyOpen = 48,
     LowCastLevel = 49,
-    NoMountsAllowed = 50,
+    NoMountsAllowed = 51,
 }
 
 impl CastRefusalReason {

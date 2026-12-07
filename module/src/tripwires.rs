@@ -1480,7 +1480,7 @@ mod character_fence_tripwire {
         ("module/src/xp.rs", 1, "rested-pool drain keyed on the ATTACKER's guid, which came from a live entity (kill credit)"),
         ("module/src/rest.rs", 2, "the rest-state flip takes a live `mover` entity; the 30s accrual pass is BACKGROUND (no entity anywhere in it) and so carries its OWN `is_in_transit` fence — begin_transfer persists with set_offline:false, which is the branch that would have stopped the rest clock, so an escrowed character keeps resting==true and stays in the scan"),
         ("module/src/talent.rs", 1, "the guid comes from the caller's live entity"),
-        ("module/src/trainer.rs", 1, "the learn target repair after a publish reads every Character guid, one behind the Transfer Gate included, whose spells move with it; no write to the character"),
+        ("module/src/trainer.rs", 1, "the learn target repair after a publish reads every Character guid, one behind the Transfer Gate included, and adds missed spellbook rows; no write to the Character row"),
         ("module/src/gm.rs", 2, "set_gm_level is FENCED (character_by_name); the two raw reads are gm_command's own Account authority probe and its .money write, both on the GM command caller's live-entity guid"),
         ("module/src/game_events/mail.rs", 1, "Game Event mail reads the race of every Character the Shard holds; one behind the Transfer Gate still gets its letter, which `insert_letter` routes to its new home — no write to the character"),
     ];
