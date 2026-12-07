@@ -399,7 +399,7 @@ evidence = "Tier 1 two_character_visibility__opposite_faction at harness 004d8d7
 description = "Fixture gap: the visibility fixture's enemy Character holds no Honorless Target. The reference one does because its adapter places Characters with a GM teleport and the Aura survives the logout; the fixture places them by row and seeds no Spell 2479."
 path = "module/tests/conformance/tier1.rs"
 symbol = "seed_visibility_world"
-evidence = "Tier 1 two_character_visibility__opposite_faction at harness 004d8d74: the watcher sees the orc with Honorless Target 2479 in field_48, flags 0x99 in field_95 and levels 0x0101 in field_101 in the reference, where core has 0x09 and 0x01 from Battle Stance alone. The harness adapters/vmangos/fixture.rs places each Character with .go xyzo, and vmangos casts 2479 on a teleport, never at login. A teleport casts it here too (module/src/pvp.rs landed), so the three signatures stay until the fixture teleports."
+evidence = "Tier 1 two_character_visibility__opposite_faction at harness 004d8d74: the watcher sees the orc with Honorless Target 2479 in field_48, flags 0x99 in field_95 and levels 0x0101 in field_101 in the reference, where core has 0x09 and 0x01 from Battle Stance alone. The harness adapters/vmangos/fixture.rs places each Character with .go xyzo, and vmangos casts 2479 on a teleport, not at an ordinary login. A teleport casts it here too (module/src/pvp.rs landed), so the three signatures stay until the fixture teleports."
 
 [[known_gaps]]
 description = "UNIT_FIELD_POWER4 differs because vmangos regenerates energy for every Character, so the reference value depends on time since the Character was saved. The data rule records it; no fixed value exists to match."

@@ -704,11 +704,10 @@ drop the flags and items, as `Map::RemoveCorpses` does.
 Transfer, as vmangos `CHARACTER_FLAG_PVP_ENABLED` and `CHARACTER_FLAG_PVP_DESIRED` do. World entry
 restores both. Login starts a fresh 5-minute countdown, as vmangos `Player::LoadFromDB` calls
 `UpdatePvP(true)`. `game_pvp_flag_timer` runs the countdown. A far teleport that takes the Character
-out of the world replaces it with a `game_pvp_countdown_pause` row that holds the time left, and the
-WorldPort resumes it, as vmangos counts the flag down only for a Player in the world. The pause
-crosses a Transfer, and a login drops it. A Character with no World Session keeps its entity through
-a far teleport, so it starts a fresh countdown on another Shard. A taxi take-off drops the flag and
-its countdown unless `PVP_DESIRED` is set.
+out of the world, or a Transfer, replaces it with a `game_pvp_countdown_pause` row that holds the
+time left, and the arrival resumes it, as vmangos counts the flag down only for a Player in the
+world. The pause crosses a Transfer, and a login drops it. A taxi take-off drops the flag and its
+countdown unless `PVP_DESIRED` is set.
 
 #### Drunk value
 
@@ -762,10 +761,11 @@ of that count. Inside a battleground the Group is the attacker's Battleground Ra
 `Player::GetGroup` answers there. One kill is worth `GetHonorGain`: 188.3 times a coefficient for the killer's level
 band, the experience factor of the level difference, e^(0.05331 x the victim's visual rank) and
 one tenth less for each earlier kill of that victim today. A share below 1 honor is no kill. A
-victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport or
-WorldPort that lands a living Character in a PvP-enforced area casts Honorless Target 2479 on it
-(`pvp::landed`), and so does accepting a Character's resurrection. A spell leap (`world::leap`) and
-a login cast none.
+victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport,
+WorldPort or taxi landing that leaves a living Character in a PvP-enforced area casts Honorless
+Target 2479 on it (`pvp::landed`), and so does accepting a Character's resurrection. A spell leap
+(`world::leap`) casts none, nor does a login; the Feature Ledger records the login where vmangos
+teleports.
 
 `honor::award_bonus` is vmangos `HonorMgr::Add` with `BONUS`: honor that joins today's and the
 week's honor, counts no kill and names no victim in `SMSG_PVP_CREDIT`. A battleground calls it for

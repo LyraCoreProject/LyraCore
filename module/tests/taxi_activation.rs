@@ -611,6 +611,45 @@ fn a_three_node_route_lands_on_the_real_scheduler() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flight_that_lands_in_an_enemy_capital_casts_honorless_target() {
+    let (shard, mut wire, master) = stage("taxi-activation-honorless", 1000);
+    let (x, node_y) = insert_hops(&shard, &[0, 1, 2]);
+    let player = &shard.query_rows("SELECT map_id, z FROM game_world_entity WHERE guid = 1")[0];
+    support::orgrimmar(
+        &shard,
+        shard.shard_name(),
+        number(player, "map_id"),
+        [x + 2.0 * HOP_YARDS, node_y, number(player, "z")],
+    );
+    support::honorless_target_spell(&shard, shard.shard_name());
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    assert_eq!(
+        replies(&express(
+            &mut wire,
+            master.parse().unwrap(),
+            &HOP_CLIENT_NODES
+        )),
+        [status(0)]
+    );
+    advance(&mut wire, 40);
+    assert!(!support::holds_honorless_target(
+        &shard,
+        shard.shard_name(),
+        1
+    ));
+
+    advance(&mut wire, 60);
+
+    assert_eq!(flights(&shard), 0);
+    assert!(
+        support::holds_honorless_target(&shard, shard.shard_name(), 1),
+        "vmangos FlightPathMovementGenerator::Finalize"
+    );
+    assert_eq!(pvp_state(&shard), (true, false, true));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_route_needs_money_for_every_leg() {
     let (shard, mut wire, master) = stage("taxi-multi-hop-fare", 25 + 30 - 1);
     insert_hops(&shard, &[0, 1, 2]);
