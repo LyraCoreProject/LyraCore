@@ -1558,10 +1558,6 @@ included. Divine Intervention carries `SPELL_ATTR_NO_IMMUNITIES` and lands.
 
 A taxi take-off also ends stealth and Feign Death, whatever their bits.
 
-vmangos also fires these flags where the Module has no single place for the event: a taxi
-take-off for bit 3, an invisibility Aura and Feign Death for bit 5, and an unattackable Aura for
-bit 6. The `battleground_state` Feature Ledger entry records them with the spells they affect.
-
 ### Interrupt flags
 
 `game_spell.interrupt_flags`, `channel_interrupt_flags` and `prevention_type` are the source

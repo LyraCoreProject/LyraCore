@@ -37,7 +37,7 @@ pub(crate) fn grant(
 
 /// vmangos `RewardReputationToTeam`, which gains as a spell's reputation would.
 pub(crate) fn reputation(ctx: &ReducerContext, character_guid: u64, faction_id: u32, amount: i32) {
-    crate::reputation::gain_reputation(ctx, character_guid, faction_id, amount);
+    crate::reputation::gain_reputation(ctx, character_guid, &[(faction_id, amount)]);
 }
 
 /// The item and count of `spell_id`'s `SPELL_EFFECT_CREATE_ITEM`, which the Module stores itself

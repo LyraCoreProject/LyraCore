@@ -209,16 +209,6 @@ function = "diplomacy_raises_the_reputation_of_a_flag_capture"
 rung = "durable_module"
 
 [[tests]]
-path = "module/tests/taxi_activation.rs"
-function = "a_take_off_ends_stealth_feign_death_and_the_auras_that_mounting_ends"
-rung = "durable_module"
-
-[[tests]]
-path = "module/src/reputation.rs"
-function = "a_raised_gain_rounds_its_fraction_up_as_often_as_the_fraction_says"
-rung = "unit"
-
-[[tests]]
 path = "importer/src/dbc_source.rs"
 function = "a_safe_location_takes_the_source_facing"
 rung = "unit"

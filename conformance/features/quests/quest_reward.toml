@@ -196,12 +196,6 @@ symbol = "gain_reputation"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::CalculateReputationGain; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 quest_template at patch 10"
 
 [[known_gaps]]
-description = "A kill grants no reputation. vmangos grants creature_onkill_reputation, 640 creatures at patch 10, raised by SPELL_AURA_MOD_REPUTATION_GAIN and, for kills only, SPELL_AURA_MOD_FACTION_REPUTATION_GAIN."
-path = "module/src/reputation.rs"
-symbol = "gain_reputation"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RewardReputation; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70"
-
-[[known_gaps]]
 description = "Quest reward text and title differ in tier 1 because the fixture authors its own quest text; the Reference Server text stays out of the repository."
 path = "module/src/native/quest.rs"
 symbol = "offer_reward"

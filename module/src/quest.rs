@@ -1844,15 +1844,14 @@ pub(crate) fn turn_in_offered_quest(
 }
 
 fn grant_reputation_rewards(ctx: &ReducerContext, character_guid: u64, tmpl: &QuestTemplate) {
-    for (faction, value) in [
+    let gains = [
         (tmpl.rew_rep_faction_1, tmpl.rew_rep_value_1),
         (tmpl.rew_rep_faction_2, tmpl.rew_rep_value_2),
         (tmpl.rew_rep_faction_3, tmpl.rew_rep_value_3),
         (tmpl.rew_rep_faction_4, tmpl.rew_rep_value_4),
         (tmpl.rew_rep_faction_5, tmpl.rew_rep_value_5),
-    ] {
-        crate::reputation::gain_reputation(ctx, character_guid, faction, value);
-    }
+    ];
+    crate::reputation::gain_reputation(ctx, character_guid, &gains);
 }
 
 /// A creature ender casts a learn, create-item or `T_TARGET_ALLY` spell; docs/schema.md has why.

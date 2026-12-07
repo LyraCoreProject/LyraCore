@@ -430,13 +430,8 @@ pub(crate) fn npc_refuses_service(
 const AURA_MOD_REPUTATION_GAIN: i32 = 156;
 
 /// vmangos `CalculateReputationGain`: `SPELL_AURA_MOD_REPUTATION_GAIN` raises a gain, not a loss.
-pub(crate) fn gain_reputation(
-    ctx: &ReducerContext,
-    character_guid: u64,
-    faction_id: u32,
-    amount: i32,
-) {
-    let bonus_pct: i32 = if amount > 0 {
+pub(crate) fn gain_reputation(ctx: &ReducerContext, character_guid: u64, gains: &[(u32, i32)]) {
+    let bonus_pct: i32 = if gains.iter().any(|&(_, amount)| amount > 0) {
         crate::spell::auras_on(ctx, character_guid)
             .filter(|aura| {
                 aura.eff_kind == crate::spell::A_FLAG && aura.eff_p1 == AURA_MOD_REPUTATION_GAIN
@@ -446,12 +441,14 @@ pub(crate) fn gain_reputation(
     } else {
         0
     };
-    let amount = if bonus_pct == 0 {
-        amount
-    } else {
-        raised_gain(amount, bonus_pct, ctx.random::<u32>())
-    };
-    grant_reputation(ctx, character_guid, faction_id, amount);
+    for &(faction_id, amount) in gains {
+        let amount = if amount > 0 && bonus_pct != 0 {
+            raised_gain(amount, bonus_pct, ctx.random::<u32>())
+        } else {
+            amount
+        };
+        grant_reputation(ctx, character_guid, faction_id, amount);
+    }
 }
 
 /// vmangos `rand_dither`: the fraction of a point is the chance of one point more.
