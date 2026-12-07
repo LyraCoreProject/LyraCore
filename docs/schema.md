@@ -95,12 +95,13 @@ API](package-api.md#package-identifier-ranges)); an authored template with no cl
 These stored bits do not implement the gameplay rules for every flag; the import Compatibility
 Manifest continues to report that gap.
 
-`game_quest_share` holds each Character's Quest Share: the sharer and quest pushed to it. A row ends
-when the receiver accepts any quest, fails to accept one, or declines, and when either Character
-logs out, transfers or is removed from the Group; it stops counting once the two Characters are not
-in one Group. A refused accept commits the end of the row and the sharer's result, and leaves the
-quest log and bags unchanged. Only a quest whose `game_quest_flags` row has the shareable bit can be
-pushed.
+`game_quest_share` holds each Character's Quest Share: the sharer and quest offered to it, by a push
+or by the sharer's accept of a party-accept quest. A newer offer from a party accept replaces the
+row. A row ends when the receiver accepts any quest, fails to accept one, or declines, when its
+confirm finds the log or bags full, and when either Character logs out, transfers or is removed from
+the Group; it stops counting once the two Characters are not in one Group. A refused accept or
+confirm commits the end of the row, and leaves the quest log and bags unchanged. Only a quest whose
+`game_quest_flags` row has the shareable bit can be pushed.
 
 `game_quest_availability` and `game_quest_prerequisite` hold the source quest availability rules. An
 availability row holds a quest's signed `ExclusiveGroup` and its `MaxLevel`; absence means neither.
