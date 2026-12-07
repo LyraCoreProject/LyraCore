@@ -1583,10 +1583,10 @@ applied in the same Durable Request survives.
 | 0 | `DAMAGE_CANCELS` 0x2 | the unit takes damage |
 | 1 | `MOVING_CANCELS` 0x8 | the unit moves |
 | 2 | `SHAPESHIFTING_CANCELS` 0x8000 | the unit enters a Form |
-| 3 | `MOUNT_CANCELS` 0x20000 | an `A_MOUNTED` Aura lands on the unit |
+| 3 | `MOUNT_CANCELS` 0x20000 | an `A_MOUNTED` Aura lands on the unit, or the Character takes off on a taxi |
 | 4 | `LEAVE_WORLD_CANCELS` 0x80000 | the unit leaves its map or Instance, or the world |
-| 5 | `STEALTH_INVIS_CANCELS` 0x100000 | an `A_STEALTH` Aura lands on the unit |
-| 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character |
+| 5 | `STEALTH_INVIS_CANCELS` 0x100000 | a stealth, invisibility or Feign Death Aura lands on the unit |
+| 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character, or an unattackable Aura on any unit |
 | 7 | `INTERACTING_CANCELS` 0x400 | the Character uses an NPC |
 
 Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
@@ -1594,13 +1594,15 @@ requests whose vmangos handler does it: gossip hello and option, quest giver hel
 repair, trainer list and buy, innkeeper bind, spirit healer, tabard designer, battlemaster hello and
 the Stable Master's. Buying, selling, the bank, the auction house and the taxi map do neither.
 
-The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, gains Divine
-Shield or Ice Block, or leaves the map loses the flag Aura, and the flag drops because its Aura
-left.
+The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, turns
+invisible, feigns death, gains Divine Shield or Ice Block, or leaves the map loses the flag Aura, and
+the flag drops because its Aura left.
 
-vmangos also fires these flags where the Module has no single place for the event: a taxi
-take-off for bit 3, an invisibility Aura and Feign Death for bit 5, and an unattackable Aura for
-bit 6. The `battleground_state` Feature Ledger entry records them with the spells they affect.
+A unit that holds a bit 6 Aura is immune to a spell that grants a school immunity and whose first
+effect aims at an ally, so Blessing of Protection on a carrier is refused, the carrier's own cast
+included. Divine Intervention carries `SPELL_ATTR_NO_IMMUNITIES` and lands.
+
+A taxi take-off also ends stealth and Feign Death, whatever their bits.
 
 ### Interrupt flags
 
@@ -2495,8 +2497,13 @@ when it is the strongest of its sign so far. The Holy school total reads 0, as v
 ### Flag auras
 
 An `A_FLAG` effect keeps its source aura id (`EffectApplyAuraName`) in `p1`, and its Aura copies it
-to `eff_p1`. The Module reads aura 149, `SPELL_AURA_RESIST_PUSHBACK`, by this id; see
-[Interrupt flags](#interrupt-flags).
+to `eff_p1`. The Module reads these by that id:
+
+- 149 `SPELL_AURA_RESIST_PUSHBACK`: [Interrupt flags](#interrupt-flags).
+- 16 `MOD_STEALTH`, 18 `MOD_INVISIBILITY`, 66 `FEIGN_DEATH` and 93 `MOD_UNATTACKABLE`:
+  [Aura interrupt bits](#aura-interrupt-bits).
+- 156 `MOD_REPUTATION_GAIN` raises a quest or battleground reputation gain by its amount in percent,
+  with the fraction of a point as the chance of one point more.
 
 ### Absorb auras
 

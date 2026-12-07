@@ -140,6 +140,15 @@ pub(super) fn area_trigger(source: &(impl TableRows + ?Sized)) -> Result<TableLo
     )
 }
 
+/// vmangos `GetWorldSafeLocFacing`: WorldSafeLocs.dbc has no orientation.
+pub(super) fn safe_loc_facings(source: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, f32>> {
+    let mut facings = BTreeMap::new();
+    for row in source.rows("world_safe_locs_facing")?.iter() {
+        facings.insert(row.number::<u32>("id")?, finite(row, "orientation")?);
+    }
+    Ok(facings)
+}
+
 pub(super) fn skill_ability(source: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
     use Kind::*;
     translated(
@@ -296,6 +305,16 @@ pub(crate) mod tests {
             CREATE TABLE skill_line_ability (id INTEGER,build INTEGER,spell_id INTEGER,skill_id INTEGER,race_mask INTEGER,class_mask INTEGER,req_skill_value INTEGER,learn_on_get_skill INTEGER,max_value INTEGER,min_value INTEGER,req_train_points INTEGER,PRIMARY KEY(id,build)); INSERT INTO skill_line_ability VALUES(1,5875,10,20,3,4,5,2,100,75,15);
             CREATE TABLE taxi_nodes (id INTEGER,build INTEGER,map_id INTEGER,x REAL,y REAL,z REAL,name TEXT,mount_creature_id1 INTEGER,mount_creature_id2 INTEGER,PRIMARY KEY(id,build)); INSERT INTO taxi_nodes VALUES (1,5875,0,1,2,3,'Source',100,200),(1,6000,0,9,9,9,'Future',1,2);").unwrap();
         WorldSource::fixture(connection)
+    }
+
+    #[test]
+    fn a_safe_location_takes_the_source_facing() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch("CREATE TABLE world_safe_locs_facing (id INTEGER PRIMARY KEY, orientation REAL); INSERT INTO world_safe_locs_facing VALUES (105, 2.72271);")
+            .unwrap();
+        let facings = safe_loc_facings(&WorldSource::fixture(connection)).unwrap();
+        assert_eq!(facings, BTreeMap::from([(105, 2.72271)]));
     }
 
     #[test]
