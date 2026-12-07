@@ -30,9 +30,39 @@ pub(crate) fn is_facing(ax: f32, ay: f32, attacker_orientation: f32, tx: f32, ty
     dx * attacker_orientation.cos() + dy * attacker_orientation.sin() > 0.0
 }
 
+/// vmangos `WorldObject::HasInArc`: whether `(dx, dy)` lies within `arc` about `orientation`.
+pub(crate) fn in_arc(orientation: f32, (dx, dy): (f32, f32), arc: f32) -> bool {
+    use std::f32::consts::{PI, TAU};
+    if arc <= 0.0 {
+        return false;
+    }
+    if arc >= TAU {
+        return true;
+    }
+    let off = (dy.atan2(dx) - orientation + PI).rem_euclid(TAU) - PI;
+    off.abs() <= arc / 2.0
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{is_behind, projectile_travel_ms};
+    use super::{in_arc, is_behind, projectile_travel_ms};
+
+    #[test]
+    fn in_arc_takes_half_the_arc_on_each_side_of_the_facing() {
+        use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI, TAU};
+        let ahead_at = |degrees: f32| {
+            let angle = degrees.to_radians();
+            (angle.cos(), angle.sin())
+        };
+        assert!(in_arc(0.0, ahead_at(29.0), FRAC_PI_3));
+        assert!(in_arc(0.0, ahead_at(-29.0), FRAC_PI_3));
+        assert!(!in_arc(0.0, ahead_at(31.0), FRAC_PI_3));
+        assert!(!in_arc(0.0, ahead_at(180.0), FRAC_PI_3));
+        assert!(in_arc(PI, ahead_at(-170.0), FRAC_PI_3));
+        assert!(in_arc(FRAC_PI_2, ahead_at(100.0), FRAC_PI_3));
+        assert!(!in_arc(0.0, ahead_at(0.0), 0.0));
+        assert!(in_arc(0.0, ahead_at(180.0), TAU));
+    }
 
     #[test]
     fn is_behind_rear_hemisphere() {

@@ -3219,6 +3219,15 @@
       },
       "locked_rows": 1094
     },
+    "spell_cone": {
+      "columns": {
+        "integer": [
+          "cone_degrees",
+          "entry"
+        ]
+      },
+      "locked_rows": 102
+    },
     "spell_enchant_charges": {
       "columns": {
         "integer": [
