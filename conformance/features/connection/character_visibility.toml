@@ -171,6 +171,21 @@ function = "a_creatures_attack_speed_slow_reaches_viewers_and_its_end_restores_i
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/swing_clock.rs"
+function = "the_owner_reads_its_ranged_attack_time_in_create_and_values"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/swing_clock.rs"
+function = "a_ranged_haste_leaves_the_melee_swing_alone"
+rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/values/tests.rs"
+function = "sheet_values_carry_the_private_ranged_attack_time_when_known"
+rung = "codec"
+
+[[tests]]
 path = "module/tests/white_melee.rs"
 function = "a_negative_base_attack_power_reaches_the_sheet_as_a_signed_value"
 rung = "durable_module"
@@ -381,10 +396,10 @@ symbol = "seed_visibility_world"
 evidence = "Tier 1 two_character_visibility__opposite_faction at harness 004d8d74: the watcher sees the orc with fields_131 and _132 51 and field_35 2 in the reference, and 49 and 1 in core. world/character_entity.rs build_player_entity reads game_race_info, which only the DBC importer fills."
 
 [[known_gaps]]
-description = "An enemy Character that enters a hostile capital by a teleport on one map, or as the visibility fixture's Character does by login, receives no Honorless Target Aura; only a teleport from another map casts it."
-path = "module/src/pvp.rs"
-symbol = "landed"
-evidence = "Tier 1 two_character_visibility__opposite_faction at harness 004d8d74: the watcher sees the orc with Honorless Target 2479 in field_48, flags 0x99 in field_95 and levels 0x0101 in field_101 in the reference, where core has 0x09 and 0x01 from Battle Stance alone. At d9173eca, the Honorless Target Aura comes from DELAYED_CAST_HONORLESS_TARGET, scheduled by a teleport. pvp::landed casts it at a WorldPort only, and the fixture world seeds no Spell 2479, so the three signatures stay."
+description = "Fixture gap: the visibility fixture's enemy Character holds no Honorless Target. The reference one does because its adapter places Characters with a GM teleport and the Aura survives the logout; the fixture places them by row and seeds no Spell 2479."
+path = "module/tests/conformance/tier1.rs"
+symbol = "seed_visibility_world"
+evidence = "Tier 1 two_character_visibility__opposite_faction at harness 004d8d74: the watcher sees the orc with Honorless Target 2479 in field_48, flags 0x99 in field_95 and levels 0x0101 in field_101 in the reference, where core has 0x09 and 0x01 from Battle Stance alone. The harness adapters/vmangos/fixture.rs places each Character with .go xyzo, and vmangos casts 2479 on a teleport, not at an ordinary login. A teleport casts it here too (module/src/pvp.rs landed), so the three signatures stay until the fixture teleports."
 
 [[known_gaps]]
 description = "UNIT_FIELD_POWER4 differs because vmangos regenerates energy for every Character, so the reference value depends on time since the Character was saved. The data rule records it; no fixed value exists to match."
@@ -393,16 +408,10 @@ symbol = "build_create_object"
 evidence = "Tier 1 two_character_visibility at harness 004d8d74: field_26 is 60 in the reference and 100 in core; the opposite-faction variant records 80. At d9173eca, Player.cpp Player::RegenerateAll regenerates POWER_ENERGY for all classes."
 
 [[known_gaps]]
-description = "UNIT_FIELD_RANGEDATTACKTIME is never sent to the owner, in CREATE or in VALUES, so the client keeps no ranged attack time."
-path = "module/src/native/view.rs"
-symbol = "entity"
-evidence = "Tier 1 taxi_single_hop__reconnect at harness 004d8d74: the baseline holds a field_shape difference on field_128 in the flight values. At d9173eca, UpdateFields_1_12_1.h marks UNIT_FIELD_RANGEDATTACKTIME PRIVATE, so only the owner receives it."
-
-[[known_gaps]]
-description = "Melee and ranged haste share one swing speed, so a ranged haste Aura such as Rapid Fire also speeds the real melee swing (effective_swing_time) and the melee attack time viewers see."
-path = "importer/src/spell.rs"
-symbol = "resolve_aura_params"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandleAuraModRangedHaste applies the percent to RANGED_ATTACK only, while Aura::HandleModMeleeSpeedPct applies it to BASE_ATTACK and OFF_ATTACK. The importer maps ModAttackspeed, ModMeleeHaste, ModRangedHaste and ModRangedAmmoHaste to the one SPEED_SWING Aura kind."
+description = "Ammo haste (aura 141) speeds every ranged attack, a wand included. vmangos applies it only while the ranged weapon takes ammo. 12 spells carry aura 141 at build 5875 or below, all named Haste, and their equip effect is still inert."
+path = "module/src/modifiers/speed.rs"
+symbol = "ranged_swing_speed_percents"
+evidence = "Source reading at d9173eca: SpellAuras.cpp Aura::HandleRangedAmmoHaste does not apply when the Player has no ranged weapon or one whose AmmoType is 0. LyraCore: the importer maps ModRangedAmmoHaste to SPEED_RANGED_SWING, which ranged_swing_speed_percents folds for any ranged weapon. Count from spell_template, highest build at or below 5875, in the pinned vmangos World Source."
 
 [[known_gaps]]
 description = "Only a unit's raid sees its real health; a charmed creature counts as its charmer's, and a charmed Character as its Character charmer's while still seeing its own. An Empathy (Beast Lore) caster still sees a percent, because the Module does not model the Empathy Aura."

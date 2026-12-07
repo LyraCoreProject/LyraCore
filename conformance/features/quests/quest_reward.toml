@@ -3,7 +3,7 @@ id = "quest_reward"
 system = "quests"
 scope = "Turning in a completed quest grants the selected reward together with its other rewards and completes the quest."
 requests = ["0x0189", "0x018E"]
-replies = ["0x017E", "0x018D", "0x0166", "0x0124", "0x01D0", "0x0191", "0x0192"]
+replies = ["0x0112", "0x017E", "0x018D", "0x018F", "0x0166", "0x0124", "0x01D0", "0x0191", "0x0192"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_reward"]
@@ -157,6 +157,26 @@ path = "module/src/quest.rs"
 function = "a_level_60_turn_in_pays_the_max_level_money_and_no_xp"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "the_quest_completion_is_sent_before_the_reward_spell_casts"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "rewards_that_fit_one_by_one_but_not_together_show_the_inventory_full_equip_error"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "a_dead_character_turns_in_only_at_a_giver_that_serves_the_dead"
+rung = "durable_module"
+
 [[deliberate_deviations]]
 id = "absent_choice_slot"
 result = "A turn-in that picks a choice slot below 6 with no item is refused and re-offers the reward. The Reference Server completes the quest and grants no choice item."
@@ -170,25 +190,12 @@ reason = "The Module keeps no raw implicit target. Both casters land the same Au
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
 [[known_gaps]]
-description = "A reward spell's cast packets go out before SMSG_QUESTGIVER_QUEST_COMPLETE. The Reference Server sends the completion first and then casts the reward spell."
-path = "module/src/quest.rs"
-symbol = "request_turn_in_quest"
-evidence = "vmangos Player::RewardQuest calls SendQuestReward before CastSpell; request_turn_in_quest casts the reward spell, and the native turn-in sends SMSG_QUESTGIVER_QUEST_COMPLETE after it returns."
-
-[[known_gaps]]
 description = "Quest reward text and title differ in tier 1 because the fixture authors its own quest text; the Reference Server text stays out of the repository."
 path = "module/src/native/quest.rs"
 symbol = "offer_reward"
 evidence = "quest_reward tier 1 with conformance.19 conforms on every rule; data signatures world_text_397_text and world_text_397_title remain at offer and repeat. Expected text hashes f3532f35... and 84bf6d36... come from the vmangos reference trace; the fixture text 'Fixture reward 2158.' hashes differently."
 
-[[known_gaps]]
-description = "A dead Character cannot turn in a quest. The Reference Server lets a ghost talk to a quest giver that is visible to the dead, as for quest 3912."
-path = "module/src/native/quest.rs"
-symbol = "evaluations"
-evidence = "evaluations returns nothing for a dead Character, and request_turn_in_quest refuses a dead player. This predates the Behavior work; vmangos HandleQuestgiverChooseRewardOpcode checks IsVisibleForDead on the giver instead."
-
-[[known_gaps]]
-description = "When each reward fits the bags alone but not together, the turn-in refusal shows the quest-failed inventory notice. The Reference Server shows the inventory-full equip error there."
-path = "module/src/native/quest.rs"
-symbol = "refused_turn_in_screen"
-evidence = "Player::CanRewardQuest sends SMSG_QUESTGIVER_QUEST_FAILED when one reward does not fit alone and SMSG_INVENTORY_CHANGE_FAILURE when the free slot count is below the reward count. exchange_items reports both as one inventory-full refusal. It also takes the quest items before storing the rewards, so a hand-in that frees a slot completes where vmangos runs CanStoreNewItem first and refuses with reason 4 (Player.cpp:12752-12788). vmangos also counts empty slots against one slot for the choice plus one per stack for each fixed item (Player.cpp:12746, 12786, 12790-12794), so it refuses with 0x0112 where rewards would stack into partial stacks; LyraCore grants them."
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_granted_item_takes_the_keyring_or_its_own_bag_and_no_other_family_bag"
+rung = "durable_module"

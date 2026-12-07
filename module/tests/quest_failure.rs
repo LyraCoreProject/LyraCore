@@ -115,7 +115,7 @@ fn the_quest_timer_fails_only_an_active_timed_quest_past_its_deadline() {
         "UPDATE game_character_quest SET deadline_micros = 1 \
          WHERE character_guid = {CHARACTER} AND quest_entry = {TIMED_REPEATABLE}"
     ));
-    // A reward keeps the attempt's deadline.
+    // A row rewarded before the reward cleared the deadline still holds one.
     shard.assert_sql(&format!(
         "UPDATE game_character_quest SET rewarded = true, deadline_micros = 1 \
          WHERE character_guid = {CHARACTER} AND quest_entry = {TIMED}"

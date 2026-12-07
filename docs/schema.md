@@ -703,10 +703,11 @@ drop the flags and items, as `Map::RemoveCorpses` does.
 `game_character.pvp_flagged` and `pvp_desired` keep the PvP Flag and `PVP_DESIRED` across logout and
 Transfer, as vmangos `CHARACTER_FLAG_PVP_ENABLED` and `CHARACTER_FLAG_PVP_DESIRED` do. World entry
 restores both. Login starts a fresh 5-minute countdown, as vmangos `Player::LoadFromDB` calls
-`UpdatePvP(true)`. A far teleport on one Shard deletes the entity but keeps its
-`game_pvp_flag_timer` row, so the WorldPort keeps the running countdown. A Transfer carries no timer
-row, so the destination starts a fresh countdown. A taxi take-off drops the flag and its countdown
-unless `PVP_DESIRED` is set.
+`UpdatePvP(true)`. `game_pvp_flag_timer` runs the countdown. A far teleport that takes the Character
+out of the world, or a Transfer, replaces it with a `game_pvp_countdown_pause` row that holds the
+time left, and the arrival resumes it, as vmangos counts the flag down only for a Player in the
+world. The pause crosses a Transfer, and a login drops it. A taxi take-off drops the flag and its
+countdown unless `PVP_DESIRED` is set.
 
 #### Drunk value
 
@@ -760,19 +761,23 @@ of that count. Inside a battleground the Group is the attacker's Battleground Ra
 `Player::GetGroup` answers there. One kill is worth `GetHonorGain`: 188.3 times a coefficient for the killer's level
 band, the experience factor of the level difference, e^(0.05331 x the victim's visual rank) and
 one tenth less for each earlier kill of that victim today. A share below 1 honor is no kill. A
-victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport to
-another map that lands in a PvP-enforced area casts Honorless Target 2479 on the Character
-(`pvp::landed`).
+victim with Honorless Target, or one grey to the killer, pays that killer nothing. A teleport,
+WorldPort or taxi landing that leaves a living Character in a PvP-enforced area casts Honorless
+Target 2479 on it (`pvp::landed`), and so does accepting a Character's resurrection. A spell leap
+(`world::leap`) casts none, nor does a login; the Feature Ledger records the login where vmangos
+teleports.
 
 `honor::award_bonus` is vmangos `HonorMgr::Add` with `BONUS`: honor that joins today's and the
 week's honor, counts no kill and names no victim in `SMSG_PVP_CREDIT`. A battleground calls it for
 a capture and a win.
 
 A creature with kill credit pays through `honor::creature_killed`, as `Player::RewardHonor` does.
-A `civilian` template that is grey to the killer is a Dishonorable Kill: it takes
-`DishonorableKillPoints` of the killer's level from the rank points at once and counts in the
-week. A `racial_leader` template is an honorable kill worth 488. `SMSG_PVP_CREDIT` carries each
-kill's honor, negative for a Dishonorable Kill.
+A `civilian` template that is grey to the killer, or whose vmangos `xp_multiplier` is 0, is a
+Dishonorable Kill: it takes `DishonorableKillPoints` of the killer's level from the rank points at
+once and counts in the week. A `racial_leader` template is an honorable kill worth 488. A Loot Tag
+with no Group pays its Character wherever it is on the Shard, dead or alive, unless that Character
+has joined a Group since. `SMSG_PVP_CREDIT` carries each kill's honor, negative for a Dishonorable
+Kill.
 
 `game_honor_roll_schedule` is one interval row that fires `roll_honor` every minute, as vmangos
 `HonorMaintenancer::CheckMaintenanceDay` looks at the day once a minute. A firing returns at once
@@ -1527,6 +1532,12 @@ applied in the same Durable Request survives.
 | 4 | `LEAVE_WORLD_CANCELS` 0x80000 | the unit leaves its map or Instance, or the world |
 | 5 | `STEALTH_INVIS_CANCELS` 0x100000 | an `A_STEALTH` Aura lands on the unit |
 | 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character |
+| 7 | `INTERACTING_CANCELS` 0x400 | the Character uses an NPC |
+
+Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
+requests whose vmangos handler does it: gossip hello and option, quest giver hello, vendor list,
+repair, trainer list and buy, innkeeper bind, spirit healer, tabard designer, battlemaster hello and
+the Stable Master's. Buying, selling, the bank, the auction house and the taxi map do neither.
 
 The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, gains Divine
 Shield or Ice Block, or leaves the map loses the flag Aura, and the flag drops because its Aura
@@ -1774,12 +1785,19 @@ been stamped before the Realm Clock stepped back, so it is due at once. A check 
 leaves less than 5 s ahead still waits for the clock, so such an attack can swing up to 5 s later
 than before, when an attack whose last swing lay ahead of the new clock swung on the next tick.
 
-A haste or Form change that shortens the current swing takes effect when the stored check comes
-round, as a vmangos attack timer keeps the length it was reset to (`SetAttackTime` with
-`resetAttTime` false for a Form). A change that lengthens it still delays the swing, because the
-check tests the hasted interval again. A friendly or unharmable victim ends the attack at that
-check, as vmangos `UpdateMeleeAttackingState` tests the victim only when an attack is ready.
-Disarm leaves the main-hand swing running in LyraCore, where vmangos resets it.
+A hand waits the interval it began with. When a hand swings, `swing_interval_ms` or
+`offhand_swing_interval_ms` records its hasted interval at that moment, after the swing's procs,
+so a haste, slow or Form change waits for the next swing, as a vmangos attack timer keeps the
+length it was reset to (`ApplyAttackTimePercentMod` and `SetAttackTime` with `resetAttTime` false
+for a Form). A restart stores the interval it begins in `game_swing_clock`, and a kept stamp keeps
+its row's interval there; a 0 interval, as on a row from before the column, waits the current
+one. Melee haste is `SPEED_SWING`, ranged haste `SPEED_RANGED_SWING`, and an Aura of both
+`SPEED_EVERY_SWING`, as vmangos aura 138, 140 and 141, and 9 split them. A friendly or unharmable victim ends the attack at that check, as vmangos
+`UpdateMeleeAttackingState` tests the victim only when an attack is ready.
+
+A Disarm that lands on a Character outside a natural Form restarts its main hand, as vmangos
+`SetAttackTime(BASE_ATTACK, BASE_ATTACK_TIME)` does. When the last Disarm ends, each hand that
+holds a weapon restarts, Auto Shot included, as `Player::SetRegularAttackTime` does.
 
 Writers keep the check honest. `MeleeAttack::insert` sets it to 0, and so does a change of target,
 of a swing clock or between melee and Auto Shot through `MeleeAttack::update`. A weapon change,
@@ -2157,9 +2175,10 @@ base. Priests, mages and warlocks ignore ranged AP Auras, flat and percent.
 
 `game_world_entity.swing_time_ms` and `off_hand_swing_time_ms` cache the public attack time
 fields with swing speed Auras applied, each Aura's percent folded in turn as vmangos does (a creature's off hand equals its main hand). `recompute_sheet` refreshes
-them after a weapon change, a Form change and any Aura of kind `A_MOD_SPEED` with `SPEED_SWING`;
-the viewer diff in `native/visibility.rs` sends the changed fields in one VALUES update. Melee and
-ranged haste share `SPEED_SWING`, and the private ranged attack time is not sent.
+them after a weapon change, a Form change and any Aura of kind `A_MOD_SPEED` with a swing speed
+kind; the viewer diff in `native/visibility.rs` sends the changed fields in one VALUES update.
+`ranged_swing_time_ms` caches a Character's private UNIT_FIELD_RANGEDATTACKTIME with ranged haste
+applied; only the owner's CREATE and VALUES carry it, and 0 leaves it unsent.
 
 `game_item_aura` retains the exact BSATN source definition for each active derived aura. Repair
 compares it with the current header and effect, so unchanged auras keep their identity and timing.
@@ -2293,10 +2312,10 @@ feature ledger records this remaining item-enchantment representation and delive
 | 130 ModMountedSpeedAlways | 1 | mounted-speed stacking not certified | Inert | 13587 |
 | 131 ModRangedAttackPowerVersus | 39 | ranged AP needs creature-type selection | Inert | 14097 |
 | 135 ModHealingDone | 1017 | healing_power; flat healing by school mask | Correct | 7678 |
-| 138 ModMeleeHaste | 3 | melee haste must stay separate from ranged haste | Inert | 18065 |
+| 138 ModMeleeHaste | 3 | `SPEED_SWING` consumer exists; equip use not certified | Inert | 18065 |
 | 139 ForceReaction | 1 | faction reaction needs mechanics | Inert | 28282 |
-| 140 ModRangedHaste | 1 | ranged haste must stay separate from melee haste | Inert | 23674 |
-| 141 ModRangedAmmoHaste | 21 | ammo haste needs its own consumer | Inert | 14824 |
+| 140 ModRangedHaste | 1 | `SPEED_RANGED_SWING` consumer exists; equip use not certified | Inert | 23674 |
+| 141 ModRangedAmmoHaste | 21 | ammo haste ignores whether the launcher takes ammo | Inert | 14824 |
 | 144 SafeFall | 2 | safe fall placeholder | Inert | 23409 |
 | 154 ModStealthLevel | 5 | stealth level needs mechanics | Inert | 17746 |
 | 158 ModShieldBlockvalue | 21 | block value needs mechanics | Inert | 22852 |

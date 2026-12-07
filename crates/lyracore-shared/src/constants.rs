@@ -115,6 +115,8 @@ pub mod creature_traits {
     pub const APPEARS_DEAD: u32 = 1 << 9;
     /// A unit row only: the creature has a rest state to take back at home.
     pub const RESTS: u32 = 1 << 10;
+    /// vmangos `xp_multiplier` 0: the kill gives no experience, so a civilian is a Dishonorable Kill.
+    pub const ZERO_XP_MULTIPLIER: u32 = 1 << 11;
     /// The template bits a creature copies onto its unit row.
     pub const ON_UNIT: u32 = UNKILLABLE
         | SESSILE

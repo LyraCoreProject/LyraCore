@@ -2,6 +2,7 @@ use spacetimedb::{table, ReducerContext, ScheduleAt, Table, Timestamp};
 
 use crate::{game_faction_template, game_pending_cast, game_spell, game_world_entity, WorldEntity};
 
+use super::swing_clock::HandStamp;
 use super::*;
 use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::creatures::eventai::movement::returning_home;
@@ -201,6 +202,8 @@ fn start_creature_attack(ctx: &ReducerContext, creature_guid: u64, target_guid: 
             leash_y: 0.0,
             swing_error: 0,
             swing_check_ms: 0,
+            swing_interval_ms: 0,
+            offhand_swing_interval_ms: 0,
         },
     );
     let entities = ctx.db.game_world_entity();
@@ -275,6 +278,13 @@ pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
 
 pub(crate) fn disengage(ctx: &ReducerContext, guid: u64) {
     disengage_with_combat_check(ctx, guid, false, false);
+}
+
+impl crate::WorldEntity {
+    /// vmangos `Unit::IsInCombat`.
+    pub(crate) fn in_combat(&self) -> bool {
+        self.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
+    }
 }
 
 /// `disengage`, but `guid` keeps its Loot Tag: vmangos `CombatStop` leaves the loot recipient,
@@ -579,6 +589,52 @@ pub struct MeleeAttack {
     /// Realm Clock ms from which the melee tick resolves this row; 0 resolves it on the next tick.
     #[default(0u64)]
     pub swing_check_ms: u64,
+    /// The interval `last_swing_ms` began; 0 waits the current one.
+    #[default(0u32)]
+    pub swing_interval_ms: u32,
+    /// The interval `last_offhand_swing_ms` began; 0 waits the current one.
+    #[default(0u32)]
+    pub offhand_swing_interval_ms: u32,
+}
+
+/// A Disarm Aura that lands restarts a Character's main hand, and the last one to end restarts each
+/// hand that holds a weapon; vmangos Aura::HandleAuraModDisarm. A Form without weapons is untouched.
+pub(crate) fn disarm_changed(
+    ctx: &ReducerContext,
+    previous: Option<&crate::Aura>,
+    current: Option<&crate::Aura>,
+) {
+    use super::swing_clock::{is_character, restart, Hand};
+    use crate::items::equip_slot::{MAINHAND, OFFHAND, RANGED};
+
+    let disarmed = |aura: Option<&crate::Aura>| {
+        aura.filter(|aura| aura.eff_kind == lyracore_shared::spell::taxonomy::A_DISARM)
+            .map(|aura| aura.target_guid)
+    };
+    let (landed, guid) = match (disarmed(previous), disarmed(current)) {
+        (None, Some(guid)) => (true, guid),
+        (Some(guid), None) => (false, guid),
+        _ => return,
+    };
+    if !is_character(guid) || crate::form::combat_profile(ctx, guid).is_natural() {
+        return;
+    }
+    if landed {
+        restart(ctx, guid, Hand::Main);
+        return;
+    }
+    if crate::spell::is_disarmed(ctx, guid) {
+        return;
+    }
+    for (slot, hand) in [
+        (MAINHAND, Hand::Main),
+        (OFFHAND, Hand::Off),
+        (RANGED, Hand::Ranged),
+    ] {
+        if super::folds::weapon_profile_in_slot(ctx, guid, slot).is_some() {
+            restart(ctx, guid, hand);
+        }
+    }
 }
 
 /// A usable weapon's change in combat restarts its hand's swing, attacking or not, Auto Shot
@@ -644,12 +700,37 @@ impl MeleeAttack {
         let inputs = |row: &Self| {
             (
                 row.target_guid,
-                row.last_swing_ms,
-                row.last_offhand_swing_ms,
+                row.swing_stamp(),
+                row.offhand_stamp(),
                 row.ranged_spell_id,
             )
         };
         inputs(self) != inputs(other)
+    }
+
+    /// The main hand's stamp, or Auto Shot's on an Auto Shot row.
+    pub(crate) fn swing_stamp(&self) -> HandStamp {
+        HandStamp {
+            last_ms: self.last_swing_ms,
+            interval_ms: self.swing_interval_ms,
+        }
+    }
+
+    pub(crate) fn offhand_stamp(&self) -> HandStamp {
+        HandStamp {
+            last_ms: self.last_offhand_swing_ms,
+            interval_ms: self.offhand_swing_interval_ms,
+        }
+    }
+
+    pub(crate) fn stamp_swing(&mut self, stamp: HandStamp) {
+        self.last_swing_ms = stamp.last_ms;
+        self.swing_interval_ms = stamp.interval_ms;
+    }
+
+    pub(crate) fn stamp_offhand(&mut self, stamp: HandStamp) {
+        self.last_offhand_swing_ms = stamp.last_ms;
+        self.offhand_swing_interval_ms = stamp.interval_ms;
     }
 
     /// Brings the swing check forward to the next tick, for a change the row does not record.
@@ -1009,6 +1090,8 @@ fn start_attack(
         leash_y: 0.0,
         swing_error: 0,
         swing_check_ms: 0,
+        swing_interval_ms: 0,
+        offhand_swing_interval_ms: 0,
     };
     if ctx
         .db
@@ -1131,17 +1214,18 @@ pub(crate) fn apply_start_ranged_attack(
         .game_melee_attack()
         .attacker_guid()
         .find(attacker.guid);
-    let first_shot_stamp = super::swing_clock::first_shot_stamp(
+    let interval_ms = super::folds::ranged_swing_interval(ctx, attacker.guid, ranged_weapon.2);
+    let first_shot = super::swing_clock::first_shot_stamp(
         ctx,
         attacker.guid,
         current.as_ref(),
-        ranged_weapon.2,
+        interval_ms,
         crate::time::now_ms(ctx),
     );
     let row = MeleeAttack {
         attacker_guid: attacker.guid,
         target_guid,
-        last_swing_ms: first_shot_stamp,
+        last_swing_ms: first_shot.last_ms,
         ranged_spell_id: spell_id,
         last_offhand_swing_ms: 0,
         rout_ends_ms: 0,
@@ -1150,6 +1234,8 @@ pub(crate) fn apply_start_ranged_attack(
         leash_y: 0.0,
         swing_error: 0,
         swing_check_ms: 0,
+        swing_interval_ms: first_shot.interval_ms,
+        offhand_swing_interval_ms: 0,
     };
     if current.is_some() {
         crate::MeleeAttack::update(ctx, row);
@@ -1180,6 +1266,8 @@ mod swing_input_tests {
             leash_y: 0.0,
             swing_error: 0,
             swing_check_ms: 7_000,
+            swing_interval_ms: 0,
+            offhand_swing_interval_ms: 0,
         }
     }
 

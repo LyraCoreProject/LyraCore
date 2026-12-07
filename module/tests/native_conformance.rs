@@ -16,6 +16,8 @@ mod buy_in_slot;
 mod buyback;
 #[path = "../../conformance/support/character_world.rs"]
 mod character_world;
+#[path = "conformance/group_loot.rs"]
+mod group_loot;
 #[path = "conformance/item_equip.rs"]
 mod item_equip;
 #[path = "conformance/item_learn.rs"]

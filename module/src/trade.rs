@@ -12,9 +12,11 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlayerInteractionDenied {
     ActorDead,
+    ActorFlying,
     NoTarget,
     TargetNotPlayer,
     TargetDead,
+    TargetFlying,
     DifferentPartition,
     OutOfRange,
 }
@@ -23,9 +25,13 @@ fn player_interaction_gate(
     actor: &WorldEntity,
     target: Option<&WorldEntity>,
     position_of: impl Fn(&WorldEntity) -> Position,
+    in_flight: impl Fn(&WorldEntity) -> bool,
 ) -> Result<(), PlayerInteractionDenied> {
     if actor.dead {
         return Err(PlayerInteractionDenied::ActorDead);
+    }
+    if in_flight(actor) {
+        return Err(PlayerInteractionDenied::ActorFlying);
     }
     let Some(target) = target else {
         return Err(PlayerInteractionDenied::NoTarget);
@@ -35,6 +41,9 @@ fn player_interaction_gate(
     }
     if target.dead {
         return Err(PlayerInteractionDenied::TargetDead);
+    }
+    if in_flight(target) {
+        return Err(PlayerInteractionDenied::TargetFlying);
     }
     if !crate::helpers::in_same_partition(target, actor.map_id, actor.instance_id) {
         return Err(PlayerInteractionDenied::DifferentPartition);
@@ -175,9 +184,10 @@ pub(crate) fn gate_refusal_kind(denied: PlayerInteractionDenied) -> u8 {
             event_kind::NO_TARGET
         }
         PlayerInteractionDenied::TargetDead => event_kind::TARGET_DEAD,
-        PlayerInteractionDenied::DifferentPartition | PlayerInteractionDenied::OutOfRange => {
-            event_kind::TARGET_TO_FAR
-        }
+        PlayerInteractionDenied::ActorFlying
+        | PlayerInteractionDenied::TargetFlying
+        | PlayerInteractionDenied::DifferentPartition
+        | PlayerInteractionDenied::OutOfRange => event_kind::TARGET_TO_FAR,
     }
 }
 
@@ -224,9 +234,12 @@ pub(crate) fn apply_initiate_trade(
         .filter(&target_guid)
         .any(|c| c.is_ignore && c.target_guid == actor.guid);
     let verdict = initiate_verdict(
-        player_interaction_gate(&actor, target.as_ref(), |unit| {
-            crate::world::position(ctx, unit)
-        }),
+        player_interaction_gate(
+            &actor,
+            target.as_ref(),
+            |unit| crate::world::position(ctx, unit),
+            |unit| crate::taxi::is_in_flight(ctx, unit.guid),
+        ),
         target_ignores_initiator,
         friendly,
         session_involving(ctx, actor.guid).is_some(),
@@ -561,10 +574,8 @@ pub(crate) struct CommitSide {
     pub guid: u64,
     pub gold_offered: u32,
     pub gold_balance: u32,
-    pub items_offered: u32,
-    /// Offered items that leave a storage slot; an equipped item frees none.
-    pub storage_slots_freed: u32,
-    pub free_bag_slots: u32,
+    /// Whether this side can store what the other offers.
+    pub has_room: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -592,7 +603,7 @@ pub(crate) fn commit_verdict(a: &CommitSide, b: &CommitSide) -> Result<(), Commi
         if gold_after(side.gold_balance, side.gold_offered, other.gold_offered).is_none() {
             return Err(CommitRefusal::GoldOverflow { side: side.guid });
         }
-        if side.free_bag_slots + side.storage_slots_freed < other.items_offered {
+        if !side.has_room {
             return Err(CommitRefusal::InventoryFull { side: side.guid });
         }
     }
@@ -682,19 +693,14 @@ fn tradeable(ctx: &ReducerContext, item: &crate::ItemInstance) -> bool {
         && !crate::loot::has_generated_loot(ctx, item.guid)
 }
 
-fn gather_commit_side(
+fn offer_to_commit(
     ctx: &ReducerContext,
     session: &TradeSession,
-    entity: &WorldEntity,
-) -> Result<(CommitSide, Vec<crate::ItemInstance>), CommitRefusal> {
-    let gold_offered = if entity.guid == session.initiator_guid {
-        session.initiator_gold
-    } else {
-        session.target_gold
-    };
+    owner_guid: u64,
+) -> Result<Vec<crate::ItemInstance>, CommitRefusal> {
     let mut items = Vec::new();
     for row in ctx.db.game_trade_slot().by_session().filter(&session.id) {
-        if row.owner_guid != entity.guid || row.trade_slot >= WILL_NOT_BE_TRADED_SLOT {
+        if row.owner_guid != owner_guid || row.trade_slot >= WILL_NOT_BE_TRADED_SLOT {
             continue;
         }
         let inst = ctx
@@ -702,27 +708,33 @@ fn gather_commit_side(
             .game_item_instance()
             .guid()
             .find(row.item_guid)
-            .filter(|inst| inst.owner_guid == entity.guid)
+            .filter(|inst| inst.owner_guid == owner_guid)
             .ok_or(CommitRefusal::OfferGone {
-                side: entity.guid,
+                side: owner_guid,
                 item_guid: row.item_guid,
             })?;
         items.push(inst);
     }
-    Ok((
-        CommitSide {
-            guid: entity.guid,
-            gold_offered,
-            gold_balance: entity.money,
-            items_offered: items.len() as u32,
-            storage_slots_freed: items
-                .iter()
-                .filter(|inst| inst.slot > crate::items::equip_slot::END)
-                .count() as u32,
-            free_bag_slots: crate::items::count_free_inventory_slots(ctx, entity.guid),
+    Ok(items)
+}
+
+fn commit_side(
+    ctx: &ReducerContext,
+    session: &TradeSession,
+    entity: &WorldEntity,
+    offered: &[crate::ItemInstance],
+    incoming: &[crate::ItemInstance],
+) -> CommitSide {
+    CommitSide {
+        guid: entity.guid,
+        gold_offered: if entity.guid == session.initiator_guid {
+            session.initiator_gold
+        } else {
+            session.target_gold
         },
-        items,
-    ))
+        gold_balance: entity.money,
+        has_room: crate::items::can_receive(ctx, entity.guid, offered, incoming),
+    }
 }
 
 struct Leaving {
@@ -775,9 +787,12 @@ fn run_trade_commit(
         session.initiator_guid
     };
     let partner = crate::helpers::acting_entity_by_guid(ctx, partner_guid);
-    if let Err(denied) = player_interaction_gate(acceptor, partner.as_ref(), |unit| {
-        crate::world::position(ctx, unit)
-    }) {
+    if let Err(denied) = player_interaction_gate(
+        acceptor,
+        partner.as_ref(),
+        |unit| crate::world::position(ctx, unit),
+        |unit| crate::taxi::is_in_flight(ctx, unit.guid),
+    ) {
         push_trade_event(ctx, acceptor.guid, gate_refusal_kind(denied), partner_guid);
         let session = reset_accepts(ctx, session);
         touch_session(ctx, session);
@@ -785,10 +800,15 @@ fn run_trade_commit(
     }
     let partner = partner.expect("gate passed, partner present");
 
-    let verdict = gather_commit_side(ctx, &session, acceptor).and_then(|acceptor_offer| {
-        let partner_offer = gather_commit_side(ctx, &session, &partner)?;
-        commit_verdict(&acceptor_offer.0, &partner_offer.0)?;
-        Ok((acceptor_offer, partner_offer))
+    let verdict = offer_to_commit(ctx, &session, acceptor.guid).and_then(|acceptor_items| {
+        let partner_items = offer_to_commit(ctx, &session, partner.guid)?;
+        let acceptor_side = commit_side(ctx, &session, acceptor, &acceptor_items, &partner_items);
+        let partner_side = commit_side(ctx, &session, &partner, &partner_items, &acceptor_items);
+        commit_verdict(&acceptor_side, &partner_side)?;
+        Ok((
+            (acceptor_side, acceptor_items),
+            (partner_side, partner_items),
+        ))
     });
     match verdict {
         Err(CommitRefusal::OfferGone { side, item_guid }) => {
@@ -934,18 +954,41 @@ mod tests {
         e
     }
 
+    fn gate(
+        actor: &WorldEntity,
+        target: Option<&WorldEntity>,
+    ) -> Result<(), PlayerInteractionDenied> {
+        player_interaction_gate(actor, target, Position::stored, |_| false)
+    }
+
+    #[test]
+    fn a_flying_character_neither_opens_a_trade_nor_is_asked_into_one() {
+        let (actor, partner) = (player_at(1, 0.0), player_at(2, 3.0));
+        let with_flyer = |flyer: u64, target: Option<&WorldEntity>| {
+            player_interaction_gate(&actor, target, Position::stored, |unit| unit.guid == flyer)
+        };
+        assert_eq!(
+            with_flyer(1, None),
+            Err(PlayerInteractionDenied::ActorFlying)
+        );
+        assert_eq!(
+            with_flyer(2, Some(&partner)),
+            Err(PlayerInteractionDenied::TargetFlying)
+        );
+        for denied in [
+            PlayerInteractionDenied::ActorFlying,
+            PlayerInteractionDenied::TargetFlying,
+        ] {
+            assert_eq!(gate_refusal_kind(denied), event_kind::TARGET_TO_FAR);
+        }
+    }
+
     #[test]
     fn a_living_player_next_to_a_living_player_passes_and_an_absent_partner_is_no_target() {
         let actor = player_at(1, 0.0);
         let partner = player_at(2, 3.0);
-        assert_eq!(
-            player_interaction_gate(&actor, Some(&partner), Position::stored),
-            Ok(())
-        );
-        assert_eq!(
-            player_interaction_gate(&actor, None, Position::stored),
-            Err(PlayerInteractionDenied::NoTarget)
-        );
+        assert_eq!(gate(&actor, Some(&partner)), Ok(()));
+        assert_eq!(gate(&actor, None), Err(PlayerInteractionDenied::NoTarget));
     }
 
     #[test]
@@ -956,50 +999,47 @@ mod tests {
         dead_actor.dead = true;
         let partner = player_at(2, 3.0);
         assert_eq!(
-            player_interaction_gate(&dead_actor, Some(&partner), Position::stored),
+            gate(&dead_actor, Some(&partner)),
             Err(PlayerInteractionDenied::ActorDead)
         );
         assert_eq!(
-            player_interaction_gate(&dead_actor, None, Position::stored),
+            gate(&dead_actor, None),
             Err(PlayerInteractionDenied::ActorDead)
         );
 
         let mut creature = player_at(2, 3.0);
         creature.type_mask = 0;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&creature), Position::stored),
+            gate(&actor, Some(&creature)),
             Err(PlayerInteractionDenied::TargetNotPlayer)
         );
 
         let mut dead_partner = player_at(2, 3.0);
         dead_partner.dead = true;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&dead_partner), Position::stored),
+            gate(&actor, Some(&dead_partner)),
             Err(PlayerInteractionDenied::TargetDead)
         );
 
         let mut other_map = player_at(2, 3.0);
         other_map.map_id = 1;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&other_map), Position::stored),
+            gate(&actor, Some(&other_map)),
             Err(PlayerInteractionDenied::DifferentPartition)
         );
         let mut other_instance = player_at(2, 3.0);
         other_instance.instance_id = 7;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&other_instance), Position::stored),
+            gate(&actor, Some(&other_instance)),
             Err(PlayerInteractionDenied::DifferentPartition)
         );
 
         let at_boundary = player_at(2, crate::npc_interaction::INTERACTION_RANGE_SQ.sqrt());
-        assert_eq!(
-            player_interaction_gate(&actor, Some(&at_boundary), Position::stored),
-            Ok(())
-        );
+        assert_eq!(gate(&actor, Some(&at_boundary)), Ok(()));
         let mut past_boundary = player_at(2, crate::npc_interaction::INTERACTION_RANGE_SQ.sqrt());
         past_boundary.z = 1.0;
         assert_eq!(
-            player_interaction_gate(&actor, Some(&past_boundary), Position::stored),
+            gate(&actor, Some(&past_boundary)),
             Err(PlayerInteractionDenied::OutOfRange)
         );
     }
@@ -1028,49 +1068,38 @@ mod tests {
 
     #[test]
     fn commit_verdict_names_the_refusing_side_for_each_floor_check() {
-        let side = |guid, gold_offered, gold_balance, items_offered, free_bag_slots| CommitSide {
+        let side = |guid, gold_offered, gold_balance, has_room| CommitSide {
             guid,
             gold_offered,
             gold_balance,
-            items_offered,
-            storage_slots_freed: items_offered,
-            free_bag_slots,
+            has_room,
         };
 
-        let a = side(1, 50, 100, 1, 0);
-        let b = side(2, 0, 20, 1, 0);
+        let a = side(1, 50, 100, true);
+        let b = side(2, 0, 20, true);
         assert_eq!(commit_verdict(&a, &b), Ok(()));
 
         assert_eq!(
-            commit_verdict(&side(1, 101, 100, 0, 16), &b),
+            commit_verdict(&side(1, 101, 100, true), &b),
             Err(CommitRefusal::GoldShort { side: 1 })
         );
         assert_eq!(
-            commit_verdict(&a, &side(2, 21, 20, 0, 16)),
+            commit_verdict(&a, &side(2, 21, 20, true)),
             Err(CommitRefusal::GoldShort { side: 2 })
         );
 
         assert_eq!(
-            commit_verdict(&side(1, 50, 100, 0, 16), &side(2, 0, u32::MAX - 49, 0, 16)),
+            commit_verdict(&side(1, 50, 100, true), &side(2, 0, u32::MAX - 49, true)),
             Err(CommitRefusal::GoldOverflow { side: 2 })
         );
 
         assert_eq!(
-            commit_verdict(&side(1, 0, 0, 2, 0), &side(2, 0, 0, 2, 0)),
-            Ok(())
-        );
-        assert_eq!(
-            commit_verdict(&side(1, 0, 0, 1, 0), &side(2, 0, 0, 2, 0)),
+            commit_verdict(&side(1, 0, 0, false), &side(2, 0, 0, true)),
             Err(CommitRefusal::InventoryFull { side: 1 })
         );
-        let equipped_offer = CommitSide {
-            storage_slots_freed: 0,
-            ..side(1, 0, 0, 1, 0)
-        };
         assert_eq!(
-            commit_verdict(&equipped_offer, &side(2, 0, 0, 1, 0)),
-            Err(CommitRefusal::InventoryFull { side: 1 }),
-            "an equipped offer frees no storage slot"
+            commit_verdict(&a, &side(2, 0, 20, false)),
+            Err(CommitRefusal::InventoryFull { side: 2 })
         );
     }
 

@@ -1,5 +1,6 @@
 use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
+use lyracore_shared::battleground::status;
 use lyracore_shared::constants::player_flags;
 use lyracore_shared::guid;
 use lyracore_shared::packing::unpack4;
@@ -217,13 +218,21 @@ pub(crate) fn apply_reclaim_corpse(
         return Err("corpse reclaim delay not elapsed".into());
     }
 
-    revive_at_half(ctx, player);
+    // vmangos `HandleReclaimCorpseOpcode`: only a battle in progress allows it, at full health.
+    let percent = match crate::battleground::participation(ctx, player.guid) {
+        None => 50,
+        Some((battleground, _)) if u32::from(battleground.status) == status::IN_PROGRESS => 100,
+        Some(_) => return Err("the battleground is not in progress".into()),
+    };
+    revive_at(ctx, player, percent);
     Ok(())
 }
 
-fn revive_at_half(ctx: &ReducerContext, mut player: crate::WorldEntity) {
-    player.health = (player.max_health / 2).max(1);
-    player.set_each_pool(|pool| resurrected_power(pool, 50));
+/// Resurrects `player` with `percent` of its health and power.
+pub(crate) fn revive_at(ctx: &ReducerContext, mut player: crate::WorldEntity, percent: u32) {
+    let health = u64::from(player.max_health) * u64::from(percent) / 100;
+    player.health = (health as u32).max(1);
+    player.set_each_pool(|pool| resurrected_power(pool, percent));
     let player_guid = player.guid;
     player.update(ctx);
     crate::ghost::finish_resurrection(ctx, player_guid);
@@ -255,7 +264,7 @@ pub(crate) fn revive_ghost_bound_for_corpse_map(
         return;
     }
     if resurrectable_corpse_map(ctx, character_guid) == Some(map_id) {
-        revive_at_half(ctx, player);
+        revive_at(ctx, player, 50);
     }
 }
 
@@ -268,7 +277,7 @@ pub(crate) fn revive_ghost_without_corpse(ctx: &ReducerContext, character_guid: 
     if has_resurrectable_corpse || !player.dead || player.player_flags & player_flags::GHOST == 0 {
         return false;
     }
-    revive_at_half(ctx, player);
+    revive_at(ctx, player, 50);
     true
 }
 
