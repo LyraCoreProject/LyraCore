@@ -2,8 +2,8 @@ use crate::actor::{ActionRefusal, ActionRefusalKind};
 use spacetimedb::{ReducerContext, Timestamp};
 
 use super::inventory::{
-    free_ordinary_slots, free_slots_in, is_carried_slot, is_keyring_slot, is_plain_bag,
-    item_fits_bag, placement_in, Placement, BAG_FAMILY_KEYS,
+    fill_slots, free_ordinary_slots, in_named_bag, is_carried_slot, is_keyring_slot, item_fits_bag,
+    placement_in, stack_in, Placement, BAG_FAMILY_KEYS,
 };
 use super::ItemPush;
 use super::{allocate_item_guids, binds_on_grant, merge_amount, select_property};
@@ -268,16 +268,7 @@ impl ItemStoragePlan {
         slot: u8,
     ) -> Result<u8, super::economy::BuyRefusal> {
         use lyracore_protocol::messages::vanilla::InventoryResult;
-        let character = crate::helpers::live_entity(ctx, self.character_guid)?;
-        if crate::spell::is_stunned(ctx, self.character_guid) {
-            return Err(InventoryResult::YouAreStunned.into());
-        }
-        if character.combat_active
-            && !matches!(template.class, 2 | 6)
-            && !matches!(template.inventory_type, 14 | 23 | 28)
-        {
-            return Err(InventoryResult::NotInCombat.into());
-        }
+        crate::helpers::live_entity(ctx, self.character_guid)?;
         if self.items.iter().any(|item| item.slot == slot) {
             return Err(InventoryResult::ItemCantBeEquipped.into());
         }
@@ -332,35 +323,20 @@ impl ItemStoragePlan {
         &mut self,
         ctx: &ReducerContext,
         template: &ItemTemplate,
-        mut count: u32,
+        count: u32,
         bag: u8,
         slot: u8,
     ) -> Result<u8, super::economy::BuyRefusal> {
         use lyracore_protocol::messages::vanilla::InventoryResult;
-        let slots = self.purchase_slots(ctx, template, bag, slot)?;
-        let mut destinations = Vec::new();
-        for slot in slots {
-            if count == 0 {
-                break;
-            }
-            if destinations.iter().any(|&(planned, _)| planned == slot) {
-                continue;
-            }
-            let current_count = self
-                .items
-                .iter()
-                .find(|item| item.slot == slot)
-                .map_or(0, |item| item.stack_count);
-            let take = count.min(template.max_stack.max(1).saturating_sub(current_count));
-            if take != 0 {
-                destinations.push((slot, take));
-                count -= take;
-            }
-        }
-        if count != 0 {
-            return Err(InventoryResult::InventoryFull.into());
-        }
         let property = select_property(ctx, template)?;
+        let slots = self.purchase_slots(ctx, template, property, bag, slot)?;
+        let destinations = fill_slots(
+            slots,
+            |slot| stack_in(&self.items, slot),
+            count,
+            template.max_stack,
+        )
+        .ok_or(InventoryResult::InventoryFull)?;
         let last_slot = destinations.last().ok_or(InventoryResult::InventoryFull)?.0;
         for (slot, count) in destinations {
             self.add_stack(
@@ -378,21 +354,19 @@ impl ItemStoragePlan {
         &self,
         ctx: &ReducerContext,
         template: &ItemTemplate,
+        property: u32,
         bag: u8,
         slot: u8,
     ) -> Result<Vec<u8>, super::economy::BuyRefusal> {
         use lyracore_protocol::{codec, messages::vanilla::InventoryResult};
-        let (preferred, explicit) = if bag == 255 {
+        let explicit = if bag == 255 {
             if is_keyring_slot(slot)
                 && template.bag_family != BAG_FAMILY_KEYS
                 && !self.items.iter().any(|item| item.slot == slot)
             {
                 return Err(InventoryResult::ItemDoesntGoIntoBag2.into());
             }
-            (
-                (81..113).chain(23..39).collect::<Vec<_>>(),
-                (slot != 255).then_some(slot),
-            )
+            (slot != 255).then_some(slot)
         } else {
             let bag_item = self
                 .items
@@ -413,17 +387,11 @@ impl ItemStoragePlan {
             if !occupied && !item_fits_bag(template, &bag_template) {
                 return Err(InventoryResult::ItemDoesntGoIntoBag2.into());
             }
-            let explicit = if slot == 255 {
+            if slot == 255 {
                 None
             } else {
                 Some(codec::inventory_slot(bag, slot).ok_or(InventoryResult::IntBagError)?)
-            };
-            (
-                (0..bag_template.container_slots)
-                    .filter_map(|slot| codec::inventory_slot(bag, slot))
-                    .collect(),
-                explicit,
-            )
+            }
         };
         if let Some(slot) = explicit {
             if let Some(current) = self.items.iter().find(|item| item.slot == slot) {
@@ -434,59 +402,11 @@ impl ItemStoragePlan {
                 }
             }
         }
-        let (specialized, regular) = self.purchase_bag_slots(ctx, template);
-        let merges: Vec<_> = (81..113)
-            .chain(23..39)
-            .chain(specialized.iter().copied())
-            .chain(regular.iter().copied())
-            .collect();
-        let empty = free_slots_in(ctx, self.character_guid, &self.items, template);
-        let mut order: Vec<_> = explicit.into_iter().collect();
-        let mut append = |slots: &[u8], merge: bool| {
-            order.extend(slots.iter().copied().filter(|slot| {
-                match self.items.iter().find(|item| item.slot == *slot) {
-                    Some(item) => {
-                        merge
-                            && item.entry == template.entry
-                            && item.stack_count < template.max_stack.max(1)
-                    }
-                    None => !merge && empty.contains(slot),
-                }
-            }));
-        };
-        append(&preferred, true);
-        append(&preferred, false);
-        append(&merges, true);
-        append(&empty, false);
-        Ok(order)
-    }
-
-    fn purchase_bag_slots(
-        &self,
-        ctx: &ReducerContext,
-        template: &ItemTemplate,
-    ) -> (Vec<u8>, Vec<u8>) {
-        let mut specialized = Vec::new();
-        let mut regular = Vec::new();
-        for slot in 19..23 {
-            let Some(bag) = self.items.iter().find(|item| item.slot == slot) else {
-                continue;
-            };
-            let Some(bag) = ctx.db.game_item_template().entry().find(bag.entry) else {
-                continue;
-            };
-            if item_fits_bag(template, &bag) {
-                let slots = if is_plain_bag(&bag) {
-                    &mut regular
-                } else {
-                    &mut specialized
-                };
-                slots.extend((0..bag.container_slots).filter_map(|position| {
-                    lyracore_protocol::codec::inventory_slot(slot, position)
-                }));
-            }
-        }
-        (specialized, regular)
+        let placement = placement_in(ctx, self.character_guid, &self.items, template, property);
+        Ok(explicit
+            .into_iter()
+            .chain(placement.named_first(|slot| in_named_bag(bag, slot)))
+            .collect())
     }
 
     fn add_stack(

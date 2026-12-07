@@ -517,6 +517,11 @@ pub fn build_inventory_refusal(
                 bag_type_subclass,
             }
         }
+        ItemRefusal::YouAreStunned => SMSG_INVENTORY_CHANGE_FAILURE::YouAreStunned {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
     }
 }
 

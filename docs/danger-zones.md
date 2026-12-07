@@ -1128,6 +1128,15 @@ reach the Realm. The Operator Content API and Package Deltas do not carry the co
 `game_item_instance` gains a `by_owner_slot` index, which SpacetimeDB builds during the publish
 without disconnecting a client. Nothing more is needed.
 
+### Large bag migration
+
+A bag holds 32 Items; positions 18 to 31 use slots 192 to 247
+([Bag content slots](schema.md#bag-content-slots)). The publish changes no schema and moves no row.
+A Shard that runs an older Module reads only slots 120 to 191 as bag contents. There, a bag whose
+Items sit at slots 192 to 247 reads as empty: it can be unequipped, destroyed, sold or mailed, and
+its Items are orphaned. A Character gets such Items only on an upgraded Shard, so the one route is a
+Transfer from an upgraded Shard. Make no Transfer to a Shard that is not yet published.
+
 ### Melee swing check migration
 
 `game_melee_attack` gains `swing_check_ms`, END-appended with default 0 (resolve on the next tick),

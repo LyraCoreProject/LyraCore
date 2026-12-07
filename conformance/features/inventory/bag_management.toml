@@ -223,10 +223,16 @@ symbol = "MAX_BAG_POSITIONS"
 evidence = "Read-only query on the pinned World Source: item_template rows of class 1 or 11 at the highest patch of at most 10 per entry, container_slots above 32: 1 (21195); no column of any table that names an item or a reward item holds 21195."
 
 [[known_gaps]]
-description = "A move, swap or autostore out of an equipment or bag slot skips vmangos Player::CanUnequipItem: it unequips gear other than a weapon, projectile, shield, holdable or relic in combat (EQUIP_ERR_NOT_IN_COMBAT) and the main hand while disarmed (EQUIP_ERR_NOT_WHILE_DISARMED). The World Source has 7545 equippable templates of inventory types 1 to 28 other than shields, holdables, relics, bags and ammunition, of no weapon or projectile class."
+description = "A move, swap, autostore or unequip out of an equipment or bag slot skips vmangos Player::CanUnequipItem: in combat it unequips gear and bags other than a weapon, projectile, shield, holdable or relic (EQUIP_ERR_NOT_IN_COMBAT), and it unequips the main hand while disarmed (EQUIP_ERR_NOT_WHILE_DISARMED). The World Source has 7667 templates of inventory types 1 to 28 other than shields, holdables, relics and ammunition, of no weapon or projectile class; 122 of them are bags."
 path = "module/src/items/inventory.rs"
 symbol = "apply_item_move"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9791-L9840"
+
+[[known_gaps]]
+description = "An autostore, unequip or auto-bank that tops up a partial stack offered in an open trade is refused with EQUIP_ERR_CANT_DO_RIGHT_NOW. vmangos merges into the offered stack, and the trade then carries the larger stack."
+path = "module/src/items/inventory.rs"
+symbol = "store_item"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp"
 
 [[tests]]
 path = "module/tests/bag_families.rs"
@@ -246,6 +252,16 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/bag_families.rs"
 function = "a_granted_stack_never_tops_up_an_equipped_thrown_stack"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "bank_and_bags_top_up_partial_stacks_when_no_slot_is_empty"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "armour_waits_out_combat_and_a_stun_but_a_weapon_does_not_wait_for_combat"
 rung = "durable_module"
 
 [[tests]]

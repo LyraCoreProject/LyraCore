@@ -132,6 +132,7 @@ pub enum ItemRefusal {
     Internal,
     CanEquipOnlyOneQuiver,
     CanEquipOnlyOneAmmoPouch,
+    YouAreStunned,
 }
 
 impl ItemRefusal {
@@ -171,6 +172,7 @@ impl ItemRefusal {
             Self::Internal => "item:internal",
             Self::CanEquipOnlyOneQuiver => "item:can_equip_only_one_quiver",
             Self::CanEquipOnlyOneAmmoPouch => "item:can_equip_only_one_ammo_pouch",
+            Self::YouAreStunned => "item:you_are_stunned",
         }
     }
 }

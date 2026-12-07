@@ -1,8 +1,11 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{
-    FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS, RECRUITS_TUNIC,
+    FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS, RECRUITS_TUNIC, SCENARIO_VENDOR_ENTRY,
 };
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::constants::npc_flags::BANKER;
+use lyracore_shared::spell::taxonomy::{A_CONTROL, M_STUN, P_MECHANIC, T_SELF};
 use serde_json::json;
 use support::{number, ReducerConnection, Standalone};
 
@@ -16,11 +19,17 @@ const DOESNT_GO_TO_SLOT: u8 = 0x03;
 const DOESNT_GO_INTO_BAG: u8 = 0x10;
 const ONLY_EMPTY_BAGS: u8 = 0x1F;
 const ONLY_ONE_QUIVER: u8 = 0x21;
+const YOU_ARE_STUNNED: u8 = 0x25;
 const ONLY_ONE_AMMO_POUCH: u8 = 0x2A;
 const UNCHANGED: u8 = 0x3B;
+const NOT_IN_COMBAT: u8 = 0x3C;
 const INVENTORY: u8 = 255;
 const QUIVER: u8 = 19;
 const SECOND_BAG: u8 = 20;
+const CHEST: u8 = 4;
+const MAIN_HAND: u8 = 15;
+const BANK_SLOT: u8 = 39;
+const FIXTURE_STUN: u32 = 5_164_000;
 const KEYRING: u8 = 81;
 
 /// A Character wearing a quiver (the reins), with jerky made into arrows and a blade of no family.
@@ -310,4 +319,109 @@ fn a_granted_stack_never_tops_up_an_equipped_thrown_stack() {
     move_by_sql(&shard, FIXTURE_BLADE, 17);
     grant(&shard, FIXTURE_BLADE, 20);
     assert_eq!(held(&shard, FIXTURE_BLADE), [(17, 50), (23, 20)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn bank_and_bags_top_up_partial_stacks_when_no_slot_is_empty() {
+    let (shard, _wire) = stage("bag-family-bank");
+    grant(&shard, FIXTURE_JERKY, 85);
+    grant(&shard, FIXTURE_BLADE, 15);
+    assert_eq!(
+        held(&shard, FIXTURE_JERKY),
+        [(23, 5), (120, 20), (121, 20), (122, 20), (123, 20)]
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = {BANK_SLOT} WHERE owner_guid = 1 AND slot = 23"
+    ));
+    grant(&shard, FIXTURE_BLADE, 1);
+    shard.assert_sql(
+        "UPDATE game_item_instance SET stack_count = 15 WHERE owner_guid = 1 AND slot = 123",
+    );
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &SCENARIO_VENDOR_ENTRY.to_string(), "1"],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {BANKER} WHERE entry = {SCENARIO_VENDOR_ENTRY}"
+    ));
+
+    shard.assert_call("debug_auto_bank_item", &["1", &BANK_SLOT.to_string()]);
+    assert_eq!(
+        held(&shard, FIXTURE_JERKY),
+        [(120, 20), (121, 20), (122, 20), (123, 20)],
+        "the bank stack tops up the quiver's partial stack"
+    );
+
+    shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET slot = {BANK_SLOT}, stack_count = 10 \
+         WHERE owner_guid = 1 AND slot = 122"
+    ));
+    shard.assert_sql(
+        "UPDATE game_item_instance SET stack_count = 5 WHERE owner_guid = 1 AND slot = 123",
+    );
+    shard.assert_call("debug_auto_bank_item", &["1", "123"]);
+    assert_eq!(
+        held(&shard, FIXTURE_JERKY),
+        [(BANK_SLOT, 15), (120, 20), (121, 20)],
+        "the bag stack tops up the bank's partial stack"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn armour_waits_out_combat_and_a_stun_but_a_weapon_does_not_wait_for_combat() {
+    let (shard, mut wire) = stage("bag-family-combat");
+    grant(&shard, RECRUITS_TUNIC, 1);
+    grant(&shard, FIXTURE_BLADE, 1);
+    assert_eq!(held(&shard, RECRUITS_TUNIC), [(23, 1)]);
+    shard.assert_sql(
+        "UPDATE game_world_entity SET combat_active = true, combat_until_ms = 4000000000000 \
+         WHERE guid = 1",
+    );
+
+    assert_eq!(
+        refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![INVENTORY, 23]),
+        [NOT_IN_COMBAT]
+    );
+    let to_chest = vec![INVENTORY, CHEST, INVENTORY, 23];
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, to_chest),
+        [NOT_IN_COMBAT]
+    );
+    assert_eq!(
+        refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![INVENTORY, 24]),
+        [0u8; 0]
+    );
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(MAIN_HAND, 1)]);
+
+    shard.assert_sql(
+        "UPDATE game_world_entity SET combat_active = false, combat_until_ms = 0 WHERE guid = 1",
+    );
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &FIXTURE_STUN),
+            ("name", &"Fixture Stun"),
+            ("duration_ms", &600_000),
+            ("spell_level", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(FIXTURE_STUN, 0)),
+            ("spell_id", &FIXTURE_STUN),
+            ("kind", &A_CONTROL),
+            ("target", &T_SELF),
+            ("p_0", &M_STUN),
+            ("p_0_kind", &P_MECHANIC),
+        ],
+    );
+    shard.assert_call("debug_force_cast", &["1", &FIXTURE_STUN.to_string()]);
+    assert_eq!(
+        refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![INVENTORY, 23]),
+        [YOU_ARE_STUNNED]
+    );
+    assert_eq!(held(&shard, RECRUITS_TUNIC), [(23, 1)]);
 }

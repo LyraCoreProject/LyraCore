@@ -352,8 +352,7 @@ pub(crate) fn equipped_ranged_weapon(
     weapon_profile_in_slot(ctx, player_guid, crate::items::equip_slot::RANGED)
 }
 
-// The backpack, then each bag in position order. No equipment slot holds a projectile, and the
-// keyring takes only keys.
+// The backpack, then each bag in position order; equipment and the keyring hold no projectile.
 fn ammo_slots() -> impl Iterator<Item = std::ops::RangeInclusive<u8>> {
     std::iter::once(23..=38).chain((19..=22).flat_map(lyracore_shared::item::bag_content_runs))
 }
@@ -391,9 +390,7 @@ pub(crate) fn find_ammo(
         .find(|item| item.entry == chosen && item.stack_count > 0 && !offered.contains(&item.guid))
 }
 
-/// The projectile entry the Character would have shot before the choice existed: the carried
-/// projectile first in the backpack and bags, a launcher-fitting one first. The one-time backfill
-/// chooses it.
+/// The one-time backfill's projectile: the first carried one, a launcher-fitting one first.
 pub(crate) fn default_ammo(ctx: &ReducerContext, player_guid: u64) -> Option<u32> {
     let launcher = equipped_ranged_weapon(ctx, player_guid).map(|(_, _, _, subclass)| subclass);
     let templates = ctx.db.game_item_template();
