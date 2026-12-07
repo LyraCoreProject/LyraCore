@@ -614,6 +614,11 @@ const AURA_MOD_STEALTH: i32 = 16;
 const AURA_PERIODIC_LEECH: i32 = 53;
 const AURA_TRANSFORM: i32 = 56;
 
+/// A taunt Aura: Spell.dbc aura 11 (SPELL_AURA_MOD_TAUNT), which imports as an `A_FLAG` row.
+pub(crate) fn is_taunt_aura(kind: u8, p1: i32) -> bool {
+    kind == A_FLAG && p1 & SOURCE_AURA_MASK == AURA_MOD_TAUNT
+}
+
 /// The Spell.dbc effect a row of `kind` comes from, for the kinds that only one effect makes.
 fn source_effect(kind: u8) -> Option<i32> {
     match kind {

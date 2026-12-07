@@ -142,7 +142,6 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
             | ClientOpcodeMessage::CMSG_FORCE_RUN_SPEED_CHANGE_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_SWIM_SPEED_CHANGE_ACK(_)
-            | ClientOpcodeMessage::CMSG_MOVE_KNOCK_BACK_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_HOVER_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_FEATHER_FALL_ACK(_)
             | ClientOpcodeMessage::CMSG_FORCE_WALK_SPEED_CHANGE_ACK(_)

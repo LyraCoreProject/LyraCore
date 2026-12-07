@@ -23,6 +23,7 @@ pub mod movement {
     pub const MSG_MOVE_ROOT: u32 = 0x0EC;
     pub const MSG_MOVE_UNROOT: u32 = 0x0ED;
     pub const MSG_MOVE_HEARTBEAT: u32 = 0x0EE;
+    pub const MSG_MOVE_KNOCK_BACK: u32 = 0x0F1;
     pub const MSG_MOVE_WATER_WALK: u32 = 0x2B1;
 
     pub const SLICE_MOVE_OPCODES: &[u32] = &[
@@ -50,8 +51,12 @@ pub mod movement {
     ];
 
     /// Observer relays recorded after a client acknowledgement; the client never sends them.
-    pub const ACKNOWLEDGED_MOVE_OPCODES: &[u32] =
-        &[MSG_MOVE_ROOT, MSG_MOVE_UNROOT, MSG_MOVE_WATER_WALK];
+    pub const ACKNOWLEDGED_MOVE_OPCODES: &[u32] = &[
+        MSG_MOVE_ROOT,
+        MSG_MOVE_UNROOT,
+        MSG_MOVE_KNOCK_BACK,
+        MSG_MOVE_WATER_WALK,
+    ];
 
     pub fn is_slice_move(opcode: u32) -> bool {
         SLICE_MOVE_OPCODES.contains(&opcode)

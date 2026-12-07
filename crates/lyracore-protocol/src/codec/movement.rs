@@ -26,6 +26,9 @@ pub fn acknowledged_move(msg: &ClientOpcodeMessage) -> Option<(u64, u32, ClientM
         ClientOpcodeMessage::CMSG_MOVE_WATER_WALK_ACK(ack) => {
             (ack.guid, m::MSG_MOVE_WATER_WALK, &ack.info)
         }
+        ClientOpcodeMessage::CMSG_MOVE_KNOCK_BACK_ACK(ack) => {
+            (ack.guid, m::MSG_MOVE_KNOCK_BACK, &ack.info)
+        }
         _ => return None,
     };
     // The library clears flags with reverse_bits, so clear steering in the encoded bytes.
@@ -193,6 +196,38 @@ pub fn build_force_move_root_raw(guid: u64, rooted: bool) -> (u16, Vec<u8>) {
     super::values::write_packed_guid_u64(&mut body, guid);
     body.extend_from_slice(&0u32.to_le_bytes());
     (if rooted { 0x00E8 } else { 0x00EA }, body)
+}
+
+/// 0x00EF: packed guid, counter, the launch direction's cosine and sine, then the horizontal and
+/// vertical speeds in yards per second.
+pub fn build_move_knock_back_raw(
+    guid: u64,
+    (cos, sin): (f32, f32),
+    horizontal_speed: f32,
+    vertical_speed: f32,
+) -> (u16, Vec<u8>) {
+    let mut body = Vec::with_capacity(29);
+    super::values::write_packed_guid_u64(&mut body, guid);
+    body.extend_from_slice(&0u32.to_le_bytes());
+    for value in [cos, sin, horizontal_speed, vertical_speed] {
+        body.extend_from_slice(&value.to_le_bytes());
+    }
+    (0x00EF, body)
+}
+
+/// The tail vmangos `SendKnockBackToObservers` puts after the MovementInfo of MSG_MOVE_KNOCK_BACK:
+/// the acknowledged jump's cosine, sine, horizontal and vertical speed.
+pub fn knock_back_relay_tail(info: &MovementInfo) -> Vec<u8> {
+    let jump = info.flags.get_jumping();
+    [
+        jump.map_or(0.0, |jump| jump.cos_angle),
+        jump.map_or(0.0, |jump| jump.sin_angle),
+        jump.map_or(0.0, |jump| jump.xy_speed),
+        jump.map_or(0.0, |jump| jump.z_speed),
+    ]
+    .iter()
+    .flat_map(|value| value.to_le_bytes())
+    .collect()
 }
 
 /// 0x031A or 0x0304: packed guid only. The library writes a full guid for the root form.
@@ -505,6 +540,39 @@ mod control_tests {
             acknowledged_move(&message).map(|(_, opcode, _)| opcode),
             Some(movement_opcodes::MSG_MOVE_WATER_WALK)
         );
+    }
+
+    // 1.0 is 0x3F800000, 25.0 is 0x41C80000 and -25.0 is 0xC1C80000.
+    #[test]
+    fn a_knock_back_carries_its_direction_and_both_speeds_after_the_counter() {
+        let (opcode, raw) = build_move_knock_back_raw(7, (1.0, 0.0), 25.0, -25.0);
+        assert_eq!(
+            framed(opcode, &raw),
+            [
+                0x00, 0x18, 0xEF, 0x00, 0x01, 0x07, 0, 0, 0, 0, 0x00, 0x00, 0x80, 0x3F, 0, 0, 0, 0,
+                0x00, 0x00, 0xC8, 0x41, 0x00, 0x00, 0xC8, 0xC1
+            ]
+        );
+    }
+
+    // The client's MovementInfo stores the jump as z speed, cosine, sine, then xy speed.
+    #[test]
+    fn a_knock_back_acknowledgement_relays_its_jump_after_the_movement() {
+        let mut ack = 9u64.to_le_bytes().to_vec();
+        ack.extend_from_slice(&3u32.to_le_bytes());
+        ack.extend_from_slice(&lyracore_shared::movement_flags::JUMPING.to_le_bytes());
+        ack.extend_from_slice(&[0; 24]);
+        for value in [7.5f32, 0.6, 0.8, 12.5] {
+            ack.extend_from_slice(&value.to_le_bytes());
+        }
+        let message = read_movement_client(0x00F0, &ack).unwrap().unwrap();
+        let (mover, opcode, movement) = acknowledged_move(&message).unwrap();
+        assert_eq!((mover, opcode), (9, movement_opcodes::MSG_MOVE_KNOCK_BACK));
+        let tail: Vec<u8> = [0.6f32, 0.8, 12.5, 7.5]
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
+        assert_eq!(knock_back_relay_tail(movement.info()), tail);
     }
 
     #[test]

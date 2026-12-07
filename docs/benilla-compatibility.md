@@ -76,7 +76,9 @@ guid itself. The Module drops steering samples while held, but accepts root rece
 and landings so fall damage still applies.
 
 `crates/lyracore-protocol/src/codec/movement.rs::acknowledged_move` turns the current Character's
-root, unroot and water-walk receipts into relays for peers, as cmangos does. A root receipt clears
+root, unroot, knock back and water-walk receipts into relays for peers, as cmangos does. A knock
+back relay carries the jump's direction and speeds after the MovementInfo, as vmangos
+`SendKnockBackToObservers` writes them. A root receipt clears
 steering flags so the Module accepts the reported position. The pinned library's `clear_*` methods
 mask with `reverse_bits`, so the Module clears the bits in the encoded bytes instead.
 

@@ -5,8 +5,8 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::creature_traits::SESSILE;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_IMMUNITY, A_MOD_DAMAGE_TAKEN, A_MOD_STAT, A_PERIODIC_DAMAGE,
-    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, E_NEXT_SWING, E_TAUNT, E_THREAT, M_ROOT, P_RAW,
+    A_CONTROL, A_FLAG, A_IMMUNITY, A_MOD_DAMAGE_TAKEN, A_MOD_STAT, A_PERIODIC_DAMAGE,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, E_NEXT_SWING, E_THREAT, M_ROOT, P_RAW,
     P_SCHOOL_MASK, T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_test_support::NativePacket;
@@ -49,6 +49,10 @@ const STAT_FIXTURE: u32 = 5_117_211;
 const THREAT_FIXTURE: u32 = 5_117_212;
 const EFFECT_IMMUNITY_FIXTURE: u32 = 5_117_213;
 const FEINT_FIXTURE: u32 = 5_117_214;
+const AREA_THREAT_FIXTURE: u32 = 5_117_215;
+// Stoneclaw Totem Effect (Rank 1) 5729: Spell.dbc effect 63 at implicit targets (22, 15), with base
+// points 21, imported plus one.
+const STONECLAW_TOTEM_THREAT: i32 = 22;
 // Feint (Rank 1) 1966: Spell.dbc effect 63 with base points -151, imported plus one.
 const FEINT_THREAT: i32 = -150;
 // vmangos SpellDefines.h SPELL_ATTR_EX_NO_THREAT, kept in `attributes_ex`.
@@ -70,6 +74,8 @@ const FIRE_SCHOOL: u8 = 2;
 const IMMUNITY_MOD_STAT: u32 = 0x04;
 // Spell.dbc DispelType DISPEL_POISON.
 const DISPEL_POISON: u8 = 4;
+// Spell.dbc EffectApplyAuraName 11 SPELL_AURA_MOD_TAUNT, kept in an A_FLAG effect's p1.
+const AURA_MOD_TAUNT: i32 = 11;
 // vmangos CreatureImmunityFlags CREATURE_IMMUNITY_TAUNT and CREATURE_IMMUNITY_POISON.
 const IMMUNITY_TAUNT: u32 = 0x02;
 const IMMUNITY_POISON: u32 = 0x20;
@@ -634,6 +640,40 @@ fn a_negative_threat_effect_lowers_threat_on_its_target_only() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_area_threat_effect_adds_its_threat_at_every_enemy_it_reaches() {
+    let mut standalone = Standalone::start("threat-effect-area");
+    let first = stage(&mut standalone);
+    let second = spawn_wolf(&standalone);
+    hostile_factions(&standalone, &[first, second]);
+    insert_spell(
+        &standalone,
+        AREA_THREAT_FIXTURE,
+        &[
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
+        ],
+        &[
+            ("kind", &E_THREAT),
+            ("base_points", &STONECLAW_TOTEM_THREAT),
+            ("target", &T_AREA_ENEMY),
+            ("radius_yd", &10.0),
+        ],
+    );
+
+    let go = cast_go(&standalone, AREA_THREAT_FIXTURE, first);
+    assert_eq!(go["miss_info"], MISS_NONE);
+    for wolf in [first, second] {
+        assert_eq!(
+            threat(&standalone, wolf),
+            Some(i64::from(STONECLAW_TOTEM_THREAT)),
+            "vmangos Spell::EffectThreat runs at every unit the area selects"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_threat_effect_of_a_no_threat_spell_puts_no_new_source_on_the_threat_list() {
     let mut standalone = Standalone::start("threat-effect-no-threat");
     let wolf = stage(&mut standalone);
@@ -657,10 +697,15 @@ fn a_taunt_on_a_creature_whose_template_is_immune_to_taunt_forces_no_victim() {
         TAUNT_FIXTURE,
         &[
             ("range_yd", &30),
+            ("duration_ms", &3_000),
             ("is_negative", &true),
             ("cast_flags", &CAST_FLAG_IGNORE_RESISTANCES),
         ],
-        &[("kind", &E_TAUNT), ("target", &T_TARGET_ENEMY)],
+        &[
+            ("kind", &A_FLAG),
+            ("p_1", &AURA_MOD_TAUNT),
+            ("target", &T_TARGET_ENEMY),
+        ],
     );
     let forced_victims = || {
         standalone.query_rows(&format!(

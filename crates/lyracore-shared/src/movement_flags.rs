@@ -9,6 +9,8 @@ pub const PITCH_DOWN: u32 = 0x80;
 pub const WALK_MODE: u32 = 0x100;
 pub const LEVITATING: u32 = 0x400;
 pub const FIXED_Z: u32 = 0x800;
+// vmangos `MOVEFLAG_ROOT`: the client holds the unit in place.
+pub const ROOT: u32 = 0x1000;
 pub const JUMPING: u32 = 0x2000;
 pub const FALLING_FAR: u32 = 0x4000;
 // SWIMMING also applies at the surface; combine it with the liquid height.
