@@ -25,7 +25,7 @@ entry in both files.
 
 **F** [Fake](CORE_TERMS.md#fake) · [Fan-out](#chat) · [Feature Ledger](#conformance) · [Fee Hold](#retired-terms) · [Fixed Rout](#creature-ai) · [Fixture Verb](#conformance) · [Fixture-Reserved Identifier](#packages) · [Flat Cast](#creature-ai) · [Follow-up Cast](#procs) · [Forced Death](#creature-ai) · [Form](#forms) · [Form Projection](#forms) · [Form Set](#forms) · [Fuel Budget](#runtime-scripts)
 
-**G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Ground Area](#area-auras) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
+**G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [GM Ticket](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Ground Area](#area-auras) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
 
 **H** [Handoff](#requests-and-delivery) · [Headless Client](CORE_TERMS.md#headless-client) · [Hold](#retired-terms) · [Honor Rank](#pvp) · [Honor Week](#pvp) · [Host Operation](#runtime-scripts)
 
@@ -364,6 +364,11 @@ Instance, chat past the Chat Flood Limiter and move without logging movement vio
 Operator sets it with `set_gm_level`, which takes a Character name and writes that Character's
 Account. Godmode (`.god`), not the GM level, keeps creatures from choosing a Character as a target.
 _Avoid_: GM character
+
+**GM Ticket**:
+The one support request a Character holds, submitted through the client's help window. It is open
+until the Operator completes it with an answer or closes it, or the Character abandons it.
+_Avoid_: bug report, complaint
 
 **Login Queue**:
 The Module's line of authenticated World Sessions waiting for admission in ticket order, held in

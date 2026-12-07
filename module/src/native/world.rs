@@ -433,6 +433,9 @@ pub(super) fn receive(
     if super::preferences::handles(opcode) {
         return super::preferences::receive(ctx, guid, opcode, body);
     }
+    if super::ticket::handles(opcode) {
+        return super::ticket::receive_text(ctx, connection.connection_id, guid, opcode, body);
+    }
     let message =
         lyracore_protocol::world::decode(opcode, body).map_err(|error| error.to_string())?;
     if matches!(
@@ -520,6 +523,9 @@ pub(super) fn receive(
         })
         .or_else(|unhandled| {
             unhandled.offer(|message| super::battleground::receive(ctx, id, guid, message))
+        })
+        .or_else(|unhandled| {
+            unhandled.offer(|message| super::ticket::receive(ctx, id, guid, message))
         });
     let message = match routed {
         Ok(()) => return Ok(()),

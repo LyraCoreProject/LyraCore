@@ -1,0 +1,413 @@
+//! GM tickets: the ticket window's requests and the Operator reducers that answer a ticket. See
+//! docs/schema.md#gm-tickets-modulesrcnativeticketrs.
+
+use lyracore_protocol::{
+    codec::{self, GmTicketResult, GmTicketView},
+    messages::vanilla::{
+        opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
+        SMSG_QUERY_TIME_RESPONSE,
+    },
+};
+use spacetimedb::{log, reducer, table, ConnectionId, ReducerContext, Table};
+
+use super::{EncodeFailure, Rollback, Unhandled};
+use crate::helpers::require_operator;
+
+// vmangos `TicketType` ends here; a create naming a later category is dropped.
+const CATEGORY_END: u8 = 11;
+const MICROS_PER_DAY: f32 = 86_400_000_000.0;
+// vmangos `mangos_string` 2047 and 2048.
+const READ_ONLY: &str = "This ticket has already been completed. Please open a new one.";
+const ANSWERED: &str = "Your ticket has been edited with a response.";
+
+/// A Character's one ticket. A closed or abandoned ticket has no row.
+#[table(accessor = game_gm_ticket)]
+pub struct GmTicket {
+    #[primary_key]
+    pub character_guid: u64,
+    /// The number a completed ticket shows. It travels with the row, so Shards can repeat one.
+    #[auto_inc]
+    pub ticket_number: u64,
+    pub category: u8,
+    pub message: String,
+    /// Where the client said the Character stood when it submitted.
+    pub map_id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub modified_at_micros: u64,
+    /// None while open. A completed ticket holds the answer, which can be empty.
+    pub answer: Option<String>,
+}
+
+/// The one row of this Shard's ticket queue. No row means open to every level.
+#[table(accessor = game_gm_ticket_system)]
+pub struct GmTicketSystem {
+    #[primary_key]
+    pub id: u8,
+    pub enabled: bool,
+    pub min_level: u32,
+    /// When a ticket was last submitted, closed or completed; 0 before the first.
+    pub last_change_micros: u64,
+}
+
+crate::outside_table_catalog!(game_gm_ticket, game_gm_ticket_system);
+
+crate::character_owned!(delete, fn sweep_delete_game_gm_ticket(ctx, character_guid) {
+    ctx.db.game_gm_ticket().character_guid().delete(character_guid);
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_gm_ticket(ctx, character_guid, io) {
+    table = game_gm_ticket,
+    primary_key = character_guid,
+});
+
+/// The requests the shared decoder does not read.
+pub(super) fn handles(opcode: u32) -> bool {
+    matches!(
+        opcode,
+        codec::CMSG_GMTICKET_CREATE_OPCODE | codec::CMSG_GMTICKET_UPDATETEXT_OPCODE
+    )
+}
+
+pub(super) fn receive_text(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    guid: u64,
+    opcode: u32,
+    body: &[u8],
+) -> Result<(), Rollback> {
+    if opcode == codec::CMSG_GMTICKET_CREATE_OPCODE {
+        let request = codec::parse_gm_ticket_create(body).map_err(|error| error.to_string())?;
+        create(ctx, connection_id, guid, request)
+    } else {
+        let request = codec::parse_gm_ticket_text(body).map_err(|error| error.to_string())?;
+        update_text(ctx, connection_id, guid, request)
+    }
+}
+
+pub(super) fn receive(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    guid: u64,
+    message: ClientOpcodeMessage,
+) -> Result<(), Unhandled> {
+    match message {
+        ClientOpcodeMessage::CMSG_GMTICKET_SYSTEMSTATUS => reply(
+            ctx,
+            connection_id,
+            codec::build_gm_ticket_system_status(system(ctx).enabled),
+        ),
+        ClientOpcodeMessage::CMSG_GMTICKET_GETTICKET => show(ctx, connection_id, guid)?,
+        ClientOpcodeMessage::CMSG_GMTICKET_DELETETICKET => {
+            super::available_character(ctx, guid)?;
+            if ctx.db.game_gm_ticket().character_guid().delete(guid) {
+                reply_result(ctx, connection_id, GmTicketResult::Deleted);
+                reply(ctx, connection_id, codec::build_gm_ticket(None));
+            }
+        }
+        other => return Err(Unhandled::Declined(other)),
+    }
+    Ok(())
+}
+
+fn create(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    guid: u64,
+    request: codec::GmTicketCreate,
+) -> Result<(), Rollback> {
+    let level = super::available_entity(ctx, guid)?.level;
+    let system = system(ctx);
+    if !system.enabled {
+        return Ok(());
+    }
+    let tickets = ctx.db.game_gm_ticket();
+    if let Some(held) = tickets.character_guid().find(guid) {
+        if held.answer.is_none() {
+            reply_result(ctx, connection_id, GmTicketResult::CreateRefused);
+            return Ok(());
+        }
+        // vmangos closes a completed ticket before it checks the new one.
+        tickets.character_guid().delete(guid);
+    }
+    if level < system.min_level {
+        let text = format!(
+            "You can't use the ticket system before level {}",
+            system.min_level
+        );
+        super::send(ctx, connection_id, system_message(text), false)?;
+        return Ok(());
+    }
+    if request.category >= CATEGORY_END {
+        return Ok(());
+    }
+    let [x, y, z] = request.position;
+    tickets.insert(GmTicket {
+        character_guid: guid,
+        ticket_number: 0,
+        category: request.category,
+        message: request.message,
+        map_id: request.map_id,
+        x,
+        y,
+        z,
+        modified_at_micros: crate::time::now_micros(ctx),
+        answer: None,
+    });
+    record_change(ctx);
+    reply_result(ctx, connection_id, GmTicketResult::Created);
+    Ok(())
+}
+
+fn update_text(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    guid: u64,
+    request: codec::GmTicketText,
+) -> Result<(), Rollback> {
+    super::available_character(ctx, guid)?;
+    let tickets = ctx.db.game_gm_ticket();
+    let result = match tickets.character_guid().find(guid) {
+        None => GmTicketResult::UpdateRefused,
+        Some(ticket) if ticket.answer.is_some() => {
+            super::send(ctx, connection_id, system_message(READ_ONLY.into()), false)?;
+            reply(ctx, connection_id, ticket_packet(ctx, Some(&ticket)));
+            GmTicketResult::UpdateRefused
+        }
+        Some(ticket) => {
+            tickets.character_guid().update(GmTicket {
+                category: request.category,
+                message: request.message,
+                modified_at_micros: crate::time::now_micros(ctx),
+                ..ticket
+            });
+            GmTicketResult::Updated
+        }
+    };
+    reply_result(ctx, connection_id, result);
+    Ok(())
+}
+
+fn show(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> Result<(), Rollback> {
+    // vmangos sends the server time ahead of the ticket.
+    let time = ServerOpcodeMessage::SMSG_QUERY_TIME_RESPONSE(SMSG_QUERY_TIME_RESPONSE {
+        time: crate::time::now_secs(ctx) as u32,
+    });
+    super::send(ctx, connection_id, time, false)?;
+    let ticket = ctx.db.game_gm_ticket().character_guid().find(guid);
+    reply(ctx, connection_id, ticket_packet(ctx, ticket.as_ref()));
+    if ticket.is_some_and(|ticket| ticket.answer.is_some()) {
+        super::send(ctx, connection_id, system_message(ANSWERED.into()), false)?;
+    }
+    Ok(())
+}
+
+fn ticket_packet(ctx: &ReducerContext, ticket: Option<&GmTicket>) -> (u16, Vec<u8>) {
+    let Some(ticket) = ticket else {
+        return codec::build_gm_ticket(None);
+    };
+    let now = crate::time::now_micros(ctx);
+    let age = |since: u64| now.saturating_sub(since) as f32 / MICROS_PER_DAY;
+    let oldest_open = ctx
+        .db
+        .game_gm_ticket()
+        .iter()
+        .filter(|ticket| ticket.answer.is_none())
+        .min_by_key(|ticket| ticket.ticket_number);
+    let last_change = system(ctx).last_change_micros;
+    let message = displayed(ticket);
+    codec::build_gm_ticket(Some(GmTicketView {
+        message: &message,
+        category: ticket.category,
+        modified_age: age(ticket.modified_at_micros),
+        oldest_ticket_age: oldest_open.map_or(0.0, |oldest| age(oldest.modified_at_micros)),
+        last_change_age: if last_change == 0 {
+            0.0
+        } else {
+            age(last_change)
+        },
+    }))
+}
+
+/// vmangos `GmTicket::FillPacket`: a completed ticket shows its answer under the Character's text.
+fn displayed(ticket: &GmTicket) -> String {
+    let Some(answer) = &ticket.answer else {
+        return ticket.message.clone();
+    };
+    let mut text = format!(
+        "{}\n\n{}\nCustomer ticket #{} completed.\n",
+        ticket.message,
+        "-".repeat(71),
+        ticket.ticket_number
+    );
+    if !answer.is_empty() {
+        text.push_str("\n    GM answer:\n");
+        text.push_str(answer);
+    }
+    text
+}
+
+fn system(ctx: &ReducerContext) -> GmTicketSystem {
+    ctx.db
+        .game_gm_ticket_system()
+        .id()
+        .find(0)
+        .unwrap_or(GmTicketSystem {
+            id: 0,
+            enabled: true,
+            min_level: 0,
+            last_change_micros: 0,
+        })
+}
+
+fn save_system(ctx: &ReducerContext, row: GmTicketSystem) {
+    let rows = ctx.db.game_gm_ticket_system();
+    if rows.id().find(row.id).is_some() {
+        rows.id().update(row);
+    } else {
+        rows.insert(row);
+    }
+}
+
+fn record_change(ctx: &ReducerContext) {
+    save_system(
+        ctx,
+        GmTicketSystem {
+            last_change_micros: crate::time::now_micros(ctx),
+            ..system(ctx)
+        },
+    );
+}
+
+fn reply(ctx: &ReducerContext, connection_id: ConnectionId, (opcode, body): (u16, Vec<u8>)) {
+    super::send_raw(ctx, connection_id, opcode, body, false);
+}
+
+fn reply_result(ctx: &ReducerContext, connection_id: ConnectionId, result: GmTicketResult) {
+    reply(ctx, connection_id, codec::build_gm_ticket_result(result));
+}
+
+fn system_message(text: String) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(codec::build_gm_system_message(text)))
+}
+
+fn open_ticket(ctx: &ReducerContext, character_name: &str) -> Result<GmTicket, String> {
+    let character = crate::helpers::character_by_name(ctx, character_name)
+        .ok_or_else(|| format!("no player named {character_name}"))?;
+    ctx.db
+        .game_gm_ticket()
+        .character_guid()
+        .find(character.guid)
+        .filter(|ticket| ticket.answer.is_none())
+        .ok_or_else(|| format!("{character_name} has no open GM ticket"))
+}
+
+/// vmangos `.ticket close`: drops an open ticket without an answer.
+#[reducer]
+pub fn close_gm_ticket(ctx: &ReducerContext, character_name: String) -> Result<(), String> {
+    require_operator(ctx)?;
+    let ticket = open_ticket(ctx, &character_name)?;
+    ctx.db
+        .game_gm_ticket()
+        .character_guid()
+        .delete(ticket.character_guid);
+    record_change(ctx);
+    let (opcode, body) = codec::build_gm_ticket_result(GmTicketResult::Deleted);
+    super::send_raw_to_character(ctx, ticket.character_guid, opcode, body);
+    log::info!(
+        "close_gm_ticket: {character_name} ticket {}",
+        ticket.ticket_number
+    );
+    Ok(())
+}
+
+/// vmangos `.ticket complete`: the Character reads the answer now, or when it next asks.
+#[reducer]
+pub fn complete_gm_ticket(
+    ctx: &ReducerContext,
+    character_name: String,
+    answer: String,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    if answer.len() > codec::MAX_GMTICKET_BODY || answer.contains('\0') {
+        return Err("a GM answer is NUL-free text no longer than a ticket request".into());
+    }
+    let mut ticket = open_ticket(ctx, &character_name)?;
+    ticket.answer = Some(answer);
+    let ticket = ctx.db.game_gm_ticket().character_guid().update(ticket);
+    record_change(ctx);
+    let guid = ticket.character_guid;
+    let (opcode, body) = ticket_packet(ctx, Some(&ticket));
+    super::send_raw_to_character(ctx, guid, opcode, body);
+    super::send_to_character(
+        ctx,
+        guid,
+        system_message(ANSWERED.into()),
+        EncodeFailure::Log,
+    );
+    log::info!(
+        "complete_gm_ticket: {character_name} ticket {}",
+        ticket.ticket_number
+    );
+    Ok(())
+}
+
+/// vmangos `GMTickets.Enable` and `GMTickets.MinLevel`, for this Shard.
+#[reducer]
+pub fn set_gm_ticket_system(
+    ctx: &ReducerContext,
+    enabled: bool,
+    min_level: u32,
+) -> Result<(), String> {
+    require_operator(ctx)?;
+    save_system(
+        ctx,
+        GmTicketSystem {
+            enabled,
+            min_level,
+            ..system(ctx)
+        },
+    );
+    log::info!("set_gm_ticket_system: enabled {enabled}, min level {min_level}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ticket(answer: Option<&str>) -> GmTicket {
+        GmTicket {
+            character_guid: 1,
+            ticket_number: 12,
+            category: 1,
+            message: "I am stuck".into(),
+            map_id: 0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            modified_at_micros: 0,
+            answer: answer.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn an_open_ticket_shows_only_the_characters_text() {
+        assert_eq!(displayed(&ticket(None)), "I am stuck");
+    }
+
+    #[test]
+    fn a_completed_ticket_shows_the_answer_under_the_text() {
+        let rule = "-----------------------------------------------------------------------";
+        assert_eq!(
+            displayed(&ticket(Some("Try /unstuck."))),
+            format!(
+                "I am stuck\n\n{rule}\nCustomer ticket #12 completed.\n\n    GM answer:\nTry /unstuck."
+            )
+        );
+        assert_eq!(
+            displayed(&ticket(Some(""))),
+            format!("I am stuck\n\n{rule}\nCustomer ticket #12 completed.\n")
+        );
+    }
+}

@@ -70,6 +70,7 @@ mod stable;
 pub(crate) mod summon;
 pub(crate) mod taxi;
 pub(crate) mod teleport;
+pub(crate) mod ticket;
 pub(crate) mod trade;
 mod trainer;
 mod transfer;
