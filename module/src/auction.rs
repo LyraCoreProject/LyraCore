@@ -309,6 +309,7 @@ struct ListingItem {
     offered: bool,
     has_generated_loot: bool,
     has_spent_charges: bool,
+    is_gift: bool,
     snapshot: crate::items::ItemSnapshot,
     sell_price: u32,
 }
@@ -1077,6 +1078,7 @@ impl ListingSource for CtxSource<'_> {
             offered: crate::trade::item_is_offered(self.ctx, item.owner_guid, item.guid),
             has_generated_loot: crate::loot::has_generated_loot(self.ctx, item.guid),
             has_spent_charges: crate::items::has_spent_charges(self.ctx, item.guid),
+            is_gift: crate::items::dynflags::is_gift(self.ctx, item.guid),
             snapshot: crate::items::ItemSnapshot::from(&item),
             sell_price: template.sell_price,
         })
@@ -1679,6 +1681,8 @@ fn prepare_listing(
         || item.has_generated_loot
         // A Listing cannot carry spent charges; see the item_use Feature Ledger deviation.
         || item.has_spent_charges
+        // A wrapped gift is refused too; see the item_use Feature Ledger known gap.
+        || item.is_gift
     {
         return Err(AuctionRefusal::ItemNotListable);
     }

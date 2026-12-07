@@ -609,10 +609,16 @@ pub(crate) fn apply_item_use_on(
     )
     .map(|_| ())
     .map_err(|detail| {
+        use crate::spell::CastRefusalReason as R;
+        let cast_result = ItemRefusal::CastRefused {
+            spell: spell_id,
+            reason: detail.reason.failure_code(),
+        };
         let refusal = match detail.reason {
-            crate::spell::CastRefusalReason::NoChargesRemain => {
-                ItemRefusal::NoChargesRemain(spell_id)
-            }
+            R::NoChargesRemain => ItemRefusal::NoChargesRemain(spell_id),
+            // A key or other opener names why the lock stays shut.
+            R::AlreadyOpen | R::LowCastLevel => cast_result,
+            R::BadTargets if item_target.is_some() => cast_result,
             _ => detail.item_refusal.unwrap_or(ItemRefusal::NotRightNow),
         };
         refuse(refusal, detail)
