@@ -29,7 +29,8 @@ pub(crate) use conditions::LootConditions;
 
 mod item;
 pub(crate) use item::{
-    forget_item_loot, has_generated_loot, open_item, release_item, OpenItemRefusal,
+    forget_item_loot, has_generated_loot, open_item, open_picked_item, release_item,
+    OpenItemRefusal, OpenedItem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

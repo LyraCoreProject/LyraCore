@@ -196,7 +196,7 @@ pub fn build_power_values(
     build_values_update_raw(guid, &mask)
 }
 
-/// vmangos d9173eca marks both attack time fields public; the private ranged one is not sent.
+/// vmangos d9173eca marks both attack time fields public; the private ranged one rides the sheet.
 pub fn build_swing_time_values(
     guid: u64,
     main_hand_ms: Option<u32>,
@@ -316,6 +316,8 @@ pub struct SheetStatsValues {
     pub ranged_dmg_max: f32,
     pub crit_pct: f32,
     pub ranged_crit_pct: f32,
+    /// 0 leaves UNIT_FIELD_RANGEDATTACKTIME unset, which the client reads as 0.
+    pub ranged_attack_time_ms: u32,
 }
 
 /// PLAYER_FIELD_POSSTAT and NEGSTAT hold floats; vmangos writes the bonus as one.
@@ -350,6 +352,9 @@ pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
         .set_f32(idx::UNIT_MAXRANGEDDAMAGE, s.ranged_dmg_max)
         .set_f32(idx::PLAYER_CRIT_PERCENTAGE, s.crit_pct)
         .set_f32(idx::PLAYER_RANGED_CRIT_PERCENTAGE, s.ranged_crit_pct);
+    if s.ranged_attack_time_ms != 0 {
+        fields.set_u32(idx::UNIT_RANGEDATTACKTIME, s.ranged_attack_time_ms);
+    }
 }
 
 pub fn build_sheet_stats_values(guid: u64, stats: &SheetStatsValues) -> (u16, Vec<u8>) {

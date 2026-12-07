@@ -12,7 +12,7 @@ use lyracore_shared::loot_roll as roll;
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{game_native_player, Rollback, Unhandled};
-use crate::loot::{LootRefusal, OpenItemRefusal};
+use crate::loot::{LootRefusal, OpenItemRefusal, OpenedItem};
 use crate::{game_corpse_loot, game_item_template, game_world_entity, Refusal};
 
 fn items(ctx: &ReducerContext, target: u64, guid: u64) -> Vec<codec::LootItemView> {
@@ -106,11 +106,12 @@ fn show(
     connection: ConnectionId,
     guid: u64,
     target: u64,
+    loot_type: u8,
     money: u32,
     items: &[codec::LootItemView],
 ) {
     release_other(ctx, connection, guid, target);
-    let (opcode, body) = codec::build_loot_response_raw(target, money, items);
+    let (opcode, body) = codec::build_loot_response_raw(target, loot_type, money, items);
     super::send_raw(ctx, connection, opcode, body, false);
     open(ctx, connection, target);
 }
@@ -213,22 +214,42 @@ fn open_item(
             cause,
         )
     })?;
-    crate::loot::open_item(ctx, &looter, item).map_err(|refusal| {
+    let opened = crate::loot::open_item(ctx, &looter, item).map_err(|refusal| {
         Rollback::reply(
             inventory_failure(open_item_failure(refusal, item_guid)),
             refusal.as_tag(),
         )
     })?;
+    if opened == OpenedItem::Loot {
+        show_item_window(ctx, connection, guid, item_guid, codec::LOOT_TYPE_CORPSE);
+    }
+    Ok(())
+}
+
+fn show_item_window(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    item_guid: u64,
+    loot_type: u8,
+) {
     let money = crate::loot::purse(ctx, item_guid);
     show(
         ctx,
         connection,
         guid,
         item_guid,
+        loot_type,
         money,
         &items(ctx, item_guid, guid),
     );
-    Ok(())
+}
+
+pub(crate) fn show_item(ctx: &ReducerContext, guid: u64, item_guid: u64) {
+    if let Some(player) = super::world_session(ctx, guid) {
+        let loot_type = codec::LOOT_TYPE_PICKPOCKETING;
+        show_item_window(ctx, player.connection_id, guid, item_guid, loot_type);
+    }
 }
 
 fn release(ctx: &ReducerContext, connection: ConnectionId, guid: u64, current: u64) {
@@ -288,16 +309,24 @@ pub(super) fn receive(
             let items = items(ctx, target, guid);
             release_other(ctx, connection, guid, target);
             let master_list = master_list(ctx, guid, target);
-            if items.is_empty() && money == 0 {
+            let skinning = items.is_empty() && money == 0;
+            if skinning {
                 if let Err(reason) = crate::professions::skin_corpse(ctx, guid, target) {
-                    let (opcode, body) = codec::build_loot_response_raw(target, 0, &[]);
+                    let (opcode, body) =
+                        codec::build_loot_response_raw(target, codec::LOOT_TYPE_CORPSE, 0, &[]);
                     let replies = master_list.into_iter().chain([Packet { opcode, body }]);
                     return Err(Rollback::replies(replies.collect(), reason).into());
                 }
             } else if let Some(list) = master_list {
                 super::send_raw(ctx, connection, list.opcode, list.body, false);
             }
-            show(ctx, connection, guid, target, money, &items);
+            // vmangos sends LOOT_SKINNING as LOOT_PICKPOCKETING; the client has no skinning type.
+            let loot_type = if skinning {
+                codec::LOOT_TYPE_PICKPOCKETING
+            } else {
+                codec::LOOT_TYPE_CORPSE
+            };
+            show(ctx, connection, guid, target, loot_type, money, &items);
             Ok(())
         }
         ClientOpcodeMessage::CMSG_GAMEOBJ_USE(c) => {
@@ -307,7 +336,15 @@ pub(super) fn receive(
             let items = items(ctx, target, guid);
             let money = crate::loot::purse(ctx, target);
             if !items.is_empty() || money != 0 {
-                show(ctx, connection, guid, target, money, &items);
+                show(
+                    ctx,
+                    connection,
+                    guid,
+                    target,
+                    codec::LOOT_TYPE_CORPSE,
+                    money,
+                    &items,
+                );
             }
             Ok(())
         }

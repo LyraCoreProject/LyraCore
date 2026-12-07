@@ -27,16 +27,31 @@ const DEALT_PERIODIC_STACK: u32 = 5_153_509;
 const TAKEN_DAMAGE_PROC: u32 = 5_153_510;
 const TAKEN_DAMAGE_STACK: u32 = 5_153_511;
 const RANGED_DRAIN: u32 = 5_153_512;
+const LONG_DOT: u32 = 5_153_513;
+const CHANNEL_TRIGGER: u32 = 5_153_514;
 // Two ticks 1.25 s apart: the second falls due at the Aura's end, half a second before a pass.
 const DURATION_MS: u32 = 2_500;
 const PERIOD_MS: u32 = 1_250;
 const TICK: i32 = 10;
-// 50 ms scheduler ticks from the cast: 2.3 s holds the pass at 2 s, 5.3 s every later pass.
+// 50 ms scheduler ticks from the cast: 2.3 s holds the first tick, 5.3 s every later pass.
 const PAST_FIRST_TICK: &str = "46";
 const PAST_EXPIRY: &str = "60";
 // 2.6 s from the cast: past the Aura's end, before the pass at 3 s.
 const PAST_END: &str = "52";
 const PAST_NEXT_PASS: &str = "10";
+// A 15 s damage over time Aura that ticks every 3 s.
+const LONG_DURATION_MS: u32 = 15_000;
+const LONG_PERIOD_MS: u32 = 3_000;
+// Half a second, so a cast after it ticks between Aura passes.
+const OFF_PASS: &str = "10";
+// One step short of a long period, the long Aura's whole duration, and 14 s.
+const BEFORE_LONG_TICK: &str = "59";
+const LONG_DURATION: &str = "300";
+const BEFORE_LONG_END: &str = "280";
+// From a cast on a pass: 1.25 s, when the first short tick falls due between two 100 ms map
+// updates, then from the next map update at 1.3 s to the end at 2.5 s.
+const FIRST_TICK_DUE: &str = "25";
+const TO_SHORT_END: &str = "24";
 const RANGE_YD: u32 = 30;
 // vmangos PROC_FLAG_DEAL_HARMFUL_PERIODIC, PROC_FLAG_TAKE_HARMFUL_PERIODIC and
 // PROC_FLAG_TAKEN_ANY_DAMAGE.
@@ -116,15 +131,7 @@ fn a_periodic_trigger_that_is_not_a_channel_casts_the_tick_due_at_its_end_betwee
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_drain_life_channel_drains_the_tick_due_at_its_end_between_aura_passes() {
     let (shard, wolf) = stage("periodic-last-tick-drain");
-    // A leech heals its caster by the damage times `p_1`, in hundredths.
-    periodic_spell(
-        &shard,
-        DRAIN,
-        CAST_FLAG_CHANNELED,
-        A_PERIODIC_DAMAGE,
-        T_TARGET_ENEMY,
-        &[("p_1", &100)],
-    );
+    drain(&shard);
     let logs = spell_events(&shard, DRAIN, LEECH_LOG);
 
     cast(&shard, CHARACTER, DRAIN, wolf);
@@ -181,6 +188,135 @@ fn a_channel_whose_target_leaves_range_after_its_end_is_not_cancelled() {
         0,
         "vmangos finishes a channel at its end, so its range check cancels nothing"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_damage_over_time_aura_ticks_when_each_tick_falls_due() {
+    let (shard, wolf) = stage("periodic-ticks-on-time");
+    long_dot(&shard);
+    let logs = spell_events(&shard, LONG_DOT, PERIODIC_LOG);
+    shard.assert_call("debug_advance_roll_batch", &[OFF_PASS]);
+
+    cast(&shard, CHARACTER, LONG_DOT, wolf);
+
+    for tick in 1..=(LONG_DURATION_MS / LONG_PERIOD_MS) as usize {
+        shard.assert_call("debug_advance_roll_batch", &[BEFORE_LONG_TICK]);
+        assert_eq!(
+            event_count(&shard, &logs),
+            tick - 1,
+            "tick {tick} is not due yet"
+        );
+        shard.assert_call("debug_advance_roll_batch", &["1"]);
+        assert_eq!(
+            event_count(&shard, &logs),
+            tick,
+            "vmangos Aura::Update deals tick {tick} on the update it falls due"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_tick_due_at_an_auras_end_lands_before_a_dispel_right_after_the_end() {
+    let (shard, wolf) = stage("periodic-last-tick-before-dispel");
+    long_dot(&shard);
+    let logs = spell_events(&shard, LONG_DOT, PERIODIC_LOG);
+    shard.assert_call("debug_advance_roll_batch", &[OFF_PASS]);
+    cast(&shard, CHARACTER, LONG_DOT, wolf);
+    shard.assert_call("debug_advance_roll_batch", &[LONG_DURATION]);
+
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&wolf.to_string(), &LONG_DOT.to_string()],
+    );
+
+    assert_eq!(auras(&shard, wolf, LONG_DOT), 0, "the Aura has gone");
+    assert_eq!(
+        event_count(&shard, &logs),
+        (LONG_DURATION_MS / LONG_PERIOD_MS) as usize,
+        "vmangos deals the tick due at the Aura's end on its map update, before a later dispel"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refresh_restarts_the_tick_timer() {
+    let (shard, wolf) = stage("periodic-refresh-restarts-ticks");
+    long_dot(&shard);
+    let logs = spell_events(&shard, LONG_DOT, PERIODIC_LOG);
+    shard.assert_call("debug_advance_roll_batch", &[OFF_PASS]);
+    cast(&shard, CHARACTER, LONG_DOT, wolf);
+    shard.assert_call("debug_advance_roll_batch", &[BEFORE_LONG_END]);
+    assert_eq!(event_count(&shard, &logs), 4, "ticks at 3, 6, 9 and 12 s");
+
+    cast(&shard, CHARACTER, LONG_DOT, wolf);
+
+    shard.assert_call("debug_advance_roll_batch", &[BEFORE_LONG_TICK]);
+    assert_eq!(
+        event_count(&shard, &logs),
+        4,
+        "vmangos Aura::Refresh restarts the timer, so no tick lands at the old 15 s"
+    );
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert_eq!(
+        event_count(&shard, &logs),
+        5,
+        "the refreshed Aura ticks one period after the refresh"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_drain_life_channel_drains_each_tick_when_it_falls_due() {
+    let (shard, wolf) = stage("periodic-channel-on-time");
+    drain(&shard);
+    let logs = spell_events(&shard, DRAIN, LEECH_LOG);
+
+    cast(&shard, CHARACTER, DRAIN, wolf);
+
+    shard.assert_call("debug_advance_roll_batch", &[FIRST_TICK_DUE]);
+    assert_eq!(
+        event_count(&shard, &logs),
+        0,
+        "no map update falls at 1.25 s"
+    );
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert_eq!(
+        event_count(&shard, &logs),
+        1,
+        "the first tick lands on the map update at 1.3 s, before the pass at 2 s"
+    );
+    shard.assert_call("debug_advance_roll_batch", &[TO_SHORT_END]);
+    assert_eq!(
+        event_count(&shard, &logs),
+        2,
+        "the last tick lands at the channel's end"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_arcane_missiles_channel_casts_each_trigger_when_it_falls_due() {
+    let (shard, _) = stage("periodic-trigger-channel-on-time");
+    periodic_spell(
+        &shard,
+        CHANNEL_TRIGGER,
+        CAST_FLAG_CHANNELED,
+        A_PERIODIC_TRIGGER,
+        T_SELF,
+        &[("trigger_spell", &TRIGGERED_STACK)],
+    );
+    stacking_spell(&shard, TRIGGERED_STACK);
+
+    cast(&shard, CHARACTER, CHANNEL_TRIGGER, CHARACTER);
+
+    shard.assert_call("debug_advance_roll_batch", &[FIRST_TICK_DUE]);
+    assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 0);
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 1);
+    shard.assert_call("debug_advance_roll_batch", &[TO_SHORT_END]);
+    assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 2);
 }
 
 #[test]
@@ -338,13 +474,27 @@ fn periodic_spell(
     target: u8,
     extra_effect: &[Field],
 ) {
+    let timing = (DURATION_MS, PERIOD_MS);
+    timed_periodic_spell(shard, spell_id, channel, kind, target, timing, extra_effect);
+}
+
+/// As `periodic_spell`, lasting `duration_ms` and ticking every `period_ms`.
+fn timed_periodic_spell(
+    shard: &Standalone,
+    spell_id: u32,
+    channel: u32,
+    kind: u8,
+    target: u8,
+    (duration_ms, period_ms): (u32, u32),
+    extra_effect: &[Field],
+) {
     let cast_flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES | channel;
     let harmful = target == T_TARGET_ENEMY;
     spell(
         shard,
         spell_id,
         &[
-            ("duration_ms", &DURATION_MS),
+            ("duration_ms", &duration_ms),
             ("cast_flags", &cast_flags),
             ("custom_flags", &CHAN_NO_DIST_LIMIT),
             ("is_negative", &harmful),
@@ -354,7 +504,7 @@ fn periodic_spell(
         ("kind", &kind),
         ("target", &target),
         ("base_points", &TICK),
-        ("period_ms", &PERIOD_MS),
+        ("period_ms", &period_ms),
     ];
     fields.extend_from_slice(extra_effect);
     effect(shard, spell_id, &fields);
@@ -362,6 +512,31 @@ fn periodic_spell(
 
 fn dot(shard: &Standalone) {
     periodic_spell(shard, DOT, 0, A_PERIODIC_DAMAGE, T_TARGET_ENEMY, &[]);
+}
+
+fn long_dot(shard: &Standalone) {
+    let timing = (LONG_DURATION_MS, LONG_PERIOD_MS);
+    timed_periodic_spell(
+        shard,
+        LONG_DOT,
+        0,
+        A_PERIODIC_DAMAGE,
+        T_TARGET_ENEMY,
+        timing,
+        &[],
+    );
+}
+
+/// A Drain Life channel: a leech heals its caster by the damage times `p_1`, in hundredths.
+fn drain(shard: &Standalone) {
+    periodic_spell(
+        shard,
+        DRAIN,
+        CAST_FLAG_CHANNELED,
+        A_PERIODIC_DAMAGE,
+        T_TARGET_ENEMY,
+        &[("p_1", &100)],
+    );
 }
 
 /// An Inert Aura on its caster that each cast adds a stack to.
@@ -419,8 +594,8 @@ fn spell_events(shard: &Standalone, spell_id: u32, kind: u8) -> TableSubscriptio
     )
 }
 
-/// The Aura on `holder` ticks once by the pass at 2 s and, the pass at 3 s falling after its
-/// end, `DURATION_MS / PERIOD_MS` times in all.
+/// The Aura on `holder` ticks once by 2.3 s and `DURATION_MS / PERIOD_MS` times in all, the last
+/// at its end, half a second before the pass that sheds it.
 fn assert_ticks(shard: &Standalone, logs: &TableSubscription, spell_id: u32, holder: u64) {
     shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
     assert_eq!(event_count(shard, logs), 1);

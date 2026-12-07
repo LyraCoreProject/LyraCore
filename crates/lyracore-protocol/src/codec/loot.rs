@@ -19,12 +19,20 @@ pub struct LootItemView {
     pub slot_type: LootSlotType,
 }
 
+pub const LOOT_TYPE_CORPSE: u8 = 1;
+pub const LOOT_TYPE_PICKPOCKETING: u8 = 2;
+
 /// gtker emits 6 bytes per loot item; build 5875 reads 22, including four extra u32 fields.
-pub fn build_loot_response_raw(guid: u64, money: u32, items: &[LootItemView]) -> (u16, Vec<u8>) {
+pub fn build_loot_response_raw(
+    guid: u64,
+    loot_type: u8,
+    money: u32,
+    items: &[LootItemView],
+) -> (u16, Vec<u8>) {
     let items = &items[..items.len().min(255)];
     let mut body = Vec::with_capacity(14 + items.len() * 22);
     body.extend_from_slice(&guid.to_le_bytes()); // Full guid, not packed.
-    body.push(1u8); // LootMethod::Corpse
+    body.push(loot_type);
     body.extend_from_slice(&money.to_le_bytes());
     body.push(items.len() as u8);
     for item in items {
@@ -189,7 +197,7 @@ mod tests {
     #[test]
     fn loot_response_envelope_matches_gtker() {
         let guid = lyracore_shared::guid::creature(620, 1);
-        let (opcode, body) = build_loot_response_raw(guid, 13, &[]);
+        let (opcode, body) = build_loot_response_raw(guid, LOOT_TYPE_CORPSE, 13, &[]);
         let gtker = ServerOpcodeMessage::SMSG_LOOT_RESPONSE(Box::new(SMSG_LOOT_RESPONSE {
             guid: Guid::new(guid),
             loot_method: SMSG_LOOT_RESPONSE_LootMethod::Corpse,
@@ -259,7 +267,8 @@ mod tests {
     #[test]
     fn loot_response_item_layout_is_full_vanilla() {
         let guid = 0xF130_0000_0000_0001;
-        let (_op, body) = build_loot_response_raw(guid, 5, &[item(LootSlotType::TypeMaster)]);
+        let (_op, body) =
+            build_loot_response_raw(guid, LOOT_TYPE_CORPSE, 5, &[item(LootSlotType::TypeMaster)]);
         assert_eq!(
             body.len(),
             14 + 22,
@@ -304,7 +313,8 @@ mod tests {
                 ..item(slot_type)
             })
             .collect();
-        let (_op, body) = build_loot_response_raw(0xF130_0000_0000_0001, 0, &items);
+        let (_op, body) =
+            build_loot_response_raw(0xF130_0000_0000_0001, LOOT_TYPE_CORPSE, 0, &items);
         assert_eq!(body[13], 5);
         for (index, &(_, wire)) in types.iter().enumerate() {
             let row = &body[14 + index * 22..14 + (index + 1) * 22];

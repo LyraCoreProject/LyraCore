@@ -65,13 +65,13 @@ use lyracore_shared::spell::taxonomy::{
     M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID,
     P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY,
     P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK, P_SKILL_LINE,
-    P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_MOUNTED, SPEED_MOVE,
-    SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_SWIM, SPELL_ATTR_PASSIVE,
-    SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY,
-    T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA,
-    T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA,
-    T_SCRIPTED, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS,
-    T_TARGET_SUBGROUP,
+    P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_EVERY_SWING, SPEED_MOUNTED,
+    SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM,
+    SPEED_SWING, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID,
+    SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET,
+    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
+    T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY,
+    T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -262,7 +262,9 @@ fn proc_header_fields(flags: u32, chance: u32, charges: u32) -> (u32, u8, u8) {
 }
 
 // In `game_spell.aura_interrupt` bit order; read docs/schema.md#aura-interrupt-bits before a change.
-const AURA_INTERRUPT_FLAGS: [u32; 7] = [0x2, 0x8, 0x8000, 0x2_0000, 0x8_0000, 0x10_0000, 0x20_0000];
+const AURA_INTERRUPT_FLAGS: [u32; 8] = [
+    0x2, 0x8, 0x8000, 0x2_0000, 0x8_0000, 0x10_0000, 0x20_0000, 0x400,
+];
 
 fn aura_interrupt_bits(raw: u32) -> u16 {
     AURA_INTERRUPT_FLAGS
@@ -413,7 +415,9 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
         }
         A_MOD_SPEED => {
             let kind_v = match aura {
-                ModAttackspeed | ModMeleeHaste | ModRangedHaste | ModRangedAmmoHaste => 1,
+                ModMeleeHaste => i32::from(SPEED_SWING),
+                ModRangedHaste | ModRangedAmmoHaste => i32::from(SPEED_RANGED_SWING),
+                ModAttackspeed => i32::from(SPEED_EVERY_SWING),
                 ModCastingSpeedNotStack => 2,
                 ModIncreaseSwimSpeed => i32::from(SPEED_SWIM),
                 ModSpeedAlways => i32::from(SPEED_MOVE_ALWAYS),
@@ -483,6 +487,8 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
         E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
         E_SEND_EVENT => (misc as i32, P_RAW),
+        // The LockType.dbc id of the locks it opens.
+        E_OPEN_LOCK => (misc as i32, P_RAW),
         _ => (0, P_NONE),
     }
 }
@@ -4875,6 +4881,11 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_open_lock_effect_keeps_its_lock_type_in_p0() {
+        assert_eq!(resolve_instant_params(E_OPEN_LOCK, 1, 0), (1, P_RAW));
+    }
+
+    #[test]
     fn tame_creature_effect_maps_to_enemy_target_without_params() {
         assert_eq!(instant_effect_to_kind(55), E_TAME_CREATURE);
         assert_eq!(
@@ -5224,6 +5235,16 @@ pub(crate) mod tests {
             resolve_aura_params(A_MOD_SPEED, ModMeleeHaste, 0),
             (1, P_SPEED_KIND)
         );
+        for (aura, kind) in [
+            (ModRangedHaste, SPEED_RANGED_SWING),
+            (ModRangedAmmoHaste, SPEED_RANGED_SWING),
+            (ModAttackspeed, SPEED_EVERY_SWING),
+        ] {
+            assert_eq!(
+                resolve_aura_params(A_MOD_SPEED, aura, 0),
+                (i32::from(kind), P_SPEED_KIND)
+            );
+        }
         assert_eq!(
             resolve_aura_params(A_MOD_SPEED, ModCastingSpeedNotStack, 0),
             (2, P_SPEED_KIND)
@@ -5530,11 +5551,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn aura_interrupt_keeps_the_seven_flags_the_module_acts_on() {
+    fn aura_interrupt_keeps_the_eight_flags_the_module_acts_on() {
         assert_eq!(aura_interrupt_bits(0x2), 1);
         assert_eq!(aura_interrupt_bits(0x8), 2);
         assert_eq!(aura_interrupt_bits(0xa), 3);
         assert_eq!(aura_interrupt_bits(0x8000), 4);
+        assert_eq!(aura_interrupt_bits(0x400), 0x80);
         assert_eq!(aura_interrupt_bits(0x2_8002), 0b1101);
         assert_eq!(aura_interrupt_bits(0x80), 0);
         assert_eq!(aura_interrupt_bits(0x1), 0);

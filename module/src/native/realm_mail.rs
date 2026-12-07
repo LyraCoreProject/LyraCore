@@ -142,8 +142,6 @@ pub(crate) fn route(ctx: &ReducerContext, row: &Mail) -> bool {
     true
 }
 
-// A recipient deleted before its Mail arrived returns a Character's Mail and drops any other with
-// what it carries, as vmangos deletes a deleted Character's Mail that no player sent.
 fn dispatch(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), OversizedMessage> {
     let recipient = parcel.mail.recipient_guid;
     if let Some(entry) = ctx.db.game_character_directory().guid().find(recipient) {
@@ -155,7 +153,7 @@ fn dispatch(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), Oversize
         .find(recipient)
         .is_some_and(|profile| profile.deleted)
     {
-        if mail::plan_return(Some(&parcel.mail), recipient) == mail::ReturnPlan::Return {
+        if mail::bounces_from_deleted(&parcel.mail) {
             parcel.mail = mail::returned(parcel.mail, crate::time::now(ctx));
             dispatch(ctx, parcel)?;
         }

@@ -832,6 +832,8 @@ pub fn debug_engage(
         leash_y: 0.0,
         swing_error: 0,
         swing_check_ms: 0,
+        swing_interval_ms: 0,
+        offhand_swing_interval_ms: 0,
     };
     if melee.attacker_guid().find(attacker_guid).is_some() {
         crate::MeleeAttack::update(ctx, row);
@@ -1599,6 +1601,7 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
     use crate::native::package_relocation::game_package_relocation_retry;
     use crate::native::peer_call::game_peer_call_retry;
     use crate::native::{game_native_transfer_moved_retry, game_native_transfer_release_retry};
+    use crate::spell::periodic_tick::game_periodic_tick_schedule;
     use crate::summoning_ritual::game_summoning_ritual_schedule;
     use crate::{
         game_aura_schedule, game_duel_schedule, game_event_reaper_schedule,
@@ -1625,6 +1628,7 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
         "game_native_transfer_release_retry" => clear(ctx.db.game_native_transfer_release_retry()),
         "game_package_relocation_retry" => clear(ctx.db.game_package_relocation_retry()),
         "game_peer_call_retry" => clear(ctx.db.game_peer_call_retry()),
+        "game_periodic_tick_schedule" => clear(ctx.db.game_periodic_tick_schedule()),
         "game_summoning_ritual_schedule" => clear(ctx.db.game_summoning_ritual_schedule()),
         _ => return Err(format!("{table} is not a clearable schedule")),
     }
