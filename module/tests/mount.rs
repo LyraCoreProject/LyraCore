@@ -382,6 +382,15 @@ fn a_dungeon_refuses_a_mount_and_dismounts_an_arriving_rider_but_zul_farrak_does
         }),
         "a dungeon map must refuse the mount cast"
     );
+    let items = reins(&shard);
+    assert!(
+        poll_until(POLL_TIMEOUT, || {
+            let refused = shard.call("gw_use_item", &[&actor(RIDER), &items[0]["slot"]]);
+            !refused.status.success()
+                && String::from_utf8_lossy(&refused.stderr).contains("item:cast_refused")
+        }),
+        "a mount item must carry the cast's own reason to the client"
+    );
     assert!(mount_auras(&shard).is_empty());
 
     enter(ZUL_FARRAK);
