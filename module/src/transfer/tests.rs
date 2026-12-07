@@ -1088,7 +1088,7 @@ fn the_instance_removal_dies_with_the_source_copy_and_is_not_carried() {
     );
 }
 
-const OLD_BLOBS_MAY_LACK: [&str; 27] = [
+const OLD_BLOBS_MAY_LACK: [&str; 29] = [
     "game_auction_bid_hold",
     "game_auction_hold",
     "game_buyback_item",
@@ -1110,11 +1110,13 @@ const OLD_BLOBS_MAY_LACK: [&str; 27] = [
     "game_hunter_pet_aura",
     "game_instance_entry",
     "game_instance_removal",
+    "game_item_dynflags",
     "game_item_spell_charges",
     "game_loot_money",
     "game_mail_delivery",
     "game_pet_bar",
     "game_pet_state",
+    "game_pvp_countdown_pause",
     "game_spell_cd",
 ];
 
@@ -1245,11 +1247,13 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_hunter_pet_aura", count),
         ("game_instance_entry", count),
         ("game_instance_removal", count),
+        ("game_item_dynflags", count),
         ("game_item_spell_charges", count),
         ("game_loot_money", count),
         ("game_mail_delivery", count),
         ("game_pet_bar", count),
         ("game_pet_state", count),
+        ("game_pvp_countdown_pause", count),
         ("game_spell_cd", count),
     ];
     let carried = [TableRows {
@@ -1265,7 +1269,7 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         arms,
     )
     .expect("the filled payload imports");
-    assert_eq!(applied.get(), 28);
+    assert_eq!(applied.get(), 30);
 }
 
 #[test]

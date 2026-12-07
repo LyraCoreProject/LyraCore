@@ -48,3 +48,15 @@ description = "On a Realm with an Instance Shard, a ghost whose corpse is in a d
 path = "module/src/corpse.rs"
 symbol = "revive_ghost_bound_for_corpse_map"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "A Spirit Healer resurrects the Character where its ghost stands. vmangos then moves it to the graveyard nearest its corpse when that is not the one nearest the ghost, and that teleport casts Honorless Target in a PvP-enforced area."
+path = "module/src/ghost.rs"
+symbol = "do_spirit_healer_res"
+evidence = "At d9173eca, NPCHandler.cpp WorldSession::SendSpiritResurrect calls Player::TeleportTo with the corpse's closest graveyard when it differs from the ghost's. do_spirit_healer_res writes no position. The pinned World Source places 78 Spirit Healers, 39 on each of maps 0 and 1."
+
+[[known_gaps]]
+description = "Accepting a Character's resurrection revives where the dead Character lies or its ghost stands. vmangos teleports it to where the resurrector cast from, so Honorless Target and anything else the place decides can differ."
+path = "module/src/spell/scheduler.rs"
+symbol = "do_resurrect_response"
+evidence = "At d9173eca, SpellEffects.cpp Spell::EffectResurrect stores the caster's position with SetResurrectRequestData, and Player.cpp Player::ResurrectUsingRequestData teleports there when the resurrector is a Player. game_resurrect_request holds no position."

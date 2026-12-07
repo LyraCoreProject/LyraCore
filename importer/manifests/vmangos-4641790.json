@@ -1235,7 +1235,8 @@
           "display_scale3",
           "display_scale4",
           "health_multiplier",
-          "mana_multiplier"
+          "mana_multiplier",
+          "xp_multiplier"
         ],
         "text": [
           "ai_name",
@@ -2286,7 +2287,8 @@
           "stat_value7",
           "stat_value8",
           "stat_value9",
-          "subclass"
+          "subclass",
+          "wrapped_gift"
         ],
         "real": [
           "dmg_max1",

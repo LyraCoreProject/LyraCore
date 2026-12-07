@@ -2,11 +2,11 @@ use spacetimedb::ReducerContext;
 
 use crate::{
     game_creature_template, game_item_template, game_spell, game_spell_effect, game_world_entity,
-    ItemInstance, WorldEntity,
+    ItemInstance, ItemTemplate, WorldEntity,
 };
 
 use super::queued_strike::{QueuedStrike, QueuedStrikeDamage};
-use super::tables::scale_swing_for_attack_power_multiplier;
+use super::tables::{ammunition_damage, scale_swing_for_attack_power_multiplier};
 use super::*;
 use crate::form::CombatProfile;
 use crate::spell::SCHOOL_MASK_PHYSICAL;
@@ -188,16 +188,44 @@ fn crit_bp_for_weapon_skill(
 }
 
 pub(crate) fn effective_swing_time(ctx: &ReducerContext, attacker: &WorldEntity) -> u32 {
-    let percents = crate::modifiers::swing_speed_percents(ctx, attacker.guid);
-    swing_time_with_auras(main_hand_attack_time(ctx, attacker), &percents)
+    melee_swing_interval(ctx, attacker.guid, main_hand_attack_time(ctx, attacker))
+}
+
+/// A melee hand's interval: its attack time with melee haste applied.
+pub(crate) fn melee_swing_interval(ctx: &ReducerContext, unit_guid: u64, attack_ms: u32) -> u32 {
+    let percents = crate::modifiers::swing_speed_percents(ctx, unit_guid);
+    swing_time_with_auras(attack_ms, &percents)
+}
+
+pub(crate) fn ranged_swing_interval(ctx: &ReducerContext, unit_guid: u64, attack_ms: u32) -> u32 {
+    let percents = crate::modifiers::ranged_swing_speed_percents(ctx, unit_guid);
+    swing_time_with_auras(attack_ms, &percents)
+}
+
+/// UNIT_FIELD_RANGEDATTACKTIME, which only the owner reads.
+pub(crate) fn visible_ranged_swing_time(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
+    ranged_swing_interval(ctx, unit.guid, ranged_attack_time(ctx, unit))
+}
+
+/// The interval a Character's `hand` begins when it restarts now, haste applied.
+pub(super) fn hand_interval(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    hand: super::swing_clock::Hand,
+) -> u32 {
+    use super::swing_clock::Hand;
+    match hand {
+        Hand::Main => effective_swing_time(ctx, unit),
+        Hand::Off => melee_swing_interval(ctx, unit.guid, off_hand_attack_time(ctx, unit)),
+        Hand::Ranged => visible_ranged_swing_time(ctx, unit),
+    }
 }
 
 /// The main-hand and off-hand swing times a viewer reads, swing speed Auras applied.
 pub(crate) fn visible_swing_times(ctx: &ReducerContext, unit: &WorldEntity) -> (u32, u32) {
     let main_hand = effective_swing_time(ctx, unit);
     let off_hand = if unit.is_player() {
-        let percents = crate::modifiers::swing_speed_percents(ctx, unit.guid);
-        swing_time_with_auras(off_hand_attack_time(ctx, unit), &percents)
+        melee_swing_interval(ctx, unit.guid, off_hand_attack_time(ctx, unit))
     } else {
         main_hand
     };
@@ -274,7 +302,7 @@ fn natural_attack_time(profile: CombatProfile) -> Option<u32> {
     }
 }
 
-fn weapon_profile_in_slot(
+pub(super) fn weapon_profile_in_slot(
     ctx: &ReducerContext,
     player_guid: u64,
     slot: u8,
@@ -324,9 +352,26 @@ pub(crate) fn equipped_ranged_weapon(
     weapon_profile_in_slot(ctx, player_guid, crate::items::equip_slot::RANGED)
 }
 
-// No equipment slot holds a projectile, and vmangos keeps the keyring for keys; ammo moved onto the
-// keyring here is not loaded (Feature Ledger `bag_management` records the missing refusal).
+// No equipment slot holds a projectile, and the keyring takes only keys.
 const AMMO_SLOTS: [std::ops::RangeInclusive<u8>; 2] = [23..=38, 120..=191];
+
+fn chosen_ammo_template(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    launcher_subclass: u8,
+) -> Option<ItemTemplate> {
+    let chosen = crate::client_state::ammo(ctx, player_guid);
+    if chosen == 0 {
+        return None;
+    }
+    ctx.db
+        .game_item_template()
+        .entry()
+        .find(chosen)
+        .filter(|ammo| {
+            lyracore_shared::item::launcher_fires(launcher_subclass, ammo.class, ammo.subclass)
+        })
+}
 
 // vmangos spends the stack of the ammunition the Character chose (PLAYER_AMMO_ID) when it fits the
 // launcher, Player::CheckAmmoCompatibility. Skips an offered stack; see the
@@ -336,15 +381,7 @@ pub(crate) fn find_ammo(
     player_guid: u64,
     launcher_subclass: u8,
 ) -> Option<ItemInstance> {
-    let chosen = crate::client_state::ammo(ctx, player_guid);
-    if chosen == 0 {
-        return None;
-    }
-    let template = ctx.db.game_item_template().entry().find(chosen)?;
-    if !lyracore_shared::item::launcher_fires(launcher_subclass, template.class, template.subclass)
-    {
-        return None;
-    }
+    let chosen = chosen_ammo_template(ctx, player_guid, launcher_subclass)?.entry;
     let offered = crate::trade::offered_items(ctx, player_guid);
     AMMO_SLOTS
         .into_iter()
@@ -620,13 +657,13 @@ fn ranged_attack_power_bonus(ctx: &ReducerContext, unit: &WorldEntity) -> i32 {
     )
 }
 
-/// `ranged_sheet_values` from the unit's stats and Auras; `weapon` may carry a normalized delay.
+/// The ranged sheet values with the chosen ammunition; `weapon` may carry a normalized delay.
 pub(crate) fn ranged_values(
     ctx: &ReducerContext,
     unit: &WorldEntity,
     weapon: Option<(u32, u32, u32, u8)>,
 ) -> (i32, f32, f32) {
-    ranged_sheet_values(
+    let (attack_power_base, min, max) = ranged_sheet_values(
         unit.class(),
         crate::form::combat_profile(ctx, unit.guid),
         crate::modifiers::effective_stat(ctx, unit, crate::spell::STAT_AGI),
@@ -634,7 +671,24 @@ pub(crate) fn ranged_values(
         weapon,
         ranged_attack_power_bonus(ctx, unit),
         ranged_attack_power_multiplier(ctx, unit),
-    )
+    );
+    let ammunition = chosen_ammunition_damage(ctx, unit.guid, weapon);
+    (attack_power_base, min + ammunition, max + ammunition)
+}
+
+// vmangos _ApplyAmmoBonuses reads the choice, not a stack, so a stack's last shot keeps it.
+fn chosen_ammunition_damage(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    weapon: Option<(u32, u32, u32, u8)>,
+) -> f32 {
+    use crate::items::weapon_subclass as ws;
+    let Some((_, _, delay_ms, launcher @ (ws::BOW | ws::GUN | ws::CROSSBOW))) = weapon else {
+        return 0.0;
+    };
+    chosen_ammo_template(ctx, player_guid, launcher).map_or(0.0, |ammo| {
+        ammunition_damage(ammo.damage_min, ammo.damage_max, delay_ms)
+    })
 }
 
 fn strike_weapon_range(

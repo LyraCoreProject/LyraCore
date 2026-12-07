@@ -213,6 +213,7 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     let crit_bp = crate::combat::effective_crit_bp(ctx, &e);
     let ranged_crit_bp = crate::combat::effective_ranged_crit_bp(ctx, &e);
     let swing_times = crate::combat::visible_swing_times(ctx, &e);
+    let ranged_swing_time = crate::combat::visible_ranged_swing_time(ctx, &e);
 
     if str_bonus == e.sheet_str_bonus
         && agi_bonus == e.sheet_agi_bonus
@@ -235,6 +236,7 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
         && ranged_min_fraction == e.sheet_ranged_dmg_min_fraction
         && ranged_max_fraction == e.sheet_ranged_dmg_max_fraction
         && swing_times == (e.swing_time_ms, e.off_hand_swing_time_ms)
+        && ranged_swing_time == e.ranged_swing_time_ms
     {
         return;
     }
@@ -259,6 +261,7 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     e.sheet_ranged_dmg_min_fraction = ranged_min_fraction;
     e.sheet_ranged_dmg_max_fraction = ranged_max_fraction;
     (e.swing_time_ms, e.off_hand_swing_time_ms) = swing_times;
+    e.ranged_swing_time_ms = ranged_swing_time;
     e.update(ctx);
 }
 

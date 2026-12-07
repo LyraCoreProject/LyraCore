@@ -1146,10 +1146,37 @@ advances the virtual clock past the swing.
 The private `game_swing_clock` table starts empty, so a Character may swing once early in the first
 seconds after the publish. Character Transfer does not carry it.
 
+### Swing interval migration
+
+`game_melee_attack` gains `swing_interval_ms` and `offhand_swing_interval_ms`, `game_swing_clock`
+gains `main_hand_interval_ms`, `off_hand_interval_ms` and `ranged_interval_ms`, and
+`game_world_entity` gains `ranged_swing_time_ms`, each END-appended with default 0. The added
+columns disconnect every client during the publish. A 0 interval waits the current one, so an
+attack running across the publish swings as before until its next swing. `game_melee_attack` is
+public: a client that decodes its rows by position sees two more columns.
+
+Reimport `--family spell` so aura 140 and 141 take `SPEED_RANGED_SWING` and aura 9
+`SPEED_EVERY_SWING`; until then ranged haste still slows or speeds melee and Auto Shot ignores it.
+Then run `debug_repair_after_publish`, which recomputes each sheet and so fills
+`ranged_swing_time_ms`; a Character entering the world gets it too.
+
 ### Leave world migration
 
 `game_pending_spell_impact` gains a `by_caster` index, which SpacetimeDB builds in the publish. No
 reimport or repair is needed.
+
+### Lockpicking and gift wrap migration
+
+`game_item_dynflags` (Character-owned) and `game_item_wrapper` (Row Loader table of the `items`
+family) are new tables. No column is added and no table removed, so World Sessions stay connected,
+and `debug_repair_after_publish` is not needed.
+
+Reimport the `items` and `spell` families. Until then wrapping answers "item not found", and Pick
+Lock and a skeleton key answer "bad targets" on every lockbox, because an old OPEN_LOCK effect names
+no lock type.
+
+`game_item_dynflags` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. An older destination refuses a
+blob that names it, so update every World Shard before moving active World Sessions.
 
 ### Party area Aura migration
 
@@ -1158,6 +1185,12 @@ The private `game_area_aura_source` and `game_area_aura_copy` tables start empty
 until then such an Aura stays on its caster alone. Reimport `spell` to set
 `CAST_FLAG_PET_AREA_AURA` on the effect 119 spells; until then they spread to the owner's Subgroup
 like a party Aura ([Area Auras](schema.md#area-auras)).
+
+### Periodic tick wake migration
+
+The scheduled `game_periodic_tick_schedule` table is new and starts empty; the publish disconnects
+no client. A periodic Aura held at the publish ticks at the next Aura pass, up to a second late, and
+that tick arms the wake. No reimport or repair is needed.
 
 ### Pet autocast migration
 
@@ -1589,6 +1622,14 @@ publish. No repair or reimport is needed.
 `game_pvp_flag_timer` is a new private one-shot schedule. A Character online at the publish carries
 no PvP Flag until it toggles PvP, moves in a PvP-enforced zone or joins PvP combat. No repair or
 reimport is needed.
+
+### PvP countdown pause migration
+
+The private `game_pvp_countdown_pause` table is new, and the Transfer manifest names it. A World
+Shard on an older Module refuses such a Transfer, so publish every World Shard before Transfers
+resume. Reimport the `creatures` family so templates with vmangos `xp_multiplier` 0 carry their
+trait; until then they give kill experience, and such a civilian is a Dishonorable Kill only when
+grey. No repair is needed.
 
 ### Spell threat migration
 

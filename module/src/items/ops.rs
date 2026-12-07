@@ -12,9 +12,7 @@ use crate::game_spell_effect;
 use crate::game_start_item;
 use crate::game_world_entity;
 
-use super::inventory::{
-    first_free_backpack_slot, first_free_bag_slot, is_bank_slot, is_carried_slot,
-};
+use super::inventory::{free_slot_for, is_bank_slot, is_carried_slot};
 use super::rules::{
     binds_on_grant, equip_slot, meets_required_level, meets_required_reputation,
     resolve_equip_slot, template_stat, EquipStat,
@@ -243,16 +241,6 @@ impl From<StoreRefusal> for crate::Refusal {
     }
 }
 
-pub(crate) fn free_slot(ctx: &ReducerContext, player_guid: u64) -> Result<u8, StoreRefusal> {
-    first_free_backpack_slot(ctx, player_guid)
-        .or_else(|| first_free_bag_slot(ctx, player_guid))
-        .ok_or(StoreRefusal::InventoryFull)
-}
-
-pub(crate) fn has_free_slot(ctx: &ReducerContext, player_guid: u64) -> bool {
-    free_slot(ctx, player_guid).is_ok()
-}
-
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct ItemSnapshot {
     pub entry: u32,
@@ -292,7 +280,7 @@ pub(crate) fn store_instance_state(
     preallocated_guid: Option<u64>,
     snapshot: &ItemSnapshot,
 ) -> Result<(), StoreRefusal> {
-    let slot = free_slot(ctx, player_guid)?;
+    let slot = free_slot_for(ctx, player_guid, tmpl).ok_or(StoreRefusal::InventoryFull)?;
     let guid = match preallocated_guid {
         Some(guid) => guid,
         None => next_item_guid(ctx)?,
@@ -345,7 +333,7 @@ pub(crate) fn grant_letter_item(
         .entry()
         .find(item_entry)
         .ok_or_else(|| format!("mail: no template for letter item {item_entry}"))?;
-    let slot = free_slot(ctx, player_guid)?;
+    let slot = free_slot_for(ctx, player_guid, &tmpl).ok_or(StoreRefusal::InventoryFull)?;
     let guid = next_item_guid(ctx)?;
     crate::ItemInstance::insert(
         ctx,
@@ -621,10 +609,17 @@ pub(crate) fn apply_item_use_on(
     )
     .map(|_| ())
     .map_err(|detail| {
+        use crate::spell::CastRefusalReason as R;
+        let cast_result = ItemRefusal::CastRefused {
+            spell: spell_id,
+            reason: detail.reason.failure_code(),
+        };
         let refusal = match detail.reason {
-            crate::spell::CastRefusalReason::NoChargesRemain => {
-                ItemRefusal::NoChargesRemain(spell_id)
-            }
+            R::NoChargesRemain => ItemRefusal::NoChargesRemain(spell_id),
+            // A key or other opener names why the lock stays shut; a dispel item that nothing is left
+            // to remove from says so.
+            R::AlreadyOpen | R::LowCastLevel | R::NothingToDispel => cast_result,
+            R::BadTargets if item_target.is_some() => cast_result,
             _ => detail.item_refusal.unwrap_or(ItemRefusal::NotRightNow),
         };
         refuse(refusal, detail)

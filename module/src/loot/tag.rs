@@ -190,6 +190,19 @@ pub(crate) fn death_entitlement(
     })
 }
 
+fn tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
+    ctx.db
+        .game_creature_quest_tap()
+        .creature_guid()
+        .find(creature_guid)
+        .map(|tag| tag.character_guid)
+}
+
+/// The Character that holds the Loot Tag with no living tag-time Group.
+pub(crate) fn lone_tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
+    tagger(ctx, creature_guid).filter(|_| living_tag_group(ctx, creature_guid).is_none())
+}
+
 // The tag-time Group, or None once it has disbanded.
 fn living_tag_group(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
     ctx.db
@@ -300,6 +313,7 @@ pub(crate) fn revoke_group_member(ctx: &ReducerContext, group_id: u64, character
             crate::native::visibility::loot_flags(ctx, &creature);
         }
     }
+    super::rolls::drop_departed_votes(ctx, group_id, character_guid);
 }
 
 fn loot_recipients(ctx: &ReducerContext, corpse_guid: u64, recipients: &[u64]) -> Vec<u64> {
@@ -690,6 +704,8 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
             leash_y: 0.0,
             swing_error: 0,
             swing_check_ms: 0,
+            swing_interval_ms: 0,
+            offhand_swing_interval_ms: 0,
         },
     );
     crate::combat::kill_player(
@@ -1175,15 +1191,6 @@ fn move_fixture_entity(ctx: &ReducerContext, guid: u64, x: f32) -> Result<(), St
         .unexplored();
     entity.update(ctx);
     Ok(())
-}
-
-#[cfg(feature = "debug_reducers")]
-fn tagger(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
-    ctx.db
-        .game_creature_quest_tap()
-        .creature_guid()
-        .find(creature_guid)
-        .map(|tag| tag.character_guid)
 }
 
 #[cfg(feature = "debug_reducers")]

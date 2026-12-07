@@ -13,7 +13,7 @@ pub(crate) mod rolls;
 
 pub(crate) use rolls::{
     apply_group_loot_rules, apply_master_give, cast_vote_on, force_resolve_rolls_for_disband,
-    sweep_loot_rolls,
+    release_designated_rows, sweep_loot_rolls,
 };
 
 pub(crate) mod tag;
@@ -29,7 +29,8 @@ pub(crate) use conditions::LootConditions;
 
 mod item;
 pub(crate) use item::{
-    forget_item_loot, has_generated_loot, open_item, release_item, OpenItemRefusal,
+    forget_item_loot, has_generated_loot, open_item, open_picked_item, release_item,
+    OpenItemRefusal, OpenedItem,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

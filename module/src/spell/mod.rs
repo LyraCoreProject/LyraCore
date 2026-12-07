@@ -4,6 +4,7 @@ pub(crate) mod chance_on_hit;
 mod channel_cost;
 pub(crate) mod charm;
 mod outcome;
+pub(crate) mod periodic_tick;
 mod presentation;
 mod repair;
 pub(crate) use repair::{repair_cast_auras, shed_absent_unit_auras, shed_stealth_remnants};
@@ -58,11 +59,11 @@ pub(crate) use control::{
     break_auras_on_damage, break_auras_on_leaving, break_auras_on_move, break_channel, buff_status,
     cancel_cast_attempt, cannot_react, casting_ms, channel_cancelled, control_status,
     effect_is_harmful, expire_cast_attempt, fear_source, has_aura, interrupt_cast,
-    interrupt_cast_and_lock, interrupt_on_absorbed_hit, is_action_blocked,
-    is_casting_a_spell_movement_ends, is_disarmed, is_immune_to_effect, is_immune_to_spell,
-    is_movement_blocked, is_non_melee_spell_casting, is_rooted, is_self_movement_suppressed,
-    is_stunned, pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, spell_control,
-    spell_is_harmful,
+    interrupt_cast_and_lock, interrupt_on_absorbed_hit, interrupt_on_npc_interaction,
+    is_action_blocked, is_casting_a_spell_movement_ends, is_disarmed, is_immune_to_effect,
+    is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting, is_rooted,
+    is_self_movement_suppressed, is_stunned, pushback_on_damage, refuses_helpful_spell,
+    remove_auras_on_death, spell_control, spell_is_harmful,
 };
 pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};

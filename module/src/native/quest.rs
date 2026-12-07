@@ -263,13 +263,7 @@ pub(super) fn evaluations(
     guid: u64,
 ) -> Vec<codec::GiverQuestEval> {
     use crate::game_world_entity;
-    let Some(actor) = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .filter(|e| !e.dead)
-    else {
+    let Some(actor) = ctx.db.game_world_entity().guid().find(guid) else {
         return Vec::new();
     };
     giver_relations(ctx, giver)
@@ -351,18 +345,20 @@ pub(super) fn menu(ctx: &ReducerContext, giver: u64, guid: u64) -> Result<Vec<Pa
             ))),
         )?]);
     };
-    let turn_in = evals.iter().find(|eval| {
-        eval.quest_id == detail.quest_id && eval.role == quest_role::END && eval.active
+    // vmangos `SendPreparedQuest`: a taken quest, or an auto-complete one, opens its turn-in.
+    let turns_in = evals.iter().any(|eval| {
+        eval.quest_id == detail.quest_id
+            && if eval.role == quest_role::END {
+                eval.active
+            } else {
+                eval.startable && eval.auto_complete
+            }
     });
-    match turn_in {
-        None => Ok(details(ctx, giver, detail.quest_id)),
-        Some(eval) => Ok(vec![request_items_or_offer_reward(
-            giver,
-            &detail,
-            eval.complete,
-            true,
-        )?]),
+    if !turns_in {
+        return Ok(details(ctx, giver, detail.quest_id));
     }
+    let check = reward_check(ctx, guid, detail.quest_id);
+    turn_in_window(giver, &detail, check, true)
 }
 
 fn offer_reward(giver: u64, detail: &codec::QuestDetailView) -> Result<Packet, String> {
@@ -371,19 +367,76 @@ fn offer_reward(giver: u64, detail: &codec::QuestDetailView) -> Result<Packet, S
     )))
 }
 
-fn quest_is_ready_to_reward(ctx: &ReducerContext, giver: u64, guid: u64, quest: u32) -> bool {
+type RewardCheck = Option<Result<CharacterQuest, TurnInRefusal>>;
+
+fn reward_check(ctx: &ReducerContext, guid: u64, quest: u32) -> RewardCheck {
     use crate::game_world_entity;
     ctx.db
         .game_world_entity()
         .guid()
         .find(guid)
-        .is_some_and(|actor| !actor.dead)
-        && giver_relations(ctx, giver).contains(&QuestRelation {
-            quest_entry: quest,
-            role: quest_role::END,
-        })
-        && character_quest_row(ctx, guid, quest)
-            .is_some_and(|row| row.is_active() && quest_is_complete(ctx, &row))
+        .zip(ctx.db.game_quest_template().entry().find(quest))
+        .map(|(actor, template)| rewardable_attempt(ctx, &actor, &template))
+}
+
+fn ends_quest(ctx: &ReducerContext, giver: u64, quest: u32) -> bool {
+    giver_relations(ctx, giver).contains(&QuestRelation {
+        quest_entry: quest,
+        role: quest_role::END,
+    })
+}
+
+// `None` for a quest this giver does not end.
+fn ender_check(ctx: &ReducerContext, giver: u64, guid: u64, quest: u32) -> RewardCheck {
+    ends_quest(ctx, giver, quest)
+        .then(|| reward_check(ctx, guid, quest))
+        .flatten()
+}
+
+fn not_enough_money() -> ServerOpcodeMessage {
+    use lyracore_protocol::messages::vanilla::QuestFailedReason as Reason;
+    ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_INVALID(codec::build_questgiver_quest_invalid(
+        Reason::QuestFailedNotEnoughMoney,
+    ))
+}
+
+// vmangos `CanRewardQuest` sends the money notice even when a window only asks.
+fn turn_in_window(
+    giver: u64,
+    detail: &codec::QuestDetailView,
+    check: RewardCheck,
+    close_on_cancel: bool,
+) -> Result<Vec<Packet>, String> {
+    let mut packets = Vec::new();
+    if matches!(check, Some(Err(TurnInRefusal::MissingMoney))) {
+        packets.push(packet(not_enough_money())?);
+    }
+    let complete = matches!(check, Some(Ok(_)));
+    packets.push(request_items_or_offer_reward(
+        giver,
+        detail,
+        complete,
+        close_on_cancel,
+    )?);
+    Ok(packets)
+}
+
+// The dead reach only a creature giver that passes `serves_dead`.
+fn reachable(
+    ctx: &ReducerContext,
+    giver: u64,
+    guid: u64,
+    serves_dead: fn(&ReducerContext, &crate::WorldEntity) -> bool,
+) -> bool {
+    use crate::game_world_entity;
+    let entities = ctx.db.game_world_entity();
+    entities.guid().find(guid).is_some_and(|actor| {
+        !actor.dead
+            || entities
+                .guid()
+                .find(giver)
+                .is_some_and(|npc| serves_dead(ctx, &npc))
+    })
 }
 
 // Request-items shows only when the quest has request text and either needs items or is not done.
@@ -415,10 +468,8 @@ fn complete_quest_screen(
     let Some(detail) = quest_detail_view(ctx, quest) else {
         return Ok(Vec::new());
     };
-    let complete = quest_is_ready_to_reward(ctx, giver, guid, quest);
-    Ok(vec![request_items_or_offer_reward(
-        giver, &detail, complete, false,
-    )?])
+    let check = ender_check(ctx, giver, guid, quest);
+    turn_in_window(giver, &detail, check, false)
 }
 
 fn request_reward_screen(
@@ -430,33 +481,33 @@ fn request_reward_screen(
     let Some(detail) = quest_detail_view(ctx, quest) else {
         return Ok(Vec::new());
     };
-    if !quest_is_ready_to_reward(ctx, giver, guid, quest) {
+    // vmangos asks the dead for a giver the living cannot see, not just one the dead can.
+    if !reachable(
+        ctx,
+        giver,
+        guid,
+        crate::npc_interaction::invisible_to_living,
+    ) || !matches!(ender_check(ctx, giver, guid, quest), Some(Ok(_)))
+    {
         return Ok(Vec::new());
     }
     Ok(vec![offer_reward(giver, &detail)?])
 }
 
-// Storage refusals send the quest-failed notice; only a quest this giver ends is re-offered.
+// A named refusal sends its notice; only a quest this giver ends is re-offered.
 fn refused_turn_in_screen(
     ctx: &ReducerContext,
     giver: u64,
     guid: u64,
     quest: u32,
-    refusal: &ActionRefusal,
+    refusal: &TurnInRefusal,
 ) -> Result<Vec<Packet>, String> {
-    use crate::game_world_entity;
     use lyracore_protocol::messages::vanilla::QuestFailedReason as Reason;
-    let alive = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .is_some_and(|actor| !actor.dead);
-    let ends_quest = giver_relations(ctx, giver).contains(&QuestRelation {
-        quest_entry: quest,
-        role: quest_role::END,
-    });
-    let Some(detail) = quest_detail_view(ctx, quest).filter(|_| alive && ends_quest) else {
+    use lyracore_shared::item::ItemRefusal;
+    let reached = reachable(ctx, giver, guid, crate::npc_interaction::visible_to_dead);
+    let Some(detail) =
+        quest_detail_view(ctx, quest).filter(|_| ends_quest(ctx, giver, quest) && reached)
+    else {
         return Ok(Vec::new());
     };
     let failed = |reason| {
@@ -464,10 +515,20 @@ fn refused_turn_in_screen(
             quest, reason,
         ))
     };
-    let notice = match refusal.kind {
-        ActionRefusalKind::InventoryFull => Some(failed(Reason::QuestFailedInventoryFull)),
-        ActionRefusalKind::DuplicateItem => Some(failed(Reason::QuestFailedDuplicateItem)),
-        _ => None,
+    let equip_error = |reason| {
+        ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
+            codec::build_inventory_refusal(reason, 0, 0),
+        ))
+    };
+    let notice = match refusal {
+        TurnInRefusal::MissingItems => Some(equip_error(ItemRefusal::ItemNotFound)),
+        TurnInRefusal::MissingMoney => Some(not_enough_money()),
+        TurnInRefusal::RewardSlots => Some(equip_error(ItemRefusal::InventoryFull)),
+        TurnInRefusal::Refused(refusal) => match refusal.kind {
+            ActionRefusalKind::InventoryFull => Some(failed(Reason::QuestFailedInventoryFull)),
+            ActionRefusalKind::DuplicateItem => Some(failed(Reason::QuestFailedDuplicateItem)),
+            _ => None,
+        },
     }
     .map(packet)
     .transpose()?;
@@ -475,6 +536,43 @@ fn refused_turn_in_screen(
         .into_iter()
         .chain([offer_reward(giver, &detail)?])
         .collect())
+}
+
+// vmangos `RewardQuest` sends the completion before the end script and the reward spell.
+fn choose_reward(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    giver: u64,
+    quest: u32,
+    reward: u32,
+) -> Result<Vec<Packet>, Unhandled> {
+    let payout = turn_in_payout_of(ctx, guid, quest);
+    let turned_in = super::actor(ctx, guid)
+        .map_err(|refusal| TurnInRefusal::from(String::from(refusal)))
+        .and_then(|_| turn_in_offered_quest(ctx, guid, giver, quest, reward))
+        .and_then(|aftermath| {
+            crate::mail_reward::file_reward_letter(ctx, guid, giver, quest)
+                .map_err(|refusal| TurnInRefusal::from(String::from(refusal)))?;
+            Ok(aftermath)
+        });
+    let aftermath = match turned_in {
+        Ok(aftermath) => aftermath,
+        Err(refusal) => {
+            let packets = refused_turn_in_screen(ctx, giver, guid, quest, &refusal)?;
+            return Err(Rollback::replies(packets, ActionRefusal::from(refusal)).into());
+        }
+    };
+    if let Some((detail, (xp, money))) = quest_detail_view(ctx, quest).zip(payout) {
+        let complete = packet(ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_COMPLETE(
+            Box::new(codec::build_quest_complete(&detail, xp, money)),
+        ))?;
+        super::send_raw(ctx, connection, complete.opcode, complete.body, false);
+    }
+    aftermath.run(ctx);
+    Ok(next_in_chain(ctx, giver, quest)
+        .map(|next| details(ctx, giver, next))
+        .unwrap_or_default())
 }
 
 fn accept_refusal(refusal: &AcceptQuestRefusal) -> Vec<Packet> {
@@ -529,14 +627,22 @@ pub(super) fn receive(
                     .is_err()
             } else {
                 use crate::game_world_entity;
-                ctx.db
-                    .game_world_entity()
-                    .guid()
-                    .find(giver)
-                    .is_some_and(|npc| crate::reputation::npc_refuses_service(ctx, &npc, &actor))
+                // vmangos serves a dead Character from creatures only.
+                actor.dead
+                    || ctx
+                        .db
+                        .game_world_entity()
+                        .guid()
+                        .find(giver)
+                        .is_some_and(|npc| {
+                            crate::reputation::npc_refuses_service(ctx, &npc, &actor)
+                        })
             };
             if refused {
                 return Ok(());
+            }
+            if lyracore_shared::guid::is_creature(giver) {
+                crate::spell::interrupt_on_npc_interaction(ctx, guid);
             }
             menu(ctx, giver, guid)?
         }
@@ -595,33 +701,7 @@ pub(super) fn receive(
             if q.reward >= QUEST_REWARD_CHOICES_COUNT {
                 return Ok(());
             }
-            let payout = turn_in_payout_of(ctx, guid, q.quest_id);
-            let turned_in = super::actor(ctx, guid)
-                .map_err(|refusal| ActionRefusal::from(String::from(refusal)))
-                .and_then(|_| request_turn_in_quest(ctx, guid, q.guid.guid(), q.quest_id, q.reward))
-                .and_then(|()| {
-                    crate::mail_reward::file_reward_letter(ctx, guid, q.guid.guid(), q.quest_id)
-                        .map_err(|refusal| ActionRefusal::from(String::from(refusal)))
-                });
-            if let Err(reason) = turned_in {
-                let packets =
-                    refused_turn_in_screen(ctx, q.guid.guid(), guid, q.quest_id, &reason)?;
-                return Err(Rollback::replies(packets, reason).into());
-            }
-            let mut packets: Vec<Packet> = quest_detail_view(ctx, q.quest_id)
-                .zip(payout)
-                .map(|(detail, (xp, money))| {
-                    packet(ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_COMPLETE(
-                        Box::new(codec::build_quest_complete(&detail, xp, money)),
-                    ))
-                })
-                .transpose()?
-                .into_iter()
-                .collect();
-            if let Some(next) = next_in_chain(ctx, q.guid.guid(), q.quest_id) {
-                packets.extend(details(ctx, q.guid.guid(), next));
-            }
-            packets
+            choose_reward(ctx, connection, guid, q.guid.guid(), q.quest_id, q.reward)?
         }
         ClientOpcodeMessage::CMSG_QUESTLOG_SWAP_QUEST(q) => {
             super::actor(ctx, guid)?;
