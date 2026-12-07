@@ -2513,10 +2513,13 @@ taunt Aura (11); an `E_THREAT` effect (63) still adds its threat.
 ### Taunt Auras
 
 A taunt Aura (Spell.dbc aura 11) imports as an `A_FLAG` row with 11 in `p1`. When one lands on a
-creature that can have a threat list (not a totem, and no Character owns or charms it), `game_taunt_lock` forces the creature onto its caster until `forced_until_ms`, the Aura's
-end. When it ends or its caster dies or leaves the map, the lock moves to the caster of the latest
-remaining taunt Aura, or goes, and threat picks the victim again. `E_TAUNT` (114) only raises the
-caster's threat; the taunt Aura its spells also carry forces the victim.
+creature that can have a threat list (not a totem, and no Character owns or charms it),
+`game_taunt_lock` forces the creature onto its caster until `forced_until_ms`, the Aura's end. When
+it ends or its caster dies or leaves the map, the lock moves to the caster of the latest remaining
+taunt Aura, or goes, and threat picks the victim again. The creature turns as soon as the Aura lands
+or ends, as vmangos `Unit::TauntApply` does; a taunter's death waits for the creature's next Sense
+tick. `E_TAUNT` (114) only raises the caster's threat; the taunt Aura its spells also carry forces
+the victim.
 
 ### Knock back
 

@@ -461,6 +461,7 @@ fn taunt_lands(ctx: &ReducerContext, aura: &Aura) {
     }
     add_threat(ctx, aura.target_guid, aura.caster_guid, 0);
     force_victim(ctx, aura.target_guid, aura.caster_guid, aura_end_ms(aura));
+    crate::creatures::cycle::reselect_victim(ctx, aura.target_guid);
 }
 
 /// vmangos `Unit::CanHaveThreatList`: a living creature that is no totem and that no Character owns
@@ -483,6 +484,7 @@ fn taunt_ends(ctx: &ReducerContext, aura: &Aura) {
         .is_some_and(|lock| lock.forced_target_guid == aura.caster_guid);
     if forced_onto_caster {
         next_taunter(ctx, aura.target_guid, crate::time::now_ms(ctx));
+        crate::creatures::cycle::reselect_victim(ctx, aura.target_guid);
     }
 }
 
