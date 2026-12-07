@@ -1,9 +1,10 @@
 use crate::race_class::{mask_admits, ZeroMask};
 
-// game_group_event kind 9 is retired; quest sharing uses 10 and 11.
+// game_group_event kind 9 is retired; quest sharing uses 10, 11 and 14.
 pub mod share_event_kind {
     pub const QUEST_SHARE: u8 = 10;
     pub const QUEST_PUSH_RESULT: u8 = 11;
+    pub const QUEST_CONFIRM_ACCEPT: u8 = 14;
 }
 
 pub mod share_result {
@@ -18,8 +19,14 @@ pub mod share_result {
     pub const FINISH_QUEST: u8 = 8;
 }
 
+/// vmangos `QUEST_FLAGS_PARTY_ACCEPT`: an accept offers the quest to the Group.
+pub const QUEST_FLAG_PARTY_ACCEPT: u32 = 0x2;
+
 /// vmangos `QUEST_FLAGS_SHARABLE`.
 pub const QUEST_FLAG_SHARABLE: u32 = 0x8;
+
+/// vmangos `QUEST_FLAGS_RAID`.
+pub const QUEST_FLAG_RAID: u32 = 0x40;
 
 /// vmangos `QUEST_FLAGS_UNK2`: a rewarded repeatable quest with it shows no blue mark.
 pub const QUEST_FLAG_DELIVER_MORE: u32 = 0x100;
@@ -60,12 +67,13 @@ pub fn share_result(member: ShareCandidate) -> u8 {
 
 pub const QUEST_TYPE_RAID: u32 = 62;
 
-pub fn allowed_in_raid(quest_type: u32) -> bool {
-    quest_type == QUEST_TYPE_RAID
+/// vmangos `Quest::IsAllowedInRaid`, with its `QuestIgnoreRaid` setting off.
+pub fn allowed_in_raid(quest_type: u32, quest_flags: u32) -> bool {
+    quest_type == QUEST_TYPE_RAID || quest_flags & QUEST_FLAG_RAID != 0
 }
 
-pub fn quest_progresses_for_raid(in_raid: bool, quest_type: u32) -> bool {
-    !in_raid || allowed_in_raid(quest_type)
+pub fn quest_progresses_for_raid(in_raid: bool, quest_type: u32, quest_flags: u32) -> bool {
+    !in_raid || allowed_in_raid(quest_type, quest_flags)
 }
 
 #[cfg(test)]
@@ -73,18 +81,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn allowed_in_raid_only_accepts_the_raid_quest_type() {
-        assert!(!allowed_in_raid(0));
-        assert!(allowed_in_raid(QUEST_TYPE_RAID));
-        assert!(!allowed_in_raid(81));
+    fn only_the_raid_quest_type_or_the_raid_flag_allows_a_quest_in_raids() {
+        assert!(!allowed_in_raid(0, 0));
+        assert!(!allowed_in_raid(81, QUEST_FLAG_SHARABLE));
+        assert!(allowed_in_raid(QUEST_TYPE_RAID, 0));
+        assert!(allowed_in_raid(0, QUEST_FLAG_RAID));
     }
 
     #[test]
     fn quest_progresses_for_raid_gates_only_a_raid_members_non_raid_quest() {
-        assert!(quest_progresses_for_raid(false, 0));
-        assert!(quest_progresses_for_raid(false, QUEST_TYPE_RAID));
-        assert!(!quest_progresses_for_raid(true, 0));
-        assert!(quest_progresses_for_raid(true, QUEST_TYPE_RAID));
+        assert!(quest_progresses_for_raid(false, 0, 0));
+        assert!(quest_progresses_for_raid(false, QUEST_TYPE_RAID, 0));
+        assert!(!quest_progresses_for_raid(true, 0, 0));
+        assert!(quest_progresses_for_raid(true, QUEST_TYPE_RAID, 0));
+        assert!(quest_progresses_for_raid(true, 0, QUEST_FLAG_RAID));
     }
 
     #[test]

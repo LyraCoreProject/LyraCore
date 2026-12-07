@@ -168,6 +168,16 @@ pub(crate) fn request_profile_item(
     target_count: u32,
 ) -> Result<u32, ActionRefusal> {
     profile_item_target_admitted(target_count)?;
+    request_missing_items(ctx, player_guid, item_entry, target_count)
+}
+
+/// Grants what the owner's stacks, bank included, lack of `target_count`; returns that amount.
+pub(crate) fn request_missing_items(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    item_entry: u32,
+    target_count: u32,
+) -> Result<u32, ActionRefusal> {
     let owned = ctx
         .db
         .game_item_instance()

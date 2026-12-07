@@ -1335,16 +1335,10 @@ pub(crate) fn accept_offered_quest(
         return Err(QUEST_NOT_OFFERED.to_string().into());
     }
     share::reach_sharer(ctx, &player, quest_entry)?;
-    if existing.as_ref().is_none_or(|row| row.rewarded)
-        && quest_slots_used(ctx, player_guid) >= MAX_QUEST_LOG_SIZE
-    {
+    if log_full(ctx, player_guid, existing.as_ref()) {
         return Err(AcceptQuestRefusal::LogFull);
     }
-    let deadline_micros = if tmpl.limit_time > 0 {
-        crate::time::now(ctx).to_micros_since_unix_epoch() + (tmpl.limit_time as i64) * 1_000_000
-    } else {
-        0
-    };
+    let deadline_micros = accept_deadline(ctx, &tmpl);
     apply_accept_effects(
         ctx,
         player_guid,
@@ -1362,8 +1356,23 @@ pub(crate) fn accept_offered_quest(
         quest_entry,
         ScriptTable::QuestStart,
     );
+    share::offer_to_party(ctx, player_guid, &tmpl);
     cast_start_spell(ctx, player_guid, quest_entry);
     Ok(())
+}
+
+/// Whether taking the quest needs a log slot the Character does not have.
+fn log_full(ctx: &ReducerContext, character_guid: u64, existing: Option<&CharacterQuest>) -> bool {
+    existing.is_none_or(|row| row.rewarded)
+        && quest_slots_used(ctx, character_guid) >= MAX_QUEST_LOG_SIZE
+}
+
+/// When an attempt accepted now fails; 0 for an untimed quest.
+fn accept_deadline(ctx: &ReducerContext, tmpl: &QuestTemplate) -> i64 {
+    if tmpl.limit_time == 0 {
+        return 0;
+    }
+    crate::time::now(ctx).to_micros_since_unix_epoch() + i64::from(tmpl.limit_time) * 1_000_000
 }
 
 /// vmangos `HandleQuestgiverAcceptQuestOpcode` casts `SrcSpell` on the Character, triggered.
@@ -1445,12 +1454,12 @@ fn apply_accept_effects(
     deadline_micros: i64,
 ) -> Result<(), ActionRefusal> {
     if tmpl.src_item != 0 {
-        crate::items::request_grant_item(
+        // vmangos reads a source item count of 0 as 1.
+        crate::items::request_missing_items(
             ctx,
             character_guid,
             tmpl.src_item,
-            tmpl.src_item_count,
-            None,
+            tmpl.src_item_count.max(1),
         )?;
     }
     let num_objectives = ctx
@@ -1923,7 +1932,12 @@ fn credit_objective(
         .filter((character_guid, false, false))
         .collect();
     for mut cq in active {
-        if in_raid && !allowed_in_raid(quest_type_of(ctx, cq.quest_entry)) {
+        if in_raid
+            && !allowed_in_raid(
+                quest_type_of(ctx, cq.quest_entry),
+                quest_flags(ctx, cq.quest_entry),
+            )
+        {
             continue;
         }
         let mut changed = false;

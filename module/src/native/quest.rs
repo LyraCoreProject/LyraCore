@@ -2,6 +2,7 @@ use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::npc_interaction::NpcService;
 use crate::quest::*;
 use crate::{game_creature_template, game_item_template};
+use lyracore_shared::item::ItemRefusal;
 use lyracore_shared::quest::{AcceptanceRefusal, StartSighting};
 use spacetimedb::{ConnectionId, ReducerContext};
 
@@ -502,33 +503,17 @@ fn refused_turn_in_screen(
     quest: u32,
     refusal: &TurnInRefusal,
 ) -> Result<Vec<Packet>, String> {
-    use lyracore_protocol::messages::vanilla::QuestFailedReason as Reason;
-    use lyracore_shared::item::ItemRefusal;
     let reached = reachable(ctx, giver, guid, crate::npc_interaction::visible_to_dead);
     let Some(detail) =
         quest_detail_view(ctx, quest).filter(|_| ends_quest(ctx, giver, quest) && reached)
     else {
         return Ok(Vec::new());
     };
-    let failed = |reason| {
-        ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_FAILED(codec::build_questgiver_quest_failed(
-            quest, reason,
-        ))
-    };
-    let equip_error = |reason| {
-        ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
-            codec::build_inventory_refusal(reason, 0, 0),
-        ))
-    };
     let notice = match refusal {
         TurnInRefusal::MissingItems => Some(equip_error(ItemRefusal::ItemNotFound)),
         TurnInRefusal::MissingMoney => Some(not_enough_money()),
         TurnInRefusal::RewardSlots => Some(equip_error(ItemRefusal::InventoryFull)),
-        TurnInRefusal::Refused(refusal) => match refusal.kind {
-            ActionRefusalKind::InventoryFull => Some(failed(Reason::QuestFailedInventoryFull)),
-            ActionRefusalKind::DuplicateItem => Some(failed(Reason::QuestFailedDuplicateItem)),
-            _ => None,
-        },
+        TurnInRefusal::Refused(refusal) => item_notice(quest, refusal.kind),
     }
     .map(packet)
     .transpose()?;
@@ -575,34 +560,77 @@ fn choose_reward(
         .unwrap_or_default())
 }
 
-fn accept_refusal(refusal: &AcceptQuestRefusal) -> Vec<Packet> {
+fn equip_error(reason: ItemRefusal) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(codec::build_inventory_refusal(
+        reason, 0, 0,
+    )))
+}
+
+// vmangos `SendCanTakeQuestResponse`; a Character above the maximum level hears nothing.
+fn take_notice(refusal: AcceptanceRefusal) -> Option<ServerOpcodeMessage> {
     use lyracore_protocol::messages::vanilla::QuestFailedReason as Reason;
-    let message = match refusal {
-        AcceptQuestRefusal::LogFull => Some(ServerOpcodeMessage::SMSG_QUESTLOG_FULL),
-        AcceptQuestRefusal::Acceptance { refusal, .. } => {
-            let reason = match refusal {
-                AcceptanceRefusal::AboveMaxLevel => None,
-                AcceptanceRefusal::Race => Some(Reason::QuestFailedWrongRace),
-                AcceptanceRefusal::AlreadyTaken => Some(Reason::QuestAlreadyOn),
-                AcceptanceRefusal::Level
-                | AcceptanceRefusal::Class
-                | AcceptanceRefusal::Prerequisite
-                | AcceptanceRefusal::Skill
-                | AcceptanceRefusal::Condition
-                | AcceptanceRefusal::Reputation => Some(Reason::DontHaveReq),
-            };
-            reason.map(|reason| {
-                ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_INVALID(
-                    codec::build_questgiver_quest_invalid(reason),
-                )
-            })
-        }
-        AcceptQuestRefusal::Refused(_) => None,
+    let reason = match refusal {
+        AcceptanceRefusal::AboveMaxLevel => return None,
+        AcceptanceRefusal::Race => Reason::QuestFailedWrongRace,
+        AcceptanceRefusal::AlreadyTaken => Reason::QuestAlreadyOn,
+        AcceptanceRefusal::Level
+        | AcceptanceRefusal::Class
+        | AcceptanceRefusal::Prerequisite
+        | AcceptanceRefusal::Skill
+        | AcceptanceRefusal::Condition
+        | AcceptanceRefusal::Reputation => Reason::DontHaveReq,
     };
-    message
+    Some(ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_INVALID(
+        codec::build_questgiver_quest_invalid(reason),
+    ))
+}
+
+pub(crate) fn take_refused(ctx: &ReducerContext, guid: u64, refusal: AcceptanceRefusal) {
+    if let Some(notice) = take_notice(refusal) {
+        super::send_to_character(ctx, guid, notice, super::EncodeFailure::Panic);
+    }
+}
+
+fn item_notice(quest: u32, kind: ActionRefusalKind) -> Option<ServerOpcodeMessage> {
+    use lyracore_protocol::messages::vanilla::QuestFailedReason as Reason;
+    let reason = match kind {
+        ActionRefusalKind::InventoryFull => Reason::QuestFailedInventoryFull,
+        ActionRefusalKind::DuplicateItem => Reason::QuestFailedDuplicateItem,
+        _ => return None,
+    };
+    Some(ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_FAILED(
+        codec::build_questgiver_quest_failed(quest, reason),
+    ))
+}
+
+fn accept_notice(quest: u32, refusal: &AcceptQuestRefusal) -> Option<ServerOpcodeMessage> {
+    match refusal {
+        AcceptQuestRefusal::LogFull => Some(ServerOpcodeMessage::SMSG_QUESTLOG_FULL),
+        AcceptQuestRefusal::Acceptance { refusal, .. } => take_notice(*refusal),
+        // The source item has no template.
+        AcceptQuestRefusal::Refused(refusal)
+            if refusal.kind == ActionRefusalKind::MissingResource =>
+        {
+            Some(equip_error(ItemRefusal::ItemNotFound))
+        }
+        AcceptQuestRefusal::Refused(refusal) => item_notice(quest, refusal.kind),
+    }
+}
+
+fn accept_refusal(quest: u32, refusal: &AcceptQuestRefusal) -> Vec<Packet> {
+    accept_notice(quest, refusal)
         .into_iter()
         .chain([ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE])
         .map(super::bounded)
+        .collect()
+}
+
+fn confirm_accept(ctx: &ReducerContext, guid: u64, quest: u32) -> Vec<Packet> {
+    share::confirm_party_accept(ctx, guid, quest)
+        .err()
+        .and_then(|refusal| accept_notice(quest, &refusal))
+        .map(super::bounded)
+        .into_iter()
         .collect()
 }
 
@@ -680,7 +708,7 @@ pub(super) fn receive(
             match accepted {
                 Ok(()) => vec![packet(ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE)?],
                 Err(refusal) => {
-                    let packets = accept_refusal(&refusal);
+                    let packets = accept_refusal(q.quest_id, &refusal);
                     if !share::end_after_refused_accept(ctx, guid) {
                         return Err(Rollback::replies(packets, ActionRefusal::from(refusal)).into());
                     }
@@ -732,6 +760,11 @@ pub(super) fn receive(
             super::actor(ctx, guid)?;
             apply_push_quest_to_party(ctx, guid, q.quest_id)?;
             Vec::new()
+        }
+        ClientOpcodeMessage::CMSG_QUEST_CONFIRM_ACCEPT(q) => {
+            // vmangos takes a confirm from a flying Character too, so this skips `actor`.
+            super::available_entity(ctx, guid)?;
+            confirm_accept(ctx, guid, q.quest_id)
         }
         ClientOpcodeMessage::MSG_QUEST_PUSH_RESULT(answer) => {
             share::answer_quest_share(ctx, guid, answer.message.as_int());
@@ -905,9 +938,29 @@ pub(crate) fn group_event(
             })
             .into_iter()
             .collect(),
+        share_event_kind::QUEST_CONFIRM_ACCEPT => payload
+            .parse()
+            .ok()
+            .map(|quest| confirm_prompt(ctx, other, quest))
+            .unwrap_or_default(),
         _ => Vec::new(),
     };
     super::send_packets_to_character(ctx, recipient, packets);
+}
+
+// vmangos closes any gossip window before `SendQuestConfirmAccept`.
+fn confirm_prompt(ctx: &ReducerContext, starter: u64, quest: u32) -> Vec<Packet> {
+    let Some(template) = ctx.db.game_quest_template().entry().find(quest) else {
+        return Vec::new();
+    };
+    [
+        ServerOpcodeMessage::SMSG_GOSSIP_COMPLETE,
+        ServerOpcodeMessage::SMSG_QUEST_CONFIRM_ACCEPT(Box::new(
+            codec::build_quest_confirm_accept(quest, template.title, starter),
+        )),
+    ]
+    .map(super::bounded)
+    .into()
 }
 
 pub(super) fn item_changed(ctx: &ReducerContext, guid: u64, entry: u32) {

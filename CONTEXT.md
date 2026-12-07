@@ -421,14 +421,16 @@ A Group its leader converted. Up to 40 members in 8 Subgroups. It never converts
 _Avoid_: raid group
 
 **Raid Quest**:
-A quest whose template type is 62. In a Raid, only Raid Quests take kill credit, quest-item drops
-and quest-object use.
+A quest whose template type is 62 or whose quest flags carry the raid bit (0x40). In a Raid, only
+Raid Quests take kill credit, quest-item drops and quest-object use, and only a Raid Quest can be
+confirmed from another Subgroup.
 _Avoid_: raid-only quest
 
 **Quest Share**:
-A shareable quest one Group member pushed to another, held by the receiver until it accepts or
-fails to accept any quest, declines, or either Character leaves the world or the Group. A Character
-takes a quest from a Group member only through that member's Quest Share of it. Stored in
+A quest one Group member offered another, by pushing a shareable quest or by accepting a
+party-accept quest. The receiver holds it until it accepts or fails to accept any quest, declines, a
+confirm finds no room for it, or either Character leaves the world or the Group. A Character takes a
+quest from a Group member only through that member's Quest Share of it. Stored in
 `game_quest_share`.
 _Avoid_: divider, quest push (for the held offer)
 

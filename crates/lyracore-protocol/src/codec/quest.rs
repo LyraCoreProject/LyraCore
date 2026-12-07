@@ -188,6 +188,19 @@ pub fn build_questupdate_complete(
     wow_world_messages::vanilla::SMSG_QUESTUPDATE_COMPLETE { quest_id }
 }
 
+/// `SMSG_QUEST_CONFIRM_ACCEPT` (0x019C): quest id u32, title, starting player's guid.
+pub fn build_quest_confirm_accept(
+    quest_id: u32,
+    quest_title: String,
+    starter_guid: u64,
+) -> wow_world_messages::vanilla::SMSG_QUEST_CONFIRM_ACCEPT {
+    wow_world_messages::vanilla::SMSG_QUEST_CONFIRM_ACCEPT {
+        quest_id,
+        quest_title,
+        guid: Guid::new(starter_guid),
+    }
+}
+
 pub fn build_quest_push_result(member_guid: u64, code: u8) -> MSG_QUEST_PUSH_RESULT {
     MSG_QUEST_PUSH_RESULT {
         guid: Guid::new(member_guid),
@@ -815,6 +828,20 @@ mod tests {
         let body = &framed[4..];
         assert_eq!(&body[0..8], &0xF130_0000_0000_0042u64.to_le_bytes());
         assert_eq!(body[8], share_result::HAVE_QUEST);
+    }
+
+    #[test]
+    fn quest_confirm_accept_wire_pin() {
+        let msg = build_quest_confirm_accept(309, "Hi".into(), 0x42);
+        let mut framed = Vec::new();
+        ServerOpcodeMessage::SMSG_QUEST_CONFIRM_ACCEPT(Box::new(msg))
+            .write_unencrypted_server(&mut framed)
+            .unwrap();
+        assert_eq!(u16::from_le_bytes([framed[2], framed[3]]), 0x019C);
+        assert_eq!(
+            &framed[4..],
+            [0x35, 0x01, 0, 0, b'H', b'i', 0, 0x42, 0, 0, 0, 0, 0, 0, 0]
+        );
     }
 
     #[test]
