@@ -156,5 +156,5 @@ with other `--account` names does not join. The guild event log does not migrate
 
 Health starts full and power starts at its class default at the first world entry. The Character
 does not see the opening cinematic. GM levels, Auras, cooldowns, Instance bindings, Raid Lockouts,
-temporary enchantments and item charges do not migrate. A picked lockbox arrives locked and a
-wrapped gift arrives with nothing inside.
+temporary enchantments, item charges and GM tickets do not migrate. A picked lockbox arrives locked
+and a wrapped gift arrives with nothing inside.
