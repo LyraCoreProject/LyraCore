@@ -527,6 +527,11 @@ function = "a_melee_area_spell_raises_the_melee_ability_flag_on_its_first_unit_o
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_of_righteousness_raises_the_melee_ability_flag_and_another_judgement_does_not"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/native/spell.rs"
 function = "a_log_for_a_further_unit_a_cast_healed_sends_its_heal_log"
 rung = "unit"
@@ -1257,6 +1262,12 @@ description = "Immolation Trap Effect (13797, 14298 to 14301), whose only effect
 path = "module/src/spell/cast/resolve.rs"
 symbol = "run_spell_effects"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoAllEffectOnTarget runs ProcDamageAndSpell for a landed Spell without damage (1458), and Spell::prepareDataForTriggerSystem adds PROC_FLAG_ON_TRAP_ACTIVATION for CF_HUNTER_FIRE_TRAP_EFFECTS, CF_HUNTER_FREEZING_TRAP_EFFECT and CF_HUNTER_FROST_TRAP_AURA (792-793). spell_proc_event at 464179081673cfd240f7ffe7f0daf96bca0b5a70 holds one row for 19184, family 9, mask 20."
+
+[[known_gaps]]
+description = "Judgement deals nothing and leaves the Seal on unless the Seal holds A_SEAL, which only Seal of Righteousness and Seal of the Crusader 21082 do. Under Seal of Command (20375, 20915, 20918 to 20920) no Judgement of Command lands. vmangos casts the Seal's Judgement: the Judgement of Command dummy (20425, 20961, 20962, 20967, 20968) casts its damage spell (20467, 20963 to 20966), a melee Spell whose hit raises the melee ability proc flags. The JoR and JoC block of DoAllEffectOnTarget matches only the dummy, which deals no damage, so it changes nothing for Judgement of Command."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_damage_effect"
+evidence = "Source reading, not measured. At d9173eca, spell_paladin.cpp PaladinJudgementOfCommandDummyScript casts the spell its base points name, and Spell.cpp Spell::DoAllEffectOnTarget (1435-1436) forces PROC_FLAG_DEAL_MELEE_ABILITY for a family 10 spell of icon 561 and visual 0. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875: the 5 dummies are family 10, icon 561, visual 0, effect 3; the 5 damage spells are family 0, damage class 2, effect 2. apply_damage_effect deals the A_SEAL total and removes the Seal only when that total is above 0."
 
 [[known_gaps]]
 description = "The periodic trigger of a Ground Area runs its spell as the unit inside, with no original caster, so what the trigger gives is credited to that unit: the Water Breathing (18733) that Air Bubbles (17441) gives names the unit inside as its caster. vmangos passes the area's caster as the original caster. 4 spells have such a trigger: Frost Trap Aura (13810), Air Bubbles (17441) and Summoning Portal (16136, 16139). Frost Trap Aura's trap activation already raises the area caster's procs."

@@ -1064,6 +1064,8 @@ fn a_fire_trap_effects_hit_activates_its_casters_trap_proc_and_another_hunter_sp
             ("base_points", &TICK_DAMAGE),
         ],
     );
+    // A Proc fires only from a request after the one that applied it.
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
     let strike = || {
         shard.assert_call(
             "debug_force_cast_at",

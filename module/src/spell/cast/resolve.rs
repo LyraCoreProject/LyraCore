@@ -781,7 +781,7 @@ impl ImmuneRefusals {
 // vmangos Spell::DoAllEffectOnTarget: a refused harmful spell still procs and draws the unit in.
 fn answer_whole_refusals(
     ctx: &ReducerContext,
-    immunity: &ImmuneRefusals,
+    targets: &CastTargets,
     caster_guid: u64,
     origin: CastOrigin,
     spell: &LoadedSpell,
@@ -790,9 +790,11 @@ fn answer_whole_refusals(
     if !crate::spell::spell_is_harmful(hdr, effects) {
         return;
     }
-    for t in immunity.whole_refusals() {
+    for t in targets.immunity.whole_refusals() {
         if origin.can_trigger(hdr) {
-            crate::spell::proc::run_immune_proc_pass(ctx, caster_guid, t, hdr.spell_id);
+            // vmangos swaps a later unit's melee flag before it handles an immunity.
+            let secondary = targets.is_secondary(t);
+            crate::spell::proc::run_immune_proc_pass(ctx, caster_guid, t, hdr.spell_id, secondary);
         }
         if t != caster_guid && !matches!(origin, CastOrigin::AuraTriggered { .. }) {
             engage_refusing_unit(ctx, caster_guid, t);
@@ -1198,7 +1200,7 @@ fn run_spell_effects(
     let in_flight = flights.launch(ctx);
     targets.answer_rest();
     targets.refund_avoided_cost();
-    answer_whole_refusals(ctx, &targets.immunity, caster_guid, origin, spell);
+    answer_whole_refusals(ctx, &targets, caster_guid, origin, spell);
     // Spend after every effect has read the points; vmangos keeps them when a finisher misses.
     if hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0
         && !targets.roll(target_guid).refuses_spell()

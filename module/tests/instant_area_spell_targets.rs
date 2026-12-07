@@ -218,6 +218,8 @@ fn a_melee_area_spell_raises_the_melee_ability_flag_on_its_first_unit_only() {
         DEAL_HARMFUL_SPELL,
         HARMFUL_SPELL_STACK,
     );
+    // A Proc fires only from a request after the one that applied it.
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
 
     cast(&shard, SWIPE_LIKE);
 

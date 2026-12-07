@@ -314,6 +314,7 @@ fn answer_immune_impact(
             impact.caster_guid,
             impact.target_guid,
             impact.spell_id,
+            false,
         );
     }
     if impact.caster_guid != impact.target_guid {

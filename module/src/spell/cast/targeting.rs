@@ -1807,7 +1807,7 @@ fn apply_damage_effect(
             }
         }
         E_JUDGEMENT => {
-            let seal = seal_amount(ctx, caster_guid);
+            let (seal, seal_spell) = seal_amount_and_spell(ctx, caster_guid);
             if seal > 0 {
                 let seal =
                     bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, seal as f32, false);
@@ -1823,7 +1823,7 @@ fn apply_damage_effect(
                         ctx,
                         hdr,
                         triggered,
-                        crate::combat::HitSource::Spell,
+                        judgement_source(ctx, seal_spell),
                         false,
                         secondary_target,
                     ),
@@ -1835,6 +1835,29 @@ fn apply_damage_effect(
             }
         }
         _ => EffectHit::none(),
+    }
+}
+
+const SPELL_FAMILY_PALADIN: u8 = 10;
+// vmangos SpellClassMask.h CF_PALADIN_SEALS.
+const CF_PALADIN_SEALS: u64 = 0x0800_0000;
+
+/// vmangos `Spell::DoAllEffectOnTarget` gives Judgement of Righteousness, the Judgement of Seal of
+/// Righteousness, the melee ability proc flags. Of the Seals that hold `A_SEAL`, only Seal of
+/// Righteousness has the Seals family flag; Seal of the Crusader has its own.
+fn judgement_source(ctx: &ReducerContext, seal_spell: u32) -> crate::combat::HitSource {
+    let righteousness = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(seal_spell)
+        .is_some_and(|seal| {
+            seal.family_name == SPELL_FAMILY_PALADIN && seal.family_flags & CF_PALADIN_SEALS != 0
+        });
+    if righteousness {
+        crate::combat::HitSource::MeleeSpell
+    } else {
+        crate::combat::HitSource::Spell
     }
 }
 

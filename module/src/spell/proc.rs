@@ -445,11 +445,13 @@ pub(crate) fn run_unlanded_proc_pass(
 }
 
 /// The proc pass of a harmful spell that an immunity refused whole, with PROC_EX_IMMUNE.
+/// `secondary_target` marks a unit after the first that the cast reached.
 pub(crate) fn run_immune_proc_pass(
     ctx: &ReducerContext,
     caster_guid: u64,
     target_guid: u64,
     spell_id: u32,
+    secondary_target: bool,
 ) {
     let damage_class = ctx
         .db
@@ -462,11 +464,17 @@ pub(crate) fn run_immune_proc_pass(
         DAMAGE_CLASS_RANGED => HitSource::Ranged,
         _ => HitSource::Spell,
     };
+    let hit = Hit::spell(source, spell_id, false);
+    let hit = if secondary_target {
+        hit.as_secondary_target()
+    } else {
+        hit
+    };
     fire_aura_procs(
         ctx,
         caster_guid,
         target_guid,
-        &Hit::spell(source, spell_id, false),
+        &hit,
         (PROC_EX_IMMUNE, false),
         true,
     );
