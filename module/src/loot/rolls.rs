@@ -174,9 +174,6 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
             members[idx]
         })
     };
-    let master_guid =
-        kill_master(&group, &recipients).expect("two eligible recipients were checked above");
-
     let templates = ctx.db.game_item_template();
     let rows: Vec<CorpseLoot> = ctx
         .db
@@ -184,7 +181,6 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
         .by_corpse()
         .filter(&corpse_guid)
         .collect();
-    let mut master_rows: Vec<u8> = Vec::new();
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     for mut row in rows {
         // A quest drop and a drop one looter's condition reserved for them stay out of the rules.
@@ -209,7 +205,6 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
             }
             GroupLootDecision::Master => {
                 row.master_only = true;
-                master_rows.push(row.slot);
                 ctx.db.game_corpse_loot().id().update(row);
             }
             GroupLootDecision::Roll => {
@@ -233,15 +228,6 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
     }
     if rr_cursor_dirty {
         ctx.db.game_group().group_id().update(group);
-    }
-    if !master_rows.is_empty() {
-        crate::group::push_event(
-            ctx,
-            master_guid,
-            roll_event_kind::MASTER_LIST,
-            0,
-            lyracore_shared::loot_roll::encode_master_list(corpse_guid, &recipients),
-        );
     }
 }
 
@@ -444,6 +430,7 @@ pub(crate) fn settle_roll_grant(
     if granted {
         loot.id().delete(row.id);
         super::refresh_lootable(ctx, corpse_guid);
+        crate::native::loot::remove_from_windows(ctx, corpse_guid, slot);
         return;
     }
     row.withheld = false;
@@ -720,14 +707,32 @@ fn current_master(group: &Group) -> u64 {
     }
 }
 
-/// Who receives a kill's master list: the current master when eligible for the corpse, otherwise
-/// the first eligible recipient.
-fn kill_master(group: &Group, recipients: &[u64]) -> Option<u64> {
-    let master = current_master(group);
-    recipients
-        .contains(&master)
-        .then_some(master)
-        .or_else(|| recipients.first().copied())
+/// vmangos `Group::MasterLoot`: when `opener_guid`'s Group uses master loot, the list its client
+/// gets on opening `corpse_guid`, of the members in the world, eligible and within loot reward reach.
+pub(crate) fn master_loot_list(
+    ctx: &ReducerContext,
+    opener_guid: u64,
+    corpse_guid: u64,
+) -> Option<Vec<u64>> {
+    let group =
+        current_group(ctx, opener_guid).filter(|group| group.loot_method == loot_method::MASTER)?;
+    let corpse = ctx.db.game_world_entity().guid().find(corpse_guid)?;
+    let recipients = super::tag::corpse_eligible_recipients(ctx, corpse_guid);
+    let reach = super::LootRewardReach::of_corpse(ctx, &corpse);
+    let entities = ctx.db.game_world_entity();
+    Some(
+        crate::group::members_of(ctx, group.group_id)
+            .into_iter()
+            .map(|member| member.character_guid)
+            .filter(|guid| super::corpse_eligible_for_access(&recipients, *guid))
+            .filter(|guid| {
+                entities
+                    .guid()
+                    .find(guid)
+                    .is_some_and(|member| reach.includes(ctx, &member))
+            })
+            .collect(),
+    )
 }
 
 /// vmangos `HandleLootMasterGiveOpcode`: the giver is its Group's current master under master loot,
@@ -787,6 +792,7 @@ pub(crate) fn apply_master_give(
     .map_err(master_delivery_error)?;
     loot.id().delete(row.id);
     super::refresh_lootable(ctx, corpse_guid);
+    crate::native::loot::remove_from_windows(ctx, corpse_guid, loot_slot);
     Ok(())
 }
 
@@ -853,18 +859,6 @@ mod tests {
     fn the_giving_master_is_the_chosen_master_else_the_leader() {
         assert_eq!(current_master(&group_mastered_by(1, 2)), 2);
         assert_eq!(current_master(&group_mastered_by(1, 0)), 1);
-    }
-
-    #[test]
-    fn the_master_list_goes_to_the_eligible_master_else_the_first_eligible_recipient() {
-        assert_eq!(kill_master(&group_mastered_by(1, 2), &[1, 2, 3]), Some(2));
-        assert_eq!(kill_master(&group_mastered_by(1, 0), &[1, 2, 3]), Some(1));
-        assert_eq!(
-            kill_master(&group_mastered_by(1, 9), &[2, 3]),
-            Some(2),
-            "a master not eligible for the corpse"
-        );
-        assert_eq!(kill_master(&group_mastered_by(1, 2), &[]), None);
     }
 
     #[test]

@@ -58,9 +58,9 @@ use lyracore_shared::spell::taxonomy::{
     E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET,
     E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE,
     E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT,
-    E_JUDGEMENT, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET,
-    E_POWER_BURN, E_QUEST_COMPLETE, E_RECALL_HOME, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
-    E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
+    E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA,
+    E_PICKPOCKET, E_POWER_BURN, E_QUEST_COMPLETE, E_RECALL_HOME, E_RESURRECT, E_REVIVE_PET,
+    E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
     E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_THREAT, E_TRIGGER,
     E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
     P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
@@ -148,13 +148,14 @@ fn is_combo_finisher(s: &Spell) -> bool {
 }
 
 // A queued strike is one physical weapon swing plus flat damage; any other spell stays instant.
+// A knock back, as on Cleave 20666, does not keep the strike from waiting for the next swing.
 fn queues_on_next_swing(attributes: u32, school_mask: u8, kinds: &[u8]) -> bool {
     attributes & ATTR_ON_NEXT_SWING_MASK != 0
         && school_mask == SCHOOL_MASK_PHYSICAL
         && kinds.contains(&E_WEAPON_STRIKE)
         && kinds
             .iter()
-            .all(|&kind| kind == E_WEAPON_STRIKE || kind == E_SCRIPTED)
+            .all(|&kind| matches!(kind, E_WEAPON_STRIKE | E_SCRIPTED | E_KNOCK_BACK))
 }
 
 struct WeaponStrikeRow {
@@ -486,7 +487,7 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_DUEL | E_SUMMON_OBJECT => (misc as i32, P_GAMEOBJECT_ENTRY),
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
         E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
-        E_SEND_EVENT | E_QUEST_COMPLETE => (misc as i32, P_RAW),
+        E_SEND_EVENT | E_KNOCK_BACK | E_QUEST_COMPLETE => (misc as i32, P_RAW),
         // The LockType.dbc id of the locks it opens.
         E_OPEN_LOCK => (misc as i32, P_RAW),
         _ => (0, P_NONE),
@@ -1576,6 +1577,8 @@ fn resolve_effect_target(s: &Spell, i: usize, kind: u8, header: &SpellHeader) ->
         unit_selection_target(selection, s.effect_chain_target[i], is_negative)
     };
     let target = match kind {
+        // vmangos `Spell::EffectThreat` runs at each enemy an area's implicit targets select.
+        E_THREAT if target == T_AREA_ENEMY => target,
         E_CHARGE | E_JUDGEMENT | E_PICKPOCKET | E_INTERRUPT | E_NEXT_SWING | E_TAUNT | E_THREAT
         | E_TAME_CREATURE => T_TARGET_ENEMY,
         E_RESURRECT => T_TARGET_ALLY,
@@ -1783,6 +1786,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_PICKPOCKET => "E_PICKPOCKET",
         E_INTERRUPT => "E_INTERRUPT",
         E_THREAT => "E_THREAT",
+        E_KNOCK_BACK => "E_KNOCK_BACK",
         E_NEXT_SWING => "E_NEXT_SWING",
         E_WEAPON_STRIKE => "E_WEAPON_STRIKE",
         E_SET_STANCE => "E_SET_STANCE",
@@ -5201,6 +5205,51 @@ pub(crate) mod tests {
         assert_eq!(instant_effect_to_kind(112), E_SCRIPTED);
         assert_eq!(instant_effect_to_kind(109), E_REVIVE_PET);
         assert_eq!(instant_effect_to_kind(102), E_DISMISS_PET);
+    }
+
+    #[test]
+    fn a_threat_effect_reaches_the_area_its_implicit_targets_name() {
+        // Stoneclaw Totem Effect 5729 and Distracting Shot 20736 carry Spell.dbc effect 63.
+        let spell = |id, target_a, target_b| Spell {
+            id,
+            effect: [63, 0, 0],
+            effect_base_points: [21, 0, 0],
+            implicit_target_a: [target_a, 0, 0],
+            implicit_target_b: [target_b, 0, 0],
+            ..Default::default()
+        };
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![spell(5729, 22, 15), spell(20736, 6, 0)];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = |id| {
+            let effect = rows.effects.iter().find(|e| e.spell_id == id).unwrap();
+            (effect.kind, effect.target)
+        };
+        assert_eq!(effect(5729), (E_THREAT, T_AREA_ENEMY));
+        assert_eq!(effect(20736), (E_THREAT, T_TARGET_ENEMY));
+    }
+
+    #[test]
+    fn a_knock_back_keeps_its_horizontal_speed_and_its_area() {
+        // War Stomp 45: Spell.dbc effect 98 with misc value 75 at implicit targets (22, 15).
+        assert_eq!(instant_effect_to_kind(98), E_KNOCK_BACK);
+        assert_eq!(kind_name(E_KNOCK_BACK), "E_KNOCK_BACK");
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 45,
+            effect: [98, 0, 0],
+            effect_base_points: [56, 0, 0],
+            effect_misc_value: [75, 0, 0],
+            implicit_target_a: [22, 0, 0],
+            implicit_target_b: [15, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = rows.effects.iter().find(|e| e.spell_id == 45).unwrap();
+        assert_eq!(
+            (effect.kind, effect.target, effect.p0, effect.p0_kind),
+            (E_KNOCK_BACK, T_AREA_ENEMY, 75, P_RAW)
+        );
     }
 
     #[test]
