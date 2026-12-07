@@ -1013,6 +1013,14 @@ destination refuses the longer `game_character` row, so update both Shards befor
 Character. `migrate_character` takes a new last argument, `hide_equipment_flags`, so use the
 Character Migration tool from the same revision as the Module.
 
+### GM ticket migration
+
+The private `game_gm_ticket` and `game_gm_ticket_system` tables are new and start empty. No column is
+added and no table removed, so World Sessions stay connected. No import or repair is needed.
+`game_gm_ticket` is Character-owned and goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`, so a blob
+from before the publish imports with no ticket. An older destination refuses a blob that names it, so
+update every World Shard before moving active World Sessions.
+
 ### Gossip greeting migration
 
 The public `game_gossip_greeting` and `game_gossip_menu_profile_greeting` tables start empty, so

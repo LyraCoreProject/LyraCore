@@ -1,0 +1,387 @@
+// GM tickets against vmangos d9173eca GMTicketHandler.cpp and TicketCommands.cpp.
+mod support;
+
+use serde_json::json;
+use support::{actor, number, ReducerConnection, Row, Standalone};
+
+const CMSG_PING: u32 = 0x01DC;
+const CMSG_LOGOUT_REQUEST: u32 = 0x004B;
+const CMSG_GMTICKET_CREATE: u32 = 0x0205;
+const CMSG_GMTICKET_UPDATETEXT: u32 = 0x0207;
+const CMSG_GMTICKET_GETTICKET: u32 = 0x0211;
+const CMSG_GMTICKET_DELETETICKET: u32 = 0x0217;
+const CMSG_GMTICKET_SYSTEMSTATUS: u32 = 0x021A;
+const SMSG_MESSAGECHAT: u16 = 0x0096;
+const SMSG_QUERY_TIME_RESPONSE: u16 = 0x01CF;
+const SMSG_GMTICKET_CREATE: u16 = 0x0206;
+const SMSG_GMTICKET_UPDATETEXT: u16 = 0x0208;
+const SMSG_GMTICKET_GETTICKET: u16 = 0x0212;
+const SMSG_GMTICKET_DELETETICKET: u16 = 0x0218;
+const SMSG_GMTICKET_SYSTEMSTATUS: u16 = 0x021B;
+
+type Packets = Vec<(u16, Vec<u8>)>;
+
+fn realm(name: &str, guid_base: &str) -> Standalone {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &[guid_base]);
+    shard
+}
+
+fn account(shard: &Standalone, username: &str) -> String {
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    shard.assert_call(
+        "provision_account",
+        &[&format!("\"{username}\""), &credentials, &credentials],
+    );
+    shard.query_rows(&format!(
+        "SELECT id FROM game_account WHERE username = '{username}'"
+    ))[0]["id"]
+        .clone()
+}
+
+fn character(shard: &Standalone, account: &str, name: &str) -> u64 {
+    shard.assert_call(
+        "create_character",
+        &[
+            account,
+            &format!("\"{name}\""),
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_character WHERE name = '{name}'"
+        ))[0],
+        "guid",
+    )
+}
+
+fn login(shard: &Standalone, guid: u64) -> ReducerConnection {
+    let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    connection.call("native_world_open", json!([42])).unwrap();
+    connection
+        .call("debug_native_enter_world", json!([guid]))
+        .unwrap();
+    connection.drain_packets();
+    connection
+}
+
+fn ticket_packets(connection: &mut ReducerConnection) -> Packets {
+    connection
+        .drain_packets()
+        .into_iter()
+        .filter_map(|packet| packet.opcode.map(|opcode| (opcode, packet.body)))
+        .filter(|(opcode, _)| {
+            matches!(
+                *opcode,
+                SMSG_MESSAGECHAT
+                    | SMSG_QUERY_TIME_RESPONSE
+                    | SMSG_GMTICKET_CREATE
+                    | SMSG_GMTICKET_UPDATETEXT
+                    | SMSG_GMTICKET_GETTICKET
+                    | SMSG_GMTICKET_DELETETICKET
+                    | SMSG_GMTICKET_SYSTEMSTATUS
+            )
+        })
+        .collect()
+}
+
+fn request(connection: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> Packets {
+    connection
+        .call("native_world_receive", json!([CMSG_PING, vec![0u8; 8]]))
+        .unwrap();
+    connection.drain_packets();
+    connection
+        .call("native_world_receive", json!([opcode, body]))
+        .unwrap();
+    ticket_packets(connection)
+}
+
+fn submission(category: u8, text: &str) -> Vec<u8> {
+    let mut body = vec![category];
+    body.extend_from_slice(&0u32.to_le_bytes());
+    for axis in [-8949.95f32, -132.493, 83.5312] {
+        body.extend_from_slice(&axis.to_le_bytes());
+    }
+    body.extend_from_slice(text.as_bytes());
+    body.extend_from_slice(&[0, 0]);
+    body
+}
+
+fn edit(category: u8, text: &str) -> Vec<u8> {
+    let mut body = vec![category];
+    body.extend_from_slice(text.as_bytes());
+    body.push(0);
+    body
+}
+
+fn word(opcode: u16, value: u32) -> (u16, Vec<u8>) {
+    (opcode, value.to_le_bytes().to_vec())
+}
+
+/// The text and category of an SMSG_GMTICKET_GETTICKET that holds a ticket.
+fn shown(packet: &(u16, Vec<u8>)) -> (String, u8) {
+    let (opcode, body) = packet;
+    assert_eq!(*opcode, SMSG_GMTICKET_GETTICKET);
+    assert_eq!(body[..4], 6u32.to_le_bytes(), "{body:?}");
+    let end = 4 + body[4..].iter().position(|byte| *byte == 0).unwrap();
+    assert_eq!(body.len(), end + 2 + 12 + 2, "{body:?}");
+    for age in body[end + 2..end + 14].chunks_exact(4) {
+        let days = f32::from_le_bytes(age.try_into().unwrap());
+        assert!((0.0..1.0).contains(&days), "{days}");
+    }
+    assert_eq!(body[end + 14..], [0, 0], "neither escalated nor opened");
+    (
+        String::from_utf8(body[4..end].to_vec()).unwrap(),
+        body[end + 1],
+    )
+}
+
+fn said(packet: &(u16, Vec<u8>), line: &str) {
+    assert_eq!(packet.0, SMSG_MESSAGECHAT);
+    assert!(
+        packet
+            .1
+            .windows(line.len())
+            .any(|window| window == line.as_bytes()),
+        "{line}: {:?}",
+        String::from_utf8_lossy(&packet.1)
+    );
+}
+
+fn tickets(shard: &Standalone) -> Vec<Row> {
+    shard.query_rows(
+        "SELECT character_guid, ticket_number, category, message, map_id FROM game_gm_ticket",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_submits_reads_edits_and_deletes_its_ticket() {
+    let shard = realm("gm-ticket-window", "0");
+    let account = account(&shard, "PLAYER");
+    let guid = character(&shard, &account, "Stuck");
+    let mut connection = login(&shard, guid);
+
+    assert_eq!(
+        request(&mut connection, CMSG_GMTICKET_SYSTEMSTATUS, Vec::new()),
+        [word(SMSG_GMTICKET_SYSTEMSTATUS, 1)]
+    );
+    let empty = request(&mut connection, CMSG_GMTICKET_GETTICKET, Vec::new());
+    assert_eq!(empty.len(), 2, "{empty:?}");
+    assert_eq!(empty[0].0, SMSG_QUERY_TIME_RESPONSE);
+    assert_eq!(empty[1], word(SMSG_GMTICKET_GETTICKET, 10));
+    assert_eq!(
+        request(&mut connection, CMSG_GMTICKET_UPDATETEXT, edit(1, "early")),
+        [word(SMSG_GMTICKET_UPDATETEXT, 5)]
+    );
+
+    assert_eq!(
+        request(
+            &mut connection,
+            CMSG_GMTICKET_CREATE,
+            submission(1, "I am stuck")
+        ),
+        [word(SMSG_GMTICKET_CREATE, 2)]
+    );
+    let created = tickets(&shard);
+    assert_eq!(created.len(), 1);
+    assert_eq!(number::<u64>(&created[0], "character_guid"), guid);
+    assert_eq!(created[0]["message"], "I am stuck");
+    assert_eq!(
+        request(
+            &mut connection,
+            CMSG_GMTICKET_CREATE,
+            submission(4, "another")
+        ),
+        [word(SMSG_GMTICKET_CREATE, 3)]
+    );
+    assert_eq!(tickets(&shard), created, "a refused create changes nothing");
+
+    assert_eq!(
+        request(
+            &mut connection,
+            CMSG_GMTICKET_UPDATETEXT,
+            edit(4, "My sword is gone")
+        ),
+        [word(SMSG_GMTICKET_UPDATETEXT, 4)]
+    );
+
+    let mut connection = login(&shard, guid);
+    let after_relog = request(&mut connection, CMSG_GMTICKET_GETTICKET, Vec::new());
+    assert_eq!(after_relog.len(), 2, "{after_relog:?}");
+    assert_eq!(shown(&after_relog[1]), ("My sword is gone".to_string(), 4));
+
+    assert_eq!(
+        request(&mut connection, CMSG_GMTICKET_DELETETICKET, Vec::new()),
+        [
+            word(SMSG_GMTICKET_DELETETICKET, 9),
+            word(SMSG_GMTICKET_GETTICKET, 10)
+        ]
+    );
+    assert!(tickets(&shard).is_empty());
+    assert!(
+        request(&mut connection, CMSG_GMTICKET_DELETETICKET, Vec::new()).is_empty(),
+        "vmangos answers nothing when there is no ticket"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_closed_queue_a_low_level_and_an_unknown_category_take_no_ticket() {
+    let shard = realm("gm-ticket-gates", "0");
+    let account = account(&shard, "PLAYER");
+    let guid = character(&shard, &account, "Early");
+    let mut connection = login(&shard, guid);
+
+    shard.assert_call("set_gm_ticket_system", &["false", "0"]);
+    assert_eq!(
+        request(&mut connection, CMSG_GMTICKET_SYSTEMSTATUS, Vec::new()),
+        [word(SMSG_GMTICKET_SYSTEMSTATUS, 0)]
+    );
+    assert!(request(&mut connection, CMSG_GMTICKET_CREATE, submission(1, "help")).is_empty());
+
+    shard.assert_call("set_gm_ticket_system", &["true", "10"]);
+    let low = request(&mut connection, CMSG_GMTICKET_CREATE, submission(1, "help"));
+    assert_eq!(low.len(), 1, "{low:?}");
+    said(&low[0], "You can't use the ticket system before level 10");
+
+    shard.assert_call("set_gm_ticket_system", &["true", "0"]);
+    assert!(request(
+        &mut connection,
+        CMSG_GMTICKET_CREATE,
+        submission(11, "help")
+    )
+    .is_empty());
+    assert!(tickets(&shard).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_operator_completes_or_closes_a_ticket_and_the_character_is_told() {
+    let shard = realm("gm-ticket-operator", "0");
+    let account = account(&shard, "PLAYER");
+    let guid = character(&shard, &account, "Asker");
+    let mut connection = login(&shard, guid);
+    request(
+        &mut connection,
+        CMSG_GMTICKET_CREATE,
+        submission(1, "I am stuck"),
+    );
+
+    connection
+        .call("complete_gm_ticket", json!(["Asker", "Try /unstuck."]))
+        .unwrap();
+    let told = ticket_packets(&mut connection);
+    assert_eq!(told.len(), 2, "{told:?}");
+    let (answered, _) = shown(&told[0]);
+    assert!(answered.starts_with("I am stuck\n\n"), "{answered}");
+    assert!(
+        answered.ends_with("completed.\n\n    GM answer:\nTry /unstuck."),
+        "{answered}"
+    );
+    said(&told[1], "Your ticket has been edited with a response.");
+    for (reducer, args) in [
+        ("close_gm_ticket", json!(["Asker"])),
+        ("complete_gm_ticket", json!(["Asker", ""])),
+        ("close_gm_ticket", json!(["Nobody"])),
+    ] {
+        assert!(connection.call(reducer, args).is_err(), "{reducer}");
+    }
+
+    let refused = request(&mut connection, CMSG_GMTICKET_UPDATETEXT, edit(1, "more"));
+    assert_eq!(refused.len(), 3, "{refused:?}");
+    said(
+        &refused[0],
+        "This ticket has already been completed. Please open a new one.",
+    );
+    assert_eq!(shown(&refused[1]).0, answered);
+    assert_eq!(refused[2], word(SMSG_GMTICKET_UPDATETEXT, 5));
+
+    let mut connection = login(&shard, guid);
+    let after_relog = request(&mut connection, CMSG_GMTICKET_GETTICKET, Vec::new());
+    assert_eq!(after_relog.len(), 3, "{after_relog:?}");
+    assert_eq!(shown(&after_relog[1]).0, answered);
+    said(
+        &after_relog[2],
+        "Your ticket has been edited with a response.",
+    );
+
+    assert_eq!(
+        request(
+            &mut connection,
+            CMSG_GMTICKET_CREATE,
+            submission(1, "still stuck")
+        ),
+        [word(SMSG_GMTICKET_CREATE, 2)],
+        "a new ticket replaces a completed one"
+    );
+    connection
+        .call("close_gm_ticket", json!(["Asker"]))
+        .unwrap();
+    assert_eq!(
+        ticket_packets(&mut connection),
+        [word(SMSG_GMTICKET_DELETETICKET, 9)]
+    );
+    assert!(tickets(&shard).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ticket_moves_with_its_character_and_goes_with_a_deleted_one() {
+    let source = realm("gm-ticket-source", "0");
+    let destination = realm("gm-ticket-destination", "1000000000");
+    let first_account = account(&source, "MOVER");
+    let moving = character(&source, &first_account, "Mover");
+    let second_account = account(&source, "LEAVER");
+    let leaving = character(&source, &second_account, "Leaver");
+    for guid in [moving, leaving] {
+        let mut connection = login(&source, guid);
+        request(
+            &mut connection,
+            CMSG_GMTICKET_CREATE,
+            submission(1, "I am stuck"),
+        );
+        request(&mut connection, CMSG_LOGOUT_REQUEST, Vec::new());
+    }
+
+    source.assert_call("delete_character", &[&second_account, &actor(leaving)]);
+    let held = tickets(&source);
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(number::<u64>(&held[0], "character_guid"), moving);
+
+    let transfer = "73091";
+    source.assert_call(
+        "begin_transfer",
+        &[
+            transfer,
+            &actor(moving),
+            "0",
+            "0",
+            "1200",
+            "1200",
+            "50",
+            "0",
+            "true",
+        ],
+    );
+    let out = source.query_rows(&format!(
+        "SELECT blob FROM game_transfer_out WHERE transfer_id = {transfer}"
+    ));
+    let blob = serde_json::to_string(out[0]["blob"].strip_prefix("0x").unwrap()).unwrap();
+    let system = actor("0");
+    destination.assert_call("import_character_blob", &[transfer, &blob, &system]);
+    assert_eq!(tickets(&destination), held);
+    source.assert_call("confirm_import", &[transfer, &system]);
+    source.assert_call("finish_transfer", &[transfer, &system]);
+    assert!(tickets(&source).is_empty());
+}

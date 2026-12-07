@@ -541,6 +541,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_drunk_sobering",
     "game_duel_event",
     "game_fatigue_state",
+    "game_gm_ticket",
     "game_group_join_reset",
     "game_group_target_icon",
     "game_guild_fee_hold",

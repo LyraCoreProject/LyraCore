@@ -70,6 +70,7 @@ mod stable;
 pub(crate) mod summon;
 pub(crate) mod taxi;
 pub(crate) mod teleport;
+pub(crate) mod ticket;
 pub(crate) mod trade;
 mod trainer;
 mod transfer;
@@ -96,6 +97,7 @@ pub(crate) use realm_party::{
     sweep_delete_game_group_join_reset, sweep_transfer_game_group_join_reset,
 };
 pub(crate) use teleport::expire_near_teleports_pass;
+pub(crate) use ticket::{sweep_delete_game_gm_ticket, sweep_transfer_game_gm_ticket};
 pub(crate) use transfer::{
     arriving_from as transfer_arriving_from, departed as forget_transfer_departure,
     departures_toward as transfer_departures_toward,
