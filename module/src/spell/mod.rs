@@ -82,7 +82,7 @@ pub(crate) use formulas::{
 #[cfg(feature = "debug_reducers")]
 pub(crate) use power::spell_crit_bp;
 pub(crate) use power::{
-    healing_power, seal_amount, seal_amount_and_spell, spell_crit_chance, spell_power,
+    healing_power, seal_amount_and_spell, spell_crit_chance, spell_power,
 };
 pub(crate) use resist::{apply_resistance, resist_magic_damage};
 #[cfg(feature = "debug_reducers")]
