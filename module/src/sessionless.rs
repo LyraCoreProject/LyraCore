@@ -45,10 +45,16 @@ pub(crate) fn completed_relocation(
         .character_guid()
         .find(character_guid)?;
     let entity = crate::helpers::acting_entity_by_guid(ctx, character_guid)?;
+    // A Raid Lockout sends the Character to its saved run instead of the expected one.
+    let (map_id, expected) = partition;
+    let names_run = receipt.instance_id == expected
+        || crate::raid_lockout::locked_run(ctx, character_guid, map_id)
+            == Some(receipt.instance_id);
     (receipt.trigger_id == trigger_id
         && receipt.controller_generation == controller_generation
-        && (receipt.map_id, receipt.instance_id) == partition
-        && (entity.map_id, entity.instance_id) == partition)
+        && receipt.map_id == map_id
+        && names_run
+        && (entity.map_id, entity.instance_id) == (receipt.map_id, receipt.instance_id))
         .then_some(receipt.id)
 }
 

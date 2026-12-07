@@ -1607,6 +1607,16 @@ relied on the level-based fallback must set `reward_xp`.
 Reimport the `spell` and `quests` families straight after the publish; until then no quest teaches
 a spell.
 
+### Raid lockout migration
+
+`game_raid_lockout`, `game_instance_save` and the `game_raid_reset_schedule` interval schedule are
+new private tables; `debug_repair_after_publish` arms one schedule row per raid map. Reimport the
+`creatures` family straight after the publish; until then no boss carries `LOCKS_RAID` and no raid
+run saves. Entry now follows each map's `player_limit` instead of Group size, so the 10-player
+dungeons admit ten. `game_raid_lockout` travels with Transfer and is in
+`TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`, so a Transfer from a Shard not yet upgraded, or a blob saved
+before the publish, arrives without lockouts instead of failing with a manifest mismatch.
+
 ### Repair cost migration
 
 `game_durability_cost` and `game_durability_quality` are new private tables. Reimport the `dbc`

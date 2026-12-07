@@ -256,7 +256,9 @@ pub(crate) fn enter_sessionless_areatrigger(
     } else {
         0
     };
-    if destination_instance != expected_instance {
+    let locked = crate::raid_lockout::locked_run(ctx, character_guid, expected_map)
+        .is_some_and(|run| run == destination_instance);
+    if destination_instance != expected_instance && !locked {
         return Err(ActionRefusal::new(
             ActionRefusalKind::OtherPartition,
             "AreaTrigger resolves to a different party instance",
@@ -445,6 +447,10 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
         }
         match crate::instance::resolve_or_create_instance(ctx, player_guid, target_map) {
             Ok(id) => id,
+            Err(crate::instance::EntryRefusal::Full) => {
+                crate::native::instance::instance_full(ctx, player_guid);
+                return;
+            }
             Err(e) => {
                 spacetimedb::log::warn!(
                     "areatrigger {trigger_id}: dungeon entry refused for {player_guid}: {e}"

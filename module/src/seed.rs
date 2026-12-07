@@ -1448,6 +1448,7 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
     crate::transport::arm_crossings(ctx);
     armed += crate::native::replacement::arm_revocation_check(ctx);
     armed += crate::honor::arm_roll(ctx);
+    armed += crate::raid_lockout::arm_reset_schedules(ctx);
     armed
 }
 

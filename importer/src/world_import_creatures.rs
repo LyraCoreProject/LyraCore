@@ -347,7 +347,10 @@ const STATIC_FLAGS_1_TRAITS: [(u32, u32); 7] = [
     (0x0010_0000, creature_traits::NO_MELEE),
     (STATIC_FLAG_IGNORE_COMBAT, creature_traits::IGNORES_SIGHT),
 ];
-const STATIC_FLAGS_2_TRAITS: [(u32, u32); 1] = [(0x0000_0010, creature_traits::NO_CRUSHING_BLOWS)];
+const STATIC_FLAGS_2_TRAITS: [(u32, u32); 2] = [
+    (0x0000_0004, creature_traits::LOCKS_RAID),
+    (0x0000_0010, creature_traits::NO_CRUSHING_BLOWS),
+];
 /// vmangos `CreatureFlagsExtra`: `NO_AGGRO`, `KEEP_POSITIVE_AURAS_ON_EVADE`, `APPEAR_DEAD` and
 /// `NO_TARGET`.
 const EXTRA_FLAGS_TRAITS: [(u32, u32); 4] = [
@@ -1591,6 +1594,35 @@ pub(crate) mod tests {
         assert!(
             !findings.contains_key("creatures.static-behavior"),
             "vmangos reads neither MOUNTABLE nor NO_LOOT, and NO_XP is carried"
+        );
+    }
+
+    #[test]
+    fn a_raid_boss_template_carries_its_lockout_trait() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute("UPDATE creature_template SET static_flags2 = 4", [])
+            .unwrap();
+        let mut loads = Vec::new();
+        let mut findings = Findings::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut findings,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            template_value(&loads, "traits"),
+            Value::Int(i128::from(creature_traits::LOCKS_RAID))
+        );
+        assert!(
+            !findings.contains_key("creatures.static-behavior"),
+            "LOCK_TAPPERS_TO_RAID_ON_DEATH is read"
         );
     }
 

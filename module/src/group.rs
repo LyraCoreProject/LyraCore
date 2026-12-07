@@ -7,7 +7,6 @@ use spacetimedb::{reducer, table, Identity, ReducerContext, Table, Timestamp};
 use crate::online::{is_online, Online};
 use crate::{game_character, game_melee_attack, game_pending_cast, game_threat, game_world_entity};
 
-pub use lyracore_shared::group::GROUP_MAX_MEMBERS;
 use lyracore_shared::group::{
     GroupKind, RaidSlot, RosterMember, RosterPayload, TargetIcon, RAID_MAX_MEMBERS, RAID_SUBGROUPS,
     TARGET_ICON_COUNT, TARGET_ICON_LIST_REQUEST,

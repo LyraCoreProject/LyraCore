@@ -1,0 +1,537 @@
+// vmangos d9173eca DungeonMap::PermBindAllPlayers, DungeonResetScheduler::Update,
+// Player::SendRaidInfo and DungeonMap::CanEnter.
+mod support;
+
+use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_shared::constants::creature_traits;
+use serde_json::json;
+use support::{group_op, number, refused, NativePacket, ReducerConnection, Standalone};
+
+const MOLTEN_CORE: u32 = 409;
+const DEADMINES: u32 = 36;
+const TO_MOLTEN_CORE: u32 = 5_340_001;
+const TO_DEADMINES: u32 = 5_340_002;
+
+const INVITE: &str = "0";
+const ACCEPT: &str = "1";
+const LEAVE: &str = "3";
+const RAID_CONVERT: &str = "6";
+const SET_LEADER: &str = "7";
+
+const SECOND: i64 = 1_000_000;
+/// Thursday 2027-07-01 04:00 UTC. Molten Core resets every seven days at 04:00 UTC, and the Unix
+/// epoch began on a Thursday.
+const RESET: i64 = (21_000 * 86_400 + 4 * 3_600) * SECOND;
+
+const CMSG_REQUEST_RAID_INFO: u32 = 0x02CD;
+const SMSG_RAID_INSTANCE_INFO: u16 = 0x02CC;
+const SMSG_RAID_INSTANCE_MESSAGE: u16 = 0x02FA;
+const SMSG_TRANSFER_ABORTED: u16 = 0x0040;
+const RAID_INSTANCE_WARNING_HOURS: u32 = 1;
+const TRANSFER_ABORT_MAX_PLAYERS: u8 = 1;
+
+fn realm(name: &str) -> Standalone {
+    let mut shard = Standalone::start(name);
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("set_gm_level", &["\"Tester\"", "0"]);
+    for (map, map_type, player_limit, reset_delay, trigger) in [
+        (MOLTEN_CORE, 2u32, 40u32, 7u32, TO_MOLTEN_CORE),
+        (DEADMINES, 1, 2, 0, TO_DEADMINES),
+    ] {
+        shard.insert_row(
+            "game_map",
+            &[
+                ("id", &map),
+                ("internal_name", &"Fixture"),
+                ("name", &"Fixture"),
+                ("map_type", &map_type),
+                ("player_limit", &player_limit),
+                ("reset_delay", &reset_delay),
+            ],
+        );
+        shard.insert_row(
+            "game_area_trigger",
+            &[
+                ("id", &trigger),
+                ("map_id", &0),
+                ("x", &0.0f32),
+                ("y", &0.0f32),
+                ("z", &0.0f32),
+                ("radius", &5.0f32),
+            ],
+        );
+        shard.insert_row(
+            "game_areatrigger_teleport",
+            &[
+                ("trigger_id", &trigger),
+                ("target_map", &map),
+                ("x", &10.0f32),
+                ("y", &20.0f32),
+                ("z", &30.0f32),
+                ("o", &0.0f32),
+                ("name", &"Fixture entrance"),
+            ],
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET traits = {} WHERE entry = {TEST_WOLF_ENTRY}",
+        creature_traits::LOCKS_RAID
+    ));
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard
+}
+
+fn account(shard: &Standalone, name: &str) -> String {
+    let username = name.to_uppercase();
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    shard.assert_call(
+        "provision_account",
+        &[&format!("\"{username}\""), &credentials, &credentials],
+    );
+    shard.query_rows(&format!(
+        "SELECT id FROM game_account WHERE username = '{username}'"
+    ))[0]["id"]
+        .clone()
+}
+
+fn create_character(shard: &Standalone, account: &str, name: &str) -> u64 {
+    shard.assert_call(
+        "create_character",
+        &[
+            account,
+            &format!("\"{name}\""),
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let guid: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_character WHERE name = '{name}'"
+        ))[0],
+        "guid",
+    );
+    shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    guid
+}
+
+fn join(shard: &Standalone, inviter: u64, guid: u64) {
+    group_op(shard, INVITE, inviter, guid, 0);
+    group_op(shard, ACCEPT, guid, 0, 0);
+}
+
+fn enter(shard: &Standalone, guid: u64, trigger: u32) {
+    shard.assert_call(
+        "debug_enter_areatrigger",
+        &[&guid.to_string(), &trigger.to_string()],
+    );
+}
+
+fn standing(shard: &Standalone, guid: u64) -> (u32, u64) {
+    let entity = shard
+        .query_rows(&format!(
+            "SELECT map_id, instance_id FROM game_world_entity WHERE guid = {guid}"
+        ))
+        .remove(0);
+    (number(&entity, "map_id"), number(&entity, "instance_id"))
+}
+
+fn walk_out(shard: &Standalone, guid: u64) {
+    shard.assert_call(
+        "debug_teleport",
+        &[&guid.to_string(), "0", "0", "0", "0", "0"],
+    );
+}
+
+/// Kills a lockout boss at the feet of `killer`.
+fn kill_boss(shard: &Standalone, killer: u64) {
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&killer.to_string(), &TEST_WOLF_ENTRY.to_string(), "2"],
+    );
+    let (map, run) = standing(shard, killer);
+    let boss: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} \
+             AND map_id = {map} AND instance_id = {run}"
+        ))[0],
+        "guid",
+    );
+    shard.assert_call(
+        "debug_kill_creature",
+        &[&killer.to_string(), &boss.to_string()],
+    );
+}
+
+fn lockouts(shard: &Standalone) -> Vec<(u64, u32, u64, i64)> {
+    let mut rows: Vec<_> = shard
+        .query_rows(
+            "SELECT character_guid, map_id, instance_id, reset_at_micros FROM game_raid_lockout",
+        )
+        .iter()
+        .map(|row| {
+            (
+                number(row, "character_guid"),
+                number(row, "map_id"),
+                number(row, "instance_id"),
+                number(row, "reset_at_micros"),
+            )
+        })
+        .collect();
+    rows.sort_unstable();
+    rows
+}
+
+fn session(shard: &Standalone, guid: u64) -> ReducerConnection {
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([guid]))
+        .unwrap();
+    wire.drain_packets();
+    wire
+}
+
+fn bodies(packets: &[NativePacket], opcode: u16) -> Vec<Vec<u8>> {
+    packets
+        .iter()
+        .filter(|packet| packet.opcode == Some(opcode))
+        .map(|packet| packet.body.clone())
+        .collect()
+}
+
+fn words(body: &[u8]) -> Vec<u32> {
+    body.chunks_exact(4)
+        .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_boss_kill_locks_the_raid_inside_to_its_run_until_the_maps_reset() {
+    let shard = realm("raid-lockout");
+    let raider = create_character(&shard, "1", "Raider");
+    let newcomer = create_character(&shard, "1", "Newcomer");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    shard.assert_call(
+        "debug_start_virtual_clock",
+        &[&(RESET - 3_601 * SECOND).to_string()],
+    );
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, run) = standing(&shard, 1);
+    assert_eq!(standing(&shard, raider), (MOLTEN_CORE, run));
+
+    kill_boss(&shard, raider);
+
+    assert_eq!(
+        lockouts(&shard),
+        [
+            (1, MOLTEN_CORE, run, RESET),
+            (raider, MOLTEN_CORE, run, RESET)
+        ],
+        "everyone inside is locked until Thursday's reset"
+    );
+
+    walk_out(&shard, 1);
+    group_op(&shard, LEAVE, raider, 0, 0);
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT character_guid FROM game_instance_removal WHERE character_guid = {raider}"
+            ))
+            .is_empty(),
+        "a Character locked to the run stays in it outside the Group"
+    );
+
+    join(&shard, newcomer, 1);
+    group_op(&shard, RAID_CONVERT, newcomer, 0, 0);
+    enter(&shard, newcomer, TO_MOLTEN_CORE);
+    let (_, groups_run) = standing(&shard, newcomer);
+    assert_ne!(groups_run, run, "the new Raid's leader holds no lockout");
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    assert_eq!(
+        standing(&shard, 1),
+        (MOLTEN_CORE, run),
+        "the lockout takes its holder back to the saved run, not to the Group's run"
+    );
+
+    let mut wire = session(&shard, 1);
+    let info = wire
+        .call(
+            "native_world_receive",
+            json!([CMSG_REQUEST_RAID_INFO, Vec::<u8>::new()]),
+        )
+        .unwrap();
+    assert_eq!(
+        bodies(info.packets(), SMSG_RAID_INSTANCE_INFO)
+            .iter()
+            .map(|body| words(body))
+            .collect::<Vec<_>>(),
+        [vec![1, MOLTEN_CORE, 3_601, run as u32]],
+        "one lockout: the map, the seconds to its reset and the run"
+    );
+
+    let notice = wire.call("debug_advance_roll_batch", json!([20])).unwrap();
+    assert_eq!(
+        bodies(notice.packets(), SMSG_RAID_INSTANCE_MESSAGE)
+            .iter()
+            .map(|body| words(body))
+            .collect::<Vec<_>>(),
+        [vec![RAID_INSTANCE_WARNING_HOURS, MOLTEN_CORE, 3_600]],
+        "an hour before the reset the raid inside is warned"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_new_leader_takes_the_group_off_its_saved_run_and_brings_its_own() {
+    let shard = realm("raid-lockout-leader");
+    let raider = create_character(&shard, "1", "Raider");
+    let heir = create_character(&shard, "1", "Heir");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, saved) = standing(&shard, 1);
+    kill_boss(&shard, 1);
+    join(&shard, 1, heir);
+    let group = shard.query_rows("SELECT group_id FROM game_group")[0]["group_id"].clone();
+    let owner = |run: u64| {
+        let row = shard
+            .query_rows(&format!(
+                "SELECT party_id, holder_guid FROM game_instance WHERE instance_id = {run}"
+            ))
+            .remove(0);
+        (row["party_id"].clone(), number::<u64>(&row, "holder_guid"))
+    };
+    assert_eq!(owner(saved), (group.clone(), 0));
+
+    group_op(&shard, SET_LEADER, 1, heir, 0);
+    assert_eq!(
+        owner(saved),
+        ("0".to_owned(), 0),
+        "vmangos Group::_setLeader drops the saved run and gives it to no one"
+    );
+    enter(&shard, heir, TO_MOLTEN_CORE);
+    let (_, fresh) = standing(&shard, heir);
+    assert_ne!(
+        fresh, saved,
+        "a leader without a lockout leads into a fresh run"
+    );
+
+    group_op(&shard, SET_LEADER, heir, 1, 0);
+    assert_eq!(
+        owner(saved),
+        (group, 0),
+        "the new leader's lockout becomes the Group's run"
+    );
+    assert_eq!(
+        owner(fresh),
+        ("0".to_owned(), heir),
+        "the old leader keeps the run it led, as for a solo run"
+    );
+}
+
+fn locked(shard: &Standalone) -> Vec<(u64, u64)> {
+    lockouts(shard)
+        .into_iter()
+        .map(|(guid, _, run, _)| (guid, run))
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_summon_into_another_saved_run_lands_a_locked_character_in_its_own_run() {
+    let shard = realm("raid-lockout-summon");
+    let raider = create_character(&shard, "1", "Raider");
+    let summoner = create_character(&shard, "1", "Summoner");
+    let ally = create_character(&shard, "1", "Ally");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, own) = standing(&shard, 1);
+    kill_boss(&shard, 1);
+    walk_out(&shard, 1);
+
+    join(&shard, summoner, ally);
+    group_op(&shard, RAID_CONVERT, summoner, 0, 0);
+    enter(&shard, summoner, TO_MOLTEN_CORE);
+    enter(&shard, ally, TO_MOLTEN_CORE);
+    let (_, other) = standing(&shard, summoner);
+    assert_ne!(other, own);
+    kill_boss(&shard, summoner);
+    let before = locked(&shard);
+
+    let offer = |run: u64| {
+        shard.assert_call(
+            "debug_offer_summon",
+            &[
+                "1",
+                &summoner.to_string(),
+                &MOLTEN_CORE.to_string(),
+                &run.to_string(),
+                "10",
+                "20",
+                "30",
+            ],
+        );
+    };
+    offer(other);
+    shard.assert_call("debug_accept_summon", &["1", &summoner.to_string()]);
+    assert_eq!(
+        standing(&shard, 1),
+        (MOLTEN_CORE, own),
+        "vmangos MapManager::CreateInstance takes the Character's own permanent bind first"
+    );
+    assert_eq!(
+        locked(&shard),
+        before,
+        "a lockout stays with its run until the reset; nobody can kill a boss twice a week"
+    );
+
+    walk_out(&shard, 1);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_instance WHERE instance_id = {own}"
+    ));
+    offer(other);
+    refused(
+        &shard,
+        "debug_accept_summon",
+        &["1", &summoner.to_string()],
+        "names a run that is gone",
+    );
+    assert_eq!(
+        standing(&shard, 1).0,
+        0,
+        "a summon to another run is refused"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_logs_in_inside_a_saved_run_takes_its_lockout() {
+    let shard = realm("raid-lockout-login");
+    let raider = create_character(&shard, "1", "Raider");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, run) = standing(&shard, 1);
+    shard.assert_call("debug_logout_character", &[&raider.to_string()]);
+
+    kill_boss(&shard, 1);
+    assert_eq!(
+        locked(&shard),
+        [(1, run)],
+        "an offline Character is not inside"
+    );
+
+    let _wire = session(&shard, raider);
+    assert_eq!(standing(&shard, raider), (MOLTEN_CORE, run));
+    assert_eq!(
+        locked(&shard),
+        [(1, run), (raider, run)],
+        "vmangos DungeonMap::Add binds a Character that logs in inside a saved run"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_raid_reset_frees_the_locked_sends_the_raid_home_and_a_fresh_run_follows() {
+    let shard = realm("raid-reset");
+    let raider = create_character(&shard, "1", "Raider");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    shard.assert_call(
+        "debug_start_virtual_clock",
+        &[&(RESET - 61 * SECOND).to_string()],
+    );
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, run) = standing(&shard, 1);
+    kill_boss(&shard, 1);
+    assert_eq!(lockouts(&shard).len(), 2);
+
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+
+    assert!(lockouts(&shard).is_empty(), "the reset frees the locked");
+    assert!(shard
+        .query_rows("SELECT instance_id FROM game_instance_save")
+        .is_empty());
+    for guid in [1, raider] {
+        assert_ne!(
+            standing(&shard, guid).0,
+            MOLTEN_CORE,
+            "{guid} is sent home from the reset run"
+        );
+    }
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT reset_requested FROM game_instance WHERE instance_id = {run}"
+            ))
+            .iter()
+            .all(|row| row["reset_requested"] == "true"),
+        "the reset run admits no one until the reaper takes it"
+    );
+
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    let (map, fresh) = standing(&shard, 1);
+    assert_eq!(map, MOLTEN_CORE);
+    assert_ne!(fresh, run, "a fresh run follows the reset");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_run_refuses_entry_with_instance_is_full_except_to_a_gm() {
+    let shard = realm("instance-player-limit");
+    let first = create_character(&shard, "1", "First");
+    let second = create_character(&shard, "1", "Second");
+    let late = account(&shard, "Late");
+    let third = create_character(&shard, &late, "Third");
+    join(&shard, first, second);
+    join(&shard, first, third);
+    enter(&shard, first, TO_DEADMINES);
+    enter(&shard, second, TO_DEADMINES);
+    let (_, run) = standing(&shard, first);
+    assert_eq!(standing(&shard, second), (DEADMINES, run));
+
+    let mut wire = session(&shard, third);
+    let refused = wire
+        .call("debug_enter_areatrigger", json!([third, TO_DEADMINES]))
+        .unwrap();
+    assert_eq!(
+        bodies(refused.packets(), SMSG_TRANSFER_ABORTED),
+        [vec![TRANSFER_ABORT_MAX_PLAYERS]],
+        "the Deadmines admit two players here"
+    );
+    assert_eq!(standing(&shard, third).0, 0, "the third stays outside");
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT id FROM game_instance_binding WHERE character_guid = {third}"
+        ))
+        .is_empty());
+
+    shard.assert_call("set_gm_level", &["\"Third\"", "1"]);
+    let admitted = wire
+        .call("debug_enter_areatrigger", json!([third, TO_DEADMINES]))
+        .unwrap();
+    assert!(bodies(admitted.packets(), SMSG_TRANSFER_ABORTED).is_empty());
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT instance_id FROM game_instance_binding WHERE character_guid = {third}"
+        ))[0]["instance_id"],
+        run.to_string(),
+        "a GM enters the full run"
+    );
+}

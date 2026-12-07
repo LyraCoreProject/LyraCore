@@ -227,22 +227,16 @@ pub(crate) fn findings(source: &impl TableRows) -> Result<serde_json::Value> {
             .collect::<Result<Vec<_>>>()?;
         findings.push(serde_json::json!({"code":code,"classification":"unsupported","occurrences":ids.len(),"source_ids":ids}));
     }
-    for (column, code, sentinel) in [
-        ("player_limit", "dbc.map-player-limit", 0),
-        ("reset_delay", "dbc.map-reset-delay", 0),
-        ("ghost_entrance_map", "dbc.map-ghost-entrance", -1),
-    ] {
-        let ids = source
-            .rows("map_template")?
-            .iter()
-            .filter_map(|row| match row.number::<i32>(column) {
-                Ok(value) if value == sentinel => None,
-                Ok(_) => Some(row.number::<u32>("entry")),
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<Result<Vec<_>>>()?;
-        findings.push(serde_json::json!({"code":code,"classification":"unsupported","occurrences":ids.len(),"source_ids":ids}));
-    }
+    let ids = source
+        .rows("map_template")?
+        .iter()
+        .filter_map(|row| match row.number::<i32>("ghost_entrance_map") {
+            Ok(-1) => None,
+            Ok(_) => Some(row.number::<u32>("entry")),
+            Err(error) => Some(Err(error)),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    findings.push(serde_json::json!({"code":"dbc.map-ghost-entrance","classification":"unsupported","occurrences":ids.len(),"source_ids":ids}));
     Ok(
         serde_json::json!({"format_version":1,"source":"vmangos","family":"dbc","patch":crate::source_selection::PATCH,"client_build":crate::source_selection::CLIENT_BUILD,"findings":findings}),
     )

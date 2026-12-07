@@ -117,6 +117,8 @@ pub mod creature_traits {
     pub const RESTS: u32 = 1 << 10;
     /// vmangos `xp_multiplier` 0: the kill gives no experience, so a civilian is a Dishonorable Kill.
     pub const ZERO_XP_MULTIPLIER: u32 = 1 << 11;
+    /// vmangos `LOCK_TAPPERS_TO_RAID_ON_DEATH`: its death in a raid gives a Raid Lockout.
+    pub const LOCKS_RAID: u32 = 1 << 12;
     /// The template bits a creature copies onto its unit row.
     pub const ON_UNIT: u32 = UNKILLABLE
         | SESSILE

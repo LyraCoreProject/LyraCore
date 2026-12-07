@@ -43,7 +43,7 @@ entry in both files.
 
 **Q** [Quest Share](#groups)
 
-**R** [Raid](#groups) · [Raid Quest](#groups) · [Raid Slot](#groups) · [Random Property](#random-properties) · [Ranged Posture](#creature-ai) · [Rank Rights](#guilds) · [Ready Check](#groups) · [Realm](CORE_TERMS.md#realm) · [Realm Chat Line](#chat) · [Realm Clock](#world-clock-and-weather) · [Realm Shard](#realm-topology) · [Realm-core](#retired-terms) · [Recorded Revision](#packages) · [Reference Datascript](#packages) · [Reference Package](#packages) · [Reference Server](#conformance) · [Refusal](CORE_TERMS.md#refusal) · [Relay](CORE_TERMS.md#relay) · [Relay Arrival](#realm-topology) · [Relay Definition](#realm-topology) · [Relay Run](#realm-topology) · [Reserve Pool](#forms) · [Returned Mail](#mail) · [Review lane](CORE_TERMS.md#review-lane) · [Reward Letter](#mail) · [Ritual Participant](#summoning) · [Roll Conformance](#conformance) · [Rollback](#requests-and-delivery) · [Roster Revision](#groups) · [Route Path](#procs) · [Route Step](#procs) · [Row Loader](#realm-topology) · [Rule State](#creature-ai) · [Runtime Script](CORE_TERMS.md#runtime-script) · [Runtime Script Host](#runtime-scripts) · [Runtime Script Toolchain](#packages)
+**R** [Raid](#groups) · [Raid Lockout](#groups) · [Raid Quest](#groups) · [Raid Reset](#groups) · [Raid Slot](#groups) · [Random Property](#random-properties) · [Ranged Posture](#creature-ai) · [Rank Rights](#guilds) · [Ready Check](#groups) · [Realm](CORE_TERMS.md#realm) · [Realm Chat Line](#chat) · [Realm Clock](#world-clock-and-weather) · [Realm Shard](#realm-topology) · [Realm-core](#retired-terms) · [Recorded Revision](#packages) · [Reference Datascript](#packages) · [Reference Package](#packages) · [Reference Server](#conformance) · [Refusal](CORE_TERMS.md#refusal) · [Relay](CORE_TERMS.md#relay) · [Relay Arrival](#realm-topology) · [Relay Definition](#realm-topology) · [Relay Run](#realm-topology) · [Reserve Pool](#forms) · [Returned Mail](#mail) · [Review lane](CORE_TERMS.md#review-lane) · [Reward Letter](#mail) · [Ritual Participant](#summoning) · [Roll Conformance](#conformance) · [Rollback](#requests-and-delivery) · [Roster Revision](#groups) · [Route Path](#procs) · [Route Step](#procs) · [Row Loader](#realm-topology) · [Rule State](#creature-ai) · [Runtime Script](CORE_TERMS.md#runtime-script) · [Runtime Script Host](#runtime-scripts) · [Runtime Script Toolchain](#packages)
 
 **S** [Script Answer](#runtime-scripts) · [Script Artifact](#packages) · [Script Diagnostic](#runtime-scripts) · [Script Directive](#packages) · [Script Identity](#packages) · [Seam](CORE_TERMS.md#seam) · [Seeker](#meeting-stones) · [Self-Resurrection Option](#death-and-resurrection) · [Service Reconciliation](#realm-topology) · [Session](CORE_TERMS.md#session) · [Session Expiry](#accounts-characters-and-sessions) · [SessionActor](#accounts-characters-and-sessions) · [Sessionless Action Consent](#bots) · [Settlement](#auctions) · [Shard](CORE_TERMS.md#shard) · [Signature](#guilds) · [Soulstone](#death-and-resurrection) · [Source Profile](#realm-topology) · [Spatial Claim](#packages) · [Speaker Facts](#chat) · [Spec](#working-method) · [Speech](#chat) · [Spell Cast Event Kind](#procs) · [Spell List](#creature-ai) · [Staged Effect](#runtime-scripts) · [Standalone Supervisor](#realm-topology) · [Stat Kind](#random-properties) · [Stat Projection](#retired-terms) · [Stone Add](#meeting-stones) · [Store](CORE_TERMS.md#store) · [Subgroup](#groups) · [Suffix](#random-properties) · [Summon Offer](#summoning) · [Summoning Ritual](#summoning) · [Swing Check](#procs) · [Swing Clock](#procs) · [Swing Error](#procs)
 
@@ -469,14 +469,26 @@ _Avoid_: raid mark, marker, raid target (for the icon)
 **Instance Removal**:
 The countdown that sends a Character to its hearthstone home when it stands in a Group's dungeon
 Instance without being a member of that Group, or in a solo run that neither it nor a member of its
-Group holds. Rejoining the Group or leaving the Instance cancels it. A GM and a session-less
-Character with a live entity are exempt. See `module/src/instance.rs`.
+Group holds. A Character whose Raid Lockout names the run stays. Rejoining the Group or leaving the
+Instance cancels it. A GM and a session-less Character with a live entity are exempt. See
+`module/src/instance.rs`.
 _Avoid_: homebind timer, instance kick, raid timer
 
 **Instance Lease**:
 The `game_instance` row that gives one dungeon Instance its id, and the Group or holder Character
 that owns the run. Removing an Instance's population keeps it, and reaping removes it last. See
 `docs/instance-lifecycle.md`.
+
+**Raid Lockout**:
+A Character's tie to one saved raid run until its map's next Raid Reset. A boss kill gives one to
+everyone inside, and entering a saved run gives one. It takes the Character back to that run, in or
+out of a Group. Stored in `game_raid_lockout`.
+_Avoid_: raid ID, raid save (for the Character's tie), permanent bind
+
+**Raid Reset**:
+The scheduled end of every run, save and Raid Lockout of a raid map, every `reset_delay` days at
+04:00 UTC. The raid inside is warned an hour, fifteen and five minutes ahead and sent home.
+_Avoid_: weekly reset, raid wipe
 
 **Ready Check**:
 A leader or Assistant poll. Every member is asked; answers reach the leader only. The Group keeps

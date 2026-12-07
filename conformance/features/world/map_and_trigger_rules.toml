@@ -7,9 +7,7 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "464179081673cfd240f7ffe7f0daf96bca0b5a70"
@@ -19,23 +17,17 @@ symbol = "Map::Update"
 [real_client]
 status = "unverified"
 
+[[deliberate_deviations]]
+id = "raid_reset_epoch_phase"
+result = "Each raid map resets every reset_delay days at 04:00 UTC counted from the Unix epoch, so the seven-day raids reset on Thursdays and the three-day raids every third day from it. The Reference Server counts its periods from the first time it starts."
+reason = "Every Shard of a Realm, and every Realm, agrees on the schedule. Only the phase differs."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
+
 [[known_gaps]]
 description = "dbc.map-ghost-entrance: The source behavior is not represented by the current import."
 path = "importer/src/dbc_source.rs"
 symbol = "findings"
 evidence = "Compatibility Manifest dbc.map-ghost-entrance; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "dbc.map-player-limit: The source behavior is not represented by the current import."
-path = "importer/src/dbc_source.rs"
-symbol = "findings"
-evidence = "Compatibility Manifest dbc.map-player-limit; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "dbc.map-reset-delay: The source behavior is not represented by the current import."
-path = "importer/src/dbc_source.rs"
-symbol = "findings"
-evidence = "Compatibility Manifest dbc.map-reset-delay; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "dbc.map-script-name: The source behavior is not represented by the current import."
@@ -68,12 +60,6 @@ symbol = "findings"
 evidence = "Compatibility Manifest dbc.trigger-script-name; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Raid lockouts do not follow the vmangos Map reset rules."
-path = "importer/src/dbc_source.rs"
-symbol = "world_plan"
-evidence = "conformance/vmangos-port-census/dbc.md: Map reset delays and lockout limits."
-
-[[known_gaps]]
 description = "On a split Realm a Shard hands over only the runs and bindings it holds, so the formation and leader-change handovers of vmangos Group::Create and Group::_setLeader need the run and the leader's binding on one Shard. A leader outside the dungeon holds its binding on a continent World Shard while its solo run is on the Instance Shard: the Group takes that run only when the leader enters it first, a new leader outside the dungeon does not take the Group to its own run, and an old leader on another Shard does not keep the Group's former run. With several Instance hosts for one map, a run the Group adopts on one host is not the Group's Instance Placement, so the Realm Shard can send a member to a fresh run on another host."
 path = "module/src/instance.rs"
 symbol = "hand_runs_to_leader"
@@ -96,3 +82,123 @@ description = "When the leader leaves the Group while it stands in the Group's r
 path = "module/src/instance.rs"
 symbol = "instance_removal_standing"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
+
+[[known_gaps]]
+description = "On a split Realm a raid entry reaches the Instance Shard through its admission. Raid Lockouts travel with Transfer, but the admission runs before they arrive, so a lockout does not take the Character to its saved run there; the Character takes a lockout only when it enters the world in a saved run. A remote entry refused for a full run gets \"Unable to enter that dungeon\" instead of SMSG_TRANSFER_ABORTED with TRANSFER_ABORT_MAX_PLAYERS, and admissions still in flight do not count toward the player limit. A lockout does not record its Shard, so with several Instance hosts for one raid map a lockout carried to another host names that host's run with the same id, and a summon there is refused when no live run has that id."
+path = "module/src/native/instance_shard.rs"
+symbol = "admit"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[known_gaps]]
+description = "vmangos DungeonMap::BindPlayerOrGroupOnEnter locks an entrant to a saved run only when its Group's bind to the run is permanent: PermBindAllPlayers makes it so only when the leader stands inside at the kill, and Player::ConvertInstancesToGroup copies the leader's permanent bind when the Group forms or the leader changes. LyraCore locks every entrant of a saved run. On a leader change LyraCore drops every saved run the new leader holds no lockout to, where vmangos Group::_setLeader drops only the Group's permanent binds."
+path = "module/src/raid_lockout.rs"
+symbol = "lock_on_entry"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[known_gaps]]
+description = "vmangos DungeonMap::CanEnter refuses a living Character with TRANSFER_ABORT_ZONE_IN_COMBAT while its Group fights an encounter in the raid. LyraCore admits it."
+path = "module/src/instance.rs"
+symbol = "instance_full"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[known_gaps]]
+description = "A map with player_limit 0 admits everyone. vmangos DungeonMap::CanEnter admits only a GM there. The instanced maps 29, 44, 169 and 269 have a 0 limit, and no Area Trigger leads to any of them."
+path = "module/src/instance.rs"
+symbol = "instance_full"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
+
+[[known_gaps]]
+description = "vmangos Player::SendSavedInstances sends SMSG_UPDATE_INSTANCE_OWNERSHIP, and SMSG_UPDATE_LAST_INSTANCE for each permanent bind, after SMSG_NEW_WORLD on every far teleport. LyraCore sends neither."
+path = "module/src/native/instance.rs"
+symbol = "replay"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "When a saved run is gone from its Shard, its Raid Lockouts route nowhere: an Area Trigger entry takes the holders to a fresh run with every boss alive, so they can kill those bosses again before the reset, and a summon into the map is refused. vmangos keeps the save and loads the map again from it."
+path = "module/src/instance.rs"
+symbol = "resolve_or_create_instance"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
+
+[[known_gaps]]
+description = "An unsaved raid run is reaped 30 minutes after it empties, so its dead creatures return at once. vmangos keeps a raid's persistent state with the respawn times of its dead creatures until the map's reset while a Character keeps a bind to it, so they return on their own timers."
+path = "module/src/instance.rs"
+symbol = "reap_instances"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
+
+[[known_gaps]]
+description = "A saved run stays loaded, with its whole population, until its map's Raid Reset, up to seven days, because the reaper skips it. vmangos unloads the map 30 minutes after it empties and keeps only the save."
+path = "module/src/instance.rs"
+symbol = "reap_instances"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
+
+[[known_gaps]]
+description = "A Group never takes a run that another live Group owns, so a locked leader who leaves its Group and forms a new one does not bring its saved run to the new Group. vmangos binds both Groups to the save."
+path = "module/src/instance.rs"
+symbol = "adopt_instance_for_party"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "On a split Realm every Shard runs the leader change, and a Shard without the new leader's Character row sees none of its Raid Lockouts, so it drops the Group's saved run there even when the new leader holds a lockout to it."
+path = "module/src/instance.rs"
+symbol = "hand_runs_to_leader"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
+
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "a_boss_kill_locks_the_raid_inside_to_its_run_until_the_maps_reset"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "a_new_leader_takes_the_group_off_its_saved_run_and_brings_its_own"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "a_summon_into_another_saved_run_lands_a_locked_character_in_its_own_run"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "a_character_that_logs_in_inside_a_saved_run_takes_its_lockout"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "the_raid_reset_frees_the_locked_sends_the_raid_home_and_a_fresh_run_follows"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "a_full_run_refuses_entry_with_instance_is_full_except_to_a_gm"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/raid_lockout.rs"
+function = "a_seven_day_raid_resets_on_thursdays_at_four_utc"
+rung = "unit"
+
+[[tests]]
+path = "module/src/raid_lockout.rs"
+function = "notices_come_an_hour_fifteen_and_five_minutes_before_and_the_reset_a_minute_before"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance.rs"
+function = "a_raid_lockout_routes_before_the_groups_run_and_a_solo_run"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance.rs"
+function = "a_run_is_full_at_its_maps_player_limit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/instance.rs"
+function = "a_reset_warning_names_the_hour_the_minutes_or_the_last_minutes"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_raid_boss_template_carries_its_lockout_trait"
+rung = "unit"
