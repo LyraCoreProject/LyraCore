@@ -2,7 +2,6 @@ pub mod event_kind {
     pub const ROLL_START: u8 = 4;
     pub const ROLL_VOTE: u8 = 5;
     pub const ROLL_WON: u8 = 6;
-    pub const MASTER_LIST: u8 = 7;
     pub const MONEY_SHARE: u8 = 8;
     pub const ALL_PASSED: u8 = 12;
 }
@@ -135,21 +134,6 @@ pub fn decode_all_passed(payload: &str) -> Option<(u64, u8, u32, u32)> {
     Some((corpse_guid, slot, item_entry, random_property_id))
 }
 
-pub fn encode_master_list(corpse_guid: u64, eligible: &[u64]) -> String {
-    let guids: Vec<String> = eligible.iter().map(|g| g.to_string()).collect();
-    format!("{corpse_guid}|{}", guids.join(","))
-}
-
-pub fn decode_master_list(payload: &str) -> Option<(u64, Vec<u64>)> {
-    let (corpse_guid, rest) = payload.split_once('|')?;
-    let corpse_guid: u64 = corpse_guid.parse().ok()?;
-    let mut guids = Vec::new();
-    for g in rest.split(',').filter(|s| !s.is_empty()) {
-        guids.push(g.parse().ok()?);
-    }
-    (!guids.is_empty()).then_some((corpse_guid, guids))
-}
-
 pub fn encode_money_share(amount: u32) -> String {
     amount.to_string()
 }
@@ -212,20 +196,6 @@ mod tests {
             decode_won(&wire),
             Some((555, 2, 1234, 96, vote_kind::GREED, 0))
         );
-    }
-
-    #[test]
-    fn master_list_round_trips() {
-        let wire = encode_master_list(555, &[10, 20, 30]);
-        assert_eq!(wire, "555|10,20,30");
-        assert_eq!(decode_master_list(&wire), Some((555, vec![10, 20, 30])));
-    }
-
-    #[test]
-    fn master_list_fails_closed_on_garbage() {
-        assert!(decode_master_list("").is_none());
-        assert!(decode_master_list("555|").is_none());
-        assert!(decode_master_list("555|1,x,3").is_none());
     }
 
     #[test]

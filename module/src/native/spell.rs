@@ -40,6 +40,19 @@ pub(crate) enum GoDelivery {
     Sent,
 }
 
+/// vmangos `MovementPacketSender::SendKnockBackToController`: the client throws its Character.
+pub(crate) fn knock_back(
+    ctx: &ReducerContext,
+    guid: u64,
+    direction: (f32, f32),
+    horizontal_speed: f32,
+    vertical_speed: f32,
+) {
+    let (opcode, body) =
+        codec::build_move_knock_back_raw(guid, direction, horizontal_speed, vertical_speed);
+    super::send_raw_to_character(ctx, guid, opcode, body);
+}
+
 pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery: GoDelivery) {
     if ctx.db.game_native_player().count() == 0 {
         return;

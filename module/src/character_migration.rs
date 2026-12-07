@@ -843,6 +843,7 @@ fn insert_character(
             & lyracore_shared::constants::player_flags::HIDE_EQUIPMENT,
         pvp_flagged: migration.pvp_flagged,
         pvp_desired: migration.pvp_desired,
+        form_power: 0,
     });
     Ok(guid)
 }

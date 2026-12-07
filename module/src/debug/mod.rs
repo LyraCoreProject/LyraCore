@@ -263,6 +263,7 @@ pub fn debug_spawn_player_entity(ctx: &ReducerContext, character_guid: u64) -> R
     crate::pvp::enter_world(ctx, &character, &mut entity, false);
     let (level, max_health) = (entity.level, entity.max_health);
     entity.insert(ctx);
+    crate::world::restore_vitals(ctx, &character);
     crate::mount::restore_mount_on_rebuild(ctx, character_guid);
     log::info!(
         "debug_spawn_player_entity: materialized player guid {character_guid} (lvl {level}, hp {max_health})"
