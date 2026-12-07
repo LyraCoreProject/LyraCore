@@ -1485,6 +1485,13 @@ Character.
 condition). Before play resumes, publish, reimport `spell` with `--dbc` for Leader of the Pack and
 Heart of the Wild, then call `debug_repair_after_publish` to project each online Character.
 
+### Form pool persistence migration
+
+`game_character` gains `form_power`, END-appended with default 0, so the publish disconnects every
+client. A Character that logged out in a Form before the publish enters with that Form's pool empty
+once. An older destination refuses the longer row, so publish every World Shard before Transfers
+resume. No repair or reimport is needed.
+
 ### Cast item migration
 
 `game_pending_cast` gains `cast_item_guid`, END-appended with default 0, which means no cast item.

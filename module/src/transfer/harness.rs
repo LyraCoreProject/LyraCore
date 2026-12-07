@@ -508,6 +508,7 @@ fn fixture_character(guid: u64, name: &str) -> crate::character::Character {
         hide_equipment_flags: 0x0C00,
         pvp_flagged: true,
         pvp_desired: true,
+        form_power: 80,
     }
 }
 
@@ -670,7 +671,7 @@ fn watched_faction_selection_and_clear_cross_with_the_character() {
 fn escrow_from_before_the_watched_column_imports_with_no_selection() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 13);
+    blob.character_row.truncate(blob.character_row.len() - 17);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.watched_faction_index), -1);
@@ -685,7 +686,7 @@ fn escrow_from_before_the_watched_column_imports_with_no_selection() {
 fn escrow_from_before_the_rest_state_column_imports_with_zero_state() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 9);
+    blob.character_row.truncate(blob.character_row.len() - 13);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.rest_state), 0);
@@ -698,7 +699,7 @@ fn escrow_from_before_the_rest_state_column_imports_with_zero_state() {
 fn escrow_from_before_the_drunk_value_column_imports_sober() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 8);
+    blob.character_row.truncate(blob.character_row.len() - 12);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.drunk_value), 0);
@@ -714,7 +715,7 @@ fn escrow_from_before_the_drunk_value_column_imports_sober() {
 fn escrow_from_before_the_hide_equipment_column_imports_with_everything_shown() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 6);
+    blob.character_row.truncate(blob.character_row.len() - 10);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(dst.with_char(GUID, |c| c.hide_equipment_flags), 0);
@@ -735,7 +736,7 @@ fn the_hidden_helm_and_cloak_cross_with_the_character() {
 fn escrow_from_before_the_pvp_columns_imports_unflagged() {
     let src = FakeDb::populated(GUID);
     let mut blob = export(&src, GUID, XFER, DEST);
-    blob.character_row.truncate(blob.character_row.len() - 2);
+    blob.character_row.truncate(blob.character_row.len() - 6);
     let mut dst = FakeDb::new();
     apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
     assert_eq!(
@@ -768,8 +769,32 @@ fn the_drunk_value_crosses_with_the_character() {
 }
 
 #[test]
+fn escrow_from_before_the_form_power_column_imports_with_no_form_pool() {
+    let src = FakeDb::populated(GUID);
+    let mut blob = export(&src, GUID, XFER, DEST);
+    blob.character_row.truncate(blob.character_row.len() - 4);
+    let mut dst = FakeDb::new();
+    apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
+    assert_eq!(dst.with_char(GUID, |c| c.form_power), 0);
+    assert_eq!(
+        dst.with_char(GUID, |c| (c.pvp_flagged, c.pvp_desired)),
+        (true, true)
+    );
+    assert!(dst.has_in_row(XFER));
+}
+
+#[test]
+fn the_own_pool_and_the_form_pool_cross_with_the_character() {
+    let src = FakeDb::populated(GUID);
+    let blob = export(&src, GUID, XFER, DEST);
+    let mut dst = FakeDb::new();
+    apply_import_blob(&mut dst, XFER, wire(&blob)).unwrap();
+    assert_eq!(dst.with_char(GUID, |c| (c.power, c.form_power)), (310, 80));
+}
+
+#[test]
 fn partial_suffix_columns_and_unknown_trailing_columns_refuse_before_import() {
-    for partial_bytes in [3, 4, 5, 7, 10, 12] {
+    for partial_bytes in [1, 2, 3, 7, 8, 9, 11, 14, 16] {
         let src = FakeDb::populated(GUID);
         let mut blob = export(&src, GUID, XFER, DEST);
         blob.character_row

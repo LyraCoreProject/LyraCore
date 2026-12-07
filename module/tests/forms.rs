@@ -7,7 +7,7 @@ use lyracore_package_delta::fixture_ids::RECRUITS_TUNIC;
 use lyracore_package_delta::{packed_form_spell_id, packed_spell_form_id};
 use lyracore_shared::spell::taxonomy::*;
 use serde_json::json;
-use support::{number, ReducerConnection, Row, Standalone};
+use support::{actor, number, ReducerConnection, Row, Standalone};
 
 const WARRIOR: &str = "1";
 const BATTLE_STANCE: u32 = 2457;
@@ -1142,6 +1142,14 @@ fn druid(name: &str) -> (Standalone, ReducerConnection) {
 
 /// A logged-in level 20 Character of `class`.
 fn logged_in(name: &str, class: u8, base_mana: u32) -> (Standalone, ReducerConnection) {
+    let shard = class_fixture(name, class, base_mana);
+    let wire = log_in(&shard, 42);
+    shard.assert_call("debug_set_level", &[DRUID_GUID, "20"]);
+    (shard, wire)
+}
+
+/// A Shard on the virtual clock whose Character 1 is a `class` with level 20 stats.
+fn class_fixture(name: &str, class: u8, base_mana: u32) -> Standalone {
     let shard = fixture(name);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.assert_sql(&format!(
@@ -1176,9 +1184,7 @@ fn logged_in(name: &str, class: u8, base_mana: u32) -> (Standalone, ReducerConne
             ("level", &20u32),
         ],
     );
-    let wire = log_in(&shard, 42);
-    shard.assert_call("debug_set_level", &[DRUID_GUID, "20"]);
-    (shard, wire)
+    shard
 }
 
 /// The shown pool's power type, current and max, and the Reserve Pool's.
@@ -1255,6 +1261,177 @@ fn reserved_mana_survives_logout_in_the_form() {
     let _second = log_in(&shard, 43);
     assert_eq!(shapeshift_spells(&shard), vec![PACKAGE_SHIFT]);
     assert_eq!(pools(&shard), ((RAGE, 0, 1000), (MANA, 700, 1000)));
+}
+
+fn relog(shard: &Standalone) -> ReducerConnection {
+    shard.assert_call("debug_logout_character", &[DRUID_GUID]);
+    log_in(shard, 43)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_druid_logs_back_into_cat_form_with_its_energy_which_then_regenerates() {
+    let (shard, _first) = feral_druid("forms-relog-cat");
+    enter(&shard, CAT_FORM);
+    shard.assert_call("debug_set_power", &[DRUID_GUID, "80"]);
+    let _second = relog(&shard);
+    assert_eq!(shapeshift_spells(&shard), vec![CAT_FORM]);
+    assert_eq!(pools(&shard), ((ENERGY, 80, 100), (MANA, 700, 1000)));
+
+    shard.assert_call("debug_advance_roll_batch", &["100"]);
+    assert_eq!(pools(&shard).0, (ENERGY, 100, 100));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_druid_logs_back_into_bear_form_with_its_rage_which_then_decays() {
+    let (shard, _first) = feral_druid("forms-relog-bear");
+    enter(&shard, BEAR_FORM);
+    shard.assert_call("debug_set_power", &[DRUID_GUID, "400"]);
+    let _second = relog(&shard);
+    assert_eq!(shapeshift_spells(&shard), vec![BEAR_FORM]);
+    assert_eq!(pools(&shard), ((RAGE, 400, 1000), (MANA, 700, 1000)));
+
+    shard.assert_call("debug_advance_roll_batch", &["200"]);
+    let shown = pools(&shard).0;
+    assert!(shown.1 < 400, "rage decays out of combat: {shown:?}");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_debug_spawned_druid_gets_back_its_bear_rage() {
+    let shard = class_fixture("forms-debug-spawn-pool", DRUID, 1000);
+    shard.assert_call("debug_seed_druid_forms", &[]);
+    shard.assert_call("debug_spawn_player_entity", &[DRUID_GUID]);
+    shard.assert_call("debug_set_level", &[DRUID_GUID, "20"]);
+    enter(&shard, BEAR_FORM);
+    shard.assert_call("debug_set_power", &[DRUID_GUID, "400"]);
+    shard.assert_call("debug_logout_character", &[DRUID_GUID]);
+    shard.assert_call("debug_spawn_player_entity", &[DRUID_GUID]);
+    assert_eq!(pools(&shard), ((RAGE, 400, 1000), (MANA, 1000, 1000)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_transfer_carries_the_bear_forms_rage_and_the_reserved_mana() {
+    let source = class_fixture("forms-pool-transfer-source", DRUID, 1000);
+    let destination = class_fixture("forms-pool-transfer-destination", DRUID, 1000);
+    for shard in [&source, &destination] {
+        shard.assert_call("debug_seed_druid_forms", &[]);
+    }
+    source.assert_call("debug_spawn_player_entity", &[DRUID_GUID]);
+    source.assert_call("debug_set_level", &[DRUID_GUID, "20"]);
+    source.assert_call("debug_set_power", &[DRUID_GUID, "700"]);
+    enter(&source, BEAR_FORM);
+    source.assert_call("debug_set_power", &[DRUID_GUID, "400"]);
+
+    source.assert_call(
+        "begin_transfer",
+        &[
+            "509911",
+            &actor(DRUID_GUID),
+            "0",
+            "0",
+            "1200",
+            "1200",
+            "50",
+            "0",
+            "true",
+        ],
+    );
+    let out = source.query_rows("SELECT blob FROM game_transfer_out WHERE transfer_id = 509911");
+    let blob = serde_json::to_string(out[0]["blob"].strip_prefix("0x").unwrap()).unwrap();
+    let system = actor("0");
+    destination.assert_call("import_character_blob", &["509911", &blob, &system]);
+    source.assert_call("confirm_import", &["509911", &system]);
+    source.assert_call("finish_transfer", &["509911", &system]);
+    destination.assert_call("release_transfer", &["509911", &system]);
+    let key = serde_json::to_string(&vec![7u8; 40]).unwrap();
+    destination.assert_call(
+        "establish_session",
+        &["1", &key, r#"{"__identity__":"0x1"}"#],
+    );
+    destination.assert_call("gw_player_world_port", &["1", &actor(DRUID_GUID)]);
+
+    assert_eq!(shapeshift_spells(&destination), vec![BEAR_FORM]);
+    assert_eq!(pools(&destination), ((RAGE, 400, 1000), (MANA, 700, 1000)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_warrior_logs_back_in_with_its_rage_even_when_entry_casts_battle_stance() {
+    let shard = fixture("forms-relog-warrior-rage");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let _first = log_in(&shard, 42);
+    set_rage(&shard, 300);
+    shard.assert_call("debug_logout_character", &[WARRIOR]);
+    shard.assert_sql("DELETE FROM game_aura WHERE target_guid = 1");
+    let _second = log_in(&shard, 43);
+    assert_eq!(shapeshift_spells(&shard), vec![BATTLE_STANCE]);
+    assert_eq!(rage(&shard), 300);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_rogue_logs_back_in_with_its_saved_energy() {
+    let (shard, _first) = logged_in("forms-relog-rogue-energy", ROGUE, 0);
+    shard.assert_call("debug_set_power", &[DRUID_GUID, "30"]);
+    let _second = relog(&shard);
+    assert_eq!(pools(&shard).0, (ENERGY, 30, 100));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_druid_logged_in_hurt_regenerates_on_the_first_tick() {
+    let (shard, _first) = druid("forms-relog-first-tick");
+    shard.assert_call("debug_set_health", &[DRUID_GUID, "100"]);
+    let _second = relog(&shard);
+    let vitals = || {
+        (
+            number::<u32>(&warrior(&shard), "health"),
+            pools(&shard).0 .1,
+        )
+    };
+    assert_eq!(vitals(), (100, 700));
+
+    // Half a second: under the two-second period, so only a tick due at entry lands.
+    shard.assert_call("debug_advance_roll_batch", &["10"]);
+    assert_eq!(
+        vitals(),
+        (101, 715),
+        "one druid tick at zero Spirit: 1 health and 15 mana"
+    );
+}
+
+const VITALITY: u32 = 5090992;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn health_and_mana_above_the_base_max_survive_relog() {
+    let (shard, _first) = druid("forms-relog-raised-max");
+    insert_spell(
+        &shard,
+        VITALITY,
+        "Vitality",
+        (0, 0, 0),
+        &[
+            (A_MOD_STAT, 20, i32::from(STAT_STA), P_STAT_ID),
+            (A_MOD_STAT, 20, i32::from(STAT_INT), P_STAT_ID),
+        ],
+    );
+    cast(&shard, VITALITY);
+    shard.assert_call("debug_set_health", &[DRUID_GUID, "520"]);
+    shard.assert_call("debug_set_power", &[DRUID_GUID, "1020"]);
+    let _second = relog(&shard);
+    let unit = warrior(&shard);
+    assert_eq!(
+        (
+            number::<u32>(&unit, "health"),
+            number::<u32>(&unit, "max_health")
+        ),
+        (520, 520)
+    );
+    assert_eq!(pools(&shard).0, (MANA, 1020, 1020));
 }
 
 #[test]

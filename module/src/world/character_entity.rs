@@ -1,8 +1,9 @@
 use lyracore_shared::{constants, packing};
 use spacetimedb::ReducerContext;
 
-use crate::{game_active_taxi_flight, game_race_info, Character, WorldEntity};
+use crate::{game_active_taxi_flight, game_race_info, game_world_entity, Character, WorldEntity};
 
+/// Builds the body with fresh vitals; `restore_vitals` brings back the saved ones after insertion.
 pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -> WorldEntity {
     let level = character.level as u32;
     let power_type = packing::power_type::for_class(character.class);
@@ -81,22 +82,37 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
             | lyracore_shared::constants::unit_flags::REMOVE_CLIENT_CONTROL;
     }
     crate::stats::apply_level_stats(ctx, &mut entity, character.race, character.class, level);
-    // Persisted health zero means uninitialized; ghosts retain their separate death state.
-    entity.health = if character.health == 0 {
-        entity.max_health
-    } else {
-        character.health.clamp(1, entity.max_health)
-    };
-    entity.power = if character.health != 0 && power_type == packing::power_type::MANA {
-        character.power.min(entity.max_power)
-    } else {
-        crate::stats::starting_power(power_type, entity.max_power)
-    };
+    entity.health = entity.max_health;
+    entity.power = crate::stats::starting_power(power_type, entity.max_power);
     crate::form::stamp_entering_form(ctx, &mut entity);
     (entity.swing_time_ms, entity.off_hand_swing_time_ms) =
         crate::combat::visible_swing_times(ctx, &entity);
     entity.ranged_swing_time_ms = crate::combat::visible_ranged_swing_time(ctx, &entity);
     entity
+}
+
+/// Call after world entry's Auras and gear have set each max: docs/schema.md#saved-vitals.
+pub(crate) fn restore_vitals(ctx: &ReducerContext, character: &Character) {
+    crate::spell::recompute_vitals(ctx, character.guid);
+    // Health zero marks a row never saved from the world.
+    if character.health == 0 {
+        return;
+    }
+    let Some(mut entity) = ctx.db.game_world_entity().guid().find(character.guid) else {
+        return;
+    };
+    let entered = (entity.health, entity.power, entity.reserve_power);
+    if !entity.dead {
+        entity.health = character.health.min(entity.max_health);
+    }
+    entity.restore_pools(character.power, character.form_power);
+    if (entity.health, entity.power, entity.reserve_power) != entered {
+        entity = entity.update(ctx);
+    }
+    // vmangos regenerates on a Character's first update in the world.
+    if entity.regeneration_pending {
+        crate::combat::regenerate_at_once(ctx, &entity);
+    }
 }
 
 #[cfg(test)]

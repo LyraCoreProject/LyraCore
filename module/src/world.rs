@@ -19,7 +19,7 @@ mod position;
 pub(crate) mod power_pool;
 mod simulation;
 
-pub(crate) use character_entity::build_player_entity;
+pub(crate) use character_entity::{build_player_entity, restore_vitals};
 pub(crate) use placement::MoveClock;
 pub(crate) use plausibility::{score_and_log_movement, MovementDelta};
 pub(crate) use position::{

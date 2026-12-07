@@ -294,6 +294,7 @@ pub(crate) fn restore_sessionless_body(
     let resume_paused = crate::pvp::countdown_paused(ctx, character_guid);
     crate::pvp::enter_world(ctx, &character, &mut entity, resume_paused);
     entity.insert(ctx);
+    crate::world::restore_vitals(ctx, &character);
     ctx.db.game_creature_spline().guid().delete(character_guid);
     crate::pvp::landed(ctx, character_guid);
     ctx.db.game_world_entity().guid().find(character_guid)
