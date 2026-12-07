@@ -611,17 +611,18 @@ fn store_item(
     owned.retain(|item| item.guid != src.guid);
     let property = src.random_property_id;
     let mut order = match room {
-        Room::Anywhere => placement_in(ctx, player_guid, &owned, &template, property).in_order(),
-        Room::Bag(bag) => placement_in(ctx, player_guid, &owned, &template, property)
+        Room::Anywhere => placement_in(ctx, player_guid, &owned, &template, None).in_order(),
+        Room::Bag(bag) => placement_in(ctx, player_guid, &owned, &template, None)
             .named_first(|slot| in_named_bag(bag, slot)),
-        Room::Bank => bank_placement(ctx, &owned, &template, property).in_order(),
+        Room::Bank => bank_placement(ctx, &owned, &template).in_order(),
     };
-    // apply_item_move refuses a move onto a stack offered in an open trade.
+    // apply_item_move merges only a matching property, and refuses a stack offered in a trade.
     let offered = crate::trade::offered_items(ctx, player_guid);
     order.retain(|slot| {
-        !owned
+        owned
             .iter()
-            .any(|held| held.slot == *slot && offered.contains(&held.guid))
+            .filter(|held| held.slot == *slot)
+            .all(|held| held.random_property_id == property && !offered.contains(&held.guid))
     });
     let destinations = fill_slots(
         order,
@@ -689,7 +690,7 @@ pub(super) fn stack_in(owned: &[ItemInstance], slot: u8) -> u32 {
         .map_or(0, |held| held.stack_count)
 }
 
-/// Splits `count` over `order` by what each `held` stack lacks of `max_stack`; none if it won't fit.
+/// Splits `count` over `order` by what each `held` stack lacks of `max_stack`; none if too much.
 pub(super) fn fill_slots(
     order: impl IntoIterator<Item = u8>,
     held: impl Fn(u8) -> u32,
@@ -938,11 +939,11 @@ fn free_slots_for(
         .collect()
 }
 
-/// The partial stacks `item` tops up, in vmangos `CanStoreItem` order; never equipment or bank.
+/// The partial stacks `item` tops up in `CanStoreItem` order, of `random_property_id` if given.
 fn partial_stacks_for(
     owned: &[ItemInstance],
     item: &crate::ItemTemplate,
-    random_property_id: u32,
+    random_property_id: Option<u32>,
     bag: impl Fn(u32) -> Option<crate::ItemTemplate>,
 ) -> Vec<u8> {
     let mut order: Vec<u8> = (KEYRING_SLOT_START..KEYRING_SLOT_END)
@@ -964,7 +965,7 @@ fn partial_stacks_for(
         owned.iter().any(|held| {
             held.slot == *slot
                 && held.entry == item.entry
-                && held.random_property_id == random_property_id
+                && random_property_id.is_none_or(|property| held.random_property_id == property)
                 && (1..max_stack).contains(&held.stack_count)
         })
     });
@@ -995,7 +996,7 @@ impl Placement {
 pub(super) fn placement_for(
     owned: &[ItemInstance],
     item: &crate::ItemTemplate,
-    random_property_id: u32,
+    random_property_id: Option<u32>,
     level: u32,
     bag: impl Fn(u32) -> Option<crate::ItemTemplate>,
 ) -> Placement {
@@ -1011,7 +1012,7 @@ pub(super) fn placement_in(
     owner_guid: u64,
     owned: &[ItemInstance],
     item: &crate::ItemTemplate,
-    random_property_id: u32,
+    random_property_id: Option<u32>,
 ) -> Placement {
     let level =
         crate::helpers::acting_entity_by_guid(ctx, owner_guid).map_or(1, |entity| entity.level);
@@ -1037,7 +1038,6 @@ fn bank_placement(
     ctx: &ReducerContext,
     owned: &[ItemInstance],
     item: &crate::ItemTemplate,
-    random_property_id: u32,
 ) -> Placement {
     let max_stack = item.max_stack.max(1);
     let partial = (BANK_SLOT_START..=BANK_SLOT_END_INCL)
@@ -1045,7 +1045,6 @@ fn bank_placement(
             owned.iter().any(|held| {
                 held.slot == *slot
                     && held.entry == item.entry
-                    && held.random_property_id == random_property_id
                     && (1..max_stack).contains(&held.stack_count)
             }) && merges_into(ctx, owned, *slot)
         })

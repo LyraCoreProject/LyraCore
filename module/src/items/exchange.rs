@@ -190,7 +190,7 @@ impl ItemStoragePlan {
             force_soulbound,
             preselected_property,
             || select_property(ctx, template),
-            |items, property| placement_in(ctx, character_guid, items, template, property),
+            |items, property| placement_in(ctx, character_guid, items, template, Some(property)),
         )
     }
 
@@ -329,7 +329,7 @@ impl ItemStoragePlan {
     ) -> Result<u8, super::economy::BuyRefusal> {
         use lyracore_protocol::messages::vanilla::InventoryResult;
         let property = select_property(ctx, template)?;
-        let slots = self.purchase_slots(ctx, template, property, bag, slot)?;
+        let slots = self.purchase_slots(ctx, template, bag, slot)?;
         let destinations = fill_slots(
             slots,
             |slot| stack_in(&self.items, slot),
@@ -354,7 +354,6 @@ impl ItemStoragePlan {
         &self,
         ctx: &ReducerContext,
         template: &ItemTemplate,
-        property: u32,
         bag: u8,
         slot: u8,
     ) -> Result<Vec<u8>, super::economy::BuyRefusal> {
@@ -406,7 +405,7 @@ impl ItemStoragePlan {
                 }
             }
         }
-        let placement = placement_in(ctx, self.character_guid, &self.items, template, property);
+        let placement = placement_in(ctx, self.character_guid, &self.items, template, None);
         Ok(explicit
             .into_iter()
             .chain(placement.named_first(|slot| in_named_bag(bag, slot)))
@@ -466,13 +465,8 @@ impl ItemStoragePlan {
         item: &ItemInstance,
     ) -> Result<bool, ActionRefusal> {
         let max_stack = template.max_stack.max(1);
-        let placement = placement_in(
-            ctx,
-            self.character_guid,
-            &self.items,
-            template,
-            item.random_property_id,
-        );
+        // vmangos Item::CanBeMergedPartlyWith compares no random property.
+        let placement = placement_in(ctx, self.character_guid, &self.items, template, None);
         let partials = self.stacks_in(&placement.partial);
         let mut count = item.stack_count;
         let remaining = partials.iter().fold(count, |left, &index| {
@@ -764,7 +758,7 @@ mod tests {
     }
 
     fn no_bags(items: &[ItemInstance], template: &ItemTemplate, property: u32) -> Placement {
-        placement_for(items, template, property, 1, |_| None)
+        placement_for(items, template, Some(property), 1, |_| None)
     }
 
     #[test]
@@ -1023,7 +1017,7 @@ mod tests {
             false,
             None,
             || Ok(0),
-            |items, property| placement_for(items, &template, property, 1, bag),
+            |items, property| placement_for(items, &template, Some(property), 1, bag),
         )
         .unwrap();
         let counts: Vec<_> = plan
