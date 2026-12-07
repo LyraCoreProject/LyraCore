@@ -109,7 +109,7 @@ pub(super) fn raid_info(
             Some(RaidInfo {
                 map: Map::try_from(map_id).ok()?,
                 reset_time: seconds,
-                instance_id: instance_id as u32,
+                instance_id: u32::try_from(instance_id).ok()?,
             })
         })
         .collect();

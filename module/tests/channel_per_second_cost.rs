@@ -44,6 +44,17 @@ enum Holders {
 
 /// The channel lands at the virtual clock's start; an Aura pass follows each second.
 fn stage(name: &str, health: u32, attributes_ex_2: u32, holders: Holders) -> Standalone {
+    stage_after(name, health, attributes_ex_2, holders, 0)
+}
+
+/// As `stage`, with the channel landing `delay_ms` after the virtual clock's start.
+fn stage_after(
+    name: &str,
+    health: u32,
+    attributes_ex_2: u32,
+    holders: Holders,
+    delay_ms: u32,
+) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
@@ -118,6 +129,9 @@ fn stage(name: &str, health: u32, attributes_ex_2: u32, holders: Holders) -> Sta
         "UPDATE game_world_entity SET target_guid = {target} WHERE guid = {CHARACTER}"
     ));
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    if delay_ms > 0 {
+        advance_ms(&shard, delay_ms);
+    }
     shard.assert_call(
         "debug_force_cast_at",
         &[
@@ -295,6 +309,31 @@ fn a_channel_fizzles_when_health_no_longer_exceeds_its_per_second_cost() {
         .map(|row| row["failure_reason"].clone())
         .collect();
     assert_eq!(interrupts, [FIZZLE]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_channel_pays_as_its_periodic_effect_ticks_between_aura_passes() {
+    let shard = stage_after(
+        "channel-per-second-cost-on-tick",
+        1_000,
+        0,
+        Holders::CasterAndFriend,
+        500,
+    );
+
+    advance_ms(&shard, 950);
+    assert_eq!(health(&shard), 1_000, "the pass at 1 s charges nothing");
+    advance_ms(&shard, 50);
+    assert_eq!(
+        health(&shard),
+        990,
+        "vmangos charges each holder a second after the channel starts"
+    );
+    advance_ms(&shard, 500);
+    assert_eq!(health(&shard), 990, "the pass at 2 s charges nothing more");
+    advance_ms(&shard, 500);
+    assert_eq!(health(&shard), 980);
 }
 
 #[test]

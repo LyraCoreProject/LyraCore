@@ -20,7 +20,7 @@ status = "unverified"
 [[deliberate_deviations]]
 id = "raid_reset_epoch_phase"
 result = "Each raid map resets every reset_delay days at 04:00 UTC counted from the Unix epoch, so the seven-day raids reset on Thursdays and the three-day raids every third day from it. The Reference Server counts its periods from the first time it starts."
-reason = "Every Shard of a Realm, and every Realm, keeps the same schedule without stored state. Only the phase differs."
+reason = "Every Shard of a Realm, and every Realm, agrees on the schedule. Only the phase differs."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
 
 [[known_gaps]]
@@ -84,13 +84,13 @@ symbol = "instance_removal_standing"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "On a split Realm the Instance Shard admission carries the Character's binding but not its Raid Lockout, so a lockout does not take a remote entry to its saved run. A remote entry refused for a full run gets \"Unable to enter that dungeon\" instead of SMSG_TRANSFER_ABORTED with TRANSFER_ABORT_MAX_PLAYERS, and admissions still in flight do not count toward the player limit."
-path = "module/src/instance.rs"
-symbol = "admit_existing_party_instance"
+description = "On a split Realm a raid entry reaches the Instance Shard through its admission, and the Character's Raid Lockouts stay on its own Shard. A lockout does not take the Character to its saved run there, and entering a saved run through the admission gives no lockout; only a boss kill on that Shard does. A remote entry refused for a full run gets \"Unable to enter that dungeon\" instead of SMSG_TRANSFER_ABORTED with TRANSFER_ABORT_MAX_PLAYERS, and admissions still in flight do not count toward the player limit. A lockout does not record its Shard, so with several Instance hosts for one raid map a lockout carried to another host names that host's run with the same id."
+path = "module/src/native/instance_shard.rs"
+symbol = "admit"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[known_gaps]]
-description = "vmangos DungeonMap::BindPlayerOrGroupOnEnter locks an entrant to a saved run only when its Group's bind to the run is permanent, which PermBindAllPlayers gives only when the leader stands inside at the kill. LyraCore locks every entrant of a saved run."
+description = "vmangos DungeonMap::BindPlayerOrGroupOnEnter locks an entrant to a saved run only when its Group's bind to the run is permanent: PermBindAllPlayers makes it so only when the leader stands inside at the kill, and Player::ConvertInstancesToGroup copies the leader's permanent bind when the Group forms or the leader changes. LyraCore locks every entrant of a saved run."
 path = "module/src/raid_lockout.rs"
 symbol = "lock_on_entry"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
@@ -102,14 +102,43 @@ symbol = "instance_full"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
 [[known_gaps]]
-description = "A map with player_limit 0 admits everyone. vmangos DungeonMap::CanEnter admits only a GM there. Only the Emerald Dream (169) has a 0 limit, and no entrance leads to it."
+description = "A map with player_limit 0 admits everyone. vmangos DungeonMap::CanEnter admits only a GM there. The instanced maps 29, 44, 169 and 269 have a 0 limit, and no Area Trigger leads to any of them."
 path = "module/src/instance.rs"
 symbol = "instance_full"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Map.cpp"
 
+[[known_gaps]]
+description = "vmangos Player::SendSavedInstances sends SMSG_UPDATE_INSTANCE_OWNERSHIP, and SMSG_UPDATE_LAST_INSTANCE for each permanent bind, after SMSG_NEW_WORLD on every far teleport. LyraCore sends neither."
+path = "module/src/native/instance.rs"
+symbol = "replay"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "When a saved run is gone from its Shard, its Raid Lockouts route nowhere and their holders enter a fresh run with every boss alive, so they can kill those bosses again before the reset. vmangos keeps the save and loads the map again from it."
+path = "module/src/instance.rs"
+symbol = "resolve_or_create_instance"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
+
+[[known_gaps]]
+description = "An unsaved raid run is reaped 30 minutes after it empties, so its dead creatures return. vmangos keeps a raid's persistent state, with its dead creatures, until the map's reset while a Character keeps a bind to it."
+path = "module/src/instance.rs"
+symbol = "reap_instances"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
+
+[[known_gaps]]
+description = "A saved run stays loaded, with its whole population, until its map's Raid Reset, up to seven days, because the reaper skips it. vmangos unloads the map 30 minutes after it empties and keeps only the save."
+path = "module/src/instance.rs"
+symbol = "reap_instances"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/MapPersistentStateMgr.cpp"
+
 [[tests]]
 path = "module/tests/raid_lockout.rs"
 function = "a_boss_kill_locks_the_raid_inside_to_its_run_until_the_maps_reset"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "a_new_leader_takes_the_group_off_its_saved_run_and_brings_its_own"
 rung = "durable_module"
 
 [[tests]]

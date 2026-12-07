@@ -535,8 +535,16 @@ pub(crate) fn teleport(
     instance_id: u64,
     pose: [f32; 4],
 ) -> Result<(), crate::actor::ActionRefusal> {
+    // Another Shard's run may share this id, so only an arrival on this Shard takes a lockout.
+    let local_run = instance_id != 0
+        && crate::native::directory::transfer_destination(ctx, player_guid, map_id, instance_id)
+            .is_none();
     leap(ctx, player_guid, map_id, instance_id, pose)?;
     crate::pvp::landed(ctx, player_guid);
+    // vmangos `DungeonMap::Add` binds an arrival after `CanEnter`, so a refused entry binds nothing.
+    if local_run {
+        crate::raid_lockout::lock_on_entry(ctx, player_guid, map_id, instance_id);
+    }
     Ok(())
 }
 

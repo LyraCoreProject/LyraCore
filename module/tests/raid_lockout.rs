@@ -16,6 +16,7 @@ const INVITE: &str = "0";
 const ACCEPT: &str = "1";
 const LEAVE: &str = "3";
 const RAID_CONVERT: &str = "6";
+const SET_LEADER: &str = "7";
 
 const SECOND: i64 = 1_000_000;
 /// Thursday 2027-07-01 04:00 UTC. Molten Core resets every seven days at 04:00 UTC, and the Unix
@@ -251,13 +252,16 @@ fn a_boss_kill_locks_the_raid_inside_to_its_run_until_the_maps_reset() {
         "a Character locked to the run stays in it outside the Group"
     );
 
-    join(&shard, 1, newcomer);
-    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    join(&shard, newcomer, 1);
+    group_op(&shard, RAID_CONVERT, newcomer, 0, 0);
+    enter(&shard, newcomer, TO_MOLTEN_CORE);
+    let (_, groups_run) = standing(&shard, newcomer);
+    assert_ne!(groups_run, run, "the new Raid's leader holds no lockout");
     enter(&shard, 1, TO_MOLTEN_CORE);
     assert_eq!(
         standing(&shard, 1),
         (MOLTEN_CORE, run),
-        "the lockout takes its holder back to the saved run, not to a fresh one"
+        "the lockout takes its holder back to the saved run, not to the Group's run"
     );
 
     let mut wire = session(&shard, 1);
@@ -284,6 +288,56 @@ fn a_boss_kill_locks_the_raid_inside_to_its_run_until_the_maps_reset() {
             .collect::<Vec<_>>(),
         [vec![RAID_INSTANCE_WARNING_HOURS, MOLTEN_CORE, 3_600]],
         "an hour before the reset the raid inside is warned"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_new_leader_takes_the_group_off_its_saved_run_and_brings_its_own() {
+    let shard = realm("raid-lockout-leader");
+    let raider = create_character(&shard, "1", "Raider");
+    let heir = create_character(&shard, "1", "Heir");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    enter(&shard, raider, TO_MOLTEN_CORE);
+    let (_, saved) = standing(&shard, 1);
+    kill_boss(&shard, 1);
+    join(&shard, 1, heir);
+    let group = shard.query_rows("SELECT group_id FROM game_group")[0]["group_id"].clone();
+    let owner = |run: u64| {
+        let row = shard
+            .query_rows(&format!(
+                "SELECT party_id, holder_guid FROM game_instance WHERE instance_id = {run}"
+            ))
+            .remove(0);
+        (row["party_id"].clone(), number::<u64>(&row, "holder_guid"))
+    };
+    assert_eq!(owner(saved), (group.clone(), 0));
+
+    group_op(&shard, SET_LEADER, 1, heir, 0);
+    assert_eq!(
+        owner(saved),
+        ("0".to_owned(), 0),
+        "vmangos Group::_setLeader drops the saved run and gives it to no one"
+    );
+    enter(&shard, heir, TO_MOLTEN_CORE);
+    let (_, fresh) = standing(&shard, heir);
+    assert_ne!(
+        fresh, saved,
+        "a leader without a lockout leads into a fresh run"
+    );
+
+    group_op(&shard, SET_LEADER, heir, 1, 0);
+    assert_eq!(
+        owner(saved),
+        (group, 0),
+        "the new leader's lockout becomes the Group's run"
+    );
+    assert_eq!(
+        owner(fresh),
+        ("0".to_owned(), heir),
+        "the old leader keeps the run it led, as for a solo run"
     );
 }
 

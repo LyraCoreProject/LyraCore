@@ -256,7 +256,9 @@ pub(crate) fn enter_sessionless_areatrigger(
     } else {
         0
     };
-    if destination_instance != expected_instance {
+    let locked = crate::raid_lockout::locked_run(ctx, character_guid, expected_map)
+        .is_some_and(|run| run == destination_instance);
+    if destination_instance != expected_instance && !locked {
         return Err(ActionRefusal::new(
             ActionRefusalKind::OtherPartition,
             "AreaTrigger resolves to a different party instance",

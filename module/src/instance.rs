@@ -443,7 +443,7 @@ pub(crate) fn run_is_theirs(
 }
 
 const MAP_TYPE_CONTINENT: u32 = 0;
-const MAP_TYPE_RAID: u32 = 2;
+pub(crate) const MAP_TYPE_RAID: u32 = 2;
 
 pub(crate) fn is_instanceable(ctx: &ReducerContext, map_id: u32) -> bool {
     ctx.db
@@ -574,19 +574,38 @@ pub(crate) fn hand_runs_to_leader(
         return;
     };
     let mut changed = false;
+    let locked = crate::raid_lockout::locked_runs(ctx, leader);
     if let Some(previous) = previous_leader.filter(|previous| *previous != leader) {
         let runs: Vec<_> = ctx
             .db
             .game_instance()
             .by_party()
             .filter(&group_id)
-            .filter(|run| !run.reset_requested && solo_run_of(ctx, leader, run.map_id).is_some())
+            .filter(|run| !run.reset_requested)
             .collect();
         for run in runs {
-            let keeps_it = crate::helpers::character_by_guid(ctx, previous).is_some()
+            // vmangos `Group::_setLeader` drops the Group's saved runs and gives them to no one.
+            let saved = crate::raid_lockout::keeps_run(ctx, run.instance_id);
+            let leader_holds = locked.contains(&(run.map_id, run.instance_id));
+            let leader_elsewhere = locked
+                .iter()
+                .any(|(map, id)| *map == run.map_id && *id != run.instance_id);
+            if leader_holds
+                || !(saved || leader_elsewhere || solo_run_of(ctx, leader, run.map_id).is_some())
+            {
+                continue;
+            }
+            let keeps_it = !saved
+                && crate::helpers::character_by_guid(ctx, previous).is_some()
                 && solo_run_of(ctx, previous, run.map_id).is_none();
             release_run(ctx, run, keeps_it.then_some(previous));
             changed = true;
+        }
+    }
+    // vmangos `Player::ConvertInstancesToGroup`: the leader's saved runs become the Group's.
+    for (map_id, instance_id) in locked {
+        if live_instance_for(ctx, instance_id, map_id).is_some() {
+            changed |= adopt_instance_for_party(ctx, instance_id, group_id);
         }
     }
     for run in solo_runs_of(ctx, leader) {
@@ -698,10 +717,11 @@ pub(crate) fn resolve_or_create_instance(
             id
         }
     };
-    crate::raid_lockout::lock_on_entry(ctx, character_guid, target_map, id);
     Ok(id)
 }
 
+/// A Raid Lockout takes the Character to its saved run instead, as `resolve_or_create_instance`
+/// does.
 pub(crate) fn admit_existing_party_instance(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -710,6 +730,21 @@ pub(crate) fn admit_existing_party_instance(
 ) -> Result<u64, String> {
     let group = crate::group::group_of(ctx, character_guid)
         .ok_or("Character has no party for the expected instance")?;
+    if let Some(locked) = crate::raid_lockout::locked_run(ctx, character_guid, target_map)
+        .filter(|id| live_instance_for(ctx, *id, target_map).is_some())
+    {
+        if instance_full(ctx, character_guid, target_map, locked) {
+            return Err(EntryRefusal::Full.to_string());
+        }
+        bind_character(
+            ctx,
+            character_guid,
+            locked,
+            target_map,
+            ctx.database_identity(),
+        );
+        return Ok(locked);
+    }
     live_instance_for(ctx, expected_instance, target_map)
         .ok_or("expected party instance is unavailable")?;
     if instance_full(ctx, character_guid, target_map, expected_instance) {
@@ -725,7 +760,6 @@ pub(crate) fn admit_existing_party_instance(
         target_map,
         ctx.database_identity(),
     );
-    crate::raid_lockout::lock_on_entry(ctx, character_guid, target_map, expected_instance);
     Ok(expected_instance)
 }
 

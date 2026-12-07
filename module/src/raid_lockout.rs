@@ -3,7 +3,7 @@
 use lyracore_shared::constants::creature_traits;
 use spacetimedb::{log, reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
 
-use crate::{game_creature_template, game_map, game_world_entity, WorldEntity};
+use crate::{game_creature_template, game_map, game_world_entity, GameMap, WorldEntity};
 
 const DAY_MICROS: i64 = 86_400_000_000;
 /// vmangos `Instance.ResetTimeHour` default 4, read on whole UTC days.
@@ -12,7 +12,6 @@ const RESET_HOUR_MICROS: i64 = 4 * 3_600_000_000;
 const RESET_NOTICES_SECS: [i64; 4] = [3_600, 900, 300, 60];
 /// vmangos resets a map at its INFORM_LAST notice, a minute before the time the client shows.
 const RESET_LEAD_MICROS: i64 = 60_000_000;
-const MAP_TYPE_RAID: u32 = 2;
 
 #[table(
     accessor = game_raid_lockout,
@@ -101,13 +100,18 @@ fn now_micros(ctx: &ReducerContext) -> i64 {
 }
 
 /// The reset period of a raid map; maps without one never reset, as in vmangos.
+fn period_of(map: &GameMap) -> Option<u32> {
+    (map.map_type == crate::instance::MAP_TYPE_RAID && map.reset_delay > 0)
+        .then_some(map.reset_delay)
+}
+
 fn reset_days(ctx: &ReducerContext, map_id: u32) -> Option<u32> {
     ctx.db
         .game_map()
         .id()
         .find(map_id)
-        .filter(|map| map.map_type == MAP_TYPE_RAID && map.reset_delay > 0)
-        .map(|map| map.reset_delay)
+        .as_ref()
+        .and_then(period_of)
 }
 
 fn arm(ctx: &ReducerContext, row: RaidResetSchedule, now: i64) {
@@ -156,8 +160,7 @@ pub(crate) fn arm_reset_schedules(ctx: &ReducerContext) -> u64 {
         .db
         .game_map()
         .iter()
-        .filter(|map| map.map_type == MAP_TYPE_RAID && map.reset_delay > 0)
-        .map(|map| (map.id, map.reset_delay))
+        .filter_map(|map| Some((map.id, period_of(&map)?)))
         .collect();
     let mut armed = 0;
     for (map_id, days) in maps {
@@ -324,13 +327,22 @@ pub(crate) fn lock_on_entry(ctx: &ReducerContext, guid: u64, map_id: u32, instan
 
 /// The run the Character's Raid Lockout of the map names.
 pub(crate) fn locked_run(ctx: &ReducerContext, guid: u64, map_id: u32) -> Option<u64> {
+    locked_runs(ctx, guid)
+        .into_iter()
+        .find(|(map, _)| *map == map_id)
+        .map(|(_, run)| run)
+}
+
+/// Each map and run that the Character's unlapsed Raid Lockouts name.
+pub(crate) fn locked_runs(ctx: &ReducerContext, guid: u64) -> Vec<(u32, u64)> {
     let now = now_micros(ctx);
     ctx.db
         .game_raid_lockout()
         .by_character()
         .filter(&guid)
-        .find(|lockout| lockout.map_id == map_id && !lapsed(lockout.reset_at_micros, now))
-        .map(|lockout| lockout.instance_id)
+        .filter(|lockout| !lapsed(lockout.reset_at_micros, now))
+        .map(|lockout| (lockout.map_id, lockout.instance_id))
+        .collect()
 }
 
 pub(crate) fn holds_lockout(ctx: &ReducerContext, guid: u64, instance_id: u64) -> bool {
