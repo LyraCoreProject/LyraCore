@@ -92,6 +92,8 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::Charmed => code::CHARMED,
         R::TargetLevelTooHigh => code::HIGHLEVEL,
         R::CantBeCharmed => code::CANT_BE_CHARMED,
+        R::AlreadyOpen => code::ALREADY_OPEN,
+        R::LowCastLevel => code::LOW_CASTLEVEL,
         R::NoMountsAllowed => code::NO_MOUNTS_ALLOWED,
     }
 }
@@ -185,7 +187,7 @@ fn open_lock(
     }
 }
 
-fn route_for(header: Option<&Spell>, effects: &[crate::SpellEffect]) -> Route {
+fn route_for(header: Option<&Spell>, effects: &[crate::SpellEffect], names_item: bool) -> Route {
     if header.is_some_and(|row| row.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT != 0) {
         Route::Ranged
     } else if let Some(effect) = effects
@@ -199,7 +201,7 @@ fn route_for(header: Option<&Spell>, effects: &[crate::SpellEffect]) -> Route {
         }
     } else if effects.iter().any(|row| row.kind == E_FISH) {
         Route::Fish
-    } else if effects.iter().any(|row| row.kind == E_OPEN_LOCK) {
+    } else if !names_item && effects.iter().any(|row| row.kind == E_OPEN_LOCK) {
         Route::OpenLock
     } else {
         Route::Ordinary
@@ -232,20 +234,21 @@ pub(super) fn receive(
         .get_unit()
         .map_or(0, |target| target.unit_target.guid());
     refuse_before_start(ctx, guid, spell, header.as_ref(), &request.targets)?;
-    let route = route_for(header.as_ref(), &effects);
+    let names_item = matches!(
+        request.targets.target_flags.get_item(),
+        Some(ItemTarget::Item { .. })
+    );
+    let route = route_for(header.as_ref(), &effects, names_item);
     let dest = request
         .targets
         .target_flags
         .get_dest_location()
         .map(|dest| (dest.destination.x, dest.destination.y, dest.destination.z));
-    let enchants_temporarily = effects
+    // These carry their item through the cast; any other item-target spell takes the short path.
+    let casts_on_item = effects
         .iter()
-        .any(|row| row.kind == E_ENCHANT_ITEM_TEMPORARY);
-    let targets_item = !enchants_temporarily
-        && matches!(
-            request.targets.target_flags.get_item(),
-            Some(ItemTarget::Item { .. })
-        );
+        .any(|row| row.kind == E_ENCHANT_ITEM_TEMPORARY || (names_item && row.kind == E_OPEN_LOCK));
+    let targets_item = !casts_on_item && names_item;
     let mut prelude = Vec::new();
     let mut timed_opening = false;
     if matches!(route, Route::Ordinary)
@@ -293,7 +296,7 @@ pub(super) fn receive(
                 open_lock(ctx, &caster, spell, &request.targets).map(|timed| timed_opening = timed)
             }
             Route::Ordinary => {
-                if enchants_temporarily {
+                if casts_on_item {
                     let item = item_target(ctx, guid, request).map_err(|refusal| {
                         CastGateRefusal::other(CastRefusalReason::ItemGone, String::from(refusal))
                     })?;
@@ -460,6 +463,8 @@ mod tests {
             (R::Charmed, 0x14),
             (R::TargetLevelTooHigh, 0x20),
             (R::CantBeCharmed, 0x0B),
+            (R::AlreadyOpen, 0x06),
+            (R::LowCastLevel, 0x2C),
             (R::NoMountsAllowed, 0x4B),
         ] {
             assert_eq!(cast_result(reason), code, "{reason:?}");

@@ -113,7 +113,9 @@ cast_refusal_reasons! {
     Charmed = 45,
     TargetLevelTooHigh = 46,
     CantBeCharmed = 47,
-    NoMountsAllowed = 48,
+    AlreadyOpen = 48,
+    LowCastLevel = 49,
+    NoMountsAllowed = 50,
 }
 
 impl CastRefusalReason {
