@@ -114,6 +114,7 @@ pub(crate) fn pass_decay(ctx: &ReducerContext) -> usize {
                 }
             };
             spawn.despawn_at = crate::time::timer_never(ctx);
+            // A pool place rolls here, at decay; its winner takes the respawn armed above.
             crate::creatures::population::reroll_dead_members_place(ctx, &mut spawn);
             spawns.guid().update(spawn);
         }

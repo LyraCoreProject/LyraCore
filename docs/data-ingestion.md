@@ -289,9 +289,9 @@ come from the `events` family.
 Creature pools retain supported count limits and chances. Nested or mixed memberships the Module
 cannot express stay inactive with Compatibility Manifest findings.
 The Module selects an initial population from that metadata. An open-world creature pool rolls a
-place again at each member's respawn, so the place moves among the pool's positions. Selections
-otherwise last until reimport, Instance teardown or a [Game Event](schema.md#game-events) that moves
-them. Groups with world-state conditions remain dormant. A member's spawn shows or hides with its
+place again as each member's corpse goes, and the winner comes up at that member's respawn time, so
+the place moves among the pool's positions. Selections otherwise last until reimport, Instance
+teardown or a [Game Event](schema.md#game-events) that moves them. Groups with world-state conditions remain dormant. A member's spawn shows or hides with its
 Game Events, see [Game events](schema.md#game-events). Conditional squad positions with no SQL entry
 choices remain inspectable source rows with entry zero and never become live entities.
 

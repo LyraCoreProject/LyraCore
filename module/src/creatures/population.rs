@@ -232,7 +232,8 @@ fn choose_index(len: usize, draw: &mut impl FnMut() -> u64) -> usize {
 
 /// One roll for a place of a pool with `limit` places (vmangos `PoolGroup::RollOne`). A one-place
 /// pool takes its chanced members' shares off one roll and picks evenly among the others only when
-/// none of them wins. A kept-out member never wins, but its share still counts.
+/// none of them wins. A kept-out member never wins, but its share still counts, so a roll can miss
+/// and leave the place empty until the next one.
 fn roll_one<'a>(
     limit: u32,
     members: &'a [Member],
@@ -255,16 +256,6 @@ fn roll_one<'a>(
     (!equal.is_empty()).then(|| equal[choose_index(equal.len(), draw)])
 }
 
-/// A roll for an empty place. A miss takes the first free member: the Reference Server leaves the
-/// place empty, and nothing here would roll it again.
-fn fill_one<'a>(
-    limit: u32,
-    members: &'a [Member],
-    draw: &mut impl FnMut() -> u64,
-) -> Option<&'a Member> {
-    roll_one(limit, members, draw).or_else(|| members.iter().find(|member| !member.kept_out))
-}
-
 fn assignment(member: &Member, draw: &mut impl FnMut() -> u64) -> PopulationAssignment {
     PopulationAssignment {
         source_guid: member.guid,
@@ -282,7 +273,7 @@ fn select_pool(
     draw: &mut impl FnMut() -> u64,
 ) -> Vec<PopulationAssignment> {
     let chosen: Vec<&Member> = if limit == 1 {
-        fill_one(limit, members, draw).into_iter().collect()
+        roll_one(limit, members, draw).into_iter().collect()
     } else {
         let mut eligible: Vec<&Member> = members.iter().filter(|member| !member.kept_out).collect();
         for index in (1..eligible.len()).rev() {
@@ -465,6 +456,20 @@ pub(crate) fn entry_for_spawn(ctx: &ReducerContext, spawn: &CreatureSpawn) -> Op
     entry
 }
 
+pub(crate) fn is_pool_member(ctx: &ReducerContext, source_guid: u64) -> bool {
+    ctx.db
+        .game_creature_population_member()
+        .source_guid()
+        .find(source_guid)
+        .and_then(|member| {
+            ctx.db
+                .game_creature_population()
+                .population_id()
+                .find(member.population_id)
+        })
+        .is_some_and(|population| population.is_pool)
+}
+
 /// The rolled open-world pool the creature spawn source is a member of.
 fn rolled_world_pool(
     ctx: &ReducerContext,
@@ -561,7 +566,7 @@ pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool)
     let mut taken = 0;
     while selection.assignments.len() < population.max_count as usize {
         keep_out_holders(&mut members, &selection.assignments);
-        let Some(member) = fill_one(population.max_count, &members, &mut draw) else {
+        let Some(member) = roll_one(population.max_count, &members, &mut draw) else {
             break;
         };
         let place = assignment(member, &mut draw);
@@ -575,9 +580,9 @@ pub(crate) fn follow_events(ctx: &ReducerContext, source_guid: u64, shows: bool)
     taken
 }
 
-/// Rolls a gone member's place again, as the Reference Server does at every pool member's respawn
-/// (vmangos `PoolManager::UpdatePool`). `spawn` holds the member's armed respawn, which moves to
-/// the winner. Instances keep their places.
+/// Rolls a gone member's place again, at its corpse decay or its taming. The Reference Server rolls
+/// it as the member respawns (vmangos `PoolManager::UpdatePool`), so `spawn`'s armed respawn moves
+/// to the winner. Instances keep their places.
 pub(crate) fn reroll_dead_members_place(ctx: &ReducerContext, spawn: &mut CreatureSpawn) {
     if spawn.instance_id != 0 {
         return;
@@ -698,9 +703,14 @@ mod tests {
         members[0].kept_out = true;
         assert_eq!(rolled(&members, 0), Some(2));
 
-        let halves = [chanced(1, 5_000), chanced(2, 5_000), chanced(3, 0)];
+        let mut halves = [chanced(1, 5_000), chanced(2, 5_000), chanced(3, 0)];
         assert_eq!(rolled(&halves, 4_999), Some(1));
         assert_eq!(rolled(&halves, 9_999), Some(2));
+
+        // With no equal member left, the last chanced one's share goes to nobody.
+        halves[1].kept_out = true;
+        halves[2].kept_out = true;
+        assert_eq!(rolled(&halves, 9_999), None);
     }
 
     #[test]

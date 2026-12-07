@@ -513,7 +513,7 @@ fn kill_pool_wolf(shard: &Standalone, low: u32) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_dead_pool_members_place_rolls_again_at_its_respawn() {
+fn a_dead_pool_members_place_rolls_again_as_its_corpse_goes() {
     let (shard, at) = realm("game-event-pool-rotation");
     wolf_pool(
         &shard,
@@ -526,6 +526,20 @@ fn a_dead_pool_members_place_rolls_again_at_its_respawn() {
     favour_second_pool_wolf(&shard);
     kill_pool_wolf(&shard, FIRST_POOL_WOLF);
     assert_eq!(pool_wolves(&shard), [false, true]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pool_member_tied_to_the_absence_of_a_missing_event_still_takes_its_place() {
+    let (shard, at) = realm("game-event-pool-missing-event");
+    link(&shard, wolf_guid(FIRST_POOL_WOLF), true);
+    wolf_pool(
+        &shard,
+        &at,
+        &[(FIRST_POOL_WOLF, ALWAYS), (SECOND_POOL_WOLF, OTHERWISE)],
+    );
+    settle(&shard);
+    assert_eq!(pool_wolves(&shard), [true, false]);
 }
 
 #[test]

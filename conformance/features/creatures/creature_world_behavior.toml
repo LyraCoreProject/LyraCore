@@ -37,7 +37,7 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 [[deliberate_deviations]]
 id = "pool_replacement_comes_up_at_once"
-result = "A creature that takes a pool place, from a member a Game Event hides or from a dead member at that member's respawn time, comes up then. The Reference Server does so where a Character has the area loaded; elsewhere it saves the creature a respawn time one respawn delay away."
+result = "A creature that takes a pool place comes up as soon as the place is its to fill: at once from a member a Game Event hides, at once into an empty place as an event stop returns it, and from a dead member at that member's respawn time. The Reference Server does so where a Character has the area loaded; elsewhere it saves a replacement a respawn time one respawn delay away. The place of a dead member is rolled as its corpse goes, not as it respawns, so a member an event returns between the two cannot win that roll. It is also rolled where no Character is near, while the Reference Server, if the area unloads first, brings the dead member itself back when it loads again."
 reason = "The Module has no unloaded areas, so a replacement has one timing: the one a Character who is there sees."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Maps/Pool/PoolManager.cpp"
 
