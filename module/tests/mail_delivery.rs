@@ -10,6 +10,7 @@ const TESTER: &str = "1";
 const FRIEND: &str = "5090075";
 const PURSE: u64 = 1_000;
 const BLADE: &str = "5090050";
+const JERKY: &str = "5090052";
 const HOUR_MICROS: i64 = 3_600 * 1_000_000;
 
 fn now_micros() -> i64 {
@@ -311,4 +312,35 @@ fn deleting_a_character_returns_only_its_priced_item_mail_from_characters() {
     let mut returned = [priced["id"].clone(), from_alt["id"].clone()];
     returned.sort();
     assert_eq!(timed, returned, "a deleted Mail keeps no Mail Timer");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn taking_an_item_tops_up_a_partial_stack_when_no_slot_is_empty() {
+    let standalone = tester_with_purse("mail-take-tops-up");
+    standalone.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {TESTER}"
+    ));
+    standalone.assert_call("debug_grant_item", &[TESTER, BLADE, "15"]);
+    standalone.assert_call("debug_grant_item", &[TESTER, JERKY, "12"]);
+    standalone.assert_call(
+        "debug_seed_mail",
+        &[TESTER, FRIEND, "\"jerky\"", "\"\"", "0"],
+    );
+    let id = letter(&standalone, TESTER, "jerky")["id"].clone();
+    standalone.assert_sql(&format!(
+        "UPDATE game_mail SET item_entry = {JERKY}, item_stack_count = 5 WHERE id = {id}"
+    ));
+
+    standalone.assert_call("realm_mail_take_item", &[&actor(TESTER), &id]);
+
+    let jerky = standalone.query_rows(&format!(
+        "SELECT slot, stack_count FROM game_item_instance \
+         WHERE owner_guid = {TESTER} AND entry = {JERKY}"
+    ));
+    assert_eq!(jerky.len(), 1, "no new stack: {jerky:?}");
+    assert_eq!([&jerky[0]["slot"], &jerky[0]["stack_count"]], ["38", "17"]);
+    let attached =
+        standalone.query_rows(&format!("SELECT item_entry FROM game_mail WHERE id = {id}"));
+    assert_eq!(attached[0]["item_entry"], "0");
 }

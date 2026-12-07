@@ -71,7 +71,7 @@ pub(crate) use hunter_pet::{
 
 pub(crate) use pet::{
     apply_pet_command, caster_pet, check_caster_pet, despawn_pets, despawn_pets_on_departure,
-    dismiss_live_pet, pet_guid_for, pet_of, summon_pet,
+    dismiss_live_pet, pet_chase_distance, pet_guid_for, pet_of, summon_pet,
 };
 
 pub use pet_care::CARE_INTERVAL_MICROS;
@@ -82,6 +82,7 @@ pub(crate) use pet_care::{
 
 pub(crate) use pet_stats::{
     agility_armor as pet_agility_armor, owner_levelled, pet_sheet, pet_swing_range,
+    refold_pools as refold_pet_pools,
 };
 
 pub use pet_progression::PetHappinessState;
@@ -101,7 +102,8 @@ pub(crate) use spawn::{
 };
 
 pub(crate) use tick::{
-    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, show_spawn_for_events,
+    corpse_decay_micros, corpse_loot_is_open, despawn_creature_entity, hide_spawn_for_events,
+    show_spawn_for_events, source_of,
 };
 
 pub(crate) use hunter_pet::{
@@ -117,7 +119,9 @@ pub(crate) use pet::{sweep_delete_game_pet_command, sweep_transfer_game_pet_comm
 
 pub(crate) use pet_spell::{sweep_delete_game_pet_bar, sweep_transfer_game_pet_bar};
 
-pub(crate) use pet_training::{sweep_delete_game_pet_state, sweep_transfer_game_pet_state};
+pub(crate) use pet_training::{
+    owner_aura_changed, sweep_delete_game_pet_state, sweep_transfer_game_pet_state,
+};
 
 pub(crate) use stable::{sweep_delete_game_character_stable, sweep_transfer_game_character_stable};
 

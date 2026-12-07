@@ -35,7 +35,7 @@ pub struct GameEvent {
 pub struct GameEventLink {
     #[primary_key]
     pub link_id: u64,
-    // A creature spawn's source guid or a world GameObject's guid.
+    // A creature spawn's source guid, or a world GameObject's guid or pool point guid.
     pub spawn_guid: u64,
     pub event_entry: u32,
     // A negative vmangos event id: the spawn shows while the event does not run.
@@ -312,6 +312,26 @@ pub(crate) fn links_exist(ctx: &ReducerContext) -> bool {
     ctx.db.game_event_link().count() > 0
 }
 
+/// The link's `while_inactive` and event state, as the spawn's visibility reads them. Only an
+/// event's start excludes a pool member (vmangos `PoolObject::exclude`) and an Unscheduled event
+/// never starts, so a pool member's absence link to one reads as stopped.
+fn link_state(
+    ctx: &ReducerContext,
+    link: &GameEventLink,
+    state: GameEventState,
+) -> (bool, GameEventState) {
+    let never_excluded = link.while_inactive
+        && state == GameEventState::Unscheduled
+        && (crate::gameobject::pool_point_id_of(link.spawn_guid).is_some()
+            || crate::creatures::population::is_pool_member(ctx, link.spawn_guid));
+    let state = if never_excluded {
+        GameEventState::Inactive
+    } else {
+        state
+    };
+    (link.while_inactive, state)
+}
+
 /// Whether the creature spawn source or world GameObject `spawn_guid` shows now.
 pub(crate) fn spawn_shows(ctx: &ReducerContext, spawn_guid: u64) -> bool {
     let now = crate::time::now_secs(ctx) as i64;
@@ -320,8 +340,31 @@ pub(crate) fn spawn_shows(ctx: &ReducerContext, spawn_guid: u64) -> bool {
             .game_event_link()
             .by_spawn()
             .filter(spawn_guid)
-            .map(|link| (link.while_inactive, state_of(ctx, link.event_entry, now))),
+            .map(|link| link_state(ctx, &link, state_of(ctx, link.event_entry, now))),
     )
+}
+
+/// Whether the spawn's links of one sign let it show now.
+fn links_show(ctx: &ReducerContext, spawn_guid: u64, while_inactive: bool) -> bool {
+    let now = crate::time::now_secs(ctx) as i64;
+    shows_for(
+        ctx.db
+            .game_event_link()
+            .by_spawn()
+            .filter(spawn_guid)
+            .filter(|link| link.while_inactive == while_inactive)
+            .map(|link| link_state(ctx, &link, state_of(ctx, link.event_entry, now))),
+    )
+}
+
+/// vmangos `PoolManager::SetExcludeObject`: an event the pool member shows without is running.
+pub(crate) fn kept_out_of_pools(ctx: &ReducerContext, spawn_guid: u64) -> bool {
+    !links_show(ctx, spawn_guid, true)
+}
+
+/// Whether the event that gates the creature pool member's whole pool does not run.
+pub(crate) fn pool_event_stopped(ctx: &ReducerContext, spawn_guid: u64) -> bool {
+    !links_show(ctx, spawn_guid, false)
 }
 
 /// Whether the top-level GameObject pool `pool_id` may roll now.
@@ -401,7 +444,7 @@ impl Calendar {
                 .game_event_link()
                 .by_spawn()
                 .filter(spawn_guid)
-                .map(|link| (link.while_inactive, self.state(link.event_entry))),
+                .map(|link| link_state(ctx, &link, self.state(link.event_entry))),
         )
     }
 }

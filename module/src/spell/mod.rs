@@ -57,19 +57,21 @@ pub(crate) use cast::{
 pub(crate) use control::cc_blocks;
 pub(crate) use control::{
     aura_survives_death, break_auras_on_absorbed_hit, break_auras_on_aura_landed,
-    break_auras_on_damage, break_auras_on_leaving, break_auras_on_move, break_channel, buff_status,
-    cancel_cast_attempt, cannot_react, casting_ms, channel_cancelled, control_status,
-    effect_is_harmful, expire_cast_attempt, fear_source, has_aura, interrupt_cast,
-    interrupt_cast_and_lock, interrupt_on_absorbed_hit, interrupt_on_npc_interaction,
-    is_action_blocked, is_casting_a_spell_movement_ends, is_disarmed, is_immune_to_effect,
-    is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting, is_rooted,
-    is_self_movement_suppressed, is_stunned, pushback_on_damage, refuses_helpful_spell,
-    remove_auras_on_death, spell_control, spell_is_harmful,
+    break_auras_on_damage, break_auras_on_leaving, break_auras_on_move, break_auras_on_take_off,
+    break_channel, buff_status, cancel_cast_attempt, cannot_react, casting_ms, channel_cancelled,
+    control_status, effect_is_harmful, expire_cast_attempt, fear_source, flees_or_confuses,
+    has_aura, interrupt_cast, interrupt_cast_and_lock, interrupt_on_absorbed_hit,
+    interrupt_on_npc_interaction, is_action_blocked, is_casting_a_spell_movement_ends, is_disarmed,
+    is_fleeing_or_confused, is_immune_to_effect, is_immune_to_spell, is_movement_blocked,
+    is_non_melee_spell_casting, is_rooted, is_self_movement_suppressed, is_stunned,
+    pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, spell_control,
+    spell_is_harmful,
 };
 pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use effects::{
-    absorb_incoming, arm_spell_retaliation, dispel_target, recompute_sheet, recompute_vitals,
+    absorb_incoming, arm_spell_retaliation, dispel_target, holds_something_to_dispel,
+    recompute_sheet, recompute_vitals,
 };
 #[cfg(test)]
 pub(crate) use formulas::absorb_draw;
@@ -81,9 +83,7 @@ pub(crate) use formulas::{
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use power::spell_crit_bp;
-pub(crate) use power::{
-    healing_power, seal_amount, seal_amount_and_spell, spell_crit_chance, spell_power,
-};
+pub(crate) use power::{healing_power, seal_amount_and_spell, spell_crit_chance, spell_power};
 pub(crate) use resist::{apply_resistance, resist_magic_damage};
 #[cfg(feature = "debug_reducers")]
 pub(crate) use rolls::magic_miss_bp;

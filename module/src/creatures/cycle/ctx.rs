@@ -1562,6 +1562,7 @@ impl PursuitSink for CtxWorld<'_> {
                     leg: leg.map(|s| as_leg(s, false)),
                     sessile: c.has_trait(constants::creature_traits::SESSILE)
                         && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
+                    chase_distance: crate::creatures::pet_chase_distance(&c),
                 })
             })
             .collect()
@@ -1670,7 +1671,7 @@ impl FearSink for CtxWorld<'_> {
             .by_kind_param()
             .filter((crate::spell::A_CONTROL, crate::spell::M_FEAR))
             .filter_map(|a| {
-                let c = tick::movable_creature(self.ctx, a.target_guid, scope)?;
+                let c = tick::feared_creature(self.ctx, a.target_guid, scope)?;
                 let source = crate::spell::fear_source(self.ctx, c.guid)?;
                 let at = entities.guid().find(source).or_else(|| {
                     melee

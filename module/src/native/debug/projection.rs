@@ -106,7 +106,10 @@ fn item_projection(
         || {
             let extra = if view.container_slots != 0 {
                 let mut mask = codec::update_mask::UpdateMaskValues::new();
-                for position in 0..view.container_slots.min(18) {
+                for position in 0..view
+                    .container_slots
+                    .min(lyracore_shared::item::MAX_BAG_POSITIONS)
+                {
                     let item_guid = contents
                         .iter()
                         .find(|(index, _)| *index == position)

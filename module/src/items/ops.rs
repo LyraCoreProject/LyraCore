@@ -286,18 +286,15 @@ impl From<&ItemInstance> for ItemSnapshot {
     }
 }
 
+/// Stores `snapshot` whole as the Item `guid` in an empty slot; it tops up no partial stack.
 pub(crate) fn store_instance_state(
     ctx: &ReducerContext,
     player_guid: u64,
     tmpl: &ItemTemplate,
-    preallocated_guid: Option<u64>,
+    guid: u64,
     snapshot: &ItemSnapshot,
 ) -> Result<(), StoreRefusal> {
     let slot = free_slot_for(ctx, player_guid, tmpl).ok_or(StoreRefusal::InventoryFull)?;
-    let guid = match preallocated_guid {
-        Some(guid) => guid,
-        None => next_item_guid(ctx)?,
-    };
     super::dynflags::restore(ctx, guid, player_guid, snapshot.dynflags);
     crate::ItemInstance::insert(
         ctx,
@@ -318,6 +315,45 @@ pub(crate) fn store_instance_state(
         },
     );
     Ok(())
+}
+
+/// vmangos `Player::CanStoreItem` then `StoreItem` for a Mail's item: it tops up partial stacks
+/// before it takes an empty slot.
+pub(crate) fn store_snapshot(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    tmpl: &ItemTemplate,
+    snapshot: &ItemSnapshot,
+) -> Result<(), StoreRefusal> {
+    let store_refusal = |refusal: ActionRefusal| match refusal.kind {
+        crate::actor::ActionRefusalKind::InventoryFull => StoreRefusal::InventoryFull,
+        _ => StoreRefusal::Refused(String::from(refusal).into()),
+    };
+    let mut plan = super::exchange::ItemStoragePlan::read(ctx, player_guid);
+    // Flags are keyed by Item GUID, so a flagged Item needs its GUID before the plan commits.
+    let guid = match snapshot.dynflags {
+        Some(_) => next_item_guid(ctx)?,
+        None => 0,
+    };
+    let item = ItemInstance {
+        guid,
+        entry: tmpl.entry,
+        owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+        owner_guid: player_guid,
+        slot: 0,
+        // Snapshots can outlive template edits, including a lower stack cap.
+        stack_count: snapshot.stack_count.max(1).min(tmpl.max_stack.max(1)),
+        durability: snapshot.durability,
+        created_at: crate::time::now(ctx),
+        enchant_id: snapshot.enchant_id,
+        soulbound: snapshot.soulbound,
+        random_property_id: snapshot.random_property_id,
+        item_text_id: snapshot.item_text_id,
+    };
+    if plan.restore(ctx, tmpl, &item).map_err(store_refusal)? {
+        super::dynflags::restore(ctx, guid, player_guid, snapshot.dynflags);
+    }
+    plan.commit(ctx).map_err(store_refusal)
 }
 
 // Retry identity is item_text_id, so a lost reply cannot duplicate a Letter Copy.
@@ -630,8 +666,9 @@ pub(crate) fn apply_item_use_on(
         };
         let refusal = match detail.reason {
             R::NoChargesRemain => ItemRefusal::NoChargesRemain(spell_id),
-            // A key or other opener names why the lock stays shut.
-            R::AlreadyOpen | R::LowCastLevel => cast_result,
+            // A key or other opener names why the lock stays shut; a dispel item that nothing is left
+            // to remove from says so.
+            R::AlreadyOpen | R::LowCastLevel | R::NothingToDispel => cast_result,
             R::BadTargets if item_target.is_some() => cast_result,
             _ => detail.item_refusal.unwrap_or(ItemRefusal::NotRightNow),
         };

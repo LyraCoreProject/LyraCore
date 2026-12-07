@@ -339,7 +339,7 @@ impl CtxPurse<'_> {
             self.ctx,
             payer_guid,
             &template,
-            Some(guid),
+            guid,
             &crate::items::ItemSnapshot {
                 entry: GUILD_CHARTER_ENTRY,
                 stack_count: 1,

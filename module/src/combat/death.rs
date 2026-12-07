@@ -144,6 +144,7 @@ fn kill_creature_with_attribution(
         in_party,
         reward_source,
     );
+    crate::raid_lockout::creature_died(ctx, &target, killer, kill_recipients);
     roll_corpse_loot(ctx, &mut target, target_guid, entitlement.as_ref());
     target.health = 0;
     target.dead = true;

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anyhow::Result;
+use lyracore_shared::battleground::arathi;
 use lyracore_shared::eventai::ScriptTable;
 
 use crate::dump::{qt, TableRows};
@@ -154,6 +155,72 @@ fn placed_creatures(dump: &impl TableRows, scope: &WorldImportScope) -> Result<H
     Ok(entries)
 }
 
+// vmangos SPELL_EFFECT_QUEST_COMPLETE.
+const QUEST_COMPLETE_EFFECT: u32 = 16;
+
+/// Item spells whose cast the Module refuses on the target their item names. Release Rageclaw
+/// 10617's item must be used on Rageclaw's corpse, a hostile unit, and its dummy effect aims at an
+/// ally, so `check_target_faction` refuses it.
+const REFUSED_ITEM_CREDIT_SPELLS: [u32; 1] = [10617];
+
+/// The spell each item's use casts: its first on-use slot, as the Module picks it.
+fn item_use_spells(dump: &impl TableRows) -> Result<BTreeSet<u32>> {
+    let columns: Vec<String> = (1..=5)
+        .flat_map(|slot| [format!("spellid_{slot}"), format!("spelltrigger_{slot}")])
+        .collect();
+    let columns: Vec<&str> = columns.iter().map(String::as_str).collect();
+    let mut spells = BTreeSet::new();
+    for row in dump.columns("item_template", &columns)?.iter() {
+        for slot in 1..=5 {
+            let spell: u32 = row.number(&format!("spellid_{slot}"))?;
+            if spell != 0 && row.number::<u32>(&format!("spelltrigger_{slot}"))? == 0 {
+                if !REFUSED_ITEM_CREDIT_SPELLS.contains(&spell) {
+                    spells.insert(spell);
+                }
+                break;
+            }
+        }
+    }
+    Ok(spells)
+}
+
+/// `credit_sources` and the quests whose event the Module meets without a script: a quest
+/// complete spell that a taming rod's channel or an item's use casts, and Arathi Basin's Control
+/// quests.
+fn with_module_credit_quests(
+    dump: &impl TableRows,
+    credit_sources: &BTreeSet<u32>,
+) -> Result<BTreeSet<u32>> {
+    let mut credit_spells = item_use_spells(dump)?;
+    credit_spells.extend(lyracore_importer::spell_overrides::taming_rod_credit_spells());
+    let mut sources = credit_sources.clone();
+    sources.extend(arathi::FOUR_BASES_QUESTS);
+    sources.extend(arathi::FIVE_BASES_QUESTS);
+    let columns = [
+        "entry",
+        "effect1",
+        "effect2",
+        "effect3",
+        "effectMiscValue1",
+        "effectMiscValue2",
+        "effectMiscValue3",
+    ];
+    for row in dump.columns("spell_template", &columns)?.iter() {
+        if !credit_spells.contains(&row.number::<u32>("entry")?) {
+            continue;
+        }
+        for slot in 1..=3 {
+            if row.number::<u32>(&format!("effect{slot}"))? == QUEST_COMPLETE_EFFECT {
+                let quest = row.number::<i64>(&format!("effectMiscValue{slot}"))?;
+                if let Ok(quest @ 1..) = u32::try_from(quest) {
+                    sources.insert(quest);
+                }
+            }
+        }
+    }
+    Ok(sources)
+}
+
 fn event_requirements(
     dump: &impl TableRows,
     entries: &HashSet<u64>,
@@ -278,7 +345,8 @@ pub(super) fn event_requirement_rows(
                 .map(|(_, quest)| quest),
         );
     }
-    Ok(event_requirements(dump, &entries, credit_sources)?.0)
+    let credit_sources = with_module_credit_quests(dump, credit_sources)?;
+    Ok(event_requirements(dump, &entries, &credit_sources)?.0)
 }
 
 /// The quests a giver placed in the import's own scope starts or ends, by the giver's kind.
@@ -411,8 +479,8 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let (mail, _) = build_mail_loot(dump, &quests.reward_mail_template_ids)?;
     let template_count = quests.templates.len() as u64;
     let (creature_ai, _) = super::vmangos_creature_ai(dump, args)?;
-    let (_, without_source) =
-        event_requirements(dump, &quests.entries, &creature_ai.quest_event_entries)?;
+    let credit_sources = with_module_credit_quests(dump, &creature_ai.quest_event_entries)?;
+    let (_, without_source) = event_requirements(dump, &quests.entries, &credit_sources)?;
     let (scripts, script_findings) = script_rows(
         dump,
         &Givers::read(dump, args)?,

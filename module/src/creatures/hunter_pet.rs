@@ -462,6 +462,7 @@ fn tame_creature(
             .checked_add(TimeDuration::from_micros(delay_micros))
             .unwrap_or_else(|| crate::time::timer_never(ctx));
         spawn.despawn_at = crate::time::timer_never(ctx);
+        crate::creatures::population::reroll_dead_members_place(ctx, &mut spawn);
         ctx.db.game_creature_spawn().guid().update(spawn);
     }
 
@@ -853,6 +854,13 @@ fn materialize(
     if let Some(live) = ctx.db.game_world_entity().guid().find(pet_guid) {
         super::pet_spell::pet_built(ctx, &live);
     }
+    let saved_health = pet.saved_health;
+    super::pet_stats::settle_vitals(
+        ctx,
+        pet_guid,
+        |max_health| restored_health(max_health, saved_health, revive_percent),
+        false,
+    );
 
     // Care pauses while the pet is away; vmangos saves no happiness loss for a dismissed pet.
     pet.care_updated_at = crate::time::now(ctx);

@@ -151,6 +151,9 @@ effect_kinds! {
     // Spell.dbc effect 98: p0 is the horizontal speed and the points the vertical speed, both in
     // tenths of a yard per second.
     E_KNOCK_BACK => KnockBack = 0x34,
+    // Spell.dbc effect 16: p0 is the quest whose event objective a Character target meets; p1 is
+    // the spell focus the cast needs.
+    E_QUEST_COMPLETE => QuestComplete = 0x35,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -237,6 +240,18 @@ pub const T_GROUND_AREA: u8 = 15;
 pub const T_GROUND_AREA_AT_CASTER: u8 = 16;
 // Source target 17: a Ground Area at the spell's `game_spell_target_position` on the caster's map.
 pub const T_GROUND_AREA_AT_TARGET_POSITION: u8 = 17;
+// Source targets 24 and 54: enemies in the caster's cone, its width from `game_spell_cone`.
+pub const T_CONE_ENEMY: u8 = 18;
+// Source target 36: enemies around the caster, whatever unit the cast names.
+pub const T_AREA_ENEMY_AT_CASTER: u8 = 19;
+
+/// Whether an effect with this target harms the units it reaches.
+pub const fn harms_units(target: u8) -> bool {
+    matches!(
+        target,
+        T_TARGET_ENEMY | T_AREA_ENEMY | T_CHAIN_ENEMY | T_CONE_ENEMY | T_AREA_ENEMY_AT_CASTER
+    )
+}
 
 /// Whether an effect with this target places a Ground Area.
 pub const fn places_ground_area(target: u8) -> bool {
@@ -344,6 +359,7 @@ mod tests {
         assert_eq!(E_SEND_EVENT, 0x32);
         assert_eq!(E_THREAT, 0x33);
         assert_eq!(E_KNOCK_BACK, 0x34);
+        assert_eq!(E_QUEST_COMPLETE, 0x35);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

@@ -576,7 +576,12 @@ pub(crate) fn apply_player_login(
     }
     crate::away::at_world_entry(ctx, &mut entity, entry);
     crate::pvp::enter_world(ctx, &character, &mut entity, entry == WorldEntry::WorldPort);
+    let (entered_map, entered_run) = (entity.map_id, entity.instance_id);
     entity.insert(ctx);
+    // vmangos `DungeonMap::Add` binds at login too, and on the Shard a Transfer brought it to.
+    if entered_run != 0 {
+        crate::raid_lockout::lock_on_entry(ctx, character_guid, entered_map, entered_run);
+    }
     if entry == WorldEntry::Login {
         crate::drunk::sweep_delete_game_drunk_sobering(ctx, character_guid);
     }
@@ -815,8 +820,10 @@ pub(crate) fn remove_live_character(
 ) {
     if departure == CharacterDeparture::Logout {
         crate::battleground::logged_out(ctx, entity.guid);
+        // vmangos `WorldSession::LogoutPlayer` releases a dead body; an Err means it already left.
+        let _ = crate::ghost::do_repop(ctx, entity.guid);
     }
-    // A battleground sends its leaver to where it queued, and it rests there without an entity.
+    // A battleground or a release can send its leaver to another map, to rest without an entity.
     let Some(entity) = ctx.db.game_world_entity().guid().find(entity.guid) else {
         return remove_loading_character(ctx, entity.guid, departure);
     };

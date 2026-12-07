@@ -1186,11 +1186,20 @@ path = "module/tests/retaliation.rs"
 function = "retaliation_strikes_back_at_a_melee_ability_hit"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "SPELL_EFFECT_QUEST_COMPLETE, effect 16, completes nothing: the spell family imports it as E_SCRIPTED, which the Module does not run. vmangos Spell::EffectQuestComplete meets the quest's event objective for a Character target. 51 spells carry it, with 55 effects, in the pinned World Source's spell_template at build 5875. Arathi Basin gives its Control quests' credit without the spell."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectQuestComplete; module/src/battleground/arathi.rs node_occupied"
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_quest_complete_effect_imports_with_the_quest_it_completes_and_its_spell_focus"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_taming_rods_aura_casts_its_credit_spell_at_the_beast_when_the_channel_ends"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "a_quest_complete_effect_meets_no_event_without_the_quest_or_for_a_failed_quest"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Effect 114 raises the taunter's threat one above the creature's highest, where vmangos Spell::EffectTaunt raises it to the current victim's threat and does nothing when the creature already attacks the caster. 4 spells carry effect 114: Taunt 355, Growl 6795, Stoneclaw Totem Effect TEST 23790 and Taunt 29060. A taunt Aura (aura 11) gives the taunter no temporary threat, where vmangos Unit::TauntApply and ThreatManager::tauntApply raise it to the victim's threat until Unit::TauntFadeOut."
@@ -1203,12 +1212,6 @@ description = "A threat effect with a script target (38) lands only on the cast'
 path = "importer/src/spell.rs"
 symbol = "resolve_effect_target"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectThreat runs at each unit its implicit targets select; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 63 grouped by implicit targets, counted by query."
-
-[[known_gaps]]
-description = "A knock back in a cone (target 24) throws nobody: the target imports as T_SCRIPTED. 17 of the 133 knock back effects (Spell.dbc effect 98) use it, among them Wing Buffet 18500, Tail Sweep 15847, Sweeping Slam 12887 and Wing Flap 12882. The other 116 throw the units their targets select."
-path = "importer/src/spell.rs"
-symbol = "resolve_target"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectKnockBack; spell_template at build 5875 in the vmangos 4641790 snapshot, effect 98 grouped by implicit targets, counted by query."
 
 [[known_gaps]]
 description = "A taunt Aura forces a creature with CREATURE_FLAG_EXTRA_NO_THREAT_LIST (0x800), which the import drops; vmangos Unit::CanHaveThreatList refuses it a threat list, so Aura::HandleModTaunt leaves it alone. 18 of the 10381 creature templates carry the flag, among them Sul'lithuz Warder 8149, Crimson Cannon 11199 and the Alterac Valley battle standards 14465 and 14466."

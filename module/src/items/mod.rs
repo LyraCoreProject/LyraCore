@@ -48,11 +48,11 @@ pub(crate) use equipped::{equipped_in_slot, forget as forget_equipped_summary, E
 pub(crate) use exchange::{exchange_items, ItemStoragePlan};
 pub(crate) use guids::{allocate_item_guids, item_guid_exists, next_item_guid};
 pub(crate) use inventory::{
-    apply_auto_bank_item, apply_equip_item, apply_equip_profile_upgrade, apply_item_destroy,
-    apply_item_move, apply_item_split, apply_unequip_item, bag_content_slot, can_receive,
-    changes_equip_state_in_combat, check_can_use, check_can_use_ammo, first_free_storage_slot,
-    has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot, is_unequipped_carried_slot,
-    validate_bag_dest_slot,
+    apply_auto_bank_item, apply_autostore_item, apply_equip_item, apply_equip_profile_upgrade,
+    apply_item_destroy, apply_item_move, apply_item_split, apply_unequip_item, bag_content_slot,
+    can_receive, changes_equip_state_in_combat, check_can_use, check_can_use_ammo,
+    first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot,
+    is_unequipped_carried_slot, validate_bag_dest_slot,
 };
 pub(crate) use lockpicking::{check_item_lock, unlock_item_target};
 pub(crate) use ops::{
@@ -60,7 +60,8 @@ pub(crate) use ops::{
     apply_spirit_healer_durability_loss, destroy_all_copies, equipped_school_stat_bonus,
     equipped_stat_bonus, grant_item, grant_item_property, grant_letter_item, grant_starter_item,
     item_count, remove_items, request_grant_item, request_missing_items, request_profile_item,
-    resistance_items, store_instance_state, use_up_one, ItemSnapshot, ItemUseTarget, StoreRefusal,
+    resistance_items, store_instance_state, store_snapshot, use_up_one, ItemSnapshot,
+    ItemUseTarget, StoreRefusal,
 };
 pub(crate) use properties::{
     enchant_stat, enchant_stat_for_school, is_known_enchant, property_stat,

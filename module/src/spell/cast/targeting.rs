@@ -2,8 +2,9 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_REVIVE_PET,
-    E_SEND_EVENT, E_THREAT, SPELL_FAMILY_POTION,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_QUEST_COMPLETE,
+    E_REVIVE_PET, E_SEND_EVENT, E_THREAT, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER,
+    T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -13,7 +14,7 @@ use crate::game_item_instance;
 use crate::{game_character, game_creature_template, game_world_entity, WorldEntity};
 
 use crate::spell::tables::{
-    SPELL_ATTR_DO_NOT_DISPLAY, SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT,
+    game_spell_cone, SPELL_ATTR_DO_NOT_DISPLAY, SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT,
     SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS, SPELL_ATTR_EX3_ONLY_ON_PLAYER,
 };
 use crate::spell::*;
@@ -165,37 +166,26 @@ fn keep_affected_targets(mut hits: Vec<u64>, cap: usize, kept: u64, seed: u32) -
     hits
 }
 
-/// The units each capped effect of one cast picked; vmangos fills a cast's target map once.
+/// One draw per cast for its capped effects, so effects with the same units keep the same few.
 #[derive(Default)]
 pub(super) struct CappedPicks {
     seed: Option<u32>,
-    picked: std::collections::HashMap<u8, Vec<u64>>,
 }
 
 impl CappedPicks {
-    /// `hits` cut to `cap`; the first call per effect picks, a later call keeps only those picks.
+    /// `hits` cut to `cap`, ranked by the cast's one draw.
     pub(super) fn pick(
         &mut self,
-        effect_index: u8,
         hits: Vec<u64>,
         cap: usize,
         kept: u64,
         draw: impl FnOnce() -> u32,
     ) -> Vec<u64> {
-        if let Some(picked) = self.picked.get(&effect_index) {
-            return hits
-                .into_iter()
-                .filter(|guid| picked.contains(guid))
-                .collect();
+        if hits.len() <= cap {
+            return hits;
         }
-        let picked = if hits.len() > cap {
-            let seed = *self.seed.get_or_insert_with(draw);
-            keep_affected_targets(hits, cap, kept, seed)
-        } else {
-            hits
-        };
-        self.picked.insert(effect_index, picked.clone());
-        picked
+        let seed = *self.seed.get_or_insert_with(draw);
+        keep_affected_targets(hits, cap, kept, seed)
     }
 }
 
@@ -265,6 +255,7 @@ pub(crate) fn select_targets(
         T_TARGET_SUBGROUP | T_CHAIN_ALLY | T_TARGET_GROUP_CLASS => {
             selected_unit_targets(ctx, caster_guid, one, e, hdr)
         }
+        T_CONE_ENEMY | T_AREA_ENEMY_AT_CASTER => enemies_around_caster(ctx, caster_guid, e, hdr),
         T_AREA_ENEMY | T_AREA_ALLY | T_AREA_NOT_HOSTILE | T_CHAIN_ENEMY => {
             let entities = ctx.db.game_world_entity();
             let Some(caster) = entities.guid().find(caster_guid) else {
@@ -291,6 +282,8 @@ pub(crate) fn select_targets(
             };
             let r2 = radius * radius;
             let want_enemy = matches!(e.target, T_AREA_ENEMY | T_CHAIN_ENEMY);
+            let seen_from =
+                (e.target != T_CHAIN_ENEMY).then(|| crate::world::position(ctx, &caster).point());
 
             let units: Vec<WorldEntity> =
                 crate::helpers::area_candidates(ctx, a_map, a_inst, ax, ay, radius)
@@ -313,6 +306,8 @@ pub(crate) fn select_targets(
                             (false, helped)
                         };
                         aoe_keep(d2, r2, want_enemy, c.guid == caster_guid, harmed, helped)
+                            && seen_from
+                                .is_none_or(|from| caster_sees(ctx, &caster, from, c, at, hdr))
                     })
                     .collect();
 
@@ -335,6 +330,78 @@ pub(crate) fn select_targets(
         }
         _ => vec![one],
     }
+}
+
+// vmangos `SpellMgr::GetSpellCone` for a spell without a `spell_cone` row.
+const DEFAULT_CONE_DEGREES: i16 = 60;
+
+/// vmangos `FillAreaTargets` with `PUSH_IN_CONE` (targets 24 and 54) or `PUSH_SELF_CENTER` (36).
+fn enemies_around_caster(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    e: &SpellEffect,
+    hdr: &Spell,
+) -> Vec<u64> {
+    let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
+        return Vec::new();
+    };
+    let from = crate::world::position(ctx, &caster);
+    let radius = area_radius(e);
+    let cone = (e.target == T_CONE_ENEMY).then(|| {
+        ctx.db
+            .game_spell_cone()
+            .spell_id()
+            .find(hdr.spell_id)
+            .map_or((DEFAULT_CONE_DEGREES, 0), |cone| {
+                (cone.cone_degrees, cone.turn_degrees)
+            })
+    });
+    crate::helpers::area_candidates(
+        ctx,
+        caster.map_id,
+        caster.instance_id,
+        from.x,
+        from.y,
+        radius,
+    )
+    .into_iter()
+    .filter(|unit| !unit.dead && unit.guid != caster_guid)
+    .filter(|unit| {
+        let at = crate::world::position(ctx, unit);
+        from.dist_sq(&at) <= radius * radius
+            && cone.is_none_or(|(degrees, turn)| {
+                let facing = from.orientation + f32::from(turn).to_radians();
+                in_cone(facing, (at.x - from.x, at.y - from.y), degrees)
+            })
+            && crate::combat::area_may_harm(ctx, &caster, unit)
+            && caster_sees(ctx, &caster, from.point(), unit, at, hdr)
+    })
+    .map(|unit| unit.guid)
+    .collect()
+}
+
+/// vmangos `PUSH_IN_CONE`: a positive width is centred ahead of the caster, a negative one behind.
+fn in_cone(orientation: f32, (dx, dy): (f32, f32), degrees: i16) -> bool {
+    let arc = f32::from(degrees).to_radians();
+    match degrees.signum() {
+        1 => crate::geometry::in_arc(orientation, (dx, dy), arc),
+        -1 => !crate::geometry::in_arc(orientation, (dx, dy), std::f32::consts::TAU + arc),
+        _ => false,
+    }
+}
+
+/// vmangos `SpellNotifierCreatureAndPlayer`: an area reaches only a unit its caster sees.
+fn caster_sees(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    from: (f32, f32, f32),
+    unit: &WorldEntity,
+    at: crate::world::Position,
+    hdr: &Spell,
+) -> bool {
+    unit.guid == caster.guid
+        || hdr.attributes_ex_2 & SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT != 0
+        || crate::nav::has_los(ctx, caster.map_id, caster.instance_id, from, at.point())
 }
 
 /// The units past `victim` that a firing queued strike's target 6 chain reaches, in jump order.
@@ -1305,6 +1372,7 @@ pub(crate) fn apply_effect(
     triggered: bool,
     weapon_crit: Option<bool>,
     item_target: Option<u64>,
+    secondary_target: bool,
 ) -> EffectHit {
     use lyracore_shared::spell::taxonomy::EffectKind;
 
@@ -1373,6 +1441,7 @@ pub(crate) fn apply_effect(
             points,
             triggered,
             weapon_crit,
+            secondary_target,
         ),
         EffectKind::Heal
         | EffectKind::HealMaxHealth
@@ -1406,7 +1475,8 @@ pub(crate) fn apply_effect(
         | EffectKind::SummonObject
         | EffectKind::SummonPlayer
         | EffectKind::SendEvent
-        | EffectKind::LearnSpell => {
+        | EffectKind::LearnSpell
+        | EffectKind::QuestComplete => {
             apply_character_effect(ctx, e, caster_guid, target_guid, points)
         }
         EffectKind::SetStance => EffectHit::none(),
@@ -1535,12 +1605,14 @@ fn apply_aura_effect(
     EffectHit::none()
 }
 
+/// `secondary_target` marks a unit after the first that the cast reached.
 fn hit_of(
     ctx: &ReducerContext,
     hdr: &Spell,
     triggered: bool,
     source: crate::combat::HitSource,
     crit: bool,
+    secondary_target: bool,
 ) -> crate::combat::Hit {
     let hit = crate::combat::Hit::spell(
         if triggered {
@@ -1551,7 +1623,17 @@ fn hit_of(
         hdr.spell_id,
         crit,
     );
-    if triggered && super::depth::TriggerLink::innermost_raised_by_proc(ctx.timestamp) {
+    let hit = if secondary_target {
+        hit.as_secondary_target()
+    } else {
+        hit
+    };
+    if !triggered {
+        return hit;
+    }
+    let raising_spell = super::depth::TriggerLink::innermost_raising_spell(ctx.timestamp);
+    let hit = hit.raised_by_spell(raising_spell);
+    if super::depth::TriggerLink::innermost_raised_by_proc(ctx.timestamp) {
         hit.raised_by_proc()
     } else {
         hit
@@ -1688,6 +1770,7 @@ fn apply_damage_effect(
     points: i32,
     triggered: bool,
     weapon_crit: Option<bool>,
+    secondary_target: bool,
 ) -> EffectHit {
     match e.kind {
         E_DAMAGE | E_FINISHER_DAMAGE => {
@@ -1705,12 +1788,16 @@ fn apply_damage_effect(
                         ctx,
                         hdr,
                         triggered,
-                        if e.kind == E_FINISHER_DAMAGE {
+                        // vmangos `prepareDataForTriggerSystem` gives a melee Spell its melee flags.
+                        if e.kind == E_FINISHER_DAMAGE
+                            || hdr.damage_class == crate::spell::proc::DAMAGE_CLASS_MELEE
+                        {
                             crate::combat::HitSource::MeleeSpell
                         } else {
                             crate::combat::HitSource::Spell
                         },
                         roll.is_crit,
+                        secondary_target,
                     ),
                 )
             } else {
@@ -1778,6 +1865,7 @@ fn apply_damage_effect(
                     triggered,
                     crate::combat::HitSource::MeleeSpell,
                     strike_crit,
+                    secondary_target,
                 ),
             );
             EffectHit {
@@ -1787,7 +1875,7 @@ fn apply_damage_effect(
             }
         }
         E_JUDGEMENT => {
-            let seal = seal_amount(ctx, caster_guid);
+            let (seal, seal_spell) = seal_amount_and_spell(ctx, caster_guid);
             if seal > 0 {
                 let seal =
                     bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, seal as f32, false);
@@ -1799,7 +1887,14 @@ fn apply_damage_effect(
                     target_guid,
                     bonuses::round_damage(ctx, target_guid, seal),
                     crate::spell::damage_school_mask(hdr.school_mask),
-                    hit_of(ctx, hdr, triggered, crate::combat::HitSource::Spell, false),
+                    hit_of(
+                        ctx,
+                        hdr,
+                        triggered,
+                        judgement_source(ctx, seal_spell),
+                        false,
+                        secondary_target,
+                    ),
                 );
                 remove_seal_auras(ctx, caster_guid);
                 EffectHit::dmg(dealt, absorbed)
@@ -1808,6 +1903,29 @@ fn apply_damage_effect(
             }
         }
         _ => EffectHit::none(),
+    }
+}
+
+const SPELL_FAMILY_PALADIN: u8 = 10;
+// vmangos SpellClassMask.h CF_PALADIN_SEALS.
+const CF_PALADIN_SEALS: u64 = 0x0800_0000;
+
+/// vmangos `Spell::DoAllEffectOnTarget` gives Judgement of Righteousness, the Judgement of Seal of
+/// Righteousness, the melee ability proc flags. Of the Seals that hold `A_SEAL`, only Seal of
+/// Righteousness has the Seals family flag; Seal of the Crusader has its own.
+fn judgement_source(ctx: &ReducerContext, seal_spell: u32) -> crate::combat::HitSource {
+    let righteousness = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(seal_spell)
+        .is_some_and(|seal| {
+            seal.family_name == SPELL_FAMILY_PALADIN && seal.family_flags & CF_PALADIN_SEALS != 0
+        });
+    if righteousness {
+        crate::combat::HitSource::MeleeSpell
+    } else {
+        crate::combat::HitSource::Spell
     }
 }
 
@@ -1888,7 +2006,14 @@ fn apply_restore_effect(
                 target_guid,
                 bonuses::round_damage(ctx, target_guid, damage),
                 crate::spell::damage_school_mask(hdr.school_mask),
-                hit_of(ctx, hdr, triggered, crate::combat::HitSource::Spell, false),
+                hit_of(
+                    ctx,
+                    hdr,
+                    triggered,
+                    crate::combat::HitSource::Spell,
+                    false,
+                    false,
+                ),
             );
             EffectHit::dmg(dealt, absorbed)
         }
@@ -2241,6 +2366,11 @@ fn apply_character_effect(
             crate::spell::send_event::send(ctx, caster_guid, e);
             EffectHit::none()
         }
+        E_QUEST_COMPLETE => {
+            // vmangos `Spell::EffectQuestComplete`; a unit without the quest in its log has no row.
+            crate::quest::event_happened(ctx, target_guid, e.p0.max(0) as u32);
+            EffectHit::none()
+        }
         _ => EffectHit::none(),
     }
 }
@@ -2549,6 +2679,23 @@ mod effect_handler_tests {
     }
 
     #[test]
+    fn a_cone_spans_its_width_ahead_and_a_negative_width_behind() {
+        // Cone of Cold has no spell_cone row (60 degrees); Tail Sweep 15847 has -120.
+        let at = |degrees: f32| {
+            let angle = degrees.to_radians();
+            (angle.cos() * 5.0, angle.sin() * 5.0)
+        };
+        assert!(super::in_cone(0.0, at(25.0), 60));
+        assert!(!super::in_cone(0.0, at(35.0), 60));
+        assert!(!super::in_cone(0.0, at(180.0), 60));
+        assert!(super::in_cone(0.0, at(170.0), -120));
+        assert!(super::in_cone(0.0, at(-125.0), -120));
+        assert!(!super::in_cone(0.0, at(110.0), -120));
+        assert!(!super::in_cone(0.0, at(0.0), -120));
+        assert!(!super::in_cone(0.0, at(0.0), 0));
+    }
+
+    #[test]
     fn a_capped_area_keeps_its_cap_and_always_the_casts_target() {
         let hits: Vec<u64> = (1..=25).collect();
         for seed in [0, 1, 7, 0xDEAD_BEEF, u32::MAX] {
@@ -2577,33 +2724,17 @@ mod effect_handler_tests {
     }
 
     #[test]
-    fn a_capped_effect_never_reaches_a_unit_its_cap_did_not_pick() {
+    fn every_capped_effect_of_a_cast_keeps_the_same_units() {
         let mut picks = super::CappedPicks::default();
-        let first = picks.pick(0, vec![11, 12], 1, 0, || 7);
+        let first = picks.pick(vec![11, 12], 1, 0, || 7);
         assert_eq!(first.len(), 1);
-        assert_eq!(
-            picks.pick(1, vec![11, 12], 1, 0, || 99),
-            first,
-            "effects agree"
-        );
-        let other = if first[0] == 11 { 12 } else { 11 };
-        assert_eq!(
-            picks.pick(1, vec![other], 1, 0, || 99),
-            Vec::<u64>::new(),
-            "the picked unit died before the later effect"
-        );
-        assert_eq!(
-            picks.pick(0, vec![other, first[0], 13], 1, 0, || 99),
-            first,
-            "a unit that walked in is not picked"
-        );
+        assert_eq!(picks.pick(vec![11, 12], 1, 0, || 99), first);
     }
 
     #[test]
-    fn a_capped_effect_within_its_cap_keeps_every_unit_but_no_newcomer() {
+    fn a_capped_effect_within_its_cap_keeps_every_unit() {
         let mut picks = super::CappedPicks::default();
-        assert_eq!(picks.pick(0, vec![1, 2], 3, 0, || 0), vec![1, 2]);
-        assert_eq!(picks.pick(0, vec![1, 2, 3], 3, 0, || 0), vec![1, 2]);
+        assert_eq!(picks.pick(vec![1, 2], 3, 0, || 0), vec![1, 2]);
     }
 
     fn nearest_chain(first: (u64, f32), units: &[(u64, f32)], count: usize) -> Vec<u64> {

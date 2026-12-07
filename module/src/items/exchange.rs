@@ -2,8 +2,8 @@ use crate::actor::{ActionRefusal, ActionRefusalKind};
 use spacetimedb::{ReducerContext, Timestamp};
 
 use super::inventory::{
-    free_ordinary_slots, free_slots_in, is_carried_slot, is_keyring_slot, is_plain_bag,
-    item_fits_bag, BAG_FAMILY_KEYS,
+    fill_slots, free_ordinary_slots, in_named_bag, is_carried_slot, is_keyring_slot, item_fits_bag,
+    placement_in, stack_in, Placement, BAG_FAMILY_KEYS,
 };
 use super::ItemPush;
 use super::{allocate_item_guids, binds_on_grant, merge_amount, select_property};
@@ -72,12 +72,12 @@ pub(super) fn consume_item_stacks_sparing(
 }
 
 // vmangos Player::DestroyItemCount, d9173eca: backpack, keyring and bag contents before equipment.
-fn consumption_rank(slot: u8) -> u8 {
+fn consumption_order(slot: u8) -> (u8, u8, u8) {
     match slot {
-        23..=38 => 0,
-        81..=112 => 1,
-        120..=191 => 2,
-        _ => 3,
+        23..=38 => (0, 0, slot),
+        81..=112 => (1, 0, slot),
+        _ => lyracore_shared::item::bag_content_parts(slot)
+            .map_or((3, 0, slot), |(bag_slot, position)| (2, bag_slot, position)),
     }
 }
 
@@ -100,7 +100,7 @@ fn consume_matching_stacks(
     if available < u64::from(count) {
         return Err(format!("missing {} of item {entry}", u64::from(count) - available).into());
     }
-    matching.sort_by_key(|&index| (consumption_rank(items[index].slot), items[index].slot));
+    matching.sort_by_key(|&index| consumption_order(items[index].slot));
     for index in matching {
         let item = &mut items[index];
         let take = count.min(item.stack_count);
@@ -190,7 +190,7 @@ impl ItemStoragePlan {
             force_soulbound,
             preselected_property,
             || select_property(ctx, template),
-            |items| free_slots_in(ctx, character_guid, items, template),
+            |items, property| placement_in(ctx, character_guid, items, template, Some(property)),
         )
     }
 
@@ -268,40 +268,14 @@ impl ItemStoragePlan {
         slot: u8,
     ) -> Result<u8, super::economy::BuyRefusal> {
         use lyracore_protocol::messages::vanilla::InventoryResult;
-        let character = crate::helpers::live_entity(ctx, self.character_guid)?;
-        if crate::spell::is_stunned(ctx, self.character_guid) {
-            return Err(InventoryResult::YouAreStunned.into());
-        }
-        if character.combat_active
-            && !matches!(template.class, 2 | 6)
-            && !matches!(template.inventory_type, 14 | 23 | 28)
-        {
-            return Err(InventoryResult::NotInCombat.into());
-        }
-        if self.items.iter().any(|item| item.slot == slot) {
-            return Err(InventoryResult::ItemCantBeEquipped.into());
-        }
-        super::inventory::validate_equipment(ctx, self.character_guid, template, slot).map_err(
-            |result| super::economy::BuyRefusal::Equipment {
+        crate::helpers::live_entity(ctx, self.character_guid)?;
+        super::inventory::validate_equipment(ctx, self.character_guid, template, slot, None)
+            .map_err(|result| super::economy::BuyRefusal::Equipment {
                 result,
                 required_level: template.required_level,
-            },
-        )?;
-        if template.class == 11 {
-            if let Some(quiver) = self
-                .items
-                .iter()
-                .filter(|item| (19..23).contains(&item.slot))
-                .filter_map(|item| ctx.db.game_item_template().entry().find(item.entry))
-                .find(|bag| bag.class == 11)
-            {
-                return Err(if quiver.subclass == 3 {
-                    InventoryResult::CanEquipOnly1Ammopouch
-                } else {
-                    InventoryResult::CanEquipOnly1Quiver
-                }
-                .into());
-            }
+            })?;
+        if self.items.iter().any(|item| item.slot == slot) {
+            return Err(InventoryResult::ItemCantBeEquipped.into());
         }
         if slot == 16
             && matches!(template.inventory_type, 13 | 22)
@@ -349,35 +323,20 @@ impl ItemStoragePlan {
         &mut self,
         ctx: &ReducerContext,
         template: &ItemTemplate,
-        mut count: u32,
+        count: u32,
         bag: u8,
         slot: u8,
     ) -> Result<u8, super::economy::BuyRefusal> {
         use lyracore_protocol::messages::vanilla::InventoryResult;
-        let slots = self.purchase_slots(ctx, template, bag, slot)?;
-        let mut destinations = Vec::new();
-        for slot in slots {
-            if count == 0 {
-                break;
-            }
-            if destinations.iter().any(|&(planned, _)| planned == slot) {
-                continue;
-            }
-            let current_count = self
-                .items
-                .iter()
-                .find(|item| item.slot == slot)
-                .map_or(0, |item| item.stack_count);
-            let take = count.min(template.max_stack.max(1).saturating_sub(current_count));
-            if take != 0 {
-                destinations.push((slot, take));
-                count -= take;
-            }
-        }
-        if count != 0 {
-            return Err(InventoryResult::InventoryFull.into());
-        }
         let property = select_property(ctx, template)?;
+        let slots = self.purchase_slots(ctx, template, bag, slot)?;
+        let destinations = fill_slots(
+            slots,
+            |slot| stack_in(&self.items, slot),
+            count,
+            template.max_stack,
+        )
+        .ok_or(InventoryResult::InventoryFull)?;
         let last_slot = destinations.last().ok_or(InventoryResult::InventoryFull)?.0;
         for (slot, count) in destinations {
             self.add_stack(
@@ -399,17 +358,14 @@ impl ItemStoragePlan {
         slot: u8,
     ) -> Result<Vec<u8>, super::economy::BuyRefusal> {
         use lyracore_protocol::{codec, messages::vanilla::InventoryResult};
-        let (preferred, explicit) = if bag == 255 {
+        let explicit = if bag == 255 {
             if is_keyring_slot(slot)
                 && template.bag_family != BAG_FAMILY_KEYS
                 && !self.items.iter().any(|item| item.slot == slot)
             {
                 return Err(InventoryResult::ItemDoesntGoIntoBag2.into());
             }
-            (
-                (81..113).chain(23..39).collect::<Vec<_>>(),
-                (slot != 255).then_some(slot),
-            )
+            (slot != 255).then_some(slot)
         } else {
             let bag_item = self
                 .items
@@ -424,23 +380,17 @@ impl ItemStoragePlan {
                 .ok_or(InventoryResult::IntBagError)?;
             let occupied = codec::inventory_slot(bag, slot)
                 .is_some_and(|slot| self.items.iter().any(|item| item.slot == slot));
-            if !occupied && slot != 255 && slot >= bag_template.container_slots.min(18) {
+            if !occupied && slot != 255 && slot >= bag_template.container_slots {
                 return Err(InventoryResult::IntBagError.into());
             }
             if !occupied && !item_fits_bag(template, &bag_template) {
                 return Err(InventoryResult::ItemDoesntGoIntoBag2.into());
             }
-            let explicit = if slot == 255 {
+            if slot == 255 {
                 None
             } else {
                 Some(codec::inventory_slot(bag, slot).ok_or(InventoryResult::IntBagError)?)
-            };
-            (
-                (0..bag_template.container_slots.min(18))
-                    .filter_map(|slot| codec::inventory_slot(bag, slot))
-                    .collect(),
-                explicit,
-            )
+            }
         };
         if let Some(slot) = explicit {
             if let Some(current) = self.items.iter().find(|item| item.slot == slot) {
@@ -449,61 +399,17 @@ impl ItemStoragePlan {
                 {
                     return Err(InventoryResult::ItemCantStack.into());
                 }
-            }
-        }
-        let (specialized, regular) = self.purchase_bag_slots(ctx, template);
-        let merges: Vec<_> = (81..113)
-            .chain(23..39)
-            .chain(specialized.iter().copied())
-            .chain(regular.iter().copied())
-            .collect();
-        let empty = free_slots_in(ctx, self.character_guid, &self.items, template);
-        let mut order: Vec<_> = explicit.into_iter().collect();
-        let mut append = |slots: &[u8], merge: bool| {
-            order.extend(slots.iter().copied().filter(|slot| {
-                match self.items.iter().find(|item| item.slot == *slot) {
-                    Some(item) => {
-                        merge
-                            && item.entry == template.entry
-                            && item.stack_count < template.max_stack.max(1)
-                    }
-                    None => !merge && empty.contains(slot),
+                // vmangos Item::CanBeMergedPartlyWith.
+                if current.guid != 0 && crate::loot::has_generated_loot(ctx, current.guid) {
+                    return Err(InventoryResult::AlreadyLooted.into());
                 }
-            }));
-        };
-        append(&preferred, true);
-        append(&preferred, false);
-        append(&merges, true);
-        append(&empty, false);
-        Ok(order)
-    }
-
-    fn purchase_bag_slots(
-        &self,
-        ctx: &ReducerContext,
-        template: &ItemTemplate,
-    ) -> (Vec<u8>, Vec<u8>) {
-        let mut specialized = Vec::new();
-        let mut regular = Vec::new();
-        for slot in 19..23 {
-            let Some(bag) = self.items.iter().find(|item| item.slot == slot) else {
-                continue;
-            };
-            let Some(bag) = ctx.db.game_item_template().entry().find(bag.entry) else {
-                continue;
-            };
-            if item_fits_bag(template, &bag) {
-                let slots = if is_plain_bag(&bag) {
-                    &mut regular
-                } else {
-                    &mut specialized
-                };
-                slots.extend((0..bag.container_slots.min(18)).filter_map(|position| {
-                    lyracore_protocol::codec::inventory_slot(slot, position)
-                }));
             }
         }
-        (specialized, regular)
+        let placement = placement_in(ctx, self.character_guid, &self.items, template, None);
+        Ok(explicit
+            .into_iter()
+            .chain(placement.named_first(|slot| in_named_bag(bag, slot)))
+            .collect())
     }
 
     fn add_stack(
@@ -559,25 +465,15 @@ impl ItemStoragePlan {
         item: &ItemInstance,
     ) -> Result<bool, ActionRefusal> {
         let max_stack = template.max_stack.max(1);
-        let partials: Vec<_> = self
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, current)| {
-                current.slot >= lyracore_shared::constants::starter_item::BACKPACK_SLOT_0
-                    && is_carried_slot(current.slot)
-                    && current.entry == item.entry
-                    && current.stack_count > 0
-                    && current.stack_count < max_stack
-            })
-            .map(|(index, _)| index)
-            .collect();
+        // vmangos Item::CanBeMergedPartlyWith compares no random property.
+        let placement = placement_in(ctx, self.character_guid, &self.items, template, None);
+        let partials = self.stacks_in(&placement.partial);
         let mut count = item.stack_count;
         let remaining = partials.iter().fold(count, |left, &index| {
             left.saturating_sub(max_stack - self.items[index].stack_count)
         });
         let new_stacks = remaining.div_ceil(max_stack) as usize;
-        let slots = free_slots_in(ctx, self.character_guid, &self.items, template);
+        let slots = placement.empty;
         if new_stacks > slots.len() {
             return Err(ActionRefusal::new(
                 ActionRefusalKind::InventoryFull,
@@ -613,6 +509,18 @@ impl ItemStoragePlan {
         Ok(new_stacks != 0)
     }
 
+    // The non-empty stacks in `slots`, in their order.
+    fn stacks_in(&self, slots: &[u8]) -> Vec<usize> {
+        slots
+            .iter()
+            .filter_map(|slot| {
+                self.items
+                    .iter()
+                    .position(|item| item.slot == *slot && item.stack_count > 0)
+            })
+            .collect()
+    }
+
     fn plan_grant(
         &mut self,
         template: &ItemTemplate,
@@ -620,7 +528,7 @@ impl ItemStoragePlan {
         force_soulbound: bool,
         preselected_property: Option<u32>,
         mut property: impl FnMut() -> Result<u32, String>,
-        free_slots: impl FnOnce(&[ItemInstance]) -> Vec<u8>,
+        placement: impl FnOnce(&[ItemInstance], u32) -> Placement,
     ) -> Result<(), ActionRefusal> {
         if count == 0 {
             return Ok(());
@@ -646,25 +554,13 @@ impl ItemStoragePlan {
             Some(property) => property,
             None => property()?,
         };
-        let mut partials: Vec<usize> = self
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| {
-                is_carried_slot(item.slot)
-                    && item.stack_count > 0
-                    && item.entry == template.entry
-                    && item.random_property_id == random_property_id
-                    && item.stack_count < max_stack
-            })
-            .map(|(index, _)| index)
-            .collect();
-        partials.sort_by_key(|&index| self.items[index].slot);
+        let placement = placement(&self.items, random_property_id);
+        let partials = self.stacks_in(&placement.partial);
         let remaining = partials.iter().fold(count, |left, &index| {
             left.saturating_sub(max_stack - self.items[index].stack_count)
         });
         let new_stacks = remaining.div_ceil(max_stack) as usize;
-        let slots = free_slots(&self.items);
+        let slots = placement.empty;
         if new_stacks > slots.len() {
             return Err(ActionRefusal::new(
                 ActionRefusalKind::InventoryFull,
@@ -822,7 +718,7 @@ impl ItemStoragePlan {
 
 #[cfg(test)]
 mod tests {
-    use super::super::inventory::free_inventory_slots;
+    use super::super::inventory::{free_inventory_slots, placement_for};
     use super::*;
 
     fn item(slot: u8, entry: u32, count: u32) -> ItemInstance {
@@ -851,11 +747,18 @@ mod tests {
         template: &ItemTemplate,
         count: u32,
     ) -> Result<(), ActionRefusal> {
-        plan.plan_grant(template, count, false, None, || Ok(0), no_bags)
+        plan.plan_grant(
+            template,
+            count,
+            false,
+            None,
+            || Ok(0),
+            |items, property| no_bags(items, template, property),
+        )
     }
 
-    fn no_bags(items: &[ItemInstance]) -> Vec<u8> {
-        free_inventory_slots(items, |_| 0)
+    fn no_bags(items: &[ItemInstance], template: &ItemTemplate, property: u32) -> Placement {
+        placement_for(items, template, Some(property), 1, |_| None)
     }
 
     #[test]
@@ -1022,7 +925,7 @@ mod tests {
                 false,
                 None,
                 || properties.next().unwrap(),
-                no_bags,
+                |items, property| no_bags(items, &template, property),
             )
             .unwrap_err();
         assert_eq!(refusal.detail, "invalid property pool");
@@ -1035,8 +938,15 @@ mod tests {
         let mut plan = plan(vec![item(23, 1, 8)]);
         let mut template = crate::ItemTemplate::blank(1, "stackable reward");
         template.max_stack = 10;
-        plan.plan_grant(&template, 5, true, Some(7), || unreachable!(), no_bags)
-            .unwrap();
+        plan.plan_grant(
+            &template,
+            5,
+            true,
+            Some(7),
+            || unreachable!(),
+            |items, property| no_bags(items, &template, property),
+        )
+        .unwrap();
         assert_eq!(plan.items[0].stack_count, 8);
         assert_eq!(plan.items[1].stack_count, 5);
         assert_eq!(plan.items[1].random_property_id, 7);
@@ -1055,14 +965,66 @@ mod tests {
             false,
             None,
             || Ok(0),
-            |items| {
-                free_inventory_slots(items, |entry| {
+            |items, _| Placement {
+                partial: Vec::new(),
+                empty: free_inventory_slots(items, |entry| {
                     assert_eq!(entry, 2);
                     2
-                })
+                }),
             },
         )
         .unwrap();
         assert_eq!(plan.items.last().unwrap().slot, 121);
+    }
+
+    fn stackable(max_stack: u32) -> ItemTemplate {
+        let mut template = crate::ItemTemplate::blank(1, "throwing knife");
+        template.max_stack = max_stack;
+        template
+    }
+
+    #[test]
+    fn a_grant_never_tops_up_an_equipped_stack() {
+        let mut plan = plan(vec![item(17, 1, 150)]);
+        grant(&mut plan, &stackable(200), 20).unwrap();
+        let stacks: Vec<_> = plan
+            .items
+            .iter()
+            .map(|item| (item.slot, item.stack_count))
+            .collect();
+        assert_eq!(stacks, vec![(17, 150), (23, 20)]);
+    }
+
+    #[test]
+    fn a_grant_tops_up_the_keyring_then_the_backpack_then_bag_contents() {
+        let mut plan = plan(vec![
+            item(19, 9, 1),
+            item(120, 1, 5),
+            item(30, 1, 5),
+            item(81, 1, 5),
+        ]);
+        let template = stackable(10);
+        let bag = |entry: u32| {
+            (entry == 9).then(|| {
+                let mut bag = crate::ItemTemplate::blank(9, "bag");
+                (bag.class, bag.subclass, bag.container_slots) = (1, 0, 4);
+                bag
+            })
+        };
+        plan.plan_grant(
+            &template,
+            12,
+            false,
+            None,
+            || Ok(0),
+            |items, property| placement_for(items, &template, Some(property), 1, bag),
+        )
+        .unwrap();
+        let counts: Vec<_> = plan
+            .items
+            .iter()
+            .map(|item| (item.slot, item.stack_count))
+            .collect();
+        assert_eq!(counts, vec![(19, 1), (30, 10), (81, 10), (120, 7)]);
     }
 }
