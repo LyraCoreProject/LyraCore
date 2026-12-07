@@ -93,7 +93,11 @@ pub(crate) fn score_and_log_movement(
     let guid = mover.guid;
     let mut violations = Vec::new();
     if !aboard(delta.flags, delta.old_flags) {
-        violations.extend(pace_violation(ctx, guid, delta));
+        // vmangos `CheckSpeedHack` excuses the speed of a Character a knock back threw until it
+        // lands; a teleport still counts.
+        violations.extend(pace_violation(ctx, guid, delta).filter(|&(kind, _)| {
+            kind != MOVE_VIOLATION_SPEED || !crate::spell::knock_back::in_flight(ctx, guid)
+        }));
     }
     violations.extend(gravity_violations(ctx, mover, delta));
     if violations.is_empty() || is_gm_character(ctx, guid) || on_server_leg(ctx, guid) {
