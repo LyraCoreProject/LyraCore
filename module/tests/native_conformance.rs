@@ -2012,7 +2012,13 @@ fn login_near_a_flyer_replays_its_current_spline() {
         position.x
     );
     assert!(spline.time_passed > 0);
-    assert!((position.x - taxi_x(&shard, passenger)).abs() < 5.0);
+    // The stored row moves only on a flight pass, so CREATE is checked against its own spline.
+    let [spline_x, ..] = client_spline_position(&spline, spline.time_passed);
+    assert!(
+        (position.x - spline_x).abs() <= 1.0,
+        "login CREATE placed flyer at {}, its spline at {spline_x}",
+        position.x
+    );
 }
 
 #[test]
