@@ -21,15 +21,14 @@ pub(crate) fn set_rest_state_byte(mover: &mut WorldEntity, rest_state: u8) {
     mover.player_bytes_2 = (mover.player_bytes_2 & 0x00FF_FFFF) | ((rest_state as u32) << 24);
 }
 
-/// vmangos `Player::UpdateZone`: a tavern rests, and so does a capital that does not enforce PvP.
-/// A taxi flyer enters no tavern. vmangos also keeps a tavern rest through a flight; this does not.
-fn in_rest_area(
-    ctx: &ReducerContext,
-    mover: &WorldEntity,
-    zone: Option<&GameArea>,
-    pvp_enforced: bool,
-) -> bool {
-    if !mover.is_flying()
+/// vmangos `Player::UpdateZone`: a capital that does not enforce PvP on the Character rests it.
+fn is_rest_city(zone: &GameArea, pvp_enforced: bool) -> bool {
+    zone.flags & crate::pvp::AREA_FLAG_CAPITAL != 0 && !pvp_enforced
+}
+
+/// A taxi flyer enters no tavern.
+fn in_tavern(ctx: &ReducerContext, mover: &WorldEntity) -> bool {
+    !mover.is_flying()
         && ctx.db.game_tavern_area_trigger().iter().any(|tavern| {
             ctx.db
                 .game_area_trigger()
@@ -46,10 +45,6 @@ fn in_rest_area(
                         )
                 })
         })
-    {
-        return true;
-    }
-    zone.is_some_and(|zone| zone.flags & crate::pvp::AREA_FLAG_CAPITAL != 0) && !pvp_enforced
 }
 
 #[table(accessor = game_rest_state_event, public)]
@@ -70,6 +65,7 @@ crate::character_owned!(delete, fn sweep_delete_game_rest_state_event(ctx, chara
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_rest_state_event());
 
+/// Settles a Character on the ground at `area`: a tavern or a rest city rests it.
 pub(crate) fn check_rest_state(
     ctx: &ReducerContext,
     mover: &mut WorldEntity,
@@ -77,7 +73,39 @@ pub(crate) fn check_rest_state(
 ) {
     let zone = area.and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(area)));
     let pvp_enforced = crate::pvp::update_zone(ctx, mover, zone.as_ref());
-    let now_resting = in_rest_area(ctx, mover, zone.as_ref(), pvp_enforced);
+    let resting =
+        in_tavern(ctx, mover) || zone.is_some_and(|zone| is_rest_city(&zone, pvp_enforced));
+    set_resting(ctx, mover, resting);
+}
+
+/// vmangos keeps a flyer's tavern rest until landing, unless a rest city replaces it.
+pub(crate) fn check_flight_rest_state(
+    ctx: &ReducerContext,
+    mover: &mut WorldEntity,
+    area: &GameArea,
+    left_zone_id: u32,
+) {
+    let zone_id = crate::terrain::zone_of(area);
+    let zone = ctx.db.game_area().id().find(zone_id);
+    let pvp_enforced = crate::pvp::update_zone(ctx, mover, zone.as_ref());
+    let in_city = zone.is_some_and(|zone| is_rest_city(&zone, pvp_enforced));
+    let left_a_rest_city = || {
+        zone_id != left_zone_id
+            && ctx
+                .db
+                .game_area()
+                .id()
+                .find(left_zone_id)
+                .is_some_and(|left| {
+                    is_rest_city(&left, crate::pvp::in_enforced_zone(ctx, mover, &left))
+                })
+    };
+    // Outside a rest city, a rest the flyer did not just carry out of one is a tavern's.
+    let resting = in_city || (mover.resting && !left_a_rest_city());
+    set_resting(ctx, mover, resting);
+}
+
+fn set_resting(ctx: &ReducerContext, mover: &mut WorldEntity, now_resting: bool) {
     if now_resting {
         mover.player_flags |= player_flags::RESTING;
     } else {

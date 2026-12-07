@@ -1850,10 +1850,11 @@ fn taxi_pass(ctx: &ReducerContext, schedule: TaxiFlightSchedule) {
         .place(position.x, position.y, position.z, MoveClock::Unchanged)
         .unexplored();
     let area = crate::terrain::area_at(ctx, player.map_id, player.x, player.y);
+    let left_zone_id = player.zone_id;
     let zone_id = area.as_ref().map(crate::terrain::zone_of);
     crate::world::apply_zone_transition(ctx, &mut player, zone_id);
-    if zone_id.is_some() {
-        crate::rest::check_rest_state(ctx, &mut player, area.as_ref());
+    if let Some(area) = &area {
+        crate::rest::check_flight_rest_state(ctx, &mut player, area, left_zone_id);
     }
     let (grid_x, grid_y) = (player.grid_x, player.grid_y);
     player.orientation = position.orientation;

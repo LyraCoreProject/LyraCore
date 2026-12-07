@@ -2012,7 +2012,13 @@ fn login_near_a_flyer_replays_its_current_spline() {
         position.x
     );
     assert!(spline.time_passed > 0);
-    assert!((position.x - taxi_x(&shard, passenger)).abs() < 5.0);
+    // The stored row moves only on a flight pass, so CREATE is checked against its own spline.
+    let [spline_x, ..] = client_spline_position(&spline, spline.time_passed);
+    assert!(
+        (position.x - spline_x).abs() <= 1.0,
+        "login CREATE placed flyer at {}, its spline at {spline_x}",
+        position.x
+    );
 }
 
 #[test]
@@ -2368,6 +2374,132 @@ fn rest_area_rejects_a_flyer_above_the_goldshire_inn() {
     assert!((flyer["z"].parse::<f32>().unwrap() - 1000.0).abs() < 0.01);
     assert_eq!(flyer["resting"], "false");
     assert_eq!(flyer["player_flags"], "0");
+}
+
+/// Starts a 130 yard flight from a tavern: Elwynn, one terrain cell of `middle`, then Westfall.
+fn fly_from_a_tavern(name: &str, middle: u32) -> (Standalone, ReducerConnection, u64) {
+    let (shard, passenger, _) = fixture(name);
+    shard.insert_row(
+        "game_area_trigger",
+        &[
+            ("id", &5090902),
+            ("x", &0),
+            ("y", &0),
+            ("z", &0),
+            ("radius", &10),
+        ],
+    );
+    shard.insert_row("game_tavern_area_trigger", &[("trigger_id", &5090902)]);
+    shard.insert_rows(
+        "game_area",
+        &[
+            &[
+                ("id", &1519),
+                ("area_bit", &1),
+                ("flags", &256),
+                ("faction_group", &2),
+                ("name", &"Stormwind"),
+            ],
+            &[
+                ("id", &12),
+                ("area_bit", &2),
+                ("faction_group", &2),
+                ("name", &"Elwynn Forest"),
+            ],
+            &[
+                ("id", &40),
+                ("area_bit", &3),
+                ("faction_group", &2),
+                ("name", &"Westfall"),
+            ],
+        ],
+    );
+    let y_cell = lyracore_shared::terrain::cell_index(0.0).unwrap();
+    let cells = [
+        (0.0, 12),
+        (16.0, 12),
+        (50.0, middle),
+        (83.0, 40),
+        (116.0, 40),
+    ]
+    .map(|(x, area)| {
+        let x_cell = lyracore_shared::terrain::cell_index(x).unwrap();
+        taxi_route::terrain_cell(area, (x_cell, y_cell))
+    })
+    .join(",");
+    shard.assert_call("debug_put_terrain_cells", &["0", &format!("[{cells}]")]);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET map_id = 0, x = 0, y = 0, z = 0, zone_id = 0 WHERE guid = {passenger}"
+    ));
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let connection = enter(&shard, passenger);
+    assert_eq!(resting(&shard, passenger), ("true".into(), "32".into()));
+    start_taxi_flight(&shard, passenger, 130);
+    (shard, connection, passenger)
+}
+
+fn resting(shard: &Standalone, guid: u64) -> (String, String) {
+    let row = shard.query_rows(&format!(
+        "SELECT resting,player_flags FROM game_world_entity WHERE guid = {guid}"
+    ))[0]
+        .clone();
+    (row["resting"].clone(), row["player_flags"].clone())
+}
+
+fn in_the_air(shard: &Standalone, passenger: u64) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT character_guid FROM game_active_taxi_flight WHERE character_guid = {passenger}"
+        ))
+        .is_empty()
+}
+
+/// Flies 3.5 s at 32 yd/s, which ends over Westfall with the flight still active.
+fn resting_over_westfall(shard: &Standalone, passenger: u64) -> (String, String) {
+    shard.assert_call("debug_advance_roll_batch", &["70"]);
+    assert!(in_the_air(shard, passenger));
+    let flyer = &shard.query_rows(&format!(
+        "SELECT zone_id FROM game_world_entity WHERE guid = {passenger}"
+    ))[0];
+    assert_eq!(flyer["zone_id"], "40");
+    resting(shard, passenger)
+}
+
+fn resting_after_landing(shard: &Standalone, passenger: u64) -> (String, String) {
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert!(!in_the_air(shard, passenger));
+    resting(shard, passenger)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_tavern_rest_lasts_through_a_flight_until_landing_checks_it_again() {
+    let (shard, _connection, passenger) = fly_from_a_tavern("tavern-rest-flight", 12);
+
+    assert_eq!(
+        resting_over_westfall(&shard, passenger),
+        ("true".into(), "32".into())
+    );
+    assert_eq!(
+        resting_after_landing(&shard, passenger),
+        ("false".into(), "0".into())
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flight_over_a_capital_replaces_a_tavern_rest_with_a_city_rest() {
+    let (shard, _connection, passenger) = fly_from_a_tavern("tavern-rest-capital", 1519);
+
+    // The city rest ends with the city, and the tavern rest does not come back.
+    assert_eq!(
+        resting_over_westfall(&shard, passenger),
+        ("false".into(), "0".into())
+    );
+    assert_eq!(
+        resting_after_landing(&shard, passenger),
+        ("false".into(), "0".into())
+    );
 }
 
 #[test]
