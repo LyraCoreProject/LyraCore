@@ -58,7 +58,7 @@ fn hello(
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let menu = crate::gossip::active_menu(ctx, &npc);
     let source = menu.as_ref().map_or(0, |menu| menu.menu_id);
-    let text = match &menu {
+    let greeting = || match &menu {
         Some(menu) => crate::gossip::open_menu_greeting(ctx, &actor, &npc, menu),
         None => {
             let fallback = ctx
@@ -70,7 +70,7 @@ fn hello(
             crate::gossip::open_entry_greeting(ctx, &actor, &npc, fallback)
         }
     };
-    send_menu(ctx, connection, guid, &npc, source, source, text)
+    send_menu(ctx, connection, guid, &npc, source, source, greeting)
 }
 
 fn send_menu(
@@ -80,7 +80,7 @@ fn send_menu(
     npc: &crate::WorldEntity,
     source: u32,
     root: u32,
-    text: u32,
+    greeting: impl FnOnce() -> u32,
 ) -> Result<(), Refusal> {
     let mut options: Vec<_> = if source == 0 {
         ctx.db
@@ -168,6 +168,8 @@ fn send_menu(
             return Ok(());
         }
     }
+    // Only a menu that shows starts a greeting script (vmangos `Player::SendPreparedGossip`).
+    let text = greeting();
     let mut player = ctx
         .db
         .game_native_player()
@@ -306,7 +308,7 @@ fn select(
                 &npc,
                 menu.menu_id,
                 player.gossip_root_menu_id,
-                crate::gossip::open_menu_greeting(ctx, &actor, &npc, &menu),
+                || crate::gossip::open_menu_greeting(ctx, &actor, &npc, &menu),
             )
             .map_err(|reason| reason.to_string())
         }
