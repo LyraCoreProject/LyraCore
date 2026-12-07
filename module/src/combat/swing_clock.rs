@@ -1,9 +1,10 @@
 use spacetimedb::{table, ReducerContext, Table};
 
-use crate::MeleeAttack;
+use crate::{game_world_entity, MeleeAttack};
 
 /// A Character's Swing Clock as its attacks leave it; see `CONTEXT.md` (Swing Clock).
-/// Each hand holds the Realm Clock ms it last swung or restarted; 0 is never.
+/// Each hand holds the Realm Clock ms it last swung or restarted, 0 for never, and the interval it
+/// then began, 0 for the current one.
 #[table(accessor = game_swing_clock)]
 pub struct SwingClock {
     #[primary_key]
@@ -11,6 +12,12 @@ pub struct SwingClock {
     pub main_hand_ms: u64,
     pub off_hand_ms: u64,
     pub ranged_ms: u64,
+    #[default(0u32)]
+    pub main_hand_interval_ms: u32,
+    #[default(0u32)]
+    pub off_hand_interval_ms: u32,
+    #[default(0u32)]
+    pub ranged_interval_ms: u32,
 }
 
 crate::outside_table_catalog!(game_swing_clock);
@@ -48,49 +55,79 @@ impl SwingClock {
             main_hand_ms: 0,
             off_hand_ms: 0,
             ranged_ms: 0,
+            main_hand_interval_ms: 0,
+            off_hand_interval_ms: 0,
+            ranged_interval_ms: 0,
         }
     }
 
-    fn hand_ms(&self, hand: Hand) -> u64 {
-        match hand {
-            Hand::Main => self.main_hand_ms,
-            Hand::Off => self.off_hand_ms,
-            Hand::Ranged => self.ranged_ms,
+    // A hand's carried stamp ahead of the clock predates a clock step back, as a row stamp does,
+    // and is never.
+    fn carried(&self, hand: Hand, realm_ms: u64) -> (u64, u32) {
+        let (ms, interval_ms) = match hand {
+            Hand::Main => (self.main_hand_ms, self.main_hand_interval_ms),
+            Hand::Off => (self.off_hand_ms, self.off_hand_interval_ms),
+            Hand::Ranged => (self.ranged_ms, self.ranged_interval_ms),
+        };
+        if ms > realm_ms {
+            return (0, 0);
         }
+        (ms, interval_ms)
     }
 
-    fn hand_ms_mut(&mut self, hand: Hand) -> &mut u64 {
-        match hand {
-            Hand::Main => &mut self.main_hand_ms,
-            Hand::Off => &mut self.off_hand_ms,
-            Hand::Ranged => &mut self.ranged_ms,
-        }
+    fn carry(&mut self, hand: Hand, ms: u64, interval_ms: u32) {
+        let (kept_ms, kept_interval_ms) = match hand {
+            Hand::Main => (&mut self.main_hand_ms, &mut self.main_hand_interval_ms),
+            Hand::Off => (&mut self.off_hand_ms, &mut self.off_hand_interval_ms),
+            Hand::Ranged => (&mut self.ranged_ms, &mut self.ranged_interval_ms),
+        };
+        (*kept_ms, *kept_interval_ms) = (ms, interval_ms);
     }
 
-    fn stamps(&self) -> [u64; 3] {
-        [self.main_hand_ms, self.off_hand_ms, self.ranged_ms]
+    fn stamps(&self) -> [(u64, u32); 3] {
+        [
+            (self.main_hand_ms, self.main_hand_interval_ms),
+            (self.off_hand_ms, self.off_hand_interval_ms),
+            (self.ranged_ms, self.ranged_interval_ms),
+        ]
     }
 
-    /// The ms until `hand` may swing again: it waits out its interval from the later of the
-    /// attack's own stamp and the carried one. 0 is due now.
+    /// The ms until `hand` may swing again; 0 is due now. The later of the attack's stamp and the
+    /// carried one decides, and the hand waits the interval that stamp began.
     pub(crate) fn wait_ms(
         &self,
         hand: Hand,
-        attack_stamp_ms: u32,
-        interval_ms: u32,
+        stamp: HandStamp,
+        current_ms: impl FnOnce() -> u32,
         realm_ms: u64,
     ) -> u32 {
-        let attack_wait_ms =
-            super::swing::swing_wait_ms(realm_ms as u32, attack_stamp_ms, interval_ms);
-        let carried_ms = self.hand_ms(hand);
-        // A carried stamp ahead of the clock predates a clock step back, as a row stamp does.
-        let carried_wait_ms = if carried_ms == 0 || carried_ms > realm_ms {
-            0
-        } else {
-            interval_ms.saturating_sub(u32::try_from(realm_ms - carried_ms).unwrap_or(u32::MAX))
-        };
-        attack_wait_ms.max(carried_wait_ms)
+        let (carried_ms, carried_interval_ms) = self.carried(hand, realm_ms);
+        if carried_ms > realm_stamp(realm_ms, stamp.last_ms) {
+            let since_ms = u32::try_from(realm_ms - carried_ms).unwrap_or(u32::MAX);
+            return began_or_current(carried_interval_ms, current_ms).saturating_sub(since_ms);
+        }
+        if stamp.last_ms == 0 {
+            return 0;
+        }
+        let interval_ms = began_or_current(stamp.interval_ms, current_ms);
+        super::swing::swing_wait_ms(realm_ms as u32, stamp.last_ms, interval_ms)
     }
+}
+
+fn began_or_current(began_ms: u32, current_ms: impl FnOnce() -> u32) -> u32 {
+    match began_ms {
+        0 => current_ms(),
+        began_ms => began_ms,
+    }
+}
+
+/// A hand's stamp on its attack row and the interval it then began, as vmangos resets an attack
+/// timer: a later speed change waits for the next swing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct HandStamp {
+    pub(crate) last_ms: u32,
+    /// 0 waits the current interval.
+    pub(crate) interval_ms: u32,
 }
 
 /// Keeps a Character's hand stamps when its attack ends or gives way to another target, or to
@@ -101,31 +138,41 @@ pub(crate) fn park(ctx: &ReducerContext, attack: &MeleeAttack) {
     }
     let realm_ms = crate::time::now_ms(ctx);
     let stamps = if attack.ranged_spell_id != 0 {
-        [(Hand::Ranged, attack.last_swing_ms)].to_vec()
+        [(Hand::Ranged, attack.swing_stamp())].to_vec()
     } else {
         [
-            (Hand::Main, attack.last_swing_ms),
-            (Hand::Off, attack.last_offhand_swing_ms),
+            (Hand::Main, attack.swing_stamp()),
+            (Hand::Off, attack.offhand_stamp()),
         ]
         .to_vec()
     };
-    if stamps.iter().all(|&(_, stamp)| stamp == 0) {
+    if stamps.iter().all(|&(_, stamp)| stamp.last_ms == 0) {
         return;
     }
     write(ctx, attack.attacker_guid, |clock| {
         for (hand, stamp) in stamps {
-            let kept = clock.hand_ms_mut(hand);
-            *kept = (*kept).max(realm_stamp(realm_ms, stamp));
+            let ms = realm_stamp(realm_ms, stamp.last_ms);
+            if ms > clock.carried(hand, realm_ms).0 {
+                clock.carry(hand, ms, stamp.interval_ms);
+            }
         }
     });
 }
 
-/// Restarts `hand`'s swing now, as vmangos `Unit::ResetAttackTimer` does, and brings the
-/// attack's Swing Check forward.
+/// Restarts `hand`'s swing now at its current interval, as vmangos `Unit::ResetAttackTimer` does,
+/// and brings the attack's Swing Check forward.
 pub(crate) fn restart(ctx: &ReducerContext, character_guid: u64, hand: Hand) {
     let realm_ms = crate::time::now_ms(ctx);
+    let interval_ms = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(character_guid)
+        .map_or(0, |character| {
+            super::folds::hand_interval(ctx, &character, hand)
+        });
     write(ctx, character_guid, |clock| {
-        *clock.hand_ms_mut(hand) = realm_ms
+        clock.carry(hand, realm_ms, interval_ms)
     });
     MeleeAttack::wake(ctx, character_guid);
 }
@@ -136,18 +183,28 @@ pub(crate) fn first_shot_stamp(
     ctx: &ReducerContext,
     attacker_guid: u64,
     running: Option<&MeleeAttack>,
-    delay_ms: u32,
+    interval_ms: u32,
     realm_ms: u64,
-) -> u32 {
-    let running_ms = running
+) -> HandStamp {
+    let running = running
         .filter(|attack| attack.ranged_spell_id != 0)
-        .map_or(0, |attack| realm_stamp(realm_ms, attack.last_swing_ms));
-    let carried_ms = Some(SwingClock::of(ctx, attacker_guid).ranged_ms)
-        .filter(|&carried_ms| carried_ms <= realm_ms)
-        .unwrap_or(0);
-    let wind_up_ms =
-        (realm_ms + u64::from(super::RANGED_INITIAL_SHOT_MS)).saturating_sub(u64::from(delay_ms));
-    (running_ms.max(carried_ms).max(wind_up_ms) as u32).max(1)
+        .map_or((0, 0), |attack| {
+            (
+                realm_stamp(realm_ms, attack.last_swing_ms),
+                attack.swing_interval_ms,
+            )
+        });
+    let carried = SwingClock::of(ctx, attacker_guid).carried(Hand::Ranged, realm_ms);
+    let wind_up_ms = (realm_ms + u64::from(super::RANGED_INITIAL_SHOT_MS))
+        .saturating_sub(u64::from(interval_ms));
+    let (ms, began_ms) = [running, carried, (wind_up_ms, interval_ms)]
+        .into_iter()
+        .max_by_key(|&(ms, began_ms)| ms + u64::from(began_or_current(began_ms, || interval_ms)))
+        .unwrap_or((wind_up_ms, interval_ms));
+    HandStamp {
+        last_ms: (ms as u32).max(1),
+        interval_ms: began_ms,
+    }
 }
 
 /// The Realm Clock ms of an attack row's wrapping 32-bit stamp; 0 stays 0.
@@ -166,10 +223,8 @@ fn write(ctx: &ReducerContext, character_guid: u64, change: impl FnOnce(&mut Swi
     let before = stored.as_ref().map(SwingClock::stamps);
     let mut clock = stored.unwrap_or_else(|| SwingClock::none(character_guid));
     for hand in [Hand::Main, Hand::Off, Hand::Ranged] {
-        let stamp = clock.hand_ms_mut(hand);
-        if *stamp > realm_ms {
-            *stamp = 0;
-        }
+        let (ms, interval_ms) = clock.carried(hand, realm_ms);
+        clock.carry(hand, ms, interval_ms);
     }
     change(&mut clock);
     match before {
@@ -189,7 +244,7 @@ pub(super) fn is_character(guid: u64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{realm_stamp, Hand, SwingClock};
+    use super::{realm_stamp, Hand, HandStamp, SwingClock};
 
     const REALM_MS: u64 = 1_800_000_000_000;
 
@@ -200,11 +255,19 @@ mod tests {
         }
     }
 
+    fn swung(last_ms: u32) -> HandStamp {
+        HandStamp {
+            last_ms,
+            interval_ms: 0,
+        }
+    }
+
     #[test]
     fn a_hand_waits_for_the_later_of_its_attack_stamp_and_its_carried_stamp() {
         let now = REALM_MS as u32;
-        let wait =
-            |clock: SwingClock, stamp: u32| clock.wait_ms(Hand::Main, stamp, 3_600, REALM_MS);
+        let wait = |clock: SwingClock, stamp: u32| {
+            clock.wait_ms(Hand::Main, swung(stamp), || 3_600, REALM_MS)
+        };
         assert_eq!(wait(carried(0), 0), 0, "a hand that never swung is due");
         assert_eq!(wait(carried(REALM_MS - 1_000), 0), 2_600);
         assert_eq!(wait(carried(REALM_MS - 1_000), now - 3_000), 2_600);
@@ -213,8 +276,43 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_waits_the_interval_its_deciding_stamp_began() {
+        let now = REALM_MS as u32;
+        let slowed = || 4_000;
+        let began_fast = HandStamp {
+            last_ms: now - 1_000,
+            interval_ms: 2_000,
+        };
+        assert_eq!(
+            carried(0).wait_ms(Hand::Main, began_fast, slowed, REALM_MS),
+            1_000,
+            "vmangos keeps the running attack timer through a slow"
+        );
+        let restarted_fast = SwingClock {
+            main_hand_interval_ms: 1_500,
+            ..carried(REALM_MS - 500)
+        };
+        assert_eq!(
+            restarted_fast.wait_ms(Hand::Main, began_fast, slowed, REALM_MS),
+            1_000,
+            "a restart after the swing keeps the interval it began"
+        );
+        assert_eq!(
+            carried(REALM_MS - 500).wait_ms(Hand::Main, began_fast, slowed, REALM_MS),
+            3_500,
+            "a carried stamp without its interval waits the current one"
+        );
+        assert_eq!(
+            carried(0).wait_ms(Hand::Main, swung(now - 1_000), slowed, REALM_MS),
+            3_000,
+            "a row stamp without its interval waits the current one"
+        );
+    }
+
+    #[test]
     fn a_carried_stamp_a_clock_step_back_left_ahead_is_due() {
-        let wait = |main_hand_ms| carried(main_hand_ms).wait_ms(Hand::Main, 0, 2_000, REALM_MS);
+        let wait =
+            |main_hand_ms| carried(main_hand_ms).wait_ms(Hand::Main, swung(0), || 2_000, REALM_MS);
         assert_eq!(wait(REALM_MS + 1), 0);
         assert_eq!(wait(REALM_MS + 60_000), 0);
         assert_eq!(wait(REALM_MS), 2_000);

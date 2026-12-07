@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spatial::{grid_cell, GRID_CELL_SIZE, MAP_COORD_MAX};
+use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
 pub use lyracore_test_support::*;
 use serde_json::json;
 use wire_client::decode;
@@ -265,7 +267,17 @@ pub fn import_terrain_generation(shard: &Standalone, generation_id: u64, cells: 
 
 /// Writes `cells` into the fixture terrain of `map_id`.
 pub fn put_terrain_cells(shard: &Standalone, map_id: u32, cells: &[serde_json::Value]) {
-    shard.assert_call(
+    put_database_terrain_cells(shard, shard.shard_name(), map_id, cells);
+}
+
+fn put_database_terrain_cells(
+    shard: &Standalone,
+    database: &str,
+    map_id: u32,
+    cells: &[serde_json::Value],
+) {
+    shard.assert_call_database(
+        database,
         "debug_put_terrain_cells",
         &[
             &map_id.to_string(),
@@ -642,4 +654,68 @@ pub fn assert_sheets_fresh(shard: &Standalone) {
     for row in shard.query_rows("SELECT guid FROM game_character") {
         shard.assert_call("debug_audit_sheet", &[&row["guid"]]);
     }
+}
+
+pub const HONORLESS_TARGET: u32 = 2479;
+
+/// Honorless Target as the spell import shapes it: a 30 s Aura whose p1 names NO_PVP_CREDIT.
+pub fn honorless_target_spell(shard: &Standalone, database: &str) {
+    const AURA_NO_PVP_CREDIT: i32 = 159;
+    shard.insert_row_database(
+        database,
+        "game_spell",
+        &[
+            ("spell_id", &HONORLESS_TARGET),
+            ("name", &"Honorless Target"),
+            ("duration_ms", &30_000),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row_database(
+        database,
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(HONORLESS_TARGET, 0)),
+            ("spell_id", &HONORLESS_TARGET),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_1", &AURA_NO_PVP_CREDIT),
+        ],
+    );
+}
+
+pub fn holds_honorless_target(
+    shard: &Standalone,
+    database: &str,
+    guid: impl std::fmt::Display,
+) -> bool {
+    let query = format!(
+        "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {HONORLESS_TARGET}"
+    );
+    !shard.query_database_rows(database, &query).is_empty()
+}
+
+/// Puts Orgrimmar, a Horde capital, under the terrain cell of `map_id` that holds `x`, `y`.
+pub fn orgrimmar(shard: &Standalone, database: &str, map_id: u32, [x, y, z]: [f32; 3]) {
+    const ORGRIMMAR: u32 = 1637;
+    // DBCEnums.h AREA_FLAG_CAPITAL 0x100 and the AreaTable.dbc Horde team 4.
+    shard.insert_row_database(
+        database,
+        "game_area",
+        &[
+            ("id", &ORGRIMMAR),
+            ("area_bit", &1),
+            ("flags", &312),
+            ("faction_group", &4),
+            ("name", &"Orgrimmar"),
+        ],
+    );
+    let cell = |at: f32| lyracore_shared::terrain::cell_index(at).unwrap();
+    put_database_terrain_cells(
+        shard,
+        database,
+        map_id,
+        &[flat_terrain_cell(cell(x), cell(y), z, ORGRIMMAR)],
+    );
 }

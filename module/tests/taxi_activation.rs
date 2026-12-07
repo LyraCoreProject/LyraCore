@@ -3,6 +3,7 @@ mod support;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::spell::taxonomy::{A_CONTROL, A_INERT, M_STUN, P_MECHANIC, T_SELF};
+use lyracore_shared::trade::event_kind;
 use lyracore_test_support::NativePacket;
 use serde_json::json;
 use support::{number, Standalone};
@@ -606,6 +607,45 @@ fn a_three_node_route_lands_on_the_real_scheduler() {
     assert_eq!(money(&shard), 1000 - 25 - 30);
     assert_eq!(position(&shard), (x + 2.0 * HOP_YARDS, node_y));
     assert_eq!(onward_legs(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flight_that_lands_in_an_enemy_capital_casts_honorless_target() {
+    let (shard, mut wire, master) = stage("taxi-activation-honorless", 1000);
+    let (x, node_y) = insert_hops(&shard, &[0, 1, 2]);
+    let player = &shard.query_rows("SELECT map_id, z FROM game_world_entity WHERE guid = 1")[0];
+    support::orgrimmar(
+        &shard,
+        shard.shard_name(),
+        number(player, "map_id"),
+        [x + 2.0 * HOP_YARDS, node_y, number(player, "z")],
+    );
+    support::honorless_target_spell(&shard, shard.shard_name());
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    assert_eq!(
+        replies(&express(
+            &mut wire,
+            master.parse().unwrap(),
+            &HOP_CLIENT_NODES
+        )),
+        [status(0)]
+    );
+    advance(&mut wire, 40);
+    assert!(!support::holds_honorless_target(
+        &shard,
+        shard.shard_name(),
+        1
+    ));
+
+    advance(&mut wire, 60);
+
+    assert_eq!(flights(&shard), 0);
+    assert!(
+        support::holds_honorless_target(&shard, shard.shard_name(), 1),
+        "vmangos FlightPathMovementGenerator::Finalize"
+    );
+    assert_eq!(pvp_state(&shard), (true, false, true));
 }
 
 #[test]
@@ -1621,4 +1661,51 @@ fn a_route_needs_the_discounted_money_for_every_leg() {
         [status(3)]
     );
     assert_eq!((flights(&shard), money(&shard)), (0, 900 + 1800 - 1));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn taking_off_cancels_a_trade_and_neither_side_opens_one_during_the_flight() {
+    const INITIATE_TRADE: u32 = 0x116;
+    let (shard, mut wire, master) = stage("taxi-trade", 100);
+    shard.clear_schedule("game_event_reaper_schedule");
+    shard.assert_call(
+        "create_character",
+        &["1", "\"Trader\"", "1", "1", "0", "0", "0", "0", "0", "0"],
+    );
+    let trader = shard.query_rows("SELECT guid FROM game_character WHERE name = 'Trader'")[0]
+        ["guid"]
+        .clone();
+    shard.assert_call("debug_spawn_player_entity", &[&trader]);
+    let at = &shard.query_rows("SELECT map_id, x, y, z FROM game_world_entity WHERE guid = 1")[0];
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = {}, x = {}, y = {}, z = {} WHERE guid = {trader}",
+        at["map_id"], at["x"], at["y"], at["z"]
+    ));
+    let initiate = json!([
+        INITIATE_TRADE,
+        trader.parse::<u64>().unwrap().to_le_bytes().to_vec()
+    ]);
+    let sessions = || shard.query_rows("SELECT id FROM game_trade_session").len();
+    let events = |recipient: &str, kind: u8| {
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_trade_event \
+                 WHERE recipient_guid = {recipient} AND kind = {kind}"
+            ))
+            .len()
+    };
+    wire.call("native_world_receive", initiate.clone()).unwrap();
+    assert_eq!(sessions(), 1);
+
+    activate(&mut wire, &master);
+    assert_eq!(sessions(), 0);
+    assert_eq!(events("1", event_kind::TRADE_CANCELED), 1);
+    assert_eq!(events(&trader, event_kind::TRADE_CANCELED), 1);
+
+    wire.call("native_world_receive", initiate).unwrap();
+    assert_eq!(events("1", event_kind::TARGET_TO_FAR), 1);
+    shard.assert_call("gw_initiate_trade", &[&support::actor(&trader), "1"]);
+    assert_eq!(events(&trader, event_kind::TARGET_TO_FAR), 1);
+    assert_eq!(sessions(), 0);
 }

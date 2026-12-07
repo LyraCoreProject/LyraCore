@@ -1282,6 +1282,7 @@ fn land_flight(
         },
     );
     crate::native::taxi::landed(ctx, character_guid);
+    crate::pvp::landed(ctx, character_guid);
 }
 
 pub(crate) fn is_in_flight(ctx: &ReducerContext, character_guid: u64) -> bool {
@@ -1660,6 +1661,7 @@ pub(crate) fn activate_route(
             .map(|leg| crate::reputation::discounted(leg.fare, fare_modifier))
             .collect();
         player_state.activate(&leg_fares, mount_display_id)?;
+        crate::trade::cancel_trade_for(ctx, character_guid);
 
         // vmangos `ClearTaxiDestinations` drops any unfinished route before the new one.
         delete_onward_legs(ctx, character_guid);

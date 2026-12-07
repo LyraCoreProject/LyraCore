@@ -50,3 +50,9 @@ description = "On a split Realm, a Mail still on its way when its recipient was 
 path = "module/src/mail.rs"
 symbol = "bounces_from_deleted"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4362-L4476"
+
+[[known_gaps]]
+description = "Taking a Mail's item never merges it into a partial stack, so it needs an empty slot. vmangos HandleMailTakeItem stores through Player::CanStoreItem, which tops up partial stacks first, so full bags with room in a partial stack still take the item."
+path = "module/src/items/ops.rs"
+symbol = "store_instance_state"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L597"

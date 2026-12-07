@@ -7,14 +7,7 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
 prerequisites = []
-
-[[known_gaps]]
-description = "An item move does not check the destination's bag family: apply_item_move puts a non-key on the keyring, where vmangos Player::_CanStoreItem_InSpecificSlot refuses with EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG2, and puts any item into a quiver, ammo pouch, soul bag or other specialised bag, which validate_bag_dest_slot checks only for slot range. The buy path already refuses a non-key on the keyring."
-path = "module/src/items/inventory.rs"
-symbol = "apply_item_move"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
 [[tests]]
 path = "module/tests/conformance/buy_in_slot.rs"
@@ -207,3 +200,48 @@ description = "A bag that holds items cannot be moved (ItemRefusal::BagNotEmpty)
 path = "module/src/items/inventory.rs"
 symbol = "apply_item_move"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "the_keyring_and_a_quiver_refuse_a_move_swap_or_split_of_what_they_do_not_take"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_granted_item_takes_the_keyring_or_its_own_bag_and_no_other_family_bag"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/items/inventory.rs"
+function = "a_new_stack_takes_the_keyring_then_its_own_bags_then_the_backpack_then_plain_bags"
+rung = "unit"
+
+[[known_gaps]]
+description = "CMSG_AUTOSTORE_BAG_ITEM only unequips into the backpack. Every other source or destination bag is refused with NotRightNow, where vmangos stores the item in the named bag under its bag family rules."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp"
+
+[[known_gaps]]
+description = "A move or auto-equip lets a Character wear a second quiver or ammo pouch; only a vendor purchase refuses it. vmangos Player::CanEquipItem refuses with EQUIP_ERR_CAN_EQUIP_ONLY1_QUIVER or EQUIP_ERR_CAN_EQUIP_ONLY1_AMMOPOUCH. The World Source has 24 quivers and ammo pouches."
+path = "module/src/items/inventory.rs"
+symbol = "apply_item_move"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9735-L9750"
+
+[[known_gaps]]
+description = "A bag holds at most 18 slots, so 13 bags in the World Source lose slots, among them Soul Pouch (20), Felcloth Bag (24) and Core Felcloth Bag (28)."
+path = "module/src/items/inventory.rs"
+symbol = "MAX_BAG_SIZE"
+evidence = "Read-only query on the pinned World Source: item_template rows of class 1 or 11 with container_slots above 18, at the highest patch of at most 10 per entry."
+
+[[known_gaps]]
+description = "A granted stack tops up a matching equipped stack, which vmangos never does. The World Source has 22 stackable thrown weapons."
+path = "module/src/items/exchange.rs"
+symbol = "plan_grant"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9037-L9415"
+
+[[deliberate_deviations]]
+id = "keyring_takes_only_keys_on_every_slot"
+result = "A move, split or purchase onto any keyring slot refuses an item that is not a key. The Reference Server refuses it only on the slots the Character's level has opened and takes any item on the keyring slots above them."
+reason = "No stock client shows the keyring slots above the opened ones, so an item stored there is out of its owner's reach."
+source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L8815-L8822"
