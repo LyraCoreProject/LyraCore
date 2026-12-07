@@ -193,35 +193,53 @@ path = "module/tests/battlegrounds.rs"
 function = "a_battleground_ghost_reclaims_its_corpse_only_in_a_running_battle_and_rises_at_full_health"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "Three events that end an Aura in vmangos have no single place in the Module, so the Auras stay. A taxi take-off does not end the 21 spells with AURA_INTERRUPT_MOUNT_CANCELS, among them Prowl, Aspect of the Cheetah and Aspect of the Pack. An invisibility Aura and Feign Death do not end the 7 spells with AURA_INTERRUPT_STEALTH_INVIS_CANCELS, so a flag carrier that turns invisible or feigns death keeps the flag. An unattackable Aura does not end the 4 spells with AURA_INTERRUPT_INVULNERABILITY_BUFF_CANCELS, which are the two flag spells, Silithyst and Ryson's All Seeing Eye. A mount Aura, a stealth Aura, a helpful school immunity and leaving the map do end them."
-path = "module/src/spell/control.rs"
-symbol = "break_auras_on_aura_landed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::SetFeignDeath; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleInvisibility, Aura::HandleModUnattackable; docs/schema.md#aura-interrupt-bits"
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_carrier_that_turns_invisible_feigns_death_or_becomes_unattackable_drops_the_flag"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "a_protection_aimed_at_a_flag_carrier_is_refused_and_the_flag_stays"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "diplomacy_raises_the_reputation_of_a_flag_capture"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "a_take_off_ends_stealth_feign_death_and_the_auras_that_mounting_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/reputation.rs"
+function = "a_raised_gain_rounds_its_fraction_up_as_often_as_the_fraction_says"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/dbc_source.rs"
+function = "a_safe_location_takes_the_source_facing"
+rung = "unit"
 
 [[known_gaps]]
-description = "Another Character can cast a school immunity such as Blessing of Protection on a flag carrier, and the flag drops. vmangos refuses that cast."
+description = "Feign Death always succeeds, so it always ends the Auras that name it, a carried flag included. vmangos rolls a resist for each hostile creature near enough to the Character, and a resisted Feign Death ends none. 6 spells carry SPELL_AURA_FEIGN_DEATH at build 5875."
 path = "module/src/spell/control.rs"
 symbol = "break_auras_on_aura_landed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::IsImmuneToSpell"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleFeignDeath"
 
 [[known_gaps]]
-description = "A ghost faces 0 at its graveyard, in a battleground and outside. vmangos faces it by world_safe_locs_facing; the dbc Import Family writes every game_graveyard facing as 0."
-path = "importer/src/dbc.rs"
-symbol = "graveyard_sql"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RepopAtGraveyard"
+description = "Arcane Protection 21892 is refused on a flag carrier. It aims at Spell.dbc target 25, which the import reads as an ally target like 21, 35 and 57. vmangos refuses a school immunity only at targets 21, 35, 45, 57 and 61, so there it lands."
+path = "module/src/spell/control.rs"
+symbol = "carried_flag_refuses"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::IsImmuneToSpell; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.h Spells::IsExplicitPositiveTarget"
 
 [[known_gaps]]
 description = "No holiday amounts are given for a win or a completed match. vmangos pays them while the battleground's holiday runs, and in Arathi Basin it then gives bonus honor every 200 resources instead of 330, reputation every 150 instead of 200, and the win honor twice. game_event 18, 19 and 20 carry holidays 283, 284 and 285, and 21 of the 94 game_event rows carry a holiday. The Module's Game Event table has no holiday column, so the gameevents Import Family drops it."
 path = "module/src/battleground/rewards.rs"
 symbol = "grant"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundWS.cpp BattleGroundWS::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp BattleGroundAB::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::IsBGWeekend"
-
-[[known_gaps]]
-description = "Battleground reputation, 35 for a Warsong Gulch capture and 10 for each 200 Arathi Basin resources, is granted as is. vmangos raises it by the Character's SPELL_AURA_MOD_REPUTATION_GAIN, which the Human racial Diplomacy carries."
-path = "module/src/battleground/rewards.rs"
-symbol = "reputation"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::RewardReputationToTeam; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RewardReputation"
 
 [[known_gaps]]
 description = "A Mark of Honor that does not fit the bags comes by mail from the battleground's battlemaster after 15 minutes and expires after 30 days, as all Module mail does. vmangos sends it with a 1-day expiry."

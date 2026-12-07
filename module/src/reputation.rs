@@ -426,6 +426,41 @@ pub(crate) fn npc_refuses_service(
     npc_reaction_refuses(ctx, npc, player, UNFRIENDLY)
 }
 
+// vmangos SPELL_AURA_MOD_REPUTATION_GAIN, kept in an A_FLAG effect's p1: docs/schema.md#flag-auras.
+const AURA_MOD_REPUTATION_GAIN: i32 = 156;
+
+/// vmangos `CalculateReputationGain`: `SPELL_AURA_MOD_REPUTATION_GAIN` raises a gain, not a loss.
+pub(crate) fn gain_reputation(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    faction_id: u32,
+    amount: i32,
+) {
+    let bonus_pct: i32 = if amount > 0 {
+        crate::spell::auras_on(ctx, character_guid)
+            .filter(|aura| {
+                aura.eff_kind == crate::spell::A_FLAG && aura.eff_p1 == AURA_MOD_REPUTATION_GAIN
+            })
+            .map(|aura| aura.amount)
+            .sum()
+    } else {
+        0
+    };
+    let amount = if bonus_pct == 0 {
+        amount
+    } else {
+        raised_gain(amount, bonus_pct, ctx.random::<u32>())
+    };
+    grant_reputation(ctx, character_guid, faction_id, amount);
+}
+
+/// vmangos `rand_dither`: the fraction of a point is the chance of one point more.
+fn raised_gain(amount: i32, bonus_pct: i32, draw: u32) -> i32 {
+    let hundredths = i64::from(amount) * i64::from(100 + bonus_pct).max(0);
+    let one_more = i64::from(draw % 100) < hundredths % 100;
+    i32::try_from(hundredths / 100 + i64::from(one_more)).unwrap_or(i32::MAX)
+}
+
 pub(crate) fn grant_reputation(
     ctx: &ReducerContext,
     player_guid: u64,
@@ -589,8 +624,8 @@ pub(crate) fn apply_set_watched_faction(
 mod rep_tests {
     use super::{
         clamped_standing, discounted, faction_flags, may_be_inactive, price_modifier_for,
-        rank_refuses, reputation_rank, with_inactive, PriceService, StoredReputation, AT_WAR,
-        HIDDEN, HOSTILE, INACTIVE, INVISIBLE_FORCED, PEACE_FORCED, UNFRIENDLY, VISIBLE,
+        raised_gain, rank_refuses, reputation_rank, with_inactive, PriceService, StoredReputation,
+        AT_WAR, HIDDEN, HOSTILE, INACTIVE, INVISIBLE_FORCED, PEACE_FORCED, UNFRIENDLY, VISIBLE,
     };
 
     fn stored(standing: i32, at_war: bool) -> Option<StoredReputation> {
@@ -688,6 +723,14 @@ mod rep_tests {
         assert_eq!(clamped_standing(43_000), 42_999);
         assert_eq!(clamped_standing(-42_001), -42_000);
         assert_eq!(reputation_rank(42_999), 7);
+    }
+
+    #[test]
+    fn a_raised_gain_rounds_its_fraction_up_as_often_as_the_fraction_says() {
+        assert_eq!(raised_gain(10, 10, 0), 11);
+        assert_eq!(raised_gain(10, 10, 99), 11);
+        assert_eq!(raised_gain(35, 10, 49), 39);
+        assert_eq!(raised_gain(35, 10, 50), 38);
     }
 
     #[test]

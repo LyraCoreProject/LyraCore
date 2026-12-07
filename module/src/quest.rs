@@ -1851,7 +1851,7 @@ fn grant_reputation_rewards(ctx: &ReducerContext, character_guid: u64, tmpl: &Qu
         (tmpl.rew_rep_faction_4, tmpl.rew_rep_value_4),
         (tmpl.rew_rep_faction_5, tmpl.rew_rep_value_5),
     ] {
-        crate::reputation::grant_reputation(ctx, character_guid, faction, value);
+        crate::reputation::gain_reputation(ctx, character_guid, faction, value);
     }
 }
 
