@@ -238,8 +238,8 @@ pub(crate) fn grant_snapshot(
         .entry()
         .find(snapshot.entry)
         .ok_or_else(|| format!("mail: no template for attached item {}", snapshot.entry))?;
-    Ok(crate::items::store_instance_state(
-        ctx, payee_guid, &tmpl, None, snapshot,
+    Ok(crate::items::store_snapshot(
+        ctx, payee_guid, &tmpl, snapshot,
     )?)
 }
 #[derive(Clone, PartialEq, Eq, Debug)]

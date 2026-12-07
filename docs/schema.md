@@ -993,6 +993,16 @@ Packages read it. `by_owner_slot`, `(owner_guid, slot)`, finds the Item in one s
 (`equipped_items`), the bag slots, a bag's contents, or the backpack and bags for ammunition. A
 walk that keeps only some slots seeks them instead of reading every Item the Character owns.
 
+#### Bag content slots
+
+An Item in an equipped bag keeps a flat `u8` slot from `lyracore_shared::item::bag_content_slot`.
+Positions 0 to 17 of the bags in slots 19 to 22 are slots 120 to 191, 18 to a bag, as they were
+before larger bags; positions 18 to 31 are slots 192 to 247, 14 to a bag. Stored slots kept their
+meaning, so the change needed no row migration. Above the keyring (112), slots 113 to 254 leave 142
+values, and 255 is the unaddressed sentinel; vmangos's 36 positions in four bags need 144, so a bag
+holds at most 32 Items. Slot order is not bag order: walk a bag through `bag_content_runs` or sort by
+`bag_content_parts`.
+
 `game_page_text` is the World Source `page_text` table: one page of a book, plaque or letter, with
 the page that follows it. A query follows `next_page` until it reaches 0 or a page it already sent,
 and a page the table lacks reads "Item page missing.".

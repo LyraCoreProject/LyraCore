@@ -14,18 +14,13 @@ use wow_world_messages::vanilla::{
 };
 use wow_world_messages::Guid;
 
+pub use lyracore_shared::item::bag_content_parts;
+
 pub fn inventory_slot(bag: u8, slot: u8) -> Option<u8> {
     match (bag, slot) {
         (255, 0..=62 | 81..=112) => Some(slot),
-        (19..=22, 0..=17) => Some(120 + (bag - 19) * 18 + slot),
-        _ => None,
+        _ => lyracore_shared::item::bag_content_slot(bag, slot),
     }
-}
-
-pub fn bag_content_parts(slot: u8) -> Option<(u8, u8)> {
-    (120..192)
-        .contains(&slot)
-        .then(|| (19 + (slot - 120) / 18, (slot - 120) % 18))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -510,6 +505,32 @@ pub fn build_inventory_refusal(
             item2,
             bag_type_subclass,
         },
+        ItemRefusal::CanEquipOnlyOneQuiver => SMSG_INVENTORY_CHANGE_FAILURE::CanEquipOnly1Quiver {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+        ItemRefusal::CanEquipOnlyOneAmmoPouch => {
+            SMSG_INVENTORY_CHANGE_FAILURE::CanEquipOnly1Ammopouch {
+                item1,
+                item2,
+                bag_type_subclass,
+            }
+        }
+        ItemRefusal::YouAreStunned => SMSG_INVENTORY_CHANGE_FAILURE::YouAreStunned {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+    }
+}
+
+/// EQUIP_ERR_NONE: vmangos sends it when a store leaves the item where it was, to unlock it.
+pub fn build_inventory_unchanged(item: u64) -> SMSG_INVENTORY_CHANGE_FAILURE {
+    SMSG_INVENTORY_CHANGE_FAILURE::None {
+        item1: Guid::new(item),
+        item2: Guid::new(0),
+        bag_type_subclass: 0,
     }
 }
 

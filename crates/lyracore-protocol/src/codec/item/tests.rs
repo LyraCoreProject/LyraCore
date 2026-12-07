@@ -830,6 +830,57 @@ fn item_create_object_bag_slots_build_a_container_with_num_slots() {
 }
 
 #[test]
+fn a_felcloth_bag_shows_24_slots_and_addresses_its_last_position() {
+    let bag_guid = lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, 7);
+    let felcloth_bag = ItemInstanceView {
+        guid: bag_guid,
+        entry: 21341,
+        owner_guid: 1,
+        contained_guid: None,
+        soulbound: false,
+        unlocked: false,
+        gift_creator_guid: 0,
+        slot: 20,
+        stack_count: 1,
+        durability: 0,
+        max_durability: 0,
+        container_slots: 24,
+        random_property_id: 0,
+        random_property_enchant_ids: [0; 3],
+        item_text_id: 0,
+        enchantment: 0,
+        temporary_enchantment: TemporaryEnchantmentView::default(),
+        spell_charges: [0; 5],
+    };
+    assert_eq!(
+        item_create(&felcloth_bag).field(idx::CONTAINER_NUM_SLOTS),
+        Some(24)
+    );
+    let flat = inventory_slot(20, 23).expect("position 23 of the second bag has a flat slot");
+    assert_eq!(bag_content_parts(flat), Some((20, 23)));
+    let update = crate::codec::test_fixtures::sent_raw(
+        &crate::codec::values::build_container_slot_values(bag_guid, 23, 0x99),
+    );
+    assert_eq!(
+        update.fields.into_iter().collect::<Vec<_>>(),
+        [(96, 0x99), (97, 0)],
+        "position 23 is CONTAINER_FIELD_SLOT_1 + 23 * 2"
+    );
+}
+
+#[test]
+fn a_second_quiver_or_ammo_pouch_sends_its_own_equip_error() {
+    assert!(matches!(
+        build_inventory_refusal(ItemRefusal::CanEquipOnlyOneQuiver, 7, 0),
+        SMSG_INVENTORY_CHANGE_FAILURE::CanEquipOnly1Quiver { .. }
+    ));
+    assert!(matches!(
+        build_inventory_refusal(ItemRefusal::CanEquipOnlyOneAmmoPouch, 7, 0),
+        SMSG_INVENTORY_CHANGE_FAILURE::CanEquipOnly1Ammopouch { .. }
+    ));
+}
+
+#[test]
 fn set_proficiency_pins_both_masks_on_the_wire() {
     let msgs = build_set_proficiency_msgs(1, &[750, 196, 198, 201]);
     let bytes = |msg: &ServerOpcodeMessage| {

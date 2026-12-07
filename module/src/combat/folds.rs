@@ -352,8 +352,10 @@ pub(crate) fn equipped_ranged_weapon(
     weapon_profile_in_slot(ctx, player_guid, crate::items::equip_slot::RANGED)
 }
 
-// No equipment slot holds a projectile, and the keyring takes only keys.
-const AMMO_SLOTS: [std::ops::RangeInclusive<u8>; 2] = [23..=38, 120..=191];
+// The backpack, then each bag in position order; equipment and the keyring hold no projectile.
+fn ammo_slots() -> impl Iterator<Item = std::ops::RangeInclusive<u8>> {
+    std::iter::once(23..=38).chain((19..=22).flat_map(lyracore_shared::item::bag_content_runs))
+}
 
 fn chosen_ammo_template(
     ctx: &ReducerContext,
@@ -383,20 +385,17 @@ pub(crate) fn find_ammo(
 ) -> Option<ItemInstance> {
     let chosen = chosen_ammo_template(ctx, player_guid, launcher_subclass)?.entry;
     let offered = crate::trade::offered_items(ctx, player_guid);
-    AMMO_SLOTS
-        .into_iter()
+    ammo_slots()
         .flat_map(|slots| crate::items::items_in_slots(ctx, player_guid, slots))
         .find(|item| item.entry == chosen && item.stack_count > 0 && !offered.contains(&item.guid))
 }
 
-/// The projectile entry the Character would have shot before the choice existed: the carried
-/// projectile in the lowest slot, a launcher-fitting one first. The one-time backfill chooses it.
+/// The one-time backfill's projectile: the first carried one, a launcher-fitting one first.
 pub(crate) fn default_ammo(ctx: &ReducerContext, player_guid: u64) -> Option<u32> {
     let launcher = equipped_ranged_weapon(ctx, player_guid).map(|(_, _, _, subclass)| subclass);
     let templates = ctx.db.game_item_template();
     let mut first = None;
-    for item in AMMO_SLOTS
-        .into_iter()
+    for item in ammo_slots()
         .flat_map(|slots| crate::items::items_in_slots(ctx, player_guid, slots))
         .filter(|item| item.stack_count > 0)
     {

@@ -76,7 +76,7 @@ rerun never brings back a Character that its player deleted.
 | Hidden helm and cloak | Kept from a vmangos source's `character_flags`. A cmangos source has none, so its Characters show both. A plan written before this field reads as nothing hidden. |
 | PvP Flag, `/pvp` toggle | Kept from a vmangos source's `character_flags`. The first login starts a fresh 5-minute countdown. A cmangos source has none, so its Characters arrive unflagged. A plan written before these fields reads as unflagged. |
 | Items | Vanilla slots 0 to 62 and keyring slots 81 to 112 keep their address. Bag contents use the flat bag-content slot of their bag. |
-| Bank bags, large bags | This model has no bank bag slots and addresses 18 slots in each bag. A bank bag, its contents and Items past slot 18 of a bag move to the first free bank, backpack or bag slot whose bag can hold them, or the Character is refused. |
+| Bank bags, large bags | This model has no bank bag slots and addresses 32 positions in each bag. A bank bag, its contents and Items past the 32nd position of a bag move to the first free bank, backpack or bag slot whose bag can hold them, or the Character is refused. |
 | Item state | Entry, stack, durability (capped at the template), permanent enchantment, random property and soulbound. A Letter Copy gets its own Item Text row. |
 | Spells | Kept. A spell that is a talent rank becomes a talent row at its highest rank instead; world entry relearns the rank spell. Spent points cannot exceed the level's points. |
 | Skills, action buttons | Kept. First login adds a missing combat skill at the level cap, as for any existing Character. Buttons are 0 to 119. |

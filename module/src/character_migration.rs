@@ -1353,7 +1353,7 @@ mod tests {
         assert_eq!(
             addressed_slot(MigratedItemLocation::Bag(MigratedBagSlot {
                 bag_slot: 22,
-                slot: 20
+                slot: 32
             })),
             Ok(None)
         );

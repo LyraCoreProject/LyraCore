@@ -761,7 +761,7 @@ fn deliver_item(
         ctx,
         recipient.guid,
         &tmpl,
-        Some(guid),
+        guid,
         &crate::items::ItemSnapshot::from(inst),
     )?;
     crate::items::record_spent(ctx, guid, recipient.guid, leaving.spent_charges);
