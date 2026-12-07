@@ -174,6 +174,10 @@ hosting Shard explicitly. Transfer carries this column with the binding. See the
 upgrade](instance-lifecycle.md#upgrade-an-existing-realm) before enabling multiple hosts for
 existing leases.
 
+`game_raid_lockout`, `game_instance_save` and `game_raid_reset_schedule` are private. A lockout's
+and a save's `reset_at_micros` is the Raid Reset that ends it; rows past it are ignored until the
+reset deletes them. See [Raid lockouts](instance-lifecycle.md#raid-lockouts).
+
 ## 2. Inventory
 
 `game_item_aura` associates a runtime Aura with the Item that applied it. Aura deletion deletes
@@ -371,7 +375,8 @@ delivery limits.
 client's `Map.dbc`, joined by map id, and names the WDT/ADT archive directory. Missing client maps
 refuse the import. The gameplay fields are `map_type`, `linked_zone`, `parent`, `name`,
 `player_limit`, `reset_delay`, and `ghost_entrance_map/x/y`. A ghost map of -1 means no entrance.
-Instance admission, reset schedules and ghost routing do not yet consume these fields.
+Instance admission reads `player_limit` and the Raid Reset reads `reset_delay`. Ghost routing
+does not yet consume the ghost fields.
 
 ### Tavern AreaTriggers (`module/src/config.rs`)
 
@@ -1131,6 +1136,12 @@ by its first rank. Higher ranks take the first rank's rate through `game_spell_c
 row means no charge limit. It is private. The `spellmeta` dump family loads it, and packages cannot
 claim it.
 
+`game_spell_cone` (`module/src/spell/tables.rs`) carries the vmangos `spell_cone` row: the width
+in degrees of a `T_CONE_ENEMY` spell, behind the caster when negative. A cone without a row is 60
+degrees wide. `turn_degrees` turns the cone counterclockwise from the caster's facing: the importer
+gives the eight Shadow Bolt Whirl spells vmangos's 120 degree arcs, turned in 45 degree steps, in
+place of their `spell_cone` rows. It is private. The `spellmeta` dump family loads it, and packages cannot claim it.
+
 `game_spell_target_position` (`module/src/spell/tables.rs`) carries the vmangos
 `spell_target_position` row: the map and point of a spell aimed at TARGET_LOCATION_DATABASE (17).
 Only a [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` reads it. It is private.
@@ -1657,10 +1668,11 @@ delays, and the next delay overwrites the row.
 
 `game_spell.max_affected_targets` is the source `MaxAffectedTargets`, kept verbatim. An instant
 area effect of a spell with a nonzero value reaches at most that many units. The cast's target is
-always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` does. A capped
-effect picks its units once, when the cast lands and before any effect runs; it later reaches only
-those units, so a picked unit that dies is not replaced and a unit that walks in is not added. One
-draw per cast ranks the units, so effects that select the same units keep the same ones. A chain
+always kept and the rest are picked at random, as vmangos `Spell::SetTargetMap` does. Every
+effect, capped or not, selects its units once, when the cast lands and before any effect runs, as
+vmangos `FillTargetMap` fills a cast's target map once; it later reaches only those units, so a
+picked unit that dies is not replaced and a unit that walks in is not added. One draw per cast
+ranks the units, so effects that select the same units keep the same ones. A chain
 effect stops at its jump count instead. A Ground Area has no cap, as vmangos
 `DynamicObject::Update` has none.
 
@@ -1691,6 +1703,15 @@ The effect targets that select units in an area:
 - `T_TARGET_GROUP_CLASS` (14, target 61): the members of the selected Character's whole Group that
   share its class, measured from that Character, that the caster is not hostile to. Without a
   Group, the selected unit alone.
+- `T_CONE_ENEMY` (18, targets 24 and 54): units the caster may attack within the radius of the
+  caster and inside the cone its `game_spell_cone` row draws around its facing.
+- `T_AREA_ENEMY_AT_CASTER` (19, target 36): units the caster may attack within the radius of the
+  caster, whatever unit the cast names.
+
+Targets 4, 5, 11, 18 and 19 skip a unit the caster has no line of sight to, unless the spell has
+`SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT`: one ray for each unit that passes the other checks. The
+attack rule of targets 4, 6, 18 and 19 skips a Character in godmode, where vmangos skips a game
+master.
 
 For these three targets the radius is the effect's radius, or the spell's maximum range when the
 effect has none, as vmangos `SetTargetMap`. Chain Heal has no radius, so its jumps come from units
@@ -2086,6 +2107,10 @@ While the row stands, `game_world_entity` of the held unit carries the charm:
   is a Character's charm; no row is read to tell.
 - `unit_flags` has `POSSESSED` under a possession.
 
+A viewer's CREATE reads `game_charm` for `UNIT_FIELD_CHARM` and `UNIT_FIELD_CHARMEDBY`. A charmed
+creature's `owner_guid` names its charmer, so it shows no `UNIT_FIELD_SUMMONEDBY`; a pet under Eyes
+of the Beast keeps its owner, so it shows its owner in both.
+
 A Character's charm of a creature has a Pet Bar in `game_charm.bar_buttons` and `bar_spells`,
 built from the creature's `game_creature_charm_spell` rows; it goes with the row.
 `game_creature_charm_spell` is imported by the `pets` family from `creature_charm_spells`: the
@@ -2101,7 +2126,9 @@ then names the possessed unit, so the Native Host relays the session's movement 
 `game_native_client_mover` holds the unit a client last named in CMSG_SET_ACTIVE_MOVER, and only
 while that is not its own Character. A session without a permit moves a unit only when that client
 mover is the unit the Module gave it, so a packet sent before the client took or gave back the
-possessed unit moves nothing. See the [charm migration](danger-zones.md#charm-migration).
+possessed unit moves nothing. The permit is withdrawn while the possessed unit is rooted, stunned,
+polymorphed, feared or confused; a feared or confused one moves on its own and its possessor's
+packets move nothing until that ends. See the [charm migration](danger-zones.md#charm-migration).
 
 ### `game_item_enchantment` (`module/src/items/properties.rs`)
 

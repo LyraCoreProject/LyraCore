@@ -13,6 +13,7 @@ pub(crate) use regeneration::{
 };
 mod folds;
 mod inactive_grid;
+pub(crate) use inactive_grid::grid_activation_distance;
 mod leash;
 pub(crate) mod queued_strike;
 pub(crate) mod reach;
@@ -45,7 +46,9 @@ pub(crate) use leash::{beyond_combat_backstop, pursuit_deadline_ms, should_evade
 #[cfg(test)]
 pub(crate) use tables::PURSUIT_WINDOW_MS;
 
-pub(crate) use area_target::{area_may_harm, area_may_help, immune_to_area, is_totem};
+pub(crate) use area_target::{
+    area_may_harm, area_may_help, flags_allow_harm, immune_to_area, is_totem,
+};
 pub use engage::AttackStart;
 pub(crate) use engage::{
     answer_creature_assistance, answer_creature_help, apply_start_attack,

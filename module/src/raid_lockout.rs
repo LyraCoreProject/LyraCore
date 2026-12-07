@@ -1,0 +1,510 @@
+//! Before changing Raid Lockouts or the Raid Reset, read docs/instance-lifecycle.md#raid-lockouts.
+
+use lyracore_shared::constants::creature_traits;
+use spacetimedb::{log, reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration};
+
+use crate::{game_creature_template, game_map, game_world_entity, GameMap, WorldEntity};
+
+const DAY_MICROS: i64 = 86_400_000_000;
+/// vmangos `Instance.ResetTimeHour` default 4, read on whole UTC days.
+const RESET_HOUR_MICROS: i64 = 4 * 3_600_000_000;
+/// vmangos `resetEventTypeDelay` of RESET_EVENT_INFORM_1 to INFORM_LAST, in seconds before the reset.
+const RESET_NOTICES_SECS: [i64; 4] = [3_600, 900, 300, 60];
+/// vmangos resets a map at its INFORM_LAST notice, a minute before the time the client shows.
+const RESET_LEAD_MICROS: i64 = 60_000_000;
+
+#[table(
+    accessor = game_raid_lockout,
+    index(accessor = by_character, btree(columns = [character_guid])),
+    index(accessor = by_map, btree(columns = [map_id]))
+)]
+pub struct RaidLockout {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub character_guid: u64,
+    pub map_id: u32,
+    pub instance_id: u64,
+    /// The map's Raid Reset that ends it, in Realm Clock microseconds.
+    pub reset_at_micros: i64,
+}
+
+crate::character_owned!(delete, fn sweep_delete_game_raid_lockout(ctx, character_guid) {
+    let t = ctx.db.game_raid_lockout();
+    for lockout in t.by_character().filter(&character_guid).collect::<Vec<_>>() {
+        t.id().delete(lockout.id);
+    }
+});
+crate::character_owned!(transfer, fn sweep_transfer_game_raid_lockout(ctx, character_guid, io) {
+    table = game_raid_lockout,
+    by = by_character,
+    remint = id,
+});
+
+/// A raid run that a boss kill saved; the reaper keeps it until its map's Raid Reset.
+#[table(
+    accessor = game_instance_save,
+    index(accessor = by_map, btree(columns = [map_id]))
+)]
+pub struct InstanceSave {
+    #[primary_key]
+    pub instance_id: u64,
+    pub map_id: u32,
+    pub reset_at_micros: i64,
+}
+
+/// One row per raid map; each firing rewrites its row with the wait to the next notice.
+#[table(accessor = game_raid_reset_schedule, scheduled(fire_raid_reset))]
+pub struct RaidResetSchedule {
+    #[primary_key]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+    pub map_id: u32,
+    pub reset_at_micros: i64,
+    pub notice_micros: i64,
+}
+
+/// The first reset after `now` of a map that resets every `reset_days` days, counted from the Unix
+/// epoch at the reset hour. vmangos counts from its first start; only the phase differs.
+pub(crate) fn next_reset_micros(reset_days: u32, now: i64) -> i64 {
+    let period = i64::from(reset_days.max(1)) * DAY_MICROS;
+    (now - RESET_HOUR_MICROS).div_euclid(period) * period + period + RESET_HOUR_MICROS
+}
+
+/// The reset whose action at `RESET_LEAD_MICROS` before it is still ahead of `now`.
+fn upcoming_reset(reset_days: u32, now: i64) -> i64 {
+    next_reset_micros(reset_days, now + RESET_LEAD_MICROS)
+}
+
+/// vmangos `DungeonResetScheduler::Update`: the first notice still ahead, else the reset itself.
+pub(crate) fn next_notice(reset_at: i64, now: i64) -> i64 {
+    RESET_NOTICES_SECS
+        .iter()
+        .map(|secs| reset_at - secs * 1_000_000)
+        .find(|due| *due > now)
+        .unwrap_or(reset_at - RESET_LEAD_MICROS)
+}
+
+pub(crate) fn lapsed(reset_at: i64, now: i64) -> bool {
+    now >= reset_at - RESET_LEAD_MICROS
+}
+
+/// Whole seconds from `now` to `reset_at`, rounded up, as the client counts them.
+pub(crate) fn seconds_left(reset_at: i64, now: i64) -> u32 {
+    let micros = reset_at.saturating_sub(now).max(0);
+    u32::try_from((micros + 999_999) / 1_000_000).unwrap_or(u32::MAX)
+}
+
+fn now_micros(ctx: &ReducerContext) -> i64 {
+    crate::time::now(ctx).to_micros_since_unix_epoch()
+}
+
+/// The reset period of a raid map; maps without one never reset, as in vmangos.
+fn period_of(map: &GameMap) -> Option<u32> {
+    (map.map_type == crate::instance::MAP_TYPE_RAID && map.reset_delay > 0)
+        .then_some(map.reset_delay)
+}
+
+fn reset_days(ctx: &ReducerContext, map_id: u32) -> Option<u32> {
+    ctx.db
+        .game_map()
+        .id()
+        .find(map_id)
+        .as_ref()
+        .and_then(period_of)
+}
+
+fn arm(ctx: &ReducerContext, row: RaidResetSchedule, now: i64) {
+    let wait = (row.notice_micros - now).max(1);
+    let row = RaidResetSchedule {
+        scheduled_at: crate::time::schedule_interval(ctx, TimeDuration::from_micros(wait)),
+        ..row
+    };
+    let schedules = ctx.db.game_raid_reset_schedule();
+    if schedules.scheduled_id().find(row.scheduled_id).is_some() {
+        schedules.scheduled_id().update(row);
+    } else {
+        schedules.insert(row);
+    }
+}
+
+/// The map's next Raid Reset, arming its schedule on this Shard when it has none.
+fn ensure_schedule(ctx: &ReducerContext, map_id: u32, reset_days: u32) -> i64 {
+    if let Some(row) = ctx
+        .db
+        .game_raid_reset_schedule()
+        .scheduled_id()
+        .find(u64::from(map_id))
+    {
+        return row.reset_at_micros;
+    }
+    let now = now_micros(ctx);
+    let reset_at = upcoming_reset(reset_days, now);
+    arm(
+        ctx,
+        RaidResetSchedule {
+            scheduled_id: u64::from(map_id),
+            scheduled_at: ScheduleAt::Interval(TimeDuration::from_micros(1)),
+            map_id,
+            reset_at_micros: reset_at,
+            notice_micros: next_notice(reset_at, now),
+        },
+        now,
+    );
+    reset_at
+}
+
+/// Arms the Raid Reset of every imported raid map; `init` and the post-publish repair call it.
+pub(crate) fn arm_reset_schedules(ctx: &ReducerContext) -> u64 {
+    let maps: Vec<(u32, u32)> = ctx
+        .db
+        .game_map()
+        .iter()
+        .filter_map(|map| Some((map.id, period_of(&map)?)))
+        .collect();
+    let mut armed = 0;
+    for (map_id, days) in maps {
+        let schedules = ctx.db.game_raid_reset_schedule();
+        if schedules.scheduled_id().find(u64::from(map_id)).is_none() {
+            ensure_schedule(ctx, map_id, days);
+            armed += 1;
+        }
+    }
+    armed
+}
+
+#[reducer]
+pub fn fire_raid_reset(ctx: &ReducerContext, schedule: RaidResetSchedule) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    let schedules = ctx.db.game_raid_reset_schedule();
+    let Some(mut row) = schedules.scheduled_id().find(schedule.scheduled_id) else {
+        return;
+    };
+    let Some(days) = reset_days(ctx, row.map_id) else {
+        schedules.scheduled_id().delete(row.scheduled_id);
+        return;
+    };
+    let now = now_micros(ctx);
+    // A firing late past its reset, as after downtime, resets rather than warns.
+    if lapsed(row.reset_at_micros, now) {
+        reset_map(ctx, row.map_id);
+        row.reset_at_micros = upcoming_reset(days, now);
+    } else if now >= row.notice_micros {
+        warn_map(ctx, row.map_id, seconds_left(row.reset_at_micros, now));
+    }
+    row.notice_micros = next_notice(row.reset_at_micros, now);
+    arm(ctx, row, now);
+}
+
+fn warn_map(ctx: &ReducerContext, map_id: u32, seconds: u32) {
+    for run in crate::instance::runs_of_map(ctx, map_id) {
+        for guid in crate::instance::players_in(ctx, map_id, run) {
+            crate::native::instance::raid_reset_warning(ctx, guid, map_id, seconds);
+        }
+    }
+}
+
+/// vmangos `MapPersistentStateManager::_ResetOrWarnAll` without a warning.
+fn reset_map(ctx: &ReducerContext, map_id: u32) {
+    let lockouts = ctx.db.game_raid_lockout();
+    for lockout in lockouts.by_map().filter(&map_id).collect::<Vec<_>>() {
+        lockouts.id().delete(lockout.id);
+    }
+    let saves = ctx.db.game_instance_save();
+    for save in saves.by_map().filter(&map_id).collect::<Vec<_>>() {
+        saves.instance_id().delete(save.instance_id);
+    }
+    crate::instance::reset_runs_of_map(ctx, map_id);
+    log::info!("Raid Reset of map {map_id}");
+}
+
+/// vmangos `Map::BindToInstanceOrRaid` for a creature that a player, its pet or its tap killed.
+pub(crate) fn creature_died(
+    ctx: &ReducerContext,
+    victim: &WorldEntity,
+    killer: Option<u64>,
+    tappers: &[u64],
+) {
+    if victim.instance_id == 0 {
+        return;
+    }
+    let Some(days) = reset_days(ctx, victim.map_id) else {
+        return;
+    };
+    if !ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(victim.entry)
+        .is_some_and(|template| template.traits & creature_traits::LOCKS_RAID != 0)
+    {
+        return;
+    }
+    let by_player = killer.is_some_and(|killer| {
+        (killer == victim.guid && !tappers.is_empty()) || controlled_by_player(ctx, killer)
+    });
+    if by_player {
+        save_run(ctx, victim.map_id, victim.instance_id, days);
+    }
+}
+
+fn controlled_by_player(ctx: &ReducerContext, guid: u64) -> bool {
+    let entities = ctx.db.game_world_entity();
+    entities.guid().find(guid).is_some_and(|unit| {
+        unit.is_player()
+            || (unit.owner_guid != 0
+                && entities
+                    .guid()
+                    .find(unit.owner_guid)
+                    .is_some_and(|owner| owner.is_player()))
+    })
+}
+
+/// vmangos `DungeonMap::PermBindAllPlayers`: everyone inside the run takes a Raid Lockout to it.
+fn save_run(ctx: &ReducerContext, map_id: u32, instance_id: u64, reset_days: u32) {
+    let reset_at = ensure_schedule(ctx, map_id, reset_days);
+    let save = InstanceSave {
+        instance_id,
+        map_id,
+        reset_at_micros: reset_at,
+    };
+    let saves = ctx.db.game_instance_save();
+    match saves.instance_id().find(instance_id) {
+        Some(held) if held.reset_at_micros == reset_at => {}
+        Some(_) => {
+            saves.instance_id().update(save);
+        }
+        None => {
+            saves.insert(save);
+        }
+    }
+    for guid in crate::instance::players_in(ctx, map_id, instance_id) {
+        lock(ctx, guid, map_id, instance_id, reset_at);
+    }
+}
+
+/// A Character keeps a lockout until its reset, as vmangos binds only `if (!bind || !bind->perm)`:
+/// a lockout to another run of the map stays, and a lapsed one gives way.
+fn lock(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64, reset_at: i64) {
+    let now = now_micros(ctx);
+    let lockouts = ctx.db.game_raid_lockout();
+    let held: Vec<RaidLockout> = lockouts
+        .by_character()
+        .filter(&guid)
+        .filter(|lockout| lockout.map_id == map_id)
+        .collect();
+    if held
+        .iter()
+        .any(|lockout| !lapsed(lockout.reset_at_micros, now))
+    {
+        return;
+    }
+    for lockout in held {
+        lockouts.id().delete(lockout.id);
+    }
+    lockouts.insert(RaidLockout {
+        id: 0,
+        character_guid: guid,
+        map_id,
+        instance_id,
+        reset_at_micros: reset_at,
+    });
+    crate::native::instance::instance_save_created(ctx, guid);
+}
+
+/// The unlapsed save of a run on this Shard: one primary-key read.
+pub(crate) fn save_of(ctx: &ReducerContext, map_id: u32, instance_id: u64) -> Option<InstanceSave> {
+    ctx.db
+        .game_instance_save()
+        .instance_id()
+        .find(instance_id)
+        .filter(|save| save.map_id == map_id && !lapsed(save.reset_at_micros, now_micros(ctx)))
+}
+
+/// vmangos `DungeonMap::BindPlayerOrGroupOnEnter`: entering a saved run locks the Character to it.
+pub(crate) fn lock_on_entry(ctx: &ReducerContext, guid: u64, map_id: u32, instance_id: u64) {
+    if let Some(save) = save_of(ctx, map_id, instance_id) {
+        lock(ctx, guid, map_id, instance_id, save.reset_at_micros);
+    }
+}
+
+/// vmangos `MapManager::CreateInstance` takes the Character's own permanent bind before the run
+/// it was sent to, so a summon or a teleport into another run of the map lands in the locked run.
+/// The run must be live on this Shard; a teleport to another Shard keeps its destination.
+pub(crate) fn own_run(
+    ctx: &ReducerContext,
+    guid: u64,
+    map_id: u32,
+    instance_id: u64,
+) -> Result<u64, crate::actor::ActionRefusal> {
+    if instance_id == 0 {
+        return Ok(0);
+    }
+    let Some(locked) = locked_run(ctx, guid, map_id).filter(|run| *run != instance_id) else {
+        return Ok(instance_id);
+    };
+    if crate::native::directory::transfer_destination(ctx, guid, map_id, instance_id).is_some() {
+        return Ok(instance_id);
+    }
+    if crate::instance::run_is_live(ctx, locked, map_id) {
+        return Ok(locked);
+    }
+    Err(crate::actor::ActionRefusal::new(
+        crate::actor::ActionRefusalKind::CannotAct,
+        "the Character's Raid Lockout names a run that is gone",
+    ))
+}
+
+/// The run the Character's Raid Lockout of the map names.
+pub(crate) fn locked_run(ctx: &ReducerContext, guid: u64, map_id: u32) -> Option<u64> {
+    locked_runs(ctx, guid)
+        .into_iter()
+        .find(|(map, _)| *map == map_id)
+        .map(|(_, run)| run)
+}
+
+/// Each map and run that the Character's unlapsed Raid Lockouts name.
+pub(crate) fn locked_runs(ctx: &ReducerContext, guid: u64) -> Vec<(u32, u64)> {
+    let now = now_micros(ctx);
+    ctx.db
+        .game_raid_lockout()
+        .by_character()
+        .filter(&guid)
+        .filter(|lockout| !lapsed(lockout.reset_at_micros, now))
+        .map(|lockout| (lockout.map_id, lockout.instance_id))
+        .collect()
+}
+
+pub(crate) fn holds_lockout(ctx: &ReducerContext, guid: u64, instance_id: u64) -> bool {
+    let now = now_micros(ctx);
+    ctx.db
+        .game_raid_lockout()
+        .by_character()
+        .filter(&guid)
+        .any(|lockout| lockout.instance_id == instance_id && !lapsed(lockout.reset_at_micros, now))
+}
+
+/// True while a boss kill saved the run and its map's Raid Reset has not come.
+pub(crate) fn keeps_run(ctx: &ReducerContext, instance_id: u64) -> bool {
+    ctx.db
+        .game_instance_save()
+        .instance_id()
+        .find(instance_id)
+        .is_some_and(|save| !lapsed(save.reset_at_micros, now_micros(ctx)))
+}
+
+pub(crate) fn forget_run(ctx: &ReducerContext, instance_id: u64) {
+    ctx.db
+        .game_instance_save()
+        .instance_id()
+        .delete(instance_id);
+}
+
+/// vmangos `Player::SendRaidInfo`: each Raid Lockout as its map, seconds to its reset and run.
+pub(crate) fn raid_info(ctx: &ReducerContext, guid: u64) -> Vec<(u32, u32, u64)> {
+    let now = now_micros(ctx);
+    let mut rows: Vec<(u32, u32, u64)> = ctx
+        .db
+        .game_raid_lockout()
+        .by_character()
+        .filter(&guid)
+        .filter(|lockout| !lapsed(lockout.reset_at_micros, now))
+        .map(|lockout| {
+            (
+                lockout.map_id,
+                seconds_left(lockout.reset_at_micros, now),
+                lockout.instance_id,
+            )
+        })
+        .collect();
+    rows.sort_unstable();
+    rows
+}
+
+/// Seconds to the map's next Raid Reset, for a raid map that resets.
+pub(crate) fn seconds_to_reset(ctx: &ReducerContext, map_id: u32) -> Option<u32> {
+    let days = reset_days(ctx, map_id)?;
+    let now = now_micros(ctx);
+    let reset_at = ctx
+        .db
+        .game_raid_reset_schedule()
+        .scheduled_id()
+        .find(u64::from(map_id))
+        .map_or_else(|| upcoming_reset(days, now), |row| row.reset_at_micros);
+    Some(seconds_left(reset_at, now))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECOND: i64 = 1_000_000;
+    /// Thursday 2027-07-01 04:00 UTC, day 21,000 of the Unix epoch.
+    const THURSDAY_RESET: i64 = (21_000 * 86_400 + 4 * 3_600) * SECOND;
+
+    #[test]
+    fn a_seven_day_raid_resets_on_thursdays_at_four_utc() {
+        assert_eq!(
+            next_reset_micros(7, THURSDAY_RESET - SECOND),
+            THURSDAY_RESET
+        );
+        assert_eq!(
+            next_reset_micros(7, THURSDAY_RESET),
+            THURSDAY_RESET + 7 * 86_400 * SECOND
+        );
+    }
+
+    #[test]
+    fn a_three_day_raid_resets_every_third_day_at_four_utc() {
+        let reset = (21_000 * 86_400 + 4 * 3_600) * SECOND;
+        assert_eq!(next_reset_micros(3, reset - SECOND), reset);
+        assert_eq!(next_reset_micros(3, reset), reset + 3 * 86_400 * SECOND);
+    }
+
+    #[test]
+    fn notices_come_an_hour_fifteen_and_five_minutes_before_and_the_reset_a_minute_before() {
+        let notices: Vec<i64> = [
+            THURSDAY_RESET - 7_200 * SECOND,
+            THURSDAY_RESET - 3_600 * SECOND,
+            THURSDAY_RESET - 900 * SECOND,
+            THURSDAY_RESET - 300 * SECOND,
+        ]
+        .iter()
+        .map(|now| (THURSDAY_RESET - next_notice(THURSDAY_RESET, *now)) / SECOND)
+        .collect();
+        assert_eq!(notices, [3_600, 900, 300, 60]);
+        assert_eq!(
+            next_notice(THURSDAY_RESET, THURSDAY_RESET),
+            THURSDAY_RESET - 60 * SECOND,
+            "a missed reset runs at once"
+        );
+    }
+
+    #[test]
+    fn a_lockout_lapses_at_the_reset_action_a_minute_before_its_shown_time() {
+        assert!(!lapsed(THURSDAY_RESET, THURSDAY_RESET - 61 * SECOND));
+        assert!(lapsed(THURSDAY_RESET, THURSDAY_RESET - 60 * SECOND));
+    }
+
+    #[test]
+    fn the_reset_after_an_action_is_the_next_period() {
+        assert_eq!(
+            upcoming_reset(7, THURSDAY_RESET - 60 * SECOND),
+            THURSDAY_RESET + 7 * 86_400 * SECOND
+        );
+        assert_eq!(
+            upcoming_reset(7, THURSDAY_RESET - 61 * SECOND),
+            THURSDAY_RESET
+        );
+    }
+
+    #[test]
+    fn seconds_left_round_up_and_stop_at_zero() {
+        assert_eq!(seconds_left(10 * SECOND, 0), 10);
+        assert_eq!(seconds_left(10 * SECOND, 1), 10);
+        assert_eq!(seconds_left(10 * SECOND, 10 * SECOND), 0);
+        assert_eq!(seconds_left(0, 10 * SECOND), 0);
+    }
+}
