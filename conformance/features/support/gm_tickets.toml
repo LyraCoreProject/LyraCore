@@ -21,6 +21,7 @@ tests = [
     { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "the_system_status_says_whether_tickets_are_taken", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "no_ticket_is_the_status_word_alone", rung = "codec" },
     { path = "crates/lyracore-protocol/src/codec/ticket.rs", function = "a_ticket_carries_its_text_category_ages_and_flags", rung = "codec" },
+    { path = "module/src/native/ticket.rs", function = "the_oldest_open_ticket_is_the_one_submitted_first", rung = "unit" },
     { path = "module/src/native/ticket.rs", function = "an_open_ticket_shows_only_the_characters_text", rung = "unit" },
     { path = "module/src/native/ticket.rs", function = "a_completed_ticket_shows_the_answer_under_the_text", rung = "unit" },
 ]
@@ -64,9 +65,9 @@ symbol = "set_gm_ticket_system"
 evidence = "module/src/native/ticket.rs"
 
 [[known_gaps]]
-description = "A ticket carried by Transfer keeps its ticket_number, which the destination's own sequence also hands out, so two tickets on one Shard can hold the same number and both read 'Customer ticket #N completed.' once completed. The oldest-ticket age in SMSG_GMTICKET_GETTICKET is the last-modified age of the open ticket with the lowest ticket_number, so after a Transfer it compares numbers from two sequences and can report a newer ticket's age instead of the oldest one's."
+description = "A ticket carried by Transfer keeps its ticket_number, which the destination's own sequence also hands out, so two tickets on one Shard can hold the same number and both read 'Customer ticket #N completed.' once completed."
 path = "module/src/native/ticket.rs"
-symbol = "ticket_packet"
+symbol = "displayed"
 evidence = "module/src/native/ticket.rs"
 
 [[known_gaps]]

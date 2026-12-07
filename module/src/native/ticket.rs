@@ -35,6 +35,8 @@ pub struct GmTicket {
     pub x: f32,
     pub y: f32,
     pub z: f32,
+    /// Orders the queue. `ticket_number` cannot, because Transfer brings numbers from other Shards.
+    pub created_at_micros: u64,
     pub modified_at_micros: u64,
     /// None while open. A completed ticket holds the answer, which can be empty.
     pub answer: Option<String>,
@@ -142,6 +144,7 @@ fn create(
         return Ok(());
     }
     let [x, y, z] = request.position;
+    let now = crate::time::now_micros(ctx);
     tickets.insert(GmTicket {
         character_guid: guid,
         ticket_number: 0,
@@ -151,7 +154,8 @@ fn create(
         x,
         y,
         z,
-        modified_at_micros: crate::time::now_micros(ctx),
+        created_at_micros: now,
+        modified_at_micros: now,
         answer: None,
     });
     record_change(ctx);
@@ -208,12 +212,7 @@ fn ticket_packet(ctx: &ReducerContext, ticket: Option<&GmTicket>) -> (u16, Vec<u
     };
     let now = crate::time::now_micros(ctx);
     let age = |since: u64| now.saturating_sub(since) as f32 / MICROS_PER_DAY;
-    let oldest_open = ctx
-        .db
-        .game_gm_ticket()
-        .iter()
-        .filter(|ticket| ticket.answer.is_none())
-        .min_by_key(|ticket| ticket.ticket_number);
+    let oldest_open = oldest_open(ctx.db.game_gm_ticket().iter());
     let last_change = system(ctx).last_change_micros;
     let message = displayed(ticket);
     codec::build_gm_ticket(Some(GmTicketView {
@@ -227,6 +226,13 @@ fn ticket_packet(ctx: &ReducerContext, ticket: Option<&GmTicket>) -> (u16, Vec<u
             age(last_change)
         },
     }))
+}
+
+/// vmangos `TicketMgr::GetOldestOpenTicket`: the open ticket submitted first.
+fn oldest_open(tickets: impl Iterator<Item = GmTicket>) -> Option<GmTicket> {
+    tickets
+        .filter(|ticket| ticket.answer.is_none())
+        .min_by_key(|ticket| ticket.created_at_micros)
 }
 
 /// vmangos `GmTicket::FillPacket`: a completed ticket shows its answer under the Character's text.
@@ -386,9 +392,26 @@ mod tests {
             x: 0.0,
             y: 0.0,
             z: 0.0,
+            created_at_micros: 0,
             modified_at_micros: 0,
             answer: answer.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn the_oldest_open_ticket_is_the_one_submitted_first() {
+        let submitted = |ticket_number, created_at_micros, answer| GmTicket {
+            ticket_number,
+            created_at_micros,
+            ..ticket(answer)
+        };
+        let queue = [
+            submitted(1, 30, None),
+            submitted(2, 10, Some("done")),
+            submitted(3, 20, None),
+        ];
+        let oldest = oldest_open(queue.into_iter()).map(|ticket| ticket.ticket_number);
+        assert_eq!(oldest, Some(3));
     }
 
     #[test]
