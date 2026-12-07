@@ -2,7 +2,7 @@ use lyracore_protocol::{
     codec,
     messages::vanilla::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-        SpellCastTargets_SpellCastTargetFlags_Item as ItemTarget,
+        SpellCastTargets_SpellCastTargetFlags_Item as ItemTarget, CMSG_WRAP_ITEM,
     },
     world::Packet,
 };
@@ -263,13 +263,7 @@ pub(crate) fn item_changed(
         (Some(old), Some(row)) => {
             let view = super::view::item(ctx, row);
             if old.soulbound != row.soulbound {
-                let mut mask = codec::update_mask::UpdateMaskValues::new();
-                mask.set_u32(
-                    codec::update_mask::idx::ITEM_FLAGS,
-                    u32::from(row.soulbound),
-                );
-                let (opcode, body) = codec::build_values_update_raw(row.guid, &mask);
-                packets.push(Packet { opcode, body });
+                packets.push(update(codec::build_item_flags_values(&view)));
             }
             if old.entry != row.entry || old.random_property_id != row.random_property_id {
                 packets.push(packet(ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
@@ -370,8 +364,41 @@ fn cast_result_refusal(ctx: &ReducerContext, refusal: ItemRefusal) -> Option<(u3
         ItemRefusal::NoChargesRemain(spell) => {
             Some((spell, codec::cast_failure::NO_CHARGES_REMAIN))
         }
+        ItemRefusal::CastRefused { spell, reason } => {
+            crate::spell::CastRefusalReason::from_failure_code(reason)
+                .map(|reason| (spell, super::cast::cast_result(reason)))
+        }
         _ => None,
     }
+}
+
+/// Sends one Item's flags after they change without its row changing.
+pub(crate) fn item_flags_changed(ctx: &ReducerContext, item: &ItemInstance) {
+    if !super::has_world_session(ctx, item.owner_guid) {
+        return;
+    }
+    let (opcode, body) = codec::build_item_flags_values(&super::view::item(ctx, item));
+    super::send_raw_to_character(ctx, item.owner_guid, opcode, body);
+}
+
+fn wrap(ctx: &ReducerContext, guid: u64, request: &CMSG_WRAP_ITEM) -> Result<(), Rollback> {
+    let find = |bag, position| {
+        codec::inventory_slot(bag, position).and_then(|slot| item_in_slot(ctx, guid, slot))
+    };
+    let paper = find(request.gift_bag_index, request.gift_slot);
+    let item = find(request.item_bag_index, request.item_slot);
+    let item_guid = item.as_ref().map_or(0, |item| item.guid);
+    super::actor(ctx, guid)
+        .map_err(|_| (ItemRefusal::NotRightNow, item_guid))
+        .and_then(|_| crate::items::wrap_item(ctx, guid, paper, item))
+        .map_err(|(refusal, item_guid)| {
+            Rollback::reply(
+                ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
+                    codec::build_inventory_refusal(refusal, item_guid, 0),
+                )),
+                refusal.as_tag(),
+            )
+        })
 }
 
 pub(crate) fn spell_charges_changed(
@@ -451,6 +478,7 @@ pub(super) fn receive(
             }
             return Ok(());
         }
+        ClientOpcodeMessage::CMSG_WRAP_ITEM(c) => return Ok(wrap(ctx, guid, c)?),
         _ => return Err(Unhandled::Declined(message)),
     };
     let reads_item = matches!(message, ClientOpcodeMessage::CMSG_READ_ITEM(_));

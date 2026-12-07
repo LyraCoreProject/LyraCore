@@ -1,9 +1,9 @@
 schema_version = 1
 id = "quest_sharing"
 system = "quests"
-scope = "A Character can share a shareable quest with party members, who can accept only the quest shared with them, and the sharer hears each member's result and answer."
+scope = "A Character can share a shareable quest with party members, who can accept only the quest shared with them, and the sharer hears each member's result and answer. Accepting a party-accept quest asks each Group member on the same map to confirm it."
 requests = ["0x019D", "0x019B", "0x0276"]
-replies = []
+replies = ["0x019C", "0x0276", "0x0112", "0x017E", "0x018F", "0x0192", "0x0195"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
@@ -30,6 +30,16 @@ tests = [
     { path = "module/tests/quest_share.rs", function = "the_sharer_hears_accept_quest_before_the_log_check_refuses_the_accept", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_dead_sharer_is_refused_and_hears_nothing", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "an_npc_accept_of_the_shared_quest_beyond_14_yards_of_the_sharer_sends_too_far", rung = "durable_module" },
+    { path = "crates/lyracore-shared/src/quest.rs", function = "only_the_raid_quest_type_or_the_raid_flag_allows_a_quest_in_raids", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/quest.rs", function = "quest_confirm_accept_wire_pin", rung = "unit" },
+    { path = "module/tests/quest_party_accept.rs", function = "a_member_on_the_map_is_asked_and_confirming_takes_the_quest", rung = "durable_module" },
+    { path = "module/tests/quest_party_accept.rs", function = "a_member_who_cannot_take_it_or_is_on_another_map_is_not_asked", rung = "durable_module" },
+    { path = "module/tests/quest_party_accept.rs", function = "a_quest_without_the_flag_asks_nobody_and_cannot_be_confirmed", rung = "durable_module" },
+    { path = "module/tests/quest_party_accept.rs", function = "a_refused_confirm_says_why_and_only_a_full_log_ends_the_offer", rung = "durable_module" },
+    { path = "module/tests/quest_party_accept.rs", function = "a_source_item_already_in_the_bank_is_not_given_again", rung = "durable_module" },
+    { path = "module/tests/quest_party_accept.rs", function = "a_source_item_that_cannot_be_stored_says_why_to_a_confirm_and_to_a_giver_accept", rung = "durable_module" },
+    { path = "module/tests/quest_party_accept.rs", function = "a_shareable_quest_is_confirmed_only_while_its_starter_is_on_it", rung = "durable_module" },
+    { path = "module/tests/quest_party_accept.rs", function = "another_subgroup_is_asked_but_confirms_only_a_quest_allowed_in_raids", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -66,12 +76,18 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 [[deliberate_deviations]]
 id = "push_failed_quest_retake"
-result = "A push to a member whose log holds a failed copy of the quest is offered, and the accept reuses that slot; the Reference Server answers HAVE_QUEST. When that member's log is full, the push says LOG_FULL though the accept would reuse the slot."
+result = "A push to a member whose log holds a failed copy of the quest is offered, and the accept reuses that slot; the Reference Server answers HAVE_QUEST. When that member's log is full, the push says LOG_FULL though the accept would reuse the slot. A party accept asks such a member to confirm too, where the Reference Server tells it that it is already on the quest."
 reason = "This follows the failed_quest_retry deviation in quest_progress.toml: LyraCore lets a Character take a failed quest again without abandoning it."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp"
 
 [[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_QUEST_CONFIRM_ACCEPT, and accepting a QUEST_FLAGS_PARTY_ACCEPT quest offers it to no party member."
-path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
+description = "On a split Realm, a Quest Share ends when either Character transfers to another Shard. A member who confirms a party-accept quest after its starter left for a map on another World Shard gets nothing; the Reference Server gives the quest wherever the starter is online. 169 quests carry QUEST_FLAGS_PARTY_ACCEPT."
+path = "module/src/character.rs"
+symbol = "finish_logout"
+evidence = "vmangos d9173eca HandleQuestConfirmAccept finds the starter with ObjectAccessor::FindPlayer. Count: quest_template at patch 10 of World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70, QuestFlags & 2."
+
+[[known_gaps]]
+description = "The take check lets a Character on a timed quest take another, from a giver, a push or a party accept. The Reference Server refuses: a giver accept and a party accept say QUEST_ONLY_ONE_TIMED to the Character, and a push says CANT_TAKE_QUEST to the sharer and sends the member nothing. 31 quests are timed, 8 of them party-accept."
+path = "crates/lyracore-shared/src/quest.rs"
+symbol = "acceptance"
+evidence = "vmangos d9173eca Player::SatisfyQuestTimed, part of CanTakeQuest. Count: quest_template at patch 10 of World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70, LimitTime != 0."

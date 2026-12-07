@@ -705,6 +705,8 @@ fn item_create_object_is_item_typed_and_serializes() {
         owner_guid: 1,
         contained_guid: None,
         soulbound: false,
+        unlocked: false,
+        gift_creator_guid: 0,
         slot: 23,
         stack_count: 1,
         durability: 20,
@@ -734,6 +736,8 @@ fn a_copied_letters_create_block_carries_its_item_text_id() {
         owner_guid: 1,
         contained_guid: None,
         soulbound: false,
+        unlocked: false,
+        gift_creator_guid: 0,
         slot: 23,
         stack_count: 1,
         durability: 0,
@@ -759,6 +763,30 @@ fn a_copied_letters_create_block_carries_its_item_text_id() {
 }
 
 #[test]
+fn a_gifts_create_block_names_its_wrapper_and_an_unlocked_item_keeps_its_flags() {
+    let gift = ItemInstanceView {
+        guid: lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, (1 << 8) | 23),
+        entry: 5043,
+        owner_guid: 1,
+        gift_creator_guid: 9,
+        ..Default::default()
+    };
+    let create = item_create(&gift);
+    assert_eq!(create.field(idx::ITEM_FLAGS), Some(0x8));
+    assert_eq!(create.field(idx::ITEM_GIFTCREATOR), Some(9));
+
+    let picked = ItemInstanceView {
+        soulbound: true,
+        unlocked: true,
+        gift_creator_guid: 0,
+        ..gift
+    };
+    let create = item_create(&picked);
+    assert_eq!(create.field(idx::ITEM_FLAGS), Some(0x5));
+    assert_eq!(create.field(idx::ITEM_GIFTCREATOR), None);
+}
+
+#[test]
 fn item_create_object_bag_slots_build_a_container_with_num_slots() {
     let inst = ItemInstanceView {
         guid: lyracore_shared::guid::compose(lyracore_shared::guid::ITEM, (1 << 8) | 19),
@@ -766,6 +794,8 @@ fn item_create_object_bag_slots_build_a_container_with_num_slots() {
         owner_guid: 1,
         contained_guid: None,
         soulbound: false,
+        unlocked: false,
+        gift_creator_guid: 0,
         slot: 19,
         stack_count: 1,
         durability: 0,
@@ -808,6 +838,8 @@ fn a_felcloth_bag_shows_24_slots_and_addresses_its_last_position() {
         owner_guid: 1,
         contained_guid: None,
         soulbound: false,
+        unlocked: false,
+        gift_creator_guid: 0,
         slot: 20,
         stack_count: 1,
         durability: 0,

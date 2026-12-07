@@ -62,7 +62,7 @@ fn page_text_rows() -> [[(&'static str, rusqlite::types::Value); 3]; 5] {
 }
 
 fn item_source() -> WorldSource {
-    let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank";
+    let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank wrapped_gift";
     let mut names = numeric
         .split_whitespace()
         .map(str::to_string)
@@ -311,6 +311,28 @@ fn edit_source(source: &WorldSource, sql: &str) {
     connection.pragma_update(None, "query_only", false).unwrap();
     connection.execute_batch(sql).unwrap();
     connection.pragma_update(None, "query_only", true).unwrap();
+}
+
+const WRAPPING_PAPER: &str = "UPDATE item_template SET wrapped_gift = 1000 WHERE entry = 1001";
+
+#[test]
+fn a_wrapping_paper_imports_the_gift_it_makes() {
+    let source = item_source();
+    edit_source(&source, WRAPPING_PAPER);
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "items",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = build_vmangos_plan(&source, &args).unwrap();
+    assert_eq!(
+        crate::load::loaded_text(&plan.loads, "game_item_wrapper"),
+        ["entry=1001,gift_entry=1000"]
+    );
+    assert_eq!(plan.stamps, [("items", 8)]);
 }
 
 #[test]
@@ -735,6 +757,7 @@ fn pool_weights_check_the_catalogue_the_same_plan_loads_instead_of_the_shard() {
 pub(crate) fn sample_loads() -> Vec<TableLoad> {
     let source = item_source();
     edit_source(&source, "UPDATE creature_loot_template SET item = 1001");
+    edit_source(&source, WRAPPING_PAPER);
     let mut loads = item_loads(
         build_items_and_loot(
             &source,

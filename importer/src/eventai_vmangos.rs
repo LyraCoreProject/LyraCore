@@ -802,7 +802,8 @@ impl Source {
                     joined(&ids)
                 ))
             }
-            1 if actor && a != 0 && c.ints[0] == 0 => {
+            // Emote 0 clears the emote state a creature holds.
+            1 if actor && c.ints[0] == 0 => {
                 let count = 1 + c.longs[1..].iter().take_while(|id| **id != 0).count();
                 if c.longs[..count].iter().any(|id| *id > i32::MAX as u32) {
                     return Err(unsupported());
@@ -854,7 +855,6 @@ impl Source {
                 && a != 0
                 && no_extra
                 && c.ints[0..2] == [0, 0]
-                && matches!(c.ints[3], 1 | 2 | 4)
                 && !super::fixture_id(a)
                 && templates.contains(&u64::from(a)) =>
             {
@@ -987,18 +987,18 @@ fn compile_summon(
         7 => "farthest-hostile",
         _ => return Err(unsupported()),
     };
+    let despawn = delayed::despawn_rule(command.ints[3]).ok_or_else(unsupported)?;
     compiled.templates.insert(u64::from(entry));
-    if command.ints[3] != 2 {
-        compiled.limitations.insert("summon-corpse-lifetime".into());
-    }
     if command.position[..3] == [0.0; 3] {
-        Ok(format!("spawn-at-actor:{entry}:{attack}:{duration}"))
+        Ok(format!(
+            "spawn-at-actor:{entry}:{attack}:{duration}:{despawn}"
+        ))
     } else {
         let id = command.order.checked_add(1).ok_or_else(unsupported)?;
         compiled
             .summons
             .insert(id, summon_row(id, command.position, duration));
-        Ok(format!("summon:{entry}:{id}:{attack}"))
+        Ok(format!("summon:{entry}:{id}:{attack}:{despawn}"))
     }
 }
 
@@ -1536,8 +1536,8 @@ mod tests {
         summon.ints = [0, 0, 1, 1];
         source.events.push(event([10, 0, 0]));
         for (position, instruction) in [
-            ([0.0; 4], "spawn-at-actor:101:opponent:30000"),
-            ([2.0, 3.0, 4.0, 1.0], "summon:101:1:opponent"),
+            ([0.0; 4], "spawn-at-actor:101:opponent:30000:timed-or-dead"),
+            ([2.0, 3.0, 4.0, 1.0], "summon:101:1:opponent:timed-or-dead"),
         ] {
             summon.position = position;
             source.scripts.insert(10, vec![summon.clone()]);
@@ -1559,7 +1559,11 @@ mod tests {
         summon.flags = 4;
         source.scripts.insert(10, vec![summon.clone()]);
         let (plan, _) = source.assemble(&HashSet::from([100]), &HashSet::from([100, 101]));
-        assert!(plan.definition_rows[0].ends_with("spawn-at-actor:101:self:30000"));
+        assert!(plan.definition_rows[0].ends_with("spawn-at-actor:101:self:30000:timed-or-dead"));
+        summon.ints[3] = 7;
+        source.scripts.insert(10, vec![summon.clone()]);
+        let (plan, _) = source.assemble(&HashSet::from([100]), &HashSet::from([100, 101]));
+        assert!(plan.definition_rows[0].ends_with("spawn-at-actor:101:self:30000:with-corpse"));
         summon.longs[2] = 6;
         source.scripts.insert(10, vec![summon]);
         let (plan, _) = source.assemble(&HashSet::from([100]), &HashSet::from([100, 101]));
@@ -1570,6 +1574,8 @@ mod tests {
     fn random_emotes_keep_only_the_contiguous_source_choices() {
         let source = source();
         for (choices, expected) in [
+            ([0; 4], "emote:0:self"),
+            ([0, 18, 0, 0], "random-emote:0.18"),
             ([18, 20, 0, 0], "random-emote:18.20"),
             ([4, 21, 22, 11], "random-emote:4.21.22.11"),
             ([4, 0, 22, 11], "emote:4:self"),

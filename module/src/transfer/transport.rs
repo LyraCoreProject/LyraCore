@@ -546,6 +546,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_hunter_pet_aura",
     "game_instance_entry",
     "game_instance_removal",
+    "game_item_dynflags",
     "game_item_spell_charges",
     "game_loot_money",
     "game_mail_delivery",

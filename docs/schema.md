@@ -95,12 +95,13 @@ API](package-api.md#package-identifier-ranges)); an authored template with no cl
 These stored bits do not implement the gameplay rules for every flag; the import Compatibility
 Manifest continues to report that gap.
 
-`game_quest_share` holds each Character's Quest Share: the sharer and quest pushed to it. A row ends
-when the receiver accepts any quest, fails to accept one, or declines, and when either Character
-logs out, transfers or is removed from the Group; it stops counting once the two Characters are not
-in one Group. A refused accept commits the end of the row and the sharer's result, and leaves the
-quest log and bags unchanged. Only a quest whose `game_quest_flags` row has the shareable bit can be
-pushed.
+`game_quest_share` holds each Character's Quest Share: the sharer and quest offered to it, by a push
+or by the sharer's accept of a party-accept quest. A newer offer from a party accept replaces the
+row. A row ends when the receiver accepts any quest, fails to accept one, or declines, when its
+confirm finds the log or bags full, and when either Character logs out, transfers or is removed from
+the Group; it stops counting once the two Characters are not in one Group. A refused accept or
+confirm commits the end of the row, and leaves the quest log and bags unchanged. Only a quest whose
+`game_quest_flags` row has the shareable bit can be pushed.
 
 `game_quest_availability` and `game_quest_prerequisite` hold the source quest availability rules. An
 availability row holds a quest's signed `ExclusiveGroup` and its `MaxLevel`; absence means neither.
@@ -968,6 +969,9 @@ holds at most 32 Items. Slot order is not bag order: walk a bag through `bag_con
 the page that follows it. A query follows `next_page` until it reaches 0 or a page it already sent,
 and a page the table lacks reads "Item page missing.".
 
+`game_item_wrapper` is `item_template.wrapped_gift`: the gift entry a wrapping paper makes. A paper
+also needs the template flag 0x200, which its gift entry carries too.
+
 ### Repair cost (`module/src/items/tables.rs`)
 
 `game_durability_cost` holds `DurabilityCosts.dbc` as one row per item level and multiplier column:
@@ -1116,6 +1120,12 @@ spending the last charge or deleting the item deletes it earlier.
 Item has spent, by `item_guid` with its `owner_guid`. No row means the Item holds its template
 charges. Only an Item that cannot stack keeps a row, as vmangos stores charges only on such an
 Item. It is private and Character-owned; deleting the Item deletes it.
+
+`game_item_dynflags` (`module/src/items/dynflags.rs`) holds what an Item's `ITEM_FIELD_FLAGS` adds
+to its binding: that it was picked open, or that it is a gift, with the entry inside and who wrapped
+it. No row means neither. A gift is the same Item under its gift entry until it is opened. Trade and
+buyback keep the row. Mail and the Auction House cannot, so they refuse a gift, and a picked item
+with no loot arrives locked when they carry it.
 
 `game_gameobject_ritual` (`module/src/gameobject.rs`) holds a type-18 template's vmangos
 summoning-ritual data: the participants it needs, the spell its owner then casts, the channel spell

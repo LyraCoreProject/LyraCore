@@ -179,6 +179,10 @@ pub(crate) fn detach_item(
             .to_string()
             .into());
     }
+    // A wrapped gift is refused too; see the item_use Feature Ledger known gap.
+    if crate::items::dynflags::is_gift(ctx, inst.guid) {
+        return Err(lyracore_shared::mail::ITEM_IS_GIFT.to_string().into());
+    }
     let snapshot = ItemSnapshot::from(&inst);
     if snapshot.item_text_id != 0 {
         use crate::mail_text::game_item_text;

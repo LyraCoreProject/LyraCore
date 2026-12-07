@@ -52,6 +52,7 @@ pub(crate) fn clear(ctx: &ReducerContext, character_guid: u64) {
         ctx.db.game_buyback_item().item_guid().delete(row.item_guid);
         super::forget_temporary_enchantment(ctx, row.item_guid);
         super::spell_charges::forget_item(ctx, row.item_guid);
+        super::dynflags::forget_item(ctx, row.item_guid);
         crate::loot::forget_item_loot(ctx, row.item_guid);
         crate::mail_text::drop_letter_text(ctx, row.item.item_text_id);
         if !crate::transfer::is_in_transit(ctx, character_guid) {
@@ -148,6 +149,7 @@ pub(super) fn sell(
         ctx.db.game_buyback_item().item_guid().delete(row.item_guid);
         super::forget_temporary_enchantment(ctx, row.item_guid);
         super::spell_charges::forget_item(ctx, row.item_guid);
+        super::dynflags::forget_item(ctx, row.item_guid);
         crate::loot::forget_item_loot(ctx, row.item_guid);
         crate::mail_text::drop_letter_text(ctx, row.item.item_text_id);
     }

@@ -1,10 +1,12 @@
 mod buyback;
+pub(crate) mod dynflags;
 mod economy;
 pub(crate) mod equip;
 mod equipped;
 mod exchange;
 mod guids;
 mod inventory;
+mod lockpicking;
 mod ops;
 pub(crate) mod properties;
 mod rules;
@@ -12,6 +14,7 @@ pub(crate) mod spell_charges;
 pub(crate) mod tables;
 pub(crate) mod temporary_enchantment;
 pub(crate) mod vendor_stock;
+mod wrapping;
 
 use lyracore_shared::item::ItemRefusal;
 
@@ -31,6 +34,7 @@ pub(crate) use buyback::{
     sweep_transfer_game_buyback_item, sweep_transfer_game_buyback_state, BuybackItem, BuybackState,
     BUYBACK_START,
 };
+pub(crate) use dynflags::{sweep_delete_game_item_dynflags, sweep_transfer_game_item_dynflags};
 #[cfg(feature = "debug_reducers")]
 pub(crate) use economy::apply_repair_item;
 #[cfg(feature = "debug_reducers")]
@@ -50,12 +54,14 @@ pub(crate) use inventory::{
     first_free_storage_slot, has_free_slot, is_bank_slot, is_carried_slot, is_equipped_bag_slot,
     is_unequipped_carried_slot, validate_bag_dest_slot,
 };
+pub(crate) use lockpicking::{check_item_lock, unlock_item_target};
 pub(crate) use ops::{
     apply_death_durability_loss, apply_item_use, apply_item_use_on,
     apply_spirit_healer_durability_loss, destroy_all_copies, equipped_school_stat_bonus,
     equipped_stat_bonus, grant_item, grant_item_property, grant_letter_item, grant_starter_item,
-    item_count, remove_items, request_grant_item, request_profile_item, resistance_items,
-    store_instance_state, store_snapshot, use_up_one, ItemSnapshot, ItemUseTarget, StoreRefusal,
+    item_count, remove_items, request_grant_item, request_missing_items, request_profile_item,
+    resistance_items, store_instance_state, store_snapshot, use_up_one, ItemSnapshot,
+    ItemUseTarget, StoreRefusal,
 };
 pub(crate) use properties::{
     enchant_stat, enchant_stat_for_school, is_known_enchant, property_stat,
@@ -68,6 +74,7 @@ pub(crate) use spell_charges::{
     sweep_transfer_game_item_spell_charges, take_cast_item, CastItemUse,
 };
 pub(crate) use tables::ItemPush;
+pub(crate) use wrapping::{unwrap_gift, wrap_item};
 
 #[cfg(feature = "debug_reducers")]
 pub(crate) use rules::binds_on_equip;
