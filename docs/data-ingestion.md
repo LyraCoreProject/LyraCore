@@ -298,7 +298,7 @@ choices remain inspectable source rows with entry zero and never become live ent
 Dungeon, raid and battleground source rows stay dormant in Instance zero. Creating a dungeon or
 raid Instance copies its selected creatures and patrols into that Instance. The copies respawn
 and are removed with the Instance. This supplies map populations; it does not supply missing
-encounter scripts or raid lockouts. The [battlegrounds family](#battlegrounds-family) says which
+encounter scripts. The [battlegrounds family](#battlegrounds-family) says which
 of a battleground map's spawns its rules show and hide. Continent terrain covers the full client
 grid; imported spawn coverage does not imply complete collision coverage for every interior.
 Zone-wide creature speech requires imported terrain and area metadata to resolve its audience.

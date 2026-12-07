@@ -400,14 +400,15 @@ client back.
 
 `actor::enter_sessionless_areatrigger` rechecks the current body, the `area_trigger_route` volume,
 the exact existing dungeon instance lease, and a live party member in the expected partition. It
-applies the imported landing and records a completed Character Relocation in the same transaction.
-The returned id names that completed relocation. A repeat for the same controller generation,
-AreaTrigger and destination returns the same id while the Character remains in that destination
-partition. Only the latest relocation remains. A Refusal leaves the Character, Instance binding and
-relocation unchanged. On a split Realm, a destination owned by another World is refused with
-`OtherPartition`; this synchronous verb does not queue a cross-Shard Transfer. With map assignments
-configured, a destination without an owner is also refused. Cross-map requests wait for Character
-transactions to settle. These Gates run before Instance admission or a receipt write.
+applies the imported landing and records a completed Character Relocation in the same transaction. A
+Character with a Raid Lockout of the map goes to its lockout's run instead of the expected one. The
+returned id names that completed relocation. A repeat for the same controller generation,
+AreaTrigger and destination, or that lockout's run, returns the same id while the Character remains
+in the run it reached. Only the latest relocation remains. A Refusal leaves the Character, Instance
+binding and relocation unchanged. On a split Realm, a destination owned by another World is refused
+with `OtherPartition`; this synchronous verb does not queue a cross-Shard Transfer. With map
+assignments configured, a destination without an owner is also refused. Cross-map requests wait for
+Character transactions to settle. These Gates run before Instance admission or a receipt write.
 No Transfer Intent or Escrow is created. `area_trigger_route` exposes the source center and
 containment rule for candidate movement.
 

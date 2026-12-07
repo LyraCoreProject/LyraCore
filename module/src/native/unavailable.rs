@@ -53,10 +53,6 @@ fn is_obsolete(opcode: u32) -> bool {
 pub(super) fn responses(msg: &ClientOpcodeMessage) -> Option<Vec<Packet>> {
     let response = match msg {
         ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM => unavailable("Mount flourishes"),
-        // Instance bindings end with their Instance, so no character holds a raid lockout.
-        ClientOpcodeMessage::CMSG_REQUEST_RAID_INFO => {
-            message(ServerOpcodeMessage::SMSG_RAID_INSTANCE_INFO(Box::default()))
-        }
         _ => return None,
     };
     Some(vec![response])

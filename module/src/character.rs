@@ -576,7 +576,12 @@ pub(crate) fn apply_player_login(
     }
     crate::away::at_world_entry(ctx, &mut entity, entry);
     crate::pvp::enter_world(ctx, &character, &mut entity, entry == WorldEntry::WorldPort);
+    let (entered_map, entered_run) = (entity.map_id, entity.instance_id);
     entity.insert(ctx);
+    // vmangos `DungeonMap::Add` binds at login too, and on the Shard a Transfer brought it to.
+    if entered_run != 0 {
+        crate::raid_lockout::lock_on_entry(ctx, character_guid, entered_map, entered_run);
+    }
     if entry == WorldEntry::Login {
         crate::drunk::sweep_delete_game_drunk_sobering(ctx, character_guid);
     }
