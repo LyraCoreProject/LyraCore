@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use lyracore_shared::trainer::{
     is_primary_first_rank, is_primary_profession_line, offering_known, offering_state,
@@ -7,8 +7,8 @@ use lyracore_shared::trainer::{
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{
-    game_creature_template, game_player_skill, game_spell, game_spell_chain, game_spell_effect,
-    game_world_entity, spell::spellbook::game_player_spell, WorldEntity,
+    game_character, game_creature_template, game_player_skill, game_spell, game_spell_chain,
+    game_spell_effect, game_world_entity, spell::spellbook::game_player_spell, WorldEntity,
 };
 
 pub(crate) fn refused(refusal: TrainerRefusal, detail: &str) -> TrainerRefusal {
@@ -216,36 +216,32 @@ fn learn_targets(ctx: &ReducerContext, spell_id: u32) -> Vec<u32> {
     )
 }
 
+/// The learn target a trainer's list and Gates read: vmangos `EffectTriggerSpell[0]`.
 pub(crate) fn resolve_learn_target(ctx: &ReducerContext, spell_id: u32) -> u32 {
     learn_targets(ctx, spell_id)[0]
 }
 
+/// The 1.12 trainer offers with two learn effects: Judgement and Goblin Mortar.
+const TWO_LEARN_OFFERS: [u32; 2] = [10321, 12768];
+
 /// For purchases made before: docs/danger-zones.md#trainer-learn-target-migration.
 pub(crate) fn repair_missed_learn_targets(ctx: &ReducerContext) -> u64 {
-    let offered: BTreeSet<u32> = ctx
-        .db
-        .game_trainer_spell()
-        .iter()
-        .map(|offer| offer.spell_id)
+    let offers: Vec<Vec<u32>> = TWO_LEARN_OFFERS
+        .into_iter()
+        .map(|wrapper| learn_targets(ctx, wrapper))
+        .filter(|targets| targets.len() > 1)
         .collect();
+    if offers.is_empty() {
+        return 0;
+    }
+    let guids: Vec<u64> = ctx.db.game_character().iter().map(|c| c.guid).collect();
     let mut taught = 0;
-    for wrapper in offered {
-        let targets = learn_targets(ctx, wrapper);
-        let [first, rest @ ..] = targets.as_slice() else {
-            continue;
-        };
-        if rest.is_empty() || is_pet_learn_wrapper(ctx, wrapper) {
-            continue;
-        }
-        let holders: Vec<u64> = ctx
-            .db
-            .game_player_spell()
-            .iter()
-            .filter(|row| row.spell_id == *first)
-            .map(|row| row.character_guid)
-            .collect();
-        for guid in holders {
-            for &spell in rest {
+    for guid in guids {
+        for targets in &offers {
+            if !crate::spell::knows_spell(ctx, guid, targets[0]) {
+                continue;
+            }
+            for &spell in &targets[1..] {
                 if !crate::spell::knows_spell(ctx, guid, spell) {
                     crate::spell::learn_spell_with_dependents(ctx, guid, spell);
                     taught += 1;
@@ -269,10 +265,10 @@ fn profile_limit(detail: impl Into<String>) -> crate::actor::ActionRefusal {
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]
-fn profile_learn_target(
+fn profile_learn_targets(
     ctx: &ReducerContext,
     wrapper_spell: u32,
-) -> Result<u32, crate::actor::ActionRefusal> {
+) -> Result<Vec<u32>, crate::actor::ActionRefusal> {
     let effects: Vec<_> = ctx
         .db
         .game_spell_effect()
@@ -285,7 +281,7 @@ fn profile_learn_target(
             "spell {wrapper_spell} has more than {PROFILE_SPELL_EFFECT_LIMIT} effects"
         )));
     }
-    Ok(lyracore_shared::trainer::resolve_learn_target(
+    Ok(lyracore_shared::trainer::learn_targets(
         wrapper_spell,
         effects.iter().map(shared_learn_effect),
     ))
@@ -379,7 +375,7 @@ fn admit_profile_spell(
     let direct_matches = if direct.is_empty() {
         false
     } else {
-        profile_learn_target(ctx, spell_id)? == spell_id
+        profile_learn_targets(ctx, spell_id)?.contains(&spell_id)
     };
     if direct_matches {
         for offering in &direct {
@@ -414,7 +410,7 @@ fn admit_profile_spell(
     wrappers.dedup();
 
     for wrapper in wrappers {
-        if profile_learn_target(ctx, wrapper)? != spell_id {
+        if !profile_learn_targets(ctx, wrapper)?.contains(&spell_id) {
             continue;
         }
         let remaining = PROFILE_TRAINER_OFFERING_LIMIT.saturating_sub(scan.examined);

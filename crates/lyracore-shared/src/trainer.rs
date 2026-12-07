@@ -166,11 +166,6 @@ pub fn learn_targets(spell_id: u32, effects: impl IntoIterator<Item = LearnEffec
     taught.into_iter().map(|(_, _, target)| target).collect()
 }
 
-/// The learn target a trainer's list and Gates read: vmangos `EffectTriggerSpell[0]`.
-pub fn resolve_learn_target(spell_id: u32, effects: impl IntoIterator<Item = LearnEffect>) -> u32 {
-    learn_targets(spell_id, effects)[0]
-}
-
 // Weapon, ranged, unarmed and defense skill lines; their caps follow the level.
 pub const COMBAT_SKILL_LINES: [u32; 17] = [
     44, 172, 54, 160, 229, 43, 55, 136, 473, 173, 162, 95, 45, 46, 176, 226, 228,
@@ -264,6 +259,10 @@ mod rule_tests {
         A_STEALTH, E_DAMAGE, E_LEARN_SPELL, E_SCRIPTED, E_SET_STANCE, E_TRIGGER,
     };
 
+    fn first_learn_target(spell_id: u32, effects: impl IntoIterator<Item = LearnEffect>) -> u32 {
+        learn_targets(spell_id, effects)[0]
+    }
+
     #[test]
     fn a_pet_learn_effect_names_its_trigger_spell_as_learn_target_but_other_scripted_effects_do_not(
     ) {
@@ -301,8 +300,8 @@ mod rule_tests {
                 trigger_spell: 300,
             },
         ];
-        assert_eq!(resolve_learn_target(1873, effects), 300);
-        assert_eq!(resolve_learn_target(1873, effects.into_iter().rev()), 300);
+        assert_eq!(first_learn_target(1873, effects), 300);
+        assert_eq!(first_learn_target(1873, effects.into_iter().rev()), 300);
     }
 
     #[test]
@@ -329,7 +328,7 @@ mod rule_tests {
                 trigger_spell: BATTLE_STANCE_PASSIVE,
             };
             assert_eq!(
-                resolve_learn_target(BATTLE_STANCE, [effect]),
+                first_learn_target(BATTLE_STANCE, [effect]),
                 BATTLE_STANCE,
                 "{label}"
             );
@@ -352,7 +351,7 @@ mod rule_tests {
                 trigger_spell: 0,
             },
         ];
-        assert_eq!(resolve_learn_target(2457, effects), 2457);
+        assert_eq!(first_learn_target(2457, effects), 2457);
     }
 
     #[test]
@@ -363,8 +362,8 @@ mod rule_tests {
             kind: E_LEARN_SPELL,
             trigger_spell,
         };
-        assert_eq!(resolve_learn_target(1873, [learn(639)]), 639);
-        assert_eq!(resolve_learn_target(1873, [learn(0)]), 1873);
+        assert_eq!(first_learn_target(1873, [learn(639)]), 639);
+        assert_eq!(first_learn_target(1873, [learn(0)]), 1873);
     }
 
     #[test]
@@ -378,7 +377,6 @@ mod rule_tests {
         // vmangos 10321 teaches Judgement 20271, then Seal of Righteousness 21084.
         let judgement = [learn(1, 21084), learn(0, 20271)];
         assert_eq!(learn_targets(10321, judgement), [20271, 21084]);
-        assert_eq!(resolve_learn_target(10321, judgement), 20271);
         assert_eq!(learn_targets(133, []), [133]);
     }
 
@@ -390,7 +388,7 @@ mod rule_tests {
             kind: E_SCRIPTED,
             trigger_spell: 639,
         };
-        assert_eq!(resolve_learn_target(1873, [scripted]), 1873);
+        assert_eq!(first_learn_target(1873, [scripted]), 1873);
     }
 
     #[test]

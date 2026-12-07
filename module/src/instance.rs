@@ -375,6 +375,7 @@ pub(crate) fn run_is_theirs(
 }
 
 const MAP_TYPE_CONTINENT: u32 = 0;
+const MAP_TYPE_DUNGEON: u32 = 1;
 const MAP_TYPE_RAID: u32 = 2;
 
 pub(crate) fn is_instanceable(ctx: &ReducerContext, map_id: u32) -> bool {
@@ -383,6 +384,14 @@ pub(crate) fn is_instanceable(ctx: &ReducerContext, map_id: u32) -> bool {
         .id()
         .find(map_id)
         .is_some_and(|map| map.map_type != MAP_TYPE_CONTINENT)
+}
+
+pub(crate) fn is_dungeon_or_raid(ctx: &ReducerContext, map_id: u32) -> bool {
+    ctx.db
+        .game_map()
+        .id()
+        .find(map_id)
+        .is_some_and(|map| matches!(map.map_type, MAP_TYPE_DUNGEON | MAP_TYPE_RAID))
 }
 
 fn raid_refuses(inside: bool, in_raid: bool, gm_level: u8) -> bool {

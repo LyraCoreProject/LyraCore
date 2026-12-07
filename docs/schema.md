@@ -1032,7 +1032,8 @@ a Character export. Successful settlement deletes it.
 
 Riding is an ordinary skill line, 762, with 75 (Apprentice) and 150 (Journeyman) tiers. The mount
 item's `required_skill` is the riding Gate, an old racial line included. The mount cast asks no
-skill: client data links only the four class mount spells to a skill line.
+skill: client data links only the four class mount spells to a skill line. `module/src/mount.rs`
+holds where a mount is refused: indoors, some maps and areas, and most of a ship or zeppelin.
 
 `game_trainer_spell.learn_skill_line` names a profession, a weapon line or riding, and
 `learn_skill_cap` carries the tier the purchase grants. A riding offering's `spell_id` is a marker

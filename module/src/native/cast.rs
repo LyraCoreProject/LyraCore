@@ -92,6 +92,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
         R::Charmed => code::CHARMED,
         R::TargetLevelTooHigh => code::HIGHLEVEL,
         R::CantBeCharmed => code::CANT_BE_CHARMED,
+        R::NoMountsAllowed => code::NO_MOUNTS_ALLOWED,
     }
 }
 
@@ -459,6 +460,7 @@ mod tests {
             (R::Charmed, 0x14),
             (R::TargetLevelTooHigh, 0x20),
             (R::CantBeCharmed, 0x0B),
+            (R::NoMountsAllowed, 0x4B),
         ] {
             assert_eq!(cast_result(reason), code, "{reason:?}");
         }

@@ -2136,7 +2136,13 @@ impl GateCheck<'_> {
                 }
                 Ok(())
             }
-            CastGate::Mount => crate::mount::check_mount_cast(ctx, caster, effects),
+            CastGate::Mount => crate::mount::check_mount_cast(
+                ctx,
+                caster,
+                spell_id,
+                self.run.is_trigger_child(),
+                effects,
+            ),
             CastGate::ReactWindow => check_react_window(ctx, caster, hdr),
             CastGate::TargetPartition => match self.target {
                 // World coordinates are meaningful only within the same map and instance.

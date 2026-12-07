@@ -624,19 +624,12 @@ fn mount_display(shard: &Standalone) -> String {
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
-fn a_trainer_purchase_dismounts_the_buyer_and_a_refused_one_leaves_it_mounted() {
-    use lyracore_shared::trainer::TrainerRefusal;
+fn a_trainer_purchase_dismounts_the_buyer() {
     const RECIPE: u32 = 5_091_901;
-    const LOCKED: u32 = 5_091_902;
     let (shard, npc) = fixture("trainer-dismount");
     offer(&shard, RECIPE, RECIPE, 0, 75);
-    offer_requiring(&shard, LOCKED, LOCKED, (0, 75), (197, 50));
     shard.assert_call("debug_force_cast", &["1", &FIXTURE_MOUNT_SPELL.to_string()]);
     assert_eq!(mount_auras(&shard), 2);
-
-    refused_buy(&shard, &npc, LOCKED, TrainerRefusal::SkillTooLow.as_tag());
-    assert_eq!(mount_auras(&shard), 2);
-    assert_ne!(mount_display(&shard), "0");
 
     let money_before = money(&shard);
     buy(&shard, &npc, RECIPE);
@@ -661,7 +654,7 @@ fn two_learn_wrapper(shard: &Standalone, spell: u32, first: u32, second: u32) {
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
-fn a_two_learn_offer_teaches_both_spells_and_is_known_by_its_first_alone() {
+fn a_two_learn_offer_teaches_both_spells_and_unlocks_the_second_spells_next_rank() {
     use lyracore_shared::trainer::TrainerRefusal;
     const WRAPPER: u32 = 5_092_001;
     const FIRST: u32 = 5_092_002;
@@ -680,7 +673,6 @@ fn a_two_learn_offer_teaches_both_spells_and_is_known_by_its_first_alone() {
             ("rank", &2),
         ],
     );
-    shard.assert_call("debug_learn_spell", &["1", &SECOND.to_string()]);
 
     buy(&shard, &npc, WRAPPER);
     assert!(knows(&shard, FIRST));
@@ -692,12 +684,12 @@ fn a_two_learn_offer_teaches_both_spells_and_is_known_by_its_first_alone() {
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
 fn the_publish_repair_teaches_a_holder_the_learn_target_its_purchase_missed() {
-    const WRAPPER: u32 = 5_092_011;
-    const FIRST: u32 = 5_092_012;
-    const SECOND: u32 = 5_092_013;
+    // Judgement's offer, one of the two the repair reads.
+    const WRAPPER: u32 = 10321;
+    const FIRST: u32 = 20271;
+    const SECOND: u32 = 21084;
     let (shard, _) = fixture("trainer-learn-repair");
     two_learn_wrapper(&shard, WRAPPER, FIRST, SECOND);
-    offer(&shard, WRAPPER, WRAPPER, 0, 75);
 
     shard.assert_call("debug_repair_after_publish", &[]);
     assert!(

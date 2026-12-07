@@ -339,3 +339,52 @@ fn a_mount_item_naming_an_old_riding_line_ignores_the_riding_skill() {
     use_reins(&shard);
     assert_eq!(mount_auras(&shard).len(), 2);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dungeon_refuses_a_mount_and_dismounts_an_arriving_rider_but_zul_farrak_does_neither() {
+    const ZUL_FARRAK: u32 = 209;
+    const DEADMINES: u32 = 36;
+    let shard = fixture("mount-dungeon");
+    shard.clear_schedule("game_creature_move_schedule");
+    for map_id in [ZUL_FARRAK, DEADMINES] {
+        shard.insert_row(
+            "game_map",
+            &[
+                ("id", &map_id),
+                ("internal_name", &"Fixture"),
+                ("name", &"Fixture"),
+                ("map_type", &1),
+            ],
+        );
+    }
+    let enter = |map_id: u32| {
+        shard.assert_call(
+            "debug_teleport",
+            &[RIDER, &map_id.to_string(), "0.0", "0.0", "0.0", "0.0"],
+        );
+    };
+    train_riding(&shard);
+    use_reins(&shard);
+
+    enter(ZUL_FARRAK);
+    assert_eq!(mount_auras(&shard).len(), 2);
+    enter(DEADMINES);
+    assert!(mount_auras(&shard).is_empty());
+    assert_projection(&shard, 0, 10_000);
+
+    shard.assert_call("debug_learn_spell", &[RIDER, MOUNT]);
+    assert!(
+        poll_until(POLL_TIMEOUT, || {
+            let refused = shard.call("debug_cast_spell", &[RIDER, MOUNT, "0"]);
+            !refused.status.success()
+                && String::from_utf8_lossy(&refused.stderr).contains("you cannot mount here")
+        }),
+        "a dungeon map must refuse the mount cast"
+    );
+    assert!(mount_auras(&shard).is_empty());
+
+    enter(ZUL_FARRAK);
+    use_reins(&shard);
+    assert_eq!(mount_auras(&shard).len(), 2);
+}
