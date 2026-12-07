@@ -1,7 +1,7 @@
 //! vmangos `Spell::EffectSendEvent`: a cast starts an `event_scripts` script.
 
 use lyracore_shared::eventai::ScriptTable;
-use lyracore_shared::spell::taxonomy::E_SEND_EVENT;
+use lyracore_shared::spell::taxonomy::{E_QUEST_COMPLETE, E_SEND_EVENT};
 use spacetimedb::ReducerContext;
 
 use super::{CastGateRefusal, CastRefusalReason};
@@ -29,6 +29,8 @@ fn focus_of(
         })
 }
 
+/// vmangos `Spell::CheckCast` RequiresSpellFocus: refuses a cast whose event or quest credit effect
+/// names a spell focus out of reach.
 pub(crate) fn check_focus(
     ctx: &ReducerContext,
     caster: &WorldEntity,
@@ -36,7 +38,7 @@ pub(crate) fn check_focus(
 ) -> Result<(), CastGateRefusal> {
     effects
         .iter()
-        .filter(|effect| effect.kind == E_SEND_EVENT)
+        .filter(|effect| matches!(effect.kind, E_SEND_EVENT | E_QUEST_COMPLETE))
         .try_for_each(|effect| focus_of(ctx, caster, effect).map(|_| ()))
 }
 

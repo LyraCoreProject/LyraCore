@@ -216,6 +216,36 @@ pub fn channel_target_cast(dummy: u32) -> Option<u32> {
         .map(|&(_, cast)| cast)
 }
 
+/// A taming rod's channel and the spell vmangos `Aura::HandleAuraDummy` casts at the channel
+/// target when that channel runs its course: the beast's charm and the rod quest's credit.
+const TAMING_ROD_CASTS: &[(u32, u32)] = &[
+    (19548, 19597),
+    (19674, 19677),
+    (19687, 19676),
+    (19688, 19678),
+    (19689, 19679),
+    (19692, 19680),
+    (19693, 19684),
+    (19694, 19681),
+    (19696, 19682),
+    (19697, 19683),
+    (19699, 19685),
+    (19700, 19686),
+];
+
+/// The spell the taming rod channel `rod` casts at its target when the channel ends.
+pub fn taming_rod_cast(rod: u32) -> Option<u32> {
+    TAMING_ROD_CASTS
+        .iter()
+        .find(|&&(spell, _)| spell == rod)
+        .map(|&(_, cast)| cast)
+}
+
+/// The spells a taming rod channel casts when it ends.
+pub fn taming_rod_credit_spells() -> impl Iterator<Item = u32> {
+    TAMING_ROD_CASTS.iter().map(|&(_, cast)| cast)
+}
+
 /// A spell whose vmangos script casts one spell at a friendly target and another at any other.
 pub struct FriendOrFoeCast {
     pub spell: u32,
@@ -347,6 +377,16 @@ mod tests {
         assert_eq!(channel_target_cast(13535), Some(13481));
         assert_eq!(channel_target_cast(1515), None);
         assert_eq!(channel_target_cast(13481), None);
+    }
+
+    #[test]
+    fn a_taming_rod_resolves_to_the_spell_its_channel_end_casts_and_no_other_spell_does() {
+        // vmangos SpellAuras.cpp: Tame Ice Claw Bear 19548 casts 19597 at the bear.
+        assert_eq!(taming_rod_cast(19548), Some(19597));
+        assert_eq!(taming_rod_cast(19700), Some(19686));
+        assert_eq!(taming_rod_cast(19597), None);
+        assert_eq!(taming_rod_cast(1515), None);
+        assert_eq!(taming_rod_credit_spells().count(), 12);
     }
 
     #[test]
