@@ -379,9 +379,13 @@ fn passive_equip_auras_are_hidden_permanent_and_not_cancellable_or_dispellable()
         "UPDATE game_spell_effect SET kind = 4, p0 = 1 WHERE spell_id = {USE}"
     ));
     shard.assert_call("debug_learn_spell", &[&guid.to_string(), &USE.to_string()]);
-    shard.assert_call(
+    let dispel = shard.call(
         "debug_cast_spell",
         &[&guid.to_string(), &USE.to_string(), &guid.to_string()],
+    );
+    assert!(
+        String::from_utf8_lossy(&dispel.stderr).contains("finds nothing to dispel"),
+        "vmangos Spell::CheckCast refuses a dispel that finds no Aura it removes"
     );
     assert_effect(&shard, guid, 1);
     assert!(!shard
@@ -1091,9 +1095,13 @@ fn equip_review_an_inert_cast_aura_keeps_its_visible_refreshable_dispellable_hol
     shard.assert_sql(
         "UPDATE game_spell_effect SET kind = 4, p0 = 1, target = 3 WHERE spell_id = 527",
     );
-    shard.assert_call(
+    let helpful = shard.call(
         "debug_begin_cast",
         &[&guid.to_string(), "527", &guid.to_string()],
+    );
+    assert!(
+        String::from_utf8_lossy(&helpful.stderr).contains("finds nothing to dispel"),
+        "a helpful dispel finds nothing to remove and is refused"
     );
     assert_eq!(read().len(), 1, "a helpful dispel must keep the inert aura");
     request(&mut connection, 0x136, 467u32.to_le_bytes().to_vec());

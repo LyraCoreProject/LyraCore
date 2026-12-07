@@ -174,6 +174,7 @@ pub mod cast_failure {
     pub const NO_DUELING: u8 = 0x47;
     pub const NO_PET: u8 = 0x4C;
     pub const NO_POWER: u8 = 0x4D;
+    pub const NOTHING_TO_DISPEL: u8 = 0x4E;
     pub const ONLY_ABOVEWATER: u8 = 0x50;
     pub const ONLY_OUTDOORS: u8 = 0x55;
     pub const ONLY_SHAPESHIFT: u8 = 0x56;

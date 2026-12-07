@@ -1562,6 +1562,7 @@ impl PursuitSink for CtxWorld<'_> {
                     leg: leg.map(|s| as_leg(s, false)),
                     sessile: c.has_trait(constants::creature_traits::SESSILE)
                         && !crate::spell::charm::runs_pet_ai(self.ctx, &c),
+                    chase_distance: crate::creatures::pet_chase_distance(&c),
                 })
             })
             .collect()

@@ -83,7 +83,7 @@ pub(crate) const HUNTER_PET_STATS_ENTRY: u32 = 1;
 
 /// The Aura a pet takes while its owner knows or holds `spell_id`, as vmangos `spell_pet_auras`
 /// holds it; `pet_entry` 0 is every pet.
-#[table(accessor = game_pet_owner_aura)]
+#[table(accessor = game_pet_owner_aura, index(accessor = by_spell, btree(columns = [spell_id])))]
 pub struct PetOwnerAura {
     /// `spell_id << 32 | pet_entry`.
     #[primary_key]
