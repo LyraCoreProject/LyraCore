@@ -1122,8 +1122,15 @@ fn seed_spell_registry(ctx: &ReducerContext) {
     );
     effect(TEST_STUN_IMMUNITY_SPELL, 0, 0xB1, 0, 0, 2, 1, 3);
 
-    spell(355, "Taunt", 1, 0, 0, 30, 0, 1, 0, true, 0);
+    spell(355, "Taunt", 1, 0, 0, 30, 3_000, 1, 0, true, 0);
     effect(355, 0, 0x06, 0, 0, 1, 0, 0);
+    // Spell.dbc aura 11 SPELL_AURA_MOD_TAUNT, which forces the victim while it lasts.
+    ctx.db.game_spell_effect().insert(SpellEffect {
+        kind: lyracore_shared::spell::taxonomy::A_FLAG,
+        target: lyracore_shared::spell::taxonomy::T_TARGET_ENEMY,
+        p1: 11,
+        ..SpellEffect::blank(355, 1)
+    });
 
     spell(
         15007,
@@ -1223,7 +1230,7 @@ pub(crate) fn reconcile_curated_starter_role_levels(ctx: &ReducerContext) -> u32
                         && spell.cast_time_ms == 0
                         && spell.cooldown_ms == 0
                         && spell.range_yd == 30
-                        && spell.duration_ms == 0
+                        && matches!(spell.duration_ms, 0 | 3_000)
                         && spell.school_mask == 1
                         && spell.dispel_type == 0
                         && spell.max_stacks == 0
