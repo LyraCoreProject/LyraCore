@@ -169,6 +169,16 @@ function = "a_failed_quest_in_the_log_takes_no_kill_credit"
 rung = "durable_module"
 
 [[tests]]
+path = "crates/lyracore-shared/src/quest.rs"
+function = "only_the_raid_quest_type_or_the_raid_flag_allows_a_quest_in_raids"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/raid_quest_credit.rs"
+function = "a_raid_member_takes_kill_credit_on_a_quest_with_the_raid_flag"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/taming_rod_quests.rs"
 function = "a_taming_rod_channel_that_runs_its_course_charms_the_beast_and_meets_the_quest_event"
 rung = "durable_module"
@@ -211,7 +221,7 @@ symbol = "ConditionKind"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
-description = "quests.event-credit-without-source full-world 108, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists the taming rods' credit spells 12 more, quest complete spells an item's use casts 17 more and Arathi Basin 4 more; the count is 109 if an EventAI rule already credited one of the 34."
+description = "quests.event-credit-without-source full-world 108, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists, the taming rods' credit spells 12 more, quest complete spells an item's use casts 17 more and Arathi Basin 4 more; the count is 109 if an EventAI rule already credited one of the 34."
 path = "importer/src/world_import_quests.rs"
 symbol = "plan"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, less the 33 quests of the C++ spell effect category that the event credit census (event-credit-m4.md in conformance/vmangos-port-census) now gates, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
