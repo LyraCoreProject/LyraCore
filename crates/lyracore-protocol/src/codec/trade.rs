@@ -67,6 +67,8 @@ fn trade_offer_extended(
             item_random_properties_id: v.random_property_id,
             max_durability: v.max_durability,
             durability: v.durability,
+            wrapped: v.wrapped,
+            gift_wrapper: wow_world_messages::Guid::new(v.gift_creator_guid),
             ..TradeSlot::default()
         };
     }
@@ -78,4 +80,38 @@ fn trade_offer_extended(
         spell_on_lowest_slot: 0,
         trade_slots,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lyracore_shared::trade::{encode_offer, event_kind, OfferSlot};
+
+    #[test]
+    fn a_gifts_trade_slot_says_it_is_wrapped_and_names_its_wrapper() {
+        let gift = OfferSlot {
+            trade_slot: 2,
+            entry: 5043,
+            display_id: 1,
+            stack_count: 1,
+            enchantment: 0,
+            durability: 0,
+            max_durability: 0,
+            random_property_id: 0,
+            wrapped: true,
+            gift_creator_guid: 9,
+        };
+        let payload = encode_offer(0, &[gift]);
+
+        let Some(ServerOpcodeMessage::SMSG_TRADE_STATUS_EXTENDED(offer)) =
+            build_trade_event(event_kind::OFFER_PARTNER, 0, &payload)
+        else {
+            panic!("an offer is sent as SMSG_TRADE_STATUS_EXTENDED");
+        };
+
+        assert!(offer.trade_slots[2].wrapped);
+        assert_eq!(offer.trade_slots[2].gift_wrapper.guid(), 9);
+        assert!(!offer.trade_slots[0].wrapped);
+        assert_eq!(offer.trade_slots[0].gift_wrapper.guid(), 0);
+    }
 }

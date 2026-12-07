@@ -6,6 +6,7 @@ use spacetimedb::{
 use super::directory::{self, game_character_directory, game_character_profile};
 use super::peer_call::{self, Answer, Outcome};
 use crate::{
+    items::dynflags::DynFlags,
     mail::{self, Mail},
     mail_text::{self, game_item_text},
     peer::{is_peer, realm_shard, require_sender, world_shard, OversizedMessage},
@@ -18,19 +19,58 @@ pub struct MailParcel {
     pub text: Option<String>,
 }
 
+/// A Mail Parcel and its Item's dynflags, which `game_mail` has no column for.
+#[derive(SpacetimeType)]
+pub struct FlaggedParcel {
+    pub parcel: MailParcel,
+    pub dynflags: DynFlags,
+}
+
 /// Peer Call kind 12. `Mail` is a table row, so a column added to `game_mail` needs a new kind.
 #[derive(SpacetimeType)]
 pub enum Message {
     /// A Mail on its way to its recipient: from a World Shard to the Realm Shard, which routes it
     /// on, or from the Realm Shard to the World Shard that holds the recipient.
     Parcel(MailParcel),
+    /// A `Parcel` whose Item has dynflags.
+    FlaggedParcel(FlaggedParcel),
+}
+
+impl Message {
+    fn new(parcel: MailParcel, dynflags: Option<DynFlags>) -> Self {
+        match dynflags {
+            Some(dynflags) => Self::FlaggedParcel(FlaggedParcel { parcel, dynflags }),
+            None => Self::Parcel(parcel),
+        }
+    }
+
+    fn parcel(&self) -> &MailParcel {
+        match self {
+            Self::Parcel(parcel) => parcel,
+            Self::FlaggedParcel(flagged) => &flagged.parcel,
+        }
+    }
+
+    fn parcel_mut(&mut self) -> &mut MailParcel {
+        match self {
+            Self::Parcel(parcel) => parcel,
+            Self::FlaggedParcel(flagged) => &mut flagged.parcel,
+        }
+    }
+
+    fn into_parts(self) -> (MailParcel, Option<DynFlags>) {
+        match self {
+            Self::Parcel(parcel) => (parcel, None),
+            Self::FlaggedParcel(flagged) => (flagged.parcel, Some(flagged.dynflags)),
+        }
+    }
 }
 
 impl peer_call::Call for Message {
     const KIND: peer_call::CallKind = peer_call::CallKind::Mail;
 
     fn subject(&self) -> String {
-        let Self::Parcel(parcel) = self;
+        let parcel = self.parcel();
         format!(
             "Mail {} to Character {}",
             parcel.mail.id, parcel.mail.recipient_guid
@@ -68,8 +108,24 @@ const LAST_WAIT_MICROS: i64 = 30_000_000;
 // A parcel this Shard cannot read or send is kept and logged every minute.
 const KEPT_MICROS: i64 = 60_000_000;
 
-fn encode(parcel: &MailParcel) -> Vec<u8> {
-    bsatn::to_vec(parcel).expect("Mail parcel encodes")
+// A retry row holds a `MailParcel`, followed by its Item's dynflags when it has any.
+fn encode(message: &Message) -> Vec<u8> {
+    match message {
+        Message::Parcel(parcel) => bsatn::to_vec(parcel),
+        Message::FlaggedParcel(flagged) => bsatn::to_vec(flagged),
+    }
+    .expect("Mail parcel encodes")
+}
+
+fn decode(bytes: &[u8]) -> Result<Message, String> {
+    let mut rest = bytes;
+    let parcel: MailParcel = bsatn::from_reader(&mut rest).map_err(|error| error.to_string())?;
+    let dynflags = if rest.is_empty() {
+        None
+    } else {
+        Some(peer_call::decode(rest)?)
+    };
+    Ok(Message::new(parcel, dynflags))
 }
 
 // A parcel goes only to a Peer Shard. A call to a Shard that is not one could wait in the outbox,
@@ -77,13 +133,13 @@ fn encode(parcel: &MailParcel) -> Vec<u8> {
 fn forward(
     ctx: &ReducerContext,
     database: Identity,
-    parcel: MailParcel,
+    message: Message,
 ) -> Result<(), OversizedMessage> {
     if !is_peer(ctx, database) {
-        later(ctx, &parcel);
+        later(ctx, &message);
         return Ok(());
     }
-    peer_call::try_send(ctx, database, &Message::Parcel(parcel))
+    peer_call::try_send(ctx, database, &message)
 }
 
 /// How long a parcel waits before it routes again: an eighth of its Mail's age, at least 1 s and
@@ -94,10 +150,14 @@ fn route_wait(age_micros: i64) -> i64 {
     (age_micros / 8).clamp(FIRST_WAIT_MICROS, LAST_WAIT_MICROS)
 }
 
-fn later(ctx: &ReducerContext, parcel: &MailParcel) {
+fn later(ctx: &ReducerContext, message: &Message) {
     let age = ctx.timestamp.to_micros_since_unix_epoch()
-        - parcel.mail.created_at.to_micros_since_unix_epoch();
-    keep(ctx, encode(parcel), route_wait(age));
+        - message
+            .parcel()
+            .mail
+            .created_at
+            .to_micros_since_unix_epoch();
+    keep(ctx, encode(message), route_wait(age));
 }
 
 fn keep(ctx: &ReducerContext, parcel: Vec<u8>, wait_micros: i64) {
@@ -126,9 +186,10 @@ pub(crate) fn route(ctx: &ReducerContext, row: &Mail) -> bool {
         mail: row.clone(),
         text,
     };
+    let message = Message::new(parcel, mail::attached_dynflags(ctx, row.id));
     let sent = match realm_shard(ctx) {
-        Some(realm) => forward(ctx, realm, parcel),
-        None => dispatch(ctx, parcel),
+        Some(realm) => forward(ctx, realm, message),
+        None => dispatch(ctx, message),
     };
     if let Err(oversized) = sent {
         spacetimedb::log::error!(
@@ -142,10 +203,10 @@ pub(crate) fn route(ctx: &ReducerContext, row: &Mail) -> bool {
     true
 }
 
-fn dispatch(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), OversizedMessage> {
-    let recipient = parcel.mail.recipient_guid;
+fn dispatch(ctx: &ReducerContext, mut message: Message) -> Result<(), OversizedMessage> {
+    let recipient = message.parcel().mail.recipient_guid;
     if let Some(entry) = ctx.db.game_character_directory().guid().find(recipient) {
-        forward(ctx, entry.world, parcel)?;
+        forward(ctx, entry.world, message)?;
     } else if ctx
         .db
         .game_character_profile()
@@ -153,12 +214,13 @@ fn dispatch(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), Oversize
         .find(recipient)
         .is_some_and(|profile| profile.deleted)
     {
-        if mail::bounces_from_deleted(&parcel.mail) {
-            parcel.mail = mail::returned(parcel.mail, crate::time::now(ctx));
-            dispatch(ctx, parcel)?;
+        let letter = &mut message.parcel_mut().mail;
+        if mail::bounces_from_deleted(letter) {
+            *letter = mail::returned(letter.clone(), crate::time::now(ctx));
+            dispatch(ctx, message)?;
         }
     } else {
-        later(ctx, &parcel);
+        later(ctx, &message);
     }
     Ok(())
 }
@@ -171,11 +233,12 @@ fn require_forwarder(ctx: &ReducerContext) -> Result<(), String> {
     }
 }
 
-fn receive(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), String> {
+fn receive(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     if world_shard(ctx).is_some() {
-        dispatch(ctx, parcel)?;
+        dispatch(ctx, message)?;
         return Ok(());
     }
+    let (mut parcel, dynflags) = message.into_parts();
     let guid = parcel.mail.recipient_guid;
     if crate::helpers::character_by_guid(ctx, guid).is_none()
         || crate::transfer::is_in_transit(ctx, guid)
@@ -187,14 +250,13 @@ fn receive(ctx: &ReducerContext, mut parcel: MailParcel) -> Result<(), String> {
         None if parcel.mail.item_text_id == 0 => 0,
         None => return Err("Mail attachment is missing its Item Text".into()),
     };
-    mail::receive_letter(ctx, parcel.mail);
+    mail::receive_letter(ctx, parcel.mail, dynflags);
     Ok(())
 }
 
 pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String> {
     require_forwarder(ctx)?;
-    let Message::Parcel(parcel) = message;
-    receive(ctx, parcel)
+    receive(ctx, message)
 }
 
 /// Every outcome but Accepted routes the parcel again from `game_mail_forward_retry`, because its
@@ -206,24 +268,22 @@ pub(super) fn answered(
     message: Message,
     outcome: Outcome,
 ) -> Answer {
-    let Message::Parcel(parcel) = message;
     let reason = match outcome {
         Outcome::Accepted => return Answer::Settled,
         Outcome::Refused(reason) | Outcome::Undelivered(reason) => reason,
         Outcome::Abandoned(abandonment) => abandonment.reason("not a Peer Shard"),
     };
-    spacetimedb::log::warn!("Mail {} through {target} waits: {reason}", parcel.mail.id);
-    later(ctx, &parcel);
+    let id = message.parcel().mail.id;
+    spacetimedb::log::warn!("Mail {id} through {target} waits: {reason}");
+    later(ctx, &message);
     Answer::Settled
 }
 
 #[reducer]
 pub fn idc_mail_receive(ctx: &ReducerContext, parcel: Vec<u8>) -> Result<(), String> {
     require_forwarder(ctx)?;
-    receive(
-        ctx,
-        bsatn::from_slice(&parcel).map_err(|error| error.to_string())?,
-    )
+    let parcel = bsatn::from_slice(&parcel).map_err(|error| error.to_string())?;
+    receive(ctx, Message::Parcel(parcel))
 }
 
 #[reducer(on_result(game_mail_forward))]
@@ -241,7 +301,7 @@ fn mail_forward_result(ctx: &ReducerContext, call: MailForward, result: Result<(
     if let Err(error) = result {
         spacetimedb::log::warn!("Mail delivery through {} waits: {error}", call.database.0);
         match bsatn::from_slice::<MailParcel>(&call.parcel) {
-            Ok(parcel) => later(ctx, &parcel),
+            Ok(parcel) => later(ctx, &Message::Parcel(parcel)),
             Err(error) => {
                 spacetimedb::log::error!("a Mail parcel cannot be read and waits: {error}");
                 keep(ctx, call.parcel, KEPT_MICROS);
@@ -256,8 +316,8 @@ pub fn retry_mail_forward(ctx: &ReducerContext, retry: MailForwardRetry) -> Resu
     if !crate::time::scheduler_authorized(ctx) {
         return Err("scheduler only".into());
     }
-    let parcel: MailParcel = match bsatn::from_slice(&retry.parcel) {
-        Ok(parcel) => parcel,
+    let message = match decode(&retry.parcel) {
+        Ok(message) => message,
         Err(error) => {
             spacetimedb::log::error!("Mail parcel {} cannot be read and waits: {error}", retry.id);
             keep(ctx, retry.parcel, KEPT_MICROS);
@@ -265,12 +325,12 @@ pub fn retry_mail_forward(ctx: &ReducerContext, retry: MailForwardRetry) -> Resu
         }
     };
     if realm_shard(ctx).is_none() && world_shard(ctx).is_none() {
-        later(ctx, &parcel);
+        later(ctx, &message);
         return Ok(());
     }
     let sent = match realm_shard(ctx) {
-        Some(realm) => forward(ctx, realm, parcel),
-        None => dispatch(ctx, parcel),
+        Some(realm) => forward(ctx, realm, message),
+        None => dispatch(ctx, message),
     };
     if let Err(oversized) = sent {
         spacetimedb::log::error!(
@@ -311,11 +371,11 @@ fn waiting_toward(ctx: &ReducerContext, shard: Identity) -> usize {
     let directory = ctx.db.game_character_directory();
     retries
         .iter()
-        .filter_map(|retry| bsatn::from_slice::<MailParcel>(&retry.parcel).ok())
-        .filter(|parcel| {
+        .filter_map(|retry| decode(&retry.parcel).ok())
+        .filter(|message| {
             directory
                 .guid()
-                .find(parcel.mail.recipient_guid)
+                .find(message.parcel().mail.recipient_guid)
                 .is_some_and(|entry| entry.world == shard)
         })
         .count()
@@ -323,7 +383,51 @@ fn waiting_toward(ctx: &ReducerContext, shard: Identity) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::route_wait;
+    use super::*;
+
+    #[test]
+    fn a_waiting_parcel_keeps_its_items_dynflags() {
+        let dynflags = DynFlags {
+            unlocked: false,
+            wrapped_entry: 25,
+            wrapped_unlocked: true,
+            gift_creator_guid: 9,
+        };
+        let parcel = || MailParcel {
+            mail: Mail {
+                id: 3,
+                recipient_guid: 7,
+                sender_guid: 9,
+                subject: "Gift".into(),
+                body: String::new(),
+                item_entry: 5043,
+                item_stack_count: 1,
+                item_durability: 0,
+                item_enchant_id: 0,
+                item_soulbound: false,
+                money: 0,
+                cod: 0,
+                was_read: false,
+                created_at: spacetimedb::Timestamp::UNIX_EPOCH,
+                random_property_id: 0,
+                sender_kind: 0,
+                sender_entry: 0,
+                check_flags: 0,
+                mail_template_id: 0,
+                deliver_micros: 0,
+                item_text_id: 0,
+            },
+            text: None,
+        };
+
+        let waited = decode(&encode(&Message::new(parcel(), Some(dynflags)))).unwrap();
+        assert_eq!(waited.into_parts().1, Some(dynflags));
+
+        // A parcel without dynflags has the bytes a retry row held before they existed.
+        let plain = bsatn::to_vec(&parcel()).unwrap();
+        assert_eq!(encode(&Message::new(parcel(), None)), plain);
+        assert_eq!(decode(&plain).unwrap().into_parts().1, None);
+    }
 
     #[test]
     fn a_parcel_routes_again_after_a_wait_that_grows_with_its_mails_age_to_30_seconds() {

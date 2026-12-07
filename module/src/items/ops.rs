@@ -261,6 +261,7 @@ pub(crate) struct ItemSnapshot {
     pub random_property_id: u32,
     // ITEM_FIELD_ITEM_TEXT_ID; zero except on a Letter Copy.
     pub item_text_id: u32,
+    pub dynflags: Option<super::dynflags::DynFlags>,
 }
 
 impl ItemSnapshot {
@@ -279,6 +280,8 @@ impl From<&ItemInstance> for ItemSnapshot {
             soulbound: item.soulbound,
             random_property_id: item.random_property_id,
             item_text_id: item.item_text_id,
+            // Read with `dynflags::carried`; an Item row does not hold them.
+            dynflags: None,
         }
     }
 }
@@ -292,6 +295,7 @@ pub(crate) fn store_instance_state(
     snapshot: &ItemSnapshot,
 ) -> Result<(), StoreRefusal> {
     let slot = free_slot_for(ctx, player_guid, tmpl).ok_or(StoreRefusal::InventoryFull)?;
+    super::dynflags::restore(ctx, guid, player_guid, snapshot.dynflags);
     crate::ItemInstance::insert(
         ctx,
         ItemInstance {
@@ -326,8 +330,13 @@ pub(crate) fn store_snapshot(
         _ => StoreRefusal::Refused(String::from(refusal).into()),
     };
     let mut plan = super::exchange::ItemStoragePlan::read(ctx, player_guid);
+    // Flags are keyed by Item GUID, so a flagged Item needs its GUID before the plan commits.
+    let guid = match snapshot.dynflags {
+        Some(_) => next_item_guid(ctx)?,
+        None => 0,
+    };
     let item = ItemInstance {
-        guid: 0,
+        guid,
         entry: tmpl.entry,
         owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         owner_guid: player_guid,
@@ -341,7 +350,9 @@ pub(crate) fn store_snapshot(
         random_property_id: snapshot.random_property_id,
         item_text_id: snapshot.item_text_id,
     };
-    plan.restore(ctx, tmpl, &item).map_err(store_refusal)?;
+    if plan.restore(ctx, tmpl, &item).map_err(store_refusal)? {
+        super::dynflags::restore(ctx, guid, player_guid, snapshot.dynflags);
+    }
     plan.commit(ctx).map_err(store_refusal)
 }
 

@@ -93,7 +93,8 @@ pub struct ItemInstanceView {
     pub contained_guid: Option<u64>,
     pub soulbound: bool,
     pub unlocked: bool,
-    /// Who wrapped the item; zero for an item that is no gift.
+    pub wrapped: bool,
+    /// Who wrapped the item; zero when it is no gift or the wrapper is unknown.
     pub gift_creator_guid: u64,
     pub slot: u8,
     pub stack_count: u32,
@@ -622,9 +623,7 @@ pub fn build_buy_bank_slot_result(result: BuyBankSlotResult) -> SMSG_BUY_BANK_SL
 
 fn item_dynamic_flags(inst: &ItemInstanceView) -> u32 {
     // vmangos ITEM_DYNFLAG_BINDED, _UNLOCKED and _WRAPPED.
-    u32::from(inst.soulbound)
-        | u32::from(inst.unlocked) << 2
-        | u32::from(inst.gift_creator_guid != 0) << 3
+    u32::from(inst.soulbound) | u32::from(inst.unlocked) << 2 | u32::from(inst.wrapped) << 3
 }
 
 pub fn build_item_flags_values(inst: &ItemInstanceView) -> (u16, Vec<u8>) {

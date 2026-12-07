@@ -46,6 +46,12 @@ path = "module/src/items/inventory.rs"
 symbol = "can_receive"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9493-L9533"
 
+[[known_gaps]]
+description = "The trade window shows no item creator, spell charges or lock. Of 17707 item templates at patch 10 or below, 2911 have a spell charge and 24 a lock."
+path = "crates/lyracore-protocol/src/codec/trade.rs"
+symbol = "trade_offer_extended"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L71-L88"
+
 [[deliberate_deviations]]
 id = "offered_item_stays_in_the_trade"
 result = "The Auction House, destroy, vendor sale, permanent enchanting and Feed Pet refuse an item offered in a Trade Session, and ranged ammo, quest hand-ins and spell reagents take from other stacks. Quest abandon and the Package API's remove_items take from other stacks first and then from an offered one, so the abandon always succeeds and the Package call refuses only for a shortage. An offered stack that loses items shrinks in the offer, and one that empties leaves it. A write that changes what the trade window shows of an offered item, or its soulbound state, resets both accepts and resends the offer. A Trade Commit whose offered item is gone or has another owner cancels the trade for both Characters. The Reference Server lets the Auction House, destroy, vendor sale and Feed Pet take an offered item, lets Spell::TakeAmmo and Player::DestroyItemCount take from an offered stack because Item::IsInTrade is set only while HandleAcceptTradeOpcode completes the trade, and lets a permanent enchant overwrite an offered item without resetting the accepts. Its HandleAcceptTradeOpcode then skips the slot, because TradeData::GetItem finds no item for it, so the partner pays for nothing. Leaving the quest log destroys every copy of a quest-bonded required item, offered or not, and an offered copy leaves the offer. The Reference Server destroys it too, because Item::IsInTrade is not set then, and its trade slot then dangles."

@@ -7,6 +7,7 @@ use lyracore_shared::auction::{auction_cut, auction_notice, bid_increment, Aucti
 use lyracore_shared::mail::{MailSender, CHECK_MASK_COPIED};
 
 use crate::import_meta::game_import_meta;
+use crate::items::dynflags::{self, DynFlags};
 use crate::mail::game_mail;
 use crate::{game_faction_template, game_item_instance, game_item_template};
 
@@ -54,6 +55,32 @@ pub struct Auction {
     pub random_property_id: u32,
     #[default(0u32)]
     pub item_text_id: u32,
+}
+
+/// The `game_item_dynflags` state of a listed Item, kept while its Listing is open.
+#[table(accessor = game_auction_dynflags)]
+pub struct AuctionDynFlags {
+    #[primary_key]
+    pub listing_operation_id: u64,
+    pub dynflags: DynFlags,
+}
+crate::outside_table_catalog!(game_auction_dynflags);
+
+fn listed_dynflags(ctx: &ReducerContext, listing_operation_id: u64) -> Option<DynFlags> {
+    ctx.db
+        .game_auction_dynflags()
+        .listing_operation_id()
+        .find(listing_operation_id)
+        .map(|row| row.dynflags)
+}
+
+fn close_listing(ctx: &ReducerContext, auction_id: u32, listing_operation_id: u64) {
+    ctx.db.game_auction_expiry().auction_id().delete(auction_id);
+    ctx.db.game_auction().id().delete(auction_id);
+    ctx.db
+        .game_auction_dynflags()
+        .listing_operation_id()
+        .delete(listing_operation_id);
 }
 
 #[table(
@@ -309,7 +336,6 @@ struct ListingItem {
     offered: bool,
     has_generated_loot: bool,
     has_spent_charges: bool,
-    is_gift: bool,
     snapshot: crate::items::ItemSnapshot,
     sell_price: u32,
 }
@@ -1022,6 +1048,8 @@ fn listing_from_receipt(row: AuctionOperationReceipt) -> ListingReceipt {
                 soulbound: row.item_soulbound,
                 random_property_id: row.random_property_id,
                 item_text_id: row.item_text_id,
+                // A receipt does not hold them; see `listed_dynflags`.
+                dynflags: None,
             },
             deposit: row.deposit,
             created_micros: row.created_micros,
@@ -1078,8 +1106,10 @@ impl ListingSource for CtxSource<'_> {
             offered: crate::trade::item_is_offered(self.ctx, item.owner_guid, item.guid),
             has_generated_loot: crate::loot::has_generated_loot(self.ctx, item.guid),
             has_spent_charges: crate::items::has_spent_charges(self.ctx, item.guid),
-            is_gift: crate::items::dynflags::is_gift(self.ctx, item.guid),
-            snapshot: crate::items::ItemSnapshot::from(&item),
+            snapshot: crate::items::ItemSnapshot {
+                dynflags: dynflags::carried(self.ctx, item.guid),
+                ..crate::items::ItemSnapshot::from(&item)
+            },
             sell_price: template.sell_price,
         })
     }
@@ -1121,6 +1151,12 @@ fn insert_active_auction(ctx: &ReducerContext, listing: &PreparedListing) -> u32
         scheduled_at: crate::time::schedule_time(ctx, expires_at),
         auction_id: auction.id,
     });
+    if let Some(dynflags) = listing.snapshot.dynflags {
+        ctx.db.game_auction_dynflags().insert(AuctionDynFlags {
+            listing_operation_id: listing.request.operation_id,
+            dynflags,
+        });
+    }
     auction.id
 }
 
@@ -1167,6 +1203,7 @@ impl CtxBidMarket<'_> {
                     soulbound: auction.item_soulbound,
                     random_property_id: auction.random_property_id,
                     item_text_id: auction.item_text_id,
+                    dynflags: listed_dynflags(self.ctx, auction.listing_operation_id),
                 },
                 highest_bidder_guid: auction.highest_bidder_guid,
                 highest_bid: auction.highest_bid,
@@ -1225,12 +1262,7 @@ impl CtxBidMarket<'_> {
                     let sale_mail =
                         buyout_settlement_mail(expected, request.bidder_guid, accepted.price)
                             .ok_or(AuctionRefusal::Database)?;
-                    self.ctx
-                        .db
-                        .game_auction_expiry()
-                        .auction_id()
-                        .delete(row.id);
-                    self.ctx.db.game_auction().id().delete(row.id);
+                    close_listing(self.ctx, row.id, row.listing_operation_id);
                     refund_mail
                         .into_iter()
                         .chain(sale_mail)
@@ -1303,12 +1335,7 @@ impl CtxBidMarket<'_> {
         {
             return Err(AuctionRefusal::Database);
         }
-        self.ctx
-            .db
-            .game_auction_expiry()
-            .auction_id()
-            .delete(row.id);
-        self.ctx.db.game_auction().id().delete(row.id);
+        close_listing(self.ctx, row.id, row.listing_operation_id);
         cancellation_mail(expected, displaced_bidder_guid, displaced_bid)
             .into_iter()
             .for_each(|mail| insert_auction_mail(self.ctx, mail));
@@ -1362,9 +1389,11 @@ impl ExpirySink for CtxExpiry<'_> {
             .ok_or_else(|| {
                 format!("auction {auction_id} has no operation receipt; preserving it for repair")
             })?;
+        let mut listing = receipt.listing;
+        listing.snapshot.dynflags = listed_dynflags(self.ctx, auction.listing_operation_id);
         Ok(Some(ActiveAuction {
             id: auction.id,
-            listing: receipt.listing,
+            listing,
             highest_bidder_guid: auction.highest_bidder_guid,
             highest_bid: auction.highest_bid,
         }))
@@ -1398,12 +1427,7 @@ impl ExpirySink for CtxExpiry<'_> {
                 .for_each(|notice| insert_auction_notice(self.ctx, notice));
             }
         }
-        self.ctx
-            .db
-            .game_auction_expiry()
-            .auction_id()
-            .delete(auction.id);
-        self.ctx.db.game_auction().id().delete(auction.id);
+        close_listing(self.ctx, auction.id, auction.listing.request.operation_id);
     }
 }
 
@@ -1681,8 +1705,6 @@ fn prepare_listing(
         || item.has_generated_loot
         // A Listing cannot carry spent charges; see the item_use Feature Ledger deviation.
         || item.has_spent_charges
-        // A wrapped gift is refused too; see the item_use Feature Ledger known gap.
-        || item.is_gift
     {
         return Err(AuctionRefusal::ItemNotListable);
     }

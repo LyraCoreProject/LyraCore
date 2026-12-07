@@ -20,6 +20,7 @@ const ITEM: ItemSnapshot = ItemSnapshot {
     soulbound: false,
     random_property_id: 0,
     item_text_id: 0,
+    dynflags: None,
 };
 const BLADE: ItemSnapshot = ItemSnapshot {
     entry: lyracore_package_delta::fixture_ids::FIXTURE_BLADE,
@@ -29,6 +30,7 @@ const BLADE: ItemSnapshot = ItemSnapshot {
     soulbound: false,
     random_property_id: 0,
     item_text_id: 0,
+    dynflags: None,
 };
 const SECOND_MICROS: i64 = 1_000_000;
 const MINUTE_MICROS: i64 = 60 * SECOND_MICROS;

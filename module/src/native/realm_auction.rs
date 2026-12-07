@@ -23,6 +23,7 @@ use crate::{
         AuctionOperationReceipt,
     },
     game_item_instance,
+    items::dynflags::DynFlags,
     mail_text::game_item_text,
     peer::{realm_shard, require_sender},
     remote_bindings::peer as remote,
@@ -37,6 +38,30 @@ pub enum Request {
     Quote(CancellationQuote),
     Cancel(Cancellation),
     Import(ListingImport),
+    /// A `List` whose Item has dynflags.
+    ListFlagged(FlaggedListing),
+}
+
+impl Request {
+    fn list(listing: ListingRequest, dynflags: Option<DynFlags>) -> Self {
+        match dynflags {
+            Some(dynflags) => Self::ListFlagged(FlaggedListing { listing, dynflags }),
+            None => Self::List(listing),
+        }
+    }
+
+    fn into_listing(self) -> Option<(ListingRequest, Option<DynFlags>)> {
+        match self {
+            Self::List(listing) => Some((listing, None)),
+            Self::ListFlagged(flagged) => Some((flagged.listing, Some(flagged.dynflags))),
+            Self::Query(_)
+            | Self::RepeatListing(_)
+            | Self::Bid(_)
+            | Self::Quote(_)
+            | Self::Cancel(_)
+            | Self::Import(_) => None,
+        }
+    }
 }
 
 #[derive(SpacetimeType)]
@@ -552,7 +577,7 @@ pub(super) fn receive(
                     return Ok(());
                 }
             }
-            let receipt = auctions::realm::reserve_listing(
+            let (receipt, dynflags) = auctions::realm::reserve_listing(
                 ctx,
                 operation,
                 guid,
@@ -582,7 +607,7 @@ pub(super) fn receive(
                 operation,
                 guid,
                 connection,
-                Request::List(ListingRequest { receipt, text }),
+                Request::list(ListingRequest { receipt, text }, dynflags),
                 copper,
             )?;
             Ok(())
@@ -724,13 +749,9 @@ fn request(
                 )),
             })
         }
-        Request::List(ListingRequest { mut receipt, text }) => {
-            if receipt.actor_guid != guid || receipt.operation_id != operation {
-                return Err("Listing owner changed".into());
-            }
-            receipt.item_text_id = import_text(ctx, receipt.item_text_id, text)?;
-            let id = auctions::realm::accept_listing(ctx, receipt);
-            Answer::Listed(id)
+        Request::List(listing) => list(ctx, operation, guid, listing, None)?,
+        Request::ListFlagged(FlaggedListing { listing, dynflags }) => {
+            list(ctx, operation, guid, listing, Some(dynflags))?
         }
         Request::Bid(BidRequest { house, id, offer }) => {
             let spent =
@@ -800,6 +821,22 @@ fn request(
     Ok(())
 }
 
+fn list(
+    ctx: &ReducerContext,
+    operation: u64,
+    guid: u64,
+    ListingRequest { mut receipt, text }: ListingRequest,
+    dynflags: Option<DynFlags>,
+) -> Result<Answer, String> {
+    if receipt.actor_guid != guid || receipt.operation_id != operation {
+        return Err("Listing owner changed".into());
+    }
+    receipt.item_text_id = import_text(ctx, receipt.item_text_id, text)?;
+    Ok(Answer::Listed(auctions::realm::accept_listing(
+        ctx, receipt, dynflags,
+    )))
+}
+
 // An answer over the Message Ceiling fails its request, so nothing commits and the World Shard
 // refunds.
 fn deliver(
@@ -867,7 +904,9 @@ fn answer(
     let stored = peer_call::decode::<Request>(&row.request);
     match answer {
         Answer::Listed(id) => {
-            let Ok(Request::List(ListingRequest { mut receipt, .. })) = stored else {
+            let Some((ListingRequest { mut receipt, .. }, _)) =
+                stored.ok().and_then(Request::into_listing)
+            else {
                 spacetimedb::log::error!(
                     "auction answer {operation} lists a Listing its transaction did not ask for"
                 );
@@ -1034,11 +1073,13 @@ fn settle(ctx: &ReducerContext, operation: u64) {
     if let Err(error) = &request {
         spacetimedb::log::error!("auction transaction {operation} is unreadable: {error}");
     }
-    if let Ok(Request::List(ListingRequest { receipt, .. })) = request {
+    if let Some((ListingRequest { receipt, .. }, dynflags)) =
+        request.ok().and_then(Request::into_listing)
+    {
         if outcome.accepted {
             crate::mail_text::drop_letter_text(ctx, receipt.item_text_id);
         } else {
-            auctions::realm::return_listing(ctx, receipt);
+            auctions::realm::return_listing(ctx, receipt, dynflags);
         }
     }
     send(
@@ -1211,6 +1252,12 @@ pub struct QueryRequest {
 pub struct ListingRequest {
     receipt: AuctionOperationReceipt,
     text: Option<String>,
+}
+
+#[derive(SpacetimeType)]
+pub struct FlaggedListing {
+    listing: ListingRequest,
+    dynflags: DynFlags,
 }
 
 #[derive(SpacetimeType)]
@@ -1424,7 +1471,7 @@ pub(super) mod fixture_parts {
         buyout: u32,
     ) -> Result<u64, String> {
         let operation = operation(ctx)?;
-        let receipt = auctions::realm::reserve_fixture_listing(
+        let (receipt, dynflags) = auctions::realm::reserve_fixture_listing(
             ctx,
             operation,
             seller,
@@ -1443,7 +1490,7 @@ pub(super) mod fixture_parts {
             operation,
             seller,
             ConnectionId::from_u128(u128::from(seller)),
-            Request::List(ListingRequest { receipt, text }),
+            Request::list(ListingRequest { receipt, text }, dynflags),
             copper,
         )?;
         Ok(operation)

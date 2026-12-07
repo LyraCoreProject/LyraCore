@@ -272,8 +272,11 @@ pub(crate) fn offer_slot_view(
     trade_slot: u8,
     inst: &crate::ItemInstance,
     tmpl: &crate::ItemTemplate,
+    dynflags: Option<crate::items::dynflags::DynFlags>,
 ) -> lyracore_shared::trade::OfferSlot {
     lyracore_shared::trade::OfferSlot {
+        wrapped: dynflags.is_some_and(|flags| flags.wrapped_entry != 0),
+        gift_creator_guid: dynflags.map_or(0, |flags| flags.gift_creator_guid),
         trade_slot,
         entry: inst.entry,
         display_id: tmpl.display_id,
@@ -307,7 +310,10 @@ fn push_offer_events(ctx: &ReducerContext, session: &TradeSession, offerer_guid:
                     .game_item_template()
                     .entry()
                     .find(inst.entry)
-                    .map(|tmpl| offer_slot_view(row.trade_slot, &inst, &tmpl))
+                    .map(|tmpl| {
+                        let dynflags = crate::items::dynflags::carried(ctx, inst.guid);
+                        offer_slot_view(row.trade_slot, &inst, &tmpl, dynflags)
+                    })
             });
         match resolved {
             Some(view) => views.push(view),
@@ -740,7 +746,7 @@ fn commit_side(
 struct Leaving {
     spent_charges: u32,
     enchantment: Option<crate::items::temporary_enchantment::PausedEnchantment>,
-    dynflags: Option<crate::items::dynflags::ItemDynFlags>,
+    dynflags: Option<crate::items::dynflags::DynFlags>,
 }
 
 fn deliver_item(
@@ -756,14 +762,13 @@ fn deliver_item(
         .entry()
         .find(inst.entry)
         .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
-    crate::items::dynflags::carry(ctx, leaving.dynflags, guid, recipient.guid);
-    crate::items::store_instance_state(
-        ctx,
-        recipient.guid,
-        &tmpl,
-        guid,
-        &crate::items::ItemSnapshot::from(inst),
-    )?;
+    let snapshot = crate::items::ItemSnapshot {
+        dynflags: leaving
+            .dynflags
+            .map(|flags| flags.given_by(inst.owner_guid)),
+        ..crate::items::ItemSnapshot::from(inst)
+    };
+    crate::items::store_instance_state(ctx, recipient.guid, &tmpl, guid, &snapshot)?;
     crate::items::record_spent(ctx, guid, recipient.guid, leaving.spent_charges);
     crate::items::show_spent_charges(ctx, guid, 0);
     if let Some(paused) = &leaving.enchantment {
@@ -855,7 +860,7 @@ fn run_trade_commit(
                     .map(|inst| Leaving {
                         spent_charges: crate::items::spent_charges(ctx, inst.guid),
                         enchantment: crate::items::temporary_enchantment::pause(ctx, inst.guid),
-                        dynflags: crate::items::dynflags::of(ctx, inst.guid),
+                        dynflags: crate::items::dynflags::carried(ctx, inst.guid),
                     })
                     .collect()
             };
@@ -1125,9 +1130,17 @@ mod tests {
             random_property_id: 117,
             item_text_id: 0,
         };
+        let gift = crate::items::dynflags::DynFlags {
+            unlocked: false,
+            wrapped_entry: 25,
+            wrapped_unlocked: false,
+            gift_creator_guid: 9,
+        };
         assert_eq!(
-            offer_slot_view(6, &inst, &tmpl),
+            offer_slot_view(6, &inst, &tmpl, Some(gift)),
             lyracore_shared::trade::OfferSlot {
+                wrapped: true,
+                gift_creator_guid: 9,
                 trade_slot: 6,
                 entry: 2589,
                 display_id: 7026,
