@@ -555,6 +555,43 @@ fn a_ghost_goes_to_its_sides_graveyard_inside_the_battleground_and_waits_to_be_r
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_logs_out_dead_in_a_battleground_is_stored_alive_where_it_queued() {
+    let shard = warsong("battleground-dead-logout", 1);
+    fill(&shard, 1, 1);
+    let (queued_map, _, queued_at) = place(&shard, FILLED);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let max_health = shard.query_rows(&format!(
+        "SELECT max_health FROM game_world_entity WHERE guid = {FILLED}"
+    ))[0]["max_health"]
+        .clone();
+    shard.assert_call("debug_set_health", &[&FILLED.to_string(), "0"]);
+
+    shard.assert_call("debug_logout_character", &[&FILLED.to_string()]);
+
+    let stored = &shard.query_rows(&format!(
+        "SELECT * FROM game_character WHERE guid = {FILLED}"
+    ))[0];
+    assert_eq!(number::<u32>(stored, "map_id"), queued_map);
+    assert_eq!(
+        ["x", "y", "z"].map(|axis| number::<f32>(stored, axis)),
+        queued_at
+    );
+    assert_eq!(
+        (&stored["pending_ghost"][..], &stored["health"]),
+        ("false", &max_health)
+    );
+    assert!(
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_corpse WHERE owner_guid = {FILLED}"
+            ))
+            .is_empty(),
+        "leaving the battleground revived it before a release"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_group_queues_as_one_entry_and_a_member_cannot_queue_twice() {
     let shard = warsong("battleground-group-join", 2);
     for guid in [LEADER, MEMBER] {
