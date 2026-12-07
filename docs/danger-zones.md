@@ -1013,6 +1013,14 @@ destination refuses the longer `game_character` row, so update both Shards befor
 Character. `migrate_character` takes a new last argument, `hide_equipment_flags`, so use the
 Character Migration tool from the same revision as the Module.
 
+### GM ticket migration
+
+The private `game_gm_ticket` and `game_gm_ticket_system` tables are new and start empty. No column is
+added and no table removed, so World Sessions stay connected. No import or repair is needed.
+`game_gm_ticket` is Character-owned and goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`, so a blob
+from before the publish imports with no ticket. An older destination refuses a blob that names it, so
+update every World Shard before moving active World Sessions.
+
 ### Gossip greeting migration
 
 The public `game_gossip_greeting` and `game_gossip_menu_profile_greeting` tables start empty, so
@@ -1655,6 +1663,14 @@ grey. No repair is needed.
 
 The private `game_spell_threat` table starts empty. Until you reimport the `spellmeta` family, no
 spell adds flat threat and every multiplier is 1.
+
+### Spell cone migration
+
+No column changes, so the publish disconnects no client. The private `game_spell_cone` table starts
+empty. Reimport `spell` and then `spellmeta` before play resumes: until the `spell` reimport, a cone
+(targets 24 and 54) and an enemy area around the caster (target 36) keep `T_SCRIPTED` and land as
+they did before; until the `spellmeta` reimport, every cone is 60 degrees wide, none points behind
+and no Shadow Bolt Whirl turns. No repair is needed.
 
 ### Native Relay events
 

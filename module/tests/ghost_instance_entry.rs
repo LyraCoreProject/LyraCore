@@ -6,7 +6,7 @@ use lyracore_shared::faction::TEAM_HORDE;
 use lyracore_shared::quest::objective_kind;
 use lyracore_shared::spell::taxonomy::*;
 use serde_json::json;
-use support::{actor, number, Row, Standalone};
+use support::{actor, enter_viewer, number, Row, Standalone};
 
 const DEADMINES_GHOST: u64 = 1;
 
@@ -438,6 +438,71 @@ fn a_ghost_whose_dungeon_run_was_reaped_keeps_its_corpse_and_revives_at_the_entr
         REAPED_RUN.to_string(),
         "the ghost entered a new run"
     );
+}
+
+const CMSG_LOGOUT_REQUEST: u32 = 0x4b;
+const MSG_MOVE_WORLDPORT_ACK: u32 = 0xdc;
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_that_logs_out_dead_in_a_dungeon_leaves_its_corpse_there_and_returns_a_ghost() {
+    let shard = realm("ghost-dead-logout-instance");
+    shard.assert_sql("DELETE FROM game_graveyard_zone");
+    shard.assert_sql("DELETE FROM game_graveyard");
+    shard.insert_row(
+        "game_graveyard",
+        &[
+            ("id", &5_101_000),
+            ("x", &50.0f32),
+            ("y", &60.0f32),
+            ("z", &70.0f32),
+            ("name", &"Fixture graveyard"),
+        ],
+    );
+    let (sleeper, mut wire) = enter_viewer(&shard, "Sleeper");
+    enter_trigger(&shard, sleeper, TO_DEADMINES);
+    wire.call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
+        .unwrap();
+    let inside = entity(&shard, sleeper);
+    assert_eq!(inside["map_id"], DEADMINES.to_string());
+    shard.assert_call("debug_set_health", &[&sleeper.to_string(), "0"]);
+
+    wire.call("native_world_receive", json!([CMSG_LOGOUT_REQUEST, []]))
+        .unwrap();
+
+    let stored = character(&shard, sleeper);
+    assert_eq!(
+        (
+            &stored["online"][..],
+            &stored["pending_ghost"][..],
+            &stored["map_id"][..],
+            &stored["pending_instance_id"][..]
+        ),
+        ("false", "true", "0", "0")
+    );
+    assert_eq!(
+        ["x", "y", "z"].map(|axis| number::<f32>(&stored, axis)),
+        [50.0, 60.0, 70.0]
+    );
+    let corpse = &shard.query_rows(&format!(
+        "SELECT map_id, instance_id, is_bones FROM game_corpse WHERE owner_guid = {sleeper}"
+    ))[0];
+    assert_eq!(
+        (
+            &corpse["map_id"],
+            &corpse["instance_id"],
+            &corpse["is_bones"][..]
+        ),
+        (&inside["map_id"], &inside["instance_id"], "false")
+    );
+
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([43])).unwrap();
+    wire.call("debug_native_enter_world", json!([sleeper]))
+        .unwrap();
+    let ghost = entity(&shard, sleeper);
+    assert_eq!((&ghost["map_id"][..], &ghost["dead"][..]), ("0", "true"));
+    assert!(has_ghost_aura(&shard, sleeper));
 }
 
 fn dungeon_runs(shard: &Standalone) -> Vec<String> {
