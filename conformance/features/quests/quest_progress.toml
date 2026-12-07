@@ -184,8 +184,13 @@ function = "a_quest_complete_effect_meets_no_event_without_the_quest_or_for_a_fa
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "a_quest_complete_effect_needs_its_spell_focus_in_reach"
+rung = "durable_module"
+
+[[tests]]
 path = "importer/src/world_import_quests_tests.rs"
-function = "a_taming_rod_credit_spell_is_the_event_source_of_the_quest_it_completes"
+function = "a_quest_complete_spell_a_rod_or_an_item_casts_and_arathi_basin_are_event_sources"
 rung = "unit"
 
 [[tests]]
@@ -206,10 +211,10 @@ symbol = "ConditionKind"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
 
 [[known_gaps]]
-description = "quests.event-credit-without-source full-world 129, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists and the taming rods' credit spells 12 more; the count is 130 if an EventAI rule already credited one of the 34."
+description = "quests.event-credit-without-source full-world 107, alliance-single not measured: Grant sources are absent; quest 2608 has a documented accept-only exception. Kept quest and gossip scripts now credit 34 of the 175 quests the census lists the taming rods' credit spells 12 more, quest complete spells an item's use casts 18 more and Arathi Basin 4 more; the count is 108 if an EventAI rule already credited one of the 34."
 path = "importer/src/world_import_quests.rs"
 symbol = "plan"
-evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, less the 12 Taming the Beast quests conformance/vmangos-port-census/event-credit-m4.md lists without a source, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
+evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, less the 34 quests of the C++ spell effect category that conformance/vmangos-port-census/event-credit-m4.md now gates, because local importer runs were paused; the next Compatibility Manifest quests.event-credit-without-source confirms it. conformance/vmangos-port-census/quests.md holds the 175 before the change."
 
 [[known_gaps]]
 description = "quests.flags full-world 3048, alliance-single 1034: Raw QuestFlags and SpecialFlags beyond repeatable/event are not carried."
@@ -254,7 +259,7 @@ symbol = "aura_mod_to_kind"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectDummy case 19614; spell_template 19597 and the 11 other credit spells at build 5875 in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot, effect3 6 with aura 23, amplitude 600000 and trigger 19614."
 
 [[known_gaps]]
-description = "27 quests whose vmangos event credit comes from a SPELL_EFFECT_QUEST_COMPLETE spell other than a taming rod's complete through their other objectives without that event, among them 28 and 29 (spell 19719) and 754, 758 and 760 (4975, 4977, 4978). The spell now meets the event, but the importer gates only the 12 taming rod quests on it, because it cannot tell whether a Character can reach the others' spells."
+description = "5 quests whose vmangos event credit comes from a SPELL_EFFECT_QUEST_COMPLETE spell complete through their other objectives without that event, because nothing in LyraCore casts the spell: The Battle of Alterac 7141 and The Battle for Alterac 7142 (23658, cast by vmangos BattleGroundAV at the battle's end), Honoring a Hero 8149 and 8150 (the race tributes 24101-24108, which a vmangos EffectDummy picks) and Elune's Blessing 8868 (26394, cast by a vmangos script). The importer gates a quest on the spell only when a taming rod's channel or an item's use casts it, or Arathi Basin credits it."
 path = "importer/src/world_import_quests.rs"
-symbol = "with_taming_rod_quests"
-evidence = "conformance/vmangos-port-census/event-credit-m4.md: the 39 quests of the C++ spell effect category less the 12 Taming the Beast quests; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellEffects.cpp Spell::EffectQuestComplete."
+symbol = "with_module_credit_quests"
+evidence = "conformance/vmangos-port-census/event-credit-m4.md: the 39 quests of the C++ spell effect category less the 34 now gated; no item_template on-use slot names 23658, 24101-24108 or 26394 in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source, counted by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 BattleGroundAV.h and SpellEffects.cpp."

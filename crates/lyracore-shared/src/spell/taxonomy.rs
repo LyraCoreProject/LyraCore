@@ -148,8 +148,9 @@ effect_kinds! {
     E_SEND_EVENT => SendEvent = 0x32,
     // Spell.dbc effect 63: the points change the creature's threat of the caster, to no less than 0.
     E_THREAT => Threat = 0x33,
-    // p0 is the quest whose event objective a Character target meets, as Spell.dbc effect 16 does.
-    E_QUEST_COMPLETE => QuestComplete = 0x34,
+    // Spell.dbc effect 16: p0 is the quest whose event objective a Character target meets; p1 is
+    // the spell focus the cast needs.
+    E_QUEST_COMPLETE => QuestComplete = 0x35,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -265,6 +266,9 @@ pub const SPEED_MOUNTED: u8 = 3;
 pub const SPEED_SWIM: u8 = 4;
 pub const SPEED_MOVE_ALWAYS: u8 = 5;
 pub const SPEED_MOVE_NOT_STACK: u8 = 6;
+// SPEED_SWING is melee haste, aura 138. Ranged haste is aura 140 and 141; aura 9 is both.
+pub const SPEED_RANGED_SWING: u8 = 7;
+pub const SPEED_EVERY_SWING: u8 = 8;
 pub const STAT_STR: u8 = 0;
 pub const STAT_AGI: u8 = 1;
 pub const STAT_STA: u8 = 2;
@@ -339,7 +343,7 @@ mod tests {
         assert_eq!(E_DRAIN_HAPPINESS, 0x31);
         assert_eq!(E_SEND_EVENT, 0x32);
         assert_eq!(E_THREAT, 0x33);
-        assert_eq!(E_QUEST_COMPLETE, 0x34);
+        assert_eq!(E_QUEST_COMPLETE, 0x35);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

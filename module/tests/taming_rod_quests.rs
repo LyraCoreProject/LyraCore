@@ -2,7 +2,8 @@
 // channel ends, and SpellEffects.cpp Spell::EffectQuestComplete meets the quest's event.
 mod support;
 
-use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_package_delta::{fixture_ids::SCENARIO_QUESTGIVER_ENTRY, packed_spell_effect_id};
+use lyracore_shared::quest::quest_role;
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_PERIODIC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, E_QUEST_COMPLETE,
     M_CHARM, P_MECHANIC, P_RAW, T_SELF, T_TARGET_ENEMY,
@@ -108,7 +109,7 @@ fn seed_rod_spells(shard: &Standalone) {
     seed_spell(shard, QUEST_EVENT, "Quest event fixture", &[]);
 }
 
-/// The rod quest: its event objective is the only one it has.
+/// The rod quest: its event objective is the only one it has, and the scenario quest giver ends it.
 fn seed_rod_quest(shard: &Standalone) {
     shard.insert_row(
         "game_quest_template",
@@ -122,6 +123,15 @@ fn seed_rod_quest(shard: &Standalone) {
     shard.insert_row(
         "game_quest_event_requirement",
         &[("id", &u64::from(QUEST)), ("quest_entry", &QUEST)],
+    );
+    shard.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &u64::from(QUEST)),
+            ("creature_entry", &SCENARIO_QUESTGIVER_ENTRY),
+            ("quest_entry", &QUEST),
+            ("role", &quest_role::END),
+        ],
     );
 }
 
@@ -187,15 +197,20 @@ fn hunter(name: &str) -> Hunter {
 
 impl Hunter {
     fn wild_boar_at(&self, offset_yd: u32) -> u64 {
-        let wild = "SELECT guid FROM game_world_entity WHERE entry = 51008 AND owner_guid = 0";
-        let before = self.shard.query_rows(wild);
+        self.spawn_at(BOAR, offset_yd)
+    }
+
+    fn spawn_at(&self, entry: &str, offset_yd: u32) -> u64 {
+        let wild =
+            format!("SELECT guid FROM game_world_entity WHERE entry = {entry} AND owner_guid = 0");
+        let before = self.shard.query_rows(&wild);
         self.shard.assert_call(
             "debug_spawn_at_feet",
-            &[&self.guid.to_string(), BOAR, &offset_yd.to_string()],
+            &[&self.guid.to_string(), entry, &offset_yd.to_string()],
         );
         let added: Vec<Row> = self
             .shard
-            .query_rows(wild)
+            .query_rows(&wild)
             .into_iter()
             .filter(|row| !before.contains(row))
             .collect();
@@ -217,6 +232,13 @@ impl Hunter {
         {
             panic!("the cast of {spell} failed: {error}");
         }
+    }
+
+    /// Turns the rod quest in at `giver`; an incomplete quest is refused.
+    fn turn_in(&mut self, giver: u64) -> Result<(), String> {
+        self.connection
+            .call("debug_turn_in_quest", json!([self.guid, giver, QUEST, 0]))
+            .map(|_| ())
     }
 
     fn advance_seconds(&self, seconds: u32) {
@@ -262,8 +284,13 @@ impl Hunter {
 fn a_taming_rod_channel_that_runs_its_course_charms_the_beast_and_meets_the_quest_event() {
     let mut hunter = hunter("taming-rod-complete");
     hunter.take_quest();
+    let giver = hunter.spawn_at(&SCENARIO_QUESTGIVER_ENTRY.to_string(), 2);
     // Far enough that the boar cannot reach the Hunter before the channel ends.
     let boar = hunter.wild_boar_at(25);
+    assert!(
+        hunter.turn_in(giver).is_err(),
+        "the quest is incomplete before the rod is used"
+    );
 
     hunter.cast_at(ROD, boar);
     assert!(hunter.holds(boar, ROD), "the rod's Aura sits on the beast");
@@ -283,6 +310,9 @@ fn a_taming_rod_channel_that_runs_its_course_charms_the_beast_and_meets_the_ques
         hunter.has_quest_event(),
         "the credit spell meets the rod quest's event"
     );
+    if let Err(error) = hunter.turn_in(giver) {
+        panic!("the quest is complete after the channel, but its turn-in failed: {error}");
+    }
 }
 
 #[test]
@@ -314,9 +344,42 @@ fn a_quest_complete_effect_meets_no_event_without_the_quest_or_for_a_failed_ques
     assert!(!hunter.has_quest_event(), "no credit without the quest");
 
     hunter.take_quest();
+    hunter.cast_at(QUEST_EVENT, me);
+    assert!(
+        hunter.has_quest_event(),
+        "the spell meets the event of a taken quest"
+    );
+    hunter.shard.assert_sql(&format!(
+        "DELETE FROM game_character_quest_event_credit WHERE character_guid = {me}"
+    ));
     hunter
         .shard
         .assert_call("debug_expire_quest", &[&me.to_string(), &QUEST.to_string()]);
     hunter.cast_at(QUEST_EVENT, me);
     assert!(!hunter.has_quest_event(), "no credit for a failed quest");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_complete_effect_needs_its_spell_focus_in_reach() {
+    let mut hunter = hunter("taming-rod-quest-focus");
+    let me = hunter.guid;
+    hunter.take_quest();
+    let effect = packed_spell_effect_id(QUEST_EVENT, 0);
+    // No GameObject in the world is this spell focus.
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = 5170020 WHERE id = {effect}"
+    ));
+
+    let refused = hunter
+        .connection
+        .call("debug_force_cast_at", json!([me, QUEST_EVENT, me]));
+
+    assert!(refused.is_err(), "the cast needs its spell focus");
+    assert!(!hunter.has_quest_event());
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = 0 WHERE id = {effect}"
+    ));
+    hunter.cast_at(QUEST_EVENT, me);
+    assert!(hunter.has_quest_event(), "without a spell focus it lands");
 }

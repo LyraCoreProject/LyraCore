@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anyhow::Result;
+use lyracore_shared::battleground::arathi;
 use lyracore_shared::eventai::ScriptTable;
 
 use crate::dump::{qt, TableRows};
@@ -157,14 +158,37 @@ fn placed_creatures(dump: &impl TableRows, scope: &WorldImportScope) -> Result<H
 // vmangos SPELL_EFFECT_QUEST_COMPLETE.
 const QUEST_COMPLETE_EFFECT: u32 = 16;
 
-/// `credit_sources` and the quests a taming rod's channel-end spell completes.
-fn with_taming_rod_quests(
+/// The spell each item's use casts: its first on-use slot, as the Module picks it.
+fn item_use_spells(dump: &impl TableRows) -> Result<BTreeSet<u32>> {
+    let columns: Vec<String> = (1..=5)
+        .flat_map(|slot| [format!("spellid_{slot}"), format!("spelltrigger_{slot}")])
+        .collect();
+    let columns: Vec<&str> = columns.iter().map(String::as_str).collect();
+    let mut spells = BTreeSet::new();
+    for row in dump.columns("item_template", &columns)?.iter() {
+        for slot in 1..=5 {
+            let spell: u32 = row.number(&format!("spellid_{slot}"))?;
+            if spell != 0 && row.number::<u32>(&format!("spelltrigger_{slot}"))? == 0 {
+                spells.insert(spell);
+                break;
+            }
+        }
+    }
+    Ok(spells)
+}
+
+/// `credit_sources` and the quests whose event the Module meets without a script: a quest
+/// complete spell that a taming rod's channel or an item's use casts, and Arathi Basin's Control
+/// quests.
+fn with_module_credit_quests(
     dump: &impl TableRows,
     credit_sources: &BTreeSet<u32>,
 ) -> Result<BTreeSet<u32>> {
-    let credit_spells: BTreeSet<u32> =
-        lyracore_importer::spell_overrides::taming_rod_credit_spells().collect();
+    let mut credit_spells = item_use_spells(dump)?;
+    credit_spells.extend(lyracore_importer::spell_overrides::taming_rod_credit_spells());
     let mut sources = credit_sources.clone();
+    sources.extend(arathi::FOUR_BASES_QUESTS);
+    sources.extend(arathi::FIVE_BASES_QUESTS);
     let columns = [
         "entry",
         "effect1",
@@ -314,7 +338,7 @@ pub(super) fn event_requirement_rows(
                 .map(|(_, quest)| quest),
         );
     }
-    let credit_sources = with_taming_rod_quests(dump, credit_sources)?;
+    let credit_sources = with_module_credit_quests(dump, credit_sources)?;
     Ok(event_requirements(dump, &entries, &credit_sources)?.0)
 }
 
@@ -448,7 +472,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let (mail, _) = build_mail_loot(dump, &quests.reward_mail_template_ids)?;
     let template_count = quests.templates.len() as u64;
     let (creature_ai, _) = super::vmangos_creature_ai(dump, args)?;
-    let credit_sources = with_taming_rod_quests(dump, &creature_ai.quest_event_entries)?;
+    let credit_sources = with_module_credit_quests(dump, &creature_ai.quest_event_entries)?;
     let (_, without_source) = event_requirements(dump, &quests.entries, &credit_sources)?;
     let (scripts, script_findings) = script_rows(
         dump,

@@ -59,6 +59,8 @@ pub enum ItemRefusal {
     CouldntSplitItems,
     AlreadyLooted,
     OnlyAmmoGoesHere,
+    /// The keyring or a specialised bag does not take the item.
+    WrongBag,
     Internal,
 }
 
@@ -88,6 +90,7 @@ impl ItemRefusal {
             Self::CouldntSplitItems => "item:couldnt_split_items",
             Self::AlreadyLooted => "item:already_looted",
             Self::OnlyAmmoGoesHere => "item:only_ammo_goes_here",
+            Self::WrongBag => "item:wrong_bag",
             Self::Internal => "item:internal",
         }
     }

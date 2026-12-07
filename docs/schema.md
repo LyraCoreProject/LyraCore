@@ -1532,6 +1532,12 @@ applied in the same Durable Request survives.
 | 4 | `LEAVE_WORLD_CANCELS` 0x80000 | the unit leaves its map or Instance, or the world |
 | 5 | `STEALTH_INVIS_CANCELS` 0x100000 | an `A_STEALTH` Aura lands on the unit |
 | 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character |
+| 7 | `INTERACTING_CANCELS` 0x400 | the Character uses an NPC |
+
+Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
+requests whose vmangos handler does it: gossip hello and option, quest giver hello, vendor list,
+repair, trainer list and buy, innkeeper bind, spirit healer, tabard designer, battlemaster hello and
+the Stable Master's. Buying, selling, the bank, the auction house and the taxi map do neither.
 
 The Warsong Gulch flag spells carry bits 3 to 6, so a carrier that mounts, stealths, gains Divine
 Shield or Ice Block, or leaves the map loses the flag Aura, and the flag drops because its Aura
@@ -1779,12 +1785,19 @@ been stamped before the Realm Clock stepped back, so it is due at once. A check 
 leaves less than 5 s ahead still waits for the clock, so such an attack can swing up to 5 s later
 than before, when an attack whose last swing lay ahead of the new clock swung on the next tick.
 
-A haste or Form change that shortens the current swing takes effect when the stored check comes
-round, as a vmangos attack timer keeps the length it was reset to (`SetAttackTime` with
-`resetAttTime` false for a Form). A change that lengthens it still delays the swing, because the
-check tests the hasted interval again. A friendly or unharmable victim ends the attack at that
-check, as vmangos `UpdateMeleeAttackingState` tests the victim only when an attack is ready.
-Disarm leaves the main-hand swing running in LyraCore, where vmangos resets it.
+A hand waits the interval it began with. When a hand swings, `swing_interval_ms` or
+`offhand_swing_interval_ms` records its hasted interval at that moment, after the swing's procs,
+so a haste, slow or Form change waits for the next swing, as a vmangos attack timer keeps the
+length it was reset to (`ApplyAttackTimePercentMod` and `SetAttackTime` with `resetAttTime` false
+for a Form). A restart stores the interval it begins in `game_swing_clock`, and a kept stamp keeps
+its row's interval there; a 0 interval, as on a row from before the column, waits the current
+one. Melee haste is `SPEED_SWING`, ranged haste `SPEED_RANGED_SWING`, and an Aura of both
+`SPEED_EVERY_SWING`, as vmangos aura 138, 140 and 141, and 9 split them. A friendly or unharmable victim ends the attack at that check, as vmangos
+`UpdateMeleeAttackingState` tests the victim only when an attack is ready.
+
+A Disarm that lands on a Character outside a natural Form restarts its main hand, as vmangos
+`SetAttackTime(BASE_ATTACK, BASE_ATTACK_TIME)` does. When the last Disarm ends, each hand that
+holds a weapon restarts, Auto Shot included, as `Player::SetRegularAttackTime` does.
 
 Writers keep the check honest. `MeleeAttack::insert` sets it to 0, and so does a change of target,
 of a swing clock or between melee and Auto Shot through `MeleeAttack::update`. A weapon change,
@@ -2162,9 +2175,10 @@ base. Priests, mages and warlocks ignore ranged AP Auras, flat and percent.
 
 `game_world_entity.swing_time_ms` and `off_hand_swing_time_ms` cache the public attack time
 fields with swing speed Auras applied, each Aura's percent folded in turn as vmangos does (a creature's off hand equals its main hand). `recompute_sheet` refreshes
-them after a weapon change, a Form change and any Aura of kind `A_MOD_SPEED` with `SPEED_SWING`;
-the viewer diff in `native/visibility.rs` sends the changed fields in one VALUES update. Melee and
-ranged haste share `SPEED_SWING`, and the private ranged attack time is not sent.
+them after a weapon change, a Form change and any Aura of kind `A_MOD_SPEED` with a swing speed
+kind; the viewer diff in `native/visibility.rs` sends the changed fields in one VALUES update.
+`ranged_swing_time_ms` caches a Character's private UNIT_FIELD_RANGEDATTACKTIME with ranged haste
+applied; only the owner's CREATE and VALUES carry it, and 0 leaves it unsent.
 
 `game_item_aura` retains the exact BSATN source definition for each active derived aura. Repair
 compares it with the current header and effect, so unchanged auras keep their identity and timing.
@@ -2298,10 +2312,10 @@ feature ledger records this remaining item-enchantment representation and delive
 | 130 ModMountedSpeedAlways | 1 | mounted-speed stacking not certified | Inert | 13587 |
 | 131 ModRangedAttackPowerVersus | 39 | ranged AP needs creature-type selection | Inert | 14097 |
 | 135 ModHealingDone | 1017 | healing_power; flat healing by school mask | Correct | 7678 |
-| 138 ModMeleeHaste | 3 | melee haste must stay separate from ranged haste | Inert | 18065 |
+| 138 ModMeleeHaste | 3 | `SPEED_SWING` consumer exists; equip use not certified | Inert | 18065 |
 | 139 ForceReaction | 1 | faction reaction needs mechanics | Inert | 28282 |
-| 140 ModRangedHaste | 1 | ranged haste must stay separate from melee haste | Inert | 23674 |
-| 141 ModRangedAmmoHaste | 21 | ammo haste needs its own consumer | Inert | 14824 |
+| 140 ModRangedHaste | 1 | `SPEED_RANGED_SWING` consumer exists; equip use not certified | Inert | 23674 |
+| 141 ModRangedAmmoHaste | 21 | ammo haste ignores whether the launcher takes ammo | Inert | 14824 |
 | 144 SafeFall | 2 | safe fall placeholder | Inert | 23409 |
 | 154 ModStealthLevel | 5 | stealth level needs mechanics | Inert | 17746 |
 | 158 ModShieldBlockvalue | 21 | block value needs mechanics | Inert | 22852 |

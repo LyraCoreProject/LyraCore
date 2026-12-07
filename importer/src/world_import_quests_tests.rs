@@ -469,43 +469,26 @@ fn emitted_credit_and_classic_script_gates_determine_event_requirements() {
 }
 
 #[test]
-fn a_taming_rod_credit_spell_is_the_event_source_of_the_quest_it_completes() {
-    let spell = |entry, effect, quest| {
-        [
-            ("entry", N(entry)),
-            ("build", N(5875)),
-            ("effect1", N(6)),
-            ("effect2", N(effect)),
-            ("effect3", N(6)),
-            ("effectMiscValue1", N(0)),
-            ("effectMiscValue2", N(quest)),
-            ("effectMiscValue3", N(0)),
-        ]
-    };
-    let source = sqlite_fixture(&[FixtureTable {
-        name: "spell_template",
-        columns: &[
-            ("entry", "INTEGER"),
-            ("build", "INTEGER"),
-            ("effect1", "INTEGER"),
-            ("effect2", "INTEGER"),
-            ("effect3", "INTEGER"),
-            ("effectMiscValue1", "INTEGER"),
-            ("effectMiscValue2", "INTEGER"),
-            ("effectMiscValue3", "INTEGER"),
-        ],
-        key: &["entry", "build"],
-        // Tame Ice Claw Bear 19597 completes 6085; spell 19719 completes 28 outside a rod channel.
-        rows: &[
-            &spell(19597, 16, 6085),
-            &spell(19719, 16, 28),
-            &spell(19677, 6, 6064),
-        ],
-    }])
-    .unwrap();
+fn a_quest_complete_spell_a_rod_or_an_item_casts_and_arathi_basin_are_event_sources() {
+    // Tame Ice Claw Bear 19597 ends a rod channel; Shrine Bauble 15877 uses 19719 in its second
+    // slot; nothing casts 23658, which Alterac Valley's end casts in vmangos.
+    let source = crate::world_source::fixture_sql(
+        "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+            effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+            effectMiscValue3 INTEGER, PRIMARY KEY(entry,build));
+         INSERT INTO spell_template VALUES (19597,5875,6,16,6,0,6085,0),
+            (19719,5875,61,16,16,2,28,29),(19677,5875,6,6,6,0,6064,0),
+            (23658,5875,16,0,0,7141,0,0),(5000,5875,16,0,0,900,0,0);
+         CREATE TABLE item_template (entry INTEGER, patch INTEGER,
+            spellid_1 INTEGER, spelltrigger_1 INTEGER, spellid_2 INTEGER, spelltrigger_2 INTEGER,
+            spellid_3 INTEGER, spelltrigger_3 INTEGER, spellid_4 INTEGER, spelltrigger_4 INTEGER,
+            spellid_5 INTEGER, spelltrigger_5 INTEGER, PRIMARY KEY(entry,patch));
+         INSERT INTO item_template VALUES (15877,10,7,1,19719,0,0,0,0,0,0,0),
+            (9,10,5000,1,0,0,0,0,0,0,0,0);",
+    );
     assert_eq!(
-        with_taming_rod_quests(&source, &BTreeSet::from([41])).unwrap(),
-        BTreeSet::from([41, 6085])
+        with_module_credit_quests(&source, &BTreeSet::from([41])).unwrap(),
+        BTreeSet::from([28, 29, 41, 6085, 8114, 8115, 8121, 8122])
     );
 }
 

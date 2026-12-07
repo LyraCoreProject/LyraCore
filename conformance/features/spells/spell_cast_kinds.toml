@@ -1188,7 +1188,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "a_quest_complete_effect_imports_with_the_quest_it_completes"
+function = "a_quest_complete_effect_imports_with_the_quest_it_completes_and_its_spell_focus"
 rung = "unit"
 
 [[tests]]
