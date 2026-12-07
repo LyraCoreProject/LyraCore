@@ -229,9 +229,9 @@ symbol = "apply_item_move"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9791-L9840"
 
 [[known_gaps]]
-description = "A store, grant, purchase or Mail take never tops up a partial stack offered in an open trade; it takes another slot where vmangos merges into the offered stack, and the trade then carries the larger stack."
+description = "An autostore, unequip or auto-bank never tops up a partial stack offered in an open trade; it takes another slot where vmangos merges into the offered stack, and the trade then carries the larger stack."
 path = "module/src/items/inventory.rs"
-symbol = "merges_into"
+symbol = "store_item"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp"
 
 [[known_gaps]]

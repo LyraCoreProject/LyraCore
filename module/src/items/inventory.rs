@@ -610,12 +610,19 @@ fn store_item(
     let mut owned = owned_items(ctx, player_guid);
     owned.retain(|item| item.guid != src.guid);
     let property = src.random_property_id;
-    let order = match room {
+    let mut order = match room {
         Room::Anywhere => placement_in(ctx, player_guid, &owned, &template, property).in_order(),
         Room::Bag(bag) => placement_in(ctx, player_guid, &owned, &template, property)
             .named_first(|slot| in_named_bag(bag, slot)),
-        Room::Bank => bank_placement(ctx, player_guid, &owned, &template, property).in_order(),
+        Room::Bank => bank_placement(ctx, &owned, &template, property).in_order(),
     };
+    // apply_item_move refuses a move onto a stack offered in an open trade.
+    let offered = crate::trade::offered_items(ctx, player_guid);
+    order.retain(|slot| {
+        !owned
+            .iter()
+            .any(|held| held.slot == *slot && offered.contains(&held.guid))
+    });
     let destinations = fill_slots(
         order,
         |slot| stack_in(&owned, slot),
@@ -1011,34 +1018,28 @@ pub(super) fn placement_in(
     let mut placement = placement_for(owned, item, random_property_id, level, |entry| {
         ctx.db.game_item_template().entry().find(entry)
     });
-    let offered = crate::trade::offered_items(ctx, owner_guid);
     placement
         .partial
-        .retain(|slot| merges_into(ctx, owned, &offered, *slot));
+        .retain(|slot| merges_into(ctx, owned, *slot));
     placement
 }
 
-// vmangos Item::CanBeMergedPartlyWith refuses a stack with generated loot; an offered stack stays
-// as the trade shows it.
-fn merges_into(ctx: &ReducerContext, owned: &[ItemInstance], offered: &[u64], slot: u8) -> bool {
+// vmangos Item::CanBeMergedPartlyWith refuses a stack with generated loot.
+fn merges_into(ctx: &ReducerContext, owned: &[ItemInstance], slot: u8) -> bool {
     owned
         .iter()
         .filter(|held| held.slot == slot && held.guid != 0)
-        .all(|held| {
-            !offered.contains(&held.guid) && !crate::loot::has_generated_loot(ctx, held.guid)
-        })
+        .all(|held| !crate::loot::has_generated_loot(ctx, held.guid))
 }
 
 /// vmangos `CanBankItem(NULL_BAG, NULL_SLOT)` over the bank slots; bank bags are not modelled.
 fn bank_placement(
     ctx: &ReducerContext,
-    owner_guid: u64,
     owned: &[ItemInstance],
     item: &crate::ItemTemplate,
     random_property_id: u32,
 ) -> Placement {
     let max_stack = item.max_stack.max(1);
-    let offered = crate::trade::offered_items(ctx, owner_guid);
     let partial = (BANK_SLOT_START..=BANK_SLOT_END_INCL)
         .filter(|slot| {
             owned.iter().any(|held| {
@@ -1046,7 +1047,7 @@ fn bank_placement(
                     && held.entry == item.entry
                     && held.random_property_id == random_property_id
                     && (1..max_stack).contains(&held.stack_count)
-            }) && merges_into(ctx, owned, &offered, *slot)
+            }) && merges_into(ctx, owned, *slot)
         })
         .collect();
     let empty = (BANK_SLOT_START..=BANK_SLOT_END_INCL)
