@@ -81,7 +81,12 @@ pub struct EntityView {
     pub sheet_ranged_dmg_min: f32,
     pub sheet_ranged_dmg_max: f32,
     pub npc_flags: u32,
+    /// A creature's UNIT_FIELD_SUMMONEDBY and UNIT_FIELD_CREATEDBY.
     pub owner_guid: u64,
+    /// UNIT_FIELD_CHARM: the unit this one charms or possesses.
+    pub charm_guid: u64,
+    /// UNIT_FIELD_CHARMEDBY.
+    pub charmer_guid: u64,
     pub home_map: u32,
     pub home_zone: u32,
     pub home_x: f32,
@@ -402,6 +407,12 @@ fn build_unit_create_object(
         .set_u32(idx::UNIT_FLAGS, entity.unit_flags)
         .set_u32(idx::UNIT_BASEATTACKTIME, entity.base_attack_time_ms)
         .set_f32(idx::UNIT_MOD_CAST_SPEED, 1.0);
+    if entity.charm_guid != 0 {
+        fields.set_u64(idx::UNIT_CHARM, entity.charm_guid);
+    }
+    if entity.charmer_guid != 0 {
+        fields.set_u64(idx::UNIT_CHARMEDBY, entity.charmer_guid);
+    }
     if entity.mount_display_id != 0 {
         fields.set_u32(idx::UNIT_MOUNTDISPLAYID, entity.mount_display_id);
     }
@@ -425,12 +436,7 @@ fn build_unit_create_object(
                 .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
                 .set_f32(idx::UNIT_COMBATREACH, extents.combat_reach);
         }
-        // A creature a Character charmed carries UNIT_FLAG_PLAYER_CONTROLLED; no pet does.
-        if entity.owner_guid != 0
-            && entity.unit_flags & lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED != 0
-        {
-            fields.set_u64(idx::UNIT_CHARMEDBY, entity.owner_guid);
-        } else if entity.owner_guid != 0 {
+        if entity.owner_guid != 0 {
             fields
                 .set_u64(idx::UNIT_SUMMONEDBY, entity.owner_guid)
                 .set_u64(idx::UNIT_CREATEDBY, entity.owner_guid);

@@ -1,20 +1,21 @@
 mod support;
 
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
-use lyracore_package_delta::fixture_ids::TEST_TAME_BOAR_ENTRY;
+use lyracore_package_delta::fixture_ids::{TEST_TAME_BEAST_SPELL, TEST_TAME_BOAR_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::creature_traits::{NO_MELEE, RESTS, SESSILE};
 use lyracore_shared::constants::unit_flags::{PLAYER_CONTROLLED, POSSESSED, PVP};
-use lyracore_shared::movement_flags::FORWARD;
+use lyracore_shared::movement_flags::{FORWARD, ROOT};
 use lyracore_shared::opcodes::movement as m;
 use lyracore_shared::spell::taxonomy::{
     A_CONTROL, A_INERT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, M_CHARM,
-    P_MECHANIC, SPELL_ATTR_PASSIVE, T_SELF, T_TARGET_ENEMY,
+    M_FEAR, M_STUN, P_MECHANIC, SPELL_ATTR_PASSIVE, T_CASTER_PET, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_test_support::{NativeAudience, NativePacket, ReducerConnection};
 use serde_json::json;
-use support::{number, position, refused, Row, Standalone};
+use support::{enter_viewer_beside, number, object_updates, position, refused, Row, Standalone};
 
 /// SPELL_AURA_MOD_CHARM for five minutes on a creature of level 30 or lower.
 const CHARM: u32 = 5_160_001;
@@ -26,6 +27,12 @@ const CLAW: u32 = 5_160_003;
 const HIDE: u32 = 5_160_004;
 /// POSSESS channelled, as Mind Control is.
 const MIND_CONTROL: u32 = 5_160_005;
+/// SPELL_AURA_MOD_STUN for one minute.
+const STUN: u32 = 5_160_006;
+/// SPELL_AURA_MOD_FEAR for one minute.
+const FEAR: u32 = 5_160_007;
+/// SPELL_AURA_MOD_POSSESS_PET on the caster's pet for one minute, as Eyes of the Beast (1002).
+const EYES: u32 = 5_160_008;
 const CHARM_LEVEL_CAP: u32 = 30;
 const CLAW_COOLDOWN_SECS: u32 = 8;
 /// The charmer's faction, and one hostile to it that the boar holds.
@@ -34,13 +41,26 @@ const ENEMY_FACTION: u32 = 13_762;
 
 const AURA_MOD_POSSESS: u32 = 2;
 const AURA_MOD_CHARM: u32 = 6;
+const AURA_MOD_FEAR: u32 = 7;
+const AURA_MOD_STUN: u32 = 12;
+const AURA_MOD_POSSESS_PET: u32 = 128;
 const SPELL_ATTR_HEARTBEAT_RESIST: u32 = 0x4000_0000;
 
 const CMSG_CANCEL_AURA: u32 = 0x0136;
 const CMSG_PET_ACTION: u32 = 0x0175;
 const CMSG_SET_ACTIVE_MOVER: u32 = 0x026A;
+const CMSG_FORCE_MOVE_ROOT_ACK: u32 = 0x00E9;
+const SMSG_FORCE_MOVE_ROOT: u16 = 0x00E8;
+const SMSG_FORCE_MOVE_UNROOT: u16 = 0x00EA;
+const SMSG_SPLINE_MOVE_ROOT: u16 = 0x031A;
 const SMSG_CLIENT_CONTROL_UPDATE: u16 = 0x0159;
 const SMSG_PET_SPELLS: u16 = 0x0179;
+/// SMSG_UPDATE_OBJECT kind 0, a VALUES update; a CREATE is 2 or 3.
+const VALUES: u64 = 0;
+// Build 5875 UNIT_FIELD_CHARM, UNIT_FIELD_CHARMEDBY and UNIT_FIELD_SUMMONEDBY, each two words.
+const UNIT_CHARM: u16 = 6;
+const UNIT_CHARMEDBY: u16 = 10;
+const UNIT_SUMMONEDBY: u16 = 12;
 
 // vmangos `ActiveStates`, `CommandStates` and `ReactStates`.
 const ACT_PASSIVE: u32 = 0x01;
@@ -133,6 +153,51 @@ fn seed_charm_fixtures(shard: &Standalone) {
                 ("p_0_kind", &P_MECHANIC),
                 ("p_1", &source_aura),
                 ("base_points", &CHARM_LEVEL_CAP),
+            ],
+        );
+    }
+    for (spell_id, name, mechanic, source_aura, target, is_negative) in [
+        (
+            STUN,
+            "Stun fixture",
+            M_STUN,
+            AURA_MOD_STUN,
+            T_TARGET_ENEMY,
+            true,
+        ),
+        (
+            FEAR,
+            "Fear fixture",
+            M_FEAR,
+            AURA_MOD_FEAR,
+            T_TARGET_ENEMY,
+            true,
+        ),
+        (
+            EYES,
+            "Eyes fixture",
+            M_CHARM,
+            AURA_MOD_POSSESS_PET,
+            T_CASTER_PET,
+            false,
+        ),
+    ] {
+        seed_spell(
+            shard,
+            spell_id,
+            name,
+            &[
+                ("duration_ms", &60_000),
+                ("range_yd", &30),
+                ("is_negative", &is_negative),
+                ("cast_flags", &ignores_resistances),
+            ],
+            &[
+                ("kind", &A_CONTROL),
+                ("target", &target),
+                ("p_0", &mechanic),
+                ("p_0_kind", &P_MECHANIC),
+                ("p_1", &source_aura),
             ],
         );
     }
@@ -291,6 +356,34 @@ impl Charmer {
             ],
             cause,
         );
+    }
+
+    fn force_cast(&self, caster: u64, spell: u32, target: u64) {
+        self.shard.assert_call(
+            "debug_force_cast_at",
+            &[&caster.to_string(), &spell.to_string(), &target.to_string()],
+        );
+    }
+
+    /// Tames a boar beside the Character into its Hunter pet and returns the pet.
+    fn tame(&self) -> u64 {
+        let wild = self.boar(5, CHARM_LEVEL_CAP);
+        self.force_cast(self.guid, TEST_TAME_BEAST_SPELL, wild);
+        let pet = lyracore_shared::guid::compose(
+            lyracore_shared::guid::UNIT,
+            lyracore_shared::guid::low(self.guid),
+        );
+        assert!(self.in_world(pet), "the tame builds the pet");
+        pet
+    }
+
+    fn in_world(&self, guid: u64) -> bool {
+        !self
+            .shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE guid = {guid}"
+            ))
+            .is_empty()
     }
 
     fn end_aura(&self, unit: u64, spell: u32) {
@@ -491,6 +584,46 @@ fn packed(guid: u64) -> Vec<u8> {
     let mut out = vec![mask];
     out.extend(bytes.iter().filter(|byte| **byte != 0));
     out
+}
+
+/// SMSG_FORCE_MOVE_ROOT and UNROOT: the packed GUID and a zero movement counter.
+fn move_root(guid: u64) -> Vec<u8> {
+    let mut body = packed(guid);
+    body.extend(0u32.to_le_bytes());
+    body
+}
+
+/// The fields of the one CREATE `viewer` receives for each of `guids`.
+fn creates(viewer: &mut ReducerConnection, guids: &[u64]) -> Vec<BTreeMap<String, u64>> {
+    let connection = viewer.connection_id();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut packets = viewer.drain_packets();
+    loop {
+        let found: Vec<Vec<_>> = guids
+            .iter()
+            .map(|&guid| {
+                object_updates(&packets, connection, guid)
+                    .into_iter()
+                    .filter(|(kind, _)| *kind != VALUES)
+                    .map(|(_, values)| values)
+                    .collect()
+            })
+            .collect();
+        if found.iter().all(|creates| creates.len() == 1) {
+            return found.into_iter().flatten().collect();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the viewer receives one CREATE for each unit, got {found:?}"
+        );
+        packets.extend(viewer.wait_for_packets(Duration::from_secs(1)).unwrap());
+    }
+}
+
+/// The GUID a CREATE holds in the two words from `index`; zero when it is not sent.
+fn guid_field(values: &BTreeMap<String, u64>, index: u16) -> u64 {
+    let word = |index: u16| values.get(&format!("field_{index}")).copied().unwrap_or(0);
+    word(index) | word(index + 1) << 32
 }
 
 fn client_control(guid: u64, allowed: bool) -> Vec<u8> {
@@ -1084,5 +1217,303 @@ fn a_charmed_creature_leaves_its_rest_and_melees_and_chases_whatever_its_templat
     assert!(
         rest(&warlock.shard, victim).4 < victim_health,
         "vmangos PetAI chases and swings whatever its template's SESSILE and NO_MELEE say"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_possessors_client_is_rooted_while_its_possessed_creature_is_held() {
+    let mut priest = charmer("possession-root");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    let stunner = priest.boar(8, CHARM_LEVEL_CAP);
+    priest.cast(POSSESS, boar);
+    priest.take_mover(boar);
+    assert_eq!(priest.permitted_mover(), Some(boar));
+    priest.settled();
+
+    priest.force_cast(stunner, STUN, boar);
+    assert_eq!(
+        priest.own_packets(SMSG_FORCE_MOVE_ROOT),
+        vec![move_root(boar)],
+        "vmangos SetRooted queues the root for the client that moves the unit"
+    );
+    assert_eq!(priest.permitted_mover(), None);
+
+    priest.end_aura(boar, STUN);
+    assert_eq!(
+        priest.own_packets(SMSG_FORCE_MOVE_UNROOT),
+        vec![move_root(boar)]
+    );
+    assert_eq!(priest.permitted_mover(), Some(boar));
+
+    priest.force_cast(stunner, STUN, boar);
+    priest.settled();
+    priest.take_mover(boar);
+    assert_eq!(
+        priest.own_packets(SMSG_FORCE_MOVE_ROOT),
+        vec![move_root(boar)],
+        "vmangos HandleSetActiveMoverOpcode roots a held creature its client takes"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_feared_possessed_creature_flees_on_its_own_and_its_possessor_steers_it_after() {
+    let mut priest = charmer("possession-fear");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    let scarer = priest.boar(8, CHARM_LEVEL_CAP);
+    priest.cast(POSSESS, boar);
+    priest.take_mover(boar);
+    priest.settled();
+
+    priest.force_cast(scarer, FEAR, boar);
+    assert_eq!(
+        priest.own_packets(SMSG_CLIENT_CONTROL_UPDATE),
+        vec![client_control(boar, false)],
+        "vmangos FearMovementGenerator::Initialize calls Unit::UpdateControl"
+    );
+    assert_eq!(priest.permitted_mover(), None);
+    let held_at = position(&priest.unit(boar));
+    priest.time += 100;
+    let steered = (held_at.0 + 3.0, held_at.1, held_at.2);
+    priest.send(
+        m::MSG_MOVE_START_FORWARD,
+        movement_info(FORWARD, priest.time, steered),
+    );
+    assert_eq!(
+        position(&priest.unit(boar)),
+        held_at,
+        "the possessor's packets move nothing while the unit flees"
+    );
+    // A fear leg of 15 yd runs about 2 s, so 5 s commits at least two.
+    priest.advance_seconds(5);
+    let fled_at = position(&priest.unit(boar));
+    assert_ne!(fled_at, held_at, "the creature cycle moves the feared unit");
+
+    priest.end_aura(boar, FEAR);
+    assert_eq!(
+        priest.own_packets(SMSG_CLIENT_CONTROL_UPDATE),
+        vec![client_control(boar, true)],
+        "FearMovementGenerator::Finalize gives the possessor the unit back"
+    );
+    assert_eq!(priest.permitted_mover(), Some(boar));
+    let driven = (fled_at.0 + 1.0, fled_at.1, fled_at.2);
+    priest.stop_at(driven);
+    assert_eq!(
+        position(&priest.unit(boar)),
+        driven,
+        "the possessor's client clock still moves the unit"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_possessed_creature_keeps_its_rest_until_its_possessor_first_moves_it() {
+    const SITTING: u32 = 1;
+    const WORKING: u32 = 69;
+    const MOUNT_DISPLAY: u32 = 2_404;
+    let mut priest = charmer("possession-rest");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_1 = {SITTING}, emote_state = {WORKING}, \
+         mount_display_id = {MOUNT_DISPLAY}, traits = {RESTS} WHERE guid = {boar}"
+    ));
+    let rest = |shard: &Standalone| {
+        let row = &shard.query_rows(&format!(
+            "SELECT unit_bytes_1, emote_state, mount_display_id FROM game_world_entity \
+             WHERE guid = {boar}"
+        ))[0];
+        (
+            number::<u32>(row, "unit_bytes_1") & 0xFF,
+            number::<u32>(row, "emote_state"),
+            number::<u32>(row, "mount_display_id"),
+        )
+    };
+
+    priest.cast(POSSESS, boar);
+    assert_eq!(
+        rest(&priest.shard),
+        (SITTING, WORKING, MOUNT_DISPLAY),
+        "vmangos Spell::DoSpellHitOnUnit does not engage a creature a possession hits"
+    );
+
+    priest.take_mover(boar);
+    let at = position(&priest.unit(boar));
+    priest.time += 100;
+    priest.send(
+        m::MSG_MOVE_START_FORWARD,
+        movement_info(FORWARD, priest.time, (at.0 + 1.0, at.1, at.2)),
+    );
+    assert_eq!(
+        rest(&priest.shard),
+        (0, 0, MOUNT_DISPLAY),
+        "vmangos HandleInterruptsOnMovement stands the creature up and ends its emote state"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn eyes_of_the_beast_dismisses_a_pet_out_of_range_when_its_client_takes_the_character_back() {
+    let mut hunter = charmer("eyes-of-the-beast-range");
+    let pet = hunter.tame();
+    hunter.stop_at(position(&hunter.unit(hunter.guid)));
+
+    hunter.cast(EYES, pet);
+    hunter.take_mover(pet);
+    assert_eq!(hunter.permitted_mover(), Some(pet));
+    let near = position(&hunter.unit(pet));
+    hunter.stop_at((near.0 + 20.0, near.1, near.2));
+    hunter.end_aura(pet, EYES);
+    hunter.take_mover(hunter.guid);
+    assert!(hunter.in_world(pet), "a pet within the map's 100 yd stays");
+
+    hunter.cast(EYES, pet);
+    hunter.take_mover(pet);
+    let at = position(&hunter.unit(pet));
+    hunter.stop_at((at.0 + 150.0, at.1, at.2));
+    hunter.take_mover(hunter.guid);
+    assert!(hunter.in_world(pet));
+    assert_eq!(
+        hunter.permitted_mover(),
+        Some(pet),
+        "vmangos HandleSetActiveMoverOpcode refuses the Character while it moves its pet"
+    );
+    hunter.end_aura(pet, EYES);
+    assert!(hunter.in_world(pet), "the possession's end leaves the pet");
+    hunter.take_mover(hunter.guid);
+    assert!(
+        !hunter.in_world(pet),
+        "vmangos HandleSetActiveMoverOpcode dismisses a pet beyond the grid activation distance"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_viewer_that_meets_charmers_later_sees_charm_and_charmed_by_and_no_creature_summoner() {
+    let warlock = charmer("charm-later-viewer");
+    let boar = warlock.boar(5, CHARM_LEVEL_CAP);
+    warlock.cast(CHARM, boar);
+    let master = warlock.boar(6, CHARM_LEVEL_CAP);
+    let thrall = warlock.boar(7, CHARM_LEVEL_CAP);
+    warlock.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {OWN_FACTION} WHERE guid = {thrall}"
+    ));
+    warlock.force_cast(master, CHARM, thrall);
+    assert_eq!(warlock.charms().len(), 2);
+
+    let (_, mut viewer) = enter_viewer_beside(&warlock.shard, "Watcher", warlock.guid);
+    let created = creates(&mut viewer, &[warlock.guid, boar, master, thrall]);
+
+    assert_eq!(
+        guid_field(&created[0], UNIT_CHARM),
+        boar,
+        "vmangos UNIT_FIELD_CHARM is public, so a later CREATE carries it"
+    );
+    assert_eq!(guid_field(&created[1], UNIT_CHARMEDBY), warlock.guid);
+    assert_eq!(guid_field(&created[1], UNIT_SUMMONEDBY), 0);
+    assert_eq!(guid_field(&created[2], UNIT_CHARM), thrall);
+    assert_eq!(guid_field(&created[3], UNIT_CHARMEDBY), master);
+    assert_eq!(
+        guid_field(&created[3], UNIT_SUMMONEDBY),
+        0,
+        "vmangos HandleModCharm names a creature charmer only in UNIT_FIELD_CHARMEDBY"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_possessors_root_ack_places_its_creature_and_observers_see_it_rooted_there() {
+    let mut priest = charmer("possession-root-ack");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    let stunner = priest.boar(8, CHARM_LEVEL_CAP);
+    priest.cast(POSSESS, boar);
+    priest.take_mover(boar);
+    priest.settled();
+
+    priest.force_cast(stunner, STUN, boar);
+    let splines = priest
+        .settled()
+        .into_iter()
+        .filter(|packet| packet.opcode == Some(SMSG_SPLINE_MOVE_ROOT))
+        .count();
+    assert_eq!(
+        splines, 0,
+        "vmangos SetRooted sends a possessed unit's root to its controller only"
+    );
+
+    let at = position(&priest.unit(boar));
+    let acked = (at.0 + 2.0, at.1, at.2);
+    priest.time += 100;
+    let info = movement_info(ROOT, priest.time, acked);
+    let mut ack = boar.to_le_bytes().to_vec();
+    ack.extend(0u32.to_le_bytes());
+    ack.extend(&info);
+    priest.send(CMSG_FORCE_MOVE_ROOT_ACK, ack);
+    assert_eq!(
+        position(&priest.unit(boar)),
+        acked,
+        "vmangos HandleMoveRootAck relocates the mover"
+    );
+    let relays: Vec<NativePacket> = priest
+        .settled()
+        .into_iter()
+        .filter(|packet| packet.opcode == Some(m::MSG_MOVE_ROOT as u16))
+        .collect();
+    assert_eq!(relays.len(), 1, "{relays:?}");
+    assert_eq!(
+        relays[0].audience,
+        NativeAudience::Aoi {
+            layer: 0,
+            entity_guid: boar,
+            exclude_connection: Some(priest.connection.connection_id()),
+        },
+        "SendMovementFlagChangeToObservers skips the controller"
+    );
+    assert!(relays[0].body.ends_with(&info));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn eyes_of_the_beast_on_a_held_pet_roots_its_hunters_client_when_it_lands() {
+    let mut hunter = charmer("eyes-of-the-beast-root");
+    let pet = hunter.tame();
+    let stunner = hunter.boar(8, CHARM_LEVEL_CAP);
+    hunter.force_cast(stunner, STUN, pet);
+    hunter.settled();
+
+    hunter.cast(EYES, pet);
+    assert_eq!(
+        hunter.own_packets(SMSG_FORCE_MOVE_ROOT),
+        vec![move_root(pet)],
+        "vmangos Player::ModPossessPet roots a rooted pet for its controller"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_feared_possessor_gets_its_body_back_only_when_its_fear_ends() {
+    let mut priest = charmer("possessor-fear");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    let scarer = priest.boar(8, CHARM_LEVEL_CAP);
+    priest.cast(POSSESS, boar);
+    priest.take_mover(boar);
+    priest.force_cast(scarer, FEAR, priest.guid);
+    priest.settled();
+
+    priest.end_aura(boar, POSSESS);
+    assert_eq!(
+        priest.own_packets(SMSG_CLIENT_CONTROL_UPDATE),
+        vec![
+            client_control(priest.guid, false),
+            client_control(boar, false)
+        ],
+        "vmangos UpdateControl keeps a fleeing Character's client from moving it"
+    );
+
+    priest.end_aura(priest.guid, FEAR);
+    assert_eq!(
+        priest.own_packets(SMSG_CLIENT_CONTROL_UPDATE),
+        vec![client_control(priest.guid, true)],
+        "FearMovementGenerator::Finalize gives the client its Character back"
     );
 }

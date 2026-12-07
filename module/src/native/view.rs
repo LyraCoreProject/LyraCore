@@ -57,6 +57,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
     let guild = ctx.db.game_guild_member().character_guid().find(e.guid);
     // A CREATE carries where the unit is drawn; the spline Relay then sends the rest of its leg.
     let at = crate::world::position(ctx, e);
+    let (charm_guid, charmer_guid, owner_guid) = crate::spell::charm::create_fields(ctx, e);
     codec::EntityView {
         guid: e.guid,
         map_id: e.map_id,
@@ -122,7 +123,9 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         sheet_ranged_dmg_min: e.sheet_ranged_dmg_min as f32 + e.sheet_ranged_dmg_min_fraction,
         sheet_ranged_dmg_max: e.sheet_ranged_dmg_max as f32 + e.sheet_ranged_dmg_max_fraction,
         npc_flags: e.npc_flags,
-        owner_guid: e.owner_guid,
+        owner_guid,
+        charm_guid,
+        charmer_guid,
         home_map: character.as_ref().map_or(0, |c| c.home_map),
         home_zone: character.as_ref().map_or(0, |c| c.home_zone),
         home_x: character.as_ref().map_or(0.0, |c| c.home_x),

@@ -414,6 +414,23 @@ pub fn group_op(node: &Standalone, op: &str, actor_guid: u64, target_guid: u64, 
 
 /// Enters the world as a new human on its own Account; an Account holds one World Session.
 pub fn enter_viewer(shard: &Standalone, name: &str) -> (u64, ReducerConnection) {
+    enter_viewer_at(shard, name, None)
+}
+
+/// As `enter_viewer`, but the human enters where the unit `beside` stands.
+pub fn enter_viewer_beside(
+    shard: &Standalone,
+    name: &str,
+    beside: u64,
+) -> (u64, ReducerConnection) {
+    enter_viewer_at(shard, name, Some(beside))
+}
+
+fn enter_viewer_at(
+    shard: &Standalone,
+    name: &str,
+    beside: Option<u64>,
+) -> (u64, ReducerConnection) {
     let username = name.to_uppercase();
     let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
     shard.assert_call(
@@ -445,6 +462,15 @@ pub fn enter_viewer(shard: &Standalone, name: &str) -> (u64, ReducerConnection) 
         ))[0],
         "guid",
     );
+    if let Some(beside) = beside {
+        let at = &shard.query_rows(&format!(
+            "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {beside}"
+        ))[0];
+        shard.assert_sql(&format!(
+            "UPDATE game_character SET map_id = {}, x = {}, y = {}, z = {} WHERE guid = {guid}",
+            at["map_id"], at["x"], at["y"], at["z"]
+        ));
+    }
     let mut connection = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
     connection.call("native_world_open", json!([42])).unwrap();
     connection

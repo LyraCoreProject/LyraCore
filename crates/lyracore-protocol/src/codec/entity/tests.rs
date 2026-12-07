@@ -263,6 +263,55 @@ fn create_object_builds_unit_for_a_creature() {
 }
 
 #[test]
+fn a_create_names_the_charm_and_the_charmer_and_a_creature_charmed_by_a_creature_no_summoner() {
+    let guid_at = |update: &SentUpdate, index: u16| {
+        u64::from(value(update, index)) | u64::from(value(update, index + 1)) << 32
+    };
+    let master = lyracore_shared::guid::creature(68, 1);
+    let thrall = EntityView {
+        guid: lyracore_shared::guid::creature(68, 2),
+        type_mask: lyracore_shared::constants::type_mask::CREATURE,
+        entry: 68,
+        scale_x: 1.0,
+        health: 100,
+        max_health: 100,
+        level: 30,
+        run_speed_mult_bp: 10_000,
+        unit_bytes_0: 0x0101,
+        charmer_guid: master,
+        ..Default::default()
+    };
+    let create = peer_sent(&thrall, &[]);
+    assert_eq!(guid_at(&create, idx::UNIT_CHARMEDBY), master);
+    assert_eq!(create.field(idx::UNIT_SUMMONEDBY), None);
+    assert_eq!(create.field(idx::UNIT_CREATEDBY), None);
+
+    let pet = EntityView {
+        owner_guid: 0x15,
+        charmer_guid: 0x15,
+        ..thrall.clone()
+    };
+    let create = peer_sent(&pet, &[]);
+    assert_eq!(
+        (
+            guid_at(&create, idx::UNIT_CHARMEDBY),
+            guid_at(&create, idx::UNIT_SUMMONEDBY)
+        ),
+        (0x15, 0x15),
+        "a pet under Eyes of the Beast names its owner in both"
+    );
+
+    let priest = EntityView {
+        charm_guid: thrall.guid,
+        ..warrior_entity()
+    };
+    for create in [peer_sent(&priest, &[]), self_sent(&priest, &[], &[])] {
+        assert_eq!(guid_at(&create, idx::UNIT_CHARM), thrall.guid);
+        assert_eq!(create.field(idx::UNIT_CHARMEDBY), None);
+    }
+}
+
+#[test]
 fn creature_create_carries_its_virtual_items() {
     let bow = VirtualItemView {
         display_id: 8106,

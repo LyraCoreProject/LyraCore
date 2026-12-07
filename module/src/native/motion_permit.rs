@@ -76,24 +76,41 @@ pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, mov
     let (connection_id, guid) = (player.connection_id, player.character_guid);
     let movers = ctx.db.game_native_client_mover();
     if mover_guid == guid {
-        // The client names its own Character, which it already moves: nothing changes.
-        if movers.count() == 0 || !movers.connection_id().delete(connection_id) {
+        // vmangos refuses "Incorrect mover guid" while the Character moves another unit, and a
+        // client that names its own Character and named no other unit changes nothing.
+        if crate::spell::charm::mover_of(ctx, guid) != Mover::Itself {
             return;
         }
-    } else if crate::spell::charm::mover_of(ctx, guid) == Mover::Unit(mover_guid) {
-        let row = NativeClientMover {
-            connection_id,
-            mover_guid,
+        let Some(previous) = (movers.count() != 0)
+            .then(|| movers.connection_id().find(connection_id))
+            .flatten()
+        else {
+            return;
         };
-        if movers.connection_id().find(connection_id).is_some() {
-            movers.connection_id().update(row);
-        } else {
-            movers.insert(row);
-        }
-    } else {
+        movers.connection_id().delete(connection_id);
+        refresh_character(ctx, guid);
+        crate::spell::charm::mover_returned(ctx, guid, previous.mover_guid);
         return;
     }
+    if crate::spell::charm::mover_of(ctx, guid) != Mover::Unit(mover_guid) {
+        return;
+    }
+    let row = NativeClientMover {
+        connection_id,
+        mover_guid,
+    };
+    if movers.connection_id().find(connection_id).is_some() {
+        movers.connection_id().update(row);
+    } else {
+        movers.insert(row);
+    }
     refresh_character(ctx, guid);
+    // vmangos roots a creature its client takes while the creature is held in place.
+    if lyracore_shared::guid::is_unit(mover_guid)
+        && crate::spell::is_movement_blocked(ctx, mover_guid)
+    {
+        super::charm::rooted(ctx, guid, mover_guid, true);
+    }
 }
 
 fn client_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> u64 {
@@ -105,6 +122,13 @@ fn client_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) ->
         .connection_id()
         .find(connection_id)
         .map_or(guid, |row| row.mover_guid)
+}
+
+/// Whether `mover_guid` is the unit the Character's client confirmed it moves.
+pub(super) fn is_confirmed_mover(ctx: &ReducerContext, guid: u64, mover_guid: u64) -> bool {
+    super::world_session(ctx, guid)
+        .and_then(|player| confirmed_mover(ctx, player.connection_id, guid))
+        == Some(mover_guid)
 }
 
 /// vmangos `Player::GetConfirmedMover`: the Module's mover once the client has taken it, else the
@@ -126,7 +150,8 @@ fn free_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> O
     let free = (!mover.dead || mover.player_flags & GHOST != 0)
         && mover.movement_flags & ON_TRANSPORT == 0
         && !crate::taxi::is_in_flight(ctx, guid)
-        && !crate::spell::is_movement_blocked(ctx, mover_guid);
+        && !crate::spell::is_movement_blocked(ctx, mover_guid)
+        && !crate::spell::charm::moves_on_its_own(ctx, &mover);
     free.then_some(mover_guid)
 }
 

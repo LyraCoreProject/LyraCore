@@ -44,6 +44,20 @@ impl WorldEntity {
         self.mount_display_id = 0;
     }
 
+    /// vmangos `Unit::HandleInterruptsOnMovement` for a creature its possessor's client moves: a
+    /// move ends its emote state, a move or a turn stands it up. True when either changed.
+    pub(crate) fn rise_on_move(&mut self, movement_flags: u32) -> bool {
+        use lyracore_shared::movement_flags::{MASK_MOVING, MASK_MOVING_OR_TURN};
+        let before = (self.unit_bytes_1, self.emote_state);
+        if movement_flags & MASK_MOVING != 0 {
+            self.emote_state = 0;
+        }
+        if movement_flags & MASK_MOVING_OR_TURN != 0 {
+            self.unit_bytes_1 &= !STAND_STATE_MASK;
+        }
+        before != (self.unit_bytes_1, self.emote_state)
+    }
+
     /// vmangos `Pet::Create` gives a pet no rest state; `EffectSummonGuardian` loads a guardian's.
     pub(crate) fn forgo_rest(&mut self) {
         self.leave_rest();
@@ -275,6 +289,28 @@ mod tests {
         assert_eq!(creature.unit_bytes_1, 0x0100_0000);
         assert_eq!(creature.unit_bytes_2, u32::from(sheath_state::MELEE));
         assert_eq!((creature.emote_state, creature.mount_display_id), (0, 0));
+    }
+
+    #[test]
+    fn a_possessed_creature_stands_on_a_turn_and_ends_its_emote_only_on_a_move() {
+        use lyracore_shared::movement_flags::{FORWARD, TURN_LEFT};
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        creature.unit_bytes_1 = 0x0100_0008;
+        creature.emote_state = 233;
+        creature.mount_display_id = 2_404;
+        assert!(!creature.rise_on_move(0), "a stop changes nothing");
+        assert!(creature.rise_on_move(TURN_LEFT));
+        assert_eq!(
+            (creature.unit_bytes_1, creature.emote_state),
+            (0x0100_0000, 233)
+        );
+        assert!(creature.rise_on_move(FORWARD));
+        assert_eq!(creature.emote_state, 0);
+        assert_eq!(
+            creature.mount_display_id, 2_404,
+            "a possessed creature keeps its mount"
+        );
+        assert!(!creature.rise_on_move(FORWARD));
     }
 
     #[test]
