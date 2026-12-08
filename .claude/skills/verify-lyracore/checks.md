@@ -7,7 +7,7 @@ cover what the client draws and prints.
 ## Standard setup
 
 - Use a local Realm from `dev up` with content imported (`./lyracore import`), never a deployed one.
-- Point each client's `realmlist.wtf` at `127.0.0.1` ([quickstart](../../../docs/quickstart.md#5-point-your-client-at-it)).
+- Point each client's `realmlist.wtf` at `127.0.0.1` ([quickstart](../../../docs/quickstart.md#5-log-in)).
   Create the Accounts with `./lyracore account create`. Grant GM only where a section says so.
 - `call` below is `spacetime --config-path .lyracore/native-cli.toml call --server
   http://127.0.0.1:3000 lyracore`, followed by a debug reducer and its arguments.
