@@ -498,10 +498,16 @@ symbol = "death_entitlement"
 evidence = "At d9173eca, Unit.cpp Unit::Kill takes GetOriginalLootRecipient (ObjectAccessor::FindPlayer) as pPlayerTap and keeps the killer's GetCharmerOrOwnerPlayerOrPlayerItself when it is not found. death_entitlement reads the tagger's entity from this World Shard's game_world_entity."
 
 [[known_gaps]]
-description = "A Character who joins the tagging Group after the tag, or leaves it and rejoins, gets no share of the kill: no experience, quest credit, honor or loot, and it sees the creature as tapped by another. vmangos reads the Group's members at the death. 392 quests at patch 10 or lower have a creature kill objective."
+description = "A Character who joins the tagging Group after the tag, or leaves it and rejoins, gets no share of the kill: no experience, quest credit, honor or loot, and it sees the creature as tapped by another. vmangos reads the Group's members at the death. 389 quests at patch 10 or lower have a creature kill objective that is not a spell cast."
 path = "module/src/loot/tag.rs"
 symbol = "record_first_threat"
 evidence = "At d9173eca, Group.cpp Group::RewardGroupAtKill and Creature.cpp Creature::IsTappedBy read the Group's members when they run. record_first_threat writes game_creature_quest_tap_member for the Group's members at the tag, revoke_group_member deletes a leaver's row, and death_entitlement pays a living tag-time Group only through those rows."
+
+[[known_gaps]]
+description = "A dead member of the paid Group gets nothing from the kill. vmangos counts a dead member whose body, or whose corpse, is within loot reward reach: it gets quest credit unless it has released its spirit, the reputation, and a place among the corpse's looters. Experience and honor go only to the living."
+path = "module/src/loot/tag.rs"
+symbol = "death_entitlement"
+evidence = "At d9173eca, Player.cpp Player::IsAtGroupRewardDistance falls back to the corpse of a dead Character; Group.cpp RewardGroupAtKill_helper credits KilledMonster for a living member or one without PLAYER_FLAGS_GHOST, and LootMgr.cpp Loot::FillPlayerDependentLoot admits every member at that distance. death_entitlement keeps only living Characters."
 
 [[known_gaps]]
 description = "A creature that Players dealt 35% or less of the damage to still pays its Loot Tag: loot, experience, quest credit and honor. vmangos clears the loot recipient, so no one may loot the corpse, and rewards only the Character that lands the killing blow, if one does, as though it had no Group: honor, reputation and quest credit, and no experience. Above 35%, vmangos scales the experience by the Players' share of the damage. 354 of the 10,381 creature templates at patch 10 or lower carry CREATURE_STATIC_FLAG_CORPSE_RAID, which exempts them. The Module keeps no damage total by origin; threat rows are no substitute, since threat is scaled, includes heals and taunts, and leaves out creatures. The rule needs a row per creature in combat with two damage totals, written on every damaging hit and cleared when the creature leaves combat, which adds a write to every hit."

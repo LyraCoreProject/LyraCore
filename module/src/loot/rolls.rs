@@ -174,6 +174,14 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
             members[idx]
         })
     };
+    let looter = if group.loot_method == loot_method::MASTER {
+        Some(current_master(&group))
+    } else {
+        designee
+    };
+    if let Some(looter) = looter {
+        super::tag::name_kill_looter(ctx, corpse_guid, looter);
+    }
     let templates = ctx.db.game_item_template();
     let rows: Vec<CorpseLoot> = ctx
         .db

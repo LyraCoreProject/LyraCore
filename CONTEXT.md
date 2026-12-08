@@ -631,8 +631,9 @@ eligibility until the creature leaves combat. A death pays the Group that held t
 Group exists, and only the members it had at the tag; otherwise the Group the tagger is in at the
 death; otherwise the tagger alone, wherever it is on the Shard. The tagger keeps kill rewards when
 the tagging Group disbands or they leave it, but loot follows the Group while it exists. The corpse
-opens only to that kill Group's current members, and to the tagger alone once it disbands. The
-existing `game_creature_quest_tap` and `game_creature_quest_tap_member` names are retained schema
+opens only to that kill Group's current members, and once it disbands only to the kill's looter
+(the round-robin turn, the master looter, or else the tagger). Skinning asks only eligibility at the
+kill. The existing `game_creature_quest_tap` and `game_creature_quest_tap_member` names are retained schema
 artifacts.
 
 **Loot Window**:

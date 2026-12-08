@@ -471,7 +471,7 @@ Characters who opened it since it rolled its loot; a quest row one of them can t
 from despawning at a Loot Release.
 
 A creature corpse whose kill paid a Group keeps one `game_corpse_kill_group` row: the Group and the
-tagger. `corpse_access` reads it with the eligibility rows. The corpse's loot teardown deletes it. A
+kill's looter, which `apply_group_loot_rules` names. `corpse_access` reads it with the eligibility rows. The corpse's loot teardown deletes it. A
 World Shard reads Group membership from its own `game_group_member` rows.
 
 `mount_display_id` carries `UNIT_FIELD_MOUNTDISPLAYID` for both mounted mechanics, and the Module

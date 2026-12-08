@@ -99,11 +99,15 @@ fn a_group_its_tagger_joins_after_a_lone_tag_shares_the_kill() {
     expected.sort_unstable();
     assert_eq!(eligible, expected, "both may loot the corpse");
     let kill_group = shard.query_rows(&format!(
-        "SELECT group_id, recipient_guid FROM game_corpse_kill_group WHERE corpse_guid = {wolf}"
+        "SELECT group_id, looter_guid FROM game_corpse_kill_group WHERE corpse_guid = {wolf}"
     ));
     assert_eq!(kill_group.len(), 1, "{kill_group:?}");
     assert_eq!(number::<u64>(&kill_group[0], "group_id"), GROUP);
-    assert_eq!(number::<u64>(&kill_group[0], "recipient_guid"), tagger);
+    assert_eq!(
+        number::<u64>(&kill_group[0], "looter_guid"),
+        tagger,
+        "a free-for-all kill keeps the tagger as its looter"
+    );
 }
 
 fn realm(name: &str) -> (Standalone, String) {

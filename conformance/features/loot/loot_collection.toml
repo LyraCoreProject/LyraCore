@@ -91,7 +91,7 @@ symbol = "group_loot_decision_for_row"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "Once a corpse's kill Group disbands, only the tagger may open the corpse. vmangos lets the loot recipient open it, which Unit::Kill makes the Group's looter for that kill (the round-robin turn, or the master looter) under every loot method but free-for-all."
+description = "Once a corpse's kill Group disbands, every Character eligible at the kill may open the corpse when the kill's looter was not eligible: a master looter beyond loot reward reach at the kill, or a tagger that left the Group before it. vmangos lets only that looter open it. The looter of a kill with fewer than two eligible Characters stays the tagger, where vmangos Group::UpdateLooterGuid picks the next member within reach."
 path = "module/src/loot/tag.rs"
 symbol = "in_kill_group"
-evidence = "At d9173eca, Unit.cpp Unit::Kill calls Creature::SetLootRecipient(looter) after Group::UpdateLooterGuid, and Player.cpp Player::SendLoot gives OWNER_PERMISSION to a groupless Character only when it is Creature::GetLootRecipient, the recipient itself once Creature::GetGroupLootRecipient finds no Group. game_corpse_kill_group keeps the tagger as recipient_guid."
+evidence = "At d9173eca, Unit.cpp Unit::Kill calls Creature::SetLootRecipient(looter) after Group::UpdateLooterGuid, and Player.cpp Player::SendLoot gives OWNER_PERMISSION to a groupless Character only when it is Creature::GetLootRecipient, the recipient itself once Creature::GetGroupLootRecipient finds no Group. rolls.rs apply_group_loot_rules names the looter in game_corpse_kill_group.looter_guid only for two or more eligible Characters."

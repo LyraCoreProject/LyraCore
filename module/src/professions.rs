@@ -28,7 +28,7 @@ pub(crate) fn skin_corpse(
     corpse_guid: u64,
 ) -> Result<(), crate::Refusal> {
     let (_, mut corpse) =
-        crate::loot::reach_corpse(ctx, looter_guid, corpse_guid).map_err(String::from)?;
+        crate::loot::reach_corpse_to_skin(ctx, looter_guid, corpse_guid).map_err(String::from)?;
     if !entry_is_beast(ctx, corpse.entry) {
         return Err("not a beast — cannot be skinned".into());
     }
