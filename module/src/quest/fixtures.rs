@@ -1367,7 +1367,7 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
             entitlement.recipients.len()
         ));
     }
-    crate::loot::tag::record_corpse_eligibility(ctx, RQC_WOLF_GUID, &entitlement.recipients);
+    crate::loot::tag::record_corpse_kill(ctx, RQC_WOLF_GUID, &entitlement);
     crate::loot::tag::corpse_access_gate(ctx, RQC_RAID_FILLER_START, RQC_WOLF_GUID)?;
     if crate::loot::tag::live_loot_tag_eligibility(ctx, RQC_WOLF_GUID, RQC_RAID_FILLER_START)
         != crate::loot::tag::LiveLootTagEligibility::Available

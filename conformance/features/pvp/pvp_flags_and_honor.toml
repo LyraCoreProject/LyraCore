@@ -185,6 +185,21 @@ function = "a_tagger_that_has_since_joined_a_group_gets_no_honor_out_of_reward_r
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/loot_tag.rs"
+function = "a_lone_tagger_gets_quest_credit_dead_and_out_of_reward_range"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/loot_tag.rs"
+function = "a_lone_tagger_out_of_reward_range_gets_experience_while_alive"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/loot_tag.rs"
+function = "a_group_its_tagger_joins_after_a_lone_tag_shares_the_kill"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/honor.rs"
 function = "world_defense_takes_a_line_from_honor_rank_15_and_names_the_speakers_rank"
 rung = "durable_module"
@@ -477,22 +492,28 @@ symbol = "award_kill_xp"
 evidence = "At d9173eca, Formulas.h MaNGOS::XP::Gain multiplies by xp_multiplier. The importer carries only the 0 case, as creature_traits::ZERO_XP_MULTIPLIER; 222 templates of the pinned World Source have another value, 179 of them spawned."
 
 [[known_gaps]]
-description = "A lone tagger gets quest kill credit and experience only while alive and within 74 yards of its creature's death; vmangos gives the credit wherever it is, and the experience to any living tagger. A tagger on another World Shard gets nothing, honor included."
+description = "A tagger with no entity on this World Shard gets nothing from its kill, honor included: one on another World Shard, and one logged out whose tag-time Group no longer exists. vmangos finds an online tagger on any map. When the tagger is offline and its tag-time Group no longer exists, vmangos pays the Character that lands the killing blow and that Character's Group instead, where the Module pays the logged-out tagger's current Group, or no one."
 path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
-evidence = "At d9173eca, Unit.cpp Unit::Kill calls Player::RewardSinglePlayerAtKill for a tagger without a Group with no distance or alive check. death_entitlement keeps only living recipients in reward range; honor/mod.rs creature_killed alone pays loot/tag.rs lone_tagger, and only while it has an entity on the Shard."
+evidence = "At d9173eca, Unit.cpp Unit::Kill takes GetOriginalLootRecipient (ObjectAccessor::FindPlayer) as pPlayerTap and keeps the killer's GetCharmerOrOwnerPlayerOrPlayerItself when it is not found. death_entitlement reads the tagger's entity from this World Shard's game_world_entity."
 
 [[known_gaps]]
-description = "A Group joined after a creature was tagged gets no share of it: only the tagger earns honor, experience and quest credit and may loot. vmangos pays the tagger's Group at the death."
+description = "A Character who joins the tagging Group after the tag, or leaves it and rejoins, gets no share of the kill: no experience, quest credit, honor or loot, and it sees the creature as tapped by another. vmangos reads the Group's members at the death. 389 quests at patch 10 or lower have a creature kill objective that is not a spell cast."
 path = "module/src/loot/tag.rs"
-symbol = "has_tag_rights"
-evidence = "At d9173eca, Unit.cpp Unit::Kill takes pPlayerTap->GetGroup() for a Loot Tag recorded without a Group. record_first_threat writes the tag's members when the tag is made, and has_tag_rights admits only the tagger and members of the tag-time Group."
+symbol = "record_first_threat"
+evidence = "At d9173eca, Group.cpp Group::RewardGroupAtKill and Creature.cpp Creature::IsTappedBy read the Group's members when they run. record_first_threat writes game_creature_quest_tap_member for the Group's members at the tag, revoke_group_member deletes a leaver's row, and death_entitlement pays a living tag-time Group only through those rows."
 
 [[known_gaps]]
-description = "A creature that Players dealt 35% or less of the damage to still pays its Loot Tag: loot, experience, quest credit and honor, a lone tagger's honor wherever it is. vmangos drops the tag and rewards only the Character that lands the killing blow, if one does, as though it had no Group."
+description = "A dead member of the paid Group gets nothing from the kill. vmangos counts a dead member whose body, or whose corpse, is within loot reward reach: it gets quest credit unless it has released its spirit, the reputation, and a place among the corpse's looters. Experience and honor go only to the living."
 path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
-evidence = "At d9173eca, Unit.cpp Unit::Kill clears the loot recipient when Creature.h Creature::IsLootAllowedDueToDamageOrigin fails: 65 times the damage Players dealt is not above 35 times the rest, and the creature lacks CREATURE_STATIC_FLAG_CORPSE_RAID. The Module keeps no damage total by origin."
+evidence = "At d9173eca, Player.cpp Player::IsAtGroupRewardDistance falls back to the corpse of a dead Character; Group.cpp RewardGroupAtKill_helper credits KilledMonster for a living member or one without PLAYER_FLAGS_GHOST, and LootMgr.cpp Loot::FillPlayerDependentLoot admits every member at that distance. death_entitlement keeps only living Characters."
+
+[[known_gaps]]
+description = "A creature that Players dealt 35% or less of the damage to still pays its Loot Tag: loot, experience, quest credit and honor. vmangos clears the loot recipient, so no one may loot the corpse, and rewards only the Character that lands the killing blow, if one does, as though it had no Group: honor, reputation and quest credit, and no experience. Above 35%, vmangos scales the experience by the Players' share of the damage. 354 of the 10,381 creature templates at patch 10 or lower carry CREATURE_STATIC_FLAG_CORPSE_RAID, which exempts them. The Module keeps no damage total by origin; threat rows are no substitute, since threat is scaled, includes heals and taunts, and leaves out creatures. The rule needs a row per creature in combat with two damage totals, written on every damaging hit and cleared when the creature leaves combat, which adds a write to every hit."
+path = "module/src/loot/tag.rs"
+symbol = "death_entitlement"
+evidence = "At d9173eca, Unit.cpp Unit::DealDamage calls Creature::CountDamageTaken on every hit and Unit::AttackStop calls ResetDamageTakenOrigin; Unit::Kill clears the loot recipient when Creature.h Creature::IsLootAllowedDueToDamageOrigin fails (65 times the Players' damage is not above 35 times the rest), and Formulas.h XP::Gain multiplies by GetXPModifierDueToDamageOrigin."
 
 [[known_gaps]]
 description = "Character Migration brings no honor: a migrated Character starts without rank points, kills or a highest rank."

@@ -18,7 +18,7 @@ const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x112;
 const INVENTORY_FULL: u8 = 0x32;
 const CANT_CARRY_MORE_OF_THIS: u8 = 0x11;
 const ALREADY_LOOTED: u8 = 0x31;
-const LOOT_ERROR_DIDNT_KILL: u8 = 0;
+pub(super) const LOOT_ERROR_DIDNT_KILL: u8 = 0;
 const LOOT_ERROR_TOO_FAR: u8 = 4;
 
 pub(super) struct Stage {
@@ -353,7 +353,7 @@ fn party_loot_stage(name: &str) -> (Stage, u64, ReducerConnection) {
     (stage, second, second_connection)
 }
 
-const SKINNING_SKILL_LINE: u32 = 393;
+pub(super) const SKINNING_SKILL_LINE: u32 = 393;
 
 fn quest_drop_stage(name: &str, needs_jerky: bool) -> Stage {
     let (shard, character, corpse) = spawn_wolf(name);
@@ -434,7 +434,7 @@ fn loot_error(target: u64, error: u8) -> (u16, Vec<u8>) {
     (SMSG_LOOT_RESPONSE, body)
 }
 
-fn assert_loot_error(packets: &[(u16, Vec<u8>)], target: u64, error: u8) {
+pub(super) fn assert_loot_error(packets: &[(u16, Vec<u8>)], target: u64, error: u8) {
     assert_eq!(packets, [loot_error(target, error)]);
 }
 

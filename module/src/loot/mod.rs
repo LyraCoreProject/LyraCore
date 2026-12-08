@@ -17,6 +17,7 @@ pub(crate) use rolls::{
 };
 
 pub(crate) mod tag;
+use tag::game_corpse_kill_group;
 pub(crate) use tag::{
     corpse_access, corpse_eligible_for_access, corpse_eligible_recipients, death_entitlement,
 };
@@ -557,6 +558,7 @@ pub(crate) fn purge_corpse_residue(ctx: &ReducerContext, guid: u64) {
     for id in stale_eligible {
         eligible.id().delete(id);
     }
+    ctx.db.game_corpse_kill_group().corpse_guid().delete(guid);
 }
 
 /// Removes a Loot Source's loot. Open Loot Rolls resolve first, as at their deadline.
@@ -581,6 +583,10 @@ pub(crate) fn reap_corpse_loot_family(ctx: &ReducerContext, corpse_guid: u64) {
     for id in stale {
         eligible.id().delete(id);
     }
+    ctx.db
+        .game_corpse_kill_group()
+        .corpse_guid()
+        .delete(corpse_guid);
     let rolls = ctx.db.game_loot_roll();
     let votes = ctx.db.game_loot_roll_vote();
     let stale_rolls: Vec<u64> = rolls
@@ -932,6 +938,15 @@ pub(crate) fn reach(
     looter_guid: u64,
     source_guid: u64,
 ) -> Result<(WorldEntity, LootSource), LootRefusal> {
+    reach_through(ctx, looter_guid, source_guid, corpse_access)
+}
+
+fn reach_through(
+    ctx: &ReducerContext,
+    looter_guid: u64,
+    source_guid: u64,
+    corpse_gate: fn(&ReducerContext, u64, u64) -> Result<(), LootRefusal>,
+) -> Result<(WorldEntity, LootSource), LootRefusal> {
     let entities = ctx.db.game_world_entity();
     let looter = entities
         .guid()
@@ -1002,7 +1017,7 @@ pub(crate) fn reach(
         ));
     }
     if let LootSource::Corpse(_) = source {
-        corpse_access(ctx, looter_guid, source_guid).map_err(|refusal| {
+        corpse_gate(ctx, looter_guid, source_guid).map_err(|refusal| {
             refuse(
                 refusal,
                 &format!("actor_guid={looter_guid} corpse_guid={source_guid}"),
@@ -1017,7 +1032,27 @@ pub(crate) fn reach_corpse(
     looter_guid: u64,
     corpse_guid: u64,
 ) -> Result<(WorldEntity, WorldEntity), LootRefusal> {
-    match reach(ctx, looter_guid, corpse_guid)? {
+    corpse_reached(reach(ctx, looter_guid, corpse_guid)?)
+}
+
+// Skinning asks only eligibility at the kill; the kill Group rule governs the loot alone.
+pub(crate) fn reach_corpse_to_skin(
+    ctx: &ReducerContext,
+    skinner_guid: u64,
+    corpse_guid: u64,
+) -> Result<(WorldEntity, WorldEntity), LootRefusal> {
+    corpse_reached(reach_through(
+        ctx,
+        skinner_guid,
+        corpse_guid,
+        tag::corpse_eligibility,
+    )?)
+}
+
+fn corpse_reached(
+    reached: (WorldEntity, LootSource),
+) -> Result<(WorldEntity, WorldEntity), LootRefusal> {
+    match reached {
         (looter, LootSource::Corpse(corpse)) => Ok((looter, *corpse)),
         (_, LootSource::GameObject | LootSource::Item) => Err(refuse(
             LootRefusal::NoLootSource,
@@ -1162,8 +1197,20 @@ struct LootRewardReach {
 
 impl LootRewardReach {
     fn of_corpse(ctx: &ReducerContext, corpse: &WorldEntity) -> Self {
+        let at = crate::world::position(ctx, corpse);
+        Self::of_creature_at(ctx, corpse, corpse.map_id, corpse.instance_id, at.x, at.y)
+    }
+
+    fn of_creature_at(
+        ctx: &ReducerContext,
+        creature: &WorldEntity,
+        map_id: u32,
+        instance_id: u64,
+        x: f32,
+        y: f32,
+    ) -> Self {
         const CREATURE_ELITE_WORLDBOSS: u8 = 3;
-        let raid = raid_map(corpse.map_id);
+        let raid = raid_map(map_id);
         let (world_boss, corpse_radius) = if raid {
             (false, 0.0)
         } else {
@@ -1171,15 +1218,19 @@ impl LootRewardReach {
                 ctx.db
                     .game_creature_template()
                     .entry()
-                    .find(corpse.entry)
+                    .find(creature.entry)
                     .is_some_and(|template| template.rank == CREATURE_ELITE_WORLDBOSS),
-                crate::creatures::presentation::model_extents(ctx, corpse).bounding_radius,
+                crate::creatures::presentation::model_extents(ctx, creature).bounding_radius,
             )
         };
-        let corpse_at = crate::world::position(ctx, corpse);
+        let corpse_at = crate::world::Position {
+            x,
+            y,
+            ..crate::world::position(ctx, creature)
+        };
         Self {
-            map_id: corpse.map_id,
-            instance_id: corpse.instance_id,
+            map_id,
+            instance_id,
             raid,
             world_boss,
             corpse_radius,

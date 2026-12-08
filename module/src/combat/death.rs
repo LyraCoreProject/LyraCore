@@ -294,7 +294,7 @@ fn roll_corpse_loot(
         target.dynamic_flags &= !lyracore_shared::constants::unit_dynamic_flags::LOOTABLE;
         return;
     };
-    crate::loot::tag::record_corpse_eligibility(ctx, target_guid, &entitlement.recipients);
+    crate::loot::tag::record_corpse_kill(ctx, target_guid, entitlement);
     let loot = ctx
         .db
         .game_creature_template()
