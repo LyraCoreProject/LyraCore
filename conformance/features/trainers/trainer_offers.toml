@@ -1,13 +1,15 @@
 schema_version = 1
 id = "trainer_offers"
 system = "trainers"
-scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A trainer neither lists nor sells an offer whose first taught spell is closed to the Character's race or class by its SkillLineAbility rows, or by a SkillRaceClassInfo line that no trainer teaches or whose minimum level the Character has not reached; a purchase attempt answers not enough skill. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
+scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A trainer neither lists nor sells an offer whose first taught spell is closed to the Character's race or class by its SkillLineAbility rows, or by a SkillRaceClassInfo line that no trainer teaches or whose minimum level the Character has not reached; a purchase attempt answers not enough skill. Seal of Righteousness 21084 replaces 20154 in the spellbook and on the action bar when learned or at login. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
 requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
-deliberate_deviations = []
+deliberate_deviations = [
+  { id = "seal_of_righteousness_20154_in_the_spell_chain", result = "game_spell_chain stores Seal of Righteousness 20154 as the prev_spell of 21084, which keeps rank 1, and learning 21084 forgets 20154. vmangos keeps 20154 out of every spell chain, supersedes it through GetSpellBookSuccessorSpellId, and keeps it in the book as an inactive spell whose cast it refuses.", reason = "game_spell_chain is the only table that carries a SkillLineAbility forward link here; game_skill_ability has no superseded_by_spell column. A first rank's prev_spell is no prerequisite rank, and a forgotten 20154 has the same observable effect as an inactive one.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellMgr.cpp" },
+]
 prerequisites = []
 tests = [
     { path = "importer/src/world_import_trainers.rs", function = "selected_shared_offers_win_and_skill_steps_replace_synthetic_tiers", rung = "unit" },
@@ -24,6 +26,8 @@ tests = [
     { path = "module/tests/mount.rs", function = "a_mount_item_naming_an_old_riding_line_ignores_the_riding_skill", rung = "durable_module" },
     { path = "module/tests/mount.rs", function = "a_dungeon_refuses_a_mount_and_dismounts_an_arriving_rider_but_zul_farrak_does_neither", rung = "durable_module" },
     { path = "module/tests/mount.rs", function = "booty_bay_dismounts_an_arriving_rider_and_refuses_the_mount", rung = "durable_module" },
+    { path = "module/tests/spell_damage_done.rs", function = "learning_the_seal_that_succeeds_another_replaces_it_in_the_book_and_on_the_bar", rung = "durable_module" },
+    { path = "importer/src/world_import_spellmeta.rs", function = "a_book_successor_link_into_a_first_rank_names_the_spell_it_replaces", rung = "unit" },
 ]
 
 [vmangos]
@@ -33,12 +37,6 @@ symbol = "ObjectMgr::LoadTrainers"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A Paladin that buys Judgement (12 offers of spell 10321) keeps Seal of Righteousness 20154 in its spellbook beside 21084. vmangos replaces 20154 with SMSG_SUPERCEDED_SPELL, from the SkillLineAbility superseded_by_spell link that game_skill_ability does not carry."
-path = "module/src/native/book.rs"
-symbol = "spell_learned"
-evidence = "vmangos Player::AddSpell and SpellMgr::GetSpellBookSuccessorSpellId at d9173eca3ea08dd985c52dabbcc826898d1d0b77; skill_line_ability for spell 20154 in the pinned World Source."
 
 [[known_gaps]]
 description = "No riding skill is converted at login. vmangos swaps an old racial riding line for Apprentice Riding 33388, or Journeyman 33391 for a holder of a rank 150 mount, and gives the same to a holder of a class mount spell (13819, 5784, 23214, 23161). So a Paladin or Warlock with its class mount has no Riding skill here and cannot use the 103 mount items that ask for it until it buys Riding. The old lines come only from 7 offers on 7 riding trainer templates that have no spawn."
@@ -69,3 +67,9 @@ description = "The primary profession limit checks the offer's skill line, not t
 path = "module/src/trainer.rs"
 symbol = "assess"
 evidence = "vmangos Player::GetTrainerSpellState and SpellMgr::IsPrimaryProfessionFirstRankSpell(triggerSpell) at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
+
+[[known_gaps]]
+description = "Of the other 874 SkillLineAbility forward links, the earlier rank stays in game_player_spell after the later one is learned, so SMSG_INITIAL_SPELLS lists it again at login and its cast is not refused. vmangos marks it inactive, leaves it out of SMSG_INITIAL_SPELLS and refuses its cast. On learn, 112 of them, whose later rank is not passive and has power type 0 (Devotion Aura, Lay on Hands, Stealth, Mining, First Aid and other profession ranks), answer SMSG_LEARNED_SPELL instead of SMSG_SUPERCEDED_SPELL. Scare Beast 1513 to Free Master 1528 has no game_spell_chain row at all, because 1513 is a vmangos spell_chain first rank."
+path = "module/src/native/book.rs"
+symbol = "spell_learned"
+evidence = "vmangos Player::AddSpell, SpellMgr::GetSpellBookSuccessorSpellId and SendInitialSpells at d9173eca3ea08dd985c52dabbcc826898d1d0b77. World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: 875 distinct skill_line_ability (spell_id, superseded_by_spell) pairs with a nonzero successor, at each row's highest build <= 5875; 113 of them have a successor whose spell_template powerType is 0 and whose attributes lack 0x40, 20154 to 21084 among them."

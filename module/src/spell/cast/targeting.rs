@@ -2,8 +2,8 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_QUEST_COMPLETE,
-    E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT, E_THREAT, SPELL_FAMILY_POTION,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_PLACE_TRAP,
+    E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT, E_THREAT, SPELL_FAMILY_POTION,
     T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
@@ -226,6 +226,8 @@ pub(crate) fn faction_target_violation(
     None
 }
 
+/// `sight_from_dest` checks an area's line of sight from `dest`, as vmangos does from the trap
+/// that casts a Hunter Trap's spell.
 pub(crate) fn select_targets(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -233,6 +235,7 @@ pub(crate) fn select_targets(
     e: &SpellEffect,
     dest: Option<(f32, f32, f32)>,
     hdr: &Spell,
+    sight_from_dest: bool,
 ) -> Vec<u64> {
     // A Ground Area reaches its units through its own pass: see `spell::ground_area`.
     if crate::spell::ground_area::places_area(e) {
@@ -282,8 +285,10 @@ pub(crate) fn select_targets(
             };
             let r2 = radius * radius;
             let want_enemy = matches!(e.target, T_AREA_ENEMY | T_CHAIN_ENEMY);
-            let seen_from =
-                (e.target != T_CHAIN_ENEMY).then(|| crate::world::position(ctx, &caster).point());
+            let seen_from = (e.target != T_CHAIN_ENEMY).then(|| match dest {
+                Some(at) if sight_from_dest => at,
+                _ => crate::world::position(ctx, &caster).point(),
+            });
 
             let units: Vec<WorldEntity> =
                 crate::helpers::area_candidates(ctx, a_map, a_inst, ax, ay, radius)
@@ -425,7 +430,7 @@ pub(crate) fn queued_strike_chain(
         target: T_CHAIN_ENEMY,
         ..chain
     };
-    select_targets(ctx, attacker_guid, victim_guid, &chain, None, strike)
+    select_targets(ctx, attacker_guid, victim_guid, &chain, None, strike, false)
         .into_iter()
         .filter(|&unit| unit != victim_guid)
         .collect()
@@ -1146,12 +1151,20 @@ pub(crate) fn place_aura(
         crate::mount::dismount(ctx, target_guid);
     }
     let auras = ctx.db.game_aura();
-    if e.kind == A_SEAL {
+    if super::judgement::is_seal(hdr) {
         let other_seal_spell_ids: std::collections::HashSet<u32> = auras
             .by_target()
             .filter(&target_guid)
-            .filter(|a| a.eff_kind == A_SEAL && a.effect_id != e.id)
             .map(|a| a.spell_id)
+            .filter(|&spell_id| {
+                spell_id != hdr.spell_id
+                    && ctx
+                        .db
+                        .game_spell()
+                        .spell_id()
+                        .find(spell_id)
+                        .is_some_and(|other| super::judgement::is_seal(&other))
+            })
             .collect();
         displace_auras(ctx, target_guid, &other_seal_spell_ids);
     }
@@ -1473,6 +1486,7 @@ pub(crate) fn apply_effect(
         | EffectKind::DismissPet
         | EffectKind::TameCreature
         | EffectKind::SummonObject
+        | EffectKind::PlaceTrap
         | EffectKind::SummonPlayer
         | EffectKind::SendEvent
         | EffectKind::LearnSpell
@@ -1736,6 +1750,7 @@ pub(super) fn roll_spell_damage(
     points: i32,
     weapon_crit: Option<bool>,
 ) -> SpellDamageRoll {
+    let points = super::judgement::base_points_against(ctx, hdr, target_guid, points);
     let scaled = bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, points as f32, false);
     let is_crit = landed_crit(ctx, hdr, caster_guid, target_guid, weapon_crit);
     let scaled = bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, scaled, 1);
@@ -1792,6 +1807,7 @@ fn apply_damage_effect(
                         // vmangos `prepareDataForTriggerSystem` gives a melee Spell its melee flags.
                         if e.kind == E_FINISHER_DAMAGE
                             || hdr.damage_class == crate::spell::proc::DAMAGE_CLASS_MELEE
+                            || super::judgement::is_judgement_of_righteousness(hdr)
                         {
                             crate::combat::HitSource::MeleeSpell
                         } else {
@@ -1876,57 +1892,10 @@ fn apply_damage_effect(
             }
         }
         E_JUDGEMENT => {
-            let (seal, seal_spell) = seal_amount_and_spell(ctx, caster_guid);
-            if seal > 0 {
-                let seal =
-                    bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, seal as f32, false);
-                let seal =
-                    bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, seal, 1);
-                let (dealt, absorbed) = crate::combat::deal_damage(
-                    ctx,
-                    caster_guid,
-                    target_guid,
-                    bonuses::round_damage(ctx, target_guid, seal),
-                    crate::spell::damage_school_mask(hdr.school_mask),
-                    hit_of(
-                        ctx,
-                        hdr,
-                        triggered,
-                        judgement_source(ctx, seal_spell),
-                        false,
-                        secondary_target,
-                    ),
-                );
-                remove_seal_auras(ctx, caster_guid);
-                EffectHit::dmg(dealt, absorbed)
-            } else {
-                EffectHit::none()
-            }
+            super::judgement::cast_seal_judgement(ctx, caster_guid, target_guid);
+            EffectHit::none()
         }
         _ => EffectHit::none(),
-    }
-}
-
-const SPELL_FAMILY_PALADIN: u8 = 10;
-// vmangos SpellClassMask.h CF_PALADIN_SEALS.
-const CF_PALADIN_SEALS: u64 = 0x0800_0000;
-
-/// vmangos `Spell::DoAllEffectOnTarget` gives Judgement of Righteousness, the Judgement of Seal of
-/// Righteousness, the melee ability proc flags. Of the Seals that hold `A_SEAL`, only Seal of
-/// Righteousness has the Seals family flag; Seal of the Crusader has its own.
-fn judgement_source(ctx: &ReducerContext, seal_spell: u32) -> crate::combat::HitSource {
-    let righteousness = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(seal_spell)
-        .is_some_and(|seal| {
-            seal.family_name == SPELL_FAMILY_PALADIN && seal.family_flags & CF_PALADIN_SEALS != 0
-        });
-    if righteousness {
-        crate::combat::HitSource::MeleeSpell
-    } else {
-        crate::combat::HitSource::Spell
     }
 }
 
@@ -2353,6 +2322,16 @@ fn apply_character_effect(
         }
         E_SUMMON_OBJECT => {
             crate::summoning_ritual::place(ctx, caster_guid, e.spell_id, e.p0.max(0) as u32);
+            EffectHit::none()
+        }
+        E_PLACE_TRAP => {
+            crate::hunter_trap::place(
+                ctx,
+                caster_guid,
+                e.spell_id,
+                e.p0.max(0) as u32,
+                e.radius_yd,
+            );
             EffectHit::none()
         }
         E_SUMMON_PLAYER => {

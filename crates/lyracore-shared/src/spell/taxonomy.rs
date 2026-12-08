@@ -154,6 +154,9 @@ effect_kinds! {
     // Spell.dbc effect 16: p0 is the quest whose event objective a Character target meets; p1 is
     // the spell focus the cast needs.
     E_QUEST_COMPLETE => QuestComplete = 0x35,
+    // Spell.dbc effect 104: p0 is the GameObject entry of the caster's Hunter Trap, which replaces
+    // the one the caster placed before.
+    E_PLACE_TRAP => PlaceTrap = 0x36,
     // Spell.dbc effect 103: p0 is the faction whose standing the points change on a Character.
     E_REPUTATION => Reputation = 0x37,
 }
@@ -324,6 +327,8 @@ pub const CAST_FLAG_LEVEL_SKILL: u32 = 0x0040_0000;
 pub const CAST_FLAG_DISCOUNT_POWER_ON_MISS: u32 = 0x0080_0000;
 // Source effect 119 (APPLY_AREA_AURA_PET): the area Aura reaches only its caster's owner.
 pub const CAST_FLAG_PET_AREA_AURA: u32 = 0x0100_0000;
+// vmangos PaladinJudgementOfCommandDamageScript; docs/schema.md#seal-judgements.
+pub const CAST_FLAG_JUDGEMENT_OF_COMMAND: u32 = 0x0200_0000;
 
 #[cfg(test)]
 mod tests {
@@ -362,6 +367,7 @@ mod tests {
         assert_eq!(E_THREAT, 0x33);
         assert_eq!(E_KNOCK_BACK, 0x34);
         assert_eq!(E_QUEST_COMPLETE, 0x35);
+        assert_eq!(E_PLACE_TRAP, 0x36);
         assert_eq!(E_REPUTATION, 0x37);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);

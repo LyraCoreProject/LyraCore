@@ -599,12 +599,11 @@ an existing id. Zero, Package Spell Range and Fixture-Reserved spell ids refuse.
 refuse the batch. Trainer offers retain existing spell and trainer keys; Package and
 Fixture-Reserved offers cannot be replaced through this call.
 
-A spell has at most four compiled effects, including the importer's synthetic fourth effect,
-eight reagents, 256 trainer offers and one AI metadata row. The source has at most 256 fields
-and 64 KiB of names and values. Child keys must belong to their header and be unique. Names,
-school masks, power types, custom flags, effect kinds, targets and finite magnitudes pass Gates.
-Trigger spells must exist in the Realm or the same batch. A Refusal changes no rows. Success
-logs one line per spell through the Operator Content API logger.
+A spell has at most four compiled effects, eight reagents, 256 trainer offers and one AI metadata
+row. The source has at most 256 fields and 64 KiB of names and values. Child keys must belong to
+their header and be unique. Names, school masks, power types, custom flags, effect kinds, targets
+and finite magnitudes pass Gates. Trigger spells must exist in the Realm or the same batch. A
+Refusal changes no rows. Success logs one line per spell through the Operator Content API logger.
 
 `module/tests/operator_spells.rs` covers authority, replacement and rollback.
 `native-host/operator_spells.py` checks a save with a connected Character.

@@ -1335,6 +1335,34 @@ inside the vmap query cache and the nav cell cache, as the melee pass does:
 A Character Transfer leaves an area's Aura behind, and the pass sheds it. An area, its caster and
 the units inside are on the Shard that holds the map, so a split Realm needs no Peer Call.
 
+### Hunter Traps
+
+A source effect 104 (`SPELL_EFFECT_SUMMON_OBJECT_SLOT1`) imports as `E_PLACE_TRAP`, with the
+GameObject entry in `p0`. It places a Hunter Trap: a type 6 object 2 yd ahead of the caster, short
+of the first wall, and a private `game_hunter_trap` row that names its owner, object and expiry.
+An owner holds one trap, so a new one removes the old, as vmangos `m_ObjectSlot[0]` does. The trap
+expires after its placing spell's duration.
+
+`module/src/hunter_trap.rs` holds the rules, which follow vmangos `GameObject::Update` for a trap
+with an owner. `spring_hunter_traps` runs every 100 ms while a trap stands, inside the vmap query
+cache and the nav cell cache, and reads nothing once the last trap goes. Each pass, for each trap:
+
+- A trap past its expiry goes, and so does one whose owner has left the world or the trap's map
+  or Instance.
+- The trap springs on the nearest unit whose edge is within 2.5 yd of the trap's edge, a third of
+  that for a totem, as vmangos `HunterTrapTargetSelectorCheck` finds it. The unit is alive, the
+  owner may harm it, and it is in combat or hostile to the owner. A Character's trap springs on a
+  Character, or a unit a Character controls, only while the owner is flagged for PvP or duels it.
+- The owner casts the template's `game_gameobject_trap.spell_id` at that unit as a Triggered Cast
+  from a trap, dead or alive. An effect of that spell that is not single-target centres on the
+  trap and reaches only units in sight of the trap. The trap then goes: every Hunter Trap template
+  has one charge.
+- The spell's hits raise Procs only for a fire trap effect or Frost Trap Aura, as vmangos
+  `Spell::prepareDataForTriggerSystem` allows a spell a GameObject casts. Its hits that deal no
+  damage raise `PROC_FLAG_ON_TRAP_ACTIVATION`, which Entrapment reads.
+
+A trap and its owner are on the Shard that holds the map, so a split Realm needs no Peer Call.
+
 ### GameObject pools
 
 `module/src/gameobject.rs` keeps vmangos pools of GameObject placements. `game_gameobject_pool`
@@ -2714,6 +2742,33 @@ the target is a friend. Holy Shock's three ranks import this way; the spell impo
 heal and damage spells from `FRIEND_OR_FOE_CASTS` (`importer/src/spell_overrides.rs`), and such a
 spell is no `spells.script` finding. Each child cast resolves its own hit roll, crit, log and
 spell modifier charges, so Divine Favor crits the child and not the parent.
+
+### Seal Judgements
+
+An `E_JUDGEMENT` effect under a Seal, a Paladin spell with a vmangos Seal family flag, ends the Seal
+and makes a Trigger Child Cast at the target of the spell whose id the Seal's `effect_index` 2
+holds in `base_points`: Judgement of Righteousness under Seal of Righteousness, Judgement of the
+Crusader under Seal of the Crusader, the Judgement of Command dummy under Seal of Command. Without
+such a Seal, or under a Seal whose third effect names no spell (Seal of Righteousness 20154), it does
+nothing and the Seal stays. A caster holds one Seal at a time, so a new Seal ends the old one.
+`A_SEAL` marks only Seal of Righteousness's per-swing holy damage. Judgement of Righteousness, a
+magic Spell, raises the melee ability proc flags, as vmangos `Spell::DoAllEffectOnTarget` gives it.
+
+Seal of Righteousness 21084 succeeds 20154 in the spellbook, through the client's SkillLineAbility
+forward link that vmangos reads with `GetSpellBookSuccessorSpellId`. As a deliberate deviation,
+`game_spell_chain` stores 20154 as the `prev_spell` of 21084, whose row keeps rank 1; vmangos keeps
+20154 out of every spell chain. The importer does this for a link into a vmangos `spell_chain` first
+rank from a spell outside every chain, and 20154 to 21084 is the only one. A rank-1 row's
+`prev_spell` is no prerequisite rank for a trainer or a profile spell. A Character that learns 21084
+forgets 20154 and its action buttons on 20154 switch to 21084, with `SMSG_SUPERCEDED_SPELL`; one
+that already holds both does the same at login, as vmangos does at load. vmangos keeps 20154
+inactive and refuses its cast instead. The other forward links are a known gap in `trainer_offers`.
+
+The Judgement of Command dummies import as an `E_TRIGGER` of the spell their base points name, and
+their damage spells carry `CAST_FLAG_JUDGEMENT_OF_COMMAND`: half the base damage unless the target
+holds a stun Aura (Gouge's, under the Polymorph mechanic, counts), then the spell damage bonuses of
+a magic Spell. `DATA_SCRIPTS` (`importer/src/spell_overrides.rs`) binds both by vmangos script name,
+so neither is a `spells.script` finding.
 
 ### Follow-up casts
 

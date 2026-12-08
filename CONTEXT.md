@@ -27,7 +27,7 @@ entry in both files.
 
 **G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [GM Ticket](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Ground Area](#area-auras) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
 
-**H** [Handoff](#requests-and-delivery) · [Headless Client](CORE_TERMS.md#headless-client) · [Hold](#retired-terms) · [Honor Rank](#pvp) · [Honor Week](#pvp) · [Host Operation](#runtime-scripts)
+**H** [Handoff](#requests-and-delivery) · [Headless Client](CORE_TERMS.md#headless-client) · [Hold](#retired-terms) · [Honor Rank](#pvp) · [Honor Week](#pvp) · [Host Operation](#runtime-scripts) · [Hunter Trap](#area-auras)
 
 **I** [Idle Bot](#bots) · [Import Family](#packages) · [Instance Lease](#groups) · [Instance Placement](#realm-topology) · [Instance Shard](#realm-topology) · [Instance Pool](#retired-terms) · [Instance Removal](#groups) · [Instance Vmap Slice](#realm-topology) · [Invocation](#runtime-scripts) · [Item Exchange](#procs) · [Item Spell Charges](#random-properties) · [Item Text](#mail)
 
@@ -779,6 +779,12 @@ when the unit leaves or the area ends. A channelled Ground Area ends with its ca
 every Ground Area ends when its caster changes map or Instance, is handed to another World Shard or
 leaves the world. [Ground Areas](docs/schema.md#ground-areas) gives the rule.
 _Avoid_: ground effect, AoE zone
+
+**Hunter Trap**:
+The GameObject a Hunter's trap spell places in front of the Hunter. The nearest enemy to step near
+it springs it: the Hunter casts the trap's spell at that unit and the trap goes. A Hunter holds one
+trap; a new one replaces it. [Hunter Traps](docs/schema.md#hunter-traps) gives the rule.
+_Avoid_: snare, mine
 
 ### Procs
 

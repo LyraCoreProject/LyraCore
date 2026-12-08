@@ -218,6 +218,11 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
+function = "a_trap_spell_places_its_trap_object_from_the_caster"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
 function = "a_persistent_area_aura_at_the_caster_imports_as_a_ground_area_on_the_caster"
 rung = "unit"
 
@@ -570,6 +575,36 @@ rung = "durable_module"
 path = "module/tests/spell_damage_done.rs"
 function = "a_judgement_of_righteousness_raises_the_melee_ability_flag_and_another_judgement_does_not"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_under_seal_of_command_lands_its_judgement_of_command_and_ends_the_seal"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_of_command_deals_its_full_base_damage_to_a_stunned_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "holy_percent_damage_done_raises_a_judgement_of_command_as_a_magic_spell"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_new_seal_ends_the_seal_the_caster_holds"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_of_command_counts_gouge_as_a_stun"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_judgement_of_command_dummy_casts_its_damage_spell_which_carries_the_command_flag"
+rung = "unit"
 
 [[tests]]
 path = "module/src/native/spell.rs"
@@ -1092,6 +1127,41 @@ function = "a_hunter_trap_effect_raises_trap_activation_and_its_neighbours_do_no
 rung = "unit"
 
 [[tests]]
+path = "module/src/spell/proc.rs"
+function = "a_trap_triggers_only_with_a_fire_trap_effect_or_frost_trap_aura"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "a_hunter_places_a_trap_in_front_that_waits_while_no_enemy_is_near"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "an_enemy_that_walks_into_a_trap_takes_its_spell_from_the_hunter_and_the_trap_goes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "a_second_trap_replaces_the_hunters_first"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "a_trap_no_enemy_springs_goes_at_the_end_of_its_duration"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "a_fire_trap_activates_its_hunters_trap_proc_and_a_freezing_trap_does_not"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "a_traps_area_reaches_a_unit_the_trap_sees_and_the_hunter_does_not"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/spell/ground_area.rs"
 function = "an_area_gives_every_aura_kind_but_a_channels_periodic_trigger"
 rung = "unit"
@@ -1292,22 +1362,46 @@ symbol = "build_creature_from_template"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
 
 [[known_gaps]]
-description = "A Hunter places no trap: the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), among them the 12 Freezing, Frost, Explosive and Immolation Trap ranks a Hunter learns, such as Frost Trap (13809), import as scripted effects. A trap's effect spell reaches Entrapment (19184, 19387 to 19390) only when cast directly, and when a trigger casts it, it raises no procs. vmangos casts the trap's effect from the placed trap and lets a triggered Explosive or Immolation Trap Effect or Frost Trap Aura raise procs."
+description = "A placed Hunter Trap shows to every client and springs on a stealthed or invisible unit. vmangos hides a trap whose template sets stealthed from all but its owner and units that detect it, and HunterTrapTargetSelectorCheck springs it only on a unit the trap can see. All 12 Hunter Trap templates set stealthed."
+path = "module/src/hunter_trap.rs"
+symbol = "springs_on"
+evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::IsVisibleForInState hides a stealthed trap of a Player owner from other units, and GridNotifiers.h HunterTrapTargetSelectorCheck calls CanSeeInWorld. gameobject_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the highest patch of entries 2561, 164638, 164639, 164839, 164872 to 164877, 164879 and 164880: data9 (stealthed) 1 and data2 (radius) 5 for each."
+
+[[known_gaps]]
+description = "Every Hunter Trap reaches 2.5 yd and finds units within 10 yd of its centre. vmangos gives 2.5 yd only to the 12 Hunter Trap templates and the template's radius to any other: of the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), only zzOLDFreezing Trap (TEST) (21750) places another, 178744 with radius 5. A unit whose bounding radius is above 7.1 yd stays out of reach; 15 of 10,534 creature displays are."
+path = "module/src/hunter_trap.rs"
+symbol = "nearest_enemy"
+evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::Update sets the radius to 2.5 for the 12 Hunter Trap entries and reads goInfo->trap.radius otherwise. spell_template and gameobject_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875; creature_display_info_addon rows of displays in builds <= 5875: 15 of 10,534 have bounding_radius above 7.111."
+
+[[known_gaps]]
+description = "A Hunter Trap stands at the Hunter's height wherever it lands, so on a slope or a step it floats above the ground or sinks into it. vmangos casts the collision ray from half the Hunter's height and drops the point to the ground."
+path = "module/src/hunter_trap.rs"
+symbol = "in_front"
+evidence = "Source reading, not measured. At d9173eca, Object.cpp WorldObject::MovePositionToFirstCollision (2146-2210) raises the ray by GetCollisionHeight, calls UpdateAllowedPositionZ for the destination and steps back toward the caster until the height difference is within ATTACK_DISTANCE. in_front casts the ray at the Hunter's z and keeps that z."
+
+[[known_gaps]]
+description = "SPELL_EFFECT_SUMMON_OBJECT_SLOT2 (105) places nothing: Battle Standard (22996, 23005) imports as a scripted effect. A spell of SPELL_EFFECT_TRANS_DOOR (50) whose object is a trap places nothing either, as 7 spells do, such as Throw Proximity Bomb (3823), Invis Placing Bear Trap (9478) and Toss Stink Bomb (24706). vmangos places each object and runs the trap's own update."
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::prepareDataForTriggerSystem sets m_canTrigger for a triggered spell of CF_HUNTER_FIRE_TRAP_EFFECTS or CF_HUNTER_FROST_TRAP_AURA (672-674). instant_effect_to_kind maps effect 104 to E_SCRIPTED. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, with effect 104 in any slot."
+evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectSummonObject handles 104 and 105 and Spell::EffectTransmitted handles 50. instant_effect_to_kind maps 105 to E_SCRIPTED, and summoning_ritual::place places only a summoning ritual. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry: 2 spells with effect 105, and 7 with effect 50 in any slot whose misc value in that slot names a type 6 gameobject_template."
 
 [[known_gaps]]
-description = "Immolation Trap Effect (13797, 14298 to 14301), whose only effect applies periodic damage, raises no PROC_FLAG_ON_TRAP_ACTIVATION when it lands, so it never fires Entrapment; a landed Spell that deals no damage runs no proc pass. vmangos raises the trap flag for a landed trap effect. Freezing Trap Effect (3355, 14308, 14309) raises none either, but no Proc could fire from it: Entrapment's spell_proc_event family mask 0x14 leaves out its 0x8."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoAllEffectOnTarget runs ProcDamageAndSpell for a landed Spell without damage (1458), and Spell::prepareDataForTriggerSystem adds PROC_FLAG_ON_TRAP_ACTIVATION for CF_HUNTER_FIRE_TRAP_EFFECTS, CF_HUNTER_FREEZING_TRAP_EFFECT and CF_HUNTER_FROST_TRAP_AURA (792-793). spell_proc_event at 464179081673cfd240f7ffe7f0daf96bca0b5a70 holds one row for 19184, family 9, mask 20."
+description = "A Judgement of Light (20185, 20344 to 20346) or Judgement of Wisdom (20186, 20354, 20355) lands on the target, but its Proc casts its source trigger, the dummy 5373 or 1826, which does nothing. vmangos casts the rank's heal (20267, 20341 to 20343) or mana gain (20268, 20352, 20353) on the attacker who struck the target."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpell replaces the trigger of a CF_PALADIN_JUDGEMENT_OF_WISDOM_LIGHT Aura by rank and has the attacker cast it on itself (1428-1463). spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 5373 and 1826 are one dummy effect with no visual, so does_nothing skips them."
 
 [[known_gaps]]
-description = "Judgement deals nothing and leaves the Seal on unless the Seal holds A_SEAL, which only Seal of Righteousness and Seal of the Crusader 21082 do. Under Seal of Command (20375, 20915, 20918 to 20920) no Judgement of Command lands. vmangos casts the Seal's Judgement: the Judgement of Command dummy (20425, 20961, 20962, 20967, 20968) casts its damage spell (20467, 20963 to 20966), a melee Spell whose hit raises the melee ability proc flags. The JoR and JoC block of DoAllEffectOnTarget matches only the dummy, which deals no damage, so it changes nothing for Judgement of Command."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_damage_effect"
-evidence = "Source reading, not measured. At d9173eca, spell_paladin.cpp PaladinJudgementOfCommandDummyScript casts the spell its base points name, and Spell.cpp Spell::DoAllEffectOnTarget (1435-1436) forces PROC_FLAG_DEAL_MELEE_ABILITY for a family 10 spell of icon 561 and visual 0. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875: the 5 dummies are family 10, icon 561, visual 0, effect 3; the 5 damage spells are family 0, damage class 2, effect 2. apply_damage_effect deals the A_SEAL total and removes the Seal only when that total is above 0."
+description = "Judgement of Justice (20184) lands, but its aura 92 imports as A_FLAG and nothing reads it, so the target can still flee. vmangos SPELL_AURA_PREVENTS_FLEEING stops the fleeing."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Source reading, not measured. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 20184 effect 0 applies aura 92. aura_mod_to_kind maps PreventsFleeing to A_FLAG, and no Module code reads that flag."
+
+[[known_gaps]]
+description = "Judgement of Command (20467, 20963 to 20966) takes only the spell damage bonuses of a magic Spell. vmangos adds the melee bonuses of its damage class after them, MeleeDamageBonusDone and MeleeDamageBonusTaken, and it gives full damage to a target whose stun is still pending, where LyraCore halves it."
+path = "module/src/spell/bonuses.rs"
+symbol = "spell_damage_done_float"
+evidence = "Source reading, not measured. At d9173eca, spell_paladin.cpp PaladinJudgementOfCommandDamageScript applies SpellDamageBonusDone and SpellDamageBonusTaken and tests UNIT_STATE_STUNNED | UNIT_STATE_PENDING_STUNNED; SpellCaster.cpp SpellCaster::CalculateSpellDamage then applies the melee bonuses to a SPELL_DAMAGE_CLASS_MELEE Spell (1245-1259)."
 
 [[known_gaps]]
 description = "The periodic trigger of a Ground Area runs its spell as the unit inside, with no original caster, so what the trigger gives is credited to that unit: the Water Breathing (18733) that Air Bubbles (17441) gives names the unit inside as its caster. vmangos passes the area's caster as the original caster. 4 spells have such a trigger: Frost Trap Aura (13810), Air Bubbles (17441) and Summoning Portal (16136, 16139). Frost Trap Aura's trap activation already raises the area caster's procs."

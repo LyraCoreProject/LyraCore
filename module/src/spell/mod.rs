@@ -45,7 +45,7 @@ pub(crate) use cast::blink_forward;
 pub(crate) use cast::{
     apply_direct_heal, apply_effect, apply_item_auras, apply_spell_auras,
     apply_spell_auras_with_amount, aura_apply, begin_cast, begin_loaded_cast, cast_aura_triggered,
-    cast_periodic_trigger, cast_triggered, cast_unseen_on_self, charge_spell_cost,
+    cast_from_trap, cast_periodic_trigger, cast_triggered, cast_unseen_on_self, charge_spell_cost,
     check_cast_start_gates, check_list_cast_gates, clear_dead_callback_cast_admission,
     complete_cast, faction_target_violation, global_cooldown_end, helps_units, queued_strike_chain,
     recipe_reagents, record_spell_cooldown, refund_avoided_cost, resolve_cast, revive_amount,
@@ -67,7 +67,7 @@ pub(crate) use control::{
     pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, spell_control,
     spell_is_harmful,
 };
-pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, is_taunt_aura};
+pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, holds_stun_aura, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use effects::{
     absorb_incoming, arm_spell_retaliation, dispel_target, holds_something_to_dispel,
@@ -107,12 +107,12 @@ pub(crate) use spell_modifier::{
 };
 pub(crate) use spellbook::{
     apply_starting_passives, first_rank, forget_spell, knows_spell, learn_from_effect, learn_spell,
-    learn_spell_with_dependents, strip_spell_auras,
+    learn_spell_with_dependents, replace_book_predecessors, strip_spell_auras,
 };
 
 pub(crate) use tables::{
-    auras_on, break_stealth, is_stealthed, remove_seal_auras, shed_auras, AuraProjections,
-    FormRefusal, FormRequirement, ShapeshiftState,
+    auras_on, break_stealth, is_stealthed, shed_auras, AuraProjections, FormRefusal,
+    FormRequirement, ShapeshiftState,
 };
 pub use tables::{
     CAST_FAIL_INTERRUPTED, CAST_FAIL_NO_POWER, CAST_MISS_BLOCK, CAST_MISS_DODGE, CAST_MISS_EVADE,
