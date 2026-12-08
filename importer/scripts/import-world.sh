@@ -530,6 +530,7 @@ chk "spell chain rows (game_spell_chain) [V]"            "$FLOOR_SPELL_CHAIN" "$
 chk "spell auto-learn dependents (game_spell_learn) [V]" "$FLOOR_SPELL_LEARN" "$(n "SELECT id FROM game_spell_learn")"
 chk "proc overlay rows (game_spell_proc_event) [V]"      "$FLOOR_SPELL_PROC_EVENT" "$(n "SELECT spell_id FROM game_spell_proc_event")"
 chk "creature charm spells (game_creature_charm_spell) [V]" "$FLOOR_CREATURE_CHARM_SPELLS" "$(n "SELECT id FROM game_creature_charm_spell")"
+chk "creatures with on-kill reputation [V]"             "$FLOOR_ONKILL_REPUTATION" "$(n "SELECT creature_entry FROM game_creature_onkill_reputation")"
 chk "page texts (game_page_text) [V]"                    "$FLOOR_PAGE_TEXTS" "$(n "SELECT page_id FROM game_page_text")"
 chk "wrapping papers (game_item_wrapper) [V]"            "$FLOOR_ITEM_WRAPPERS" "$(n "SELECT entry FROM game_item_wrapper")"
 chk "pet create spells (game_pet_create_spell) [V]"      "$FLOOR_PET_CREATE_SPELLS" "$(n "SELECT creature_entry FROM game_pet_create_spell")"

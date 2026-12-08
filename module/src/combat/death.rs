@@ -136,6 +136,10 @@ fn kill_creature_with_attribution(
     let in_party = entitlement
         .as_ref()
         .is_some_and(|entitlement| entitlement.group_id.is_some());
+    // vmangos pays a kill's reputation before its experience.
+    if let Some(entitlement) = entitlement.as_ref() {
+        crate::reputation::reward_kill(ctx, &target, entitlement);
+    }
     award_tag_rewards(
         ctx,
         &target,

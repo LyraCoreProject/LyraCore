@@ -55,6 +55,8 @@ pub(crate) struct DeathEntitlement {
     pub tagger_guid: u64,
     pub group_id: Option<u64>,
     pub recipients: Vec<u64>,
+    /// The paid Group's dead members whose body or Corpse is in loot reward reach.
+    pub fallen: Vec<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,6 +178,7 @@ pub(crate) fn death_entitlement(
             tagger_guid,
             group_id: None,
             recipients,
+            fallen: Vec::new(),
         });
     };
     let candidates: BTreeSet<u64> = if tag_group.is_some() {
@@ -198,22 +201,29 @@ pub(crate) fn death_entitlement(
     let reach = entities.guid().find(creature_guid).map(|creature| {
         super::LootRewardReach::of_creature_at(ctx, &creature, map_id, instance_id, x, y)
     });
-    let recipients = candidates
-        .into_iter()
-        .filter(|guid| {
-            entities.guid().find(guid).is_some_and(|character| {
-                character.is_player()
-                    && !character.dead
-                    && reach
-                        .as_ref()
-                        .is_some_and(|reach| reach.includes(ctx, &character))
-            })
-        })
-        .collect();
+    let mut recipients = Vec::new();
+    let mut fallen = Vec::new();
+    if let Some(reach) = reach {
+        for character in candidates
+            .into_iter()
+            .filter_map(|guid| entities.guid().find(guid))
+            .filter(|character| character.is_player())
+        {
+            // vmangos `IsAtGroupRewardDistance`: the dead also count at their Corpse.
+            let reached = reach.includes(ctx, &character)
+                || (character.dead && reach.includes_corpse_of(ctx, character.guid));
+            if reached && character.dead {
+                fallen.push(character.guid);
+            } else if reached {
+                recipients.push(character.guid);
+            }
+        }
+    }
     Some(DeathEntitlement {
         tagger_guid,
         group_id: Some(group_id),
         recipients,
+        fallen,
     })
 }
 

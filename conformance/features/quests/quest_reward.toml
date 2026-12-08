@@ -103,6 +103,11 @@ function = "a_quest_with_five_reputation_rewards_grants_all_five"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "quest_reputation_falls_with_the_level_above_the_quest_and_a_loss_does_not"
+rung = "durable_module"
+
+[[tests]]
 path = "crates/lyracore-shared/src/quest.rs"
 function = "a_quest_cost_is_offered_as_negative_money"
 rung = "unit"
@@ -188,12 +193,6 @@ id = "reward_spell_caster"
 result = "A creature quest ender casts the reward spell when one of its effects teaches a spell, creates an item or has the imported target T_TARGET_ALLY. The Reference Server checks the raw EffectImplicitTargetA for 21 or 25 instead, so the Character casts its own reward for the Blasted Lands buffs 10670, 10671, 10672, 10690 and 10691, whose ally target the importer derives from the spell's target flags."
 reason = "The Module keeps no raw implicit target. Both casters land the same Aura on the Character; only the Aura's caster differs."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
-
-[[known_gaps]]
-description = "Quest reputation is not reduced for a Character above the quest's level. vmangos gives 80, 60, 40 and then 20 percent from six levels above it. 1617 of the 2628 quests with a reputation reward have a level of 54 or lower, so a level 60 Character gets their full reputation."
-path = "module/src/reputation.rs"
-symbol = "gain_reputation"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::CalculateReputationGain; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 quest_template at patch 10"
 
 [[known_gaps]]
 description = "Quest reward text and title differ in tier 1 because the fixture authors its own quest text; the Reference Server text stays out of the repository."

@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     /// Every (Import Family, table) `load_rows` takes.
-    const LOADED: [(&str, &str); 138] = [
+    const LOADED: [(&str, &str); 139] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1120,6 +1120,7 @@ mod tests {
         ("globals", "game_class_level_stats"),
         ("globals", "game_createinfo_action"),
         ("globals", "game_createinfo_spell"),
+        ("globals", "game_creature_onkill_reputation"),
         ("globals", "game_crit_per_agility"),
         ("globals", "game_graveyard_zone"),
         ("globals", "game_level_stats"),

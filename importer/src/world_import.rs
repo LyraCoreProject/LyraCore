@@ -323,6 +323,54 @@ fn build_tavern_area_trigger(dump: &(impl crate::dump::TableRows + ?Sized)) -> R
     Ok(global("game_tavern_area_trigger", rows))
 }
 
+/// vmangos `LoadReputationOnKill`, with each team award resolved to its Faction.dbc parent.
+fn build_onkill_reputation(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
+    let parents = parse_table(dump, "faction")?
+        .iter()
+        .map(|row| Ok((row.number::<u32>("id")?, row.number::<u32>("team")?)))
+        .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
+    let mut rows = std::collections::BTreeMap::new();
+    for source in parse_table(dump, "creature_onkill_reputation")?.iter() {
+        let creature_entry = source.number::<u32>("creature_id")?;
+        let faction_1 = source.number::<u32>("RewOnKillRepFaction1")?;
+        let faction_2 = source.number::<u32>("RewOnKillRepFaction2")?;
+        // vmangos skips a row that names a faction Faction.dbc lacks.
+        if [faction_1, faction_2]
+            .iter()
+            .any(|&faction| faction != 0 && !parents.contains_key(&faction))
+        {
+            continue;
+        }
+        let team_faction = |faction: u32, awarded: u8| match parents.get(&faction) {
+            Some(&parent) if awarded != 0 => parent,
+            _ => 0,
+        };
+        let row = Row::new()
+            .with("creature_entry", creature_entry)
+            .with("team_dependent", source.number::<u8>("TeamDependent")? != 0)
+            .with("faction_1", faction_1)
+            .with("value_1", source.number::<i32>("RewOnKillRepValue1")?)
+            .with("max_rank_1", source.number::<u8>("MaxStanding1")?)
+            .with(
+                "team_faction_1",
+                team_faction(faction_1, source.number("IsTeamAward1")?),
+            )
+            .with("faction_2", faction_2)
+            .with("value_2", source.number::<i32>("RewOnKillRepValue2")?)
+            .with("max_rank_2", source.number::<u8>("MaxStanding2")?)
+            .with(
+                "team_faction_2",
+                team_faction(faction_2, source.number("IsTeamAward2")?),
+            );
+        rows.insert(creature_entry, row);
+    }
+    eprintln!("on-kill reputation: {} creatures", rows.len());
+    Ok(global(
+        "game_creature_onkill_reputation",
+        rows.into_values().collect(),
+    ))
+}
+
 fn distinct_race_class_combos(rows: &[(u32, u32)]) -> usize {
     let mut combos: Vec<(u32, u32)> = rows.to_vec();
     combos.sort_unstable();
@@ -2358,6 +2406,7 @@ pub(crate) fn globals_loads(
         build_createinfo_item(dump, client)?,
         build_areatrigger_teleport(dump)?,
         build_tavern_area_trigger(dump)?,
+        build_onkill_reputation(dump)?,
     ]);
     Ok(loads)
 }
