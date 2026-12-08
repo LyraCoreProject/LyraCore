@@ -1,7 +1,7 @@
 schema_version = 1
 id = "reputation_gain"
 system = "reputation"
-scope = "A quest, a battleground, a creature kill or a spell changes a Character's standing with a faction, and SPELL_AURA_MOD_REPUTATION_GAIN raises a gain."
+scope = "A quest, a battleground, a creature kill or a spell changes a Character's standing with a faction. The two reputation gain Auras raise a gain; a grey kill and a quest below the Character's level lower it."
 requests = []
 replies = []
 dependencies = []
@@ -23,14 +23,75 @@ path = "module/src/reputation.rs"
 function = "a_raised_gain_rounds_its_fraction_up_as_often_as_the_fraction_says"
 rung = "unit"
 
-[[known_gaps]]
-description = "A kill grants no reputation. vmangos grants creature_onkill_reputation, 640 creatures at patch 10, raised by SPELL_AURA_MOD_REPUTATION_GAIN and, for kills only, SPELL_AURA_MOD_FACTION_REPUTATION_GAIN."
+[[tests]]
 path = "module/src/reputation.rs"
-symbol = "gain_reputation"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RewardReputation; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70"
+function = "quest_reputation_falls_by_a_fifth_a_level_from_six_above_the_quest_to_a_fifth"
+rung = "unit"
+
+[[tests]]
+path = "module/src/reputation.rs"
+function = "a_grey_kill_leaves_a_fifth_of_its_reputation"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "reputation_effects_and_the_faction_gain_aura_keep_their_faction"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_source_tests.rs"
+function = "on_kill_reputation_takes_the_latest_patch_and_names_the_team_award_faction"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "a_kill_pays_its_reputation_until_the_rank_passes_the_cap"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "a_team_dependent_kill_pays_the_killers_side_and_its_team_faction_half"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "a_group_kill_pays_a_dead_member_whose_corpse_is_in_reach"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "a_grey_kill_pays_a_fifth_of_its_reputation"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "both_reputation_gain_auras_raise_a_kill"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "a_reputation_spell_takes_the_general_gain_aura_only_and_its_loss_none"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "quest_reputation_falls_with_the_level_above_the_quest_and_a_loss_does_not"
+rung = "durable_module"
 
 [[known_gaps]]
-description = "A spell with SPELL_EFFECT_REPUTATION changes no reputation: the Module has no handler for it. vmangos Spell::EffectReputation passes the amount through CalculateReputationGain, so SPELL_AURA_MOD_REPUTATION_GAIN raises it too. 59 spells use the effect at build 5875."
+description = "No reputation spills over to related factions. vmangos ReputationMgr::SetReputation also changes up to four other factions by a rate from reputation_spillover_template. 7 factions have a template at build 5875; 124 creatures with on-kill reputation, 7 reputation spells and 286 quests that allow spillover change one of them."
 path = "module/src/reputation.rs"
-symbol = "gain_reputation"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectReputation; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 spell_template at build 5875"
+symbol = "grant_reputation"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ReputationMgr.cpp ReputationMgr::SetReputation; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 reputation_spillover_template, creature_onkill_reputation and quest_template at patch 10, spell_template at build 5875"
+
+[[known_gaps]]
+description = "A lone tagger that is dead or more than 74 yards from its creature's death gets no kill reputation. vmangos pays a tagger with no Group wherever it is, alive or dead. This holds for all 640 creatures with on-kill reputation."
+path = "module/src/loot/tag.rs"
+symbol = "death_entitlement"
+evidence = "At d9173eca, Unit.cpp Unit::Kill calls Player::RewardSinglePlayerAtKill for a tagger without a Group with no distance or alive check. death_entitlement keeps only living recipients in reward range."
+
+[[known_gaps]]
+description = "A Group member more than 74 yards from the death gets no kill reputation where vmangos reaches farther: every member in a raid instance, every member in a dungeon for a creature with CREATURE_STATIC_FLAG_CORPSE_RAID, and 224 yards for a world boss. Of the 640 creatures with on-kill reputation, 148 spawn on a raid map, 13 spawned on a dungeon map carry the flag and 58 are world bosses, 180 in all."
+path = "module/src/group.rs"
+symbol = "eligible_for_kill_reward"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp WorldObject::IsWithinLootXPDist; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template, creature and map_template at patch 10"

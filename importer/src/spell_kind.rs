@@ -37,6 +37,7 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
         61 => E_SEND_EVENT,
         16 => E_QUEST_COMPLETE,
         98 => E_KNOCK_BACK,
+        103 => E_REPUTATION,
         _ => E_SCRIPTED,
     }
 }
@@ -178,6 +179,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | SpiritOfRedemption
         | AllowChampionSpells
         | ModReputationGain
+        | ModFactionReputationGain
         | UseNormalMovementSpeed => A_FLAG,
 
         _ => A_INERT,

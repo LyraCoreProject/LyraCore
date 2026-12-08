@@ -267,7 +267,11 @@ fn globals_source() -> WorldSource {
              CREATE TABLE areatrigger_teleport (id INTEGER, patch INTEGER, name TEXT, required_condition INTEGER, target_map INTEGER, target_position_x REAL, target_position_y REAL, target_position_z REAL, target_orientation REAL, PRIMARY KEY (id, patch));
              INSERT INTO areatrigger_teleport VALUES (45,0,' Scarlet Monastery ',0,1,3.5,-4.25,5.75,1.5);
              CREATE TABLE areatrigger_tavern (id INTEGER, patch_min INTEGER, PRIMARY KEY (id, patch_min));
-             INSERT INTO areatrigger_tavern VALUES (71,0);",
+             INSERT INTO areatrigger_tavern VALUES (71,0);
+             CREATE TABLE faction (id INTEGER, build INTEGER, team INTEGER, PRIMARY KEY (id, build));
+             INSERT INTO faction VALUES (169,5875,0),(369,5875,169),(87,5875,0);
+             CREATE TABLE creature_onkill_reputation (creature_id INTEGER, patch INTEGER, RewOnKillRepFaction1 INTEGER, RewOnKillRepFaction2 INTEGER, MaxStanding1 INTEGER, IsTeamAward1 INTEGER, RewOnKillRepValue1 INTEGER, MaxStanding2 INTEGER, IsTeamAward2 INTEGER, RewOnKillRepValue2 INTEGER, TeamDependent INTEGER, PRIMARY KEY (creature_id, patch));
+             INSERT INTO creature_onkill_reputation VALUES (7883,0,369,87,3,1,5,7,0,-25,0),(7883,10,369,87,5,1,25,7,0,-125,0),(7883,11,369,87,7,1,99,7,0,-99,0),(7884,0,999,0,7,0,5,0,0,0,0);",
         )
         .unwrap();
     WorldSource::fixture(connection)
@@ -346,6 +350,17 @@ fn areatrigger_teleports_trim_the_name_and_keep_the_target() {
             "game_areatrigger_teleport"
         ),
         "trigger_id=45,target_map=1,x=3.5,y=-4.25,z=5.75,o=1.5,name='Scarlet Monastery',condition_id=0"
+    );
+}
+
+#[test]
+fn on_kill_reputation_takes_the_latest_patch_and_names_the_team_award_faction() {
+    assert_eq!(
+        one_row(
+            &build_onkill_reputation(&globals_source()).unwrap(),
+            "game_creature_onkill_reputation"
+        ),
+        "creature_entry=7883,team_dependent=false,faction_1=369,value_1=25,max_rank_1=5,team_faction_1=169,faction_2=87,value_2=-125,max_rank_2=7,team_faction_2=0"
     );
 }
 

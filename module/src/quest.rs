@@ -1860,7 +1860,10 @@ fn grant_reputation_rewards(ctx: &ReducerContext, character_guid: u64, tmpl: &Qu
         (tmpl.rew_rep_faction_4, tmpl.rew_rep_value_4),
         (tmpl.rew_rep_faction_5, tmpl.rew_rep_value_5),
     ];
-    crate::reputation::gain_reputation(ctx, character_guid, &gains);
+    let source = crate::reputation::ReputationSource::Quest {
+        quest_level: tmpl.quest_level,
+    };
+    crate::reputation::gain_reputation(ctx, character_guid, source, &gains);
 }
 
 /// A creature ender casts a learn, create-item or `T_TARGET_ALLY` spell; docs/schema.md has why.

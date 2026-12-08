@@ -839,6 +839,40 @@ fn a_quest_with_five_reputation_rewards_grants_all_five() {
 
     choose_reward(&mut connection, giver);
 
+    assert_eq!(fixture_standings(&shard, guid), FACTIONS);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn quest_reputation_falls_with_the_level_above_the_quest_and_a_loss_does_not() {
+    const FACTIONS: [(u32, i32); 2] = [(9201, 100), (9202, -50)];
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-reputation-scaling");
+    for (slot, (faction, value)) in FACTIONS.iter().enumerate() {
+        shard.insert_row(
+            "game_faction",
+            &[
+                ("faction_id", faction),
+                ("reputation_index", &(30 + slot as i32)),
+            ],
+        );
+        shard.assert_sql(&format!(
+            "UPDATE game_quest_template SET rew_rep_faction_{n} = {faction}, rew_rep_value_{n} = {value} WHERE entry = {QUEST}",
+            n = slot + 1
+        ));
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 8 WHERE guid = {guid}"
+    ));
+    grant_quest(&shard, guid, QUEST);
+
+    choose_reward(&mut connection, giver);
+
+    // Quest level 2, Character level 8: 80% of the gain.
+    assert_eq!(fixture_standings(&shard, guid), [(9201, 80), (9202, -50)]);
+}
+
+/// The standings with the factions a test inserted above 9100, by faction.
+fn fixture_standings(shard: &Standalone, guid: u64) -> Vec<(u32, i32)> {
     let mut granted: Vec<(u32, i32)> = shard
         .query_rows(&format!(
             "SELECT faction_id, standing FROM game_player_reputation WHERE character_guid = {guid} AND faction_id > 9100"
@@ -852,7 +886,7 @@ fn a_quest_with_five_reputation_rewards_grants_all_five() {
         })
         .collect();
     granted.sort_unstable();
-    assert_eq!(granted, FACTIONS);
+    granted
 }
 
 fn completion_popup(replies: &[(u16, Vec<u8>)]) -> &[u8] {

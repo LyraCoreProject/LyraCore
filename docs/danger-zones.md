@@ -1136,6 +1136,16 @@ reach the Realm. The Operator Content API and Package Deltas do not carry the co
 `game_item_instance` gains a `by_owner_slot` index, which SpacetimeDB builds during the publish
 without disconnecting a client. Nothing more is needed.
 
+### Kill and spell reputation migration
+
+`game_creature_onkill_reputation` (Row Loader table of the `globals` family) is a new private table.
+No column is added and no table removed, so World Sessions stay connected, and
+`debug_repair_after_publish` is not needed.
+
+Reimport the `globals` and `spell` families. Until the `globals` reimport a kill changes no
+reputation. Until the `spell` reimport the reputation spells do nothing and Cenarion Favor raises
+nothing, because their old effect rows are scripted or inert.
+
 ### Large bag migration
 
 A bag holds 32 Items; positions 18 to 31 use slots 192 to 247
