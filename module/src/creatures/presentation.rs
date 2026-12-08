@@ -678,7 +678,6 @@ fn project(
             .find(state.display_template_override)
             .map_or(base.display_id, |template| template.display_id);
         entity.display_id = display;
-        entity.native_display_id = display;
     }
     entity.npc_flags = state.npc_flags_override.unwrap_or(match state.npc_flags {
         NpcFlagsProjection::Base => base.npc_flags,
@@ -707,8 +706,7 @@ fn restore_base(
 ) {
     entity.faction_template = base_faction(ctx, entity, base);
     if cleared.display_template_override != 0 {
-        entity.display_id = base.display_id;
-        entity.native_display_id = base.display_id;
+        entity.display_id = entity.native_display_id;
     }
     entity.npc_flags = base.npc_flags;
     entity.unit_flags = (entity.unit_flags & !PRESENTATION_UNIT_FLAGS)

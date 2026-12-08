@@ -899,9 +899,10 @@ fn a_creature_that_respawns_while_its_event_runs_comes_back_in_its_event_data() 
 const OWN_TEMPLATE_AURA: u32 = 5_300_901;
 const EVENT_TEMPLATE_AURA: u32 = 5_300_902;
 const OWN_TEMPLATE_MOUNT: u32 = 2_404;
+const EVENT_TEMPLATE_MOUNT: u32 = 2_328;
 
-/// The wolf's template rides a mount and holds one Aura, and the Elder's holds another.
-fn rest_the_templates(shard: &Standalone) {
+/// Makes both template Aura spells; only the Elder, the event's template, gets a rest state.
+fn rest_the_event_template(shard: &Standalone) {
     for spell_id in [OWN_TEMPLATE_AURA, EVENT_TEMPLATE_AURA] {
         shard.insert_row(
             "game_spell",
@@ -924,12 +925,8 @@ fn rest_the_templates(shard: &Standalone) {
         );
     }
     shard.assert_sql(&format!(
-        "UPDATE game_creature_template SET mount_display_id = {OWN_TEMPLATE_MOUNT}, \
-         aura_1 = {OWN_TEMPLATE_AURA} WHERE entry = {TEST_WOLF_ENTRY}"
-    ));
-    shard.assert_sql(&format!(
-        "UPDATE game_creature_template SET aura_1 = {EVENT_TEMPLATE_AURA} \
-         WHERE entry = {TEST_WOLF_ELDER_ENTRY}"
+        "UPDATE game_creature_template SET mount_display_id = {EVENT_TEMPLATE_MOUNT}, \
+         aura_1 = {EVENT_TEMPLATE_AURA} WHERE entry = {TEST_WOLF_ELDER_ENTRY}"
     ));
 }
 
@@ -959,7 +956,11 @@ fn mount_of(shard: &Standalone, guid: u64) -> u32 {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_creature_that_takes_another_template_takes_its_auras_and_keeps_its_default_mount() {
     let (shard, at) = realm("creature-template-rest-swap");
-    rest_the_templates(&shard);
+    rest_the_event_template(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET mount_display_id = {OWN_TEMPLATE_MOUNT}, \
+         aura_1 = {OWN_TEMPLATE_AURA} WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
     festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
     let wolf = wolf_guid(DRESSED_WOLF);
     dress_for_festival(&shard, wolf);
@@ -983,9 +984,9 @@ fn a_creature_that_takes_another_template_takes_its_auras_and_keeps_its_default_
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_creature_that_spawns_in_its_event_template_holds_that_templates_auras() {
+fn a_creature_that_spawns_in_its_event_template_takes_that_templates_rest_state() {
     let (shard, at) = realm("creature-template-rest-spawn");
-    rest_the_templates(&shard);
+    rest_the_event_template(&shard);
     festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
     let wolf = wolf_guid(DRESSED_WOLF);
     dress_for_festival(&shard, wolf);
@@ -995,6 +996,7 @@ fn a_creature_that_spawns_in_its_event_template_holds_that_templates_auras() {
     settle(&shard);
 
     assert_eq!(template_auras(&shard, wolf), [EVENT_TEMPLATE_AURA]);
+    assert_eq!(mount_of(&shard, wolf), EVENT_TEMPLATE_MOUNT);
 }
 
 fn arm_wolves(shard: &Standalone) {

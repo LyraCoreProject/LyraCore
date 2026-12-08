@@ -146,7 +146,7 @@ pub(crate) fn follow_template(ctx: &ReducerContext, creature_guid: u64, left: &C
     take_back(ctx, creature_guid);
 }
 
-// vmangos `Creature::m_mountId`: a template swap keeps the default mount of the spawn's template.
+// vmangos `m_mountId` is the creating template's mount, an event's too; this reads the spawn's.
 fn rest_template(
     ctx: &ReducerContext,
     spawn: &CreatureSpawn,

@@ -240,10 +240,22 @@ symbol = "compile_command"
 evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 script rows with command 24, by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map::ScriptCommand_Mount."
 
 [[known_gaps]]
-description = "A spawn whose creature_addon row names no rest state of its own is read as having no row, so it takes the new template's Auras when it takes another template in place, where the Reference Server leaves them. 44 of 3416 rows are such; the one such spawn that swaps, 3491 to entry 16002, has no Auras on either template, so nothing differs at the pin."
+description = "A spawn whose creature_addon row names no rest state of its own is read as having no row, so it takes the new template's Auras when it takes another template in place, where the Reference Server leaves them. 44 of 3416 spawns with a row are such; no game_event_creature_data row and no creature_ai_scripts command 27 at the pin gives one of them another entry. The command 27 rows of the other script tables were not traced to spawns."
 path = "module/src/creatures/spawn.rs"
 symbol = "has_own_rest_state"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::UpdateEntry reloads the addon only without m_creatureDataAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_addon and game_event_creature_data, by query."
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::UpdateEntry reloads the addon only without m_creatureDataAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_addon, creature, game_event_creature_data and creature_ai_scripts, by query."
+
+[[known_gaps]]
+description = "A creature that spawned in its game event template takes back the default mount of the template its spawn names, at home and as the event stops, where the Reference Server keeps the event template's. No game_event_creature_data row at the pin changes the mount, so nothing differs there."
+path = "module/src/creatures/rest.rs"
+symbol = "rest_template"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadCreatureAddon sets m_mountId from the template the creature was created with and keeps it on a reload; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 game_event_creature_data joined to creature_template.mount_display_id, by query."
+
+[[known_gaps]]
+description = "A unit under two transform Auras shows the model and a creature the equipment of the newest. The Reference Server does not let a positive transform replace a negative one, prefers a negative one when the current transform ends, and changes nothing when an Aura that is not the current transform ends, where the Module chooses the creature's equipment again. 220 spells carry a transform Aura at build 5875 or below; 15 of them are negative by SPELL_ATTR_AURA_IS_DEBUFF, and those negative through their effects were not counted."
+path = "module/src/spell/presentation.rs"
+symbol = "transform_template"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellAuras.cpp Aura::HandleAuraTransform and SpellEntry::IsPositiveSpell; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 spell_template at each spell's highest build up to 5875, aura 56 and attributes bit 0x04000000, by query."
 
 [[known_gaps]]
 description = "The Operator Content API cannot set a creature's rest state or the template columns behind it: SetCreatureTemplate keeps a template's mount, Auras, damage school, immunity flags, spawn spell and traits as they are and gives a new template none, and a spawn it places wanders 0 yards, respawns after its one delay, starts at full health and mana and has no rest state of its own. A Package Delta names every one of these columns."
@@ -13987,7 +13999,7 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/game_events.rs"
-function = "a_creature_that_spawns_in_its_event_template_holds_that_templates_auras"
+function = "a_creature_that_spawns_in_its_event_template_takes_that_templates_rest_state"
 rung = "durable_module"
 
 [[tests]]

@@ -818,8 +818,7 @@ impl AuraProjections {
             crate::mount::recompute_mount(ctx, unit_guid);
         }
         if self.display {
-            super::recompute_display(ctx, unit_guid);
-            super::presentation::dress_for_transform(ctx, unit_guid);
+            super::presentation::project_transform(ctx, unit_guid);
         }
         if self.form {
             crate::form::project_form(ctx, unit_guid);
