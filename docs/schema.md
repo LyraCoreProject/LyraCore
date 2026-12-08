@@ -765,9 +765,10 @@ the `globals` Import Family. A team award's parent faction is resolved at import
 `game_faction` keeps no parent. A creature death reads one row by entry, and nothing more when the
 entry has none.
 
-A kill pays the Loot Tag's recipients and, for a Group kill, each dead member whose body or corpse is
-in reward reach. Every Character it pays is on the World Shard where the creature died, so a split
-Realm needs no Peer Call.
+A kill pays the Loot Tag's recipients and, for a Group kill, its dead members whose body or Corpse
+is in loot reward reach (`DeathEntitlement::fallen`). A Group is paid only with a living member in
+reach, or with its tagger in reach alive or dead. The payment reads only the creature's Shard, so a
+member whose ghost has moved to another Shard gets nothing, though its Corpse stays.
 
 ### Honor (`module/src/honor/`)
 

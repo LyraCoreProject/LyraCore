@@ -2,7 +2,6 @@ use lyracore_shared::faction::{team_for_race, TEAM_ALLIANCE, TEAM_HORDE};
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::{
-    corpse::game_corpse,
     faction::{game_creature_onkill_reputation, CreatureOnKillReputation, Faction},
     game_character, game_faction, game_faction_template, game_world_entity,
 };
@@ -571,50 +570,13 @@ pub(crate) fn reward_kill(
     else {
         return;
     };
-    let fallen = entitlement
-        .group_id
-        .map_or_else(Vec::new, |group_id| fallen_in_reach(ctx, group_id, victim));
-    for &character_guid in entitlement.recipients.iter().chain(&fallen) {
+    // vmangos `RewardGroupAtKill` needs a living member in reach, or the tagger alive or dead.
+    if entitlement.recipients.is_empty() && !entitlement.fallen.contains(&entitlement.tagger_guid) {
+        return;
+    }
+    for &character_guid in entitlement.recipients.iter().chain(&entitlement.fallen) {
         pay_kill(ctx, character_guid, &reward, victim.level);
     }
-}
-
-// vmangos `IsAtGroupRewardDistance`: a dead member counts at its body or at its corpse.
-fn fallen_in_reach(ctx: &ReducerContext, group_id: u64, victim: &crate::WorldEntity) -> Vec<u64> {
-    let died_at = crate::world::position(ctx, victim);
-    let reaches = |map_id: u32, instance_id: u64, x: f32, y: f32| {
-        let (dx, dy) = (x - died_at.x, y - died_at.y);
-        crate::group::eligible_for_kill_reward(
-            false,
-            map_id == victim.map_id,
-            instance_id == victim.instance_id,
-            dx * dx + dy * dy,
-        )
-    };
-    crate::group::members_of(ctx, group_id)
-        .into_iter()
-        .filter_map(|member| {
-            ctx.db
-                .game_world_entity()
-                .guid()
-                .find(member.character_guid)
-        })
-        .filter(|member| member.dead)
-        .filter(|member| {
-            let body = crate::world::position(ctx, member);
-            reaches(member.map_id, member.instance_id, body.x, body.y)
-                || ctx
-                    .db
-                    .game_corpse()
-                    .guid()
-                    .find(crate::corpse::corpse_guid_for(member.guid))
-                    .is_some_and(|corpse| {
-                        !corpse.is_bones
-                            && reaches(corpse.map_id, corpse.instance_id, corpse.x, corpse.y)
-                    })
-        })
-        .map(|member| member.guid)
-        .collect()
 }
 
 fn pay_kill(

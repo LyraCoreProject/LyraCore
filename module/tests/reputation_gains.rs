@@ -5,7 +5,10 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{A_FLAG, E_REPUTATION, P_FLAG, P_RAW, T_SELF};
+use std::sync::atomic::{AtomicU64, Ordering};
 use support::{number, Field, Standalone};
+
+static NEXT_TAG_MEMBER_ID: AtomicU64 = AtomicU64::new(1);
 
 const FIRST: u32 = 5_210_001;
 const SECOND: u32 = 5_210_002;
@@ -113,6 +116,40 @@ fn a_group_kill_pays_a_dead_member_whose_corpse_is_in_reach() {
     assert_eq!(standing(&shard, near, FIRST), Some(40), "no group split");
     assert_eq!(standing(&shard, fallen, FIRST), Some(40));
     assert_eq!(standing(&shard, far, FIRST), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_group_with_no_one_alive_in_reach_is_paid_only_while_its_tagger_is_there() {
+    let (shard, account) = realm("reputation-kill-no-living");
+    let tagger = character(&shard, &account, "Tagger", HUMAN);
+    let friend = character(&shard, &account, "Friend", HUMAN);
+    spawn(&shard, tagger);
+    spawn_beside(&shard, friend, tagger, 3.0);
+    reward(&shard, false, (FIRST, 40, EXALTED, 0), NOTHING);
+    group(&shard, &[tagger, friend]);
+
+    let wolf = tagged_wolf(&shard, tagger, &[tagger, friend], Some(GROUP));
+    for guid in [tagger, friend] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET dead = true WHERE guid = {guid}"
+        ));
+    }
+    kill(&shard, tagger, wolf);
+
+    assert_eq!(standing(&shard, tagger, FIRST), Some(40));
+    assert_eq!(standing(&shard, friend, FIRST), Some(40));
+
+    let wolf = tagged_wolf(&shard, tagger, &[tagger, friend], Some(GROUP));
+    let (_, x, _, _) = position(&shard, tagger);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = false, x = {} WHERE guid = {tagger}",
+        x + 500.0
+    ));
+    kill(&shard, tagger, wolf);
+
+    assert_eq!(standing(&shard, tagger, FIRST), Some(40));
+    assert_eq!(standing(&shard, friend, FIRST), Some(40));
 }
 
 #[test]
@@ -304,11 +341,23 @@ fn reward(shard: &Standalone, team_dependent: bool, alliance: Side, horde: Side)
     );
 }
 
-/// Spawns a level 1 test wolf beside `killer`, tags it for `tagged` and kills it.
 fn kill_tagged_wolf(shard: &Standalone, killer: u64, tagged: &[u64], group_id: Option<u64>) {
+    let wolf = tagged_wolf(shard, killer, tagged, group_id);
+    kill(shard, killer, wolf);
+}
+
+fn kill(shard: &Standalone, killer: u64, creature: u64) {
+    shard.assert_call(
+        "debug_kill_creature",
+        &[&killer.to_string(), &creature.to_string()],
+    );
+}
+
+/// Spawns a level 1 test wolf beside `tagger` and tags it for `tagged`.
+fn tagged_wolf(shard: &Standalone, tagger: u64, tagged: &[u64], group_id: Option<u64>) -> u64 {
     shard.assert_call(
         "debug_spawn_at_feet",
-        &[&killer.to_string(), &TEST_WOLF_ENTRY.to_string(), "1.0"],
+        &[&tagger.to_string(), &TEST_WOLF_ENTRY.to_string(), "1.0"],
     );
     let wolves = shard.query_rows(&format!(
         "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND dead = false"
@@ -317,9 +366,10 @@ fn kill_tagged_wolf(shard: &Standalone, killer: u64, tagged: &[u64], group_id: O
     let wolf: u64 = number(&wolves[0], "guid");
     shard.insert_row(
         "game_creature_quest_tap",
-        &[("creature_guid", &wolf), ("character_guid", &killer)],
+        &[("creature_guid", &wolf), ("character_guid", &tagger)],
     );
-    for (id, character_guid) in (wolf..).zip(tagged) {
+    for character_guid in tagged {
+        let id = NEXT_TAG_MEMBER_ID.fetch_add(1, Ordering::Relaxed);
         shard.insert_row(
             "game_creature_quest_tap_member",
             &[
@@ -335,10 +385,7 @@ fn kill_tagged_wolf(shard: &Standalone, killer: u64, tagged: &[u64], group_id: O
             &[("creature_guid", &wolf), ("group_id", &group_id)],
         );
     }
-    shard.assert_call(
-        "debug_kill_nearest",
-        &[&killer.to_string(), &TEST_WOLF_ENTRY.to_string()],
-    );
+    wolf
 }
 
 fn spell(shard: &Standalone, spell_id: u32, duration_ms: u32, effect: &[Field]) {
