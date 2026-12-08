@@ -8,6 +8,8 @@ use crate::{game_spell, game_spell_effect, game_world_entity, Spell};
 const SPELL_FAMILY_PALADIN: u8 = 10;
 // vmangos SpellEntry::IsSealSpell: CF_PALADIN_SEAL_OF_THE_CRUSADER, _SEAL_OF_COMMAND and _SEALS.
 const SEAL_FAMILY_FLAGS: u64 = 0x0000_0200 | 0x0200_0000 | 0x0800_0000;
+// vmangos CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS; every spell with it has icon 25.
+const CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS: u64 = 0x0000_0400;
 // vmangos reads a Seal's Judgement from its third effect, EFFECT_INDEX_2.
 const JUDGEMENT_EFFECT_INDEX: u8 = 2;
 
@@ -44,15 +46,25 @@ pub(super) fn cast_seal_judgement(ctx: &ReducerContext, caster_guid: u64, target
     }
 }
 
+/// vmangos `SPELL_SEAL`: a caster holds one Seal at a time.
+pub(super) fn is_seal(hdr: &Spell) -> bool {
+    hdr.family_name == SPELL_FAMILY_PALADIN && hdr.family_flags & SEAL_FAMILY_FLAGS != 0
+}
+
+/// vmangos `Spell::DoAllEffectOnTarget` gives Judgement of Righteousness the melee ability proc
+/// flags, though it is a magic Spell.
+pub(super) fn is_judgement_of_righteousness(hdr: &Spell) -> bool {
+    hdr.family_name == SPELL_FAMILY_PALADIN
+        && hdr.family_flags & CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS != 0
+}
+
 /// The Judgement spell a Seal names, vmangos `CalculateSimpleValue(EFFECT_INDEX_2)` above 1.
 fn seal_judgement(ctx: &ReducerContext, spell_id: u32) -> Option<u32> {
     ctx.db
         .game_spell()
         .spell_id()
         .find(spell_id)
-        .filter(|seal| {
-            seal.family_name == SPELL_FAMILY_PALADIN && seal.family_flags & SEAL_FAMILY_FLAGS != 0
-        })?;
+        .filter(is_seal)?;
     ctx.db
         .game_spell_effect()
         .id()

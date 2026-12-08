@@ -330,15 +330,6 @@ fn base_points_spell(s: &Spell, i: usize, kind: u8) -> Option<u32> {
         .and_then(|spell| u32::try_from(spell).ok())
 }
 
-fn synthetic_seal_effect(spell_id: u32, name: &str, used_index: u8) -> Option<GameSpellEffect> {
-    let damage = spell_overrides::by_id(spell_id, name)?.seal_damage?;
-    Some(GameSpellEffect {
-        kind: A_SEAL,
-        base_points: damage,
-        ..blank_effect(spell_id, used_index)
-    })
-}
-
 const MANA_SHIELD_AURA: u32 = 97;
 
 // Store EffectMultipleValue in hundredths: 0.5 becomes 50. A Mana Shield keeps its mana cost per
@@ -1129,10 +1120,8 @@ fn push_spell_effect_rows(
     } else {
         weapon_strike_row(s, &resolved)
     };
-    let mut used_slots = [false; 4];
     for (i, effect) in resolved {
         let effect_id = s.effect[i];
-        used_slots[i] = true;
         let effect_index = i as u8;
         let ResolvedEffect {
             kind,
@@ -1283,20 +1272,6 @@ fn push_spell_effect_rows(
                     name.chars().take(28).collect::<String>(),
                 ));
         }
-    }
-
-    let synth_slot = used_slots.iter().position(|&u| !u).unwrap_or(3) as u8;
-    if let Some(synth) = synthetic_seal_effect(spell_id, name, synth_slot) {
-        cov.effects += 1;
-        cov.real += 1;
-        *cov.by_kind.entry(synth.kind).or_default() += 1;
-        if !allow.is_empty() {
-            samples.push(format!(
-                "    [synthetic+curated] spell {spell_id} eff{}: kind=0x{:02X} base={}",
-                synth.effect_index, synth.kind, synth.base_points
-            ));
-        }
-        effect_rows.push(synth);
     }
 }
 
@@ -2782,8 +2757,15 @@ pub(crate) mod tests {
             (T_TARGET_ALLY, 3)
         );
         let seal = effects(21082);
-        assert_eq!(seal.len(), 4);
-        assert_eq!((seal[3].kind, seal[3].base_points), (A_SEAL, 20));
+        assert_eq!(seal.len(), 3);
+        assert!(seal.iter().all(|effect| effect.kind != A_SEAL));
+        assert_eq!(
+            seal.iter()
+                .find(|effect| effect.effect_index == 2)
+                .map(|effect| effect.base_points),
+            Some(21183),
+            "Seal of the Crusader names Judgement of the Crusader rank 1"
+        );
         let reagents: Vec<_> = rows.reagents.iter().map(reagent).collect();
         assert!(reagents.contains(&(61984, 7748, 10940, 2)));
         assert!(reagents.contains(&(61985, 7748, 10938, 2)));
@@ -5217,19 +5199,6 @@ pub(crate) mod tests {
         assert_eq!(proc_header_fields(139944, 100, 3), (139944, 100, 3));
         assert_eq!(proc_header_fields(1, 999, 999), (1, 255, 255));
         assert_eq!(proc_header_fields(1, 0, 0), (1, 0, 0));
-    }
-
-    #[test]
-    fn synthetic_seal_added_to_seal_of_the_crusader_only() {
-        let row = synthetic_seal_effect(21082, "Seal of the Crusader", 3)
-            .expect("Seal of the Crusader gains a seal effect");
-        assert_eq!(row.row_id(), (21082u64 << 2) | 3);
-        assert_eq!(row.kind, A_SEAL);
-        assert_eq!(row.base_points, 20);
-        assert_eq!(row.target, T_SELF);
-        assert!(synthetic_seal_effect(21082, "Seal of Command", 2).is_none());
-        assert!(synthetic_seal_effect(21084, "Seal of the Crusader", 2).is_none());
-        assert!(synthetic_seal_effect(21084, "Seal of Righteousness", 2).is_none());
     }
 
     #[test]

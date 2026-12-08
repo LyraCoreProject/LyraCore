@@ -2689,14 +2689,20 @@ spell modifier charges, so Divine Favor crits the child and not the parent.
 
 ### Seal Judgements
 
-An `E_JUDGEMENT` effect under a Seal that holds `A_SEAL` (Seal of Righteousness, Seal of the
-Crusader 21082) deals that amount. Under any other Seal, a Paladin spell with a vmangos Seal family
-flag, it ends the Seal and makes a Trigger Child Cast at the target of the spell whose id the
-Seal's `effect_index` 2 holds in `base_points`. Without such a Seal it does nothing. The Judgement
-of Command dummies import as an `E_TRIGGER` of the spell their base points name, and their damage
-spells carry `CAST_FLAG_JUDGEMENT_OF_COMMAND`: half the base damage unless the target is stunned,
-then the spell damage bonuses of a magic Spell. `DATA_SCRIPTS` (`importer/src/spell_overrides.rs`)
-binds both by vmangos script name, so neither is a `spells.script` finding.
+An `E_JUDGEMENT` effect under a Seal, a Paladin spell with a vmangos Seal family flag, ends the Seal
+and makes a Trigger Child Cast at the target of the spell whose id the Seal's `effect_index` 2
+holds in `base_points`: Judgement of Righteousness under Seal of Righteousness, Judgement of the
+Crusader under Seal of the Crusader, the Judgement of Command dummy under Seal of Command. Without
+such a Seal, or under a Seal whose third effect names no spell (Seal of Righteousness 20154), it does
+nothing and the Seal stays. A caster holds one Seal at a time, so a new Seal ends the old one.
+`A_SEAL` marks only Seal of Righteousness's per-swing holy damage. Judgement of Righteousness, a
+magic Spell, raises the melee ability proc flags, as vmangos `Spell::DoAllEffectOnTarget` gives it.
+
+The Judgement of Command dummies import as an `E_TRIGGER` of the spell their base points name, and
+their damage spells carry `CAST_FLAG_JUDGEMENT_OF_COMMAND`: half the base damage unless the target
+is stunned, then the spell damage bonuses of a magic Spell. `DATA_SCRIPTS`
+(`importer/src/spell_overrides.rs`) binds both by vmangos script name, so neither is a
+`spells.script` finding.
 
 ### Follow-up casts
 

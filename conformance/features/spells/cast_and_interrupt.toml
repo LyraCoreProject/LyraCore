@@ -587,6 +587,11 @@ function = "holy_percent_damage_done_raises_a_judgement_of_command_as_a_magic_sp
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_new_seal_ends_the_seal_the_caster_holds"
+rung = "durable_module"
+
+[[tests]]
 path = "importer/src/spell.rs"
 function = "a_judgement_of_command_dummy_casts_its_damage_spell_which_carries_the_command_flag"
 rung = "unit"
@@ -1322,12 +1327,6 @@ description = "Immolation Trap Effect (13797, 14298 to 14301), whose only effect
 path = "module/src/spell/cast/resolve.rs"
 symbol = "run_spell_effects"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoAllEffectOnTarget runs ProcDamageAndSpell for a landed Spell without damage (1458), and Spell::prepareDataForTriggerSystem adds PROC_FLAG_ON_TRAP_ACTIVATION for CF_HUNTER_FIRE_TRAP_EFFECTS, CF_HUNTER_FREEZING_TRAP_EFFECT and CF_HUNTER_FROST_TRAP_AURA (792-793). spell_proc_event at 464179081673cfd240f7ffe7f0daf96bca0b5a70 holds one row for 19184, family 9, mask 20."
-
-[[known_gaps]]
-description = "Judgement under Seal of Righteousness (9 Seals: 20154, 21084, 20287 to 20293) or Seal of the Crusader 21082 still deals the Seal's A_SEAL amount instead of casting the Judgement its Seal names. vmangos casts Judgement of Righteousness (20187, 20280 to 20286), whose rank 1 deals 15 holy damage with a 0.144 coefficient where LyraCore deals 108 for Seal of Righteousness 21084, and Judgement of the Crusader 21183, a holy damage-taken Aura where LyraCore deals 20 from a synthetic effect. Seal of Righteousness 20154 names no Judgement, so vmangos casts nothing and keeps the Seal."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_damage_effect"
-evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectScriptEffect casts CalculateSimpleValue(EFFECT_INDEX_2) of the Seal and removes the Seal. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875: 21084 effect 3 names 20187, whose effect 0 deals base points 14 plus a die of 1, so 15; 21084 effect 0 holds 107, imported as A_SEAL 108; 21082 effect 3 names 21183, aura 14 of holy; 20154 has no effect 3. importer/src/spell_overrides.rs gives 21082 seal_damage 20."
 
 [[known_gaps]]
 description = "A Judgement of Light (20185, 20344 to 20346) or Judgement of Wisdom (20186, 20354, 20355) lands on the target, but its Proc casts its source trigger, the dummy 5373 or 1826, which does nothing. vmangos casts the rank's heal (20267, 20341 to 20343) or mana gain (20268, 20352, 20353) on the attacker who struck the target."

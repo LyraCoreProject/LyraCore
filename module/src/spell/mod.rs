@@ -111,8 +111,8 @@ pub(crate) use spellbook::{
 };
 
 pub(crate) use tables::{
-    auras_on, break_stealth, is_stealthed, remove_seal_auras, shed_auras, AuraProjections,
-    FormRefusal, FormRequirement, ShapeshiftState,
+    auras_on, break_stealth, is_stealthed, shed_auras, AuraProjections, FormRefusal,
+    FormRequirement, ShapeshiftState,
 };
 pub use tables::{
     CAST_FAIL_INTERRUPTED, CAST_FAIL_NO_POWER, CAST_MISS_BLOCK, CAST_MISS_DODGE, CAST_MISS_EVADE,

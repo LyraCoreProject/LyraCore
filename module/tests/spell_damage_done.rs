@@ -3,7 +3,7 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_INERT, A_MOD_DAMAGE_DONE_PCT, A_PROC_TRIGGER, A_SEAL, CAST_FLAG_ALWAYS_HIT,
+    A_CONTROL, A_INERT, A_MOD_DAMAGE_DONE_PCT, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT,
     CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES, CAST_FLAG_JUDGEMENT_OF_COMMAND, E_DAMAGE,
     E_JUDGEMENT, E_TRIGGER, M_STUN, P_MECHANIC, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
@@ -13,7 +13,9 @@ const PLAYER: u64 = 1;
 const WOLF_HEALTH: u32 = 10_000;
 const MANA_BURN: u32 = 8129;
 const DAMAGE_DONE_BUFF: u32 = 5090400;
+// Seal of Righteousness (21084) and the Judgement of Righteousness (20187) its third effect names.
 const SEAL: u32 = 5090401;
+const RIGHTEOUSNESS: u32 = 5090411;
 const JUDGEMENT: u32 = 5090402;
 const HOLY_AND_SHADOW: i32 = 2 | 32;
 const MELEE_ABILITY_PROC: u32 = 5090403;
@@ -24,8 +26,11 @@ const HARMFUL_SPELL_STACK: u32 = 5090406;
 const DEAL_MELEE_ABILITY: u32 = 0x10;
 const DEAL_HARMFUL_SPELL: u32 = 0x1_0000;
 const SPELL_FAMILY_PALADIN: u8 = 10;
-// vmangos CF_PALADIN_SEALS, which of the Seals that hold A_SEAL only Seal of Righteousness has.
+// vmangos CF_PALADIN_SEALS and CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS.
 const CF_PALADIN_SEALS: u64 = 0x0800_0000;
+const CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS: u64 = 0x0400;
+const DAMAGE_CLASS_MAGIC: u8 = 1;
+const RIGHTEOUSNESS_DAMAGE: i32 = 50;
 // Seal of Command (20375), the Judgement of Command dummy (20425) its third effect names, the
 // damage spell (20467) the dummy casts, and a stun.
 const COMMAND_SEAL: u32 = 5090407;
@@ -80,7 +85,33 @@ fn stage() -> (Standalone, u64) {
         A_MOD_DAMAGE_DONE_PCT,
         20,
     );
-    self_aura(&shard, SEAL, "Seal fixture", A_SEAL, 50);
+    seal(&shard, SEAL, CF_PALADIN_SEALS, RIGHTEOUSNESS);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &RIGHTEOUSNESS),
+            ("name", &"Judgement of Righteousness fixture"),
+            ("range_yd", &10),
+            ("school_mask", &2),
+            ("damage_class", &DAMAGE_CLASS_MAGIC),
+            ("is_negative", &true),
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(RIGHTEOUSNESS, 0)),
+            ("spell_id", &RIGHTEOUSNESS),
+            ("kind", &E_DAMAGE),
+            ("base_points", &RIGHTEOUSNESS_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
     shard.insert_row(
         "game_spell",
         &[
@@ -171,7 +202,7 @@ fn a_judgement_of_righteousness_raises_the_melee_ability_flag_and_another_judgem
 
     shard.assert_sql(&format!(
         "UPDATE game_spell SET family_name = {SPELL_FAMILY_PALADIN}, \
-         family_flags = {CF_PALADIN_SEALS} WHERE spell_id = {SEAL}"
+         family_flags = {CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS} WHERE spell_id = {RIGHTEOUSNESS}"
     ));
     shard.assert_call("debug_cast_at", &["1", &SEAL.to_string(), "1"]);
     assert!(damage_from(&shard, wolf, JUDGEMENT) > 0);
@@ -315,17 +346,15 @@ fn holy_percent_damage_done_raises_a_judgement_of_command_as_a_magic_spell() {
 
 /// Seal of Command names the dummy in its third effect, and the dummy casts the damage spell.
 fn command_fixture(shard: &Standalone) {
+    seal(
+        shard,
+        COMMAND_SEAL,
+        CF_PALADIN_SEAL_OF_COMMAND,
+        COMMAND_DUMMY,
+    );
     shard.insert_rows(
         "game_spell",
         &[
-            &[
-                ("spell_id", &COMMAND_SEAL),
-                ("name", &"Seal of Command fixture"),
-                ("duration_ms", &600_000),
-                ("gcd_ms", &0),
-                ("family_name", &SPELL_FAMILY_PALADIN),
-                ("family_flags", &CF_PALADIN_SEAL_OF_COMMAND),
-            ],
             &[
                 ("spell_id", &COMMAND_DUMMY),
                 ("name", &"Judgement of Command dummy fixture"),
@@ -367,14 +396,6 @@ fn command_fixture(shard: &Standalone) {
         "game_spell_effect",
         &[
             &[
-                ("id", &packed_spell_effect_id(COMMAND_SEAL, 2)),
-                ("spell_id", &COMMAND_SEAL),
-                ("effect_index", &2u8),
-                ("kind", &A_INERT),
-                ("base_points", &(COMMAND_DUMMY as i32)),
-                ("target", &T_SELF),
-            ],
-            &[
                 ("id", &packed_spell_effect_id(COMMAND_DUMMY, 0)),
                 ("spell_id", &COMMAND_DUMMY),
                 ("kind", &E_TRIGGER),
@@ -406,4 +427,43 @@ fn aura_count(shard: &Standalone, unit: u64, spell_id: u32) -> usize {
             "SELECT id FROM game_aura WHERE target_guid = {unit} AND spell_id = {spell_id}"
         ))
         .len()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_new_seal_ends_the_seal_the_caster_holds() {
+    let (shard, _) = stage();
+    command_fixture(&shard);
+    shard.assert_call("debug_cast_at", &["1", &SEAL.to_string(), "1"]);
+    shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
+
+    assert_eq!(aura_count(&shard, PLAYER, SEAL), 0, "vmangos SPELL_SEAL");
+    assert_eq!(aura_count(&shard, PLAYER, COMMAND_SEAL), 1);
+}
+
+/// A Paladin Seal whose third effect names `judgement`, as vmangos Seals do.
+fn seal(shard: &Standalone, spell_id: u32, family_flags: u64, judgement: u32) {
+    let name = format!("Seal fixture {spell_id}");
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell_id),
+            ("name", &name),
+            ("duration_ms", &600_000),
+            ("gcd_ms", &0),
+            ("family_name", &SPELL_FAMILY_PALADIN),
+            ("family_flags", &family_flags),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell_id, 2)),
+            ("spell_id", &spell_id),
+            ("effect_index", &2u8),
+            ("kind", &A_INERT),
+            ("base_points", &(judgement as i32)),
+            ("target", &T_SELF),
+        ],
+    );
 }

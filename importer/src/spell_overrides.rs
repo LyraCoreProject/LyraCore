@@ -316,25 +316,13 @@ pub struct SpellIdOverride {
     pub name: &'static str,
     /// Mechanic for the control aura instead of the aura's own.
     pub control_mechanic: Option<i32>,
-    /// Flat Seal damage on a synthetic effect in the first free slot.
-    pub seal_damage: Option<i32>,
 }
 
-pub const SPELL_ID_OVERRIDES: &[SpellIdOverride] = &[
-    SpellIdOverride {
-        ids: &[1776, 1777, 8629, 11285, 11286],
-        name: "Gouge",
-        control_mechanic: Some(M_POLY),
-        seal_damage: None,
-    },
-    // The client Dummy magnitude names a spell; the curated Seal marker needs flat damage.
-    SpellIdOverride {
-        ids: &[21082],
-        name: "Seal of the Crusader",
-        control_mechanic: None,
-        seal_damage: Some(20),
-    },
-];
+pub const SPELL_ID_OVERRIDES: &[SpellIdOverride] = &[SpellIdOverride {
+    ids: &[1776, 1777, 8629, 11285, 11286],
+    name: "Gouge",
+    control_mechanic: Some(M_POLY),
+}];
 
 pub fn by_id(id: u32, name: &str) -> Option<&'static SpellIdOverride> {
     SPELL_ID_OVERRIDES
