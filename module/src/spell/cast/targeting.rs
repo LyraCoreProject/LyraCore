@@ -1735,6 +1735,7 @@ pub(super) fn roll_spell_damage(
     points: i32,
     weapon_crit: Option<bool>,
 ) -> SpellDamageRoll {
+    let points = super::judgement::base_points_against(ctx, hdr, target_guid, points);
     let scaled = bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, points as f32, false);
     let is_crit = landed_crit(ctx, hdr, caster_guid, target_guid, weapon_crit);
     let scaled = bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, scaled, 1);
@@ -1899,6 +1900,7 @@ fn apply_damage_effect(
                 remove_seal_auras(ctx, caster_guid);
                 EffectHit::dmg(dealt, absorbed)
             } else {
+                super::judgement::cast_seal_judgement(ctx, caster_guid, target_guid);
                 EffectHit::none()
             }
         }

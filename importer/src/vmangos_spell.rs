@@ -47,6 +47,7 @@ fn source_spell(row: &Row, script_name: &str) -> Result<Spell> {
     let spell = Spell {
         npc_guardian_entry: npc_guardian_entry(row)?,
         follow_up_spell: lyracore_importer::spell_overrides::script_follow_up(script_name),
+        data_script: lyracore_importer::spell_overrides::data_script(script_name),
         icon_id: icon,
         active_icon_id: row.number("activeIconId")?,
         single_target_key: lyracore_shared::spell_custom::single_target_key(family, icon, category),
@@ -340,6 +341,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
             ));
         }
         if spell.follow_up_spell.is_none()
+            && spell.data_script.is_none()
             && !script_name.is_empty()
             && !lyracore_importer::spell_overrides::is_friend_or_foe_script(script_name)
         {

@@ -572,6 +572,26 @@ function = "a_judgement_of_righteousness_raises_the_melee_ability_flag_and_anoth
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_under_seal_of_command_lands_its_judgement_of_command_and_ends_the_seal"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_of_command_deals_its_full_base_damage_to_a_stunned_target"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "holy_percent_damage_done_raises_a_judgement_of_command_as_a_magic_spell"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_judgement_of_command_dummy_casts_its_damage_spell_which_carries_the_command_flag"
+rung = "unit"
+
+[[tests]]
 path = "module/src/native/spell.rs"
 function = "a_log_for_a_further_unit_a_cast_healed_sends_its_heal_log"
 rung = "unit"
@@ -1304,10 +1324,28 @@ symbol = "run_spell_effects"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoAllEffectOnTarget runs ProcDamageAndSpell for a landed Spell without damage (1458), and Spell::prepareDataForTriggerSystem adds PROC_FLAG_ON_TRAP_ACTIVATION for CF_HUNTER_FIRE_TRAP_EFFECTS, CF_HUNTER_FREEZING_TRAP_EFFECT and CF_HUNTER_FROST_TRAP_AURA (792-793). spell_proc_event at 464179081673cfd240f7ffe7f0daf96bca0b5a70 holds one row for 19184, family 9, mask 20."
 
 [[known_gaps]]
-description = "Judgement deals nothing and leaves the Seal on unless the Seal holds A_SEAL, which only Seal of Righteousness and Seal of the Crusader 21082 do. Under Seal of Command (20375, 20915, 20918 to 20920) no Judgement of Command lands. vmangos casts the Seal's Judgement: the Judgement of Command dummy (20425, 20961, 20962, 20967, 20968) casts its damage spell (20467, 20963 to 20966), a melee Spell whose hit raises the melee ability proc flags. The JoR and JoC block of DoAllEffectOnTarget matches only the dummy, which deals no damage, so it changes nothing for Judgement of Command."
+description = "Judgement under Seal of Righteousness (9 Seals: 20154, 21084, 20287 to 20293) or Seal of the Crusader 21082 still deals the Seal's A_SEAL amount instead of casting the Judgement its Seal names. vmangos casts Judgement of Righteousness (20187, 20280 to 20286), whose rank 1 deals 15 holy damage with a 0.144 coefficient where LyraCore deals 108 for Seal of Righteousness 21084, and Judgement of the Crusader 21183, a holy damage-taken Aura where LyraCore deals 20 from a synthetic effect. Seal of Righteousness 20154 names no Judgement, so vmangos casts nothing and keeps the Seal."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_damage_effect"
-evidence = "Source reading, not measured. At d9173eca, spell_paladin.cpp PaladinJudgementOfCommandDummyScript casts the spell its base points name, and Spell.cpp Spell::DoAllEffectOnTarget (1435-1436) forces PROC_FLAG_DEAL_MELEE_ABILITY for a family 10 spell of icon 561 and visual 0. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875: the 5 dummies are family 10, icon 561, visual 0, effect 3; the 5 damage spells are family 0, damage class 2, effect 2. apply_damage_effect deals the A_SEAL total and removes the Seal only when that total is above 0."
+evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectScriptEffect casts CalculateSimpleValue(EFFECT_INDEX_2) of the Seal and removes the Seal. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875: 21084 effect 3 names 20187, whose effect 0 deals base points 14 plus a die of 1, so 15; 21084 effect 0 holds 107, imported as A_SEAL 108; 21082 effect 3 names 21183, aura 14 of holy; 20154 has no effect 3. importer/src/spell_overrides.rs gives 21082 seal_damage 20."
+
+[[known_gaps]]
+description = "A Judgement of Light (20185, 20344 to 20346) or Judgement of Wisdom (20186, 20354, 20355) lands on the target, but its Proc casts its source trigger, the dummy 5373 or 1826, which does nothing. vmangos casts the rank's heal (20267, 20341 to 20343) or mana gain (20268, 20352, 20353) on the attacker who struck the target."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpell replaces the trigger of a CF_PALADIN_JUDGEMENT_OF_WISDOM_LIGHT Aura by rank and has the attacker cast it on itself (1428-1463). spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 5373 and 1826 are one dummy effect with no visual, so does_nothing skips them."
+
+[[known_gaps]]
+description = "Judgement of Justice (20184) lands, but its aura 92 imports as A_FLAG and nothing reads it, so the target can still flee. vmangos SPELL_AURA_PREVENTS_FLEEING stops the fleeing."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Source reading, not measured. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 20184 effect 0 applies aura 92. aura_mod_to_kind maps PreventsFleeing to A_FLAG, and no Module code reads that flag."
+
+[[known_gaps]]
+description = "Judgement of Command (20467, 20963 to 20966) takes only the spell damage bonuses of a magic Spell. vmangos adds the melee bonuses of its damage class after them, MeleeDamageBonusDone and MeleeDamageBonusTaken, and it gives full damage to a target whose stun is still pending, where LyraCore halves it."
+path = "module/src/spell/bonuses.rs"
+symbol = "spell_damage_done_float"
+evidence = "Source reading, not measured. At d9173eca, spell_paladin.cpp PaladinJudgementOfCommandDamageScript applies SpellDamageBonusDone and SpellDamageBonusTaken and tests UNIT_STATE_STUNNED | UNIT_STATE_PENDING_STUNNED; SpellCaster.cpp SpellCaster::CalculateSpellDamage then applies the melee bonuses to a SPELL_DAMAGE_CLASS_MELEE Spell (1245-1259)."
 
 [[known_gaps]]
 description = "The periodic trigger of a Ground Area runs its spell as the unit inside, with no original caster, so what the trigger gives is credited to that unit: the Water Breathing (18733) that Air Bubbles (17441) gives names the unit inside as its caster. vmangos passes the area's caster as the original caster. 4 spells have such a trigger: Frost Trap Aura (13810), Air Bubbles (17441) and Summoning Portal (16136, 16139). Frost Trap Aura's trap activation already raises the area caster's procs."

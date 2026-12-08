@@ -204,6 +204,33 @@ pub fn script_follow_up(script_name: &str) -> Option<u32> {
         .map(|&(_, spell)| spell)
 }
 
+/// A vmangos spell script whose effect the spell import writes as data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataScript {
+    /// `PaladinJudgementOfCommandDummyScript`: effect 0 casts the spell its base points name.
+    CastsBasePointsSpell,
+    /// `PaladinJudgementOfCommandDamageScript`, carried as `CAST_FLAG_JUDGEMENT_OF_COMMAND`.
+    JudgementOfCommandDamage,
+}
+
+const DATA_SCRIPTS: &[(&str, DataScript)] = &[
+    (
+        "spell_paladin_judgement_of_command_damage",
+        DataScript::JudgementOfCommandDamage,
+    ),
+    (
+        "spell_paladin_judgement_of_command_dummy",
+        DataScript::CastsBasePointsSpell,
+    ),
+];
+
+pub fn data_script(script_name: &str) -> Option<DataScript> {
+    DATA_SCRIPTS
+        .iter()
+        .find(|(name, _)| *name == script_name)
+        .map(|&(_, script)| script)
+}
+
 /// A dummy spell a channel's periodic trigger names, and the spell vmangos `Spell::EffectDummy`
 /// casts for it at the channel target: Tame Beast (1515) triggers 13535, which casts 13481.
 const CHANNEL_TARGET_CASTS: &[(u32, u32)] = &[(13535, 13481)];
