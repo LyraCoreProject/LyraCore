@@ -1,0 +1,31 @@
+name: Docs site
+
+# The public site at lyracoreproject.github.io copies its docs pages from this repository when it
+# builds. This starts that build when one of those pages changes on main. The list of published
+# pages is scripts/pull-docs.mjs in LyraCoreProject/LyraCoreProject.github.io.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - packages/README.md
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: docs-site
+  cancel-in-progress: true
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # DOCS_SITE_DEPLOY_TOKEN is a fine-grained token with Actions write access on the site
+      # repository only. The default GITHUB_TOKEN cannot start a workflow in another repository.
+      - name: Start the site's Deploy workflow
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_SITE_DEPLOY_TOKEN }}
+        run: gh workflow run deploy.yml --repo LyraCoreProject/LyraCoreProject.github.io --ref main
