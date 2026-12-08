@@ -204,8 +204,7 @@ pub(crate) fn is_disarmed(ctx: &ReducerContext, unit_guid: u64) -> bool {
     auras_on(ctx, unit_guid).any(|a| a.eff_kind == A_DISARM)
 }
 
-// vmangos SpellAuraDefines.h SPELL_AURA_MOD_CONFUSE and SPELL_AURA_MOD_STUN, which A_CONTROL keeps
-// in p1.
+// vmangos source auras, which A_CONTROL keeps in p1.
 const AURA_MOD_CONFUSE: i32 = 5;
 const AURA_MOD_STUN: i32 = 12;
 

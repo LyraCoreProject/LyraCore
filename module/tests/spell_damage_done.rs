@@ -498,17 +498,8 @@ fn seal(shard: &Standalone, spell_id: u32, family_flags: u64, judgement: u32) {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn learning_the_seal_that_succeeds_another_replaces_it_in_the_book_and_on_the_bar() {
     let (shard, wolf) = stage();
-    shard.insert_row(
-        "game_spell",
-        &[
-            ("spell_id", &FIRST_SEAL),
-            ("name", &"First Seal fixture"),
-            ("duration_ms", &600_000),
-            ("gcd_ms", &0),
-            ("family_name", &SPELL_FAMILY_PALADIN),
-            ("family_flags", &CF_PALADIN_SEALS),
-        ],
-    );
+    // 20154 has no third effect; base points 0 name no Judgement.
+    seal(&shard, FIRST_SEAL, CF_PALADIN_SEALS, 0);
     shard.insert_row(
         "game_spell_chain",
         &[

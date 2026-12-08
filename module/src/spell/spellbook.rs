@@ -114,15 +114,13 @@ fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
 }
 
 /// vmangos `Player::AddSpell`: the spell `spell_id` succeeds leaves the book and the action bar.
-/// vmangos keeps it inactive and refuses its cast; LyraCore forgets it.
 fn replace_book_predecessor(ctx: &ReducerContext, guid: u64, spell_id: u32) -> Option<u32> {
     let replaced = ctx
         .db
         .game_spell_chain()
         .spell_id()
         .find(spell_id)
-        .filter(|chain| chain.rank == 1 && chain.prev_spell != 0 && chain.prev_spell != spell_id)
-        .map(|chain| chain.prev_spell)
+        .and_then(|chain| chain.book_predecessor())
         .filter(|&replaced| knows_spell(ctx, guid, replaced))?;
     let spells = ctx.db.game_player_spell();
     for row in spells
@@ -198,6 +196,23 @@ pub struct SpellChain {
     pub first_spell: u32,
     pub rank: u8,
     pub req_spell: u32,
+}
+
+impl SpellChain {
+    /// The rank a Character needs first. A first rank has none.
+    pub(crate) fn previous_rank(&self) -> u32 {
+        if self.rank == 1 {
+            0
+        } else {
+            self.prev_spell
+        }
+    }
+
+    /// The spell a first rank replaces in the spellbook: a deliberate deviation, docs/schema.md.
+    fn book_predecessor(&self) -> Option<u32> {
+        (self.rank == 1 && self.prev_spell != 0 && self.prev_spell != self.spell_id)
+            .then_some(self.prev_spell)
+    }
 }
 
 #[table(accessor = game_spell_learn, index(accessor = by_parent, btree(columns = [parent_spell])))]

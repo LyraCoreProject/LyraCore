@@ -2702,14 +2702,15 @@ nothing and the Seal stays. A caster holds one Seal at a time, so a new Seal end
 `A_SEAL` marks only Seal of Righteousness's per-swing holy damage. Judgement of Righteousness, a
 magic Spell, raises the melee ability proc flags, as vmangos `Spell::DoAllEffectOnTarget` gives it.
 
-A spell can succeed another in the spellbook, as vmangos `GetSpellBookSuccessorSpellId` reads from
-the client's SkillLineAbility. The importer keeps that link in `game_spell_chain` only where the
-derived ranks cannot: a link into a vmangos `spell_chain` first rank from a spell outside every
-chain becomes that first rank's `prev_spell`, and the row keeps rank 1. Seal of Righteousness 20154
-to 21084 is the one such link. A Character that learns the successor forgets the spell it succeeds
-and its action buttons switch to the successor, with `SMSG_SUPERCEDED_SPELL`; one that already holds
-both does the same at login, as vmangos does at load. vmangos keeps the old spell inactive and
-refuses its cast; LyraCore forgets it.
+Seal of Righteousness 21084 succeeds 20154 in the spellbook, through the client's SkillLineAbility
+forward link that vmangos reads with `GetSpellBookSuccessorSpellId`. As a deliberate deviation,
+`game_spell_chain` stores 20154 as the `prev_spell` of 21084, whose row keeps rank 1; vmangos keeps
+20154 out of every spell chain. The importer does this for a link into a vmangos `spell_chain` first
+rank from a spell outside every chain, and 20154 to 21084 is the only one. A rank-1 row's
+`prev_spell` is no prerequisite rank for a trainer or a profile spell. A Character that learns 21084
+forgets 20154 and its action buttons on 20154 switch to 21084, with `SMSG_SUPERCEDED_SPELL`; one
+that already holds both does the same at login, as vmangos does at load. vmangos keeps 20154
+inactive and refuses its cast instead. The other forward links are a known gap in `trainer_offers`.
 
 The Judgement of Command dummies import as an `E_TRIGGER` of the spell their base points name, and
 their damage spells carry `CAST_FLAG_JUDGEMENT_OF_COMMAND`: half the base damage unless the target

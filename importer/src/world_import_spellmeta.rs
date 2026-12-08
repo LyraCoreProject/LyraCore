@@ -144,9 +144,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     })
 }
 
-/// vmangos `GetSpellBookSuccessorSpellId` links a spell outside every chain to a `spell_chain`
-/// first rank, as Seal of Righteousness 20154 to 21084. The first rank keeps rank 1 and takes the
-/// spell as its `prev_spell`, which the Module reads as the spell it replaces.
+/// Deliberate deviation, docs/schema.md#seal-judgements: 20154 becomes 21084's `prev_spell`.
 fn book_predecessors(
     links: &[(u32, u32)],
     explicit: &std::collections::BTreeMap<u32, (u32, u32, u8, u32)>,
