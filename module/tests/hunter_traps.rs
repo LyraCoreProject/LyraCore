@@ -252,8 +252,8 @@ fn insert_trap(shard: &Standalone) {
             ("type_id", &go_type::TRAP),
             ("display_id", &0),
             ("name", &name),
-            ("data0", &0),
-            ("data1", &0),
+            ("data_0", &0),
+            ("data_1", &0),
         ],
     );
     shard.insert_row(
