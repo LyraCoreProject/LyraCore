@@ -61,6 +61,17 @@ unless `LYRACORE_TEST_BASELINE_WASM` names that Wasm.
 The `debug_accelerate_session_reaper` control is for disposable test instances; its shorter interval
 persists if used on an existing Shard.
 
+What a fixture does not tell you when you write a durable test:
+
+- A fixture row names the published SQL column, where a digit suffix gets an underscore: the field
+  `data0` is the column `data_0`.
+- SpacetimeDB refuses SQL writes to a scheduled table. Stop a schedule with `debug_clear_schedule`,
+  and add a new schedule table to that reducer.
+- `debug_advance_virtual_clock` advances no further than the next 50 ms boundary. Use
+  `debug_advance_roll_batch` for whole 50 ms steps.
+- Most fixtures import no `game_faction_template` rows, so two units read as neutral. A test that
+  needs a friend or an enemy inserts the templates, as `module/tests/party_area_auras.rs` does.
+
 ## Native protocol tier
 
 `.github/workflows/native-host.yml` builds the pinned SpacetimeDB Host extension, then runs the real
