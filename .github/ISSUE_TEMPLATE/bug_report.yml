@@ -7,7 +7,7 @@ body:
       value: |
         Before filing, two things save everyone a round trip:
 
-        - **`docs/quickstart.md` §8** has one troubleshooting entry per known failure mode, keyed to
+        - **`docs/troubleshooting.md`** has one troubleshooting entry per known failure mode, keyed to
           the exact message each one prints. Version mismatches, busy ports, `UNREACHABLE`
           databases, "Unable to connect", and wrong-build clients are all in there.
         - **Security problems do not go here.** Send a private message to a maintainer on the
@@ -32,7 +32,7 @@ body:
     attributes:
       label: Which quickstart step were you on
       description: The section of `docs/quickstart.md` you had reached, or the exact command you ran.
-      placeholder: "§3 Start the stack — ./lyracore dev up"
+      placeholder: "3. Start the Realm — lyracore dev up"
     validations:
       required: true
 

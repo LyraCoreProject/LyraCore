@@ -141,13 +141,13 @@ that are caught.
 
 The local CLI starts this runtime. It builds the Host, publishes the `lyracore` Shard and
 provisions Accounts through the Module. Native data lives in `.lyracore/native-data`. See
-[local setup](./quickstart.md#3-start-the-realm) for process ownership and credential files, and
+[local setup](./local-realm.md#the-operator-identity) for process ownership and credential files, and
 [the native operations guide](./native-operations.md) for deployment.
 
 ### Development reload
 
 `./lyracore dev watch` runs a local Native Host with `LYRACORE_NATIVE_DEV=1`; see
-[the workflow](./quickstart.md#development-reload). The `dev-reload` WASM profile keeps development
+[the workflow](./development-reload.md). The `dev-reload` WASM profile keeps development
 assertions and integer overflow checks, which can stop a reducer where a release build would
 continue. It is not the release configuration.
 

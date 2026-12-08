@@ -69,11 +69,13 @@ chosen. `game_encounter_equip` holds what each creature in the world shows: the 
 and the item entries they came from. A creature takes a choice by weight as it enters the world, or
 none, unless its event data gives it equipment (vmangos `Creature::LoadDefaultEquipment`); it
 chooses again when it takes another template in place, when its event equipment comes off and when a
-relay's `set-equipment` resets it. A template whose choices all weigh 0 then keeps what the creature
-shows, as vmangos `Creature::LoadEquipment` does. A script, Package or Operator `equip_swap`
-replaces what it shows, until one of those choices replaces it again. The CREATE of a creature
-carries the virtual items, each item's display with its class, subclass, inventory type and sheath;
-a change is sent to its viewers as a values update.
+relay's `set-equipment` resets it. While a transform Aura holds a creature, it shows a choice of
+the transform template's equipment, or none, and takes one of its own again as the Aura ends. A
+template whose choices all weigh 0 keeps what the creature shows, as vmangos
+`Creature::LoadEquipment` does. A script, Package or Operator `equip_swap` replaces what it shows,
+until one of those choices replaces it again. The CREATE of a creature carries the virtual items,
+each item's display with its class, subclass, inventory type and sheath; a change is sent to its
+viewers as a values update.
 
 EventAI keeps the published rule's policy enums fieldless. The private
 `game_creature_ai_script_policy` table holds command-list boundaries and event admission policies,
@@ -470,6 +472,13 @@ gathered node stays despawned until it respawns. A chest's `game_corpse_loot_eli
 Characters who opened it since it rolled its loot; a quest row one of them can take keeps the chest
 from despawning at a Loot Release.
 
+A creature corpse whose kill paid a Group keeps one `game_corpse_kill_group` row: the Group and the
+kill's looter. `record_corpse_kill` writes the tagger as the looter, and `apply_group_loot_rules`
+names the round-robin turn or the master looter in its place; under free-for-all, or with fewer than
+two eligible Characters, the tagger stays. `corpse_access` reads the row with the eligibility rows.
+The corpse's loot teardown deletes it. A World Shard reads Group membership from its own
+`game_group_member` rows.
+
 `mount_display_id` carries `UNIT_FIELD_MOUNTDISPLAYID` for both mounted mechanics, and the Module
 decides which one owns it:
 
@@ -490,7 +499,9 @@ and the Auras of up to four spells. `game_creature_spawn` names a spawn's own an
 `game_creature_template` the mount and Auras a spawn takes when it names none.
 `creatures/rest.rs` owns it: a creature takes it as it spawns, loses its stand state, emote state
 and mount as it enters combat, and takes it back when its fight ends and it arrives home. A pet has
-none, and a rest spell that holds no Aura is not cast.
+none, and a rest spell that holds no Aura is not cast. A creature that takes another template in
+place takes that template's Auras only when its spawn names no rest state, and keeps the default
+mount of the template its spawn names.
 
 `game_creature_template.traits` holds the vmangos creature flags the Module reads, as
 `constants::creature_traits` bits. A creature's `game_world_entity` row copies the `ON_UNIT` bits
@@ -1108,6 +1119,10 @@ with no `Spell.dbc` row, so the purchase confirmation does not echo it as a lear
 trainer NPC declares itself with `trainer_type::MOUNTS`.
 
 ### Trainer offering gates (`module/src/trainer.rs`)
+
+An offer whose first taught spell is closed to the Character's race, class or level, found through
+`game_skill_ability.by_spell` and `game_skill_availability`, is not in the list, and its buy answers
+`NotEnoughSkill`.
 
 `game_trainer_spell.required_skill` and `required_skill_value` carry the vmangos `reqskill` and
 `reqskillvalue`. An offer with a `required_skill` is red, and its buy refused, while the Character's
