@@ -1127,6 +1127,11 @@ function = "a_fire_trap_activates_its_hunters_trap_proc_and_a_freezing_trap_does
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "a_traps_area_reaches_a_unit_the_trap_sees_and_the_hunter_does_not"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/spell/ground_area.rs"
 function = "an_area_gives_every_aura_kind_but_a_channels_periodic_trigger"
 rung = "unit"
@@ -1335,14 +1340,20 @@ evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject
 [[known_gaps]]
 description = "Every Hunter Trap reaches 2.5 yd and finds units within 10 yd of its centre. vmangos gives 2.5 yd only to the 12 Hunter Trap templates and the template's radius to any other: of the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), only zzOLDFreezing Trap (TEST) (21750) places another, 178744 with radius 5. A unit whose bounding radius is above 7.1 yd stays out of reach; 15 of 10,534 creature displays are."
 path = "module/src/hunter_trap.rs"
-symbol = "first_enemy"
+symbol = "nearest_enemy"
 evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::Update sets the radius to 2.5 for the 12 Hunter Trap entries and reads goInfo->trap.radius otherwise. spell_template and gameobject_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875; creature_display_info_addon rows of displays in builds <= 5875: 15 of 10,534 have bounding_radius above 7.111."
 
 [[known_gaps]]
-description = "SPELL_EFFECT_SUMMON_OBJECT_SLOT2 (105) places nothing: Battle Standard (22996, 23005) imports as a scripted effect. A spell of SPELL_EFFECT_TRANS_DOOR (50) whose object is a trap places nothing either, as 6 spells do, such as Throw Proximity Bomb (3823) and Invis Placing Bear Trap (9478). vmangos places each object and runs the trap's own update."
+description = "A Hunter Trap stands at the Hunter's height wherever it lands, so on a slope or a step it floats above the ground or sinks into it. vmangos casts the collision ray from half the Hunter's height and drops the point to the ground."
+path = "module/src/hunter_trap.rs"
+symbol = "in_front"
+evidence = "Source reading, not measured. At d9173eca, Object.cpp WorldObject::MovePositionToFirstCollision (2146-2210) raises the ray by GetCollisionHeight, calls UpdateAllowedPositionZ for the destination and steps back toward the caster until the height difference is within ATTACK_DISTANCE. in_front casts the ray at the Hunter's z and keeps that z."
+
+[[known_gaps]]
+description = "SPELL_EFFECT_SUMMON_OBJECT_SLOT2 (105) places nothing: Battle Standard (22996, 23005) imports as a scripted effect. A spell of SPELL_EFFECT_TRANS_DOOR (50) whose object is a trap places nothing either, as 7 spells do, such as Throw Proximity Bomb (3823), Invis Placing Bear Trap (9478) and Toss Stink Bomb (24706). vmangos places each object and runs the trap's own update."
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
-evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectSummonObject handles 104 and 105 and Spell::EffectTransmitted handles 50. instant_effect_to_kind maps 105 to E_SCRIPTED, and summoning_ritual::place places only a summoning ritual. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry: 2 spells with effect 105, and 6 with effect 50 whose misc value names a type 6 gameobject_template."
+evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectSummonObject handles 104 and 105 and Spell::EffectTransmitted handles 50. instant_effect_to_kind maps 105 to E_SCRIPTED, and summoning_ritual::place places only a summoning ritual. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry: 2 spells with effect 105, and 7 with effect 50 in any slot whose misc value in that slot names a type 6 gameobject_template."
 
 [[known_gaps]]
 description = "Judgement deals nothing and leaves the Seal on unless the Seal holds A_SEAL, which only Seal of Righteousness and Seal of the Crusader 21082 do. Under Seal of Command (20375, 20915, 20918 to 20920) no Judgement of Command lands. vmangos casts the Seal's Judgement: the Judgement of Command dummy (20425, 20961, 20962, 20967, 20968) casts its damage spell (20467, 20963 to 20966), a melee Spell whose hit raises the melee ability proc flags. The JoR and JoC block of DoAllEffectOnTarget matches only the dummy, which deals no damage, so it changes nothing for Judgement of Command."

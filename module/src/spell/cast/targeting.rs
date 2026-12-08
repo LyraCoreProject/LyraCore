@@ -226,6 +226,8 @@ pub(crate) fn faction_target_violation(
     None
 }
 
+/// `sight_from_dest` checks an area's line of sight from `dest`, as vmangos does from the trap
+/// that casts a Hunter Trap's spell.
 pub(crate) fn select_targets(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -233,6 +235,7 @@ pub(crate) fn select_targets(
     e: &SpellEffect,
     dest: Option<(f32, f32, f32)>,
     hdr: &Spell,
+    sight_from_dest: bool,
 ) -> Vec<u64> {
     // A Ground Area reaches its units through its own pass: see `spell::ground_area`.
     if crate::spell::ground_area::places_area(e) {
@@ -282,8 +285,10 @@ pub(crate) fn select_targets(
             };
             let r2 = radius * radius;
             let want_enemy = matches!(e.target, T_AREA_ENEMY | T_CHAIN_ENEMY);
-            let seen_from =
-                (e.target != T_CHAIN_ENEMY).then(|| crate::world::position(ctx, &caster).point());
+            let seen_from = (e.target != T_CHAIN_ENEMY).then(|| match dest {
+                Some(at) if sight_from_dest => at,
+                _ => crate::world::position(ctx, &caster).point(),
+            });
 
             let units: Vec<WorldEntity> =
                 crate::helpers::area_candidates(ctx, a_map, a_inst, ax, ay, radius)
@@ -425,7 +430,7 @@ pub(crate) fn queued_strike_chain(
         target: T_CHAIN_ENEMY,
         ..chain
     };
-    select_targets(ctx, attacker_guid, victim_guid, &chain, None, strike)
+    select_targets(ctx, attacker_guid, victim_guid, &chain, None, strike, false)
         .into_iter()
         .filter(|&unit| unit != victim_guid)
         .collect()

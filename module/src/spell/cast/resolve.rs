@@ -392,8 +392,10 @@ impl CastOrigin {
         }
     }
 
+    /// vmangos `Spell::CheckCast` lets a dead caster cast a triggered spell without a triggering
+    /// Aura, as a trap's owner does; its effects on the caster, such as a Ground Area, land.
     fn allows_dead_self(self) -> bool {
-        matches!(self, Self::DeadCreatureCallbackTriggered)
+        matches!(self, Self::DeadCreatureCallbackTriggered | Self::Trap)
     }
 
     fn is_completion(self) -> bool {
@@ -925,7 +927,16 @@ impl<'a> CastTargets<'a> {
         dest: Option<(f32, f32, f32)>,
     ) -> Vec<u64> {
         let (ctx, caster_guid, spell) = (self.ctx, self.caster_guid, self.spell);
-        let hits = select_targets(ctx, caster_guid, target_guid, e, dest, &spell.header);
+        let from_trap = matches!(self.origin, CastOrigin::Trap);
+        let hits = select_targets(
+            ctx,
+            caster_guid,
+            target_guid,
+            e,
+            dest,
+            &spell.header,
+            from_trap,
+        );
         let Some(cap) = affected_target_cap(spell.header.max_affected_targets, e) else {
             return hits;
         };

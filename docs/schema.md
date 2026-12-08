@@ -1327,8 +1327,9 @@ cache and the nav cell cache, and reads nothing once the last trap goes. Each pa
   owner may harm it, and it is in combat or hostile to the owner. A Character's trap springs on a
   Character, or a unit a Character controls, only while the owner is flagged for PvP or duels it.
 - The owner casts the template's `game_gameobject_trap.spell_id` at that unit as a Triggered Cast
-  from a trap. An effect of that spell that is not single-target centres on the trap. The trap
-  then goes: every Hunter Trap template has one charge.
+  from a trap, dead or alive. An effect of that spell that is not single-target centres on the
+  trap and reaches only units in sight of the trap. The trap then goes: every Hunter Trap template
+  has one charge.
 - The spell's hits raise Procs only for a fire trap effect or Frost Trap Aura, as vmangos
   `Spell::prepareDataForTriggerSystem` allows a spell a GameObject casts. Its hits that deal no
   damage raise `PROC_FLAG_ON_TRAP_ACTIVATION`, which Entrapment reads.

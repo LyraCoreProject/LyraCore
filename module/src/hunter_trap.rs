@@ -178,23 +178,14 @@ pub fn spring_hunter_traps(ctx: &ReducerContext, _schedule: HunterTrapSchedule) 
 
 fn run_pass(ctx: &ReducerContext) {
     let now = crate::time::now(ctx);
-    let mut ids: Vec<u64> = ctx
-        .db
-        .game_hunter_trap()
-        .iter()
-        .map(|trap| trap.id)
-        .collect();
-    ids.sort_unstable();
-    for id in ids {
-        // A cast an earlier trap sprang may have placed or removed this one.
-        let Some(trap) = ctx.db.game_hunter_trap().id().find(id) else {
-            continue;
-        };
+    let mut traps: Vec<HunterTrap> = ctx.db.game_hunter_trap().iter().collect();
+    traps.sort_unstable_by_key(|trap| trap.id);
+    for trap in traps {
         let Some((owner, object)) = standing(ctx, &trap, now) else {
             remove(ctx, &trap);
             continue;
         };
-        if let Some(unit) = first_enemy(ctx, &owner, &object) {
+        if let Some(unit) = nearest_enemy(ctx, &owner, &object) {
             spring(ctx, &owner, &object, unit.guid);
             remove(ctx, &trap);
         }
@@ -225,7 +216,7 @@ fn standing(
 
 /// vmangos `UnitLastSearcher` with `HunterTrapTargetSelectorCheck`: the nearest unit that may
 /// spring the trap.
-fn first_enemy(
+fn nearest_enemy(
     ctx: &ReducerContext,
     owner: &WorldEntity,
     object: &GameObject,
@@ -240,7 +231,6 @@ fn first_enemy(
         SEARCH_YD,
     )
     .into_iter()
-    .filter(|unit| springs_on(ctx, owner, owner_combatant, unit))
     .filter_map(|unit| {
         let gap = gap_to(ctx, object, &unit);
         // vmangos `HunterTrapTargetSelectorCheck` gives a totem a third of the trap's reach.
@@ -251,6 +241,7 @@ fn first_enemy(
         };
         (gap <= reach).then_some((gap, unit))
     })
+    .filter(|(_, unit)| springs_on(ctx, owner, owner_combatant, unit))
     .min_by(|(a, _), (b, _)| a.total_cmp(b))
     .map(|(_, unit)| unit)
 }

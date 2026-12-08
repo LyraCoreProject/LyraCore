@@ -6,7 +6,7 @@ use lyracore_shared::constants::go_type;
 use lyracore_shared::spatial::{grid_cell, grid_cell_id};
 use lyracore_shared::spell::taxonomy::{
     A_INERT, A_PERIODIC_DAMAGE, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES,
-    E_PLACE_TRAP, P_GAMEOBJECT_ENTRY, T_SELF, T_TARGET_ENEMY,
+    E_PLACE_TRAP, P_GAMEOBJECT_ENTRY, T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
 };
 use support::{number, Field, Row, Standalone};
 
@@ -36,6 +36,8 @@ const PERIOD_MS: u32 = 3_000;
 const ONE_PASS_TICKS: &str = "3";
 const PAST_SHORT_EXPIRY_TICKS: &str = "25";
 const AWAY_YD: f32 = 40.0;
+const AREA_RADIUS_YD: f32 = 8.0;
+const WALL_YD: f32 = 3.0;
 const CHARACTER_FACTION: u32 = 9_201;
 const WOLF_FACTION: u32 = 9_202;
 
@@ -145,6 +147,34 @@ fn a_fire_trap_activates_its_hunters_trap_proc_and_a_freezing_trap_does_not() {
              effect or Frost Trap Aura, family flags {family_flags:#x}"
         );
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_traps_area_reaches_a_unit_the_trap_sees_and_the_hunter_does_not() {
+    let (shard, wolf) = stage("hunter-trap-sight");
+    let trap_effect = packed_spell_effect_id(TRAP_EFFECT, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET target = {T_AREA_ENEMY}, radius_yd = {AREA_RADIUS_YD} \
+         WHERE id = {trap_effect}"
+    ));
+    place_trap(&shard, PLACE_TRAP);
+    let (_, at) = placed_trap(&shard);
+    // A wall stands between the Hunter and the trap.
+    move_unit(&shard, CHARACTER, (at.0 + 2.0 * WALL_YD, at.1));
+    shard.assert_call(
+        "debug_raise_wall",
+        &[&CHARACTER.to_string(), &(-WALL_YD).to_string()],
+    );
+
+    move_unit(&shard, wolf, (at.0, at.1));
+    shard.assert_call("debug_advance_roll_batch", &[ONE_PASS_TICKS]);
+
+    assert_eq!(
+        auras(&shard, wolf, TRAP_EFFECT).len(),
+        1,
+        "vmangos SpellNotifierCreatureAndPlayer checks sight from the trap that casts"
+    );
 }
 
 fn stage(name: &str) -> (Standalone, u64) {
