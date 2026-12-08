@@ -67,7 +67,7 @@ pub(crate) use control::{
     pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, spell_control,
     spell_is_harmful,
 };
-pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, is_taunt_aura};
+pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, holds_stun_aura, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
 pub(crate) use effects::{
     absorb_incoming, arm_spell_retaliation, dispel_target, holds_something_to_dispel,
@@ -107,7 +107,7 @@ pub(crate) use spell_modifier::{
 };
 pub(crate) use spellbook::{
     apply_starting_passives, first_rank, forget_spell, knows_spell, learn_from_effect, learn_spell,
-    learn_spell_with_dependents, strip_spell_auras,
+    learn_spell_with_dependents, replace_book_predecessors, strip_spell_auras,
 };
 
 pub(crate) use tables::{

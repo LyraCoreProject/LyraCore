@@ -63,7 +63,8 @@ pub(crate) fn talent_points(ctx: &ReducerContext, guid: u64, level: u32) {
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
-pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32) {
+/// `replaced` is the spell `spell` took the place of in the spellbook.
+pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32, replaced: Option<u32>) {
     if !super::has_world_session(ctx, guid) {
         return;
     }
@@ -77,13 +78,17 @@ pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32) {
             row.attributes & lyracore_shared::spell::taxonomy::SPELL_ATTR_PASSIVE == 0
                 && row.power_type == 0
         });
-    let previous = (!ranks_stack)
-        .then(|| ctx.db.game_spell_chain().spell_id().find(spell))
-        .flatten()
-        .map(|row| row.prev_spell)
-        .filter(|previous| {
-            *previous != 0 && *previous != spell && crate::spell::knows_spell(ctx, guid, *previous)
-        });
+    let previous = replaced.or_else(|| {
+        (!ranks_stack)
+            .then(|| ctx.db.game_spell_chain().spell_id().find(spell))
+            .flatten()
+            .map(|row| row.prev_spell)
+            .filter(|previous| {
+                *previous != 0
+                    && *previous != spell
+                    && crate::spell::knows_spell(ctx, guid, *previous)
+            })
+    });
     let message = match previous {
         Some(old) => ServerOpcodeMessage::SMSG_SUPERCEDED_SPELL(SMSG_SUPERCEDED_SPELL {
             // Build 5875 expects old then new; the generated field names are reversed.

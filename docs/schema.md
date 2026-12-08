@@ -2698,11 +2698,20 @@ nothing and the Seal stays. A caster holds one Seal at a time, so a new Seal end
 `A_SEAL` marks only Seal of Righteousness's per-swing holy damage. Judgement of Righteousness, a
 magic Spell, raises the melee ability proc flags, as vmangos `Spell::DoAllEffectOnTarget` gives it.
 
+A spell can succeed another in the spellbook, as vmangos `GetSpellBookSuccessorSpellId` reads from
+the client's SkillLineAbility. The importer keeps that link in `game_spell_chain` only where the
+derived ranks cannot: a link into a vmangos `spell_chain` first rank from a spell outside every
+chain becomes that first rank's `prev_spell`, and the row keeps rank 1. Seal of Righteousness 20154
+to 21084 is the one such link. A Character that learns the successor forgets the spell it succeeds
+and its action buttons switch to the successor, with `SMSG_SUPERCEDED_SPELL`; one that already holds
+both does the same at login, as vmangos does at load. vmangos keeps the old spell inactive and
+refuses its cast; LyraCore forgets it.
+
 The Judgement of Command dummies import as an `E_TRIGGER` of the spell their base points name, and
 their damage spells carry `CAST_FLAG_JUDGEMENT_OF_COMMAND`: half the base damage unless the target
-is stunned, then the spell damage bonuses of a magic Spell. `DATA_SCRIPTS`
-(`importer/src/spell_overrides.rs`) binds both by vmangos script name, so neither is a
-`spells.script` finding.
+holds a stun Aura (Gouge's, under the Polymorph mechanic, counts), then the spell damage bonuses of
+a magic Spell. `DATA_SCRIPTS` (`importer/src/spell_overrides.rs`) binds both by vmangos script name,
+so neither is a `spells.script` finding.
 
 ### Follow-up casts
 

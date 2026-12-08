@@ -13,8 +13,7 @@ const CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS: u64 = 0x0000_0400;
 // vmangos reads a Seal's Judgement from its third effect, EFFECT_INDEX_2.
 const JUDGEMENT_EFFECT_INDEX: u8 = 2;
 
-/// vmangos `Spell::EffectScriptEffect` for Judgement: the caster's Seal ends and the caster casts
-/// the Judgement the Seal names at the target. Without such a Seal nothing happens.
+/// vmangos `Spell::EffectScriptEffect`: Judgement ends the Seal and casts the spell it names.
 pub(super) fn cast_seal_judgement(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(target)) = (
@@ -73,8 +72,7 @@ fn seal_judgement(ctx: &ReducerContext, spell_id: u32) -> Option<u32> {
         .filter(|&judgement| judgement > 1)
 }
 
-/// vmangos `PaladinJudgementOfCommandDamageScript` halves the base damage against a target that is
-/// not stunned.
+/// vmangos `PaladinJudgementOfCommandDamageScript`: half base damage unless the target is stunned.
 pub(super) fn base_points_against(
     ctx: &ReducerContext,
     hdr: &Spell,
@@ -83,6 +81,7 @@ pub(super) fn base_points_against(
 ) -> i32 {
     if hdr.cast_flags & CAST_FLAG_JUDGEMENT_OF_COMMAND != 0
         && !crate::spell::is_stunned(ctx, target_guid)
+        && !crate::spell::holds_stun_aura(ctx, target_guid)
     {
         points / 2
     } else {

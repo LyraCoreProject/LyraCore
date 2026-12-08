@@ -592,6 +592,11 @@ function = "a_new_seal_ends_the_seal_the_caster_holds"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_of_command_counts_gouge_as_a_stun"
+rung = "durable_module"
+
+[[tests]]
 path = "importer/src/spell.rs"
 function = "a_judgement_of_command_dummy_casts_its_damage_spell_which_carries_the_command_flag"
 rung = "unit"

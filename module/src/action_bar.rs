@@ -14,6 +14,9 @@ pub struct CreateinfoAction {
     pub action_type: u8,
 }
 
+// vmangos ACTION_BUTTON_SPELL.
+pub(crate) const ACTION_BUTTON_SPELL: u8 = 0;
+
 #[table(accessor = game_player_action, public, index(accessor = by_character, btree(columns = [character_guid])))]
 pub struct PlayerAction {
     #[primary_key]
