@@ -53,7 +53,7 @@ GitHub.
 
 ## 4. Match known failures
 
-[`docs/quickstart.md` §8](./quickstart.md#8-troubleshooting) has one entry per known failure, keyed
+[`docs/troubleshooting.md`](./troubleshooting.md) has one entry per known failure, keyed
 to the message it prints. If the symptom matches an entry, give the person its fix and go to step 7.
 
 ## 5. Investigate

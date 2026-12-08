@@ -38,7 +38,7 @@ needs their own hands or says to hand back.
 
 ## 1. Set up
 
-1. Install the prerequisites in [`docs/quickstart.md` §1](../../../docs/quickstart.md#1-prerequisites)
+1. Install the prerequisites in [`docs/requirements.md`](../../../docs/requirements.md)
    (WSL2 on Windows: [`docs/windows.md`](../../../docs/windows.md)).
    `python3 -c 'import tomllib'` must succeed; the conformance scripts need it.
 2. Authenticate GitHub: `gh auth status`. When `gh` is missing or signed out, stop and ask the

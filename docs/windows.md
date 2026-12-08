@@ -21,7 +21,7 @@ Restart Windows if it asks. Open **Ubuntu** from the Start menu and create your 
 
 ## 2. Keep the checkout in the Linux file system
 
-In **Ubuntu**, install the [Ubuntu prerequisites](quickstart.md#ubuntu-2404) and run the installer
+In **Ubuntu**, install the [Ubuntu requirements](requirements.md#ubuntu-2404) and run the installer
 from your Linux home directory, so the checkout is `~/LyraCore`. Do not clone under `/mnt/c/...`
 and do not clone with Git for Windows. Builds on the Windows drive are much slower, and Linux file
 permissions do not work there. Microsoft
@@ -29,7 +29,7 @@ permissions do not work there. Microsoft
 this kind of project.
 
 Then start the Realm and create an Account as the quickstart shows, from
-[§3](quickstart.md#3-start-the-realm).
+[step 3](quickstart.md#3-start-the-realm).
 
 ## 3. Connect the client on Windows
 
@@ -73,5 +73,5 @@ A VPN or a custom `.wslconfig` can stop the forwarding of `127.0.0.1`. On Window
 `networkingMode=mirrored` under `[wsl2]` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown`
 in **PowerShell** and start Ubuntu again.
 
-The [quickstart troubleshooting](quickstart.md#8-troubleshooting) covers the other failures. They
+The [troubleshooting page](troubleshooting.md) covers the other failures. They
 are the same on WSL.

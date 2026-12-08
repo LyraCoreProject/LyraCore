@@ -2,7 +2,7 @@
 
 This how-to covers the importer: how world content and client data reach a Realm's Shard, what each
 pass checks, and what the seeded fixture contains. The everyday path is `./lyracore import`; the
-[quickstart](./quickstart.md#getting-the-real-world) covers it. Use the commands below to run one
+[Importing the world](./importing-the-world.md) covers it. Use the commands below to run one
 stage at a time or to inspect a dry run. Why the repository ships tools and no data is recorded in
 [ADR 0001](./adr/0001-ship-tools-not-data.md),
 [ADR 0003](./adr/0003-parse-world-data-never-execute.md) and

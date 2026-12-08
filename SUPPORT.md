@@ -8,7 +8,7 @@ and no hosted service.
 | Your situation | Where to look |
 |---|---|
 | You cloned it and want a running realm | [`docs/quickstart.md`](./docs/quickstart.md): prerequisites, `./lyracore dev up`, accounts, `realmlist.wtf` and LAN play. |
-| The stack does not start, a port is busy, `doctor` complains, or the client does not connect | [`docs/quickstart.md` §8](./docs/quickstart.md#8-troubleshooting), one entry per failure with the message it prints. |
+| The stack does not start, a port is busy, `doctor` complains, or the client does not connect | [`docs/troubleshooting.md`](./docs/troubleshooting.md), one entry per failure with the message it prints. |
 | What a CLI command does, and whether it is safe | The [CLI command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md) in the `lyracore-cli` repository. |
 | How the server works | [`docs/architecture.md`](./docs/architecture.md). |
 | You want to change something | [`CONTRIBUTING.md`](./CONTRIBUTING.md). |

@@ -9,6 +9,12 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [CODING_STANDARDS.md](../CODING_STANDARDS.md) | Reference | You implement, refactor or review code, or run the comment review |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Reference | You file an issue or open a pull request (issue shape, what gets in) |
 | [quickstart.md](./quickstart.md) | How-to | You set up a local Realm and connect a client |
+| [requirements.md](./requirements.md) | Reference | The installer or `doctor` reports something missing, or you set up by hand |
+| [importing-the-world.md](./importing-the-world.md) | How-to | You replace the fixture with the imported world |
+| [development-reload.md](./development-reload.md) | How-to | You change Module code while a client stays connected |
+| [lan-play.md](./lan-play.md) | How-to | A client on another machine connects, or you weigh exposing a port |
+| [local-realm.md](./local-realm.md) | Reference | You run, update or check a local Realm, or need its files and Operator identity |
+| [troubleshooting.md](./troubleshooting.md) | Runbook | `doctor` fails, or the client does not connect or log in |
 | [windows.md](./windows.md) | How-to | You run the Realm in WSL2 on Windows |
 | [triage.md](./triage.md) | Runbook | An agent helps a user diagnose a local problem |
 | [danger-zones.md](./danger-zones.md) | Reference, authority | You change a schema, publish, or touch a §1 trap |

@@ -21,7 +21,7 @@ env:
   SPACETIME_VERSION: 2.14.0
   SCENARIO: two_character_visibility
 
-# Follows docs/quickstart.md section 1 with no dependency cache, so the times are cold.
+# Follows docs/requirements.md with no dependency cache, so the times are cold.
 jobs:
   clean-machine:
     name: ${{ matrix.os }}

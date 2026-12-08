@@ -44,7 +44,7 @@ downloads the current SQLite snapshot from [vmangos](https://github.com/vmangos/
 GitHub's asset digest, and checks its Source Profile before import. It records the actual source
 commit and combines the world data with the remaining catalogues and geometry from your client.
 
-See the [detailed import instructions](./docs/quickstart.md#getting-the-real-world) for what
+See the [detailed import instructions](./docs/importing-the-world.md) for what
 the import loads and how long it takes.
 
 ## Can I use my existing client?
