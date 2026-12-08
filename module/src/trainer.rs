@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use lyracore_shared::race_class::{mask_admits, ZeroMask};
 use lyracore_shared::trainer::{
     is_primary_first_rank, is_primary_profession_line, offering_known, offering_state,
     OfferingGates, OfferingState, TrainerRefusal,
@@ -8,7 +9,10 @@ use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{
     game_character, game_creature_template, game_player_skill, game_spell, game_spell_chain,
-    game_spell_effect, game_world_entity, spell::spellbook::game_player_spell, WorldEntity,
+    game_spell_effect, game_world_entity,
+    skilldata::{game_skill_ability, game_skill_availability, SkillAbility},
+    spell::spellbook::game_player_spell,
+    WorldEntity,
 };
 
 pub(crate) fn refused(refusal: TrainerRefusal, detail: &str) -> TrainerRefusal {
@@ -143,6 +147,50 @@ impl Trainee {
             },
         }
     }
+}
+
+/// SkillRaceClassInfo flag `ABILITY_SKILL_NONTRAINABLE`.
+const SKILL_NOT_TRAINABLE: i32 = 0x100;
+
+/// vmangos `Player::IsSpellFitByClassAndRace`: race, class and the skill line's minimum level.
+pub(crate) fn open_to_learner(
+    ctx: &ReducerContext,
+    learner: &WorldEntity,
+    taught_spell: u32,
+) -> bool {
+    let by_spell = ctx.db.game_skill_ability().by_spell();
+    let mut abilities = by_spell.filter(taught_spell).peekable();
+    if abilities.peek().is_none() {
+        return true;
+    }
+    let (race, class) = (learner.race(), learner.class());
+    admitting_line(abilities, race, class).is_some_and(|line| {
+        !ctx.db
+            .game_skill_availability()
+            .by_skill_line()
+            .filter(line)
+            .any(|info| {
+                (info.flags & SKILL_NOT_TRAINABLE != 0
+                    || i64::from(learner.level) < i64::from(info.min_level))
+                    && mask_admits(info.race_mask, race, ZeroMask::AdmitsNone)
+                    && mask_admits(info.class_mask, class, ZeroMask::AdmitsNone)
+            })
+    })
+}
+
+// vmangos judges by the first row admitting both, in SkillLineAbility id order.
+fn admitting_line(
+    abilities: impl Iterator<Item = SkillAbility>,
+    race: u8,
+    class: u8,
+) -> Option<u32> {
+    abilities
+        .filter(|ability| {
+            mask_admits(ability.race_mask, race, ZeroMask::AdmitsAll)
+                && mask_admits(ability.class_mask, class, ZeroMask::AdmitsAll)
+        })
+        .min_by_key(|ability| ability.id)
+        .map(|ability| ability.skill_line)
 }
 
 pub(crate) fn trainer_buy_check(
@@ -580,6 +628,12 @@ pub(crate) fn apply_trainer_buy(
     let is_weapon_learn =
         profession_line != 0 && crate::skill::is_combat_skill_line(profession_line);
     let learn_targets = learn_targets(ctx, spell_id);
+    if !open_to_learner(ctx, &caster, learn_targets[0]) {
+        return Err(refused(
+            TrainerRefusal::ClosedToCharacter,
+            "closed to the buyer's race, class or level",
+        ));
+    }
     let grant = if crate::skill::is_riding_skill_line(profession_line) {
         if ctx
             .db
@@ -629,9 +683,9 @@ pub(crate) fn apply_trainer_buy(
             TrainerRefusal::NotEnoughMoney => {
                 format!("not enough money (need {cost})")
             }
-            TrainerRefusal::Unavailable | TrainerRefusal::NotOffered => {
-                "purchase gate refused the buy".to_string()
-            }
+            TrainerRefusal::Unavailable
+            | TrainerRefusal::NotOffered
+            | TrainerRefusal::ClosedToCharacter => "purchase gate refused the buy".to_string(),
         };
         return Err(refused(refusal, &detail));
     }
@@ -674,6 +728,27 @@ mod tests {
         assert_eq!(learn_kind(E_SCRIPTED, T_SELF), E_SCRIPTED);
         assert_eq!(learn_kind(E_SCRIPTED, T_TARGET_ANY), E_SCRIPTED);
         assert_eq!(learn_kind(E_LEARN_SPELL, T_SELF), E_LEARN_SPELL);
+    }
+
+    #[test]
+    fn the_lowest_ability_row_admitting_race_and_class_names_the_skill_line() {
+        let row = |id, skill_line, race_mask, class_mask| SkillAbility {
+            id,
+            spell_id: 1,
+            skill_line,
+            race_mask,
+            class_mask,
+            min_skill: 0,
+            acquire_method: 0,
+            gray: 0,
+            green: 0,
+            training_points: 0,
+        };
+        let rows = || [row(9, 30, 0, 0), row(2, 10, 0b10, 0), row(5, 20, 0b1, 0b1)].into_iter();
+        assert_eq!(admitting_line(rows(), 2, 1), Some(10));
+        assert_eq!(admitting_line(rows(), 1, 1), Some(20));
+        assert_eq!(admitting_line(rows(), 1, 8), Some(30));
+        assert_eq!(admitting_line(rows().skip(1), 3, 1), None);
     }
 
     #[test]
