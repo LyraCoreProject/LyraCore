@@ -823,7 +823,7 @@ fn a_trainer_lists_and_sells_each_race_only_the_spells_it_can_learn() {
         &shard,
         &npc,
         STARSHARDS,
-        TrainerRefusal::WrongRaceOrClass.as_tag(),
+        TrainerRefusal::ClosedToCharacter.as_tag(),
     );
     assert!(!knows(&shard, taught(STARSHARDS)));
     buy(&shard, &npc, PRAYER);
@@ -872,6 +872,45 @@ fn a_trainer_hides_a_weapon_the_class_cannot_use_or_may_not_train() {
     }
 
     set_race_and_class(&shard, ORC, WARRIOR);
+    assert_eq!(listed_among(&mut wire, &npc, &[OFFER]), [OFFER]);
+    buy(&shard, &npc, OFFER);
+    assert!(knows(&shard, TAUGHT));
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_trainer_hides_an_offer_below_its_skill_lines_minimum_level() {
+    // Feral Combat opens to a Druid at level 10.
+    const FERAL_COMBAT: u32 = 134;
+    const DRUIDS: u32 = 0b100_0000_0000;
+    const EVERY_RACE: u32 = 0xFF;
+    const MINIMUM_LEVEL: u32 = 10;
+    const DRUID: u8 = 11;
+    const OFFER: u32 = 5_092_501;
+    const TAUGHT: u32 = 5_092_502;
+    let (shard, npc) = fixture("trainer-skill-minimum-level");
+    taught_offer(&shard, OFFER, TAUGHT);
+    skill_ability(&shard, OFFER, TAUGHT, FERAL_COMBAT, (0, DRUIDS));
+    shard.insert_row(
+        "game_skill_availability",
+        &[
+            ("id", &OFFER),
+            ("skill_line", &FERAL_COMBAT),
+            ("race_mask", &EVERY_RACE),
+            ("class_mask", &DRUIDS),
+            ("min_level", &MINIMUM_LEVEL),
+        ],
+    );
+    let mut wire = open_world(&shard);
+    shard.assert_call("debug_set_level", &["1", "9"]);
+    set_race_and_class(&shard, NIGHT_ELF, DRUID);
+
+    assert!(listed_among(&mut wire, &npc, &[OFFER]).is_empty());
+    refused_crafted_buy(&shard, &mut wire, &npc, OFFER);
+    assert!(!knows(&shard, TAUGHT));
+
+    shard.assert_call("debug_set_level", &["1", "10"]);
+    set_race_and_class(&shard, NIGHT_ELF, DRUID);
     assert_eq!(listed_among(&mut wire, &npc, &[OFFER]), [OFFER]);
     buy(&shard, &npc, OFFER);
     assert!(knows(&shard, TAUGHT));
