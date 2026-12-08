@@ -1,0 +1,223 @@
+diff --git i/.lyracore-patched/cranelift-codegen/Cargo.toml w/.lyracore-patched/cranelift-codegen/Cargo.toml
+index 2681e05..157c956 100644
+--- i/.lyracore-patched/cranelift-codegen/Cargo.toml
++++ w/.lyracore-patched/cranelift-codegen/Cargo.toml
+@@ -72,7 +72,7 @@ host-arch = []
+ incremental-cache = [
+     "enable-serde",
+     "postcard",
+-    "sha2",
++    "blake3",
+ ]
+ isle-errors = ["cranelift-isle/fancy-errors"]
+ pulley = [
+@@ -103,6 +103,10 @@ features = ["std"]
+ optional = true
+ default-features = false
+ 
++[dependencies.blake3]
++version = "1.8.2"
++optional = true
++
+ [dependencies.bumpalo]
+ version = "3"
+ 
+diff --git i/.lyracore-patched/cranelift-codegen/src/incremental_cache.rs w/.lyracore-patched/cranelift-codegen/src/incremental_cache.rs
+index 9b9d935..9c513a8 100644
+--- i/.lyracore-patched/cranelift-codegen/src/incremental_cache.rs
++++ w/.lyracore-patched/cranelift-codegen/src/incremental_cache.rs
+@@ -164,26 +164,26 @@ impl<'a> CacheKey<'a> {
+ /// Since computing the `CacheKey` is a bit expensive, it should be done as least as possible.
+ pub fn compute_cache_key(isa: &dyn TargetIsa, func: &Function) -> CacheKeyHash {
+     use core::hash::{Hash as _, Hasher};
+-    use sha2::Digest as _;
+ 
+-    struct Sha256Hasher(sha2::Sha256);
++    // A hit is trusted without comparing functions, so the digest must resist collisions.
++    // BLAKE3 over one buffer is several times faster than SHA-256 fed field by field.
++    struct Bytes(Vec<u8>);
+ 
+-    impl Hasher for Sha256Hasher {
++    impl Hasher for Bytes {
+         fn finish(&self) -> u64 {
+-            panic!("Sha256Hasher doesn't support finish!");
++            panic!("the cache key hasher doesn't support finish!");
+         }
+         fn write(&mut self, bytes: &[u8]) {
+-            self.0.update(bytes);
++            self.0.extend_from_slice(bytes);
+         }
+     }
+ 
+     let cache_key = CacheKey::new(isa, func);
+ 
+-    let mut hasher = Sha256Hasher(sha2::Sha256::new());
++    let mut hasher = Bytes(Vec::with_capacity(16 * 1024));
+     cache_key.hash(&mut hasher);
+-    let hash: [u8; 32] = hasher.0.finalize().into();
+ 
+-    CacheKeyHash(hash)
++    CacheKeyHash(*blake3::hash(&hasher.0).as_bytes())
+ }
+ 
+ /// Given a function that's been successfully compiled, serialize it to a blob that the caller may
+diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs
+index 0528276..19df091 100644
+--- i/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs
++++ w/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs
+@@ -1349,7 +1349,10 @@ pub(crate) struct WasmEntities {
+ 
+     /// Map from a defined Wasm function index to its associated function
+     /// reference in the Cranelift function we are building.
+-    pub(crate) defined_func_refs: SecondaryMap<DefinedFuncIndex, PackedOption<ir::FuncRef>>,
++    ///
++    /// A hash map, because a dense map grows to the highest callee index in every function:
++    /// in a Module of 200,000 functions that zeroes most of a megabyte per function.
++    pub(crate) defined_func_refs: std::collections::HashMap<DefinedFuncIndex, ir::FuncRef>,
+ 
+     /// Map from an imported Wasm function index for which we statically know
+     /// which function will always be used to satisfy that import to its
+@@ -1383,11 +1386,23 @@ impl FuncEnvironment<'_> {
+         get_or_create_global(globals) : make_global : GlobalIndex => GlobalVariable;
+         get_or_create_heap(memories) : make_heap : MemoryIndex => Heap;
+         get_or_create_interned_sig_ref(sig_refs) : make_sig_ref : ModuleInternedTypeIndex => ir::SigRef;
+-        get_or_create_defined_func_ref(defined_func_refs) : make_defined_func_ref : DefinedFuncIndex => ir::FuncRef;
+         get_or_create_imported_func_ref(imported_func_refs) : make_imported_func_ref : FuncIndex => ir::FuncRef;
+         get_or_create_table(tables) : make_table : TableIndex => TableData;
+     }
+ 
++    pub(crate) fn get_or_create_defined_func_ref(
++        &mut self,
++        func: &mut ir::Function,
++        key: DefinedFuncIndex,
++    ) -> ir::FuncRef {
++        if let Some(val) = self.entities.defined_func_refs.get(&key) {
++            return *val;
++        }
++        let val = self.make_defined_func_ref(func, key);
++        self.entities.defined_func_refs.insert(key, val);
++        val
++    }
++
+     fn make_global(&mut self, func: &mut ir::Function, index: GlobalIndex) -> GlobalVariable {
+         let ty = self.module.globals[index].wasm_ty;
+ 
+diff --git i/Cargo.lock w/Cargo.lock
+index 2f5ecc5..aab77fe 100644
+--- i/Cargo.lock
++++ w/Cargo.lock
+@@ -1657,6 +1657,7 @@ dependencies = [
+ name = "cranelift-codegen"
+ version = "0.126.1"
+ dependencies = [
++ "blake3",
+  "bumpalo",
+  "cranelift-assembler-x64",
+  "cranelift-bforest",
+@@ -1675,7 +1676,6 @@ dependencies = [
+  "rustc-hash",
+  "serde",
+  "serde_derive",
+- "sha2 0.10.9",
+  "smallvec",
+  "target-lexicon",
+  "wasmtime-internal-math",
+@@ -11001,8 +11001,6 @@ checksum = "63ef2a95a5dbaa70fc3ef682ea8997e51cdd819b4d157a1100477cf43949d454"
+ [[package]]
+ name = "wasmtime-internal-cranelift"
+ version = "39.0.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "73122df6a8cf417ce486a94e844d3a60797217ce7ae69653e0ee9e28269e0fa5"
+ dependencies = [
+  "anyhow",
+  "cfg-if",
+diff --git i/Cargo.toml w/Cargo.toml
+index 725f302..9ce25e9 100644
+--- i/Cargo.toml
++++ w/Cargo.toml
+@@ -1,5 +1,5 @@
+ [workspace]
+-exclude = ["crates/smoketests/modules", ".lyracore-patched/cranelift-codegen"]
++exclude = ["crates/smoketests/modules", ".lyracore-patched/cranelift-codegen", ".lyracore-patched/wasmtime-internal-cranelift"]
+ members = [
+   "crates/auth",
+   "crates/bench",
+@@ -436,3 +436,4 @@ crane.name = "spacetimedb"
+ 
+ [patch.crates-io]
+ cranelift-codegen = { path = ".lyracore-patched/cranelift-codegen" }
++wasmtime-internal-cranelift = { path = ".lyracore-patched/wasmtime-internal-cranelift" }
+diff --git i/crates/core/src/host/wasmtime/mod.rs w/crates/core/src/host/wasmtime/mod.rs
+index 2abfa08..6f25b69 100644
+--- i/crates/core/src/host/wasmtime/mod.rs
++++ w/crates/core/src/host/wasmtime/mod.rs
+@@ -52,7 +52,7 @@ impl WasmtimeRuntime {
+     pub fn new(data_dir: Option<&ServerDataDir>, runtime_config: WasmConfig) -> Self {
+         let mut sync_config = wasmtime_config(data_dir, false);
+         let mut async_config = wasmtime_config(data_dir, true);
+-        if std::env::var_os("LYRACORE_NATIVE_DEV").is_some_and(|value| value == "1") {
++        if development() {
+             let cache = std::sync::Arc::new(compile_cache::CompileCache::new(256 * 1024 * 1024));
+             sync_config.enable_incremental_compilation(cache.clone()).unwrap();
+             async_config.enable_incremental_compilation(cache).unwrap();
+@@ -93,9 +93,13 @@ impl WasmtimeRuntime {
+     }
+ }
+ 
++fn development() -> bool {
++    std::env::var_os("LYRACORE_NATIVE_DEV").is_some_and(|value| value == "1")
++}
++
+ fn wasmtime_config(data_dir: Option<&ServerDataDir>, async_support: bool) -> wasmtime::Config {
+     let mut config = wasmtime::Config::new();
+-    let optimization = if std::env::var_os("LYRACORE_NATIVE_DEV").is_some_and(|value| value == "1") {
++    let optimization = if development() {
+         wasmtime::OptLevel::None
+     } else {
+         wasmtime::OptLevel::Speed
+@@ -128,6 +132,10 @@ fn wasmtime_config(data_dir: Option<&ServerDataDir>, async_support: bool) -> was
+     if let Some(data_dir) = data_dir {
+         let mut cache_config = wasmtime::CacheConfig::new();
+         cache_config.with_directory(data_dir.wasmtime_cache().0);
++        if development() {
++            // Each reload writes an entry that only the next Host start reads.
++            cache_config.with_baseline_compression_level(1);
++        }
+         match wasmtime::Cache::new(cache_config) {
+             Ok(cache) => {
+                 config.cache(Some(cache));
+@@ -158,6 +166,17 @@ fn wasm_worker_thread_name(database_identity: &spacetimedb_lib::Identity) -> Str
+ }
+ 
+ impl WasmtimeRuntime {
++    /// The procedure engine's copy of `module`, without compiling the program a second time.
++    /// `None` outside Development reload, or when the engines cannot share compiled code.
++    fn share_compiled(&self, module: &wasmtime::Module) -> Option<wasmtime::Module> {
++        if !development() {
++            return None;
++        }
++        let compiled = module.serialize().ok()?;
++        // SAFETY: `compiled` is this process's own `Module::serialize` output, unmodified.
++        unsafe { wasmtime::Module::deserialize(&self.async_engine, compiled) }.ok()
++    }
++
+     pub fn make_actor(
+         &self,
+         mcc: ModuleCreationContext,
+@@ -174,12 +193,14 @@ impl WasmtimeRuntime {
+ 
+         abi::verify_supported(WasmtimeModule::IMPLEMENTED_ABI, abi)?;
+ 
++        let procedure_module = self
++            .share_compiled(&module)
++            .map_or_else(|| wasmtime::Module::new(&self.async_engine, program_bytes), Ok)
++            .map_err(ModuleCreationError::WasmCompileError)?;
+         let module = self
+             .sync_linker
+             .instantiate_pre(&module)
+             .map_err(InitializationError::Instantiation)?;
+-        let procedure_module =
+-            wasmtime::Module::new(&self.async_engine, program_bytes).map_err(ModuleCreationError::WasmCompileError)?;
+         let procedure_module = self
+             .async_linker
+             .instantiate_pre(&procedure_module)

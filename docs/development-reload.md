@@ -22,21 +22,32 @@ If a Realm started by `dev up` is already running, stop it first with `lyracore 
 one switch ends the World Sessions that were open. Ctrl+C stops the watcher and leaves the Realm
 running. `lyracore dev down` stops the Realm and keeps its data.
 
+## What it reloads
+
+- **Code.** Any change to reducer bodies and the functions they call.
+- **Additions the Native Host does not use.** A reload can add a table, an index or a reducer, and
+  can change or remove a reducer. When a table changes, the watcher then runs
+  `debug_repair_after_publish`, as `dev up` does, to seed the new table and arm new schedules.
+
 ## What it will not reload
 
 - **A build that fails.** The current Module keeps running. Fix the source and save again.
-- **A change to the Module definition.** That includes a table, private tables too, and a
-  reducer's arguments. The Host refuses it. Use the sequence below.
+- **A reducer the Host calls or a table it reads.** These are the reducers named `native_…` and
+  the tables named `game_native_…`. The Host was compiled against their layouts, so it refuses a
+  reload that changes one.
+- **A change that would end SpacetimeDB client connections,** such as a removed table or a new
+  column, or one SpacetimeDB cannot migrate at all. The Host refuses it.
 - **A change to the Native Host.** The watcher only publishes the Module. Stop the Realm with
   `lyracore dev down` and start `lyracore dev watch` again.
+
+After a refusal the previous Module keeps running and the watcher waits for the next save.
 
 A change that reloads keeps the same client connection. It can still change gameplay or contain a
 bug, so this workflow does not replace `lyracore preflight` or the tests a pull request needs.
 
-## Schema changes
+## Refused changes
 
-For a schema change that SpacetimeDB can migrate automatically, stop the watcher with Ctrl+C,
-then:
+Stop the watcher with Ctrl+C, then:
 
 ```bash
 lyracore dev down
@@ -45,9 +56,9 @@ lyracore dev down
 lyracore dev watch
 ```
 
-`dev up` publishes through the usual migration checks. If they refuse the change, resolve the
-migration before you return to the watcher. This sequence ends the open World Sessions. A Package
-change that alters the Module definition needs the same steps.
+`dev up` starts the rebuilt Host and publishes through the usual migration checks. If they refuse
+the change, resolve the migration before you return to the watcher. This sequence ends the open
+World Sessions.
 
 ## Changes that need no build
 
@@ -62,8 +73,8 @@ A Rust constant still needs a code edit.
 
 The build cache is in `.lyracore/dev-reload-target/`. Keep it between edits.
 
-Each reload writes the old and the new WASM to the local commit log. With the current 33 MB
-development artifact that is about 66 MB a reload. While the watcher runs, the Native Host keeps
+Each reload writes the old and the new WASM to the local commit log. With the current 34 MB
+development artifact that is about 68 MB a reload. While the watcher runs, the Native Host keeps
 two verified snapshots to recover from and removes older history. Accounts, Characters, items and
 the installed Module stay in what it keeps.
 

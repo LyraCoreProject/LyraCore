@@ -151,15 +151,28 @@ provisions Accounts through the Module. Native data lives in `.lyracore/native-d
 assertions and integer overflow checks, which can stop a reducer where a release build would
 continue. It is not the release configuration.
 
-The [Host patch](../native-host/dev-reload.patch) checks the complete normalized Module definition,
-so it refuses additions that SpacetimeDB's normal migration check permits. That check does not
-protect the Host's binary argument and delivery types, and nothing checks contracts encoded in
-strings or packet bodies, such as the `native_reply:` envelope. A compatible update replaces the
-Module in the running Host; sockets, header ciphers and World Session rows remain. The watcher does
-not pause gameplay, restore durable data or make changed gameplay semantics compatible with
-existing state. An HTTP failure can leave the outcome unknown, and the watcher reports it instead
-of claiming a rollback. Host changes still need a restart, and schema changes need a planned
-update.
+The [Host patch](../native-host/dev-reload.patch) holds the Host's contract fixed: a reload may
+not change the arguments of a `native_` reducer or anything about a `game_native_` table. Other
+changes pass through SpacetimeDB's normal migration check, under the policy that refuses a
+change that would disconnect its clients. The prefixes are a naming convention,
+not a derived list, so a reducer the Host calls or a table it reads must carry one. Nothing checks
+contracts encoded in strings or packet bodies, such as the `native_reply:` envelope. A compatible
+update replaces the Module in the running Host; sockets, header ciphers and World Session rows
+remain. The watcher does not pause gameplay, restore durable data or make changed gameplay
+semantics compatible with existing state. An HTTP failure can leave the outcome unknown, and the
+watcher reports it instead of claiming a rollback. Host changes still need a restart.
+
+A reload costs a Module build, then a publish. The build is one `rustc` run over the whole Module
+crate, and most of it is work rustc repeats for the crate however small the edit is. The publish
+compiles only the WASM functions that changed, which holds because of three choices:
+
+- The `dev-reload` profile gives the Module more codegen units than it can fill. With fewer, rustc
+  merges units differently on each build, and one edit moves half the functions in the WASM.
+- The Host keys its function cache with BLAKE3
+  ([`dev-reload-speed.patch`](../native-host/dev-reload-speed.patch)). The cache trusts a key match
+  without comparing the function, so the key must resist collisions.
+- The Host compiles the Module once and hands the result to its second engine. Outside
+  Development reload it compiles the Module for each engine.
 
 The recovery window and independent snapshots are in [`retention.rs`](../native-host/src/retention.rs),
 [`retention.patch`](../native-host/retention.patch) and

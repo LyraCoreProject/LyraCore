@@ -6,7 +6,8 @@ import time
 from headless import creates, packed_guid
 
 
-def rename_private_table(wasm):
+def rename(wasm, old, new):
+    assert len(old) == len(new)
     candidate = bytearray(wasm)
     offset = 8
     replacements = 0
@@ -24,10 +25,10 @@ def rename_private_table(wasm):
         if section == 11:
             # Equal-length names keep the WASM data section's offsets and lengths intact.
             body = candidate[offset:offset + size]
-            replacements += body.count(b'game_native_player')
-            candidate[offset:offset + size] = body.replace(b'game_native_player', b'game_native_plaier')
+            replacements += body.count(old)
+            candidate[offset:offset + size] = body.replace(old, new)
         offset += size
-    assert replacements, 'private table name missing from WASM data section'
+    assert replacements, f'{old} missing from WASM data section'
     return bytes(candidate)
 
 
@@ -42,8 +43,9 @@ def commitlog_bytes(host):
 
 
 def run(host):
-    """Replaces the Module 20 times while two World Sessions move and speak, then checks that a
-    changed Module definition is refused. Leaves the Characters Reloadalpha and Reloadbeta."""
+    """Replaces the Module 20 times while two World Sessions move and speak. Then checks that a
+    reducer the Host does not call can change under those sessions, and that a table the Host reads
+    cannot. Leaves the Characters Reloadalpha and Reloadbeta."""
     wasm = host.module.read_bytes()
     before = commitlog_bytes(host)
     clients = []
@@ -135,12 +137,24 @@ def run(host):
             raise AssertionError('malformed WASM was published')
         for client in clients:
             client.collect()
+        # A renamed reducer is one reducer removed and one added.
+        host.publish(rename(wasm, b'debug_set_money', b'debug_set_monei'))
+        previous_hash, replaced = host.rows('SELECT program_hash FROM st_module'), previous_hash
+        assert previous_hash != replaced, 'publish did not replace the Module'
+        host.call('debug_set_monei', [guid, 654321])
+        assert host.rows(f'SELECT money FROM game_world_entity WHERE guid = {guid}') == [[654321]]
+        assert host.rows('SELECT connection_id, character_guid FROM game_native_player') == connections
+        time.sleep(max(0, last_line + 1.1 - time.monotonic()))
+        speaker, listener = clients
+        speaker.send(0x95, struct.pack('<II', 0, 7) + b'Reload schema\0')
+        assert any(opcode == 0x96 and b'Reload schema' in body for opcode, body in speaker.collect())
+        assert any(opcode == 0x96 and b'Reload schema' in body for opcode, body in listener.collect())
         try:
-            host.publish(rename_private_table(wasm))
+            host.publish(rename(wasm, b'game_native_player', b'game_native_plaier'))
         except RuntimeError as error:
-            assert 'Development reload requires an unchanged Module definition' in str(error), error
+            assert 'Development reload cannot change a `game_native_` table' in str(error), error
         else:
-            raise AssertionError('development Host accepted a private table rename')
+            raise AssertionError('development Host accepted a rename of a table it reads')
         assert host.rows('SELECT program_hash FROM st_module') == previous_hash
         for client in clients:
             client.collect()
