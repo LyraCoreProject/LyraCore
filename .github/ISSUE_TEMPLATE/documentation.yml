@@ -14,7 +14,7 @@ body:
     attributes:
       label: Which document
       description: Path and, if you can, the heading or line.
-      placeholder: "docs/quickstart.md §6 — Playing from another machine on your LAN"
+      placeholder: "docs/lan-play.md — Playing from another machine"
     validations:
       required: true
 
