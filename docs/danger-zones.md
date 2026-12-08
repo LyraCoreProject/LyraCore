@@ -1141,6 +1141,16 @@ reach the Realm. The Operator Content API and Package Deltas do not carry the co
 `game_item_instance` gains a `by_owner_slot` index, which SpacetimeDB builds during the publish
 without disconnecting a client. Nothing more is needed.
 
+### Judgement migration
+
+Judgement casts the Judgement its Seal names, and the `spell` Import Family carries the link
+([Seal Judgements](schema.md#seal-judgements)). The publish changes no schema. Until the `spell`
+reimport, the Judgement of Command dummies stay `E_SCRIPTED`, so Judgement under Seal of Command ends
+the Seal and deals nothing. Until the `spellmeta` reimport, `game_spell_chain` lacks the link from
+Seal of Righteousness 20154 to 21084, so a Paladin keeps 20154 beside 21084, and Judgement under
+20154 deals nothing and keeps the Seal. Reimport both Families with the publish. A Character
+replaces 20154 at its next login after the reimport.
+
 ### Large bag migration
 
 A bag holds 32 Items; positions 18 to 31 use slots 192 to 247

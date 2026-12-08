@@ -75,6 +75,7 @@ pub(crate) struct Spell {
     pub(crate) bonus_coefficient: Option<[f32; 3]>,
     pub(crate) npc_guardian_entry: Option<u32>,
     pub(crate) follow_up_spell: Option<u32>,
+    pub(crate) data_script: Option<lyracore_importer::spell_overrides::DataScript>,
 }
 
 pub(crate) fn read_spells(bytes: &[u8]) -> Result<Vec<Spell>> {
@@ -122,6 +123,7 @@ pub(crate) fn read_spells(bytes: &[u8]) -> Result<Vec<Spell>> {
                 bonus_coefficient: None,
                 npc_guardian_entry: None,
                 follow_up_spell: None,
+                data_script: None,
                 id: column(0),
                 school: column(1),
                 dispel_type: column(4),

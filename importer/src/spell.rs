@@ -35,7 +35,7 @@ use lyracore_importer::spell_kind::{
     aura_mod_to_kind, correct_script_effect_kind, effect_kind_by_misc_value, equip_aura_supported,
     instant_effect_to_kind, resistance_layer,
 };
-use lyracore_importer::spell_overrides::{self, NamedSpell};
+use lyracore_importer::spell_overrides::{self, DataScript, NamedSpell};
 use std::path::Path;
 
 use lyracore_shared::packing::power_type;
@@ -50,29 +50,30 @@ use lyracore_shared::spell::taxonomy::{
     A_PERIODIC_HEAL, A_PERIODIC_SELF_TRIGGER, A_PERIODIC_TRIGGER, A_PROC_DAMAGE, A_PROC_TRIGGER,
     A_SEAL, A_SELF_RESURRECT, A_SHAPESHIFT, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, A_TRANSFORM,
     CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_ITEM_TARGET,
-    CAST_FLAG_LEVEL_SKILL, CAST_FLAG_LOCKS_FORM, CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA,
-    CAST_FLAG_RANGED_AUTO_REPEAT, CAST_FLAG_REFUSES_SELF_CAST, CAST_FLAG_RIGHTEOUSNESS,
-    CAST_FLAG_WEAPON_PROCS, COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_CRIT,
-    COMBAT_DODGE, COMBAT_HIT, COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT,
-    COMBAT_SPELL_CRIT, COMBAT_THREAT, E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_BLINK,
-    E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET,
-    E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE,
-    E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT,
-    E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA,
-    E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN, E_QUEST_COMPLETE, E_RECALL_HOME, E_RESURRECT,
-    E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS,
-    E_SUMMON_HOSTILE, E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT,
-    E_THREAT, E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD,
-    P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM,
-    P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW,
-    P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID,
-    SPEED_EVERY_SWING, SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK,
-    SPEED_RANGED_SWING, SPEED_SWIM, SPEED_SWING, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT,
-    SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY,
-    T_AREA_ENEMY_AT_CASTER, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY,
-    T_CONE_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION,
-    T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
-    T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    CAST_FLAG_JUDGEMENT_OF_COMMAND, CAST_FLAG_LEVEL_SKILL, CAST_FLAG_LOCKS_FORM,
+    CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA, CAST_FLAG_RANGED_AUTO_REPEAT,
+    CAST_FLAG_REFUSES_SELF_CAST, CAST_FLAG_RIGHTEOUSNESS, CAST_FLAG_WEAPON_PROCS,
+    COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_CRIT, COMBAT_DODGE, COMBAT_HIT,
+    COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT, COMBAT_THREAT,
+    E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_BLINK, E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE,
+    E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DUEL,
+    E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
+    E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
+    E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN,
+    E_QUEST_COMPLETE, E_RECALL_HOME, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT,
+    E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT,
+    E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_THREAT, E_TRIGGER, E_WEAPON_STRIKE,
+    M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID,
+    P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY,
+    P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK, P_SKILL_LINE,
+    P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_EVERY_SWING, SPEED_MOUNTED,
+    SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM,
+    SPEED_SWING, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID,
+    SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER,
+    T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_CONE_ENEMY, T_GROUND_AREA,
+    T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA,
+    T_SCRIPTED, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS,
+    T_TARGET_SUBGROUP,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -323,13 +324,11 @@ fn blank_effect(spell_id: u32, effect_index: u8) -> GameSpellEffect {
     }
 }
 
-fn synthetic_seal_effect(spell_id: u32, name: &str, used_index: u8) -> Option<GameSpellEffect> {
-    let damage = spell_overrides::by_id(spell_id, name)?.seal_damage?;
-    Some(GameSpellEffect {
-        kind: A_SEAL,
-        base_points: damage,
-        ..blank_effect(spell_id, used_index)
-    })
+/// vmangos `SpellEntry::CalculateSimpleValue`: the spell a Judgement of Command dummy casts.
+fn base_points_spell(s: &Spell, i: usize, kind: u8) -> Option<u32> {
+    (kind == E_TRIGGER && i == 0 && s.data_script == Some(DataScript::CastsBasePointsSpell))
+        .then(|| s.effect_base_points[i].saturating_add(s.effect_base_dice[i] as i32))
+        .and_then(|spell| u32::try_from(spell).ok())
 }
 
 const MANA_SHIELD_AURA: u32 = 97;
@@ -915,6 +914,9 @@ fn push_spell_header_row(
     if s.family_name == 10 && s.family_flags & 0x0800_0000 != 0 && s.icon_id == 25 {
         cast_flags |= CAST_FLAG_RIGHTEOUSNESS;
     }
+    if s.data_script == Some(DataScript::JudgementOfCommandDamage) {
+        cast_flags |= CAST_FLAG_JUDGEMENT_OF_COMMAND;
+    }
     if s.targets & 0x10 != 0 {
         cast_flags |= CAST_FLAG_ITEM_TARGET;
     }
@@ -1119,10 +1121,8 @@ fn push_spell_effect_rows(
     } else {
         weapon_strike_row(s, &resolved)
     };
-    let mut used_slots = [false; 4];
     for (i, effect) in resolved {
         let effect_id = s.effect[i];
-        used_slots[i] = true;
         let effect_index = i as u8;
         let ResolvedEffect {
             kind,
@@ -1179,6 +1179,7 @@ fn push_spell_effect_rows(
                 .filter(|_| kind == E_CAST_FRIEND_OR_FOE)
                 .map_or(s.effect_trigger_spell[i], |cast| cast.friend),
         };
+        let trigger_spell = base_points_spell(s, i, kind).unwrap_or(trigger_spell);
         let trigger_spell = spell_overrides::channel_target_cast(trigger_spell)
             .or(spell_overrides::taming_rod_cast(spell_id))
             .filter(|_| kind == A_PERIODIC_TRIGGER)
@@ -1272,20 +1273,6 @@ fn push_spell_effect_rows(
                     name.chars().take(28).collect::<String>(),
                 ));
         }
-    }
-
-    let synth_slot = used_slots.iter().position(|&u| !u).unwrap_or(3) as u8;
-    if let Some(synth) = synthetic_seal_effect(spell_id, name, synth_slot) {
-        cov.effects += 1;
-        cov.real += 1;
-        *cov.by_kind.entry(synth.kind).or_default() += 1;
-        if !allow.is_empty() {
-            samples.push(format!(
-                "    [synthetic+curated] spell {spell_id} eff{}: kind=0x{:02X} base={}",
-                synth.effect_index, synth.kind, synth.base_points
-            ));
-        }
-        effect_rows.push(synth);
     }
 }
 
@@ -1450,6 +1437,8 @@ fn resolve_effect_kind(
         } else if teaches_caster_pet(effect_id, s.implicit_target_a[i]) {
             // `creatures::pet_training::teach` gives a grimoire's spell to the caster's pet.
             E_SCRIPTED
+        } else if i == 0 && s.data_script == Some(DataScript::CastsBasePointsSpell) {
+            E_TRIGGER
         } else {
             instant_effect_to_kind(effect_id)
         };
@@ -2771,8 +2760,15 @@ pub(crate) mod tests {
             (T_TARGET_ALLY, 3)
         );
         let seal = effects(21082);
-        assert_eq!(seal.len(), 4);
-        assert_eq!((seal[3].kind, seal[3].base_points), (A_SEAL, 20));
+        assert_eq!(seal.len(), 3);
+        assert!(seal.iter().all(|effect| effect.kind != A_SEAL));
+        assert_eq!(
+            seal.iter()
+                .find(|effect| effect.effect_index == 2)
+                .map(|effect| effect.base_points),
+            Some(21183),
+            "Seal of the Crusader names Judgement of the Crusader rank 1"
+        );
         let reagents: Vec<_> = rows.reagents.iter().map(reagent).collect();
         assert!(reagents.contains(&(61984, 7748, 10940, 2)));
         assert!(reagents.contains(&(61985, 7748, 10938, 2)));
@@ -4796,6 +4792,56 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_judgement_of_command_dummy_casts_its_damage_spell_which_carries_the_command_flag() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            Spell {
+                id: 20425,
+                name: "Judgement of Command".into(),
+                family_name: 10,
+                effect: [3, 0, 0],
+                effect_base_points: [20466, 0, 0],
+                effect_base_dice: [1, 0, 0],
+                implicit_target_a: [6, 0, 0],
+                data_script: Some(DataScript::CastsBasePointsSpell),
+                ..Default::default()
+            },
+            Spell {
+                id: 20467,
+                name: "Judgement of Command".into(),
+                school: 1,
+                damage_class: 2,
+                effect: [2, 0, 0],
+                effect_base_points: [92, 0, 0],
+                effect_die_sides: [9, 0, 0],
+                effect_base_dice: [1, 0, 0],
+                implicit_target_a: [6, 0, 0],
+                data_script: Some(DataScript::JudgementOfCommandDamage),
+                ..Default::default()
+            },
+        ];
+
+        let (rows, coverage, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert!(coverage.unmapped_effect.is_empty());
+        let dummy = first_effect(&rows, 20425);
+        assert_eq!(
+            (dummy.kind, dummy.target, dummy.trigger_spell),
+            (E_TRIGGER, T_TARGET_ENEMY, 20467)
+        );
+        let flags = |spell_id| {
+            rows.headers
+                .iter()
+                .find(|header| header.spell_id == spell_id)
+                .unwrap()
+                .cast_flags
+                & CAST_FLAG_JUDGEMENT_OF_COMMAND
+        };
+        assert_eq!(first_effect(&rows, 20467).kind, E_DAMAGE);
+        assert_eq!(flags(20467), CAST_FLAG_JUDGEMENT_OF_COMMAND);
+        assert_eq!(flags(20425), 0);
+    }
+
+    #[test]
     fn a_dummy_effect_of_another_spell_stays_scripted() {
         let mut dbc = fixture_tables();
         dbc.spells = vec![Spell {
@@ -5156,19 +5202,6 @@ pub(crate) mod tests {
         assert_eq!(proc_header_fields(139944, 100, 3), (139944, 100, 3));
         assert_eq!(proc_header_fields(1, 999, 999), (1, 255, 255));
         assert_eq!(proc_header_fields(1, 0, 0), (1, 0, 0));
-    }
-
-    #[test]
-    fn synthetic_seal_added_to_seal_of_the_crusader_only() {
-        let row = synthetic_seal_effect(21082, "Seal of the Crusader", 3)
-            .expect("Seal of the Crusader gains a seal effect");
-        assert_eq!(row.row_id(), (21082u64 << 2) | 3);
-        assert_eq!(row.kind, A_SEAL);
-        assert_eq!(row.base_points, 20);
-        assert_eq!(row.target, T_SELF);
-        assert!(synthetic_seal_effect(21082, "Seal of Command", 2).is_none());
-        assert!(synthetic_seal_effect(21084, "Seal of the Crusader", 2).is_none());
-        assert!(synthetic_seal_effect(21084, "Seal of Righteousness", 2).is_none());
     }
 
     #[test]
