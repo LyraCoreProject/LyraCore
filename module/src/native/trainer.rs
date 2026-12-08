@@ -27,12 +27,10 @@ pub(super) fn list(
         .game_trainer_spell()
         .by_trainer()
         .filter(trainer.entry)
-        .map(|row| {
-            let assessment = trainee.assess(
-                ctx,
-                &row,
-                crate::trainer::resolve_learn_target(ctx, row.spell_id),
-            );
+        .map(|row| (crate::trainer::resolve_learn_target(ctx, row.spell_id), row))
+        .filter(|&(taught, _)| crate::trainer::open_to_race_and_class(ctx, &character, taught))
+        .map(|(taught, row)| {
+            let assessment = trainee.assess(ctx, &row, taught);
             codec::TrainerSpellView {
                 spell_id: row.spell_id,
                 cost: crate::reputation::discounted(row.cost, price_modifier),
@@ -126,7 +124,8 @@ pub(super) fn receive(
 fn failure_reason(refusal: TrainerRefusal) -> TrainingFailureReason {
     match refusal {
         TrainerRefusal::NotEnoughMoney => TrainingFailureReason::NotEnoughMoney,
-        TrainerRefusal::AlreadyKnown
+        TrainerRefusal::WrongRaceOrClass
+        | TrainerRefusal::AlreadyKnown
         | TrainerRefusal::LevelTooLow
         | TrainerRefusal::PreviousRankMissing
         | TrainerRefusal::RequiredSpellMissing
@@ -145,6 +144,7 @@ mod tests {
     #[test]
     fn every_refusal_but_money_and_admission_answers_not_enough_skill() {
         for refusal in [
+            TrainerRefusal::WrongRaceOrClass,
             TrainerRefusal::AlreadyKnown,
             TrainerRefusal::LevelTooLow,
             TrainerRefusal::PreviousRankMissing,

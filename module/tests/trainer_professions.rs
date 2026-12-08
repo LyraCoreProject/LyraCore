@@ -395,9 +395,9 @@ fn open_world(shard: &Standalone) -> support::ReducerConnection {
     wire
 }
 
-/// The trainer's entry for `spell` as (spell, state, cost, required spells). The connection stays
-/// open: dropping it logs the Character out.
-fn listed_entry(wire: &mut support::ReducerConnection, npc: &str, spell: u32) -> Listed {
+/// The trainer's list as (spell, state, cost, required spells). The connection stays open:
+/// dropping it logs the Character out.
+fn listed(wire: &mut support::ReducerConnection, npc: &str) -> Vec<Listed> {
     let npc: u64 = npc.parse().unwrap();
     let packets = wire
         .call(
@@ -423,6 +423,12 @@ fn listed_entry(wire: &mut support::ReducerConnection, npc: &str, spell: u32) ->
                 [word(at + 26), word(at + 30), word(at + 34)],
             )
         })
+        .collect()
+}
+
+fn listed_entry(wire: &mut support::ReducerConnection, npc: &str, spell: u32) -> Listed {
+    listed(wire, npc)
+        .into_iter()
         .find(|entry| entry.0 == spell)
         .unwrap_or_else(|| panic!("the list offers spell {spell}"))
 }
@@ -700,4 +706,173 @@ fn the_publish_repair_teaches_a_holder_the_learn_target_its_purchase_missed() {
     shard.assert_call("debug_learn_spell", &["1", &FIRST.to_string()]);
     shard.assert_call("debug_repair_after_publish", &[]);
     assert!(knows(&shard, SECOND));
+}
+
+const CMSG_TRAINER_BUY_SPELL: u32 = 0x1b2;
+const SMSG_TRAINER_BUY_FAILED: u16 = 0x1b4;
+const TRAIN_FAIL_NOT_ENOUGH_SKILL: u32 = 2;
+const HUMAN: u8 = 1;
+const ORC: u8 = 2;
+const NIGHT_ELF: u8 = 4;
+const WARRIOR: u8 = 1;
+const PRIEST: u8 = 5;
+const SHAMAN: u8 = 7;
+const MAGE: u8 = 8;
+
+fn set_race_and_class(shard: &Standalone, race: u8, class: u8) {
+    let bytes = u32::from(race) | u32::from(class) << 8;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_bytes_0 = {bytes} WHERE guid = 1"
+    ));
+}
+
+fn taught_offer(shard: &Standalone, offer_spell: u32, taught: u32) {
+    wrapper(shard, offer_spell, taught);
+    offer(shard, offer_spell, offer_spell, 0, 75);
+}
+
+fn skill_ability(
+    shard: &Standalone,
+    id: u32,
+    spell: u32,
+    line: u32,
+    (race_mask, class_mask): (u32, u32),
+) {
+    shard.insert_row(
+        "game_skill_ability",
+        &[
+            ("id", &id),
+            ("spell_id", &spell),
+            ("skill_line", &line),
+            ("race_mask", &race_mask),
+            ("class_mask", &class_mask),
+        ],
+    );
+}
+
+/// Which of `offers` the trainer lists, in the list's spell order.
+fn listed_among(wire: &mut support::ReducerConnection, npc: &str, offers: &[u32]) -> Vec<u32> {
+    listed(wire, npc)
+        .into_iter()
+        .map(|entry| entry.0)
+        .filter(|spell| offers.contains(spell))
+        .collect()
+}
+
+/// A crafted CMSG_TRAINER_BUY_SPELL for a hidden offer gets vmangos's refusal and changes nothing.
+fn refused_crafted_buy(
+    shard: &Standalone,
+    wire: &mut support::ReducerConnection,
+    npc: &str,
+    spell: u32,
+) {
+    let money_before = money(shard);
+    let mut request = npc.parse::<u64>().unwrap().to_le_bytes().to_vec();
+    request.extend(spell.to_le_bytes());
+    let error = wire
+        .call(
+            "native_world_receive",
+            json!([CMSG_TRAINER_BUY_SPELL, request.clone()]),
+        )
+        .expect_err("the purchase is refused");
+    let replies: Vec<(u16, Vec<u8>)> =
+        serde_json::from_str(error.strip_prefix("native_reply:").expect(&error)).unwrap();
+    request.extend(TRAIN_FAIL_NOT_ENOUGH_SKILL.to_le_bytes());
+    assert_eq!(replies, [(SMSG_TRAINER_BUY_FAILED, request)]);
+    assert_eq!(money(shard), money_before);
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_trainer_lists_and_sells_each_race_only_the_spells_it_can_learn() {
+    use lyracore_shared::trainer::TrainerRefusal;
+    // The race masks of Desperate Prayer and Starshards.
+    const HUMAN_OR_DWARF: u32 = 0b101;
+    const NIGHT_ELF_ONLY: u32 = 0b1000;
+    const PRIESTS: u32 = 0b1_0000;
+    const DISCIPLINE: u32 = 613;
+    const PRAYER: u32 = 5_092_101;
+    const STARSHARDS: u32 = 5_092_102;
+    const TWO_ROWS: u32 = 5_092_103;
+    const NO_MASK: u32 = 5_092_104;
+    const NO_ROW: u32 = 5_092_105;
+    const OFFERS: [u32; 5] = [PRAYER, STARSHARDS, TWO_ROWS, NO_MASK, NO_ROW];
+    let taught = |offer_spell: u32| offer_spell + 100;
+    let (shard, npc) = fixture("trainer-race-limits");
+    for offer_spell in OFFERS {
+        taught_offer(&shard, offer_spell, taught(offer_spell));
+    }
+    for (id, offer_spell, masks) in [
+        (5_092_301, PRAYER, (HUMAN_OR_DWARF, PRIESTS)),
+        (5_092_302, STARSHARDS, (NIGHT_ELF_ONLY, PRIESTS)),
+        (5_092_303, TWO_ROWS, (NIGHT_ELF_ONLY, PRIESTS)),
+        (5_092_304, TWO_ROWS, (HUMAN_OR_DWARF, PRIESTS)),
+        (5_092_305, NO_MASK, (0, 0)),
+    ] {
+        skill_ability(&shard, id, taught(offer_spell), DISCIPLINE, masks);
+    }
+    let mut wire = open_world(&shard);
+
+    set_race_and_class(&shard, HUMAN, PRIEST);
+    assert_eq!(
+        listed_among(&mut wire, &npc, &OFFERS),
+        [PRAYER, TWO_ROWS, NO_MASK, NO_ROW]
+    );
+    refused_crafted_buy(&shard, &mut wire, &npc, STARSHARDS);
+    refused_buy(
+        &shard,
+        &npc,
+        STARSHARDS,
+        TrainerRefusal::WrongRaceOrClass.as_tag(),
+    );
+    assert!(!knows(&shard, taught(STARSHARDS)));
+    buy(&shard, &npc, PRAYER);
+    assert!(knows(&shard, taught(PRAYER)));
+
+    set_race_and_class(&shard, NIGHT_ELF, PRIEST);
+    assert_eq!(
+        listed_among(&mut wire, &npc, &OFFERS),
+        [STARSHARDS, TWO_ROWS, NO_MASK, NO_ROW]
+    );
+    buy(&shard, &npc, STARSHARDS);
+    assert!(knows(&shard, taught(STARSHARDS)));
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_trainer_hides_a_weapon_the_class_cannot_use_or_may_not_train() {
+    // Two-Handed Axes: its class mask, and the line no trainer teaches a Shaman.
+    const TWO_HANDED_AXES: u32 = 172;
+    const AXE_CLASSES: u32 = 0b100_0111;
+    const EVERY_RACE: u32 = 0xFF;
+    const SHAMANS: u32 = 0b100_0000;
+    const NOT_TRAINABLE: u32 = 0x100;
+    const OFFER: u32 = 5_092_401;
+    const TAUGHT: u32 = 5_092_402;
+    let (shard, npc) = fixture("trainer-class-limits");
+    taught_offer(&shard, OFFER, TAUGHT);
+    skill_ability(&shard, OFFER, TAUGHT, TWO_HANDED_AXES, (0, AXE_CLASSES));
+    shard.insert_row(
+        "game_skill_availability",
+        &[
+            ("id", &OFFER),
+            ("skill_line", &TWO_HANDED_AXES),
+            ("race_mask", &EVERY_RACE),
+            ("class_mask", &SHAMANS),
+            ("flags", &NOT_TRAINABLE),
+        ],
+    );
+    let mut wire = open_world(&shard);
+
+    for (race, class) in [(HUMAN, MAGE), (ORC, SHAMAN)] {
+        set_race_and_class(&shard, race, class);
+        assert!(listed_among(&mut wire, &npc, &[OFFER]).is_empty());
+        refused_crafted_buy(&shard, &mut wire, &npc, OFFER);
+        assert!(!knows(&shard, TAUGHT));
+    }
+
+    set_race_and_class(&shard, ORC, WARRIOR);
+    assert_eq!(listed_among(&mut wire, &npc, &[OFFER]), [OFFER]);
+    buy(&shard, &npc, OFFER);
+    assert!(knows(&shard, TAUGHT));
 }
