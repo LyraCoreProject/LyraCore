@@ -60,15 +60,15 @@ use lyracore_shared::spell::taxonomy::{
     E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
     E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
     E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN,
-    E_QUEST_COMPLETE, E_RECALL_HOME, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED, E_SELF_RESURRECT,
-    E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_SUMMON_OBJECT,
-    E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_THREAT, E_TRIGGER, E_WEAPON_STRIKE,
-    M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID,
-    P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY,
-    P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK, P_SKILL_LINE,
-    P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_EVERY_SWING, SPEED_MOUNTED,
-    SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM,
-    SPEED_SWING, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID,
+    E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
+    E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
+    E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_THREAT, E_TRIGGER,
+    E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
+    P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
+    P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
+    P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_EVERY_SWING,
+    SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING,
+    SPEED_SWIM, SPEED_SWING, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT, SPELL_FAMILY_DRUID,
     SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER,
     T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_CONE_ENEMY, T_GROUND_AREA,
     T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA,
@@ -452,6 +452,8 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
             MechanicImmunity | MechanicImmunityMask => (misc as i32, P_MECHANIC),
             _ => (misc as i32, P_RAW),
         },
+        // The whole Faction.dbc id, which does not fit a flag byte.
+        A_FLAG if aura == ModFactionReputationGain => (misc as i32, P_RAW),
         A_FLAG => ((misc & 0xFF) as i32, P_FLAG),
         E_TRIGGER => (0, P_RAW), // Trigger spell ids live in trigger_spell, outside p0.
         A_PROC_TRIGGER => (0, P_RAW),
@@ -487,7 +489,7 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_DUEL | E_SUMMON_OBJECT | E_PLACE_TRAP => (misc as i32, P_GAMEOBJECT_ENTRY),
         E_SELF_RESURRECT => (misc as i32, P_FLAT_MANA),
         E_ENCHANT_ITEM_TEMPORARY => (misc as i32, P_ENCHANT_ID),
-        E_SEND_EVENT | E_KNOCK_BACK | E_QUEST_COMPLETE => (misc as i32, P_RAW),
+        E_SEND_EVENT | E_KNOCK_BACK | E_QUEST_COMPLETE | E_REPUTATION => (misc as i32, P_RAW),
         // The LockType.dbc id of the locks it opens.
         E_OPEN_LOCK => (misc as i32, P_RAW),
         _ => (0, P_NONE),
@@ -1777,6 +1779,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_INTERRUPT => "E_INTERRUPT",
         E_THREAT => "E_THREAT",
         E_KNOCK_BACK => "E_KNOCK_BACK",
+        E_REPUTATION => "E_REPUTATION",
         E_NEXT_SWING => "E_NEXT_SWING",
         E_WEAPON_STRIKE => "E_WEAPON_STRIKE",
         E_SET_STANCE => "E_SET_STANCE",
@@ -5240,6 +5243,69 @@ pub(crate) mod tests {
         assert_eq!(instant_effect_to_kind(112), E_SCRIPTED);
         assert_eq!(instant_effect_to_kind(109), E_REVIVE_PET);
         assert_eq!(instant_effect_to_kind(102), E_DISMISS_PET);
+    }
+
+    #[test]
+    fn reputation_effects_and_the_faction_gain_aura_keep_their_faction() {
+        // Reputation - Booty Bay +500 28393 and Cenarion Favor 30754.
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            Spell {
+                id: 28393,
+                effect: [103, 103, 0],
+                effect_base_points: [499, -501, 0],
+                effect_misc_value: [21, 87, 0],
+                targets: 0x100,
+                ..Default::default()
+            },
+            Spell {
+                id: 30754,
+                effect: [6, 0, 0],
+                effect_aura: [190, 0, 0],
+                effect_base_points: [24, 0, 0],
+                effect_misc_value: [609, 0, 0],
+                implicit_target_a: [25, 0, 0],
+                ..Default::default()
+            },
+        ];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effects: Vec<_> = rows
+            .effects
+            .iter()
+            .map(|e| (e.spell_id, e.kind, e.target, e.p0, e.p0_kind, e.p1))
+            .collect();
+        assert_eq!(
+            effects,
+            [
+                (28393, E_REPUTATION, T_TARGET_ALLY, 21, P_RAW, 0),
+                (28393, E_REPUTATION, T_TARGET_ALLY, 87, P_RAW, 0),
+                (30754, A_FLAG, T_TARGET_ALLY, 609, P_RAW, 190),
+            ]
+        );
+    }
+
+    #[test]
+    #[ignore = "requires LYRACORE_VMANGOS_SQLITE and LYRACORE_TEST_DBC"]
+    fn actual_reputation_spells_import_their_faction_and_points() {
+        let dir = std::env::var("LYRACORE_TEST_DBC").expect("set LYRACORE_TEST_DBC");
+        let sqlite = std::env::var("LYRACORE_VMANGOS_SQLITE").unwrap();
+        let world = crate::world_source::WorldSource::open(Path::new(&sqlite)).unwrap();
+        let (spells, _) = crate::vmangos_spell::read(&world).unwrap();
+        let source = open_spell_tables(Path::new(&dir), spells).unwrap();
+        let (rows, _, _) = derive_spell_rows(&source, &[28393, 30754], &[]).unwrap();
+        let effects: Vec<_> = rows
+            .effects
+            .iter()
+            .map(|e| (e.spell_id, e.kind, e.target, e.p0, e.base_points, e.p1))
+            .collect();
+        assert_eq!(
+            effects,
+            [
+                (28393, E_REPUTATION, T_TARGET_ALLY, 21, 500, 0),
+                (28393, E_REPUTATION, T_TARGET_ALLY, 87, -500, 0),
+                (30754, A_FLAG, T_TARGET_ALLY, 609, 25, 190),
+            ]
+        );
     }
 
     #[test]

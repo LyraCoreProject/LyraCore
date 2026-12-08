@@ -28,6 +28,7 @@ use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
 use crate::creatures::population::{
     game_creature_population, game_creature_population_member, game_creature_population_selection,
 };
+use crate::faction::game_creature_onkill_reputation;
 use crate::form::tables::{game_form, game_form_spell};
 use crate::game_events::mail::game_event_mail;
 use crate::game_events::{
@@ -555,6 +556,13 @@ fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> 
         }
         "game_createinfo_action" => keyed!(db, mode, rows, game_createinfo_action.row_id, |_| true),
         "game_createinfo_spell" => keyed!(db, mode, rows, game_createinfo_spell.id, |_| true),
+        "game_creature_onkill_reputation" => keyed!(
+            db,
+            mode,
+            rows,
+            game_creature_onkill_reputation.creature_entry,
+            |_| true
+        ),
         "game_crit_per_agility" => {
             keyed!(db, mode, rows, game_crit_per_agility.class_level, |_| true)
         }

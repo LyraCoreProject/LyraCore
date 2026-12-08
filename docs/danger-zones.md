@@ -1151,6 +1151,16 @@ Seal of Righteousness 20154 to 21084, so a Paladin keeps 20154 beside 21084, and
 20154 deals nothing and keeps the Seal. Reimport both Families with the publish. A Character
 replaces 20154 at its next login after the reimport.
 
+### Kill and spell reputation migration
+
+`game_creature_onkill_reputation` (Row Loader table of the `globals` family) is a new private table.
+No column is added and no table removed, so World Sessions stay connected, and
+`debug_repair_after_publish` is not needed.
+
+Reimport the `globals` and `spell` families. Until the `globals` reimport a kill changes no
+reputation. Until the `spell` reimport the reputation spells do nothing and Cenarion Favor raises
+nothing, because their old effect rows are scripted or inert.
+
 ### Large bag migration
 
 A bag holds 32 Items; positions 18 to 31 use slots 192 to 247

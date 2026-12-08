@@ -758,6 +758,18 @@ The 1.12 client slurs a drunk Character's own chat, so the server sends say and 
 vmangos has no `SMSG_CROSSED_INEBRIATION_THRESHOLD`; that packet arrived after 1.12. vmangos also
 lets a drunk Character see units with invisibility type 6; LyraCore has no invisibility yet.
 
+### Reputation gains (`module/src/reputation.rs`)
+
+`game_creature_onkill_reputation` holds each creature entry's `creature_onkill_reputation` row, from
+the `globals` Import Family. A team award's parent faction is resolved at import, because
+`game_faction` keeps no parent. A creature death reads one row by entry, and nothing more when the
+entry has none.
+
+A kill pays the Loot Tag's recipients and, for a Group kill, its dead members whose body or Corpse
+is in loot reward reach (`DeathEntitlement::fallen`). A Group is paid only with a living member in
+reach, or with its tagger in reach alive or dead. The payment reads only the creature's Shard, so a
+member whose ghost has moved to another Shard gets nothing, though its Corpse stays.
+
 ### Honor (`module/src/honor/`)
 
 `game_character_honor` holds one row for each Character with any honor: its rank points, the
@@ -2584,8 +2596,9 @@ to `eff_p1`. The Module reads these by that id:
 - 149 `SPELL_AURA_RESIST_PUSHBACK`: [Interrupt flags](#interrupt-flags).
 - 16 `MOD_STEALTH`, 18 `MOD_INVISIBILITY`, 66 `FEIGN_DEATH` and 93 `MOD_UNATTACKABLE`:
   [Aura interrupt bits](#aura-interrupt-bits).
-- 156 `MOD_REPUTATION_GAIN` raises a quest or battleground reputation gain by its amount in percent,
+- 156 `MOD_REPUTATION_GAIN` raises every reputation gain, never a loss, by its amount in percent,
   with the fraction of a point as the chance of one point more.
+- 190 `MOD_FACTION_REPUTATION_GAIN` does the same for a kill's gain with the one faction in `p0`.
 
 ### Absorb auras
 

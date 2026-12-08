@@ -1,6 +1,7 @@
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::actor::{ActionRefusal, ActionRefusalKind};
+use crate::corpse::game_corpse;
 use crate::WorldEntity;
 use crate::{
     game_character_quest, game_creature_template, game_gameobject, game_item_instance,
@@ -1239,17 +1240,43 @@ impl LootRewardReach {
     }
 
     fn includes(&self, ctx: &ReducerContext, member: &WorldEntity) -> bool {
-        if (member.map_id, member.instance_id) != (self.map_id, self.instance_id) {
-            return false;
-        }
-        self.raid
-            || reaches_loot_reward(
-                false,
-                self.world_boss,
-                PLAYER_BOUNDING_RADIUS * member.scale_x + self.corpse_radius,
-                self.corpse_at
-                    .dist_2d_sq(&crate::world::position(ctx, member)),
-            )
+        self.includes_at(
+            (member.map_id, member.instance_id),
+            PLAYER_BOUNDING_RADIUS * member.scale_x,
+            &crate::world::position(ctx, member),
+        )
+    }
+
+    fn includes_corpse_of(&self, ctx: &ReducerContext, character_guid: u64) -> bool {
+        ctx.db
+            .game_corpse()
+            .guid()
+            .find(crate::corpse::corpse_guid_for(character_guid))
+            .filter(|corpse| !corpse.is_bones)
+            .is_some_and(|corpse| {
+                let at = crate::world::Position {
+                    x: corpse.x,
+                    y: corpse.y,
+                    z: corpse.z,
+                    orientation: corpse.orientation,
+                };
+                self.includes_at(
+                    (corpse.map_id, corpse.instance_id),
+                    PLAYER_BOUNDING_RADIUS,
+                    &at,
+                )
+            })
+    }
+
+    fn includes_at(&self, partition: (u32, u64), radius: f32, at: &crate::world::Position) -> bool {
+        partition == (self.map_id, self.instance_id)
+            && (self.raid
+                || reaches_loot_reward(
+                    false,
+                    self.world_boss,
+                    radius + self.corpse_radius,
+                    self.corpse_at.dist_2d_sq(at),
+                ))
     }
 }
 

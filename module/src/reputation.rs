@@ -1,7 +1,9 @@
+use lyracore_shared::faction::{team_for_race, TEAM_ALLIANCE, TEAM_HORDE};
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::{
-    faction::Faction, game_character, game_faction, game_faction_template, game_world_entity,
+    faction::{game_creature_onkill_reputation, CreatureOnKillReputation, Faction},
+    game_character, game_faction, game_faction_template, game_world_entity,
 };
 
 #[table(accessor = game_player_reputation, public, index(accessor = by_character, btree(columns = [character_guid])))]
@@ -426,36 +428,197 @@ pub(crate) fn npc_refuses_service(
     npc_reaction_refuses(ctx, npc, player, UNFRIENDLY)
 }
 
-// vmangos SPELL_AURA_MOD_REPUTATION_GAIN, kept in an A_FLAG effect's p1: docs/schema.md#flag-auras.
+// Source aura ids in an A_FLAG effect's p1: docs/schema.md#flag-auras.
 const AURA_MOD_REPUTATION_GAIN: i32 = 156;
+const AURA_MOD_FACTION_REPUTATION_GAIN: i32 = 190;
 
-/// vmangos `CalculateReputationGain`: `SPELL_AURA_MOD_REPUTATION_GAIN` raises a gain, not a loss.
-pub(crate) fn gain_reputation(ctx: &ReducerContext, character_guid: u64, gains: &[(u32, i32)]) {
-    let bonus_pct: i32 = if gains.iter().any(|&(_, amount)| amount > 0) {
-        crate::spell::auras_on(ctx, character_guid)
-            .filter(|aura| {
-                aura.eff_kind == crate::spell::A_FLAG && aura.eff_p1 == AURA_MOD_REPUTATION_GAIN
+/// vmangos `ReputationSource`, with the level its reduction compares the Character's to.
+#[derive(Clone, Copy)]
+pub(crate) enum ReputationSource {
+    Kill {
+        victim_level: u32,
+    },
+    /// A `quest_level` of 0 stands for the Character's own level.
+    Quest {
+        quest_level: u32,
+    },
+    Spell,
+}
+
+impl ReputationSource {
+    /// The percent of a gain that the level difference leaves.
+    fn level_percent(self, level: u32) -> i64 {
+        match self {
+            Self::Kill { victim_level } if crate::xp::is_grey_kill(level, victim_level) => 20,
+            Self::Quest { quest_level } if quest_level != 0 => {
+                match level.saturating_sub(quest_level) {
+                    0..=5 => 100,
+                    6 => 80,
+                    7 => 60,
+                    8 => 40,
+                    _ => 20,
+                }
+            }
+            _ => 100,
+        }
+    }
+}
+
+/// What vmangos `CalculateReputationGain` reads of one Character.
+struct GainModifiers {
+    level_percent: i64,
+    /// Aura percents, each for the one faction it names or for every faction.
+    raises: Vec<(Option<u32>, i32)>,
+}
+
+impl GainModifiers {
+    fn read(ctx: &ReducerContext, character_guid: u64, source: ReputationSource) -> Self {
+        let level = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(character_guid)
+            .map_or(0, |character| character.level);
+        let kill = matches!(source, ReputationSource::Kill { .. });
+        let raises = crate::spell::auras_on(ctx, character_guid)
+            .filter(|aura| aura.eff_kind == crate::spell::A_FLAG)
+            .filter_map(|aura| match aura.eff_p1 {
+                AURA_MOD_REPUTATION_GAIN => Some((None, aura.amount)),
+                // vmangos reads a faction's own Aura for kills only.
+                AURA_MOD_FACTION_REPUTATION_GAIN if kill => {
+                    Some((Some(aura.eff_p0.max(0) as u32), aura.amount))
+                }
+                _ => None,
             })
-            .map(|aura| aura.amount)
-            .sum()
-    } else {
-        0
-    };
-    for &(faction_id, amount) in gains {
-        let amount = if amount > 0 && bonus_pct != 0 {
-            raised_gain(amount, bonus_pct, ctx.random::<u32>())
-        } else {
-            amount
-        };
-        grant_reputation(ctx, character_guid, faction_id, amount);
+            .collect();
+        Self {
+            level_percent: source.level_percent(level),
+            raises,
+        }
+    }
+
+    /// Neither the Auras nor the level difference changes a loss.
+    fn apply(&self, ctx: &ReducerContext, faction_id: u32, amount: i32) -> i32 {
+        if amount <= 0 {
+            return amount;
+        }
+        let raise: i64 = self
+            .raises
+            .iter()
+            .filter(|(only, _)| only.is_none_or(|only| only == faction_id))
+            .map(|&(_, percent)| i64::from(percent))
+            .sum();
+        scaled_gain(amount, (100 + raise).max(0) * self.level_percent, || {
+            ctx.random::<u32>()
+        })
     }
 }
 
 /// vmangos `rand_dither`: the fraction of a point is the chance of one point more.
-fn raised_gain(amount: i32, bonus_pct: i32, draw: u32) -> i32 {
-    let hundredths = i64::from(amount) * i64::from(100 + bonus_pct).max(0);
-    let one_more = i64::from(draw % 100) < hundredths % 100;
-    i32::try_from(hundredths / 100 + i64::from(one_more)).unwrap_or(i32::MAX)
+fn scaled_gain(amount: i32, ten_thousandths: i64, draw: impl FnOnce() -> u32) -> i32 {
+    let scaled = i64::from(amount) * ten_thousandths;
+    let remainder = scaled % 10_000;
+    let one_more = remainder > 0 && i64::from(draw() % 10_000) < remainder;
+    i32::try_from(scaled / 10_000 + i64::from(one_more)).unwrap_or(i32::MAX)
+}
+
+/// Changes a Character's standings as vmangos scales them for `source`; a zero entry is skipped.
+pub(crate) fn gain_reputation(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    source: ReputationSource,
+    changes: &[(u32, i32)],
+) {
+    let mut changes = changes
+        .iter()
+        .filter(|&&(faction_id, amount)| faction_id != 0 && amount != 0)
+        .peekable();
+    if changes.peek().is_none() {
+        return;
+    }
+    let modifiers = GainModifiers::read(ctx, character_guid, source);
+    for &(faction_id, amount) in changes {
+        let amount = modifiers.apply(ctx, faction_id, amount);
+        grant_reputation(ctx, character_guid, faction_id, amount);
+    }
+}
+
+/// vmangos `Spell::EffectReputation`: only a Character has standings.
+pub(crate) fn reward_spell(ctx: &ReducerContext, target_guid: u64, faction_id: u32, amount: i32) {
+    let target = ctx.db.game_world_entity().guid().find(target_guid);
+    if target.is_some_and(|target| target.is_player()) {
+        gain_reputation(
+            ctx,
+            target_guid,
+            ReputationSource::Spell,
+            &[(faction_id, amount)],
+        );
+    }
+}
+
+/// vmangos `RewardReputation(Unit*)` for everyone `Group::RewardGroupAtKill` gives it to.
+pub(crate) fn reward_kill(
+    ctx: &ReducerContext,
+    victim: &crate::WorldEntity,
+    entitlement: &crate::loot::tag::DeathEntitlement,
+) {
+    let Some(reward) = ctx
+        .db
+        .game_creature_onkill_reputation()
+        .creature_entry()
+        .find(victim.entry)
+    else {
+        return;
+    };
+    // vmangos `RewardGroupAtKill` needs a living member in reach, or the tagger alive or dead.
+    if entitlement.recipients.is_empty() && !entitlement.fallen.contains(&entitlement.tagger_guid) {
+        return;
+    }
+    for &character_guid in entitlement.recipients.iter().chain(&entitlement.fallen) {
+        pay_kill(ctx, character_guid, &reward, victim.level);
+    }
+}
+
+fn pay_kill(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    reward: &CreatureOnKillReputation,
+    victim_level: u32,
+) {
+    let team = team_for_race(race_and_class(ctx, character_guid).0);
+    let source = ReputationSource::Kill { victim_level };
+    let modifiers = GainModifiers::read(ctx, character_guid, source);
+    let sides = [
+        (
+            TEAM_ALLIANCE,
+            reward.faction_1,
+            reward.value_1,
+            reward.max_rank_1,
+            reward.team_faction_1,
+        ),
+        (
+            TEAM_HORDE,
+            reward.faction_2,
+            reward.value_2,
+            reward.max_rank_2,
+            reward.team_faction_2,
+        ),
+    ];
+    for (side, faction_id, value, max_rank, team_faction) in sides {
+        if faction_id == 0 || (reward.team_dependent && side != team) {
+            continue;
+        }
+        let amount = modifiers.apply(ctx, faction_id, value);
+        // The cap reads the rank before the kill, so the last gain can pass it.
+        if reputation(ctx, character_guid, faction_id)
+            .is_some_and(|standing| reputation_rank(standing) <= max_rank)
+        {
+            grant_reputation(ctx, character_guid, faction_id, amount);
+        }
+        if team_faction != 0 {
+            grant_reputation(ctx, character_guid, team_faction, amount / 2);
+        }
+    }
 }
 
 pub(crate) fn grant_reputation(
@@ -621,8 +784,9 @@ pub(crate) fn apply_set_watched_faction(
 mod rep_tests {
     use super::{
         clamped_standing, discounted, faction_flags, may_be_inactive, price_modifier_for,
-        raised_gain, rank_refuses, reputation_rank, with_inactive, PriceService, StoredReputation,
-        AT_WAR, HIDDEN, HOSTILE, INACTIVE, INVISIBLE_FORCED, PEACE_FORCED, UNFRIENDLY, VISIBLE,
+        rank_refuses, reputation_rank, scaled_gain, with_inactive, PriceService, ReputationSource,
+        StoredReputation, AT_WAR, HIDDEN, HOSTILE, INACTIVE, INVISIBLE_FORCED, PEACE_FORCED,
+        UNFRIENDLY, VISIBLE,
     };
 
     fn stored(standing: i32, at_war: bool) -> Option<StoredReputation> {
@@ -724,10 +888,30 @@ mod rep_tests {
 
     #[test]
     fn a_raised_gain_rounds_its_fraction_up_as_often_as_the_fraction_says() {
-        assert_eq!(raised_gain(10, 10, 0), 11);
-        assert_eq!(raised_gain(10, 10, 99), 11);
-        assert_eq!(raised_gain(35, 10, 49), 39);
-        assert_eq!(raised_gain(35, 10, 50), 38);
+        assert_eq!(scaled_gain(10, 11_000, || 0), 11);
+        assert_eq!(scaled_gain(10, 11_000, || 9_999), 11);
+        assert_eq!(scaled_gain(35, 11_000, || 4_999), 39);
+        assert_eq!(scaled_gain(35, 11_000, || 5_000), 38);
+    }
+
+    #[test]
+    fn quest_reputation_falls_by_a_fifth_a_level_from_six_above_the_quest_to_a_fifth() {
+        let quest = ReputationSource::Quest { quest_level: 50 };
+        let percents: Vec<i64> = [40, 55, 56, 57, 58, 59, 60]
+            .into_iter()
+            .map(|level| quest.level_percent(level))
+            .collect();
+        assert_eq!(percents, [100, 100, 80, 60, 40, 20, 20]);
+        let unlevelled = ReputationSource::Quest { quest_level: 0 };
+        assert_eq!(unlevelled.level_percent(60), 100);
+    }
+
+    #[test]
+    fn a_grey_kill_leaves_a_fifth_of_its_reputation() {
+        // The grey level of a level 60 Character is 47.
+        let kill = |victim_level| ReputationSource::Kill { victim_level }.level_percent(60);
+        assert_eq!((kill(48), kill(47)), (100, 20));
+        assert_eq!(ReputationSource::Spell.level_percent(60), 100);
     }
 
     #[test]

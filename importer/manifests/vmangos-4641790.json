@@ -946,6 +946,24 @@
       },
       "locked_rows": 9648
     },
+    "creature_onkill_reputation": {
+      "columns": {
+        "integer": [
+          "IsTeamAward1",
+          "IsTeamAward2",
+          "MaxStanding1",
+          "MaxStanding2",
+          "RewOnKillRepFaction1",
+          "RewOnKillRepFaction2",
+          "RewOnKillRepValue1",
+          "RewOnKillRepValue2",
+          "TeamDependent",
+          "creature_id",
+          "patch"
+        ]
+      },
+      "locked_rows": 669
+    },
     "creature_questrelation": {
       "columns": {
         "integer": [

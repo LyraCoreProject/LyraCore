@@ -45,6 +45,27 @@ impl FactionTemplate {
     }
 }
 
+/// vmangos `creature_onkill_reputation`: what a kill of one creature entry changes.
+#[table(accessor = game_creature_onkill_reputation)]
+pub struct CreatureOnKillReputation {
+    #[primary_key]
+    pub creature_entry: u32,
+    /// The first side then pays only the Alliance and the second only the Horde.
+    pub team_dependent: bool,
+    pub faction_1: u32,
+    pub value_1: i32,
+    /// The highest rank, 0 Hated to 7 Exalted, at which a kill still pays `faction_1`.
+    pub max_rank_1: u8,
+    /// The Faction.dbc parent that takes half of the change, or 0 without a team award.
+    pub team_faction_1: u32,
+    pub faction_2: u32,
+    pub value_2: i32,
+    pub max_rank_2: u8,
+    pub team_faction_2: u32,
+}
+
+crate::outside_table_catalog!(game_creature_onkill_reputation);
+
 #[table(accessor = game_faction, public)]
 pub struct Faction {
     #[primary_key]
