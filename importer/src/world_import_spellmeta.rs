@@ -5,8 +5,7 @@ use super::*;
 pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     let catalogue = spell::source_catalogue(source)?;
     let known = |id: u32| id == 0 || catalogue.ids.contains(&u64::from(id));
-    let mut chains = Vec::new();
-    let mut explicit = BTreeSet::new();
+    let mut explicit_rows = std::collections::BTreeMap::new();
     for row in source.rows("spell_chain")?.iter() {
         let id: u32 = row.number("spell_id")?;
         let previous: u32 = row.number("prev_spell")?;
@@ -17,8 +16,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
             id != 0 && [id, previous, first, required].into_iter().all(known),
             "spell_chain {id}: missing spell"
         );
-        explicit.insert(id);
-        chains.push(spell_chain(id, previous, first, rank, required));
+        explicit_rows.insert(id, (previous, first, rank, required));
     }
     let mut links = Vec::new();
     let mut missing_ranks = Vec::new();
@@ -36,6 +34,18 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
             links.push((id, next));
         }
     }
+    let explicit: BTreeSet<u32> = explicit_rows.keys().copied().collect();
+    for (spell, first) in book_predecessors(&links, &explicit_rows) {
+        if let Some(row) = explicit_rows.get_mut(&first) {
+            row.0 = spell;
+        }
+    }
+    let mut chains: Vec<Row> = explicit_rows
+        .into_iter()
+        .map(|(id, (previous, first, rank, required))| {
+            spell_chain(id, previous, first, rank, required)
+        })
+        .collect();
     chains.extend(derived_spell_rank_rows(&links, &explicit)?);
 
     let mut learns = Vec::new();
@@ -132,6 +142,31 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         )?),
         ..Default::default()
     })
+}
+
+/// Deliberate deviation, docs/schema.md#seal-judgements: 20154 becomes 21084's `prev_spell`.
+fn book_predecessors(
+    links: &[(u32, u32)],
+    explicit: &std::collections::BTreeMap<u32, (u32, u32, u8, u32)>,
+) -> Vec<(u32, u32)> {
+    let links: BTreeSet<(u32, u32)> = links.iter().copied().collect();
+    let linked = |spell: u32| {
+        links
+            .iter()
+            .filter(|&&(from, to)| from == spell || to == spell)
+            .count()
+    };
+    links
+        .iter()
+        .copied()
+        .filter(|&(spell, first)| {
+            !explicit.contains_key(&spell)
+                && linked(spell) == 1
+                && explicit
+                    .get(&first)
+                    .is_some_and(|&(previous, _, rank, _)| previous == 0 && rank == 1)
+        })
+        .collect()
 }
 
 /// vmangos `SpellMgr::LoadSpellTargetPositions`: one place for each spell.
@@ -464,6 +499,34 @@ pub(crate) mod tests {
             manifest["findings"][0]["source_ids"],
             serde_json::json!(["10:20"])
         );
+    }
+
+    #[test]
+    fn a_book_successor_link_into_a_first_rank_names_the_spell_it_replaces() {
+        let source = fixture();
+        let connection = source.fixture_connection();
+        connection
+            .execute_batch(
+                "INSERT INTO spell_template VALUES (50,5875,2,0,0,0,0,0),(60,5875,2,0,0,0,0,0);
+                 INSERT INTO spell_chain VALUES (60,0,60,1,0,0,5875);
+                 INSERT INTO skill_line_ability VALUES (3,5875,50,60),(4,5875,10,60);",
+            )
+            .unwrap();
+        let plan = plan(&source).unwrap();
+        let chains = crate::load::loaded_text(&plan.loads, "game_spell_chain");
+        assert!(
+            chains
+                .iter()
+                .any(|row| row == "spell_id=60,prev_spell=50,first_spell=60,rank=1,req_spell=0"),
+            "Seal of Righteousness 20154 to 21084: {chains:?}"
+        );
+        assert!(
+            chains
+                .iter()
+                .any(|row| row == "spell_id=10,prev_spell=0,first_spell=10,rank=1,req_spell=0"),
+            "a spell in a chain replaces no first rank: {chains:?}"
+        );
+        assert!(!chains.iter().any(|row| row.starts_with("spell_id=50,")));
     }
 
     #[test]

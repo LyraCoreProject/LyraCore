@@ -3,8 +3,9 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_INERT, A_MOD_DAMAGE_DONE_PCT, A_PROC_TRIGGER, A_SEAL, CAST_FLAG_ALWAYS_HIT, E_JUDGEMENT,
-    P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
+    A_CONTROL, A_INERT, A_MOD_DAMAGE_DONE_PCT, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT,
+    CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES, CAST_FLAG_JUDGEMENT_OF_COMMAND, E_DAMAGE,
+    E_JUDGEMENT, E_TRIGGER, M_POLY, M_STUN, P_MECHANIC, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
 use support::Standalone;
 
@@ -12,7 +13,11 @@ const PLAYER: u64 = 1;
 const WOLF_HEALTH: u32 = 10_000;
 const MANA_BURN: u32 = 8129;
 const DAMAGE_DONE_BUFF: u32 = 5090400;
+// Seal of Righteousness (21084) and the Judgement of Righteousness (20187) its third effect names.
 const SEAL: u32 = 5090401;
+const RIGHTEOUSNESS: u32 = 5090411;
+// Seal of Righteousness 20154, which names no Judgement and which 21084 replaces in the spellbook.
+const FIRST_SEAL: u32 = 5090412;
 const JUDGEMENT: u32 = 5090402;
 const HOLY_AND_SHADOW: i32 = 2 | 32;
 const MELEE_ABILITY_PROC: u32 = 5090403;
@@ -23,8 +28,21 @@ const HARMFUL_SPELL_STACK: u32 = 5090406;
 const DEAL_MELEE_ABILITY: u32 = 0x10;
 const DEAL_HARMFUL_SPELL: u32 = 0x1_0000;
 const SPELL_FAMILY_PALADIN: u8 = 10;
-// vmangos CF_PALADIN_SEALS, which of the Seals that hold A_SEAL only Seal of Righteousness has.
+// vmangos CF_PALADIN_SEALS and CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS.
 const CF_PALADIN_SEALS: u64 = 0x0800_0000;
+const CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS: u64 = 0x0400;
+const DAMAGE_CLASS_MAGIC: u8 = 1;
+const RIGHTEOUSNESS_DAMAGE: i32 = 50;
+// Seal of Command (20375), the Judgement of Command dummy (20425) its third effect names, the
+// damage spell (20467) the dummy casts, and a stun.
+const COMMAND_SEAL: u32 = 5090407;
+const COMMAND_DUMMY: u32 = 5090408;
+const COMMAND_DAMAGE: u32 = 5090409;
+const STUN: u32 = 5090410;
+const CF_PALADIN_SEAL_OF_COMMAND: u64 = 0x0200_0000;
+const DAMAGE_CLASS_MELEE: u8 = 2;
+const SPELL_ATTR_NO_ACTIVE_DEFENSE: u32 = 0x0020_0000;
+const COMMAND_BASE_DAMAGE: i32 = 100;
 
 fn stage() -> (Standalone, u64) {
     let mut shard = Standalone::start("spell-damage-done");
@@ -69,7 +87,33 @@ fn stage() -> (Standalone, u64) {
         A_MOD_DAMAGE_DONE_PCT,
         20,
     );
-    self_aura(&shard, SEAL, "Seal fixture", A_SEAL, 50);
+    seal(&shard, SEAL, CF_PALADIN_SEALS, RIGHTEOUSNESS);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &RIGHTEOUSNESS),
+            ("name", &"Judgement of Righteousness fixture"),
+            ("range_yd", &10),
+            ("school_mask", &2),
+            ("damage_class", &DAMAGE_CLASS_MAGIC),
+            ("is_negative", &true),
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(RIGHTEOUSNESS, 0)),
+            ("spell_id", &RIGHTEOUSNESS),
+            ("kind", &E_DAMAGE),
+            ("base_points", &RIGHTEOUSNESS_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+        ],
+    );
     shard.insert_row(
         "game_spell",
         &[
@@ -160,7 +204,7 @@ fn a_judgement_of_righteousness_raises_the_melee_ability_flag_and_another_judgem
 
     shard.assert_sql(&format!(
         "UPDATE game_spell SET family_name = {SPELL_FAMILY_PALADIN}, \
-         family_flags = {CF_PALADIN_SEALS} WHERE spell_id = {SEAL}"
+         family_flags = {CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS} WHERE spell_id = {RIGHTEOUSNESS}"
     ));
     shard.assert_call("debug_cast_at", &["1", &SEAL.to_string(), "1"]);
     assert!(damage_from(&shard, wolf, JUDGEMENT) > 0);
@@ -236,4 +280,279 @@ fn percent_damage_done_raises_mana_burn_and_judgement() {
     assert_eq!(damage_from(&shard, wolf, MANA_BURN), 60);
     shard.assert_call("debug_cast_at", &["1", &SEAL.to_string(), "1"]);
     assert_eq!(damage_from(&shard, wolf, JUDGEMENT), 60);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_judgement_under_seal_of_command_lands_its_judgement_of_command_and_ends_the_seal() {
+    let (shard, wolf) = stage();
+    command_fixture(&shard);
+    proc_aura(
+        &shard,
+        MELEE_ABILITY_PROC,
+        DEAL_MELEE_ABILITY,
+        MELEE_ABILITY_STACK,
+    );
+    shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
+
+    assert_eq!(
+        damage_from(&shard, wolf, JUDGEMENT),
+        50,
+        "vmangos halves Judgement of Command's base damage against a target that is not stunned"
+    );
+    assert_eq!(aura_count(&shard, PLAYER, COMMAND_SEAL), 0);
+    assert_eq!(
+        stacks(&shard, MELEE_ABILITY_STACK),
+        1,
+        "Judgement of Command is a melee Spell, so its hit raises the melee ability flag"
+    );
+    assert_eq!(
+        damage_from(&shard, wolf, JUDGEMENT),
+        0,
+        "the Seal has ended"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_judgement_of_command_deals_its_full_base_damage_to_a_stunned_target() {
+    let (shard, wolf) = stage();
+    command_fixture(&shard);
+    shard.assert_call(
+        "debug_cast_at",
+        &["1", &STUN.to_string(), &wolf.to_string()],
+    );
+    assert_eq!(aura_count(&shard, wolf, STUN), 1);
+    shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
+
+    assert_eq!(
+        damage_from(&shard, wolf, JUDGEMENT),
+        COMMAND_BASE_DAMAGE as u32
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_judgement_of_command_counts_gouge_as_a_stun() {
+    let (shard, wolf) = stage();
+    command_fixture(&shard);
+    // Gouge stuns through SPELL_AURA_MOD_STUN (12) but imports with the Polymorph mechanic.
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_0 = {M_POLY}, p_1 = 12 WHERE id = {}",
+        packed_spell_effect_id(STUN, 0)
+    ));
+    shard.assert_call(
+        "debug_cast_at",
+        &["1", &STUN.to_string(), &wolf.to_string()],
+    );
+    assert_eq!(aura_count(&shard, wolf, STUN), 1);
+    shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
+
+    assert_eq!(
+        damage_from(&shard, wolf, JUDGEMENT),
+        COMMAND_BASE_DAMAGE as u32,
+        "vmangos UNIT_STATE_STUNNED"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn holy_percent_damage_done_raises_a_judgement_of_command_as_a_magic_spell() {
+    let (shard, wolf) = stage();
+    command_fixture(&shard);
+    shard.assert_call("debug_cast_at", &["1", &DAMAGE_DONE_BUFF.to_string(), "1"]);
+    shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
+
+    assert_eq!(
+        damage_from(&shard, wolf, JUDGEMENT),
+        60,
+        "vmangos PaladinJudgementOfCommandDamageScript applies SpellDamageBonusDone"
+    );
+}
+
+/// Seal of Command names the dummy in its third effect, and the dummy casts the damage spell.
+fn command_fixture(shard: &Standalone) {
+    seal(
+        shard,
+        COMMAND_SEAL,
+        CF_PALADIN_SEAL_OF_COMMAND,
+        COMMAND_DUMMY,
+    );
+    shard.insert_rows(
+        "game_spell",
+        &[
+            &[
+                ("spell_id", &COMMAND_DUMMY),
+                ("name", &"Judgement of Command dummy fixture"),
+                ("range_yd", &10),
+                ("school_mask", &2),
+                ("is_negative", &true),
+                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+                ("gcd_ms", &0),
+            ],
+            &[
+                ("spell_id", &COMMAND_DAMAGE),
+                ("name", &"Judgement of Command damage fixture"),
+                ("range_yd", &10),
+                ("school_mask", &2),
+                ("damage_class", &DAMAGE_CLASS_MELEE),
+                ("attributes", &SPELL_ATTR_NO_ACTIVE_DEFENSE),
+                ("is_negative", &true),
+                (
+                    "cast_flags",
+                    &(CAST_FLAG_ALWAYS_HIT
+                        | CAST_FLAG_CANNOT_CRIT
+                        | CAST_FLAG_IGNORE_RESISTANCES
+                        | CAST_FLAG_JUDGEMENT_OF_COMMAND),
+                ),
+                ("gcd_ms", &0),
+            ],
+            &[
+                ("spell_id", &STUN),
+                ("name", &"Judgement stun fixture"),
+                ("range_yd", &10),
+                ("duration_ms", &600_000),
+                ("is_negative", &true),
+                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+                ("gcd_ms", &0),
+            ],
+        ],
+    );
+    shard.insert_rows(
+        "game_spell_effect",
+        &[
+            &[
+                ("id", &packed_spell_effect_id(COMMAND_DUMMY, 0)),
+                ("spell_id", &COMMAND_DUMMY),
+                ("kind", &E_TRIGGER),
+                ("target", &T_TARGET_ENEMY),
+                ("trigger_spell", &COMMAND_DAMAGE),
+            ],
+            &[
+                ("id", &packed_spell_effect_id(COMMAND_DAMAGE, 0)),
+                ("spell_id", &COMMAND_DAMAGE),
+                ("kind", &E_DAMAGE),
+                ("base_points", &COMMAND_BASE_DAMAGE),
+                ("target", &T_TARGET_ENEMY),
+            ],
+            &[
+                ("id", &packed_spell_effect_id(STUN, 0)),
+                ("spell_id", &STUN),
+                ("kind", &A_CONTROL),
+                ("target", &T_TARGET_ENEMY),
+                ("p_0", &M_STUN),
+                ("p_0_kind", &P_MECHANIC),
+            ],
+        ],
+    );
+}
+
+fn aura_count(shard: &Standalone, unit: u64, spell_id: u32) -> usize {
+    shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aura WHERE target_guid = {unit} AND spell_id = {spell_id}"
+        ))
+        .len()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_new_seal_ends_the_seal_the_caster_holds() {
+    let (shard, _) = stage();
+    command_fixture(&shard);
+    shard.assert_call("debug_cast_at", &["1", &SEAL.to_string(), "1"]);
+    shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
+
+    assert_eq!(aura_count(&shard, PLAYER, SEAL), 0, "vmangos SPELL_SEAL");
+    assert_eq!(aura_count(&shard, PLAYER, COMMAND_SEAL), 1);
+}
+
+/// A Paladin Seal whose third effect names `judgement`, as vmangos Seals do.
+fn seal(shard: &Standalone, spell_id: u32, family_flags: u64, judgement: u32) {
+    let name = format!("Seal fixture {spell_id}");
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell_id),
+            ("name", &name),
+            ("duration_ms", &600_000),
+            ("gcd_ms", &0),
+            ("family_name", &SPELL_FAMILY_PALADIN),
+            ("family_flags", &family_flags),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell_id, 2)),
+            ("spell_id", &spell_id),
+            ("effect_index", &2u8),
+            ("kind", &A_INERT),
+            ("base_points", &(judgement as i32)),
+            ("target", &T_SELF),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn learning_the_seal_that_succeeds_another_replaces_it_in_the_book_and_on_the_bar() {
+    let (shard, wolf) = stage();
+    // 20154 has no third effect; base points 0 name no Judgement.
+    seal(&shard, FIRST_SEAL, CF_PALADIN_SEALS, 0);
+    shard.insert_row(
+        "game_spell_chain",
+        &[
+            ("spell_id", &SEAL),
+            ("prev_spell", &FIRST_SEAL),
+            ("first_spell", &SEAL),
+            ("rank", &1u8),
+        ],
+    );
+    shard.assert_call("debug_learn_spell", &["1", &FIRST_SEAL.to_string()]);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_player_action WHERE character_guid = {PLAYER} AND button = 1"
+    ));
+    shard.insert_row(
+        "game_player_action",
+        &[
+            ("id", &5090412u64),
+            ("character_guid", &PLAYER),
+            ("button", &1u8),
+            ("action", &FIRST_SEAL),
+        ],
+    );
+    shard.assert_call("debug_cast_at", &["1", &FIRST_SEAL.to_string(), "1"]);
+    assert_eq!(
+        damage_from(&shard, wolf, JUDGEMENT),
+        0,
+        "the first Seal names no Judgement"
+    );
+    assert_eq!(aura_count(&shard, PLAYER, FIRST_SEAL), 1);
+
+    shard.assert_call("debug_learn_spell", &["1", &SEAL.to_string()]);
+    let known = |spell_id: u32| {
+        shard
+            .query_rows(&format!(
+                "SELECT id FROM game_player_spell WHERE character_guid = {PLAYER} \
+                 AND spell_id = {spell_id}"
+            ))
+            .len()
+    };
+    assert_eq!(known(FIRST_SEAL), 0, "vmangos SMSG_SUPERCEDED_SPELL");
+    assert_eq!(known(SEAL), 1);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT action FROM game_player_action WHERE character_guid = {PLAYER} AND button = 1"
+        ))[0]["action"],
+        SEAL.to_string()
+    );
+
+    shard.assert_call("debug_cast_at", &["1", &SEAL.to_string(), "1"]);
+    assert_eq!(aura_count(&shard, PLAYER, FIRST_SEAL), 0);
+    assert_eq!(
+        damage_from(&shard, wolf, JUDGEMENT),
+        RIGHTEOUSNESS_DAMAGE as u32,
+        "Judgement under the Seal that remains casts Judgement of Righteousness"
+    );
 }

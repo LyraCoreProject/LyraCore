@@ -1,5 +1,6 @@
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
+use crate::action_bar::game_player_action;
 use crate::skill::SkillStart;
 use crate::{game_spell, game_world_entity};
 
@@ -106,9 +107,57 @@ fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
         owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         spell_id,
     });
-    crate::native::book::spell_learned(ctx, guid, spell_id);
+    let replaced = replace_book_predecessor(ctx, guid, spell_id);
+    crate::native::book::spell_learned(ctx, guid, spell_id, replaced);
     crate::skill::grant_lockpicking_on_learn(ctx, guid, spell_id);
     crate::skill::grant_combat_skill_on_learn(ctx, guid, spell_id, start);
+}
+
+/// vmangos `Player::AddSpell`: the spell `spell_id` succeeds leaves the book and the action bar.
+fn replace_book_predecessor(ctx: &ReducerContext, guid: u64, spell_id: u32) -> Option<u32> {
+    let replaced = ctx
+        .db
+        .game_spell_chain()
+        .spell_id()
+        .find(spell_id)
+        .and_then(|chain| chain.book_predecessor())
+        .filter(|&replaced| knows_spell(ctx, guid, replaced))?;
+    let spells = ctx.db.game_player_spell();
+    for row in spells
+        .by_character_spell()
+        .filter((guid, replaced))
+        .collect::<Vec<_>>()
+    {
+        spells.id().delete(row.id);
+    }
+    let actions = ctx.db.game_player_action();
+    for mut action in actions
+        .by_character()
+        .filter(guid)
+        .filter(|action| {
+            action.action_type == crate::action_bar::ACTION_BUTTON_SPELL
+                && action.action == replaced
+        })
+        .collect::<Vec<_>>()
+    {
+        action.action = spell_id;
+        actions.id().update(action);
+    }
+    Some(replaced)
+}
+
+/// vmangos `Player::AddSpell` at load: a Character that holds both keeps only the successor.
+pub(crate) fn replace_book_predecessors(ctx: &ReducerContext, guid: u64) {
+    let known: Vec<u32> = ctx
+        .db
+        .game_player_spell()
+        .by_character()
+        .filter(guid)
+        .map(|row| row.spell_id)
+        .collect();
+    for spell_id in known {
+        replace_book_predecessor(ctx, guid, spell_id);
+    }
 }
 
 pub(crate) fn forget_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
@@ -147,6 +196,23 @@ pub struct SpellChain {
     pub first_spell: u32,
     pub rank: u8,
     pub req_spell: u32,
+}
+
+impl SpellChain {
+    /// The rank a Character needs first. A first rank has none.
+    pub(crate) fn previous_rank(&self) -> u32 {
+        if self.rank == 1 {
+            0
+        } else {
+            self.prev_spell
+        }
+    }
+
+    /// The spell a first rank replaces in the spellbook: a deliberate deviation, docs/schema.md.
+    fn book_predecessor(&self) -> Option<u32> {
+        (self.rank == 1 && self.prev_spell != 0 && self.prev_spell != self.spell_id)
+            .then_some(self.prev_spell)
+    }
 }
 
 #[table(accessor = game_spell_learn, index(accessor = by_parent, btree(columns = [parent_spell])))]

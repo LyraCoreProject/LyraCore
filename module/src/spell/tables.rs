@@ -934,19 +934,6 @@ pub(crate) fn stealth_spell_auras(
         .collect()
 }
 
-pub(crate) fn remove_seal_auras(ctx: &ReducerContext, unit_guid: u64) -> u32 {
-    let seal_spell_ids: std::collections::HashSet<u32> = auras_on(ctx, unit_guid)
-        .filter(|a| a.eff_kind == lyracore_shared::spell::taxonomy::A_SEAL)
-        .map(|a| a.spell_id)
-        .collect();
-    let seals: Vec<Aura> = auras_on(ctx, unit_guid)
-        .filter(|a| seal_spell_ids.contains(&a.spell_id))
-        .collect();
-    let removed = seals.len() as u32;
-    shed_auras(ctx, seals);
-    removed
-}
-
 crate::character_owned!(delete, fn sweep_delete_game_aura(ctx, character_guid) {
     let auras = ctx.db.game_aura();
     let ids: Vec<u64> = auras.by_target().filter(&character_guid).map(|a| a.id).collect();

@@ -144,7 +144,9 @@ pub(crate) fn spell_damage_done_float(
         return points;
     }
     let seal = hdr.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RIGHTEOUSNESS != 0;
-    let power = if matches!(hdr.damage_class, 2 | 3) && !seal {
+    let melee_bonuses = matches!(hdr.damage_class, 2 | 3)
+        && hdr.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_JUDGEMENT_OF_COMMAND == 0;
+    let power = if melee_bonuses && !seal {
         // vmangos MeleeDamageBonusDone: melee Spells need physical bonuses, ranged any school.
         let gear = crate::items::equipped_school_stat_bonus(
             ctx,
@@ -198,7 +200,7 @@ pub(crate) fn spell_damage_done_float(
             .spell_id()
             .find(aura.spell_id)
             .is_some_and(|source| {
-                if matches!(hdr.damage_class, 2 | 3) {
+                if melee_bonuses {
                     aura.eff_p0 & 1 != 0
                         && fits_weapon(
                             ctx,
