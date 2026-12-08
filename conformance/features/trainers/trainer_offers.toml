@@ -1,7 +1,7 @@
 schema_version = 1
 id = "trainer_offers"
 system = "trainers"
-scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A spell that succeeds another in the spellbook, as Seal of Righteousness 21084 succeeds 20154, replaces it in the spellbook and on the action bar when learned or at login. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
+scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A trainer neither lists nor sells an offer whose first taught spell is closed to the Character's race or class by its SkillLineAbility rows, or by a SkillRaceClassInfo line that no trainer teaches or whose minimum level the Character has not reached; a purchase attempt answers not enough skill. A spell that succeeds another in the spellbook, as Seal of Righteousness 21084 succeeds 20154, replaces it in the spellbook and on the action bar when learned or at login. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
 requests = []
 replies = []
 dependencies = []
@@ -16,6 +16,10 @@ tests = [
     { path = "crates/lyracore-shared/src/trainer.rs", function = "a_wrapper_teaches_every_learn_effect_in_effect_order_and_a_plain_spell_itself", rung = "unit" },
     { path = "module/tests/trainer_professions.rs", function = "a_two_learn_offer_teaches_both_spells_and_unlocks_the_second_spells_next_rank", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "the_publish_repair_teaches_a_holder_the_learn_target_its_purchase_missed", rung = "durable_module" },
+    { path = "module/src/trainer.rs", function = "the_lowest_ability_row_admitting_race_and_class_names_the_skill_line", rung = "unit" },
+    { path = "module/tests/trainer_professions.rs", function = "a_trainer_lists_and_sells_each_race_only_the_spells_it_can_learn", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_trainer_hides_a_weapon_the_class_cannot_use_or_may_not_train", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_trainer_hides_an_offer_below_its_skill_lines_minimum_level", rung = "durable_module" },
     { path = "module/tests/mount.rs", function = "an_untrained_mount_refusal_keeps_the_item_vitals_and_auras_unchanged", rung = "durable_module" },
     { path = "module/tests/mount.rs", function = "a_mount_item_naming_an_old_riding_line_ignores_the_riding_skill", rung = "durable_module" },
     { path = "module/tests/mount.rs", function = "a_dungeon_refuses_a_mount_and_dismounts_an_arriving_rider_but_zul_farrak_does_neither", rung = "durable_module" },
@@ -51,10 +55,10 @@ symbol = "cast_triggered"
 evidence = "vmangos Spell::CheckCast SPELL_AURA_MOUNTED at d9173eca3ea08dd985c52dabbcc826898d1d0b77; Spell.dbc effects at build 5875."
 
 [[known_gaps]]
-description = "The trainer list and purchase ignore race. vmangos hides an offer whose taught spell the Character's race cannot learn: 1224 of the 34484 imported offers, teaching 52 spells, are closed to at least one race."
-path = "module/src/native/trainer.rs"
-symbol = "list"
-evidence = "vmangos Player::IsSpellFitByClassAndRace in WorldSession::SendTrainerList at d9173eca3ea08dd985c52dabbcc826898d1d0b77; skill_line_ability race_mask in the pinned World Source."
+description = "A riding trainer serves every race. vmangos turns another race away from a riding trainer that names one, unless the Character is Exalted with the trainer's faction: 15 trainer templates name a race, 8 of them spawned, and the Module imports no trainer_race."
+path = "crates/lyracore-shared/src/trainer.rs"
+symbol = "serves"
+evidence = "vmangos Creature::IsTrainerOf TRAINER_TYPE_MOUNTS at d9173eca3ea08dd985c52dabbcc826898d1d0b77; creature_template trainer_race and creature in the pinned World Source."
 
 [[known_gaps]]
 description = "The primary profession limit checks the offer's skill line, not the taught spell: a line-0 wrapper offer, which a Package can add, that teaches a primary first rank skips the limit."

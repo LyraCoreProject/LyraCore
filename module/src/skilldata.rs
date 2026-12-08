@@ -8,7 +8,12 @@ pub struct SkillLine {
     pub name: String,
 }
 
-#[table(accessor = game_skill_ability, public, index(accessor = by_skill_line, btree(columns = [skill_line])))]
+#[table(
+    accessor = game_skill_ability,
+    public,
+    index(accessor = by_skill_line, btree(columns = [skill_line])),
+    index(accessor = by_spell, btree(columns = [spell_id]))
+)]
 pub struct SkillAbility {
     #[primary_key]
     #[auto_inc]
