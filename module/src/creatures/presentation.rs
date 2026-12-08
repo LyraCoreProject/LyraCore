@@ -1,5 +1,6 @@
 use spacetimedb::{log, table, ReducerContext, Table};
 
+use super::catalogue::TemplateEquipment;
 use super::eventai::RelayFlagOperation;
 use super::eventai::{CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride};
 use crate::{
@@ -52,11 +53,24 @@ pub(crate) fn wear_default_equipment(
     creature: &crate::WorldEntity,
     event: Option<[u32; 3]>,
 ) {
-    use super::catalogue::TemplateEquipment;
-    let items = match event.map_or_else(
-        || super::catalogue::equipment(ctx, creature.entry),
-        TemplateEquipment::Items,
-    ) {
+    let Some(items) = event else {
+        wear_template_equipment(ctx, creature, creature.entry);
+        return;
+    };
+    show_equipment(ctx, creature, TemplateEquipment::Items(items));
+}
+
+/// Shows a choice of template `entry`'s equipment, else none (vmangos `Creature::LoadEquipment`).
+pub(crate) fn wear_template_equipment(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+    entry: u32,
+) {
+    show_equipment(ctx, creature, super::catalogue::equipment(ctx, entry));
+}
+
+fn show_equipment(ctx: &ReducerContext, creature: &crate::WorldEntity, choice: TemplateEquipment) {
+    let items = match choice {
         TemplateEquipment::Items(items) => items,
         TemplateEquipment::Unpicked => return,
         TemplateEquipment::NoEquipment => {
@@ -131,6 +145,7 @@ pub struct CreaturePresentation {
     pub faction_template_override: u32,
     pub has_faction_template_override: bool,
     pub display_template_override: u32,
+    // Unread, like `mana_emptied`: auto-migrate cannot drop a column.
     pub creature_mount: CreaturePresentationMount,
     pub npc_flags: NpcFlagsProjection,
     pub not_attackable: FlagOverride,
@@ -207,7 +222,6 @@ pub(crate) fn apply_eventai_instruction(
             }
             state.display_template_override = template_entry;
         }
-        CreaturePresentationInstruction::SetCreatureMount { mount } => state.creature_mount = mount,
         CreaturePresentationInstruction::SetNpcFlags { flags } => {
             state.npc_flags = flags;
             state.npc_flags_override = None;
@@ -219,7 +233,8 @@ pub(crate) fn apply_eventai_instruction(
             }
             state.npc_flags_override = Some(apply_relay_flags(entity.npc_flags, flags, operation));
         }
-        CreaturePresentationInstruction::EmptyMana => state.mana_emptied = true,
+        CreaturePresentationInstruction::SetCreatureMount { .. }
+        | CreaturePresentationInstruction::EmptyMana => {}
         CreaturePresentationInstruction::ClearVirtualMainHand => {
             state.virtual_main_hand_cleared = true;
             crate::EncounterEquip::clear_main_hand(ctx, creature_guid);
@@ -263,6 +278,7 @@ pub(crate) fn apply_eventai_instruction(
         return false;
     };
     project(ctx, &mut entity, &base, &state);
+    apply_once(&mut entity, instruction);
     entity.update(ctx);
     if table.creature_guid().find(creature_guid).is_some() {
         table.creature_guid().update(state);
@@ -270,6 +286,17 @@ pub(crate) fn apply_eventai_instruction(
         table.insert(state);
     }
     true
+}
+
+// vmangos changes a mount or mana once, so a later override leaves what happened since.
+fn apply_once(entity: &mut crate::WorldEntity, instruction: CreaturePresentationInstruction) {
+    match instruction {
+        CreaturePresentationInstruction::SetCreatureMount { mount } => {
+            entity.mount_display_id = mount.display_id();
+        }
+        CreaturePresentationInstruction::EmptyMana => entity.power = 0,
+        _ => {}
+    }
 }
 
 pub(crate) fn clear_eventai_presentation(ctx: &ReducerContext, creature_guid: u64) {
@@ -414,6 +441,7 @@ pub(crate) fn update_entry(
     if old.entry == entry {
         return Ok(());
     }
+    let left = ctx.db.game_creature_template().entry().find(old.entry);
 
     clear_eventai_presentation(ctx, creature_guid);
     clear_relay_temporary_faction(ctx, creature_guid);
@@ -425,6 +453,9 @@ pub(crate) fn update_entry(
     let entity = entity.update(ctx);
     wear_default_equipment(ctx, &entity, None);
     crate::creatures::clear_gossip_menu_override(ctx, creature_guid);
+    if let Some(left) = left {
+        super::rest::follow_template(ctx, creature_guid, &left);
+    }
     Ok(())
 }
 
@@ -624,7 +655,7 @@ fn clear_if(
     let Some(base) = ctx.db.game_creature_template().entry().find(entity.entry) else {
         return;
     };
-    restore_base(ctx, &mut entity, &base);
+    restore_base(ctx, &mut entity, &base, &state);
     entity.update(ctx);
 }
 
@@ -639,27 +670,21 @@ fn project(
     } else {
         base_faction(ctx, entity, base)
     };
-    let display = if state.display_template_override == 0 {
-        base.display_id
-    } else {
-        ctx.db
+    if state.display_template_override != 0 {
+        let display = ctx
+            .db
             .game_creature_template()
             .entry()
             .find(state.display_template_override)
-            .map(|template| template.display_id)
-            .unwrap_or(base.display_id)
-    };
-    entity.display_id = display;
-    entity.native_display_id = display;
-    entity.mount_display_id = state.creature_mount.display_id();
+            .map_or(base.display_id, |template| template.display_id);
+        entity.display_id = display;
+        entity.native_display_id = display;
+    }
     entity.npc_flags = state.npc_flags_override.unwrap_or(match state.npc_flags {
         NpcFlagsProjection::Base => base.npc_flags,
         NpcFlagsProjection::Clear => 0,
         NpcFlagsProjection::GossipAndQuest => 0x0000_0003,
     });
-    if state.mana_emptied {
-        entity.power = 0;
-    }
     entity.unit_flags = project_unit_flags(entity.unit_flags, base.unit_flags, state);
 }
 
@@ -678,11 +703,13 @@ fn restore_base(
     ctx: &ReducerContext,
     entity: &mut crate::WorldEntity,
     base: &crate::CreatureTemplate,
+    cleared: &CreaturePresentation,
 ) {
     entity.faction_template = base_faction(ctx, entity, base);
-    entity.display_id = base.display_id;
-    entity.native_display_id = base.display_id;
-    entity.mount_display_id = 0;
+    if cleared.display_template_override != 0 {
+        entity.display_id = base.display_id;
+        entity.native_display_id = base.display_id;
+    }
     entity.npc_flags = base.npc_flags;
     entity.unit_flags = (entity.unit_flags & !PRESENTATION_UNIT_FLAGS)
         | (base.unit_flags & PRESENTATION_UNIT_FLAGS);

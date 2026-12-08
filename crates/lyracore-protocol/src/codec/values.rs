@@ -1,4 +1,4 @@
-use super::entity::SkillSlot;
+use super::entity::{ModelExtents, SkillSlot};
 use super::item::ItemInstanceView;
 use super::update_mask::{idx, UpdateMaskValues};
 use super::update_object::{ObjectCreate, UpdateObject};
@@ -139,6 +139,14 @@ pub fn build_mount_display_values(guid: u64, mount_display_id: u32) -> (u16, Vec
 pub fn build_display_values(guid: u64, display_id: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(idx::UNIT_DISPLAYID, display_id);
+    })
+}
+
+pub fn build_model_extents_values(guid: u64, extents: ModelExtents) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        fields
+            .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
+            .set_f32(idx::UNIT_COMBATREACH, extents.combat_reach);
     })
 }
 

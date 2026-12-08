@@ -210,22 +210,16 @@ symbol = "forgo_rest"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Totem::Create calls LoadCreatureAddon, Pet::Create calls LoadDefaultAuras for a MINI_PET alone and Spell::EffectSummonGuardian calls LoadCreatureAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template rows of type 11 with auras, and spell_template effect 97 (Summon Critter) entries joined to creature_template.auras, by query."
 
 [[known_gaps]]
-description = "A creature that an EventAI or Relay instruction gives a faction, display, flag or mount override shows no mount while the override stands, and none after it is cleared until it next arrives home, even when its rest state has one: the override's mount is one of four named mounts or none, with no value for unchanged. 56 templates and 19 spawns have a rest mount."
-path = "module/src/creatures/presentation.rs"
-symbol = "project"
-evidence = "module/src/creatures/presentation.rs project and restore_base write CreaturePresentationMount::display_id, 0 for Clear; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map::ScriptCommand_Mount changes the mount alone; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.mount_display_id and creature_addon.mount_display_id above 0, by query."
-
-[[known_gaps]]
 description = "The Reference Server evades a creature however its fight ends: it removes Auras, sends the creature home and on arrival restores its rest state and runs its reached-home event. Where the Module's threat pass or a script does not evade a creature, because its victims die or leave or its combat time runs out, only a creature with a rest state returns as an evading creature does and runs the arrival. No creature runs the rest of an evade there (the OnEvade script event, Aura removal), and a creature with no rest state gets no reached-home event. A returning creature on a Route Path or under a script's movement goes to its spawn point, as after any Module evade, where the Reference Server returns it to the point that movement left."
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "eventai_on_left_combat"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::OnLeaveCombat calls CreatureAI::EnterEvadeMode, which calls RemoveAurasAtReset and MotionMaster::MoveTargetedHome; HomeMovementGenerator::_setTargetLocation takes the current movement's reset position, else the spawn point, and Finalize calls LoadCreatureAddon(true) and JustReachedHome. module/src/creatures/eventai/edges.rs eventai_on_left_combat writes the returning-home row alone; module/src/creatures/cycle/ctx.rs return_home_of reads the spawn row."
 
 [[known_gaps]]
-description = "A creature with no spawn row, such as a script summon or a guardian, loses its mount, stand state and emote state in combat and never takes them back."
+description = "A creature with no spawn row, such as a script summon or a guardian, loses its mount, stand state and emote state in combat and never takes them back, and one that takes another template in place keeps the Auras of the one it left."
 path = "module/src/creatures/rest.rs"
 symbol = "take_back"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 HomeMovementGenerator::Finalize calls LoadCreatureAddon(true) for any creature; module/src/creatures/rest.rs take_back reads the spawn row and stops without one."
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 HomeMovementGenerator::Finalize and Creature::UpdateEntry call LoadCreatureAddon(true) for any creature; module/src/creatures/rest.rs take_back and follow_template read the spawn row and stop without one."
 
 [[known_gaps]]
 description = "A creature with no rest state keeps a stand state or state emote that a script gave it during combat. The Reference Server stands it up, draws its melee weapon and clears its emote state when it arrives home."
@@ -240,10 +234,16 @@ symbol = "cast_unseen_on_self"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultAuras casts CastSpell(this, spell, true), Spell::IsNeedSendToClient and Spell::SendSpellGo."
 
 [[known_gaps]]
-description = "A live creature that takes another template in place (script command 27 or a game event) keeps the mount and Auras of its first template. The Reference Server loads the new template's."
-path = "module/src/creatures/presentation.rs"
-symbol = "update_entry"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::UpdateEntry calls LoadCreatureAddon(true); module/src/creatures/presentation.rs update_entry rewrites neither."
+description = "Script command 24 (SCRIPT_COMMAND_MOUNT) is not translated: 10 generic_scripts, 4 creature_ai_scripts and 3 creature_movement_scripts rows at the pin mount or dismount nothing, and 5 of them are permanent, which also changes the mount the creature takes back at home."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 script rows with command 24, by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map::ScriptCommand_Mount."
+
+[[known_gaps]]
+description = "A spawn whose creature_addon row names no rest state of its own is read as having no row, so it takes the new template's Auras when it takes another template in place, where the Reference Server leaves them. 44 of 3416 rows are such; the one such spawn that swaps, 3491 to entry 16002, has no Auras on either template, so nothing differs at the pin."
+path = "module/src/creatures/spawn.rs"
+symbol = "has_own_rest_state"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::UpdateEntry reloads the addon only without m_creatureDataAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_addon and game_event_creature_data, by query."
 
 [[known_gaps]]
 description = "The Operator Content API cannot set a creature's rest state or the template columns behind it: SetCreatureTemplate keeps a template's mount, Auras, damage school, immunity flags, spawn spell and traits as they are and gives a new template none, and a spawn it places wanders 0 yards, respawns after its one delay, starts at full health and mana and has no rest state of its own. A Package Delta names every one of these columns."
@@ -13680,22 +13680,16 @@ symbol = "templates"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultEquipment; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_addon at patch 10."
 
 [[known_gaps]]
-description = "A creature whose template has CREATURE_STATIC_FLAG_CAN_WIELD_LOOT (38 templates at the pin) shows its template equipment; the Reference Server rolls its loot at spawn and shows the weapons, shield and ranged weapon it carries."
+description = "A creature whose template has CREATURE_STATIC_FLAG_CAN_WIELD_LOOT (38 templates at the pin) shows its template equipment; the Reference Server rolls its loot at spawn and shows the weapons, shield and ranged weapon it carries. The Module rolls creature loot when the creature dies, so closing this takes a roll at spawn, kept for that life, that death then hands out."
 path = "module/src/creatures/presentation.rs"
 symbol = "wear_default_equipment"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultEquipment."
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultEquipment; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.static_flags1 bit 0x80 at each entry's highest patch up to 10, by query."
 
 [[known_gaps]]
 description = "A creature's virtual equipment is only shown. In the Reference Server a weapon in the off hand makes the creature swing with it, Disarm fails on a creature that holds no weapon, a weapon-percent damage spell from a creature without a weapon deals its flat damage, and a creature's shot shows the projectile of its bow, gun or thrown weapon. A weapon changes neither its damage school, which comes from creature_template.damage_school, nor gives it a ranged auto-attack, in both servers."
 path = "module/src/combat/swing.rs"
 symbol = "resolve_offhand_swing"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Unit::HaveOffhandWeapon, Creature::CanBeDisarmed, Creature::HasWeapon, Spell::WriteAmmoToPacket and Creature::UpdateEntry (SetMeleeDamageSchool)."
-
-[[known_gaps]]
-description = "A transform Aura that names a creature template (SPELL_AURA_TRANSFORM) changes only the model; the Reference Server also shows the transform template's equipment while the Aura lasts and the creature's own again when it comes off."
-path = "module/src/spell/presentation.rs"
-symbol = "recompute_display"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellAuras.cpp Aura::HandleAuraTransform, about lines 2723 and 2746."
 
 [[known_gaps]]
 description = "A virtual item's material byte in UNIT_VIRTUAL_ITEM_INFO is sent as 0, because the Module's item template keeps no material."
@@ -13936,12 +13930,6 @@ path = "importer/src/world_import_creatures.rs"
 symbol = "template_traits"
 evidence = "Compatibility Manifest creatures.unkillable-script; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template static_flags1 bit 0x8, script_name and creature_ai_events.creature_id with creature spawns, counted by query; the Module runs no script that clears the trait."
 
-[[known_gaps]]
-description = "A creature whose display or scale changes after its CREATE does not send UNIT_FIELD_BOUNDINGRADIUS or UNIT_FIELD_COMBATREACH again, so a client that already sees it keeps the old values."
-path = "module/src/native/view.rs"
-symbol = "entity"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Unit::UpdateModelData sets both fields on each display or scale change; module/src/native/view.rs entity fills model_extents for a CREATE."
-
 [[tests]]
 path = "module/tests/creature_rest.rs"
 function = "a_creature_spawns_in_the_rest_state_of_its_spawn_else_of_its_template"
@@ -13980,6 +13968,26 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/creature_rest.rs"
 function = "a_creature_whose_fight_lapses_walks_home_and_rests_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_scripts_faction_override_leaves_a_creature_on_its_mount"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/creature_rest.rs"
+function = "a_transformed_creature_takes_the_templates_equipment_and_extents_until_the_aura_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/game_events.rs"
+function = "a_creature_that_takes_another_template_takes_its_auras_and_keeps_its_default_mount"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/game_events.rs"
+function = "a_creature_that_spawns_in_its_event_template_holds_that_templates_auras"
 rung = "durable_module"
 
 [[tests]]

@@ -22,13 +22,17 @@ impl WorldEntity {
         self.unit_bytes_1 = (self.unit_bytes_1 & !STAND_STATE_MASK) | u32::from(spawn.stand_state);
         self.unit_bytes_2 = sheath_state::packed_with(self.unit_bytes_2, spawn.sheath_state);
         self.emote_state = spawn.emote_state;
-        self.mount_display_id = spawn.rest_mount(template);
+        // vmangos `Creature::LoadCreatureAddon` mounts a default mount and never dismounts.
+        let mount = spawn.rest_mount(template);
+        if mount != 0 {
+            self.mount_display_id = mount;
+        }
         if template.traits & creature_traits::APPEARS_DEAD != 0 {
             self.dynamic_flags |= unit_dynamic_flags::DEAD;
         }
         let rests = spawn.stand_state != 0
             || spawn.emote_state != 0
-            || self.mount_display_id != 0
+            || mount != 0
             || spawn.rest_auras(template).into_iter().any(holds);
         self.traits = if rests {
             self.traits | creature_traits::RESTS
@@ -97,10 +101,10 @@ pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
     let Some(mut creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return;
     };
-    let (Some(template), Some(spawn)) = (
-        ctx.db.game_creature_template().entry().find(creature.entry),
-        ctx.db.game_creature_spawn().guid().find(creature_guid),
-    ) else {
+    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(creature_guid) else {
+        return;
+    };
+    let Some(template) = rest_template(ctx, &spawn, creature.entry) else {
         return;
     };
     let pose = |unit: &WorldEntity| {
@@ -121,6 +125,41 @@ pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
         creature.update(ctx)
     };
     hold_rest_auras(ctx, &creature, spawn.rest_auras(&template));
+}
+
+/// vmangos `Creature::UpdateEntry`: a spawn with no rest state of its own takes the new template's.
+pub(crate) fn follow_template(ctx: &ReducerContext, creature_guid: u64, left: &CreatureTemplate) {
+    if ctx
+        .db
+        .game_creature_spawn()
+        .guid()
+        .find(creature_guid)
+        .is_none_or(|spawn| spawn.has_own_rest_state())
+    {
+        return;
+    }
+    let left = [left.aura_1, left.aura_2, left.aura_3, left.aura_4];
+    let shed = crate::spell::auras_on(ctx, creature_guid)
+        .filter(|aura| left.contains(&aura.spell_id))
+        .collect();
+    crate::spell::shed_auras(ctx, shed);
+    take_back(ctx, creature_guid);
+}
+
+// vmangos `Creature::m_mountId`: a template swap keeps the default mount of the spawn's template.
+fn rest_template(
+    ctx: &ReducerContext,
+    spawn: &CreatureSpawn,
+    entry: u32,
+) -> Option<CreatureTemplate> {
+    let templates = ctx.db.game_creature_template();
+    let mut template = templates.entry().find(entry)?;
+    if spawn.entry != entry {
+        if let Some(own) = templates.entry().find(spawn.entry) {
+            template.mount_display_id = own.mount_display_id;
+        }
+    }
+    Some(template)
 }
 
 /// vmangos `HandleEmote`: a creature holds a state emote, 0 clears it, others play once.
@@ -236,6 +275,44 @@ mod tests {
         assert_eq!((creature.mount_display_id, creature.traits), (0, 0));
         creature.take_rest(&spawn(), &template(), every_spell);
         assert_eq!(creature.traits, 0, "a creature with no rest state");
+    }
+
+    #[test]
+    fn a_rest_state_with_no_default_mount_leaves_a_scripts_mount_on() {
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        creature.mount_display_id = 207;
+        creature.take_rest(&spawn(), &template(), every_spell);
+        assert_eq!(creature.mount_display_id, 207);
+        assert_eq!(creature.traits, 0, "a script's mount is no rest state");
+    }
+
+    #[test]
+    fn a_spawn_that_names_any_part_of_a_rest_state_has_its_own() {
+        assert!(!spawn().has_own_rest_state());
+        for named in [
+            CreatureSpawn {
+                stand_state: 3,
+                ..spawn()
+            },
+            CreatureSpawn {
+                sheath_state: sheath_state::UNARMED,
+                ..spawn()
+            },
+            CreatureSpawn {
+                emote_state: 233,
+                ..spawn()
+            },
+            CreatureSpawn {
+                mount_display_id: 0,
+                ..spawn()
+            },
+            CreatureSpawn {
+                aura_4: 11_966,
+                ..spawn()
+            },
+        ] {
+            assert!(named.has_own_rest_state());
+        }
     }
 
     #[test]
