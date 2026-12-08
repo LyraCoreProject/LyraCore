@@ -21,6 +21,16 @@ fn every_values_builder_serializes_without_the_object_type_bit() {
         ),
         ("mount_display", build_mount_display_values(g, 1147)),
         ("display", build_display_values(g, 1825)),
+        (
+            "model_extents",
+            build_model_extents_values(
+                g,
+                crate::codec::ModelExtents {
+                    bounding_radius: 0.306,
+                    combat_reach: 1.5,
+                },
+            ),
+        ),
         ("target", build_target_values(g, 0xF130_0000_0000_0001)),
         ("coinage", build_coinage_values(g, 900)),
         ("player_bytes_3", build_player_bytes_3_values(g, 0x3201)),
@@ -566,6 +576,21 @@ fn display_values_carries_only_the_current_appearance() {
             [(131, display)]
         );
     }
+}
+
+// Build 5875: UNIT_FIELD_BOUNDINGRADIUS 129, UNIT_FIELD_COMBATREACH 130.
+#[test]
+fn model_extents_values_carry_the_bounding_radius_and_combat_reach_in_yards() {
+    let extents = crate::codec::ModelExtents {
+        bounding_radius: 0.306,
+        combat_reach: 1.5,
+    };
+    let update = sent_raw(&build_model_extents_values(0x1234, extents));
+    assert_eq!(update.guid, 0x1234);
+    assert_eq!(
+        update.fields.into_iter().collect::<Vec<_>>(),
+        [(129, 0.306f32.to_bits()), (130, 1.5f32.to_bits())]
+    );
 }
 
 #[test]
