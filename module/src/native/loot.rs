@@ -298,14 +298,19 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_LOOT(c) => {
             super::actor(ctx, guid)?;
             let target = c.guid.guid();
-            crate::loot::open_creature_corpse(ctx, guid, target)
-                .map_err(|reason| open_refusal(target, reason))?;
             let money = ctx
                 .db
                 .game_world_entity()
                 .guid()
                 .find(target)
                 .map_or(0, |row| row.money);
+            // An emptied corpse opens only to skin it, which asks eligibility at the kill alone.
+            let reached = if crate::loot::corpse_is_looted(ctx, target, money) {
+                crate::loot::reach_corpse_to_skin(ctx, guid, target).map(drop)
+            } else {
+                crate::loot::open_creature_corpse(ctx, guid, target)
+            };
+            reached.map_err(|reason| open_refusal(target, reason))?;
             let items = items(ctx, target, guid);
             release_other(ctx, connection, guid, target);
             let master_list = master_list(ctx, guid, target);

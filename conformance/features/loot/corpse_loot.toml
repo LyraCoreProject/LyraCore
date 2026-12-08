@@ -17,6 +17,7 @@ tests = [
     { path = "module/tests/conformance/item_loot.rs", function = "a_chests_money_goes_to_the_group_members_in_range_in_two_dimensions", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_round_robin_designees_release_lets_another_looter_take_its_item", rung = "durable_module" },
     { path = "module/src/loot/rolls.rs", function = "a_designee_release_frees_its_rows_unless_its_group_uses_master_loot", rung = "unit" },
+    { path = "module/tests/conformance/group_loot.rs", function = "a_character_who_left_the_kill_group_cannot_loot_the_corpse_but_skins_it_once_emptied", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -34,7 +35,7 @@ symbol = "shares_loot_money"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
 
 [[known_gaps]]
-description = "Only a Character eligible at the kill may skin a corpse, however long it lies. vmangos Creature::IsSkinnableBy lets any Character skin it once skinningForOthersTimer runs out, 5 seconds after the death or after the last loot leaves the corpse; until then only the tagger and the current members of the tag-time Group may."
+description = "Only a Character eligible at the kill may skin a corpse, however long it lies. vmangos Creature::IsSkinnableBy lets any Character skin it once skinningForOthersTimer runs out, 5 seconds after the death or after the last loot leaves the corpse; until then only the kill's looter and the current members of the kill Group may. Within those 5 seconds a Character who left the kill Group may skin the corpse here and not in vmangos."
 path = "module/src/loot/mod.rs"
 symbol = "reach_corpse_to_skin"
 evidence = "At d9173eca, Creature.h Creature::IsSkinnableBy returns !skinningForOthersTimer || IsTappedBy(player); Creature.cpp sets the timer to 5000 at respawn and in Creature::AllLootRemovedFromCorpse and counts it down while the creature is dead; Spell.cpp CheckCast answers SPELL_FAILED_TARGET_NOT_LOOTED otherwise."

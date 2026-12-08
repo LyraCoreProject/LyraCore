@@ -60,7 +60,7 @@ symbol = "apply_master_give"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/LootHandler.cpp"
 
 [[known_gaps]]
-description = "SMSG_LOOT_MASTER_LIST leaves out a member beyond 74 yards of a dungeon boss flagged CREATURE_STATIC_FLAG_CORPSE_RAID, which LyraCore does not import. vmangos WorldObject::IsWithinLootXPDist lists every member in the map instance for such a corpse. At patch 10, 354 creature templates carry static_flags1 0x1000; 116 of them have 126 spawns (by creature.id) on non-raid dungeon maps. The reach also adds the default player bounding radius of 0.389 yards, as shares_loot_money does, where vmangos adds each model's own."
+description = "LootRewardReach leaves out a member beyond 74 yards of a dungeon boss flagged CREATURE_STATIC_FLAG_CORPSE_RAID, which LyraCore does not import. It decides who a kill pays, so such a member gets no experience, quest credit, honor or corpse eligibility from death_entitlement, and no place in SMSG_LOOT_MASTER_LIST. vmangos WorldObject::IsWithinLootXPDist counts every member in the map instance for such a creature on a non-raid dungeon map. At patch 10, 354 creature templates carry static_flags1 0x1000; 116 of them have 126 spawns (by creature.id) on non-raid dungeon maps. The reach also adds the default player bounding radius of 0.389 yards, as shares_loot_money does, where vmangos adds each model's own."
 path = "module/src/loot/mod.rs"
 symbol = "LootRewardReach::includes"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
@@ -91,7 +91,7 @@ symbol = "group_loot_decision_for_row"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "Once a corpse's kill Group disbands, every Character eligible at the kill may open the corpse when the kill's looter was not eligible: a master looter beyond loot reward reach at the kill, or a tagger that left the Group before it. vmangos lets only that looter open it. The looter of a kill with fewer than two eligible Characters stays the tagger, where vmangos Group::UpdateLooterGuid picks the next member within reach."
+description = "Once a corpse's kill Group disbands, every Character eligible at the kill may open the corpse when the kill's looter was not eligible: a master looter beyond loot reward reach at the kill, or a tagger that left the Group before it. vmangos lets only that looter open it. With fewer than two eligible Characters the looter stays the tagger, where vmangos names the master looter under master loot at any count (Group::UpdateLooterGuid returns at once) and otherwise the next member within reach. An offline master looter stays the looter here, as rolls.rs current_master names it, where vmangos Unit::Kill hands the loot to an online leader or assistant, or else switches the Group to group loot at Uncommon and picks the next looter."
 path = "module/src/loot/tag.rs"
 symbol = "in_kill_group"
 evidence = "At d9173eca, Unit.cpp Unit::Kill calls Creature::SetLootRecipient(looter) after Group::UpdateLooterGuid, and Player.cpp Player::SendLoot gives OWNER_PERMISSION to a groupless Character only when it is Creature::GetLootRecipient, the recipient itself once Creature::GetGroupLootRecipient finds no Group. rolls.rs apply_group_loot_rules names the looter in game_corpse_kill_group.looter_guid only for two or more eligible Characters."
