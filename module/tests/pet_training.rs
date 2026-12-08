@@ -10,8 +10,9 @@ use lyracore_protocol::codec::update_mask::idx;
 use lyracore_protocol::codec::values_mask::parse_values_updates;
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_INERT, A_MOD_STAT, A_PERIODIC_TRIGGER, CAST_FLAG_CHANNELED, E_SCRIPTED, E_SUMMON_PET,
-    E_TAME_CREATURE, P_ENTRY, P_STAT_ID, STAT_INT, STAT_STA, T_CASTER_PET, T_SELF, T_TARGET_ENEMY,
+    A_INERT, A_MOD_COMBAT, A_MOD_STAT, A_PERIODIC_TRIGGER, CAST_FLAG_CHANNELED,
+    COMBAT_ATTACK_POWER_PCT, E_SCRIPTED, E_SUMMON_PET, E_TAME_CREATURE, P_ENTRY, P_STAT_ID,
+    STAT_INT, STAT_STA, T_CASTER_PET, T_SELF, T_TARGET_ENEMY,
 };
 use serde_json::json;
 use support::{number, NativeAudience, NativePacket, ReducerConnection, Row, Standalone};
@@ -53,6 +54,8 @@ const STAMINA_BUFF: u32 = 5_160_091;
 const INTELLECT_BUFF: u32 = 5_160_092;
 /// A Boar family passive of 10 Stamina, as Great Stamina is.
 const STAMINA_PASSIVE: u32 = 5_160_093;
+/// A one-minute Aura the owner casts on its pet: 50 percent more attack power.
+const ATTACK_POWER_BUFF: u32 = 5_160_094;
 
 const CMSG_PET_ACTION: u32 = 0x0175;
 const CMSG_GOSSIP_HELLO: u32 = 0x017B;
@@ -943,6 +946,56 @@ fn seed_summon(shard: &Standalone) {
             ("p_0", &TEST_WOLF_ENTRY),
             ("p_0_kind", &P_ENTRY),
         ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_pets_owner_is_sent_the_attack_power_multiplier_as_an_aura_adds_it() {
+    let mut warlock = hunter("pet-training-attack-power-multiplier");
+    let owner = warlock.guid.to_string();
+    warlock
+        .shard
+        .assert_call("debug_set_level", &[&owner, "20"]);
+    seed_summon(&warlock.shard);
+    seed_level_row(
+        &warlock.shard,
+        TEST_WOLF_ENTRY,
+        20,
+        457,
+        910,
+        [50, 40, 60, 70, 84],
+    );
+    seed_spell(
+        &warlock.shard,
+        ATTACK_POWER_BUFF,
+        "Attack power fixture",
+        &[
+            ("duration_ms", &60_000),
+            ("is_negative", &false),
+            ("range_yd", &30),
+        ],
+    );
+    seed_effect(
+        &warlock.shard,
+        ATTACK_POWER_BUFF,
+        &[
+            ("kind", &A_MOD_COMBAT),
+            ("target", &T_CASTER_PET),
+            ("base_points", &50),
+            ("p_0", &i32::from(COMBAT_ATTACK_POWER_PCT)),
+        ],
+    );
+    warlock.cast(SUMMON);
+    warlock.replay();
+    let pet = warlock.pet();
+
+    let buffed = warlock.cast(ATTACK_POWER_BUFF);
+
+    assert_eq!(
+        sheet_fields(&buffed, pet).get(&idx::UNIT_ATTACK_POWER_MULTIPLIER),
+        Some(&0.5f32.to_bits()),
+        "vmangos writes AP_MOD_PCT - 1"
     );
 }
 

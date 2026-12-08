@@ -1,4 +1,4 @@
-use crate::{game_aura, game_creature_template, game_world_entity, WorldEntity};
+use crate::{game_aura, game_creature_template, game_world_entity, CreatureTemplate, WorldEntity};
 use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
 use lyracore_shared::spell::taxonomy::{A_TRANSFORM, P_ENTRY};
 use spacetimedb::ReducerContext;
@@ -6,22 +6,50 @@ use spacetimedb::ReducerContext;
 /// Shows the unit's transform Aura model, else its Form's model for its team, else its own model,
 /// each at its scale over the unit's base scale. See docs/schema.md "Forms".
 pub(crate) fn recompute_display(ctx: &ReducerContext, guid: u64) {
-    let Some(mut entity) = ctx.db.game_world_entity().guid().find(guid) else {
+    show_model(ctx, guid, transform_template(ctx, guid).as_ref());
+}
+
+/// vmangos `Aura::HandleAuraTransform`: the model, and the equipment a creature wears with it.
+pub(crate) fn project_transform(ctx: &ReducerContext, guid: u64) {
+    let transform = transform_template(ctx, guid);
+    let Some(unit) = show_model(ctx, guid, transform.as_ref()).filter(|unit| !unit.is_player())
+    else {
         return;
     };
-    let (display, model_scale) = transform_display(ctx, guid)
+    let entry = transform.map_or(unit.entry, |template| template.entry);
+    crate::creatures::presentation::wear_template_equipment(ctx, &unit, entry);
+}
+
+fn show_model(
+    ctx: &ReducerContext,
+    guid: u64,
+    transform: Option<&CreatureTemplate>,
+) -> Option<WorldEntity> {
+    let mut entity = ctx.db.game_world_entity().guid().find(guid)?;
+    let (display, model_scale) = transform
+        .map(template_model)
         .or_else(|| form_display(ctx, &entity))
         .unwrap_or((entity.native_display_id, 1.0));
     let scale = base_scale(ctx, &entity).map_or(entity.scale_x, |base| base * model_scale);
-    if entity.display_id != display || entity.scale_x != scale {
-        entity.display_id = display;
-        entity.scale_x = scale;
-        entity.update(ctx);
+    if entity.display_id == display && entity.scale_x == scale {
+        return Some(entity);
     }
+    entity.display_id = display;
+    entity.scale_x = scale;
+    Some(entity.update(ctx))
 }
 
-/// The newest transform Aura's model and its creature's scale, as vmangos `HandleAuraTransform`.
-fn transform_display(ctx: &ReducerContext, guid: u64) -> Option<(u32, f32)> {
+fn template_model(template: &CreatureTemplate) -> (u32, f32) {
+    let scale = if template.scale > 0.0 {
+        template.scale
+    } else {
+        1.0
+    };
+    (template.display_id, scale)
+}
+
+/// The creature template of the newest transform Aura that names one with a model.
+fn transform_template(ctx: &ReducerContext, guid: u64) -> Option<CreatureTemplate> {
     ctx.db
         .game_aura()
         .by_target()
@@ -30,15 +58,10 @@ fn transform_display(ctx: &ReducerContext, guid: u64) -> Option<(u32, f32)> {
         .filter_map(|a| {
             let entry = u32::try_from(a.eff_p0).ok()?;
             let template = ctx.db.game_creature_template().entry().find(entry)?;
-            let scale = if template.scale > 0.0 {
-                template.scale
-            } else {
-                1.0
-            };
-            (template.display_id != 0).then_some((a.applied_at, a.id, template.display_id, scale))
+            (template.display_id != 0).then_some((a.applied_at, a.id, template))
         })
-        .max_by_key(|&(applied_at, id, ..)| (applied_at, id))
-        .map(|(_, _, display, scale)| (display, scale))
+        .max_by_key(|&(applied_at, id, _)| (applied_at, id))
+        .map(|(_, _, template)| template)
 }
 
 /// The model and scale of the unit's Form: a creature takes the Alliance model, as vmangos
