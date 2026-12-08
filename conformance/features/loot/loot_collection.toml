@@ -17,6 +17,7 @@ tests = [
     { path = "module/tests/conformance/group_loot.rs", function = "a_need_winner_with_full_bags_keeps_the_item_reserved", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_greed_winner_with_full_bags_frees_the_item_to_every_looter", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_member_who_leaves_the_group_loses_its_loot_roll_vote", rung = "durable_module" },
+    { path = "module/tests/loot_tag.rs", function = "loot_tag_owns_threat_lifetime_rewards_and_corpse_eligibility", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_master_chosen_after_the_kill_gives_the_item_and_the_old_master_cannot", rung = "durable_module" },
     { path = "module/tests/conformance/group_loot.rs", function = "a_master_give_to_a_character_who_left_the_group_is_refused", rung = "durable_module" },
     { path = "module/src/loot/rolls.rs", function = "an_unstored_roll_item_stays_with_a_need_winner_or_one_out_of_the_world", rung = "unit" },
@@ -78,7 +79,7 @@ symbol = "apply_group_loot_rules"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/LootMgr.cpp"
 
 [[known_gaps]]
-description = "Loot rules keep the loot method of the kill. A master-loot row stays locked to the master's give after the leader switches away from master loot, because the corpse does not record its kill Group (the Loot Tag is cleared at death) and the taker's current Group could be another one. A switch to master loot after the kill locks nothing, and a row keeps the round-robin designation it got at the kill. vmangos HandleAutostoreLootItemOpcode refuses auto-store of every creature item at or above the threshold, other than quest and party-loot copies, while the taker's current Group uses master loot, free-for-all, round-robin and a Need winner's reserved rows included, and allows it otherwise; a groupless original tagger has OWNER_PERMISSION and no master check. Player::SendLoot takes the permission from the method at each open, so after a switch to free-for-all every looter takes round-robin rows. The loot threshold also stays the one of the kill: vmangos Group::MasterLoot marks the rows below the current threshold as is_underthreshold at each open."
+description = "Loot rules keep the loot method of the kill. A master-loot row stays locked to the master's give after the leader switches away from master loot, because apply_group_loot_rules marks the rows once, at the kill. A switch to master loot after the kill locks nothing, and a row keeps the round-robin designation it got at the kill. vmangos HandleAutostoreLootItemOpcode refuses auto-store of every creature item at or above the threshold, other than quest and party-loot copies, while the taker's current Group uses master loot, free-for-all, round-robin and a Need winner's reserved rows included, and allows it otherwise; a groupless original tagger has OWNER_PERMISSION and no master check. Player::SendLoot takes the permission from the method at each open, so after a switch to free-for-all every looter takes round-robin rows. The loot threshold also stays the one of the kill: vmangos Group::MasterLoot marks the rows below the current threshold as is_underthreshold at each open."
 path = "module/src/loot/mod.rs"
 symbol = "CorpseLoot::takeable_by"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
@@ -90,7 +91,7 @@ symbol = "group_loot_decision_for_row"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "A Character who leaves the Group keeps access to the corpse loot it was eligible for at the kill. vmangos Player::SendLoot gives NONE_PERMISSION to a Character outside the loot recipient's Group, other than the recipient itself."
+description = "Once a corpse's kill Group disbands, only the tagger may open the corpse. vmangos lets the loot recipient open it, which Unit::Kill makes the Group's looter for that kill (the round-robin turn, or the master looter) under every loot method but free-for-all."
 path = "module/src/loot/tag.rs"
-symbol = "corpse_access"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+symbol = "in_kill_group"
+evidence = "At d9173eca, Unit.cpp Unit::Kill calls Creature::SetLootRecipient(looter) after Group::UpdateLooterGuid, and Player.cpp Player::SendLoot gives OWNER_PERMISSION to a groupless Character only when it is Creature::GetLootRecipient, the recipient itself once Creature::GetGroupLootRecipient finds no Group. game_corpse_kill_group keeps the tagger as recipient_guid."

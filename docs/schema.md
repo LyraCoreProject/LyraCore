@@ -470,6 +470,10 @@ gathered node stays despawned until it respawns. A chest's `game_corpse_loot_eli
 Characters who opened it since it rolled its loot; a quest row one of them can take keeps the chest
 from despawning at a Loot Release.
 
+A creature corpse whose kill paid a Group keeps one `game_corpse_kill_group` row: the Group and the
+tagger. `corpse_access` reads it with the eligibility rows. The corpse's loot teardown deletes it. A
+World Shard reads Group membership from its own `game_group_member` rows.
+
 `mount_display_id` carries `UNIT_FIELD_MOUNTDISPLAYID` for both mounted mechanics, and the Module
 decides which one owns it:
 

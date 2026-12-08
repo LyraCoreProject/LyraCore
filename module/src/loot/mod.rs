@@ -17,6 +17,7 @@ pub(crate) use rolls::{
 };
 
 pub(crate) mod tag;
+use tag::game_corpse_kill_group;
 pub(crate) use tag::{
     corpse_access, corpse_eligible_for_access, corpse_eligible_recipients, death_entitlement,
 };
@@ -557,6 +558,7 @@ pub(crate) fn purge_corpse_residue(ctx: &ReducerContext, guid: u64) {
     for id in stale_eligible {
         eligible.id().delete(id);
     }
+    ctx.db.game_corpse_kill_group().corpse_guid().delete(guid);
 }
 
 /// Removes a Loot Source's loot. Open Loot Rolls resolve first, as at their deadline.
@@ -581,6 +583,10 @@ pub(crate) fn reap_corpse_loot_family(ctx: &ReducerContext, corpse_guid: u64) {
     for id in stale {
         eligible.id().delete(id);
     }
+    ctx.db
+        .game_corpse_kill_group()
+        .corpse_guid()
+        .delete(corpse_guid);
     let rolls = ctx.db.game_loot_roll();
     let votes = ctx.db.game_loot_roll_vote();
     let stale_rolls: Vec<u64> = rolls

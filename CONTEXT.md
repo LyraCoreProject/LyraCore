@@ -626,11 +626,14 @@ _Avoid_: rate limiter, throttle, spam filter
 ### Loot
 
 **Loot Tag**:
-The first positive player-controlled threat on a live creature. It fixes the eligible party at that
-instant and owns kill rewards and corpse eligibility until the creature leaves combat. The tagger
-keeps kill rewards when the tagging Group disbands or they leave it, but loot follows the Group while
-it exists. The existing `game_creature_quest_tap` and `game_creature_quest_tap_member` names are
-retained schema artifacts.
+The first positive player-controlled threat on a live creature. It owns kill rewards and corpse
+eligibility until the creature leaves combat. A death pays the Group that held the tag, while that
+Group exists, and only the members it had at the tag; otherwise the Group the tagger is in at the
+death; otherwise the tagger alone, wherever it is on the Shard. The tagger keeps kill rewards when
+the tagging Group disbands or they leave it, but loot follows the Group while it exists. The corpse
+opens only to that kill Group's current members, and to the tagger alone once it disbands. The
+existing `game_creature_quest_tap` and `game_creature_quest_tap_member` names are retained schema
+artifacts.
 
 **Loot Window**:
 A Character's open loot on one Loot Source.

@@ -39,7 +39,19 @@ pub struct CreatureLootTagGroup {
     pub group_id: u64,
 }
 
+// The kill Group a creature corpse's death paid and its tagger, for as long as the corpse lasts.
+#[table(accessor = game_corpse_kill_group)]
+pub struct CorpseKillGroup {
+    #[primary_key]
+    pub corpse_guid: u64,
+    pub group_id: u64,
+    pub recipient_guid: u64,
+}
+
+crate::outside_table_catalog!(game_corpse_kill_group);
+
 pub(crate) struct DeathEntitlement {
+    pub tagger_guid: u64,
     pub group_id: Option<u64>,
     pub recipients: Vec<u64>,
 }
@@ -138,6 +150,8 @@ pub(crate) fn record_first_threat(
     true
 }
 
+// vmangos `Unit::Kill`: the living tag-time Group is paid, else the tagger's Group at the death,
+// else the tagger alone wherever it is on the Shard (`Player::RewardSinglePlayerAtKill`).
 pub(crate) fn death_entitlement(
     ctx: &ReducerContext,
     creature_guid: u64,
@@ -146,46 +160,60 @@ pub(crate) fn death_entitlement(
     map_id: u32,
     instance_id: u64,
 ) -> Option<DeathEntitlement> {
-    let tag = ctx
-        .db
-        .game_creature_quest_tap()
-        .creature_guid()
-        .find(creature_guid)?;
-    let group_id = living_tag_group(ctx, creature_guid);
+    let tagger_guid = tagger(ctx, creature_guid)?;
+    let tag_group = living_tag_group(ctx, creature_guid);
     let entities = ctx.db.game_world_entity();
-    let recipients = ctx
-        .db
-        .game_creature_quest_tap_member()
-        .by_creature()
-        .filter(&creature_guid)
-        .filter_map(|member| {
-            let member_group_id = current_group_id(ctx, member.character_guid);
-            if !has_tag_rights(
-                tag.character_guid,
-                member.character_guid,
-                group_id,
-                member_group_id,
-            ) {
-                return None;
-            }
-            let character = entities.guid().find(member.character_guid)?;
-            let at = crate::world::position(ctx, &character);
-            let dx = at.x - x;
-            let dy = at.y - y;
-            (character.is_player()
-                && crate::group::eligible_for_kill_reward(
-                    character.dead,
-                    character.map_id == map_id,
-                    character.instance_id == instance_id,
-                    dx * dx + dy * dy,
-                ))
-            .then_some(member.character_guid)
-        })
-        .collect::<BTreeSet<_>>()
+    let Some(group_id) = tag_group.or_else(|| current_group_id(ctx, tagger_guid)) else {
+        let recipients = entities
+            .guid()
+            .find(tagger_guid)
+            .filter(|character| character.is_player())
+            .map(|character| character.guid)
+            .into_iter()
+            .collect();
+        return Some(DeathEntitlement {
+            tagger_guid,
+            group_id: None,
+            recipients,
+        });
+    };
+    let candidates: BTreeSet<u64> = if tag_group.is_some() {
+        ctx.db
+            .game_creature_quest_tap_member()
+            .by_creature()
+            .filter(&creature_guid)
+            .map(|member| member.character_guid)
+            .filter(|guid| {
+                has_tag_rights(tagger_guid, *guid, tag_group, current_group_id(ctx, *guid))
+            })
+            .collect()
+    } else {
+        crate::group::members_of(ctx, group_id)
+            .into_iter()
+            .map(|member| member.character_guid)
+            .chain([tagger_guid])
+            .collect()
+    };
+    let recipients = candidates
         .into_iter()
+        .filter(|guid| {
+            entities.guid().find(guid).is_some_and(|character| {
+                let at = crate::world::position(ctx, &character);
+                let dx = at.x - x;
+                let dy = at.y - y;
+                character.is_player()
+                    && crate::group::eligible_for_kill_reward(
+                        character.dead,
+                        character.map_id == map_id,
+                        character.instance_id == instance_id,
+                        dx * dx + dy * dy,
+                    )
+            })
+        })
         .collect();
     Some(DeathEntitlement {
-        group_id,
+        tagger_guid,
+        group_id: Some(group_id),
         recipients,
     })
 }
@@ -316,28 +344,37 @@ pub(crate) fn revoke_group_member(ctx: &ReducerContext, group_id: u64, character
     super::rolls::drop_departed_votes(ctx, group_id, character_guid);
 }
 
-fn loot_recipients(ctx: &ReducerContext, corpse_guid: u64, recipients: &[u64]) -> Vec<u64> {
-    let Some(tag) = ctx
-        .db
-        .game_creature_quest_tap()
-        .creature_guid()
-        .find(corpse_guid)
-    else {
-        return recipients.to_vec();
-    };
-    let living_group_id = living_tag_group(ctx, corpse_guid);
-    recipients
+fn loot_recipients(ctx: &ReducerContext, entitlement: &DeathEntitlement) -> Vec<u64> {
+    entitlement
+        .recipients
         .iter()
         .copied()
         .filter(|guid| {
             has_loot_rights(
-                tag.character_guid,
+                entitlement.tagger_guid,
                 *guid,
-                living_group_id,
+                entitlement.group_id,
                 current_group_id(ctx, *guid),
             )
         })
         .collect()
+}
+
+pub(crate) fn record_corpse_kill(
+    ctx: &ReducerContext,
+    corpse_guid: u64,
+    entitlement: &DeathEntitlement,
+) {
+    let kill_groups = ctx.db.game_corpse_kill_group();
+    kill_groups.corpse_guid().delete(corpse_guid);
+    if let Some(group_id) = entitlement.group_id {
+        kill_groups.insert(CorpseKillGroup {
+            corpse_guid,
+            group_id,
+            recipient_guid: entitlement.tagger_guid,
+        });
+    }
+    record_corpse_eligibility(ctx, corpse_guid, &loot_recipients(ctx, entitlement));
 }
 
 pub(crate) fn record_corpse_eligibility(
@@ -345,7 +382,6 @@ pub(crate) fn record_corpse_eligibility(
     corpse_guid: u64,
     recipients: &[u64],
 ) {
-    let recipients = loot_recipients(ctx, corpse_guid, recipients);
     let eligible = ctx.db.game_corpse_loot_eligible();
     for id in eligible
         .by_corpse()
@@ -403,10 +439,29 @@ pub(crate) fn corpse_access(
     corpse_guid: u64,
 ) -> Result<(), LootRefusal> {
     let eligible = corpse_eligible_recipients(ctx, corpse_guid);
-    if corpse_eligible_for_access(&eligible, actor_guid) {
+    if corpse_eligible_for_access(&eligible, actor_guid)
+        && in_kill_group(ctx, actor_guid, corpse_guid)
+    {
         return Ok(());
     }
     Err(LootRefusal::LootTagIneligible)
+}
+
+// vmangos `Player::SendLoot`: the kill Group's current members, or its tagger once it disbands.
+fn in_kill_group(ctx: &ReducerContext, actor_guid: u64, corpse_guid: u64) -> bool {
+    let Some(kill) = ctx
+        .db
+        .game_corpse_kill_group()
+        .corpse_guid()
+        .find(corpse_guid)
+    else {
+        return true;
+    };
+    if ctx.db.game_group().group_id().find(kill.group_id).is_some() {
+        current_group_id(ctx, actor_guid) == Some(kill.group_id)
+    } else {
+        actor_guid == kill.recipient_guid
+    }
 }
 
 pub(crate) fn clear(ctx: &ReducerContext, creature_guid: u64) {
@@ -460,6 +515,10 @@ const LOOT_TAG_FIXTURE_DISBAND_GROUP: u64 = 5_093_860;
 const LOOT_TAG_FIXTURE_DEPARTURE_GROUP: u64 = 5_093_861;
 #[cfg(feature = "debug_reducers")]
 const LOOT_TAG_FIXTURE_ABSENT_GROUP: u64 = 5_093_862;
+#[cfg(feature = "debug_reducers")]
+const LOOT_TAG_FIXTURE_JOINED_GROUP: u64 = 5_093_863;
+#[cfg(feature = "debug_reducers")]
+const LOOT_TAG_FIXTURE_KILL_GROUP: u64 = 5_093_864;
 
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]
@@ -685,6 +744,7 @@ pub fn debug_verify_loot_tag_fixture(ctx: &ReducerContext) -> Result<(), String>
     )?;
 
     verify_tagger_departures(ctx, &origin, base_x)?;
+    verify_payment_at_the_death(ctx, &origin, base_x)?;
 
     let retained = fixture_creature_guid(7);
     insert_fixture_entity(ctx, &origin, retained, base_x, false, 0);
@@ -842,6 +902,66 @@ fn verify_tagger_departures(
     // Leave no Group behind: later checks tag with B and E.
     crate::group::remove_member(ctx, B, crate::group::Departure::Left);
     crate::group::remove_member(ctx, C, crate::group::Departure::Left);
+    Ok(())
+}
+
+#[cfg(feature = "debug_reducers")]
+fn verify_payment_at_the_death(
+    ctx: &ReducerContext,
+    origin: &crate::CreatureTemplate,
+    x: f32,
+) -> Result<(), String> {
+    const A: u64 = LOOT_TAG_FIXTURE_CHARACTER_A;
+    const B: u64 = LOOT_TAG_FIXTURE_CHARACTER_B;
+    const E: u64 = LOOT_TAG_FIXTURE_CHARACTER_E;
+    const F: u64 = LOOT_TAG_FIXTURE_CHARACTER_F;
+    use crate::group::Departure::Left;
+
+    let joined = tagged_fixture_creature(ctx, origin, 19, x, A)?;
+    insert_fixture_group(ctx, LOOT_TAG_FIXTURE_JOINED_GROUP, A, &[A, B]);
+    expect_live_loot_tag_eligibility(ctx, joined, B, LiveLootTagEligibility::Foreign)?;
+    expect_entitlement(ctx, joined, Some(LOOT_TAG_FIXTURE_JOINED_GROUP), &[A, B])?;
+    kill_and_expect_rewards(ctx, joined, B, &[A, B], &[E], &[A, B])?;
+    crate::group::remove_member(ctx, B, Left);
+    corpse_access_gate(ctx, A, joined)?;
+    expect_loot_tag_refusal(corpse_access_gate(ctx, B, joined))?;
+
+    insert_fixture_group(ctx, LOOT_TAG_FIXTURE_KILL_GROUP, A, &[A, B, E, F]);
+    let left_after = tagged_fixture_creature(ctx, origin, 20, x, A)?;
+    kill_and_expect_rewards(ctx, left_after, A, &[A, B, E, F], &[], &[A, B, E, F])?;
+    crate::group::remove_member(ctx, B, Left);
+    expect_loot_tag_refusal(corpse_access_gate(ctx, B, left_after))?;
+    corpse_access_gate(ctx, E, left_after)?;
+    crate::group::remove_member(ctx, A, Left);
+    expect_loot_tag_refusal(corpse_access_gate(ctx, A, left_after))?;
+    crate::group::remove_member(ctx, E, Left);
+    corpse_access_gate(ctx, A, left_after)?;
+    expect_loot_tag_refusal(corpse_access_gate(ctx, E, left_after))?;
+    expect_loot_tag_refusal(corpse_access_gate(ctx, F, left_after))?;
+
+    let far = tagged_fixture_creature(ctx, origin, 21, x, E)?;
+    move_fixture_entity(ctx, E, x + 500.0)?;
+    expect_entitlement(ctx, far, None, &[E])?;
+    kill_and_expect_rewards(ctx, far, B, &[E], &[A], &[E])?;
+
+    let dead = tagged_fixture_creature(ctx, origin, 22, x, E)?;
+    set_fixture_dead(ctx, E, true)?;
+    expect_entitlement(ctx, dead, None, &[E])?;
+    kill_and_expect_rewards(ctx, dead, B, &[], &[E], &[E])?;
+    set_fixture_dead(ctx, E, false)?;
+    move_fixture_entity(ctx, E, x + 4.0)
+}
+
+#[cfg(feature = "debug_reducers")]
+fn set_fixture_dead(ctx: &ReducerContext, guid: u64, dead: bool) -> Result<(), String> {
+    let mut entity = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .ok_or_else(|| format!("Loot Tag fixture entity {guid} is missing"))?;
+    entity.dead = dead;
+    entity.update(ctx);
     Ok(())
 }
 
