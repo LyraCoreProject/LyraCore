@@ -13,8 +13,9 @@ new look shows in the world at once.
 ```
 
 `lyracore editor` builds the Meld commit pinned in `.lyracore-editor-rev` into
-`.lyracore/editor/<rev>/` on first use. That takes a few minutes and needs Git, Go, Bun and Wails, and
-on Linux the webkit2gtk 4.1 development package. Later runs start the installed build.
+`.lyracore/editor/<rev>/` on first use with Meld's Makefile. That takes a few minutes and needs Git,
+make, Go and Bun, and on Linux the GTK 3 and webkit2gtk 4.1 development packages. Later runs start the
+installed build.
 
 Meld starts connected to the local Realm: `http://127.0.0.1:3000`, the `lyracore` Shard, and the path
 of the Owner Token in `.lyracore/native-owner-token`. Meld reads the token from that file. The client
