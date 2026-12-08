@@ -46,7 +46,7 @@ Some files change:
 
 For Module code changes, use `./lyracore dev watch`. It hot-reloads each saved change into the
 running Host and keeps your client connected. If a Host started by `dev up` is running, stop it
-with `./lyracore dev down` first. See [Development reload](./quickstart.md#development-reload).
+with `./lyracore dev down` first. See [Development reload](./development-reload.md).
 
 ## Branches that change the Gateway
 
