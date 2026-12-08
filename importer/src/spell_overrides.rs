@@ -204,6 +204,33 @@ pub fn script_follow_up(script_name: &str) -> Option<u32> {
         .map(|&(_, spell)| spell)
 }
 
+/// A vmangos spell script whose effect the spell import writes as data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataScript {
+    /// `PaladinJudgementOfCommandDummyScript`: effect 0 casts the spell its base points name.
+    CastsBasePointsSpell,
+    /// `PaladinJudgementOfCommandDamageScript`, carried as `CAST_FLAG_JUDGEMENT_OF_COMMAND`.
+    JudgementOfCommandDamage,
+}
+
+const DATA_SCRIPTS: &[(&str, DataScript)] = &[
+    (
+        "spell_paladin_judgement_of_command_damage",
+        DataScript::JudgementOfCommandDamage,
+    ),
+    (
+        "spell_paladin_judgement_of_command_dummy",
+        DataScript::CastsBasePointsSpell,
+    ),
+];
+
+pub fn data_script(script_name: &str) -> Option<DataScript> {
+    DATA_SCRIPTS
+        .iter()
+        .find(|(name, _)| *name == script_name)
+        .map(|&(_, script)| script)
+}
+
 /// A dummy spell a channel's periodic trigger names, and the spell vmangos `Spell::EffectDummy`
 /// casts for it at the channel target: Tame Beast (1515) triggers 13535, which casts 13481.
 const CHANNEL_TARGET_CASTS: &[(u32, u32)] = &[(13535, 13481)];
@@ -289,25 +316,13 @@ pub struct SpellIdOverride {
     pub name: &'static str,
     /// Mechanic for the control aura instead of the aura's own.
     pub control_mechanic: Option<i32>,
-    /// Flat Seal damage on a synthetic effect in the first free slot.
-    pub seal_damage: Option<i32>,
 }
 
-pub const SPELL_ID_OVERRIDES: &[SpellIdOverride] = &[
-    SpellIdOverride {
-        ids: &[1776, 1777, 8629, 11285, 11286],
-        name: "Gouge",
-        control_mechanic: Some(M_POLY),
-        seal_damage: None,
-    },
-    // The client Dummy magnitude names a spell; the curated Seal marker needs flat damage.
-    SpellIdOverride {
-        ids: &[21082],
-        name: "Seal of the Crusader",
-        control_mechanic: None,
-        seal_damage: Some(20),
-    },
-];
+pub const SPELL_ID_OVERRIDES: &[SpellIdOverride] = &[SpellIdOverride {
+    ids: &[1776, 1777, 8629, 11285, 11286],
+    name: "Gouge",
+    control_mechanic: Some(M_POLY),
+}];
 
 pub fn by_id(id: u32, name: &str) -> Option<&'static SpellIdOverride> {
     SPELL_ID_OVERRIDES
