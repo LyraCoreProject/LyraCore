@@ -154,6 +154,9 @@ effect_kinds! {
     // Spell.dbc effect 16: p0 is the quest whose event objective a Character target meets; p1 is
     // the spell focus the cast needs.
     E_QUEST_COMPLETE => QuestComplete = 0x35,
+    // Spell.dbc effect 104: p0 is the GameObject entry of the caster's Hunter Trap, which replaces
+    // the one the caster placed before.
+    E_PLACE_TRAP => PlaceTrap = 0x36,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -362,6 +365,7 @@ mod tests {
         assert_eq!(E_THREAT, 0x33);
         assert_eq!(E_KNOCK_BACK, 0x34);
         assert_eq!(E_QUEST_COMPLETE, 0x35);
+        assert_eq!(E_PLACE_TRAP, 0x36);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

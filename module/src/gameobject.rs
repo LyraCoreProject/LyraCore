@@ -373,6 +373,8 @@ pub(crate) const GO_COPY_BAND: u64 = 1 << 46;
 pub(crate) const DUEL_FLAG_BAND: u64 = 1 << 45;
 // Bit 44 reserves Summoning Ritual objects below the Duel flags.
 pub(crate) const RITUAL_BAND: u64 = 1 << 44;
+// Bit 41 reserves Hunter Traps below the Arathi Basin buffs.
+pub(crate) const HUNTER_TRAP_BAND: u64 = 1 << 41;
 
 pub(crate) fn gameobject_guid(low: u64) -> u64 {
     lyracore_shared::guid::compose(lyracore_shared::guid::GAMEOBJECT, low)

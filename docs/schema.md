@@ -1323,6 +1323,34 @@ inside the vmap query cache and the nav cell cache, as the melee pass does:
 A Character Transfer leaves an area's Aura behind, and the pass sheds it. An area, its caster and
 the units inside are on the Shard that holds the map, so a split Realm needs no Peer Call.
 
+### Hunter Traps
+
+A source effect 104 (`SPELL_EFFECT_SUMMON_OBJECT_SLOT1`) imports as `E_PLACE_TRAP`, with the
+GameObject entry in `p0`. It places a Hunter Trap: a type 6 object 2 yd ahead of the caster, short
+of the first wall, and a private `game_hunter_trap` row that names its owner, object and expiry.
+An owner holds one trap, so a new one removes the old, as vmangos `m_ObjectSlot[0]` does. The trap
+expires after its placing spell's duration.
+
+`module/src/hunter_trap.rs` holds the rules, which follow vmangos `GameObject::Update` for a trap
+with an owner. `spring_hunter_traps` runs every 100 ms while a trap stands, inside the vmap query
+cache and the nav cell cache, and reads nothing once the last trap goes. Each pass, for each trap:
+
+- A trap past its expiry goes, and so does one whose owner has left the world or the trap's map
+  or Instance.
+- The trap springs on the nearest unit whose edge is within 2.5 yd of the trap's edge, a third of
+  that for a totem, as vmangos `HunterTrapTargetSelectorCheck` finds it. The unit is alive, the
+  owner may harm it, and it is in combat or hostile to the owner. A Character's trap springs on a
+  Character, or a unit a Character controls, only while the owner is flagged for PvP or duels it.
+- The owner casts the template's `game_gameobject_trap.spell_id` at that unit as a Triggered Cast
+  from a trap, dead or alive. An effect of that spell that is not single-target centres on the
+  trap and reaches only units in sight of the trap. The trap then goes: every Hunter Trap template
+  has one charge.
+- The spell's hits raise Procs only for a fire trap effect or Frost Trap Aura, as vmangos
+  `Spell::prepareDataForTriggerSystem` allows a spell a GameObject casts. Its hits that deal no
+  damage raise `PROC_FLAG_ON_TRAP_ACTIVATION`, which Entrapment reads.
+
+A trap and its owner are on the Shard that holds the map, so a split Realm needs no Peer Call.
+
 ### GameObject pools
 
 `module/src/gameobject.rs` keeps vmangos pools of GameObject placements. `game_gameobject_pool`

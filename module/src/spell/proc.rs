@@ -223,19 +223,37 @@ fn secondary_target_dealer_bits(hit: &Hit, dealer_bits: u32) -> u32 {
 const SPELL_FAMILY_HUNTER: u8 = 9;
 // vmangos SpellClassMask.h CF_HUNTER_FIRE_TRAP_EFFECTS, CF_HUNTER_FREEZING_TRAP_EFFECT and
 // CF_HUNTER_FROST_TRAP_AURA.
-const HUNTER_TRAP_EFFECTS: u64 = 0x4 | 0x8 | 0x10;
+const HUNTER_FIRE_TRAP_EFFECTS: u64 = 0x4;
+const HUNTER_FREEZING_TRAP_EFFECT: u64 = 0x8;
+const HUNTER_FROST_TRAP_AURA: u64 = 0x10;
+const HUNTER_TRAP_EFFECTS: u64 =
+    HUNTER_FIRE_TRAP_EFFECTS | HUNTER_FREEZING_TRAP_EFFECT | HUNTER_FROST_TRAP_AURA;
+
+fn hunter_trap_effect(family_name: u8, family_flags: u64, damage_class: u8) -> bool {
+    family_name == SPELL_FAMILY_HUNTER
+        && family_flags & HUNTER_TRAP_EFFECTS != 0
+        && !matches!(damage_class, DAMAGE_CLASS_MELEE | DAMAGE_CLASS_RANGED)
+}
 
 /// vmangos `Spell::prepareDataForTriggerSystem` adds PROC_FLAG_ON_TRAP_ACTIVATION to every hit of
 /// a hunter trap effect that is neither a melee nor a ranged Spell.
 fn trap_activation_bits(spell: &TriggeringSpell) -> u32 {
-    let trap = spell.family_name == SPELL_FAMILY_HUNTER
-        && spell.family_flags & HUNTER_TRAP_EFFECTS != 0
-        && !matches!(spell.damage_class, DAMAGE_CLASS_MELEE | DAMAGE_CLASS_RANGED);
-    if trap {
+    if hunter_trap_effect(spell.family_name, spell.family_flags, spell.damage_class) {
         PROC_FLAG_ON_TRAP_ACTIVATION
     } else {
         0
     }
+}
+
+pub(crate) fn is_hunter_trap_effect(spell: &crate::Spell) -> bool {
+    hunter_trap_effect(spell.family_name, spell.family_flags, spell.damage_class)
+}
+
+/// vmangos `Spell::prepareDataForTriggerSystem`: a spell a GameObject casts triggers nothing, but
+/// for Explosive and Immolation Trap Effect and Frost Trap Aura.
+pub(crate) fn trap_cast_can_trigger(spell: &crate::Spell) -> bool {
+    spell.family_name == SPELL_FAMILY_HUNTER
+        && spell.family_flags & (HUNTER_FIRE_TRAP_EFFECTS | HUNTER_FROST_TRAP_AURA) != 0
 }
 
 /// vmangos `Aura::PeriodicTick` adds PROC_FLAG_TAKEN_ANY_DAMAGE when damage passes the absorb.
@@ -1251,6 +1269,26 @@ mod tests {
             ..spell_facts()
         };
         assert_eq!(trap_activation_bits(&mage), 0);
+    }
+
+    #[test]
+    fn a_trap_triggers_only_with_a_fire_trap_effect_or_frost_trap_aura() {
+        let trap_spell = |spell_id, name, family_flags| crate::Spell {
+            family_name: SPELL_FAMILY_HUNTER,
+            family_flags,
+            ..crate::Spell::blank(spell_id, name)
+        };
+        let immolation = trap_spell(13_797, "Immolation Trap Effect", 0x4);
+        let frost_aura = trap_spell(13_810, "Frost Trap Aura", 0x10);
+        let freezing = trap_spell(3_355, "Freezing Trap Effect", 0x8);
+        assert!(trap_cast_can_trigger(&immolation) && trap_cast_can_trigger(&frost_aura));
+        assert!(!trap_cast_can_trigger(&freezing));
+        assert!(is_hunter_trap_effect(&freezing));
+        assert!(!is_hunter_trap_effect(&trap_spell(
+            1_499,
+            "Freezing Trap",
+            0x80
+        )));
     }
 
     fn always() -> ProcProfile {
