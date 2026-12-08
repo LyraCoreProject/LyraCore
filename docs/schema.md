@@ -1098,6 +1098,10 @@ trainer NPC declares itself with `trainer_type::MOUNTS`.
 
 ### Trainer offering gates (`module/src/trainer.rs`)
 
+An offer whose first taught spell is closed to the Character's race, class or level, found through
+`game_skill_ability.by_spell` and `game_skill_availability`, is not in the list, and its buy answers
+`NotEnoughSkill`.
+
 `game_trainer_spell.required_skill` and `required_skill_value` carry the vmangos `reqskill` and
 `reqskillvalue`. An offer with a `required_skill` is red, and its buy refused, while the Character's
 base skill in that line is below the value. The base skill is the stored value plus the permanent

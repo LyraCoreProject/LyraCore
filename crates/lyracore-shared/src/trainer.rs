@@ -12,6 +12,7 @@ pub const RIDING_SKILL_LINE: u32 = 762;
 pub enum TrainerRefusal {
     Unavailable,
     NotOffered,
+    ClosedToCharacter,
     AlreadyKnown,
     LevelTooLow,
     PreviousRankMissing,
@@ -26,6 +27,7 @@ impl TrainerRefusal {
         match self {
             Self::Unavailable => "trainer:unavailable",
             Self::NotOffered => "trainer:not_offered",
+            Self::ClosedToCharacter => "trainer:closed_to_character",
             Self::AlreadyKnown => "trainer:already_known",
             Self::LevelTooLow => "trainer:level_too_low",
             Self::PreviousRankMissing => "trainer:previous_rank_missing",
