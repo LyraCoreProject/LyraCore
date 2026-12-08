@@ -323,6 +323,8 @@ pub(crate) enum CastOrigin {
     ChanceOnHit,
     /// A Triggered Cast that sends no cast packet.
     Unseen,
+    /// A Hunter Trap's spell, which its owner casts with the trap as vmangos's original caster.
+    Trap,
 }
 
 impl CastOrigin {
@@ -334,7 +336,14 @@ impl CastOrigin {
                 | Self::DeadCreatureCallbackTriggered
                 | Self::ChanceOnHit
                 | Self::Unseen
+                | Self::Trap
         )
+    }
+
+    /// Whether the cast's hits raise no procs, as a Triggered Cast's hits; a trap's that can
+    /// trigger raise them as a Spell's do.
+    fn hits_as_triggered(self, hdr: &Spell) -> bool {
+        self.is_triggered() && !(matches!(self, Self::Trap) && self.can_trigger(hdr))
     }
 
     /// vmangos `Spell::IsNeedSendToClient`: a periodic trigger's cast sends SMSG_SPELL_START and
@@ -354,6 +363,7 @@ impl CastOrigin {
         match self {
             Self::AuraTriggered { .. } => false,
             Self::ChanceOnHit => hdr.negative(),
+            Self::Trap => crate::spell::proc::trap_cast_can_trigger(hdr),
             _ => true,
         }
     }
@@ -611,7 +621,8 @@ fn reagents_are_paid_elsewhere(ctx: &ReducerContext, origin: CastOrigin) -> bool
         | CastOrigin::Triggered
         | CastOrigin::DeadCreatureCallbackTriggered
         | CastOrigin::ChanceOnHit
-        | CastOrigin::Unseen => true,
+        | CastOrigin::Unseen
+        | CastOrigin::Trap => true,
         CastOrigin::Direct(_) => false,
         CastOrigin::AuraTriggered { source_spell, .. } => has_first_reagent(ctx, source_spell),
     }
@@ -774,6 +785,32 @@ impl ImmuneRefusals {
             self.refused_whole(target_guid)
                 .then_some(crate::spell::CAST_MISS_IMMUNE2)
         }
+    }
+}
+
+/// vmangos `Spell::DoAllEffectOnTarget` runs the proc pass for a unit a Spell lands on without
+/// damage, and a hunter trap effect's pass raises PROC_FLAG_ON_TRAP_ACTIVATION.
+fn raise_trap_activation_on_landing(
+    ctx: &ReducerContext,
+    origin: CastOrigin,
+    spell: &LoadedSpell,
+    caster_guid: u64,
+    landed: &[(u64, u8)],
+) {
+    let hdr = &spell.header;
+    if !origin.can_trigger(hdr)
+        || !crate::spell::proc::is_hunter_trap_effect(hdr)
+        || spell.effects.iter().any(|effect| effect.kind == E_DAMAGE)
+    {
+        return;
+    }
+    for &(unit_guid, _) in landed.iter().filter(|&&(unit, _)| unit != caster_guid) {
+        crate::spell::proc::run_trap_activation_proc_pass(
+            ctx,
+            caster_guid,
+            unit_guid,
+            hdr.spell_id,
+        );
     }
 }
 
@@ -1120,7 +1157,7 @@ fn run_spell_effects(
     let (level, dest) = (request.level, request.dest);
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let mut landed = Vec::new();
-    let triggered = origin.is_triggered();
+    let triggered = origin.hits_as_triggered(hdr);
     let mut unit_logs = UnitLogs::default();
     let mut created_items = Vec::new();
     let mut item_grants = 0;
@@ -1223,6 +1260,7 @@ fn run_spell_effects(
     targets.answer_rest();
     targets.refund_avoided_cost();
     answer_whole_refusals(ctx, &targets, caster_guid, origin, spell);
+    raise_trap_activation_on_landing(ctx, origin, spell, caster_guid, &landed);
     // Spend after every effect has read the points; vmangos keeps them when a finisher misses.
     if hdr.cast_flags & CAST_FLAG_COMBO_FINISHER != 0
         && !targets.roll(target_guid).refuses_spell()
@@ -1668,6 +1706,13 @@ pub(crate) fn cast_triggered(
         CastOrigin::Triggered,
     )
     .map_err(String::from)
+}
+
+/// A Hunter Trap's spell, which the trap's owner casts at the unit that sprang it. The request's
+/// `dest` is the trap, where vmangos `Spell::GetCastingObject` centres the spell's areas.
+pub(crate) fn cast_from_trap(ctx: &ReducerContext, request: &CastRequest) -> Result<(), String> {
+    let spell = LoadedSpell::load(ctx, request.spell_id)?;
+    cast_triggered_with_origin(ctx, request, &spell, CastOrigin::Trap).map_err(String::from)
 }
 
 /// A creature's addon Aura: its Triggered Cast on itself, shown by the Aura update alone.

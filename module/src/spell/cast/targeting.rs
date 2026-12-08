@@ -2,9 +2,9 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_QUEST_COMPLETE,
-    E_REVIVE_PET, E_SEND_EVENT, E_THREAT, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER,
-    T_CONE_ENEMY,
+    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_PLACE_TRAP,
+    E_QUEST_COMPLETE, E_REVIVE_PET, E_SEND_EVENT, E_THREAT, SPELL_FAMILY_POTION,
+    T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -1473,6 +1473,7 @@ pub(crate) fn apply_effect(
         | EffectKind::DismissPet
         | EffectKind::TameCreature
         | EffectKind::SummonObject
+        | EffectKind::PlaceTrap
         | EffectKind::SummonPlayer
         | EffectKind::SendEvent
         | EffectKind::LearnSpell
@@ -2352,6 +2353,16 @@ fn apply_character_effect(
         }
         E_SUMMON_OBJECT => {
             crate::summoning_ritual::place(ctx, caster_guid, e.spell_id, e.p0.max(0) as u32);
+            EffectHit::none()
+        }
+        E_PLACE_TRAP => {
+            crate::hunter_trap::place(
+                ctx,
+                caster_guid,
+                e.spell_id,
+                e.p0.max(0) as u32,
+                e.radius_yd,
+            );
             EffectHit::none()
         }
         E_SUMMON_PLAYER => {

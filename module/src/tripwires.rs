@@ -235,6 +235,10 @@ pub(crate) mod character_owned_tripwire {
             "Summoning Ritual channels end when their Character leaves its map, Instance or the world; a Summon Offer also ends when answered or replaced, and an answer after its deadline deletes it",
         ),
         (
+            &["game_hunter_trap"],
+            "a placed Hunter Trap ends when it fires or expires, or once its owner leaves its map, Instance or the world",
+        ),
+        (
             &["game_corpse_loot", "game_corpse_loot_eligible"],
             "corpse-owned loot state removed when the corpse decays",
         ),

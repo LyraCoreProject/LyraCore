@@ -1110,6 +1110,11 @@ from the GUID Range; existing pets keep the owner's guid. An older destination r
 `game_hunter_pet@stable-slot-1` tag and the new manifest, so update both Shards before moving
 Hunters.
 
+### Hunter trap migration
+
+The private `game_hunter_trap` and `game_hunter_trap_schedule` tables start empty. Frost, Freezing,
+Explosive and Immolation Trap place nothing until you reimport the `spell` family.
+
 ### DynamicObject AOI migration
 
 `game_dynamic_object` has a map, Instance and `cell` index, and its `cell` default 0 is a valid

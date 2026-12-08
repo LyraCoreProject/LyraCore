@@ -1,0 +1,323 @@
+//! vmangos `Spell::EffectSummonObject` and `GameObject::Update` for a Hunter Trap: see
+//! docs/schema.md#hunter-traps.
+
+use lyracore_shared::constants::go_type;
+use lyracore_shared::constants::unit_flags::IN_COMBAT;
+use lyracore_shared::spell::taxonomy::T_TARGET_ENEMY;
+use spacetimedb::{
+    log, reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp,
+};
+
+use crate::gameobject::{
+    game_gameobject, game_gameobject_template, game_gameobject_trap, GameObject, HUNTER_TRAP_BAND,
+};
+use crate::spell::CastRequest;
+use crate::{game_spell, game_spell_effect, game_world_entity, WorldEntity};
+
+// vmangos runs `GameObject::Update` on its 100 ms map tick.
+const PASS_MICROS: i64 = 100_000;
+// vmangos `GameObject::Update` overrides the trap radius of every Hunter Trap template to 2.5 yd.
+const REACH_YD: f32 = 2.5;
+// vmangos DEFAULT_WORLD_OBJECT_SIZE, the trap's bounding radius in `IsWithinDist`.
+const OBJECT_SIZE_YD: f32 = 0.388_888_9;
+// The cell search radius; it reaches every unit with a bounding radius up to 7.1 yd.
+const SEARCH_YD: f32 = 10.0;
+// Module GameObject state 0 is the client's GO_STATE_READY.
+const TRAP_READY: u8 = 0;
+
+/// The trap a Hunter placed; vmangos `Unit::m_ObjectSlot[0]` holds one per caster.
+#[table(accessor = game_hunter_trap)]
+pub struct HunterTrap {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    #[unique]
+    pub owner_guid: u64,
+    pub go_guid: u64,
+    pub expires_at: Timestamp,
+}
+
+#[table(accessor = game_hunter_trap_schedule, scheduled(spring_hunter_traps))]
+pub struct HunterTrapSchedule {
+    #[primary_key]
+    #[auto_inc]
+    pub scheduled_id: u64,
+    pub scheduled_at: ScheduleAt,
+}
+
+crate::outside_table_catalog!(game_hunter_trap, game_hunter_trap_schedule);
+
+/// Places `entry` `yd` ahead of the caster, as vmangos TARGET_LOCATION_CASTER_FRONT does; the
+/// caster's earlier trap goes.
+pub(crate) fn place(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, entry: u32, yd: f32) {
+    let is_trap = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(entry)
+        .is_some_and(|template| template.type_id == go_type::TRAP);
+    let caster = ctx.db.game_world_entity().guid().find(caster_guid);
+    let (true, Some(caster)) = (is_trap, caster) else {
+        log::info!("spell {spell_id} places GameObject {entry}, which is no trap (no-op)");
+        return;
+    };
+    if let Some(earlier) = ctx.db.game_hunter_trap().owner_guid().find(caster_guid) {
+        remove(ctx, &earlier);
+    }
+    let traps = ctx.db.game_hunter_trap();
+    let mut trap = traps.insert(HunterTrap {
+        id: 0,
+        owner_guid: caster_guid,
+        go_guid: 0,
+        expires_at: expiry(ctx, spell_id),
+    });
+    let Some(go_guid) =
+        crate::gameobject::banded_object_guid(HUNTER_TRAP_BAND, caster_guid, trap.id)
+    else {
+        log::warn!("Hunter Trap {} has no free object guid", trap.id);
+        traps.id().delete(trap.id);
+        return;
+    };
+    let [x, y, z, orientation] = in_front(ctx, &caster, yd);
+    let object = GameObject {
+        guid: go_guid,
+        template_entry: entry,
+        map_id: caster.map_id,
+        x,
+        y,
+        z,
+        orientation,
+        state: TRAP_READY,
+        created_at: crate::time::now(ctx),
+        respawn_at_micros: 0,
+        instance_id: caster.instance_id,
+        grid_x: 0,
+        grid_y: 0,
+        cell: 0,
+        rotation_0: 0.0,
+        rotation_1: 0.0,
+        rotation_2: 0.0,
+        rotation_3: 0.0,
+        respawn_min_secs: 0,
+        respawn_max_secs: 0,
+        despawned: false,
+    };
+    if let Err(error) = object.try_insert(ctx) {
+        log::warn!("Hunter Trap {} object did not insert: {error}", trap.id);
+        traps.id().delete(trap.id);
+        return;
+    }
+    trap.go_guid = go_guid;
+    traps.id().update(trap);
+    arm_pass(ctx);
+}
+
+/// vmangos sets the trap's respawn time to the spell's duration; none leaves it until it fires.
+fn expiry(ctx: &ReducerContext, spell_id: u32) -> Timestamp {
+    let duration_ms = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(spell_id)
+        .map_or(0, |spell| spell.duration_ms);
+    let now = crate::time::now(ctx);
+    // DBC duration -1 imports as u32::MAX.
+    if duration_ms == 0 || duration_ms == u32::MAX {
+        return crate::time::timer_never(ctx);
+    }
+    now.checked_add(TimeDuration::from_micros(i64::from(duration_ms) * 1_000))
+        .unwrap_or(now)
+}
+
+/// vmangos `GetFirstCollisionPosition`: `yd` ahead of the caster, short of the first wall, facing
+/// the caster's way.
+fn in_front(ctx: &ReducerContext, caster: &WorldEntity, yd: f32) -> [f32; 4] {
+    let from = crate::world::position(ctx, caster);
+    let ahead = [
+        from.x + from.orientation.cos() * yd,
+        from.y + from.orientation.sin() * yd,
+        from.z,
+    ];
+    let start = [from.x, from.y, from.z];
+    let [x, y, z] =
+        crate::vmap::collision_ray(ctx, caster.map_id, caster.instance_id, start, ahead)
+            .unwrap_or(ahead);
+    [x, y, z, from.orientation]
+}
+
+fn arm_pass(ctx: &ReducerContext) {
+    let schedules = ctx.db.game_hunter_trap_schedule();
+    if schedules.count() > 0 {
+        return;
+    }
+    schedules.insert(HunterTrapSchedule {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_interval(ctx, TimeDuration::from_micros(PASS_MICROS)),
+    });
+}
+
+/// One vmangos `GameObject::Update` for every placed trap; the schedule ends with the last trap.
+#[reducer]
+pub fn spring_hunter_traps(ctx: &ReducerContext, _schedule: HunterTrapSchedule) {
+    if !crate::time::scheduler_authorized(ctx) {
+        return;
+    }
+    crate::vmap::with_query_cache(|| {
+        crate::nav::with_cell_cache(|| {
+            crate::native::aura::relay_scope(ctx, || run_pass(ctx));
+        });
+    });
+    if ctx.db.game_hunter_trap().count() == 0 {
+        let schedules = ctx.db.game_hunter_trap_schedule();
+        let ids: Vec<u64> = schedules.iter().map(|row| row.scheduled_id).collect();
+        for id in ids {
+            schedules.scheduled_id().delete(id);
+        }
+    }
+}
+
+fn run_pass(ctx: &ReducerContext) {
+    let now = crate::time::now(ctx);
+    let mut ids: Vec<u64> = ctx
+        .db
+        .game_hunter_trap()
+        .iter()
+        .map(|trap| trap.id)
+        .collect();
+    ids.sort_unstable();
+    for id in ids {
+        // A cast an earlier trap sprang may have placed or removed this one.
+        let Some(trap) = ctx.db.game_hunter_trap().id().find(id) else {
+            continue;
+        };
+        let Some((owner, object)) = standing(ctx, &trap, now) else {
+            remove(ctx, &trap);
+            continue;
+        };
+        if let Some(unit) = first_enemy(ctx, &owner, &object) {
+            spring(ctx, &owner, &object, unit.guid);
+            remove(ctx, &trap);
+        }
+    }
+}
+
+/// The trap's owner and object while it stands; vmangos removes it at its respawn time and when
+/// the owner leaves the world, and a trap on another map or Instance can never reach its owner.
+fn standing(
+    ctx: &ReducerContext,
+    trap: &HunterTrap,
+    now: Timestamp,
+) -> Option<(WorldEntity, GameObject)> {
+    if trap.expires_at <= now {
+        return None;
+    }
+    let object = ctx.db.game_gameobject().guid().find(trap.go_guid)?;
+    let owner = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(trap.owner_guid)
+        .filter(|owner| {
+            crate::helpers::in_same_partition(owner, object.map_id, object.instance_id)
+        })?;
+    Some((owner, object))
+}
+
+/// vmangos `UnitLastSearcher` with `HunterTrapTargetSelectorCheck`: the nearest unit that may
+/// spring the trap.
+fn first_enemy(
+    ctx: &ReducerContext,
+    owner: &WorldEntity,
+    object: &GameObject,
+) -> Option<WorldEntity> {
+    let owner_combatant = crate::pvp::affecting_character(ctx, owner);
+    crate::helpers::area_candidates(
+        ctx,
+        object.map_id,
+        object.instance_id,
+        object.x,
+        object.y,
+        SEARCH_YD,
+    )
+    .into_iter()
+    .filter(|unit| springs_on(ctx, owner, owner_combatant, unit))
+    .filter_map(|unit| {
+        let gap = gap_to(ctx, object, &unit);
+        // vmangos `HunterTrapTargetSelectorCheck` gives a totem a third of the trap's reach.
+        let reach = if crate::combat::is_totem(ctx, &unit) {
+            REACH_YD / 3.0
+        } else {
+            REACH_YD
+        };
+        (gap <= reach).then_some((gap, unit))
+    })
+    .min_by(|(a, _), (b, _)| a.total_cmp(b))
+    .map(|(_, unit)| unit)
+}
+
+/// vmangos `GetDistance`: the 3D gap between the trap's bounding radius and the unit's.
+fn gap_to(ctx: &ReducerContext, object: &GameObject, unit: &WorldEntity) -> f32 {
+    let at = crate::world::position(ctx, unit);
+    let (dx, dy, dz) = (at.x - object.x, at.y - object.y, at.z - object.z);
+    let unit_radius = if unit.is_player() {
+        OBJECT_SIZE_YD * unit.scale_x
+    } else {
+        crate::creatures::presentation::model_extents(ctx, unit).bounding_radius
+    };
+    (dx * dx + dy * dy + dz * dz).sqrt() - OBJECT_SIZE_YD - unit_radius
+}
+
+/// vmangos `HunterTrapTargetSelectorCheck`, which leaves stealth and visibility to a later slice.
+fn springs_on(
+    ctx: &ReducerContext,
+    owner: &WorldEntity,
+    owner_combatant: Option<crate::pvp::Combatant>,
+    unit: &WorldEntity,
+) -> bool {
+    if unit.dead || unit.guid == owner.guid || (unit.is_player() && unit.godmode) {
+        return false;
+    }
+    // A Character's trap springs on a Character's unit only while the owner may fight it.
+    if let (Some(by), Some(of)) = (owner_combatant, crate::pvp::affecting_character(ctx, unit)) {
+        if !by.flagged && !crate::duel::active_opponents(ctx, by.guid, of.guid) {
+            return false;
+        }
+    }
+    crate::combat::flags_allow_harm(ctx, owner, unit)
+        && crate::combat::may_harm(ctx, owner, unit)
+        && (unit.unit_flags & IN_COMBAT != 0 || crate::combat::is_hostile_target(ctx, owner, unit))
+}
+
+/// vmangos `owner->CastSpell(target, trapSpell, true, nullptr, nullptr, GetObjectGuid())`.
+fn spring(ctx: &ReducerContext, owner: &WorldEntity, object: &GameObject, unit_guid: u64) {
+    let Some(spell_id) = ctx
+        .db
+        .game_gameobject_trap()
+        .entry()
+        .find(object.template_entry)
+        .map(|trap| trap.spell_id)
+        .filter(|&spell_id| spell_id != 0)
+    else {
+        log::info!("Hunter Trap {} has no spell to cast", object.template_entry);
+        return;
+    };
+    let mut request = CastRequest::new(owner.guid, spell_id, owner.level as u8, unit_guid);
+    // An area of the trap's spell centres on the trap, vmangos `GetCastingObject`.
+    let has_area = ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(spell_id)
+        .any(|effect| effect.target != T_TARGET_ENEMY);
+    if has_area {
+        request.dest = Some((object.x, object.y, object.z));
+    }
+    if let Err(refusal) = crate::spell::cast_from_trap(ctx, &request) {
+        log::info!("Hunter Trap {} spell {spell_id}: {refusal}", object.guid);
+    }
+}
+
+fn remove(ctx: &ReducerContext, trap: &HunterTrap) {
+    ctx.db.game_hunter_trap().id().delete(trap.id);
+    GameObject::delete(ctx, trap.go_guid);
+}
