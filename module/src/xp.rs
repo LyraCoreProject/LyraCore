@@ -356,9 +356,12 @@ pub(crate) fn award_kill_xp(
     recipients: &[u64],
 ) {
     let entities = ctx.db.game_world_entity();
+    // vmangos `Player::GiveXP` pays only the living.
     let members: Vec<(u64, u32)> = recipients
         .iter()
-        .filter_map(|guid| Some((*guid, entities.guid().find(*guid)?.level)))
+        .filter_map(|guid| entities.guid().find(*guid))
+        .filter(|character| !character.dead)
+        .map(|character| (character.guid, character.level))
         .collect();
     let levels: Vec<u32> = members.iter().map(|(_, level)| *level).collect();
     let rules = KillXpRules::new(ctx, mob_level, rank, map_id);

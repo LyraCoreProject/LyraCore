@@ -4,7 +4,10 @@ use lyracore_test_support::{NativeAudience, ReducerConnection, Standalone};
 use serde_json::json;
 
 use super::buy_in_slot::request;
-use super::loot_refusals::{carried_by, open_corpse_on, stage, Stage};
+use super::loot_refusals::{
+    assert_loot_error, carried_by, open_corpse_on, stage, Stage, LOOT_ERROR_DIDNT_KILL,
+    SKINNING_SKILL_LINE,
+};
 
 const CMSG_GROUP_UNINVITE_GUID: u32 = 0x076;
 const CMSG_LOOT_METHOD: u32 = 0x07a;
@@ -506,4 +509,73 @@ fn a_row_under_a_loot_roll_shows_as_roll_ongoing_and_leaves_open_windows_when_wo
         removed_from(&delivered, 0),
         [second_connection.connection_id()]
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_who_left_the_kill_group_cannot_loot_the_corpse_but_skins_it_once_emptied() {
+    let mut stage = stage("group-loot-leaver-skins");
+    let (second, mut second_connection) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_corpse_kill_group WHERE corpse_guid = {}",
+        stage.corpse
+    ));
+    stage.shard.insert_row(
+        "game_corpse_kill_group",
+        &[
+            ("corpse_guid", &stage.corpse),
+            ("group_id", &group.parse::<u64>().unwrap()),
+            ("looter_guid", &stage.character),
+        ],
+    );
+    uninvite(&mut stage.connection, second);
+
+    let refused = request(
+        &mut second_connection,
+        CMSG_LOOT,
+        stage.corpse.to_le_bytes().into(),
+    );
+    assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
+
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_corpse_loot WHERE corpse_guid = {}",
+        stage.corpse
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = 0 WHERE guid = {}",
+        stage.corpse
+    ));
+    stage.shard.insert_row(
+        "game_player_skill",
+        &[
+            ("id", &9_164_003),
+            ("character_guid", &second),
+            ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ("skill_line", &SKINNING_SKILL_LINE),
+            ("current", &300),
+            ("max_rank", &300),
+        ],
+    );
+    // The fixture wolf's skinning loot drops Light Leather.
+    stage.shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &2318),
+            ("name", &"Light Leather"),
+            ("max_stack", &20),
+        ],
+    );
+    request(
+        &mut second_connection,
+        CMSG_LOOT,
+        stage.corpse.to_le_bytes().into(),
+    );
+
+    let skinned = stage.shard.query_rows(&format!(
+        "SELECT skinned FROM game_world_entity WHERE guid = {}",
+        stage.corpse
+    ));
+    assert_eq!(skinned[0]["skinned"], "true");
+    assert_eq!(carried_by(&stage.shard, second, 2318), 1);
 }

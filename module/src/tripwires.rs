@@ -235,7 +235,11 @@ pub(crate) mod character_owned_tripwire {
             "Summoning Ritual channels end when their Character leaves its map, Instance or the world; a Summon Offer also ends when answered or replaced, and an answer after its deadline deletes it",
         ),
         (
-            &["game_corpse_loot", "game_corpse_loot_eligible"],
+            &[
+                "game_corpse_kill_group",
+                "game_corpse_loot",
+                "game_corpse_loot_eligible",
+            ],
             "corpse-owned loot state removed when the corpse decays",
         ),
         (
@@ -2658,6 +2662,10 @@ mod creature_teardown_architecture_test {
         (
             "game_creature_loot_tag_group",
             &[("module/src/loot/tag.rs", "clear")],
+        ),
+        (
+            "game_corpse_kill_group",
+            &[("module/src/loot/mod.rs", "reap_corpse_loot_family")],
         ),
         (
             "game_corpse_loot",
