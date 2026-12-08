@@ -188,6 +188,7 @@ mod gw;
 mod helpers;
 mod honor;
 pub mod hooks;
+mod hunter_trap;
 mod import_meta;
 
 mod combo;

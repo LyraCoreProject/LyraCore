@@ -1599,6 +1599,7 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
     use crate::battleground::tables::game_battleground_tick;
     use crate::game_events::game_event_schedule;
     use crate::honor::game_honor_roll_schedule;
+    use crate::hunter_trap::game_hunter_trap_schedule;
     use crate::native::package_relocation::game_package_relocation_retry;
     use crate::native::peer_call::game_peer_call_retry;
     use crate::native::{game_native_transfer_moved_retry, game_native_transfer_release_retry};
@@ -1625,6 +1626,7 @@ pub fn debug_clear_schedule(ctx: &ReducerContext, table: String) -> Result<(), S
         "game_gateway_lease_reaper_schedule" => clear(ctx.db.game_gateway_lease_reaper_schedule()),
         "game_ground_area_schedule" => clear(ctx.db.game_ground_area_schedule()),
         "game_honor_roll_schedule" => clear(ctx.db.game_honor_roll_schedule()),
+        "game_hunter_trap_schedule" => clear(ctx.db.game_hunter_trap_schedule()),
         "game_melee_schedule" => clear(ctx.db.game_melee_schedule()),
         "game_native_transfer_moved_retry" => clear(ctx.db.game_native_transfer_moved_retry()),
         "game_native_transfer_release_retry" => clear(ctx.db.game_native_transfer_release_retry()),
