@@ -443,6 +443,15 @@ impl CreatureSpawn {
         ]
     }
 
+    /// Whether the spawn names a rest state, which stands for its vmangos `creature_addon` row.
+    pub(crate) fn has_own_rest_state(&self) -> bool {
+        self.stand_state != 0
+            || self.sheath_state != constants::sheath_state::MELEE
+            || self.emote_state != 0
+            || self.mount_display_id >= 0
+            || [self.aura_1, self.aura_2, self.aura_3, self.aura_4] != [0; 4]
+    }
+
     /// The mount this spawn rides at rest; 0 for none.
     pub(crate) fn rest_mount(&self, template: &CreatureTemplate) -> u32 {
         u32::try_from(self.mount_display_id).unwrap_or(template.mount_display_id)

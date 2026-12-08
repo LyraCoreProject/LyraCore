@@ -3,7 +3,7 @@ mod support;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::fixture_ids::{TEST_WOLF_ELDER_ENTRY, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::creature_traits::{
     IGNORES_SIGHT, KEEPS_POSITIVE_AURAS, NO_REGENERATION, RESTS,
@@ -12,8 +12,8 @@ use lyracore_shared::constants::type_mask;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_DAMAGE, CAST_FLAG_AREA_AURA, CAST_FLAG_IGNORE_RESISTANCES,
-    E_DAMAGE, E_TRIGGER, T_AREA_ENEMY, T_SELF,
+    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_DAMAGE, A_TRANSFORM, CAST_FLAG_AREA_AURA,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_TRIGGER, P_ENTRY, T_AREA_ENEMY, T_SELF,
 };
 use spacetimedb::Timestamp;
 use support::{
@@ -784,12 +784,9 @@ fn a_creature_whose_template_does_not_aggro_notices_no_character() {
     );
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_scripts_state_emote_stays_on_the_creature() {
-    let shard = publish("creature-rest-state-emote");
-    shard.assert_call("debug_spawn_player_entity", &["1"]);
-    let rules = format!("1,spawn,100,4294967295,once,all,ordinary,emote:{WORKING}:self");
+/// One EventAI rule for every Test Wolf, run as it spawns.
+fn on_spawn(shard: &Standalone, instruction: &str) {
+    let rules = format!("1,spawn,100,4294967295,once,all,ordinary,{instruction}");
     shard.assert_call(
         "import_creature_ai_definitions",
         &[
@@ -800,6 +797,185 @@ fn a_scripts_state_emote_stays_on_the_creature() {
             .unwrap(),
         ],
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_scripts_faction_override_leaves_a_creature_on_its_mount() {
+    let shard = publish("creature-rest-override-mount");
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    mounted_template_with_an_aura(&shard);
+    on_spawn(&shard, "faction:35");
+
+    let wolf = wolf_beside(&shard, 0);
+
+    assert_eq!(entity(&shard, wolf)["faction_template"], "35");
+    assert_eq!(
+        pose(&shard, wolf).3,
+        MOUNT_DISPLAY,
+        "vmangos changes the faction alone"
+    );
+}
+
+/// Waits until the viewer's latest VALUES update of `field` for `guid` reads `wanted`.
+fn sees_value(viewer: &mut ReducerConnection, guid: u64, field: &str, wanted: u64) {
+    let connection = viewer.connection_id();
+    let deadline = Instant::now() + POLL_TIMEOUT;
+    let mut packets = viewer.drain_packets();
+    loop {
+        let last = object_updates(&packets, connection, guid)
+            .into_iter()
+            .filter(|(kind, _)| *kind == VALUES)
+            .filter_map(|(_, values)| values.get(field).copied())
+            .next_back();
+        if last == Some(wanted) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the viewer must see {field} of {guid} read {wanted}, last {last:?}"
+        );
+        packets.extend(viewer.wait_for_packets(Duration::from_secs(1)).unwrap());
+    }
+}
+
+fn arm(shard: &Standalone, entry: u32, item: u32, display: u32) {
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &item),
+            ("name", &format!("Fixture weapon {item}")),
+            ("class", &2u8),
+            ("display_id", &display),
+            ("inventory_type", &13u8),
+        ],
+    );
+    shard.insert_row(
+        "game_creature_equipment",
+        &[
+            ("id", &(u64::from(entry) << 8)),
+            ("entry", &entry),
+            ("weight", &1u32),
+            ("main_hand", &item),
+            ("off_hand", &0u32),
+            ("ranged", &0u32),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_transformed_creature_takes_the_templates_equipment_and_extents_until_the_aura_ends() {
+    const TRANSFORM: u32 = 5_150_303;
+    const TRANSFORM_DISPLAY: u32 = 5_150_500;
+    const OWN_WEAPON_DISPLAY: u32 = 8_478;
+    const FORM_WEAPON_DISPLAY: u32 = 7_555;
+    const FORM_REACH_YD: f32 = 3.0;
+    let shard = publish("creature-rest-transform");
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    arm(&shard, TEST_WOLF_ENTRY, 5_150_401, OWN_WEAPON_DISPLAY);
+    arm(
+        &shard,
+        TEST_WOLF_ELDER_ENTRY,
+        5_150_402,
+        FORM_WEAPON_DISPLAY,
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET display_id = {TRANSFORM_DISPLAY}, scale = 1.0 \
+         WHERE entry = {TEST_WOLF_ELDER_ENTRY}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET scale = 1.0 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    shard.insert_row(
+        "game_display_combat_reach",
+        &[
+            ("display_id", &TRANSFORM_DISPLAY),
+            ("combat_reach", &FORM_REACH_YD),
+            ("display_scale", &1.0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &TRANSFORM),
+            ("name", &"Transform fixture"),
+            ("gcd_ms", &0),
+            ("duration_ms", &u32::MAX),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(TRANSFORM, 0)),
+            ("spell_id", &TRANSFORM),
+            ("effect_index", &0),
+            ("kind", &A_TRANSFORM),
+            ("target", &T_SELF),
+            ("p_0", &TEST_WOLF_ELDER_ENTRY),
+            ("p_0_kind", &P_ENTRY),
+        ],
+    );
+    let (viewer_guid, mut viewer) = enter_viewer(&shard, "Watcher");
+    let wolves = || {
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+            ))
+            .iter()
+            .map(|row| number::<u64>(row, "guid"))
+            .collect::<Vec<_>>()
+    };
+    let before = wolves();
+    viewer.drain_packets();
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &[&viewer_guid.to_string(), &TEST_WOLF_ENTRY.to_string(), "2"],
+    );
+    let wolf = wolves()
+        .into_iter()
+        .find(|guid| !before.contains(guid))
+        .expect("the spawned wolf must exist");
+    let [created] = <[_; 1]>::try_from(creates(&mut viewer, &[wolf])).unwrap();
+    let weapon = || {
+        shard
+            .query_rows(&format!(
+                "SELECT main_hand FROM game_encounter_equip WHERE creature_guid = {wolf}"
+            ))
+            .first()
+            .map(|row| number::<u32>(row, "main_hand"))
+    };
+    assert_eq!(weapon(), Some(OWN_WEAPON_DISPLAY));
+    let (caster, spell) = (wolf.to_string(), TRANSFORM.to_string());
+
+    shard.assert_call("debug_cast_at", &[&caster, &spell, &caster]);
+    assert_eq!(weapon(), Some(FORM_WEAPON_DISPLAY));
+    sees_value(
+        &mut viewer,
+        wolf,
+        COMBAT_REACH,
+        u64::from(FORM_REACH_YD.to_bits()),
+    );
+
+    shard.assert_call("debug_shed_spell_auras", &[&caster, &spell]);
+    assert_eq!(weapon(), Some(OWN_WEAPON_DISPLAY));
+    sees_value(&mut viewer, wolf, COMBAT_REACH, created[COMBAT_REACH]);
+
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_equipment WHERE entry = {TEST_WOLF_ELDER_ENTRY}"
+    ));
+    shard.assert_call("debug_cast_at", &[&caster, &spell, &caster]);
+    assert_eq!(weapon(), None, "a template with no equipment hides it");
+    shard.assert_call("debug_shed_spell_auras", &[&caster, &spell]);
+    assert_eq!(weapon(), Some(OWN_WEAPON_DISPLAY));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_scripts_state_emote_stays_on_the_creature() {
+    let shard = publish("creature-rest-state-emote");
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    on_spawn(&shard, &format!("emote:{WORKING}:self"));
     let wolf = wolf_beside(&shard, 0);
     assert_eq!(
         number::<u32>(&entity(&shard, wolf), "emote_state"),

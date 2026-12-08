@@ -575,6 +575,12 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 super::health::send(ctx, new);
                 continue;
             }
+            Update::ModelExtents => {
+                let extents = crate::creatures::presentation::model_extents(ctx, new);
+                let (opcode, body) = codec::build_model_extents_values(new.guid, extents);
+                broadcast(ctx, new.guid, opcode, body, false);
+                continue;
+            }
         };
         let (message, exclude_self) = match message {
             ServerOpcodeMessage::SMSG_FORCE_RUN_SPEED_CHANGE(change) => {
@@ -628,6 +634,7 @@ enum Update {
         exclude_self: bool,
     },
     Health,
+    ModelExtents,
 }
 
 /// The power type and every pool, shown or reserved, that changed. A pool that appears sends its
@@ -802,6 +809,9 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
             new.display_id,
         )));
     }
+    if !is_player && (old.display_id != new.display_id || old.scale_x != new.scale_x) {
+        out.push(Update::ModelExtents);
+    }
     out
 }
 
@@ -961,6 +971,26 @@ mod tests {
         assert_eq!(parse(scale), [(4, 0.8f32.to_bits())]);
         assert!(player_model_values(&druid(), &druid()).is_none());
         assert_eq!(updates(&druid(), &cat).len(), 1, "one mask for the model");
+    }
+
+    #[test]
+    fn a_creature_whose_display_or_scale_changes_sends_its_model_extents_again() {
+        let creature = || crate::helpers::tests::entity(7, 0, 0, 0, 0);
+        let extents_of = |new: &WorldEntity| {
+            updates(&creature(), new)
+                .iter()
+                .filter(|update| matches!(update, Update::ModelExtents))
+                .count()
+        };
+        let mut morphed = creature();
+        morphed.display_id += 1;
+        assert_eq!(extents_of(&morphed), 1);
+        let mut grown = creature();
+        grown.scale_x += 0.5;
+        assert_eq!(extents_of(&grown), 1);
+        let mut hurt = creature();
+        hurt.health += 1;
+        assert_eq!(extents_of(&hurt), 0);
     }
 
     #[test]

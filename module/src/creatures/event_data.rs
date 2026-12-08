@@ -48,6 +48,10 @@ pub(crate) fn wear_at_spawn(
     let worn = creature_data_worn(ctx, source_guid);
     if let Some(template) = worn_template(ctx, &worn, entity.entry) {
         super::presentation::take_template(ctx, entity, &template);
+        entity.leave_rest();
+        entity.take_rest(&spawn, &template, |spell_id| {
+            super::rest::holds_aura(ctx, spell_id)
+        });
     }
     worn
 }

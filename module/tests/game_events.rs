@@ -3,12 +3,15 @@ mod support;
 use lyracore_package_delta::fixture_ids::{
     FIXTURE_BLADE, FIXTURE_JERKY, TEST_WOLF_ELDER_ENTRY, TEST_WOLF_ENTRY, WELL_FED_SPELL,
 };
-use lyracore_package_delta::{packed_creature_spawn_guid, packed_gameobject_spawn_guid};
+use lyracore_package_delta::{
+    packed_creature_spawn_guid, packed_gameobject_spawn_guid, packed_spell_effect_id,
+};
 use lyracore_shared::game_event::{
     DARKMOON_FAIRE_ELWYNN, DARKMOON_FAIRE_ELWYNN_BUILDING, DARKMOON_FAIRE_EVENTS,
     DARKMOON_FAIRE_MULGORE,
 };
 use lyracore_shared::guid::gameobject_pool_point;
+use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, T_SELF};
 use support::{
     load_placements, load_spawns, number, refused, wolves_beside, world_placement, world_spawn,
     Standalone,
@@ -891,6 +894,109 @@ fn a_creature_that_respawns_while_its_event_runs_comes_back_in_its_event_data() 
         festival_wear(&shard),
         "the new life takes its equipment and start spell again"
     );
+}
+
+const OWN_TEMPLATE_AURA: u32 = 5_300_901;
+const EVENT_TEMPLATE_AURA: u32 = 5_300_902;
+const OWN_TEMPLATE_MOUNT: u32 = 2_404;
+const EVENT_TEMPLATE_MOUNT: u32 = 2_328;
+
+/// Makes both template Aura spells; only the Elder, the event's template, gets a rest state.
+fn rest_the_event_template(shard: &Standalone) {
+    for spell_id in [OWN_TEMPLATE_AURA, EVENT_TEMPLATE_AURA] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell_id),
+                ("name", &format!("Template Aura fixture {spell_id}")),
+                ("gcd_ms", &0),
+                ("duration_ms", &u32::MAX),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell_id, 0)),
+                ("spell_id", &spell_id),
+                ("effect_index", &0),
+                ("kind", &A_MOD_HEALTH_REGEN_PCT),
+                ("target", &T_SELF),
+            ],
+        );
+    }
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET mount_display_id = {EVENT_TEMPLATE_MOUNT}, \
+         aura_1 = {EVENT_TEMPLATE_AURA} WHERE entry = {TEST_WOLF_ELDER_ENTRY}"
+    ));
+}
+
+fn template_auras(shard: &Standalone, guid: u64) -> Vec<u32> {
+    let mut held: Vec<u32> = shard
+        .query_rows(&format!(
+            "SELECT spell_id FROM game_aura WHERE target_guid = {guid}"
+        ))
+        .iter()
+        .map(|row| number(row, "spell_id"))
+        .filter(|spell| [OWN_TEMPLATE_AURA, EVENT_TEMPLATE_AURA].contains(spell))
+        .collect();
+    held.sort_unstable();
+    held
+}
+
+fn mount_of(shard: &Standalone, guid: u64) -> u32 {
+    number(
+        &shard.query_rows(&format!(
+            "SELECT mount_display_id FROM game_world_entity WHERE guid = {guid}"
+        ))[0],
+        "mount_display_id",
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_that_takes_another_template_takes_its_auras_and_keeps_its_default_mount() {
+    let (shard, at) = realm("creature-template-rest-swap");
+    rest_the_event_template(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET mount_display_id = {OWN_TEMPLATE_MOUNT}, \
+         aura_1 = {OWN_TEMPLATE_AURA} WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
+    let wolf = wolf_guid(DRESSED_WOLF);
+    dress_for_festival(&shard, wolf);
+    import_wolves(&shard, &at, &[DRESSED_WOLF]);
+    settle(&shard);
+    assert_eq!(template_auras(&shard, wolf), [OWN_TEMPLATE_AURA]);
+    assert_eq!(mount_of(&shard, wolf), OWN_TEMPLATE_MOUNT);
+
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert_eq!(template_auras(&shard, wolf), [EVENT_TEMPLATE_AURA]);
+    assert_eq!(
+        mount_of(&shard, wolf),
+        OWN_TEMPLATE_MOUNT,
+        "vmangos Creature::LoadCreatureAddon keeps the default mount on a reload"
+    );
+
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert_eq!(template_auras(&shard, wolf), [OWN_TEMPLATE_AURA]);
+    assert_eq!(mount_of(&shard, wolf), OWN_TEMPLATE_MOUNT);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_that_spawns_in_its_event_template_takes_that_templates_rest_state() {
+    let (shard, at) = realm("creature-template-rest-spawn");
+    rest_the_event_template(&shard);
+    festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
+    let wolf = wolf_guid(DRESSED_WOLF);
+    dress_for_festival(&shard, wolf);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+
+    import_wolves(&shard, &at, &[DRESSED_WOLF]);
+    settle(&shard);
+
+    assert_eq!(template_auras(&shard, wolf), [EVENT_TEMPLATE_AURA]);
+    assert_eq!(mount_of(&shard, wolf), EVENT_TEMPLATE_MOUNT);
 }
 
 fn arm_wolves(shard: &Standalone) {

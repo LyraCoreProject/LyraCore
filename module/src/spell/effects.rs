@@ -171,7 +171,11 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
         return;
     };
     if !e.is_player() {
-        recompute_creature_swing_times(ctx, e);
+        let unit = recompute_creature_swing_times(ctx, e);
+        // The pet tab's attack power, multiplier, stats and swing range are on no stored column.
+        if crate::creatures::pet_power::is_character_pet(&unit) {
+            crate::native::pet::sheet_changed(ctx, &unit);
+        }
         return;
     }
     let eff_str =
@@ -265,12 +269,16 @@ fn write_sheet(ctx: &ReducerContext, unit_guid: u64) {
     e.update(ctx);
 }
 
-fn recompute_creature_swing_times(ctx: &ReducerContext, mut e: crate::WorldEntity) {
+fn recompute_creature_swing_times(
+    ctx: &ReducerContext,
+    mut e: crate::WorldEntity,
+) -> crate::WorldEntity {
     let swing_times = crate::combat::visible_swing_times(ctx, &e);
-    if swing_times != (e.swing_time_ms, e.off_hand_swing_time_ms) {
-        (e.swing_time_ms, e.off_hand_swing_time_ms) = swing_times;
-        e.update(ctx);
+    if swing_times == (e.swing_time_ms, e.off_hand_swing_time_ms) {
+        return e;
     }
+    (e.swing_time_ms, e.off_hand_swing_time_ms) = swing_times;
+    e.update(ctx)
 }
 
 /// Mana per point a Mana Shield absorbs, in hundredths, after the target's multiple-value mods.

@@ -69,11 +69,13 @@ chosen. `game_encounter_equip` holds what each creature in the world shows: the 
 and the item entries they came from. A creature takes a choice by weight as it enters the world, or
 none, unless its event data gives it equipment (vmangos `Creature::LoadDefaultEquipment`); it
 chooses again when it takes another template in place, when its event equipment comes off and when a
-relay's `set-equipment` resets it. A template whose choices all weigh 0 then keeps what the creature
-shows, as vmangos `Creature::LoadEquipment` does. A script, Package or Operator `equip_swap`
-replaces what it shows, until one of those choices replaces it again. The CREATE of a creature
-carries the virtual items, each item's display with its class, subclass, inventory type and sheath;
-a change is sent to its viewers as a values update.
+relay's `set-equipment` resets it. While a transform Aura holds a creature, it shows a choice of
+the transform template's equipment, or none, and takes one of its own again as the Aura ends. A
+template whose choices all weigh 0 keeps what the creature shows, as vmangos
+`Creature::LoadEquipment` does. A script, Package or Operator `equip_swap` replaces what it shows,
+until one of those choices replaces it again. The CREATE of a creature carries the virtual items,
+each item's display with its class, subclass, inventory type and sheath; a change is sent to its
+viewers as a values update.
 
 EventAI keeps the published rule's policy enums fieldless. The private
 `game_creature_ai_script_policy` table holds command-list boundaries and event admission policies,
@@ -490,7 +492,9 @@ and the Auras of up to four spells. `game_creature_spawn` names a spawn's own an
 `game_creature_template` the mount and Auras a spawn takes when it names none.
 `creatures/rest.rs` owns it: a creature takes it as it spawns, loses its stand state, emote state
 and mount as it enters combat, and takes it back when its fight ends and it arrives home. A pet has
-none, and a rest spell that holds no Aura is not cast.
+none, and a rest spell that holds no Aura is not cast. A creature that takes another template in
+place takes that template's Auras only when its spawn names no rest state, and keeps the default
+mount of the template its spawn names.
 
 `game_creature_template.traits` holds the vmangos creature flags the Module reads, as
 `constants::creature_traits` bits. A creature's `game_world_entity` row copies the `ON_UNIT` bits
