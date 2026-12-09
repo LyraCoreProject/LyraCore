@@ -371,6 +371,46 @@ fn build_onkill_reputation(dump: &(impl crate::dump::TableRows + ?Sized)) -> Res
     ))
 }
 
+/// vmangos `LoadReputationSpilloverTemplate`: a template of a faction Faction.dbc lacks is dropped,
+/// and so is a slot that names one.
+fn build_reputation_spillover(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
+    let factions = parse_table(dump, "faction")?
+        .iter()
+        .map(|row| row.number::<u32>("id"))
+        .collect::<Result<std::collections::BTreeSet<_>>>()?;
+    let mut rows = Vec::new();
+    for source in parse_table(dump, "reputation_spillover_template")?.iter() {
+        let faction = source.number::<u32>("faction")?;
+        if !factions.contains(&faction) {
+            continue;
+        }
+        let mut row = Row::new().with("faction", faction);
+        for slot in 1..=4 {
+            let related = source.number::<u32>(&format!("faction{slot}"))?;
+            let (related, rate, max_rank) = if factions.contains(&related) {
+                (
+                    related,
+                    source.number::<f32>(&format!("rate_{slot}"))?,
+                    source.number::<u8>(&format!("rank_{slot}"))?,
+                )
+            } else {
+                (0, 0.0, 0)
+            };
+            row = row
+                .with(format!("faction_{slot}"), related)
+                .with(format!("rate_{slot}"), rate)
+                .with(format!("max_rank_{slot}"), max_rank);
+        }
+        rows.push((faction, row));
+    }
+    rows.sort_by_key(|&(faction, _)| faction);
+    eprintln!("reputation spillover: {} factions", rows.len());
+    Ok(global(
+        "game_reputation_spillover",
+        rows.into_iter().map(|(_, row)| row).collect(),
+    ))
+}
+
 fn distinct_race_class_combos(rows: &[(u32, u32)]) -> usize {
     let mut combos: Vec<(u32, u32)> = rows.to_vec();
     combos.sort_unstable();
@@ -612,6 +652,7 @@ struct QuestEtl {
     availability: Vec<Row>,
     prerequisites: Vec<Row>,
     acceptance: Vec<Row>,
+    no_spillover: Vec<Row>,
 }
 
 fn parse_creature_drops(
@@ -756,6 +797,7 @@ fn build_quests(
     let mut quest_obj_count: std::collections::HashMap<u64, u8> = std::collections::HashMap::new();
     let mut availability_rows = Vec::new();
     let mut acceptance_sources = Vec::new();
+    let mut no_spillover_rows = Vec::new();
     let quest_template_rows = parse_table(dump, "quest_template")?;
     let links = vmangos_quests::QuestLinks::read(&quest_template_rows)?;
     for row in quest_template_rows.iter() {
@@ -854,6 +896,14 @@ fn build_quests(
             start_spell: row.number(qt::SRC_SPELL)?,
             breadcrumb_for: row.number(qt::BREADCRUMB_FOR_QUEST_ID)?,
         });
+        let no_spillover_mask: u8 = row.number(qt::REW_REP_SPILLOVER_MASK)?;
+        if no_spillover_mask != 0 {
+            no_spillover_rows.push(
+                Row::new()
+                    .with("quest_entry", entry)
+                    .with("reward_mask", no_spillover_mask),
+            );
+        }
         if exclusive_group != 0 || max_level != 0 {
             availability_rows.push(
                 Row::new()
@@ -1079,6 +1129,7 @@ fn build_quests(
         availability: availability_rows,
         prerequisites,
         acceptance,
+        no_spillover: no_spillover_rows,
     })
 }
 
@@ -2385,6 +2436,7 @@ fn quest_loads(quests: QuestEtl, mail_loot: Vec<Row>) -> Vec<TableLoad> {
         load("game_quest_availability", quests.availability),
         load("game_quest_prerequisite", quests.prerequisites),
         load("game_quest_acceptance", quests.acceptance),
+        load("game_quest_no_spillover", quests.no_spillover),
         load("game_creature_quest", quests.relations),
         load("game_gameobject_quest", quests.go_relations),
         load("game_quest_reward_mail", quests.reward_mail),
@@ -2407,6 +2459,7 @@ pub(crate) fn globals_loads(
         build_areatrigger_teleport(dump)?,
         build_tavern_area_trigger(dump)?,
         build_onkill_reputation(dump)?,
+        build_reputation_spillover(dump)?,
     ]);
     Ok(loads)
 }

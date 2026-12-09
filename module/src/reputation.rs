@@ -2,7 +2,10 @@ use lyracore_shared::faction::{team_for_race, TEAM_ALLIANCE, TEAM_HORDE};
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::{
-    faction::{game_creature_onkill_reputation, CreatureOnKillReputation, Faction},
+    faction::{
+        game_creature_onkill_reputation, game_reputation_spillover, CreatureOnKillReputation,
+        Faction,
+    },
     game_character, game_faction, game_faction_template, game_world_entity,
 };
 
@@ -438,19 +441,31 @@ pub(crate) enum ReputationSource {
     Kill {
         victim_level: u32,
     },
-    /// A `quest_level` of 0 stands for the Character's own level.
+    /// A `quest_level` of 0 stands for the Character's own level. Bit `n` of the mask keeps reward
+    /// `n + 1` from spilling over.
     Quest {
         quest_level: u32,
+        no_spillover_mask: u8,
     },
     Spell,
 }
 
 impl ReputationSource {
+    /// Whether the change at `slot` of the source's list also changes related factions.
+    fn spills_over(self, slot: usize) -> bool {
+        match self {
+            Self::Quest {
+                no_spillover_mask, ..
+            } => (no_spillover_mask >> slot) & 1 == 0,
+            Self::Kill { .. } | Self::Spell => true,
+        }
+    }
+
     /// The percent of a gain that the level difference leaves.
     fn level_percent(self, level: u32) -> i64 {
         match self {
             Self::Kill { victim_level } if crate::xp::is_grey_kill(level, victim_level) => 20,
-            Self::Quest { quest_level } if quest_level != 0 => {
+            Self::Quest { quest_level, .. } if quest_level != 0 => {
                 match level.saturating_sub(quest_level) {
                     0..=5 => 100,
                     6 => 80,
@@ -531,15 +546,22 @@ pub(crate) fn gain_reputation(
 ) {
     let mut changes = changes
         .iter()
-        .filter(|&&(faction_id, amount)| faction_id != 0 && amount != 0)
+        .enumerate()
+        .filter(|&(_, &(faction_id, amount))| faction_id != 0 && amount != 0)
         .peekable();
     if changes.peek().is_none() {
         return;
     }
     let modifiers = GainModifiers::read(ctx, character_guid, source);
-    for &(faction_id, amount) in changes {
+    for (slot, &(faction_id, amount)) in changes {
         let amount = modifiers.apply(ctx, faction_id, amount);
-        grant_reputation(ctx, character_guid, faction_id, amount);
+        change_standing(
+            ctx,
+            character_guid,
+            faction_id,
+            amount,
+            source.spills_over(slot),
+        );
     }
 }
 
@@ -613,14 +635,64 @@ fn pay_kill(
         if reputation(ctx, character_guid, faction_id)
             .is_some_and(|standing| reputation_rank(standing) <= max_rank)
         {
-            grant_reputation(ctx, character_guid, faction_id, amount);
+            change_standing(ctx, character_guid, faction_id, amount, true);
         }
+        // vmangos passes `noSpillover` for the team faction.
         if team_faction != 0 {
             grant_reputation(ctx, character_guid, team_faction, amount / 2);
         }
     }
 }
 
+/// vmangos `ReputationMgr::ModifyReputation`: the faction's `reputation_spillover_template` gives
+/// each related faction its share first, if the Character's rank there allows it, then the faction.
+fn change_standing(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    faction_id: u32,
+    amount: i32,
+    spillover: bool,
+) {
+    if spillover {
+        spill_over(ctx, character_guid, faction_id, amount);
+    }
+    grant_reputation(ctx, character_guid, faction_id, amount);
+}
+
+fn spill_over(ctx: &ReducerContext, character_guid: u64, faction_id: u32, amount: i32) {
+    let Some(template) = ctx
+        .db
+        .game_reputation_spillover()
+        .faction()
+        .find(faction_id)
+    else {
+        return;
+    };
+    if ctx
+        .db
+        .game_faction()
+        .faction_id()
+        .find(faction_id)
+        .is_none()
+    {
+        return;
+    }
+    for (related, rate, max_rank) in template.slots() {
+        if reputation(ctx, character_guid, related)
+            .is_some_and(|standing| reputation_rank(standing) <= max_rank)
+        {
+            grant_reputation(ctx, character_guid, related, spilled_amount(amount, rate));
+        }
+    }
+}
+
+/// vmangos `standing * faction_rate`: an `int32` times a `float`, cut toward zero.
+fn spilled_amount(amount: i32, rate: f32) -> i32 {
+    (amount as f32 * rate) as i32
+}
+
+/// Changes one faction's standing alone: no spillover, as the debug reducer and the team faction
+/// of a kill ask.
 pub(crate) fn grant_reputation(
     ctx: &ReducerContext,
     player_guid: u64,
@@ -784,9 +856,9 @@ pub(crate) fn apply_set_watched_faction(
 mod rep_tests {
     use super::{
         clamped_standing, discounted, faction_flags, may_be_inactive, price_modifier_for,
-        rank_refuses, reputation_rank, scaled_gain, with_inactive, PriceService, ReputationSource,
-        StoredReputation, AT_WAR, HIDDEN, HOSTILE, INACTIVE, INVISIBLE_FORCED, PEACE_FORCED,
-        UNFRIENDLY, VISIBLE,
+        rank_refuses, reputation_rank, scaled_gain, spilled_amount, with_inactive, PriceService,
+        ReputationSource, StoredReputation, AT_WAR, HIDDEN, HOSTILE, INACTIVE, INVISIBLE_FORCED,
+        PEACE_FORCED, UNFRIENDLY, VISIBLE,
     };
 
     fn stored(standing: i32, at_war: bool) -> Option<StoredReputation> {
@@ -896,14 +968,42 @@ mod rep_tests {
 
     #[test]
     fn quest_reputation_falls_by_a_fifth_a_level_from_six_above_the_quest_to_a_fifth() {
-        let quest = ReputationSource::Quest { quest_level: 50 };
+        let quest = ReputationSource::Quest {
+            quest_level: 50,
+            no_spillover_mask: 0,
+        };
         let percents: Vec<i64> = [40, 55, 56, 57, 58, 59, 60]
             .into_iter()
             .map(|level| quest.level_percent(level))
             .collect();
         assert_eq!(percents, [100, 100, 80, 60, 40, 20, 20]);
-        let unlevelled = ReputationSource::Quest { quest_level: 0 };
+        let unlevelled = ReputationSource::Quest {
+            quest_level: 0,
+            no_spillover_mask: 0,
+        };
         assert_eq!(unlevelled.level_percent(60), 100);
+    }
+
+    #[test]
+    fn a_spilled_share_is_cut_toward_zero() {
+        assert_eq!(spilled_amount(25, 0.5), 12);
+        assert_eq!(spilled_amount(-25, 0.5), -12);
+        assert_eq!(spilled_amount(7, 0.25), 1);
+        assert_eq!(spilled_amount(-1, 0.5), 0);
+        assert_eq!(spilled_amount(100, 1.0), 100);
+        assert_eq!(spilled_amount(i32::MAX, 1.0), i32::MAX);
+    }
+
+    #[test]
+    fn a_quest_mask_bit_keeps_that_reward_from_spilling_over() {
+        let quest = ReputationSource::Quest {
+            quest_level: 0,
+            no_spillover_mask: 0b101,
+        };
+        let spills: Vec<bool> = (0..5).map(|slot| quest.spills_over(slot)).collect();
+        assert_eq!(spills, [false, true, false, true, true]);
+        assert!(ReputationSource::Spell.spills_over(0));
+        assert!(ReputationSource::Kill { victim_level: 5 }.spills_over(0));
     }
 
     #[test]
