@@ -165,13 +165,23 @@ watcher reports it instead of claiming a rollback. Host changes still need a res
 A reload costs a Module build, then a publish. One `rustc` run over the whole Module crate takes
 about 18 s on a four-core laptop, and most of it is work rustc repeats for the crate however small
 the edit is. So the watcher builds the Module once as a library and, when an edit changes only
-function bodies, compiles those functions in a second crate, links both with the library's
-functions and data at their old addresses, and replaces each old function's body in the WASM with
-a call to the new one. That build takes under 2 s. Any other edit builds the library again. The
+function bodies, compiles those functions in a second crate and sends them to the Host as a patch:
+a small WASM that imports the memory, the function table and the stack pointer of the installed
+Module. The Host loads it into every instance of that Module
+([`dev-reload-patch.patch`](../native-host/dev-reload-patch.patch)) and writes nothing to the
+database. Each
+function of the Module crate starts by reading a redirect word and calls the function in that
+table slot when a patch has set it. The check costs a load and a branch on each call, in
+development builds only. The watcher lays the patch out itself from the symbol table of the last
+whole build, because the linker reads the whole library again for every link. Such a reload takes
+about half a second. The Host refuses a patch under which the Module would declare anything
+other than the installed Module does: its tables, reducers, types and the rest of its definition.
+A patch is held in memory, and a whole publish ends it. Any other edit builds the library again and publishes it. The
 [command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#patched-functions)
 says which edits patch and what the public copy of the source changes.
 
-The publish compiles only the WASM functions that changed, which holds because of these choices:
+A whole publish compiles only the WASM functions that changed, which holds because of these
+choices:
 
 - The `dev-reload` profile gives the Module more codegen units than it can fill. With fewer, rustc
   merges units differently on each build, and one edit moves half the functions in the WASM.
@@ -185,8 +195,8 @@ The publish compiles only the WASM functions that changed, which holds because o
   declares the same types, imports, memories and tables around it and the functions it calls have
   the types they had. `body_cache.rs` in the patch lists what a body depends on and how each is held
   equal.
-- The watcher links a patched Module with a function table that has no maximum. A newly patched
-  function adds table entries, and the size of a fixed table is compiled into every indirect call.
+- The watcher links the Module with a function table that has no maximum. A patch adds table
+  entries, and the size of a fixed table is compiled into every indirect call.
 - The Host keeps the last compiled Module in memory and on disk uncompressed
   ([`dev_modules.rs`](../native-host/src/dev_modules.rs)). A publish loads its program twice, and
   wasmtime's disk cache compresses and decompresses 200 MB of compiled code for each load.
