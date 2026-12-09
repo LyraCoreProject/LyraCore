@@ -18,6 +18,8 @@ const EVERY_GAIN: u32 = 5_210_005;
 const FIRST_FACTION_GAIN: u32 = 5_210_006;
 const GRANT: u32 = 5_210_007;
 const LOSS: u32 = 5_210_008;
+const RELATED: u32 = 5_210_011;
+const CAPPED: u32 = 5_210_012;
 // Spell.dbc aura kinds, which a flag Aura keeps in p1.
 const SOURCE_REPUTATION_GAIN: i32 = 156;
 const SOURCE_FACTION_REPUTATION_GAIN: i32 = 190;
@@ -192,6 +194,79 @@ fn both_reputation_gain_auras_raise_a_kill() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_kill_spills_a_share_over_to_each_related_faction_whose_rank_allows_it() {
+    let (shard, account) = realm("reputation-kill-spillover");
+    let killer = character(&shard, &account, "Killer", HUMAN);
+    spawn(&shard, killer);
+    spillover(
+        &shard,
+        FIRST,
+        [(RELATED, 0.5, EXALTED), (CAPPED, 0.25, NEUTRAL)],
+    );
+    spillover(&shard, SECOND, [(RELATED, 0.5, EXALTED), (0, 0.0, 0)]);
+    spillover(&shard, PARENT, [(RELATED, 1.0, EXALTED), (0, 0.0, 0)]);
+    reward(
+        &shard,
+        false,
+        (FIRST, 40, EXALTED, PARENT),
+        (SECOND, -25, EXALTED, 0),
+    );
+    shard.assert_call(
+        "debug_grant_reputation",
+        &[&killer.to_string(), &CAPPED.to_string(), "3000"],
+    );
+
+    kill_tagged_wolf(&shard, killer, &[killer], None);
+
+    assert_eq!(standing(&shard, killer, FIRST), Some(40));
+    assert_eq!(standing(&shard, killer, SECOND), Some(-25));
+    assert_eq!(
+        standing(&shard, killer, RELATED),
+        Some(8),
+        "+20 from the first and -12 from the second, cut toward zero; the team faction spills none"
+    );
+    assert_eq!(standing(&shard, killer, PARENT), Some(20));
+    assert_eq!(
+        standing(&shard, killer, CAPPED),
+        Some(3000),
+        "Friendly is above the slot's highest rank, Neutral"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_reputation_spell_spills_over_and_the_debug_grant_does_not() {
+    let (shard, account) = realm("reputation-spell-spillover");
+    let caster = character(&shard, &account, "Caster", HUMAN);
+    spawn(&shard, caster);
+    spillover(&shard, FIRST, [(RELATED, 0.5, EXALTED), (0, 0.0, 0)]);
+    spell(
+        &shard,
+        GRANT,
+        0,
+        &[
+            ("kind", &E_REPUTATION),
+            ("target", &T_SELF),
+            ("base_points", &100),
+            ("p_0", &(FIRST as i32)),
+            ("p_0_kind", &P_RAW),
+        ],
+    );
+    shard.assert_call(
+        "debug_grant_reputation",
+        &[&caster.to_string(), &FIRST.to_string(), "10"],
+    );
+
+    assert_eq!(standing(&shard, caster, RELATED), None);
+
+    cast(&shard, caster, GRANT);
+
+    assert_eq!(standing(&shard, caster, FIRST), Some(110));
+    assert_eq!(standing(&shard, caster, RELATED), Some(50));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_reputation_spell_takes_the_general_gain_aura_only_and_its_loss_none() {
     let (shard, account) = realm("reputation-spell");
     let caster = character(&shard, &account, "Caster", HUMAN);
@@ -239,7 +314,7 @@ fn realm(name: &str) -> (Standalone, String) {
             "DELETE FROM {table} WHERE entry = {TEST_WOLF_ENTRY}"
         ));
     }
-    for (reputation_index, faction_id) in (20..).zip([FIRST, SECOND, PARENT]) {
+    for (reputation_index, faction_id) in (20..).zip([FIRST, SECOND, PARENT, RELATED, CAPPED]) {
         shard.insert_row(
             "game_faction",
             &[
@@ -337,6 +412,30 @@ fn reward(shard: &Standalone, team_dependent: bool, alliance: Side, horde: Side)
             ("value_2", &horde.1),
             ("max_rank_2", &horde.2),
             ("team_faction_2", &horde.3),
+        ],
+    );
+}
+
+/// `faction`'s `game_reputation_spillover` row with two slots: the faction, its rate and its
+/// highest rank.
+fn spillover(shard: &Standalone, faction: u32, slots: [(u32, f32, u8); 2]) {
+    let [first, second] = slots;
+    shard.insert_row(
+        "game_reputation_spillover",
+        &[
+            ("faction", &faction),
+            ("faction_1", &first.0),
+            ("rate_1", &first.1),
+            ("max_rank_1", &first.2),
+            ("faction_2", &second.0),
+            ("rate_2", &second.1),
+            ("max_rank_2", &second.2),
+            ("faction_3", &0),
+            ("rate_3", &0.0f32),
+            ("max_rank_3", &0),
+            ("faction_4", &0),
+            ("rate_4", &0.0f32),
+            ("max_rank_4", &0),
         ],
     );
 }

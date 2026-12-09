@@ -204,6 +204,7 @@ pub(crate) mod qt {
     pub const OFFER_REWARD_TEXT: &str = "OfferRewardText";
     pub const REQUEST_ITEMS_TEXT: &str = "RequestItemsText";
     pub const REW_OR_REQ_MONEY: &str = "RewOrReqMoney";
+    pub const REW_REP_SPILLOVER_MASK: &str = "RewRepSpilloverMask";
     pub const REW_SPELL: &str = "RewSpell";
     pub const REW_SPELL_CAST: &str = "RewSpellCast";
     pub const REW_MONEY_MAX_LEVEL: &str = "RewMoneyMaxLevel";

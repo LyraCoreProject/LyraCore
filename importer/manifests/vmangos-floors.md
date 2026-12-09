@@ -19,6 +19,7 @@ catalogue floors apply to every profile:
 | FISHING_LOOT | 2,484 rows across all selected fishing zones. |
 | CREATURE_CHARM_SPELLS | 2,638 `creature_charm_spells` rows at patch 10 for 1,367 creature entries; without them a charmed creature's bar holds no spell. |
 | ONKILL_REPUTATION | 640 creature entries with `creature_onkill_reputation` rows at patch 10; without them a kill changes no reputation. |
+| REPUTATION_SPILLOVER | All 7 `reputation_spillover_template` rows; without them a reputation change reaches no related faction. |
 | PAGE_TEXTS | 1,257 `page_text` rows; without them a book, plaque or letter reads "Item page missing.". |
 | ITEM_WRAPPERS | All nine `item_template` rows with a `wrapped_gift`; without them nothing can be gift wrapped. |
 | PET_CREATE_SPELLS | 339 pet entries: 332 creature templates whose `pet_spell_list_id` selects one of 315 `pet_spell_data` lists, and 7 `petcreateinfo_spell` rows. The 379 source rows of `pet_spell_data` count every client build. |

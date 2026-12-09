@@ -64,7 +64,43 @@ pub struct CreatureOnKillReputation {
     pub team_faction_2: u32,
 }
 
-crate::outside_table_catalog!(game_creature_onkill_reputation);
+/// vmangos `reputation_spillover_template`: the factions a change to `faction` also changes. A
+/// slot with `faction_N` 0 is empty.
+#[table(accessor = game_reputation_spillover)]
+pub struct ReputationSpillover {
+    #[primary_key]
+    pub faction: u32,
+    pub faction_1: u32,
+    /// The share of the change the slot takes; vmangos cuts the product toward zero.
+    pub rate_1: f32,
+    /// The highest rank, 0 Hated to 7 Exalted, at which the slot still takes a share.
+    pub max_rank_1: u8,
+    pub faction_2: u32,
+    pub rate_2: f32,
+    pub max_rank_2: u8,
+    pub faction_3: u32,
+    pub rate_3: f32,
+    pub max_rank_3: u8,
+    pub faction_4: u32,
+    pub rate_4: f32,
+    pub max_rank_4: u8,
+}
+
+impl ReputationSpillover {
+    /// The filled slots as faction, rate and highest rank.
+    pub(crate) fn slots(&self) -> impl Iterator<Item = (u32, f32, u8)> {
+        [
+            (self.faction_1, self.rate_1, self.max_rank_1),
+            (self.faction_2, self.rate_2, self.max_rank_2),
+            (self.faction_3, self.rate_3, self.max_rank_3),
+            (self.faction_4, self.rate_4, self.max_rank_4),
+        ]
+        .into_iter()
+        .filter(|&(faction, _, _)| faction != 0)
+    }
+}
+
+crate::outside_table_catalog!(game_creature_onkill_reputation, game_reputation_spillover);
 
 #[table(accessor = game_faction, public)]
 pub struct Faction {

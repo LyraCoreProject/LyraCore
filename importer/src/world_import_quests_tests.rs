@@ -67,6 +67,7 @@ fn quest<'a>(
         ("RewRepValue4", N(-5)),
         ("RewRepFaction5", N(69)),
         ("RewRepValue5", N(75)),
+        ("RewRepSpilloverMask", N(5)),
     ] {
         row.iter_mut().find(|(key, _)| *key == name).unwrap().1 = value;
     }
@@ -78,7 +79,7 @@ fn source() -> WorldSource {
 }
 
 fn source_with_method(method: i64) -> WorldSource {
-    let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId Method SrcSpell RequiredSkill RequiredSkillValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5 RequiredCondition".split_whitespace().map(str::to_string).collect::<Vec<_>>();
+    let mut names = "entry patch ZoneOrSort MinLevel QuestLevel Type RequiredClasses RequiredRaces LimitTime QuestFlags SpecialFlags PrevQuestId NextQuestInChain SrcItemId SrcItemCount RewRepFaction1 RewRepValue1 RewRepFaction2 RewRepValue2 RewOrReqMoney RewSpell RewSpellCast RewMoneyMaxLevel RewMailTemplateId RewMailDelaySecs RewMailMoney RewXP IncompleteEmote CompleteEmote NextQuestId ExclusiveGroup MaxLevel BreadcrumbForQuestId RewRepSpilloverMask Method SrcSpell RequiredSkill RequiredSkillValue RequiredMinRepFaction RequiredMinRepValue RequiredMaxRepFaction RequiredMaxRepValue RewRepFaction3 RewRepValue3 RewRepFaction4 RewRepValue4 RewRepFaction5 RewRepValue5 RequiredCondition".split_whitespace().map(str::to_string).collect::<Vec<_>>();
     for slot in 1..=4 {
         for prefix in [
             "ReqCreatureOrGOId",
@@ -302,6 +303,10 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
     assert_eq!(
         crate::load::texts(&quests.acceptance),
         ["quest_entry=100,auto_complete=true,start_spell=2791,breadcrumb_for=0"]
+    );
+    assert_eq!(
+        crate::load::texts(&quests.no_spillover),
+        ["quest_entry=100,reward_mask=5"]
     );
     let (mail, items) = build_mail_loot(&source, &HashSet::from([5, 6])).unwrap();
     assert_eq!(

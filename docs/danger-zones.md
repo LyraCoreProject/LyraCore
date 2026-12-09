@@ -1161,6 +1161,16 @@ Reimport the `globals` and `spell` families. Until the `globals` reimport a kill
 reputation. Until the `spell` reimport the reputation spells do nothing and Cenarion Favor raises
 nothing, because their old effect rows are scripted or inert.
 
+### Reputation spillover migration
+
+`game_reputation_spillover` (Row Loader table of the `globals` family) and `game_quest_no_spillover`
+(`quests` family) are new private tables. No column is added and no table removed, so World Sessions
+stay connected, and `debug_repair_after_publish` is not needed.
+
+Reimport the `globals` and `quests` families. Until the `globals` reimport no reputation change
+spills over; until the `quests` reimport a quest's rewards all spill over, including those whose
+mask forbids it.
+
 ### Large bag migration
 
 A bag holds 32 Items; positions 18 to 31 use slots 192 to 247

@@ -254,6 +254,15 @@ pub struct QuestAcceptance {
     pub breadcrumb_for: u32,
 }
 
+/// vmangos `RewRepSpilloverMask`; a quest with a zero mask has no row.
+#[table(accessor = game_quest_no_spillover)]
+pub struct QuestNoSpillover {
+    #[primary_key]
+    pub quest_entry: u32,
+    /// Bit `n` set: the reputation reward `n + 1` changes no other faction.
+    pub reward_mask: u8,
+}
+
 /// Predecessors beyond `prev_quest_id`: a negative `PrevQuestId` and each source `NextQuestId`.
 #[table(
     accessor = game_quest_prerequisite,
@@ -431,6 +440,7 @@ crate::outside_table_catalog!(
     game_quest_flags,
     game_quest_emote,
     game_quest_acceptance,
+    game_quest_no_spillover,
     game_quest_availability,
     game_quest_prerequisite,
     game_quest_script,
@@ -1862,6 +1872,12 @@ fn grant_reputation_rewards(ctx: &ReducerContext, character_guid: u64, tmpl: &Qu
     ];
     let source = crate::reputation::ReputationSource::Quest {
         quest_level: tmpl.quest_level,
+        no_spillover_mask: ctx
+            .db
+            .game_quest_no_spillover()
+            .quest_entry()
+            .find(tmpl.entry)
+            .map_or(0, |row| row.reward_mask),
     };
     crate::reputation::gain_reputation(ctx, character_guid, source, &gains);
 }
