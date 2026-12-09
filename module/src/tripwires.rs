@@ -2679,6 +2679,10 @@ mod creature_teardown_architecture_test {
             "game_corpse_loot_eligible",
             &[("module/src/loot/mod.rs", "reap_corpse_loot_family")],
         ),
+        (
+            "game_creature_wielded_loot",
+            &[("module/src/loot/wielded.rs", "forget_wielded_loot")],
+        ),
     ];
 
     const KEPT: &[(&str, &str)] = &[(

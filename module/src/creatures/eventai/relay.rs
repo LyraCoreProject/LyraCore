@@ -2159,7 +2159,7 @@ fn apply_leaf_for_pair(
                 .ok()
                 .filter(|entity| !entity.is_player())
                 .ok_or_else(|| format!("relay equipment subject {guid} is unavailable"))?;
-            crate::creatures::presentation::wear_default_equipment(ctx, &creature, None);
+            crate::creatures::presentation::wear_template_equipment(ctx, &creature, creature.entry);
             Ok(())
         }
         RelayInstruction::SetEquipment(equipment) => {

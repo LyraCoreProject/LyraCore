@@ -40,6 +40,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
     ctx.db.game_creature_spline().guid().delete(guid);
     crate::encounter::forget_equipment(ctx, guid);
     crate::loot::reap_corpse_loot_family(ctx, guid);
+    crate::loot::forget_wielded_loot(ctx, guid);
     // Delete last; its Relay destroys the client object.
     crate::WorldEntity::delete(ctx, guid);
 }

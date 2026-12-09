@@ -119,6 +119,9 @@ pub mod creature_traits {
     pub const ZERO_XP_MULTIPLIER: u32 = 1 << 11;
     /// vmangos `LOCK_TAPPERS_TO_RAID_ON_DEATH`: its death in a raid gives a Raid Lockout.
     pub const LOCKS_RAID: u32 = 1 << 12;
+    /// vmangos `CAN_WIELD_LOOT`: the creature rolls its loot as it takes its equipment, shows the
+    /// weapons it rolled and drops that loot at death.
+    pub const WIELDS_LOOT: u32 = 1 << 13;
     /// The template bits a creature copies onto its unit row.
     pub const ON_UNIT: u32 = UNKILLABLE
         | SESSILE
@@ -126,7 +129,8 @@ pub mod creature_traits {
         | DESPAWNS_INSTANTLY
         | NO_MELEE
         | NO_CRUSHING_BLOWS
-        | KEEPS_POSITIVE_AURAS;
+        | KEEPS_POSITIVE_AURAS
+        | WIELDS_LOOT;
 }
 
 /// The vmangos `CreatureImmunityFlags` bits the Module reads from a template's `immunity_flags`.

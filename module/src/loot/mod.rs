@@ -29,6 +29,9 @@ pub(crate) use take::{apply_take_loot, request_take_loot, take_item};
 pub(crate) mod conditions;
 pub(crate) use conditions::LootConditions;
 
+pub(crate) mod wielded;
+pub(crate) use wielded::{forget_wielded_loot, roll_wielded_loot};
+
 mod item;
 pub(crate) use item::{
     forget_item_loot, has_generated_loot, open_item, open_picked_item, release_item,
@@ -210,12 +213,12 @@ pub(crate) struct LootRow {
     pub(crate) condition_id: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct LootDrop {
-    pub(crate) item_entry: u32,
-    pub(crate) count: u32,
-    pub(crate) quest_only: bool,
-    pub(crate) condition_id: u32,
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LootDrop {
+    pub item_entry: u32,
+    pub count: u32,
+    pub quest_only: bool,
+    pub condition_id: u32,
 }
 
 impl LootRow {
@@ -725,20 +728,31 @@ fn is_party_loot(ctx: &ReducerContext, item_entry: u32) -> bool {
         .is_some_and(|template| template.item_flags & ITEM_FLAG_PARTY_LOOT != 0)
 }
 
-pub(crate) fn roll_creature_loot(
+fn creature_loot_rows(
     ctx: &ReducerContext,
     creature_entry: u32,
-    corpse_guid: u64,
-) -> bool {
-    let rows = ctx
-        .db
+) -> impl Iterator<Item = LootRow> + '_ {
+    ctx.db
         .game_creature_loot()
         .by_creature()
-        .filter(&creature_entry)
-        .map(LootRow::from);
+        .filter(creature_entry)
+        .map(LootRow::from)
+}
+
+/// Fills `creature`'s corpse with its body loot: what it rolled as it took its equipment, if it
+/// wields its loot, else a roll now.
+pub(crate) fn roll_creature_loot(ctx: &ReducerContext, creature: &WorldEntity) -> bool {
+    let corpse_guid = creature.guid;
     let looters = corpse_eligible_recipients(ctx, corpse_guid);
     let mut conditions = LootConditions::for_body(ctx, corpse_guid, &looters);
-    let winners = roll_loot_rows(ctx, corpse_guid, rows, &mut conditions);
+    let winners = wielded::take_wielded_loot(ctx, creature).unwrap_or_else(|| {
+        roll_loot_rows(
+            ctx,
+            corpse_guid,
+            creature_loot_rows(ctx, creature.entry),
+            &mut conditions,
+        )
+    });
     insert_corpse_rows(
         ctx,
         corpse_guid,
@@ -883,6 +897,7 @@ pub(crate) fn roll_pickpocket_loot(
     target_guid: u64,
     pickpocket_guid: u64,
 ) {
+    forget_wielded_loot(ctx, target_guid);
     let rows = ctx
         .db
         .game_pickpocket_loot()

@@ -75,7 +75,12 @@ template whose choices all weigh 0 keeps what the creature shows, as vmangos
 `Creature::LoadEquipment` does. A script, Package or Operator `equip_swap` replaces what it shows,
 until one of those choices replaces it again. The CREATE of a creature carries the virtual items,
 each item's display with its class, subclass, inventory type and sheath; a change is sent to its
-viewers as a values update.
+viewers as a values update. A creature whose template has the `WIELDS_LOOT` trait (vmangos
+`CAN_WIELD_LOOT`) rolls its body loot whenever it takes its own template's equipment, and shows the
+weapons, shield and ranged weapon of that roll over it. The private `game_creature_wielded_loot`
+keeps the roll until the creature's death hands it out in place of a new roll; a pickpocket
+discards it, so that death rolls again, and the creature's teardown deletes it. A relay's
+`set-equipment` reset and the end of a transform show the template's equipment without a roll.
 
 EventAI keeps the published rule's policy enums fieldless. The private
 `game_creature_ai_script_policy` table holds command-list boundaries and event admission policies,
