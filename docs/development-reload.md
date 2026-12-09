@@ -22,14 +22,15 @@ the first finishes.
 
 An edit that changes only the bodies of functions builds those functions alone, and the Native
 Host loads them into the Module it runs. No Module is installed and nothing is written to the
-database. The watcher prints `Building N
-changed function(s)...`, and the reload takes about half a second on a four-core laptop from
-2017: 0.35 for the build, 0.15 for the Host.
+database. The watcher prints `Building N changed function(s)...`, and the reload takes about half
+a second on a four-core laptop from 2017: 0.35 for the build, 0.15 for the Host.
+
+A new helper function is part of the patch when only changed functions of the same file call it.
 
 Any other edit builds and publishes the whole Module, which takes 30 to 40 seconds on that
-laptop. The watcher
-names the reason, such as a changed signature or a new item. A generic function, a `const` or `async` function and a function with an
-attribute such as `#[inline]` also build whole.
+laptop. The watcher names the reason, such as a changed signature, a new type or a new method. A
+change inside a generic function, a `const` or `async` function and a function with an attribute
+such as `#[inline]` also build whole.
 [The command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#patched-functions)
 has the full list.
 

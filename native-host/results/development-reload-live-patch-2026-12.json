@@ -101,5 +101,36 @@
     "cli_revision": "the pin of this commit",
     "one_edit_each_to_16_functions_chosen_at_random_in_gated_files": "7 under debug_reducers were patches of 0.49 to 0.88 s and one of 2.14 s; 7 under a feature the build leaves off or under cfg(test) published nothing; 2 built whole: a function with its own cfg of such a feature, and a function nothing calls",
     "before": "each was a whole build of 30 to 45 s"
+  },
+  "new_functions_in_an_edited_file": {
+    "cli_revision": "the pin of this commit",
+    "add_a_generic_helper_and_call_it_from_a_reducer": "patch, 0.46 to 1.21 s over 4 edits; the reducer returned the helper's text",
+    "change_only_the_helper": "patch, 0.50 to 0.79 s; the reducer returned the new text",
+    "call_the_helper_from_another_file": "whole build, 48 s; correct result",
+    "before": "each was a whole build of 30 to 45 s",
+    "a_new_function_with_a_name_the_file_used_before": "whole build; the watcher names the reason"
+  },
+  "where_a_whole_build_spends_its_time": {
+    "edit": "one changed signature of a private function in module/src/combat/damage.rs",
+    "rustc_for_the_module_crate_seconds": [
+      22.8,
+      23.4,
+      21.9
+    ],
+    "largest_passes_seconds": {
+      "generate_crate_metadata": 6.0,
+      "macro_expand_crate": 2.8,
+      "write the incremental cache (serialize_dep_graph, persist_result_cache)": 3.6,
+      "resolve_crate and late_resolve_crate": 2.4,
+      "link_rlib": 1.6,
+      "misc_checking_3": 1.7,
+      "partition_and_assert_distinct_symbols": 1.4,
+      "monomorphization_collector_graph_walk": 1.2,
+      "type_check_crate": 1.1,
+      "MIR_borrow_checking": 0.8
+    },
+    "reading": "almost all of the time is work rustc repeats for the whole crate of 196 000 lines; type check and borrow check of the edit are under 2 s",
+    "parallel_front_end_Zthreads_8": "no gain on the edit: 23.4 and 21.9 s",
+    "how": "cargo rustc -p lyracore-module with -Ztime-passes in .lyracore/dev-reload-source, the dev-reload profile"
   }
 }
