@@ -262,7 +262,8 @@ fn gap_to(ctx: &ReducerContext, object: &GameObject, unit: &WorldEntity) -> f32 
     (dx * dx + dy * dy + dz * dz).sqrt() - OBJECT_SIZE_YD - unit_radius
 }
 
-/// vmangos `HunterTrapTargetSelectorCheck`, which leaves stealth and visibility to a later slice.
+/// vmangos `HunterTrapTargetSelectorCheck`; a stealthed or invisible unit springs it, as its
+/// `CanSeeInWorld` compares only world masks.
 fn springs_on(
     ctx: &ReducerContext,
     owner: &WorldEntity,
@@ -318,7 +319,8 @@ fn remove(ctx: &ReducerContext, trap: &HunterTrap) {
 }
 
 /// vmangos `GameObject::IsVisibleForInState`: a stealthed trap hides from a unit hostile to its
-/// owner unless that unit detects traps. Every Hunter Trap template sets stealthed.
+/// owner unless that unit detects traps. Every Hunter Trap template sets stealthed. A trap whose
+/// owner is gone hides, as vmangos removes it with its owner.
 pub(crate) fn shows_to(ctx: &ReducerContext, object_guid: u64, viewer_guid: u64) -> bool {
     let Some(trap_id) = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object_guid) else {
         return true;
@@ -331,7 +333,7 @@ pub(crate) fn shows_to(ctx: &ReducerContext, object_guid: u64, viewer_guid: u64)
         .find(trap_id)
         .and_then(|trap| entities.guid().find(trap.owner_guid));
     let (Some(owner), Some(viewer)) = (owner, entities.guid().find(viewer_guid)) else {
-        return true;
+        return false;
     };
     viewer.godmode
         || crate::combat::relation(ctx, &owner, &viewer) != crate::combat::Relation::Hostile
@@ -344,9 +346,9 @@ fn detects_traps(aura: &Aura) -> bool {
         && aura.eff_p0 == DETECT_TRAP
 }
 
-/// A unit that gains or loses Detect Traps sees each placed trap anew.
+/// An AOI viewer that gains or loses Detect Traps sees each placed trap anew.
 pub(crate) fn aura_changed(ctx: &ReducerContext, aura: &Aura) {
-    if !detects_traps(aura) {
+    if !detects_traps(aura) || !crate::aoi::is_viewer(ctx, aura.target_guid) {
         return;
     }
     let objects: Vec<GameObject> = ctx
@@ -355,7 +357,5 @@ pub(crate) fn aura_changed(ctx: &ReducerContext, aura: &Aura) {
         .iter()
         .filter_map(|trap| ctx.db.game_gameobject().guid().find(trap.go_guid))
         .collect();
-    for object in objects {
-        crate::aoi::gameobject_changed(ctx, &object, false);
-    }
+    crate::aoi::objects_changed_for(ctx, aura.target_guid, &objects);
 }

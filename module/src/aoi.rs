@@ -259,6 +259,36 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
     replace_subject(ctx, GAME_OBJECT, object.guid, wanted, newly_added);
 }
 
+pub(crate) fn is_viewer(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db.game_aoi_viewer().guid().find(guid).is_some()
+}
+
+/// Decides `objects` again for one viewer alone: a held Grant it no longer sees goes, and an
+/// object in its AOI that it now sees is granted. Other viewers' Grants stay as they are.
+pub(crate) fn objects_changed_for(ctx: &ReducerContext, viewer_guid: u64, objects: &[GameObject]) {
+    let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(viewer_guid) else {
+        return;
+    };
+    let grants = ctx.db.game_aoi_grant();
+    for object in objects {
+        let held = grants
+            .by_viewer()
+            .filter((viewer_guid, GAME_OBJECT, object.guid))
+            .next();
+        match held {
+            Some(held) if !sees_object(ctx, &viewer, object) => revoke(ctx, &held),
+            None if viewer.contains(object.map_id, object.instance_id, object.cell)
+                && sees_object(ctx, &viewer, object) =>
+            {
+                if !grant(ctx, viewer_guid, GAME_OBJECT, object.guid, false) {
+                    return;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn sees_object(ctx: &ReducerContext, viewer: &AoiViewer, object: &GameObject) -> bool {
     !object.despawned && crate::hunter_trap::shows_to(ctx, object.guid, viewer.guid)
 }
