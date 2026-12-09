@@ -1,7 +1,7 @@
 schema_version = 1
 id = "cast_and_interrupt"
 system = "spells"
-scope = "A Character can cast and interrupt spells and cancel active auras. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does."
+scope = "A Character can cast and interrupt spells and cancel active auras. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
 replies = ["0x0131", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
@@ -1207,6 +1207,26 @@ function = "a_stealthed_enemy_springs_a_trap"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "an_enemy_that_trains_detect_traps_sees_a_placed_trap"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trained_passives.rs"
+function = "a_learned_passive_gives_its_aura_once_and_world_entry_gives_back_a_missing_one"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trained_passives.rs"
+function = "a_later_passive_rank_ends_the_earlier_ranks_aura_and_world_entry_gives_only_its_own"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trained_passives.rs"
+function = "a_talent_rank_keeps_its_own_aura_through_world_entry"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/gameobject.rs"
 function = "a_banded_guid_gives_back_its_local_id_and_no_other_band_does"
 rung = "unit"
@@ -1428,12 +1448,6 @@ description = "A Hunter Trap's spell that deals no damage leaves a stealthed or 
 path = "module/src/spell/control.rs"
 symbol = "react_to_damage"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoSpellHitOnUnit (1620-1634) calls RemoveSpellsCausingAura(SPELL_AURA_MOD_STEALTH) and RemoveNonPassiveSpellsCausingAura(SPELL_AURA_MOD_INVISIBILITY) for a caster that is not a GameObject. In the Module, break_stealth runs for a hit's target only from damage (combat/damage.rs and react_to_damage). gameobject_template data3 at 464179081673cfd240f7ffe7f0daf96bca0b5a70 names these spells; spell_template build <= 5875: 3355, 14308 and 14309 are one SPELL_AURA_MOD_STUN, the Immolation Trap Effect ranks one SPELL_AURA_PERIODIC_DAMAGE."
-
-[[known_gaps]]
-description = "A Character who learns a passive spell from a trainer gets no Aura from it, so a Rogue who trains Detect Traps (2836) never sees a placed Hunter Trap of an enemy. 33 passive spells are taught by trainers in build <= 5875, among them Detect Traps, Safe Fall (1860), Feline Grace (20719), Spirit Bond (20895) and Reincarnation (20608); only starting passives become Auras. vmangos Player::AddSpell casts a passive spell when it is learned and when the Character loads."
-path = "module/src/spell/spellbook.rs"
-symbol = "learn"
-evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::AddSpell casts the spell when IsNeedCastPassiveLikeSpellAtLearn holds (3552-3553, 3717-3718). learn writes game_player_spell and only apply_starting_passives applies a passive's Auras. npc_trainer_template and npc_trainer with build_min <= 5875 at 464179081673cfd240f7ffe7f0daf96bca0b5a70, each teaching spell's SPELL_EFFECT_LEARN_SPELL target or the spell itself, spell_template build <= 5875: 1825 spells taught, 33 with SPELL_ATTR_PASSIVE; Detect Traps is taught by 1846 in trainer template 26 at level 24."
 
 [[known_gaps]]
 description = "Every Hunter Trap reaches 2.5 yd and finds units within 10 yd of its centre. vmangos gives 2.5 yd only to the 12 Hunter Trap templates and the template's radius to any other: of the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), only zzOLDFreezing Trap (TEST) (21750) places another, 178744 with radius 5. A unit whose bounding radius is above 7.1 yd stays out of reach; 15 of 10,534 creature displays are. Every placed trap hides from units hostile to its owner, where 178744 does not set stealthed (data9 0) and vmangos shows it to them."

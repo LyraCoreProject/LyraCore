@@ -618,13 +618,7 @@ pub(crate) fn apply_player_login(
     crate::native::aura::relay_scope(ctx, || {
         crate::talent::apply_learned_talents(ctx, character.guid, character.level as u32);
 
-        crate::spell::apply_starting_passives(
-            ctx,
-            character.guid,
-            character.race,
-            character.class,
-            character.level,
-        );
+        crate::spell::apply_known_passives(ctx, character.guid, character.level);
         crate::form::project_form(ctx, character.guid);
     });
     crate::world::restore_vitals(ctx, &character);

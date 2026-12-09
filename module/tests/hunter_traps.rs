@@ -1,13 +1,13 @@
 mod support;
 
-use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::fixture_ids::{PROFESSION_TRAINER_ENTRY, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::go_type;
 use lyracore_shared::spatial::{grid_cell, grid_cell_id};
 use lyracore_shared::spell::taxonomy::{
     A_FLAG, A_INERT, A_PERIODIC_DAMAGE, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT,
-    CAST_FLAG_IGNORE_RESISTANCES, E_PLACE_TRAP, P_FLAG, P_GAMEOBJECT_ENTRY, T_AREA_ENEMY, T_SELF,
-    T_TARGET_ENEMY,
+    CAST_FLAG_IGNORE_RESISTANCES, E_PLACE_TRAP, P_FLAG, P_GAMEOBJECT_ENTRY, SPELL_ATTR_PASSIVE,
+    T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
 };
 use support::{number, Field, Row, Standalone};
 
@@ -27,6 +27,9 @@ const ON_TRAP_ACTIVATION: u32 = 0x20_0000;
 const DETECT_TRAPS: u32 = 5_124_007;
 const AURA_MOD_INVISIBILITY_DETECTION: i32 = 19;
 const DETECT_TRAP: i32 = 3;
+// Detect Traps (2836) as a trainer teaches it: a passive of no duration.
+const TRAINED_DETECT_TRAPS: u32 = 5_124_008;
+const DETECT_TRAPS_OFFER: u32 = 5_124_009;
 // The seeded fixture Stealth.
 const STEALTH: u32 = 1784;
 const GAME_OBJECT_LAYER: u8 = 1;
@@ -211,7 +214,7 @@ fn a_placed_trap_shows_to_its_owner_and_a_friend_and_hides_from_an_enemy() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_enemy_sees_a_placed_trap_while_it_detects_traps() {
     let (shard, _) = stage("hunter-trap-detected");
-    insert_detect_traps(&shard);
+    insert_detect_traps(&shard, DETECT_TRAPS, &[("duration_ms", &600_000)]);
     let (x, y, _) = position(&shard, CHARACTER);
     let enemy = character_at(&shard, "Enemy", WOLF_FACTION, (x, y));
     place_trap(&shard, PLACE_TRAP);
@@ -261,6 +264,51 @@ fn a_stealthed_enemy_springs_a_trap() {
         "vmangos HunterTrapTargetSelectorCheck's CanSeeInWorld compares only world masks"
     );
     assert_trap_gone(&shard);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_enemy_that_trains_detect_traps_sees_a_placed_trap() {
+    let (shard, _) = stage("hunter-trap-trained-detection");
+    insert_detect_traps(
+        &shard,
+        TRAINED_DETECT_TRAPS,
+        &[("attributes", &SPELL_ATTR_PASSIVE), ("duration_ms", &0)],
+    );
+    shard.insert_row(
+        "game_trainer_spell",
+        &[
+            ("id", &DETECT_TRAPS_OFFER),
+            ("trainer_entry", &PROFESSION_TRAINER_ENTRY),
+            ("spell_id", &TRAINED_DETECT_TRAPS),
+            ("cost", &0),
+            ("required_level", &1),
+        ],
+    );
+    let (x, y, _) = position(&shard, CHARACTER);
+    let enemy = character_at(&shard, "Enemy", WOLF_FACTION, (x, y));
+    place_trap(&shard, PLACE_TRAP);
+    let (trap, _) = placed_trap(&shard);
+    assert!(!sees(&shard, enemy, trap), "the trap hides from the enemy");
+
+    // The seeded Profession Trainer stands 7 yd from the Character's start.
+    shard.assert_call(
+        "debug_buy_trainer_spell",
+        &[
+            &enemy.to_string(),
+            &PROFESSION_TRAINER_ENTRY.to_string(),
+            &TRAINED_DETECT_TRAPS.to_string(),
+        ],
+    );
+    assert_eq!(
+        auras(&shard, enemy, TRAINED_DETECT_TRAPS).len(),
+        1,
+        "vmangos Player::AddSpell casts a passive spell as it is learned"
+    );
+    assert!(
+        sees(&shard, enemy, trap),
+        "the trained passive shows the stealthed trap"
+    );
 }
 
 fn stage(name: &str) -> (Standalone, u64) {
@@ -448,11 +496,13 @@ fn insert_trap_activation_proc(shard: &Standalone) {
     assert_eq!(auras(shard, CHARACTER, TRAP_ACTIVATION_PROC).len(), 1);
 }
 
-fn insert_detect_traps(shard: &Standalone) {
+fn insert_detect_traps(shard: &Standalone, spell_id: u32, spell: &[Field]) {
+    let mut header: Vec<Field> = vec![("is_negative", &false)];
+    header.extend_from_slice(spell);
     insert_spell(
         shard,
-        DETECT_TRAPS,
-        &[("is_negative", &false), ("duration_ms", &600_000)],
+        spell_id,
+        &header,
         &[
             ("kind", &A_FLAG),
             ("target", &T_SELF),

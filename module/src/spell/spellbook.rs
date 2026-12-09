@@ -5,7 +5,8 @@ use spacetimedb::{table, Identity, ReducerContext, Table};
 use crate::action_bar::game_player_action;
 use crate::skill::SkillStart;
 use crate::spell::tables::game_spell_book_successor;
-use crate::{game_spell, game_world_entity};
+use crate::spell::{KIND_AURA_BIT, SPELL_ATTR_PASSIVE};
+use crate::{game_spell, game_spell_effect, game_world_entity};
 
 #[table(
     accessor = game_player_spell,
@@ -72,37 +73,54 @@ pub(crate) fn knows_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) -> boo
         .is_some()
 }
 
-pub(crate) fn apply_starting_passives(
-    ctx: &ReducerContext,
-    guid: u64,
-    race: u8,
-    class: u8,
-    level: u8,
-) {
-    let starting_spells: Vec<u32> = ctx
-        .db
-        .game_createinfo_spell()
-        .iter()
-        .filter(|row| createinfo_row_matches(row.race, row.class, race, class))
-        .map(|r| r.spell_id)
-        .collect();
-    for spell_id in starting_spells {
-        let Some(hdr) = ctx.db.game_spell().spell_id().find(spell_id) else {
+/// World entry (vmangos `_LoadSpells` through `AddSpell`): the Auras of each active known passive.
+/// Talent ranks are `talent::apply_learned_talents`'s; the Form projection places Form-bound ones.
+pub(crate) fn apply_known_passives(ctx: &ReducerContext, guid: u64, level: u8) {
+    let talent_ranks = crate::talent::learned_rank_spells(ctx, guid);
+    for spell_id in active_spells(ctx, guid) {
+        if talent_ranks.contains(&spell_id) {
+            continue;
+        }
+        let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
             continue;
         };
-        if hdr.attributes & lyracore_shared::spell::taxonomy::SPELL_ATTR_PASSIVE != 0 {
+        if spell.attributes & SPELL_ATTR_PASSIVE != 0
+            && places_auras(ctx, spell_id)
+            && !crate::form::binds_to_forms(ctx, &spell)
+        {
             crate::spell::apply_spell_auras(ctx, spell_id, guid, level, 1);
         }
     }
+}
+
+/// Whether an effect places an Aura: no proficiency, Dual Wield, Parry or riding passive does.
+fn places_auras(ctx: &ReducerContext, spell_id: u32) -> bool {
+    ctx.db
+        .game_spell_effect()
+        .by_spell()
+        .filter(spell_id)
+        .any(|effect| effect.kind & KIND_AURA_BIT != 0)
 }
 
 pub(crate) fn learn_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
     learn(ctx, guid, spell_id, SkillStart::Starting);
 }
 
+/// A talent rank, whose Auras `talent::apply_talent_rank` places with the talent's stack.
+pub(crate) fn learn_talent_rank(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    record(ctx, guid, spell_id, SkillStart::Starting);
+}
+
 fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
+    if let Some(change) = record(ctx, guid, spell_id, start) {
+        cast_learned_passive(ctx, guid, spell_id, &change);
+    }
+}
+
+/// Writes a spell the Character did not know; `None` when it knew it.
+fn record(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) -> Option<BookChange> {
     if knows_spell(ctx, guid, spell_id) {
-        return;
+        return None;
     }
     ctx.db.game_player_spell().insert(PlayerSpell {
         id: 0,
@@ -117,6 +135,40 @@ fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
     crate::native::book::spell_learned(ctx, guid, spell_id, &change);
     crate::skill::grant_lockpicking_on_learn(ctx, guid, spell_id);
     crate::skill::grant_combat_skill_on_learn(ctx, guid, spell_id, start);
+    Some(change)
+}
+
+/// vmangos `Player::AddSpell` casts an active learned passive (`IsNeedCastPassiveLikeSpellAtLearn`).
+/// A retired rank's passive ends, as `RemoveNoStackAurasDueToAuraHolder` keeps the stronger rank.
+fn cast_learned_passive(ctx: &ReducerContext, guid: u64, spell_id: u32, change: &BookChange) {
+    let spells = ctx.db.game_spell();
+    let passive = |id: u32| {
+        spells
+            .spell_id()
+            .find(id)
+            .is_some_and(|spell| spell.attributes & SPELL_ATTR_PASSIVE != 0)
+    };
+    let active = match change {
+        BookChange::Shown => true,
+        BookChange::Hidden => false,
+        BookChange::Replaces { retired, shown } => {
+            let ended: Vec<u32> = retired.iter().copied().filter(|&id| passive(id)).collect();
+            strip_spell_auras(ctx, guid, &ended);
+            *shown == spell_id
+        }
+    };
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let Some(spell) = spells.spell_id().find(spell_id).filter(|_| active) else {
+        return;
+    };
+    if crate::form::binds_to_forms(ctx, &spell) {
+        crate::form::project_form(ctx, guid);
+    } else if spell.attributes & SPELL_ATTR_PASSIVE != 0 && places_auras(ctx, spell_id) {
+        crate::spell::apply_spell_auras(ctx, spell_id, guid, unit.level as u8, 1);
+        crate::spell::recompute_sheet(ctx, guid);
+    }
 }
 
 /// What a learned spell does to the book the client shows.
@@ -212,16 +264,21 @@ pub(crate) fn upgrade_action_buttons(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+/// vmangos `Player::RemoveSpell`: the spell's Auras end with it.
 pub(crate) fn forget_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
     let spells = ctx.db.game_player_spell();
-    for row in spells
+    let known: Vec<PlayerSpell> = spells
         .by_character_spell()
         .filter((guid, spell_id))
-        .collect::<Vec<_>>()
-    {
+        .collect();
+    if known.is_empty() {
+        return;
+    }
+    for row in known {
         spells.id().delete(row.id);
         crate::native::book::spell_forgotten(ctx, guid, spell_id);
     }
+    strip_spell_auras(ctx, guid, &[spell_id]);
 }
 
 pub(crate) fn strip_spell_auras(ctx: &ReducerContext, guid: u64, spell_ids: &[u32]) {
