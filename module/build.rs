@@ -463,9 +463,10 @@ fn main() {
     } in &*HOOK_EVENTS
     {
         // Run Runtime Scripts after compiled hooks so Package data cannot displace engine code.
+        // `pub`, so a function Development reload builds outside this crate can fire the hook.
         let payload = script_payload(fields);
         out.push_str(&format!(
-            "pub(crate) fn fire_{event}(ctx: &spacetimedb::ReducerContext, payload: &{payload_ty}) {{\n    \
+            "pub fn fire_{event}(ctx: &spacetimedb::ReducerContext, payload: &{payload_ty}) {{\n    \
                  for f in crate::GAME_HOOKS_{} {{\n        f(ctx, payload);\n    }}\n    \
                  crate::script_binding::fire_hook(ctx, \"{event}\", {actor}, {target}, || {payload});\n}}\n",
             event.to_uppercase()

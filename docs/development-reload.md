@@ -18,6 +18,26 @@ The first run builds the Native Host and the development WASM. Then:
 Saves that arrive close together are combined. A save during a build starts another build when
 the first finishes.
 
+## How long a reload takes
+
+An edit that changes only the bodies of functions builds those functions alone. The watcher prints
+`Building N changed function(s)...`, and the reload takes about 5 seconds on a four-core laptop
+from 2017: under 2 for the build, 3 for the publish.
+
+Any other edit builds the whole Module, which takes about 30 seconds on that laptop. The watcher
+names the reason, such as a changed signature, a new item, or a file behind a `cfg` like
+`module/src/debug/`. A generic function, a `const` or `async` function and a function with an
+attribute such as `#[inline]` also build whole.
+[The command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#patched-functions)
+has the full list.
+
+A type error in a changed body shows in about a second.
+
+To patch functions, the watcher builds from a copy of the Module source in which every item is
+public. That build does not report a use of a private item from another module; `lyracore
+preflight`, the tests and CI do. `lyracore dev watch --whole` builds your own files as one crate
+on every edit, as the watcher did before.
+
 If a Realm started by `dev up` is already running, stop it first with `lyracore dev down`. That
 one switch ends the World Sessions that were open. Ctrl+C stops the watcher and leaves the Realm
 running. `lyracore dev down` stops the Realm and keeps its data.
@@ -73,7 +93,8 @@ A Rust constant still needs a code edit.
 
 ## Disk use
 
-The build cache is in `.lyracore/dev-reload-target/`. Keep it between edits.
+The build cache is in `.lyracore/dev-reload-target/`, and the public copy of the Module source in
+`.lyracore/dev-reload-source/`. Keep both between edits.
 
 Each reload writes the old and the new WASM to the local commit log. With the current 34 MB
 development artifact that is about 68 MB a reload. While the watcher runs, the Native Host keeps

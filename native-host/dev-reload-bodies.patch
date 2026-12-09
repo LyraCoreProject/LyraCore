@@ -1,0 +1,924 @@
+diff --git i/.lyracore-patched/cranelift-codegen/src/incremental_cache.rs w/.lyracore-patched/cranelift-codegen/src/incremental_cache.rs
+index 9c513a8..efcedf2 100644
+--- i/.lyracore-patched/cranelift-codegen/src/incremental_cache.rs
++++ w/.lyracore-patched/cranelift-codegen/src/incremental_cache.rs
+@@ -96,6 +96,35 @@ impl Context {
+     }
+ }
+ 
++impl Context {
++    /// Takes `bytes`, a cache store entry, as this context's compiled code, without the function
++    /// it was compiled from.
++    ///
++    /// Precondition: the function in this context, were it built, would hash to the entry's key.
++    /// Of the function, only the parameters are read: its base source location and the names it
++    /// gives the functions it calls.
++    pub fn finish_from_cache(&mut self, bytes: &[u8]) -> Result<(), RecompileError> {
++        self.compiled_code = Some(try_finish_recompile(&self.func, bytes)?);
++        Ok(())
++    }
++}
++
++/// A collision-resistant digest of `parts`, one after the other.
++pub fn digest(parts: &[&[u8]]) -> [u8; 32] {
++    let mut hasher = blake3::Hasher::new();
++    for part in parts {
++        hasher.update(part);
++    }
++    *hasher.finalize().as_bytes()
++}
++
++impl CacheKeyHash {
++    /// The key a cache store holds this function under.
++    pub fn bytes(&self) -> [u8; 32] {
++        self.0
++    }
++}
++
+ /// Backing storage for an incremental compilation cache, when enabled.
+ pub trait CacheKvStore {
+     /// Given a cache key hash, retrieves the associated opaque serialized data.
+diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/body_cache.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/body_cache.rs
+new file mode 100644
+index 0000000..d38fd71
+--- /dev/null
++++ w/.lyracore-patched/wasmtime-internal-cranelift/src/body_cache.rs
+@@ -0,0 +1,398 @@
++//! Compiled functions by their WASM bytes.
++//!
++//! Cranelift's incremental cache finds a compiled function by the hash of its IR, so a function
++//! must be translated from WASM to IR before the cache can say it is already compiled. For a
++//! program that differs from the last one in a few functions, that translation is most of the
++//! compile time.
++//!
++//! This module remembers, for a function body, the key its IR hashed to and the few facts about
++//! the IR that the compiler reads after compiling. A function seen again is then finished from
++//! the cache store without translating or validating it.
++//!
++//! A body is the same function only where it means the same. What a body's IR and validity
++//! depend on, and how each is held equal:
++//!
++//! - its bytes, its index and its type: in the key.
++//! - types, imports, memories, the start function, the number of data segments, and tables
++//!   apart from the initial size of a table that may grow: in the [`Environment`], in the key.
++//! - globals: a program may add globals after those of the program before it, and give any
++//!   global another initial value. The translator places a global by its index and reads its
++//!   value when the code runs, and no tag, which would sit after the globals, is allowed.
++//! - the types of the functions it calls: compared on every reuse, see `Body::callees`.
++//! - element segments and exports, which say which functions may be taken as values: a body
++//!   that reads either is not remembered.
++//! - an instruction in dead code is validated against the program and not translated, so
++//!   nothing here sees what it names: a body with one is not remembered.
++//!
++//! The embedder says which program a compile is of by calling [`register`] around it. Without a
++//! registration nothing is remembered.
++
++use cranelift_codegen::incremental_cache::digest;
++use cranelift_codegen::ir::UserExternalName;
++use std::collections::HashMap;
++use std::marker::PhantomData;
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::sync::{Arc, Mutex, MutexGuard};
++
++/// What a program declares outside its function bodies, as far as a body depends on it.
++#[derive(Clone)]
++pub(crate) struct Environment {
++    /// Which registration this is. Never zero.
++    id: u64,
++    /// A digest of the declarations that must be equal for a body to be reused.
++    pub(crate) declared: [u8; 32],
++    /// The type and mutability of each global.
++    globals: Arc<[u8]>,
++}
++
++struct Registered {
++    start: usize,
++    len: usize,
++    environment: Environment,
++}
++
++static REGISTERED: Mutex<Option<Registered>> = Mutex::new(None);
++static REGISTRATIONS: AtomicU64 = AtomicU64::new(0);
++
++fn registered() -> MutexGuard<'static, Option<Registered>> {
++    REGISTERED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
++}
++
++/// Holds the registration of a program; the program's bytes stay borrowed for as long.
++pub struct Registration<'wasm>(PhantomData<&'wasm [u8]>);
++
++impl Drop for Registration<'_> {
++    fn drop(&mut self) {
++        *registered() = None;
++    }
++}
++
++/// Lets compiles of `wasm`, this very slice, reuse functions by their bytes until the result is
++/// dropped. `None` if `wasm` is not a module this cache understands or another program is
++/// registered.
++pub fn register(wasm: &[u8]) -> Option<Registration<'_>> {
++    let (declared, globals) = declarations(wasm)?;
++    let mut slot = registered();
++    if slot.is_some() {
++        return None;
++    }
++    *slot = Some(Registered {
++        start: wasm.as_ptr() as usize,
++        len: wasm.len(),
++        environment: Environment {
++            id: REGISTRATIONS.fetch_add(1, Ordering::Relaxed) + 1,
++            declared,
++            globals: globals.into(),
++        },
++    });
++    Some(Registration(PhantomData))
++}
++
++/// The environment of `wasm`, if it is the registered program. The registration borrows the
++/// program, so a slice at the same address and of the same length is the same bytes.
++pub(crate) fn environment_of(wasm: &[u8]) -> Option<Environment> {
++    registered()
++        .as_ref()
++        .filter(|program| program.start == wasm.as_ptr() as usize && program.len == wasm.len())
++        .map(|program| program.environment.clone())
++}
++
++fn leb(bytes: &[u8]) -> Option<(u32, &[u8])> {
++    let mut value = 0u64;
++    for (at, byte) in bytes.iter().enumerate().take(5) {
++        value |= u64::from(byte & 0x7f) << (7 * at);
++        if byte & 0x80 == 0 {
++            return Some((u32::try_from(value).ok()?, &bytes[at + 1..]));
++        }
++    }
++    None
++}
++
++/// The table section without the initial size of each table that has no maximum: the compiler
++/// reads the size of such a table when the code runs. `None` for a table written any other way
++/// than a function or extern reference type and limits.
++fn tables(section: &[u8]) -> Option<Vec<u8>> {
++    const FUNCREF: u8 = 0x70;
++    const EXTERNREF: u8 = 0x6f;
++    const MAXIMUM: u8 = 1;
++    let (count, mut rest) = leb(section)?;
++    let mut kept = count.to_le_bytes().to_vec();
++    for _ in 0..count {
++        let (&[reference, flags], after) = rest.split_first_chunk()?;
++        if !matches!(reference, FUNCREF | EXTERNREF) || flags > MAXIMUM {
++            return None;
++        }
++        let (initial, after) = leb(after)?;
++        kept.extend([reference, flags]);
++        rest = after;
++        if flags == MAXIMUM {
++            let (maximum, after) = leb(after)?;
++            kept.extend(initial.to_le_bytes());
++            kept.extend(maximum.to_le_bytes());
++            rest = after;
++        }
++    }
++    rest.is_empty().then_some(kept)
++}
++
++/// The type and mutability of each global of the global `section`. `None` for a global of a
++/// reference type other than function or extern, or one whose initial value is written with an
++/// instruction this does not know.
++fn globals(section: &[u8]) -> Option<Vec<u8>> {
++    let (count, mut rest) = leb(section)?;
++    let mut kept = Vec::new();
++    for _ in 0..count {
++        let (&[value, mutable], mut value_at) = rest.split_first_chunk()?;
++        if !matches!(value, 0x7b..=0x7f | 0x70 | 0x6f) || mutable > 1 {
++            return None;
++        }
++        kept.extend([value, mutable]);
++        loop {
++            let (&instruction, after) = value_at.split_first()?;
++            value_at = match instruction {
++                // end
++                0x0b => {
++                    rest = after;
++                    break;
++                }
++                // i32.const, i64.const, global.get, ref.func and ref.null, each with one LEB.
++                0x41 | 0x42 | 0x23 | 0xd2 | 0xd0 => {
++                    let operand = after.iter().position(|byte| byte & 0x80 == 0)?;
++                    after.get(operand + 1..)?
++                }
++                // f32.const and f64.const
++                0x43 => after.get(4..)?,
++                0x44 => after.get(8..)?,
++                // Integer add, sub and mul.
++                0x6a..=0x6c | 0x7c..=0x7e => after,
++                _ => return None,
++            };
++        }
++    }
++    rest.is_empty().then_some(kept)
++}
++
++/// The digest of what `wasm` declares that a reused body needs equal, and its globals.
++///
++/// Custom sections are left out: with native debug information off, which a caller must check,
++/// the compiler does not read them. Functions, exports and element segments are left out for
++/// the reasons in the module documentation.
++fn declarations(wasm: &[u8]) -> Option<([u8; 32], Vec<u8>)> {
++    const CUSTOM: u8 = 0;
++    const FUNCTION: u8 = 3;
++    const TABLE: u8 = 4;
++    const GLOBAL: u8 = 6;
++    const EXPORT: u8 = 7;
++    const ELEMENT: u8 = 9;
++    const CODE: u8 = 10;
++    const DATA: u8 = 11;
++    const TAG: u8 = 13;
++    let mut declared = Vec::new();
++    let mut globals = Vec::new();
++    let mut rest = wasm.strip_prefix(b"\0asm\x01\0\0\0")?;
++    while let Some((&id, after)) = rest.split_first() {
++        let (len, after) = leb(after)?;
++        let (section, after) = after.split_at_checked(len as usize)?;
++        rest = after;
++        let normal;
++        let kept = match id {
++            CUSTOM | FUNCTION | EXPORT | ELEMENT | CODE => continue,
++            // A tag sits after the globals, so a program could not add a global.
++            TAG => return None,
++            GLOBAL => {
++                globals = self::globals(section)?;
++                continue;
++            }
++            DATA => {
++                let (_, segments) = leb(section)?;
++                &section[..section.len() - segments.len()]
++            }
++            TABLE => match tables(section) {
++                Some(tables) => {
++                    normal = tables;
++                    &normal[..]
++                }
++                None => section,
++            },
++            _ => section,
++        };
++        declared.push(id);
++        declared.extend_from_slice(&(kept.len() as u64).to_le_bytes());
++        declared.extend_from_slice(kept);
++    }
++    Some((digest(&[&declared]), globals))
++}
++
++/// What the compiler reads of a function after compiling it.
++pub(crate) struct Body {
++    /// The key of the compiled code in the incremental cache store.
++    pub(crate) code: [u8; 32],
++    /// The functions the body calls, in the order the IR names them.
++    pub(crate) names: Vec<UserExternalName>,
++    /// A digest of the types of the functions in `names`; see `Compiler::callees`.
++    pub(crate) callees: [u8; 32],
++    /// The IR's base source location, as an offset from the start of the body.
++    pub(crate) base: Option<u32>,
++    pub(crate) needs_gc_heap: bool,
++}
++
++/// The bodies of the programs compiled last.
++#[derive(Default)]
++pub(crate) struct Bodies {
++    /// The registration the bodies were last checked against, zero for none.
++    registration: u64,
++    declared: [u8; 32],
++    globals: Arc<[u8]>,
++    known: HashMap<[u8; 32], Arc<Body>>,
++}
++
++impl Bodies {
++    /// The key of function `index` of type `signature` with `body` in `environment`.
++    pub(crate) fn key(environment: &Environment, index: u32, signature: u32, body: &[u8]) -> [u8; 32] {
++        let function = [index.to_le_bytes(), signature.to_le_bytes()].concat();
++        digest(&[&environment.declared, &function, body])
++    }
++
++    /// Keeps the known bodies only if `environment` declares what they were compiled with and
++    /// has their globals first.
++    fn enter(&mut self, environment: &Environment) {
++        if self.registration == environment.id {
++            return;
++        }
++        if self.declared != environment.declared || !environment.globals.starts_with(&self.globals) {
++            self.known.clear();
++        }
++        self.registration = environment.id;
++        self.declared = environment.declared;
++        self.globals = environment.globals.clone();
++    }
++
++    pub(crate) fn get(&mut self, environment: &Environment, key: &[u8; 32]) -> Option<Arc<Body>> {
++        self.enter(environment);
++        self.known.get(key).cloned()
++    }
++
++    pub(crate) fn learn(&mut self, environment: &Environment, key: [u8; 32], body: Body) {
++        self.enter(environment);
++        self.known.insert(key, Arc::new(body));
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn module(sections: &[(u8, &[u8])]) -> Vec<u8> {
++        let mut wasm = b"\0asm\x01\0\0\0".to_vec();
++        for (id, body) in sections {
++            wasm.push(*id);
++            wasm.push(body.len() as u8);
++            wasm.extend_from_slice(body);
++        }
++        wasm
++    }
++
++    const TYPES: (u8, &[u8]) = (1, &[1, 0x60, 0, 0]);
++    const GROWING: (u8, &[u8]) = (4, &[1, 0x70, 0, 2]);
++    const GLOBAL: (u8, &[u8]) = (6, &[1, 0x7f, 0, 0x41, 0, 0x0b]);
++
++    #[test]
++    fn a_global_is_its_type_and_mutability() {
++        let section = [3, 0x7f, 1, 0x41, 0x80, 0x80, 0xc0, 0, 0x0b, 0x7e, 0, 0x42, 0x0b, 0x0b, 0x7c, 0, 0x44, 0x0b, 0, 0, 0, 0, 0, 0, 0, 0x0b];
++        assert_eq!(globals(&section), Some(vec![0x7f, 1, 0x7e, 0, 0x7c, 0]));
++        assert_eq!(globals(&[1, 0x7f, 0, 0x23, 0, 0x41, 1, 0x6a, 0x0b]), Some(vec![0x7f, 0]));
++        // A typed reference, an unknown instruction, and bytes after the last global.
++        assert_eq!(globals(&[1, 0x64, 0, 0, 0xd2, 0, 0x0b]), None);
++        assert_eq!(globals(&[1, 0x7f, 0, 0xfd, 0, 0x0b]), None);
++        assert_eq!(globals(&[1, 0x7f, 0, 0x41, 0, 0x0b, 0]), None);
++    }
++    const DATA: (u8, &[u8]) = (11, &[1, 0, 0x41, 0, 0x0b, 1, 7]);
++
++    fn declared(sections: &[(u8, &[u8])]) -> Option<[u8; 32]> {
++        Some(declarations(&module(sections))?.0)
++    }
++
++    #[test]
++    fn what_a_body_does_not_depend_on_is_not_declared() {
++        let base = declared(&[TYPES, (3, &[1, 0]), GROWING, GLOBAL, (10, &[1, 2, 0, 0x0b]), DATA]);
++        let same = declared(&[
++            TYPES,
++            (3, &[2, 0, 0]),
++            (4, &[1, 0x70, 0, 9]),
++            (6, &[2, 0x7f, 0, 0x41, 0, 0x0b, 0x7f, 0, 0x41, 1, 0x0b]),
++            (7, &[1, 1, b'f', 0, 0]),
++            (9, &[1, 0, 0x41, 0, 0x0b, 1, 0]),
++            (0, b"\x04name"),
++            (10, &[1, 3, 0, 1, 0x0b]),
++            (11, &[1, 0, 0x41, 0, 0x0b, 1, 9]),
++        ]);
++        assert!(base.is_some());
++        assert_eq!(base, same);
++    }
++
++    #[test]
++    fn what_a_body_depends_on_is_declared() {
++        let all = [
++            declared(&[TYPES, GROWING, DATA]),
++            declared(&[(1, &[1, 0x60, 0, 1, 0x7f]), GROWING, DATA]),
++            declared(&[TYPES, (2, &[1, 1, b'm', 1, b'f', 0, 0]), GROWING, DATA]),
++            // A table of another type, one that cannot grow, and one of another fixed size.
++            declared(&[TYPES, (4, &[1, 0x6f, 0, 2]), DATA]),
++            declared(&[TYPES, (4, &[1, 0x70, 1, 2, 2]), DATA]),
++            declared(&[TYPES, (4, &[1, 0x70, 1, 3, 3]), DATA]),
++            declared(&[TYPES, GROWING, (5, &[1, 0, 1]), DATA]),
++            declared(&[TYPES, GROWING, (11, &[2, 0, 0x41, 0, 0x0b, 1, 7])]),
++        ];
++        for (at, one) in all.iter().enumerate() {
++            assert!(one.is_some());
++            assert!(all[at + 1..].iter().all(|other| other != one), "{at}");
++        }
++        assert_eq!(declared(&[TYPES, (13, &[1, 0, 0])]), None);
++        assert!(declarations(b"not wasm").is_none());
++    }
++
++    #[test]
++    fn only_the_registered_slice_has_an_environment() {
++        let wasm = module(&[TYPES]);
++        let copy = wasm.clone();
++        assert!(environment_of(&wasm).is_none());
++        let registration = register(&wasm).unwrap();
++        assert!(environment_of(&wasm).is_some());
++        assert!(environment_of(&copy).is_none());
++        assert!(register(&copy).is_none());
++        drop(registration);
++        assert!(environment_of(&wasm).is_none());
++    }
++
++    fn environment(id: u64, declared: u8, globals: &[u8]) -> Environment {
++        Environment { id, declared: [declared; 32], globals: globals.into() }
++    }
++
++    fn body() -> Body {
++        Body { code: [7; 32], names: Vec::new(), callees: [0; 32], base: Some(1), needs_gc_heap: false }
++    }
++
++    #[test]
++    fn the_key_holds_the_function_and_its_environment() {
++        let first = environment(1, 1, &[]);
++        let key = Bodies::key(&first, 3, 0, &[0, 0x0b]);
++        assert_ne!(key, Bodies::key(&first, 4, 0, &[0, 0x0b]));
++        assert_ne!(key, Bodies::key(&first, 3, 1, &[0, 0x0b]));
++        assert_ne!(key, Bodies::key(&first, 3, 0, &[1, 0x0b]));
++        assert_ne!(key, Bodies::key(&environment(1, 2, &[]), 3, 0, &[0, 0x0b]));
++    }
++
++    #[test]
++    fn bodies_outlive_added_globals_and_nothing_else() {
++        let mut bodies = Bodies::default();
++        let key = [9; 32];
++        bodies.learn(&environment(1, 1, &[1, 2]), key, body());
++        assert!(bodies.get(&environment(2, 1, &[1, 2, 3]), &key).is_some());
++        // A global fewer, a global changed, and other declarations.
++        assert!(bodies.get(&environment(3, 1, &[1, 2]), &key).is_none());
++        bodies.learn(&environment(3, 1, &[1, 2]), key, body());
++        assert!(bodies.get(&environment(4, 1, &[1, 4]), &key).is_none());
++        bodies.learn(&environment(4, 1, &[1, 4]), key, body());
++        assert!(bodies.get(&environment(5, 2, &[1, 4]), &key).is_none());
++    }
++}
+diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/compiler.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/compiler.rs
+index c0edc72..83cef10 100644
+--- i/.lyracore-patched/wasmtime-internal-cranelift/src/compiler.rs
++++ w/.lyracore-patched/wasmtime-internal-cranelift/src/compiler.rs
+@@ -58,6 +58,25 @@ struct CompilerContext {
+     validator_allocations: FuncValidatorAllocations,
+     debug_slot_descriptor: Option<FrameStateSlotBuilder>,
+     abi: Option<Abi>,
++    /// Whether `codegen_context` holds compiled code taken from the cache by the function's
++    /// bytes, and no IR.
++    #[cfg(feature = "incremental-cache")]
++    precompiled: bool,
++    /// The function's key in `Compiler::bodies`, to record once it compiles.
++    #[cfg(feature = "incremental-cache")]
++    learning: Option<Learning>,
++}
++
++/// A function translated from WASM whose compiled code is to be remembered by its bytes.
++#[cfg(feature = "incremental-cache")]
++struct Learning {
++    environment: crate::body_cache::Environment,
++    key: [u8; 32],
++    /// Where the body starts in the program.
++    start: u32,
++    /// A digest of the types of the functions the body calls.
++    callees: [u8; 32],
++    needs_gc_heap: bool,
+ }
+ 
+ impl Default for CompilerContext {
+@@ -69,6 +88,10 @@ impl Default for CompilerContext {
+             validator_allocations: Default::default(),
+             debug_slot_descriptor: None,
+             abi: None,
++            #[cfg(feature = "incremental-cache")]
++            precompiled: false,
++            #[cfg(feature = "incremental-cache")]
++            learning: None,
+         }
+     }
+ }
+@@ -78,6 +101,8 @@ impl Default for CompilerContext {
+ pub struct Compiler {
+     tunables: Tunables,
+     contexts: Mutex<Vec<CompilerContext>>,
++    #[cfg(feature = "incremental-cache")]
++    bodies: Mutex<crate::body_cache::Bodies>,
+     isa: OwnedTargetIsa,
+     emit_debug_checks: bool,
+     linkopts: LinkOptions,
+@@ -128,6 +153,8 @@ impl Compiler {
+         let _ = wmemcheck;
+         Compiler {
+             contexts: Default::default(),
++            #[cfg(feature = "incremental-cache")]
++            bodies: Default::default(),
+             tunables,
+             isa,
+             emit_debug_checks,
+@@ -248,6 +275,41 @@ impl wasmtime_environ::Compiler for Compiler {
+ 
+         let mut compiler = self.function_compiler();
+ 
++        #[cfg(feature = "incremental-cache")]
++        let remembered = self.remembered(translation, func_index, &input.body);
++        #[cfg(feature = "incremental-cache")]
++        if let Some((environment, body_key, start)) = &remembered {
++            let known = self.bodies.lock().unwrap().get(environment, body_key);
++            let code = known.as_ref().and_then(|body| {
++                // A function the body calls may have another type in this program.
++                if Self::callees(translation, &body.names) != Some(body.callees) {
++                    return None;
++                }
++                let store = self.cache_store.as_ref()?;
++                Some((body, store.get(&body.code)?))
++            });
++            if let Some((body, code)) = code {
++                let context = &mut compiler.cx.codegen_context;
++                let (namespace, index) = key.into_raw_parts();
++                context.func.name = UserFuncName::User(UserExternalName { namespace, index });
++                if let Some(base) = body.base {
++                    let base = ir::SourceLoc::new((*start).wrapping_add(base));
++                    context.func.params.ensure_base_srcloc(base);
++                }
++                for name in &body.names {
++                    context.func.declare_imported_user_function(name.clone());
++                }
++                if context.finish_from_cache(&code).is_ok() {
++                    compiler.cx.precompiled = true;
++                    return Ok(CompiledFunctionBody {
++                        code: box_dyn_any_compiler_context(Some(compiler.cx)),
++                        needs_gc_heap: body.needs_gc_heap,
++                    });
++                }
++                context.clear();
++            }
++        }
++
+         let context = &mut compiler.cx.codegen_context;
+         context.func.signature = wasm_call_signature(isa, wasm_func_ty, &self.tunables);
+         let (namespace, index) = key.into_raw_parts();
+@@ -333,6 +395,23 @@ impl wasmtime_environ::Compiler for Compiler {
+ 
+         let needs_gc_heap = func_env.needs_gc_heap();
+ 
++        #[cfg(feature = "incremental-cache")]
++        if let (Some((environment, key, start)), None, false) =
++            (remembered, &func_env.state_slot, func_env.not_reusable)
++        {
++            let names = compiler.cx.codegen_context.func.params.user_named_funcs();
++            let names: Vec<_> = names.values().cloned().collect();
++            if let Some(callees) = Self::callees(translation, &names) {
++                compiler.cx.learning = Some(Learning {
++                    environment,
++                    key,
++                    start,
++                    callees,
++                    needs_gc_heap,
++                });
++            }
++        }
++
+         if let Some((_, slot_builder)) = func_env.state_slot {
+             compiler.cx.debug_slot_descriptor = Some(slot_builder);
+         }
+@@ -490,9 +569,37 @@ impl wasmtime_environ::Compiler for Compiler {
+             }
+         }
+ 
++        // `resolve_reloc` searches a map of every function for each call. The functions are in
++        // the order of their keys, so the functions a module defines follow one another by
++        // index, and a call to one is found from where the module's first function is.
++        let first_of = std::cell::Cell::new(None);
++        let defined = |key: FuncKey| -> Option<usize> {
++            let FuncKey::DefinedWasmFunction(module, function) = key else {
++                return None;
++            };
++            let first = match first_of.get() {
++                Some((known, first)) if known == module => first,
++                _ => {
++                    let first = FuncKey::DefinedWasmFunction(module, DefinedFuncIndex::from_u32(0));
++                    let first = funcs.binary_search_by_key(&first, |(_, key, _)| *key).ok()?;
++                    first_of.set(Some((module, first)));
++                    first
++                }
++            };
++            let at = first.checked_add(function.as_u32() as usize)?;
++            (funcs.get(at)?.1 == key).then_some(at)
++        };
++
++        let others = std::cell::RefCell::new(HashMap::new());
++
+         let mut ret = Vec::with_capacity(funcs.len());
+         for (i, (sym, _key, func)) in funcs.iter().enumerate() {
+-            let (sym_id, range) = builder.append_func(&sym, func, |idx| resolve_reloc(i, idx));
++            let (sym_id, range) = builder.append_func(&sym, func, |idx| {
++                // The rest are the few builtins and trampolines, which most functions call.
++                defined(idx).unwrap_or_else(|| {
++                    *others.borrow_mut().entry(idx).or_insert_with(|| resolve_reloc(i, idx))
++                })
++            });
+             log::trace!("symbol id {sym_id:?} = {sym:?}");
+ 
+             if self.tunables.generate_address_map {
+@@ -1083,6 +1190,52 @@ impl Compiler {
+         results
+     }
+ 
++    /// The environment of `translation`, the key of the function at `index` in it and where its
++    /// `body` starts, when a function compiled before may be reused by its bytes.
++    #[cfg(feature = "incremental-cache")]
++    fn remembered(
++        &self,
++        translation: &ModuleTranslation<'_>,
++        index: wasmtime_environ::FuncIndex,
++        body: &FunctionBody<'_>,
++    ) -> Option<(crate::body_cache::Environment, [u8; 32], u32)> {
++        // Each of these reads the IR, or more of the program than the environment covers.
++        if self.cache_store.is_none()
++            || self.tunables.inlining
++            || self.tunables.debug_native
++            || self.clif_dir.is_some()
++        {
++            return None;
++        }
++        let environment = crate::body_cache::environment_of(translation.wasm)?;
++        let start = u32::try_from(body.range().start).ok()?;
++        let signature = translation.module.functions[index].signature;
++        let signature = signature.as_module_type_index()?.as_u32();
++        let key = crate::body_cache::Bodies::key(&environment, index.as_u32(), signature, body.as_bytes());
++        Some((environment, key, start))
++    }
++
++    /// A digest of the types of the functions of `translation` among `names`, the functions a
++    /// body calls. `None` if a name is of no function this program defines.
++    #[cfg(feature = "incremental-cache")]
++    fn callees(translation: &ModuleTranslation<'_>, names: &[UserExternalName]) -> Option<[u8; 32]> {
++        let module = &translation.module;
++        let mut types = Vec::with_capacity(names.len() * 4);
++        for name in names {
++            let FuncKey::DefinedWasmFunction(of, function) = FuncKey::from_raw_parts(name.namespace, name.index)
++            else {
++                // A builtin or a trampoline, which no program declares.
++                continue;
++            };
++            if of != translation.module_index() {
++                return None;
++            }
++            let function = module.functions.get(module.func_index(function))?;
++            types.extend(function.signature.as_module_type_index()?.as_u32().to_le_bytes());
++        }
++        Some(cranelift_codegen::incremental_cache::digest(&[&types]))
++    }
++
+     fn function_compiler(&self) -> FunctionCompiler<'_> {
+         let saved_context = self.contexts.lock().unwrap().pop();
+         FunctionCompiler {
+@@ -1090,6 +1243,11 @@ impl Compiler {
+             cx: saved_context
+                 .map(|mut ctx| {
+                     ctx.codegen_context.clear();
++                    #[cfg(feature = "incremental-cache")]
++                    {
++                        ctx.precompiled = false;
++                        ctx.learning = None;
++                    }
+                     ctx
+                 })
+                 .unwrap_or_else(|| CompilerContext {
+@@ -1397,8 +1555,34 @@ impl FunctionCompiler<'_> {
+         // fail if the backend has a bug in it. Use `context` after this
+         // finishes to optionally emit CLIF and then after that's done actually
+         // propagate the error if one happened.
+-        let compilation_result =
+-            compile_maybe_cached(context, isa, self.cx.incremental_cache_ctx.as_mut());
++        #[cfg(feature = "incremental-cache")]
++        let learned = self.cx.learning.take().map(|learning| {
++            // Read before the compile, which is free to change the function.
++            let base = context.func.params.base_srcloc();
++            let body = crate::body_cache::Body {
++                code: cranelift_codegen::incremental_cache::compute_cache_key(isa, &context.func)
++                    .bytes(),
++                names: context.func.params.user_named_funcs().values().cloned().collect(),
++                callees: learning.callees,
++                base: (!base.is_default()).then(|| base.bits().wrapping_sub(learning.start)),
++                needs_gc_heap: learning.needs_gc_heap,
++            };
++            (learning, body)
++        });
++        #[cfg(feature = "incremental-cache")]
++        let precompiled = mem::take(&mut self.cx.precompiled);
++        #[cfg(not(feature = "incremental-cache"))]
++        let precompiled = false;
++        let compilation_result = if precompiled {
++            Ok(context.take_compiled_code().unwrap())
++        } else {
++            compile_maybe_cached(context, isa, self.cx.incremental_cache_ctx.as_mut())
++        };
++        #[cfg(feature = "incremental-cache")]
++        if let (Some((learning, body)), Ok(_)) = (learned, &compilation_result) {
++            let mut bodies = self.compiler.bodies.lock().unwrap();
++            bodies.learn(&learning.environment, learning.key, body);
++        }
+ 
+         if let Some(path) = &self.compiler.clif_dir {
+             use std::io::Write;
+diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs
+index 19df091..20627d4 100644
+--- i/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs
++++ w/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs
+@@ -103,6 +103,10 @@ pub struct FuncEnvironment<'module_environment> {
+     wasm_func_ty: &'module_environment WasmFuncType,
+     sig_ref_to_ty: SecondaryMap<ir::SigRef, Option<&'module_environment WasmFuncType>>,
+     needs_gc_heap: bool,
++    /// Whether the function is valid for more of the program than `body_cache` holds equal: it
++    /// reads an element segment, takes a function as a value, or has an instruction in dead
++    /// code, which is validated and not translated.
++    pub(crate) not_reusable: bool,
+     entities: WasmEntities,
+ 
+     /// Translation state at the given point.
+@@ -217,6 +221,7 @@ impl<'module_environment> FuncEnvironment<'module_environment> {
+             wasm_func_ty,
+             sig_ref_to_ty: SecondaryMap::default(),
+             needs_gc_heap: false,
++            not_reusable: false,
+             entities: WasmEntities::default(),
+             stacks: FuncTranslationStacks::new(),
+ 
+@@ -2902,6 +2907,7 @@ impl FuncEnvironment<'_> {
+         elem_offset: ir::Value,
+         len: ir::Value,
+     ) -> WasmResult<ir::Value> {
++        self.not_reusable = true;
+         let libcall = gc::builtins::array_new_elem(self, builder.func)?;
+         let vmctx = self.vmctx_val(&mut builder.cursor());
+         let interned_type_index = self.module.types[array_type_index].unwrap_module_type_index();
+@@ -2990,6 +2996,7 @@ impl FuncEnvironment<'_> {
+         elem_offset: ir::Value,
+         len: ir::Value,
+     ) -> WasmResult<()> {
++        self.not_reusable = true;
+         let libcall = gc::builtins::array_init_elem(self, builder.func)?;
+         let vmctx = self.vmctx_val(&mut builder.cursor());
+         let interned_type_index = self.module.types[array_type_index].unwrap_module_type_index();
+@@ -3102,6 +3109,7 @@ impl FuncEnvironment<'_> {
+         mut pos: cranelift_codegen::cursor::FuncCursor<'_>,
+         func_index: FuncIndex,
+     ) -> WasmResult<ir::Value> {
++        self.not_reusable = true;
+         let func_index = pos.ins().iconst(I32, func_index.as_u32() as i64);
+         let ref_func = self.builtin_functions.ref_func(&mut pos.func);
+         let vmctx = self.vmctx_val(&mut pos);
+@@ -3637,6 +3645,7 @@ impl FuncEnvironment<'_> {
+         src: ir::Value,
+         len: ir::Value,
+     ) -> WasmResult<()> {
++        self.not_reusable = true;
+         let mut pos = builder.cursor();
+         let table_init = self.builtin_functions.table_init(&mut pos.func);
+         let table_index_arg = pos.ins().iconst(I32, i64::from(table_index.as_u32()));
+@@ -3656,6 +3665,7 @@ impl FuncEnvironment<'_> {
+     }
+ 
+     pub fn translate_elem_drop(&mut self, mut pos: FuncCursor, elem_index: u32) -> WasmResult<()> {
++        self.not_reusable = true;
+         let elem_drop = self.builtin_functions.elem_drop(&mut pos.func);
+         let elem_index_arg = pos.ins().iconst(I32, elem_index as i64);
+         let vmctx = self.vmctx_val(&mut pos);
+diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/lib.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/lib.rs
+index b44e3cd..44e5946 100644
+--- i/.lyracore-patched/wasmtime-internal-cranelift/src/lib.rs
++++ w/.lyracore-patched/wasmtime-internal-cranelift/src/lib.rs
+@@ -37,6 +37,8 @@ pub use obj::*;
+ mod compiled_function;
+ pub use compiled_function::*;
+ 
++#[cfg(feature = "incremental-cache")]
++pub mod body_cache;
+ mod bounds_checks;
+ mod builder;
+ mod compiler;
+diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/translate/code_translator.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/translate/code_translator.rs
+index e2dc4b5..c7ba972 100644
+--- i/.lyracore-patched/wasmtime-internal-cranelift/src/translate/code_translator.rs
++++ w/.lyracore-patched/wasmtime-internal-cranelift/src/translate/code_translator.rs
+@@ -3304,6 +3304,18 @@ fn translate_unreachable_operator(
+     environ: &mut FuncEnvironment<'_>,
+ ) -> WasmResult<()> {
+     debug_assert!(!environ.is_reachable());
++    if !matches!(
++        op,
++        Operator::If { .. }
++            | Operator::Loop { .. }
++            | Operator::Block { .. }
++            | Operator::TryTable { .. }
++            | Operator::Else
++            | Operator::End
++    ) {
++        // The validator checks this instruction against the program and nothing below reads it.
++        environ.not_reusable = true;
++    }
+     match *op {
+         Operator::If { blockty } => {
+             // Push a placeholder control stack entry. The if isn't reachable,
+diff --git i/Cargo.lock w/Cargo.lock
+index aab77fe..2b090c0 100644
+--- i/Cargo.lock
++++ w/Cargo.lock
+@@ -8514,6 +8514,7 @@ dependencies = [
+  "url",
+  "v8",
+  "wasmtime",
++ "wasmtime-internal-cranelift",
+  "wasmtime-internal-fiber",
+ ]
+ 
+diff --git i/crates/core/Cargo.toml w/crates/core/Cargo.toml
+index 45fef04..eace5c7 100644
+--- i/crates/core/Cargo.toml
++++ w/crates/core/Cargo.toml
+@@ -101,6 +101,7 @@ url.workspace = true
+ v8.workspace = true
+ wasmtime.workspace = true
+ wasmtime-internal-fiber.workspace = true
++wasmtime-internal-cranelift = "=39.0.1"
+ async_cache = "0.3.1"
+ faststr = "0.2.23"
+ core_affinity = "0.8"
+diff --git i/crates/core/src/host/wasmtime/mod.rs w/crates/core/src/host/wasmtime/mod.rs
+index 6f25b69..e5d1051 100644
+--- i/crates/core/src/host/wasmtime/mod.rs
++++ w/crates/core/src/host/wasmtime/mod.rs
+@@ -17,6 +17,7 @@ pub use wasmtime_module::{WasmtimeAsyncModule, WasmtimeInstance, WasmtimeModule}
+ #[cfg(unix)]
+ mod pooling_stack_creator;
+ mod compile_cache;
++mod dev_modules;
+ mod wasm_instance_env;
+ mod wasmtime_module;
+ 
+@@ -26,6 +27,8 @@ pub struct WasmtimeRuntime {
+     async_engine: Engine,
+     async_linker: Box<Linker<WasmInstanceEnv>>,
+     config: WasmConfig,
++    /// Set under Development reload.
++    dev_modules: Option<dev_modules::DevModules>,
+ }
+ 
+ const EPOCH_TICK_LENGTH: Duration = Duration::from_millis(10);
+@@ -89,6 +92,9 @@ impl WasmtimeRuntime {
+             async_engine,
+             async_linker,
+             config,
++            dev_modules: development().then(|| {
++                dev_modules::DevModules::new(data_dir.map(|dir| dir.wasmtime_cache().0.join("development")))
++            }),
+         }
+     }
+ }
+@@ -129,13 +135,10 @@ fn wasmtime_config(data_dir: Option<&ServerDataDir>, async_support: bool) -> was
+     #[cfg(feature = "perfmap")]
+     config.profiler(wasmtime::ProfilingStrategy::PerfMap);
+ 
+-    if let Some(data_dir) = data_dir {
++    // Development reload keeps compiled programs itself (`dev_modules`).
++    if let Some(data_dir) = data_dir.filter(|_| !development()) {
+         let mut cache_config = wasmtime::CacheConfig::new();
+         cache_config.with_directory(data_dir.wasmtime_cache().0);
+-        if development() {
+-            // Each reload writes an entry that only the next Host start reads.
+-            cache_config.with_baseline_compression_level(1);
+-        }
+         match wasmtime::Cache::new(cache_config) {
+             Ok(cache) => {
+                 config.cache(Some(cache));
+@@ -166,25 +169,19 @@ fn wasm_worker_thread_name(database_identity: &spacetimedb_lib::Identity) -> Str
+ }
+ 
+ impl WasmtimeRuntime {
+-    /// The procedure engine's copy of `module`, without compiling the program a second time.
+-    /// `None` outside Development reload, or when the engines cannot share compiled code.
+-    fn share_compiled(&self, module: &wasmtime::Module) -> Option<wasmtime::Module> {
+-        if !development() {
+-            return None;
+-        }
+-        let compiled = module.serialize().ok()?;
+-        // SAFETY: `compiled` is this process's own `Module::serialize` output, unmodified.
+-        unsafe { wasmtime::Module::deserialize(&self.async_engine, compiled) }.ok()
+-    }
+-
+     pub fn make_actor(
+         &self,
+         mcc: ModuleCreationContext,
+         program_bytes: &[u8],
+         core: AllocatedJobCore,
+     ) -> anyhow::Result<super::module_host::ModuleWithInstance> {
+-        let module =
+-            wasmtime::Module::new(&self.sync_engine, program_bytes).map_err(ModuleCreationError::WasmCompileError)?;
++        let (module, procedure_module) = match &self.dev_modules {
++            Some(dev) => dev.load(&self.sync_engine, &self.async_engine, program_bytes),
++            None => wasmtime::Module::new(&self.sync_engine, program_bytes).and_then(|module| {
++                Ok((module, wasmtime::Module::new(&self.async_engine, program_bytes)?))
++            }),
++        }
++        .map_err(ModuleCreationError::WasmCompileError)?;
+ 
+         let func_imports = module
+             .imports()
+@@ -193,10 +190,6 @@ impl WasmtimeRuntime {
+ 
+         abi::verify_supported(WasmtimeModule::IMPLEMENTED_ABI, abi)?;
+ 
+-        let procedure_module = self
+-            .share_compiled(&module)
+-            .map_or_else(|| wasmtime::Module::new(&self.async_engine, program_bytes), Ok)
+-            .map_err(ModuleCreationError::WasmCompileError)?;
+         let module = self
+             .sync_linker
+             .instantiate_pre(&module)
