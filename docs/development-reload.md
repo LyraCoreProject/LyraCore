@@ -28,8 +28,7 @@ changed function(s)...`, and the reload takes about half a second on a four-core
 
 Any other edit builds and publishes the whole Module, which takes 30 to 40 seconds on that
 laptop. The watcher
-names the reason, such as a changed signature, a new item, or a file behind a `cfg` like
-`module/src/debug/`. A generic function, a `const` or `async` function and a function with an
+names the reason, such as a changed signature or a new item. A generic function, a `const` or `async` function and a function with an
 attribute such as `#[inline]` also build whole.
 [The command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#patched-functions)
 has the full list.
