@@ -49,6 +49,7 @@ pub(crate) trait EventAiWorld {
     fn eventai_condition_holds(&self, creature_guid: u64, target: Option<u64>, id: u32) -> bool;
     fn eventai_in_zone_or_area(&self, unit: &EventAiUnit, zone_or_area_id: u32) -> bool;
     fn eventai_combat_action_ready(&self, guid: u64) -> bool;
+    /// None for a creature that cannot flee: it has no fight, or it prevents fleeing.
     fn eventai_rout_ends_ms(&self, creature_guid: u64) -> Option<u32>;
     fn eventai_broadcast(&self, id: u32, speaker_guid: u64) -> Option<BroadcastLine>;
     fn eventai_summon_location(&self, id: u32) -> Option<SummonLocation>;
@@ -1330,6 +1331,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .game_melee_attack()
             .attacker_guid()
             .find(creature_guid)
+            .filter(|_| !crate::spell::prevents_fleeing(self.ctx, creature_guid))
             .map(|fight| fight.rout_ends_ms)
     }
 

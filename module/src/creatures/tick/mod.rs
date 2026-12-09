@@ -394,6 +394,10 @@ pub(crate) fn feared_creature(
 }
 
 pub(crate) fn rout_eligible(ctx: &ReducerContext, c: &WorldEntity) -> bool {
+    wounded_to_flee(ctx, c) && !crate::spell::prevents_fleeing(ctx, c.guid)
+}
+
+fn wounded_to_flee(ctx: &ReducerContext, c: &WorldEntity) -> bool {
     should_flee(c.health, c.max_health)
         && !c.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
         && ctx
@@ -411,8 +415,9 @@ pub(crate) fn creature_is_routing(ctx: &ReducerContext, c: &WorldEntity) -> bool
         .attacker_guid()
         .find(c.guid)
         .is_some_and(|row| rout_window_open(now_ms, row.rout_ends_ms))
-        && (rout_eligible(ctx, c) || crate::creatures::eventai::authored_combat(ctx, c.guid).flee)
+        && (wounded_to_flee(ctx, c) || crate::creatures::eventai::authored_combat(ctx, c.guid).flee)
         && !crate::spell::is_self_movement_suppressed(ctx, c.guid)
+        && !crate::spell::prevents_fleeing(ctx, c.guid)
 }
 
 fn active_cells(

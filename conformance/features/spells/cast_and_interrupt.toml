@@ -607,6 +607,36 @@ function = "a_judgement_of_command_dummy_casts_its_damage_spell_which_carries_th
 rung = "unit"
 
 [[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "judgement_of_light_heals_the_attacker_who_strikes_the_judged_unit_and_not_its_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "judgement_of_wisdom_restores_mana_to_the_attacker_who_strikes_the_judged_unit"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "a_feared_character_under_judgement_of_justice_still_casts"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "a_feared_creature_under_judgement_of_justice_stands_until_the_judgement_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "a_fear_moves_no_unit_that_prevents_fleeing_and_a_confusion_still_does"
+rung = "unit"
+
+[[tests]]
 path = "module/src/native/spell.rs"
 function = "a_log_for_a_further_unit_a_cast_healed_sends_its_heal_log"
 rung = "unit"
@@ -1386,16 +1416,16 @@ symbol = "instant_effect_to_kind"
 evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectSummonObject handles 104 and 105 and Spell::EffectTransmitted handles 50. instant_effect_to_kind maps 105 to E_SCRIPTED, and summoning_ritual::place places only a summoning ritual. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry: 2 spells with effect 105, and 7 with effect 50 in any slot whose misc value in that slot names a type 6 gameobject_template."
 
 [[known_gaps]]
-description = "A Judgement of Light (20185, 20344 to 20346) or Judgement of Wisdom (20186, 20354, 20355) lands on the target, but its Proc casts its source trigger, the dummy 5373 or 1826, which does nothing. vmangos casts the rank's heal (20267, 20341 to 20343) or mana gain (20268, 20352, 20353) on the attacker who struck the target."
+description = "Judgement of Light heals without the Redemption Armor 2-piece bonus, Judgement of Light (28775) of item set 528. vmangos adds 20 to each heal of a Judgement of Light whose Paladin holds 28775."
 path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpell replaces the trigger of a CF_PALADIN_JUDGEMENT_OF_WISDOM_LIGHT Aura by rank and has the attacker cast it on itself (1428-1463). spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 5373 and 1826 are one dummy effect with no visual, so does_nothing skips them."
+symbol = "reward_attacker"
+evidence = "Source reading, not measured. At d9173eca, spell_paladin.cpp PaladinJudgementOfLightProcAuraScript sets the Judgement Aura's base points to 20 when its caster has Aura 28775, and PaladinJudgementOfLightHealScript adds m_triggeredByAuraBasePoints to the heal. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 28775 is aura 4 with base points 19; ItemSet.dbc set 528 Redemption Armor gives it at 2 items."
 
 [[known_gaps]]
-description = "Judgement of Justice (20184) lands, but its aura 92 imports as A_FLAG and nothing reads it, so the target can still flee. vmangos SPELL_AURA_PREVENTS_FLEEING stops the fleeing."
-path = "importer/src/spell_kind.rs"
-symbol = "aura_mod_to_kind"
-evidence = "Source reading, not measured. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 20184 effect 0 applies aura 92. aura_mod_to_kind maps PreventsFleeing to A_FLAG, and no Module code reads that flag."
+description = "A creature already fleeing at low health when SPELL_AURA_PREVENTS_FLEEING lands stops while it holds the Aura, and runs again if the Aura ends inside its 10 s rout window. vmangos Aura::HandlePreventFleeing ends the flee for good. 7 spells carry aura 92: Judgement of Justice (20184), the five Curse of Recklessness spells (704, 7658, 7659, 11717, 16231) and Explode the Spice (31362)."
+path = "module/src/creatures/tick/mod.rs"
+symbol = "creature_is_routing"
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandlePreventFleeing calls MotionMaster::MovementExpired for a creature on FLEEING_MOTION_TYPE, ASSISTANCE_MOTION_TYPE or TIMED_FLEEING_MOTION_TYPE. creature_is_routing reads the Aura on every firing and keeps the rout window. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the highest build <= 5875 of each entry: 7 spells with aura 92 in an effect slot."
 
 [[known_gaps]]
 description = "Judgement of Command (20467, 20963 to 20966) takes only the spell damage bonuses of a magic Spell. vmangos adds the melee bonuses of its damage class after them, MeleeDamageBonusDone and MeleeDamageBonusTaken, and it gives full damage to a target whose stun is still pending, where LyraCore halves it."

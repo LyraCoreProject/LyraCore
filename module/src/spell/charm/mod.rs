@@ -309,8 +309,18 @@ fn roots(aura: &Aura) -> bool {
     crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0)
 }
 
+fn rooted_by(auras: &[Aura]) -> bool {
+    auras.iter().any(roots)
+}
+
+// A fear takes nothing from a unit that prevents fleeing, so that Aura's coming or going counts.
 fn takes(aura: &Aura) -> bool {
     crate::spell::flees_or_confuses(aura.eff_kind, aura.eff_p0, aura.eff_p1)
+        || crate::spell::prevents_fleeing_aura(aura)
+}
+
+fn taken_by(auras: &[Aura]) -> bool {
+    crate::spell::fleeing_or_confused_by(auras)
 }
 
 /// Aura effects that root `unit_guid` or move it on its own came or went; `now` are the unit's
@@ -336,12 +346,12 @@ pub(crate) fn control_auras_changed(
         return;
     }
     let before = before();
-    let flipped = |rule: fn(&Aura) -> bool| {
-        let now = now.iter().any(rule);
-        (before.iter().any(rule) != now).then_some(now)
+    let flipped = |state: fn(&[Aura]) -> bool| {
+        let now = state(now);
+        (state(before.as_slice()) != now).then_some(now)
     };
-    let rooted = rooting.then(|| flipped(roots)).flatten();
-    let taken = taking.then(|| flipped(takes)).flatten();
+    let rooted = rooting.then(|| flipped(rooted_by)).flatten();
+    let taken = taking.then(|| flipped(taken_by)).flatten();
     match possessor {
         Some(possessor_guid) if rooted.is_some() || taken.is_some() => {
             crate::native::motion_permit::refresh_character(ctx, possessor_guid);

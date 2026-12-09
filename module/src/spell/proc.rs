@@ -1058,6 +1058,10 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, raising_s
                 );
                 return false;
             }
+            if let Some(reward) = judgement_reward(row.spell_id) {
+                reward_attacker(ctx, row, reward, counterparty_guid, raising_spell);
+                return true;
+            }
             if does_nothing(ctx, trigger_spell) {
                 log::info!(
                     "proc: spell {} on {} skips {trigger_spell}, which does nothing",
@@ -1088,6 +1092,58 @@ fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, raising_s
         }
         A_PROC_DAMAGE => fire_proc_damage(ctx, row, counterparty_guid),
         _ => false,
+    }
+}
+
+// vmangos HandleProcTriggerSpell, CF_PALADIN_JUDGEMENT_OF_WISDOM_LIGHT: Judgement of Light's
+// ranks heal and Judgement of Wisdom's restore mana. The World Source names the rank-less dummy
+// 5373 or 1826 as every rank's trigger, so the rank is keyed by the Judgement's spell.
+const JUDGEMENT_REWARDS: [(u32, u32); 7] = [
+    (20185, 20267),
+    (20344, 20341),
+    (20345, 20342),
+    (20346, 20343),
+    (20186, 20268),
+    (20354, 20352),
+    (20355, 20353),
+];
+
+fn judgement_reward(judgement: u32) -> Option<u32> {
+    JUDGEMENT_REWARDS
+        .iter()
+        .find(|(spell_id, _)| *spell_id == judgement)
+        .map(|(_, reward)| *reward)
+}
+
+/// vmangos has the attacker cast the reward on itself and fires the Proc whatever the cast does.
+fn reward_attacker(
+    ctx: &ReducerContext,
+    row: &Aura,
+    reward: u32,
+    attacker_guid: u64,
+    raising_spell: u32,
+) {
+    let level = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(attacker_guid)
+        .map_or(row.level, |attacker| {
+            u8::try_from(attacker.level).unwrap_or(u8::MAX)
+        });
+    if let Err(err) = crate::spell::cast_aura_triggered(
+        ctx,
+        row.spell_id,
+        attacker_guid,
+        reward,
+        level,
+        attacker_guid,
+        raising_spell,
+    ) {
+        log::info!(
+            "proc: Judgement {} could not give {attacker_guid} its {reward}: {err}",
+            row.spell_id
+        );
     }
 }
 

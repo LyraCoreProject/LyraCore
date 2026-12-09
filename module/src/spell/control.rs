@@ -77,7 +77,7 @@ pub(crate) fn control_status(
     };
     Ok(if has(M_STUN) || has(M_POLY) {
         Some(UnitControl::Incapacitated)
-    } else if has(M_FEAR) {
+    } else if has(M_FEAR) && !auras.iter().any(prevents_fleeing_aura) {
         Some(UnitControl::Feared)
     } else if has(M_ROOT) {
         Some(UnitControl::Rooted)
@@ -221,15 +221,50 @@ pub(crate) fn cannot_react(ctx: &ReducerContext, unit_guid: u64) -> bool {
 }
 
 /// Whether the Aura effect fears or confuses its unit: vmangos UNIT_STATE_FLEEING or
-/// UNIT_STATE_CONFUSED.
+/// UNIT_STATE_CONFUSED, unless the unit prevents fleeing ([`fleeing_or_confused_by`]).
 pub(crate) fn flees_or_confuses(kind: u8, mechanic: i32, source: i32) -> bool {
-    kind == A_CONTROL
-        && (mechanic == M_FEAR
-            || (mechanic == M_POLY && source & SOURCE_AURA_MASK == AURA_MOD_CONFUSE))
+    kind == A_CONTROL && (mechanic == M_FEAR || confuses(mechanic, source))
+}
+
+fn confuses(mechanic: i32, source: i32) -> bool {
+    mechanic == M_POLY && source & SOURCE_AURA_MASK == AURA_MOD_CONFUSE
+}
+
+// vmangos SPELL_AURA_PREVENTS_FLEEING, kept in an A_FLAG effect's p1.
+const AURA_PREVENTS_FLEEING: i32 = 92;
+
+/// SPELL_AURA_PREVENTS_FLEEING, as Judgement of Justice and Curse of Recklessness carry it.
+pub(crate) fn prevents_fleeing_aura(aura: &Aura) -> bool {
+    aura.eff_kind == A_FLAG && aura.eff_p1 & SOURCE_AURA_MASK == AURA_PREVENTS_FLEEING
+}
+
+/// vmangos `Creature::DoFlee`, `DoFleeToGetAssistance`, `Unit::SetFleeing` and `SetFeared` move
+/// no unit that holds SPELL_AURA_PREVENTS_FLEEING.
+pub(crate) fn prevents_fleeing(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    auras_on(ctx, unit_guid).any(|a| prevents_fleeing_aura(&a))
+}
+
+/// vmangos UNIT_STATE_FLEEING or UNIT_STATE_CONFUSED from the unit's Auras: a fear neither moves
+/// nor holds a unit that prevents fleeing (`Unit::SetFeared`).
+pub(crate) fn fleeing_or_confused_by<I>(auras: I) -> bool
+where
+    I: IntoIterator,
+    I::Item: std::borrow::Borrow<Aura>,
+{
+    let (mut feared, mut prevented) = (false, false);
+    for item in auras {
+        let aura: &Aura = std::borrow::Borrow::borrow(&item);
+        if aura.eff_kind == A_CONTROL && confuses(aura.eff_p0, aura.eff_p1) {
+            return true;
+        }
+        feared |= aura.eff_kind == A_CONTROL && aura.eff_p0 == M_FEAR;
+        prevented |= prevents_fleeing_aura(aura);
+    }
+    feared && !prevented
 }
 
 pub(crate) fn is_fleeing_or_confused(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    auras_on(ctx, unit_guid).any(|a| flees_or_confuses(a.eff_kind, a.eff_p0, a.eff_p1))
+    fleeing_or_confused_by(auras_on(ctx, unit_guid))
 }
 
 pub(crate) fn is_rooted(ctx: &ReducerContext, unit_guid: u64) -> bool {
@@ -237,12 +272,14 @@ pub(crate) fn is_rooted(ctx: &ReducerContext, unit_guid: u64) -> bool {
 }
 
 pub(crate) fn is_feared(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    has_control_mechanic(ctx, unit_guid, M_FEAR)
+    fear_source(ctx, unit_guid).is_some()
 }
 
+/// The caster of the fear that moves the unit; none while the unit prevents fleeing.
 pub(crate) fn fear_source(ctx: &ReducerContext, unit_guid: u64) -> Option<u64> {
     auras_on(ctx, unit_guid)
         .find(|a| a.eff_kind == A_CONTROL && a.eff_p0 == M_FEAR)
+        .filter(|_| !prevents_fleeing(ctx, unit_guid))
         .map(|a| a.caster_guid)
 }
 
@@ -274,12 +311,16 @@ pub(crate) fn is_movement_blocked(ctx: &ReducerContext, unit_guid: u64) -> bool 
 }
 
 pub(crate) fn is_self_movement_suppressed(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    let mechanics: Vec<i32> = auras_on(ctx, unit_guid)
-        .filter(|a| a.eff_kind == A_CONTROL)
-        .map(|a| a.eff_p0)
-        .collect();
+    let (mut mechanics, mut prevented) = (Vec::new(), false);
+    for a in auras_on(ctx, unit_guid) {
+        if a.eff_kind == A_CONTROL {
+            mechanics.push(a.eff_p0);
+        }
+        prevented |= prevents_fleeing_aura(&a);
+    }
     let held = |mechanic| mechanics.contains(&mechanic);
-    cc_blocks(held(M_STUN), held(M_ROOT), held(M_FEAR), held(M_POLY)).2
+    let feared = held(M_FEAR) && !prevented;
+    cc_blocks(held(M_STUN), held(M_ROOT), feared, held(M_POLY)).2
 }
 
 pub(crate) fn breaks_on_damage(aura_interrupt: u16) -> bool {
@@ -1618,5 +1659,57 @@ mod tests {
             12
         ));
         assert!(!immunity_names_mechanic(MECHANIC_IMMUNITY_MASK, 1, 33));
+    }
+
+    fn aura(eff_kind: u8, eff_p0: i32, eff_p1: i32) -> crate::Aura {
+        crate::Aura {
+            id: 0,
+            target_guid: 1,
+            caster_guid: 2,
+            spell_id: 1,
+            slot: 0,
+            level: 60,
+            flags: 0,
+            applied_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            expires_at: spacetimedb::Timestamp::UNIX_EPOCH,
+            effect_id: 0,
+            eff_kind,
+            amount: 0,
+            eff_p0,
+            eff_p0_kind: 0,
+            eff_p1,
+            period_ms: 0,
+            amount_remaining: 0,
+            stacks: 1,
+            next_tick_micros: 0,
+            channel_target: 0,
+            enters_combat: false,
+            proc_flags: 0,
+            proc_chance: 0,
+            proc_ppm: 0.0,
+            proc_ex: 0,
+            proc_school_mask: 0,
+            proc_family_name: 0,
+            proc_family_flags: 0,
+            proc_charges: 0,
+            proc_icd_ms: 0,
+            proc_ready_micros: 0,
+        }
+    }
+
+    // Source aura ids in p1: SPELL_AURA_MOD_CONFUSE 5, SPELL_AURA_MOD_FEAR 7 and
+    // SPELL_AURA_PREVENTS_FLEEING 92.
+    #[test]
+    fn a_fear_moves_no_unit_that_prevents_fleeing_and_a_confusion_still_does() {
+        use super::{fleeing_or_confused_by, A_CONTROL, A_FLAG, M_FEAR, M_POLY};
+        let fear = aura(A_CONTROL, M_FEAR, 7);
+        let confusion = aura(A_CONTROL, M_POLY, 5);
+        let guard = aura(A_FLAG, 0, 92);
+
+        assert!(fleeing_or_confused_by([&fear]));
+        assert!(!fleeing_or_confused_by([&fear, &guard]));
+        assert!(!fleeing_or_confused_by([&guard, &fear]));
+        assert!(fleeing_or_confused_by([&guard, &confusion]));
+        assert!(!fleeing_or_confused_by([&aura(A_CONTROL, M_POLY, 0)]));
     }
 }
