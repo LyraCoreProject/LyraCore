@@ -22,7 +22,7 @@ def host_toolchain():
 
 # Applied in this order. Later patches change lines that earlier ones add.
 PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranelift-exception-tables.patch',
-    'retention.patch', 'independent-snapshots.patch', 'dev-reload-speed.patch')
+    'retention.patch', 'independent-snapshots.patch', 'dev-reload-speed.patch', 'dev-reload-bodies.patch')
 # Registry crates the patches change. Each is copied to `.lyracore-patched/` at its locked version.
 PATCHED_CRATES = {'cranelift-codegen': '0.126.1', 'wasmtime-internal-cranelift': '39.0.1'}
 
@@ -88,6 +88,7 @@ def main():
     sources = {
         'retention': 'crates/engine/src/retention.rs',
         'compile_cache': 'crates/core/src/host/wasmtime/compile_cache.rs',
+        'dev_modules': 'crates/core/src/host/wasmtime/dev_modules.rs',
         'mod': 'crates/standalone/src/native_world.rs',
         'feed': 'crates/standalone/src/native_feed.rs',
         'wire': 'crates/standalone/src/native_wire.rs',

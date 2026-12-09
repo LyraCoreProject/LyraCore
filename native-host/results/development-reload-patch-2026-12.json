@@ -1,0 +1,66 @@
+{
+  "recorded_at": "2026-12-09",
+  "core_base": "96b136145",
+  "cli_revision": "0e2cb65",
+  "machine": "Intel i7-7820HQ, 4 cores, 16 GB, no SHA extensions",
+  "scope": "One local Realm without imported content, started by the real `lyracore dev watch`; no World Session open; no recording",
+  "before": "development-reload-speed-2026-12.json, real_cli_watch: build 19 to 20 s, publish 6 to 8 s, 26.4 to 27.2 s an edit",
+  "first_whole_build_seconds": {"build": 160.05, "publish": 11.55},
+  "watch_restart_without_an_edit_seconds": {"build": 3.49, "publish": 1.66},
+  "body_edits_before_the_body_cache": [
+    {"edit": "one statement in chat::normalized_message", "functions_patched": 1, "build_seconds": 1.58, "publish_seconds": 6.03, "save_to_installed_seconds": 7.64},
+    {"edit": "the same function again", "functions_patched": 1, "build_seconds": 1.60, "publish_seconds": 5.89, "save_to_installed_seconds": 7.53},
+    {"edit": "the same function again", "functions_patched": 1, "build_seconds": 1.64, "publish_seconds": 5.98, "save_to_installed_seconds": 7.67},
+    {"edit": "a Display impl's fmt", "functions_patched": 1, "build_seconds": 1.87, "publish_seconds": 6.15, "save_to_installed_seconds": 8.04},
+    {"edit": "an inherent method and a function, with the edit above", "functions_patched": 3, "build_seconds": 1.60, "publish_seconds": 6.90, "save_to_installed_seconds": 8.54},
+    {"edit": "the log line of spell::scheduler::tick_auras_in_scope, with the edits above", "functions_patched": 4, "build_seconds": 1.57, "publish_seconds": 5.97, "save_to_installed_seconds": 7.59}
+  ],
+  "body_edits": {
+    "host": "built by prepare-host.py from a clean checkout with dev-reload-bodies.patch",
+    "pause_between_edits_seconds": 5,
+    "first_whole_build_after_the_host_starts_seconds": {"build": 25.31, "publish": 11.82},
+    "edits": [
+      {"edit": "the log line of gm::set_gm_level, the first patch", "functions_patched": 1, "build_seconds": 1.65, "publish_seconds": 3.39, "save_to_installed_seconds": 5.07},
+      {"edit": "the same function again", "functions_patched": 1, "build_seconds": 1.83, "publish_seconds": 3.11, "save_to_installed_seconds": 4.97},
+      {"edit": "a function in raid_lockout.rs, new to the patch", "functions_patched": 2, "build_seconds": 1.61, "publish_seconds": 3.27, "save_to_installed_seconds": 4.92},
+      {"edit": "a function in group.rs, new to the patch", "functions_patched": 3, "build_seconds": 1.66, "publish_seconds": 3.65, "save_to_installed_seconds": 5.38},
+      {"edit": "the same function again", "functions_patched": 3, "build_seconds": 1.58, "publish_seconds": 3.84, "save_to_installed_seconds": 5.50},
+      {"edit": "a function in realm_chat.rs, new to the patch", "functions_patched": 4, "build_seconds": 2.76, "publish_seconds": 3.11, "save_to_installed_seconds": 5.95},
+      {"edit": "a function in pvp.rs, new to the patch", "functions_patched": 5, "build_seconds": 1.99, "publish_seconds": 3.04, "save_to_installed_seconds": 5.11},
+      {"edit": "gm::set_gm_level again", "functions_patched": 5, "build_seconds": 1.72, "publish_seconds": 3.84, "save_to_installed_seconds": 5.65}
+    ],
+    "earlier_run_of_13_edits_on_the_same_sources_seconds": "4.70 to 5.51, and one of 6.09",
+    "with_the_body_cache_and_a_fixed_function_table": "an edit to a function new to the patch took 7.4 to 7.9 s",
+    "publish_of_a_one_byte_change_without_the_watcher_seconds": {"before": "5.8 to 5.9", "with_dev_modules": "5.1 to 5.6", "with_the_body_cache": "2.8 to 3.5"},
+    "compiled_module_compared": "after 13 patches in one Host, the compiled Module on disk was byte-identical to the one a fresh Host compiled from the same WASM with empty caches",
+    "where_a_3_second_publish_goes": "sampled under gdb: about a fifth in the parallel compile, over a third on one thread in wasmtime's pre-link and append_code, the rest in emitting and loading the compiled Module and in the database update"
+  },
+  "patched_code_ran": "tick_auras logged the edited text from module/src/spell/scheduler.rs:379 one second after the reload, before and with the body cache",
+  "return_to_the_last_whole_build_before_the_body_cache_seconds": {"build": 1.54, "publish": 1.64},
+  "errors": {
+    "type_error_in_a_changed_body_seconds": 0.29,
+    "file_that_does_not_parse_seconds": 0.04,
+    "the_edit_that_mends_either": "a patch, 7.4 to 7.6 s",
+    "unknown_name_in_a_changed_body": "0.9 s to the first message, then a whole build that fails after 12 s; the mending edit builds whole"
+  },
+  "whole_builds": [
+    {"edit": "a file behind cfg(feature), module/src/debug/fingerprint.rs", "build_seconds": 24.32, "publish_seconds": 7.82, "save_to_installed_seconds": 32.16},
+    {"edit": "none, after a failed build", "build_seconds": 23.62, "publish_seconds": 1.67}
+  ],
+  "prototype_figures": {
+    "wasm_function_bodies_that_differ_after_a_one_function_edit": 2,
+    "without_a_fixed_link_order": 156000,
+    "without_fixed_data_addresses": 3209,
+    "functions_of_the_module_the_generator_can_write_as_patches": "6710 in 364 files generated; 320 of those files compile unchanged, 44 hit a known limit and build whole",
+    "public_copy_of_431_source_files_seconds": "0.9 to 1.8"
+  },
+  "limits": [
+    "One machine, one session, a handful of edits; other work shared the machine.",
+    "A whole build is about 5 s slower than before: the Module is built as a library and then linked.",
+    "The publish, about 3 s, is still most of a reload; a reload is not reliably under 5 s.",
+    "Returning to a WASM the Host installed before the last one takes a full publish; the Host keeps only the last compiled Module.",
+    "The body cache was checked by the byte comparison above and unit tests of its environment digest, run outside the Host build; it has no test in the Host's own build.",
+    "No World Session was open; native-host/check.py reload was not rerun against a patched WASM.",
+    "Imported content, macOS and a real client were not measured."
+  ]
+}
