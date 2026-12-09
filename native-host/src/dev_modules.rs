@@ -32,7 +32,11 @@ impl DevModules {
     }
 
     fn file(&self, program: &blake3::Hash) -> Option<PathBuf> {
-        Some(self.dir.as_ref()?.join(format!("{}.cwasm", program.to_hex())))
+        Some(
+            self.dir
+                .as_ref()?
+                .join(format!("{}.cwasm", program.to_hex())),
+        )
     }
 
     /// A directory under `dir` for this build of the Host. Wasmtime tells a compiled program of
@@ -40,24 +44,39 @@ impl DevModules {
     /// the compiler differ.
     fn of_this_build(dir: PathBuf) -> Option<PathBuf> {
         let host = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
-        let built = host.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        let built = host
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
         Some(dir.join(format!("{}-{}", built.as_nanos(), host.len())))
     }
 
     /// The compiled `program`, for `sync` and for `procedures`.
-    pub(super) fn load(&self, sync: &Engine, procedures: &Engine, program: &[u8]) -> wasmtime::Result<Compiled> {
+    pub(super) fn load(
+        &self,
+        sync: &Engine,
+        procedures: &Engine,
+        program: &[u8],
+    ) -> wasmtime::Result<Compiled> {
         let hash = blake3::hash(program);
-        let mut last = self.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut last = self
+            .last
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some((_, compiled)) = last.as_ref().filter(|(known, _)| *known == hash) {
             return Ok(compiled.clone());
         }
         let file = self.file(&hash);
-        let stored = file.as_deref().filter(|file| file.is_file()).and_then(|file| {
-            // SAFETY: the file is the `Module::serialize` output of this build of the Host, see
-            // `of_this_build`, renamed into place only once complete.
-            let load = |engine| unsafe { Module::deserialize_file(engine, file) }.ok();
-            Some((load(sync)?, load(procedures)?))
-        });
+        let stored = file
+            .as_deref()
+            .filter(|file| file.is_file())
+            .and_then(|file| {
+                // SAFETY: the file is the `Module::serialize` output of this build of the Host, see
+                // `of_this_build`, renamed into place only once complete.
+                let load = |engine| unsafe { Module::deserialize_file(engine, file) }.ok();
+                Some((load(sync)?, load(procedures)?))
+            });
         let compiled = match stored {
             Some(compiled) => compiled,
             None => {
@@ -93,12 +112,19 @@ fn store(file: &Path, bytes: &[u8]) {
         .and_then(|()| std::fs::write(&partial, bytes))
         .and_then(|()| std::fs::rename(&partial, file));
     if let Err(error) = written {
-        log::warn!("could not store the compiled Module at {}: {error}", file.display());
+        log::warn!(
+            "could not store the compiled Module at {}: {error}",
+            file.display()
+        );
         return;
     }
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let other = entry.path();
-        if other != file && other.extension().is_some_and(|extension| extension == "cwasm") {
+        if other != file
+            && other
+                .extension()
+                .is_some_and(|extension| extension == "cwasm")
+        {
             let _ = std::fs::remove_file(other);
         }
     }
