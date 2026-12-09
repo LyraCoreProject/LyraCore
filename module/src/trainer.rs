@@ -44,7 +44,7 @@ pub struct TrainerSpell {
     pub required_skill_value: u32,
 }
 
-/// The race a mount trainer names; read docs/schema.md#race-named-mount-trainers.
+/// The race a mount trainer names, 0 for any; read docs/schema.md#race-named-mount-trainers.
 #[table(accessor = game_trainer_race)]
 pub struct TrainerRace {
     #[primary_key]
@@ -587,14 +587,15 @@ fn serves_race_of(
     else {
         return true;
     };
-    lyracore_shared::trainer::serves_race(named.race, learner.race(), || {
-        ctx.db
+    named.race == 0
+        || named.race == learner.race()
+        || ctx
+            .db
             .game_faction_template()
             .id()
             .find(trainer.faction_template)
             .and_then(|template| crate::reputation::reputation(ctx, learner.guid, template.faction))
             .is_some_and(|standing| crate::reputation::reputation_rank(standing) >= EXALTED_RANK)
-    })
 }
 
 pub(crate) fn validate_trainer_interaction(

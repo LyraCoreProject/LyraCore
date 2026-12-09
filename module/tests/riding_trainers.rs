@@ -18,6 +18,8 @@ const APPRENTICE_RIDING: u32 = 33388;
 const JOURNEYMAN_RIDING: u32 = 33391;
 const WOLF_RIDING: u32 = 149;
 const HORSE_RIDING: u32 = 148;
+const WOLF_ABILITY_ROW: u32 = 5_093_201;
+const WOLF_RIDING_SPELL: u32 = 5_093_202;
 const WARHORSE: u32 = 13819;
 const DREADSTEED: u32 = 23161;
 
@@ -244,12 +246,25 @@ fn an_old_racial_riding_line_becomes_apprentice_riding_at_login() {
     shard.assert_call("debug_set_skill", &["1", &WOLF_RIDING.to_string(), "75"]);
     shard.assert_call("debug_set_skill", &["1", &HORSE_RIDING.to_string(), "75"]);
     assert!(riding(&shard).is_empty());
+    shard.insert_row(
+        "game_skill_ability",
+        &[
+            ("id", &WOLF_ABILITY_ROW),
+            ("spell_id", &WOLF_RIDING_SPELL),
+            ("skill_line", &WOLF_RIDING),
+        ],
+    );
+    shard.assert_call("debug_learn_spell", &["1", &WOLF_RIDING_SPELL.to_string()]);
 
     log_in(&shard);
 
     assert_eq!(riding(&shard), [("75".to_string(), "75".to_string())]);
     assert!(!holds_skill(&shard, WOLF_RIDING));
     assert!(!holds_skill(&shard, HORSE_RIDING));
+    assert!(
+        !knows(&shard, WOLF_RIDING_SPELL),
+        "a dropped line takes its spells"
+    );
     assert!(knows(&shard, APPRENTICE_RIDING));
     assert!(!knows(&shard, JOURNEYMAN_RIDING));
 }

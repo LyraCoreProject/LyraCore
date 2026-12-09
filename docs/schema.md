@@ -1135,8 +1135,8 @@ race with them, and the standing is the Character's own.
 A login that finds no Riding skill row converts what the Character holds, as vmangos does: an old
 racial line (148, 149, 150, 152, 533, 553, 554, 713) or a class mount spell (13819, 5784) gives
 Riding 75 with spell 33388, or Riding 150 with spell 33391 when the Character also knows 23214 or
-23161 or holds an item that asks for Riding 150 anywhere in its bags, bank or equipment. Old lines
-are removed. It reads one index of skill rows for a Character that already has Riding.
+23161 or holds an item that asks for Riding 150 anywhere in its bags, bank or equipment. Each old line is
+dropped as an unlearn drops it, with its spells. It reads one index of skill rows for a Character that already has Riding.
 
 ### Trainer offering gates (`module/src/trainer.rs`)
 

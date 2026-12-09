@@ -10,7 +10,7 @@ use crate::{game_player_spell, game_world_entity, Aura, WorldEntity};
 mod riding;
 mod unlearn;
 pub(crate) use riding::convert_old_riding;
-pub(crate) use unlearn::unlearn_skill;
+pub(crate) use unlearn::{drop_skill, unlearn_skill};
 
 pub const SKILL_PER_LEVEL: u32 = 5;
 // vmangos ABILITY_LEARNED_ON_GET_RACE_OR_CLASS_SKILL: knowing the spell grants its skill line.

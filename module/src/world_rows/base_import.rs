@@ -201,46 +201,7 @@ pub(super) fn load(
             |row| row.id,
             |id| db.game_creature_spell_list_slot().id().delete(id),
         ),
-        (BATTLEGROUND_FAMILY, "game_battleground_template") => write(
-            db.game_battleground_template(),
-            mode,
-            rows,
-            |_| true,
-            |row| row.kind,
-            |kind| db.game_battleground_template().kind().delete(kind),
-        ),
-        (BATTLEGROUND_FAMILY, "game_battlemaster") => write(
-            db.game_battlemaster(),
-            mode,
-            rows,
-            |_| true,
-            |row| row.creature_entry,
-            |entry| db.game_battlemaster().creature_entry().delete(entry),
-        ),
-        (BATTLEGROUND_FAMILY, "game_battleground_spawn") => write(
-            db.game_battleground_spawn(),
-            mode,
-            rows,
-            |_| true,
-            |row| row.id,
-            |id| db.game_battleground_spawn().id().delete(id),
-        ),
-        (BATTLEGROUND_FAMILY, "game_battleground_entrance") => write(
-            db.game_battleground_entrance(),
-            mode,
-            rows,
-            |_| true,
-            |row| row.trigger_id,
-            |id| db.game_battleground_entrance().trigger_id().delete(id),
-        ),
-        (BATTLEGROUND_FAMILY, "game_battleground_text") => write(
-            db.game_battleground_text(),
-            mode,
-            rows,
-            |_| true,
-            |row| row.id,
-            |id| db.game_battleground_text().id().delete(id),
-        ),
+        (BATTLEGROUND_FAMILY, table) => battleground_table(db, table, mode, rows),
         (DBC_FAMILY, "game_start_item") => keyed!(db, mode, rows, game_start_item.id, |row| {
             row.id < CREATEINFO_START_ITEM_ID_FLOOR
         }),
@@ -330,6 +291,52 @@ fn refused(family: &str, table: &str) -> Result<(), String> {
     Err(format!(
         "`{table}` is not a table the `{family}` Import Family loads"
     ))
+}
+
+fn battleground_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
+    match table {
+        "game_battleground_template" => write(
+            db.game_battleground_template(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.kind,
+            |kind| db.game_battleground_template().kind().delete(kind),
+        ),
+        "game_battlemaster" => write(
+            db.game_battlemaster(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.creature_entry,
+            |entry| db.game_battlemaster().creature_entry().delete(entry),
+        ),
+        "game_battleground_spawn" => write(
+            db.game_battleground_spawn(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.id,
+            |id| db.game_battleground_spawn().id().delete(id),
+        ),
+        "game_battleground_entrance" => write(
+            db.game_battleground_entrance(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.trigger_id,
+            |id| db.game_battleground_entrance().trigger_id().delete(id),
+        ),
+        "game_battleground_text" => write(
+            db.game_battleground_text(),
+            mode,
+            rows,
+            |_| true,
+            |row| row.id,
+            |id| db.game_battleground_text().id().delete(id),
+        ),
+        _ => refused(BATTLEGROUND_FAMILY, table),
+    }
 }
 
 fn loot_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {

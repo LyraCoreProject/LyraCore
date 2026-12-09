@@ -50,12 +50,6 @@ pub const fn serves(player_class: u8, trainer_type: u8, trainer_class: u8) -> bo
 
 const CLASS_HUNTER: u8 = 3;
 
-/// vmangos `Creature::IsTrainerOf` for a mount trainer: one that names a race serves it, and every
-/// race once the Character is Exalted with the trainer's faction. `exalted` runs only on a mismatch.
-pub fn serves_race(trainer_race: u8, player_race: u8, exalted: impl FnOnce() -> bool) -> bool {
-    trainer_race == 0 || trainer_race == player_race || exalted()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,18 +110,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn a_mount_trainer_naming_a_race_serves_that_race_and_an_exalted_other() {
-        assert!(serves_race(0, 2, || panic!(
-            "an unnamed race reads no standing"
-        )));
-        assert!(serves_race(2, 2, || panic!(
-            "the named race reads no standing"
-        )));
-        assert!(!serves_race(2, 1, || false));
-        assert!(serves_race(2, 1, || true));
     }
 
     #[test]

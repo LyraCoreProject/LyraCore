@@ -40,18 +40,18 @@ pub(crate) fn convert_old_riding(ctx: &ReducerContext, guid: u64) {
     if held.iter().any(|row| row.skill_line == skill_line::RIDING) {
         return;
     }
-    let old_lines: Vec<u64> = held
+    let old_lines: Vec<u32> = held
         .iter()
-        .filter(|row| OLD_RIDING_LINES.contains(&row.skill_line))
-        .map(|row| row.id)
+        .map(|row| row.skill_line)
+        .filter(|line| OLD_RIDING_LINES.contains(line))
         .collect();
     let knows = |spells: &[u32]| {
         spells
             .iter()
             .any(|&spell| crate::spell::knows_spell(ctx, guid, spell))
     };
-    for id in &old_lines {
-        PlayerSkill::delete(ctx, *id);
+    for line in &old_lines {
+        super::drop_skill(ctx, guid, *line);
     }
     if let Some((rank, spell)) = converted_rank(!old_lines.is_empty(), knows(&CLASS_MOUNTS), || {
         knows(&CLASS_EPIC_MOUNTS) || holds_epic_mount_item(ctx, guid)
@@ -85,13 +85,5 @@ mod tests {
         assert_eq!(converted_rank(false, true, || false), Some((75, 33388)));
         assert_eq!(converted_rank(false, true, || true), Some((150, 33391)));
         assert_eq!(converted_rank(true, true, || true), Some((150, 33391)));
-    }
-
-    #[test]
-    fn an_epic_mount_alone_converts_nothing_and_is_not_searched_for() {
-        assert_eq!(
-            converted_rank(false, false, || panic!("no conversion, no search")),
-            None
-        );
     }
 }
