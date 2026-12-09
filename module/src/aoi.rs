@@ -253,10 +253,14 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
         return;
     }
     let wanted = nearby_viewers(ctx, object.map_id, object.instance_id, object.cell)
-        .filter(|_| !object.despawned)
+        .filter(|viewer| sees_object(ctx, viewer, object))
         .map(|viewer| viewer.guid)
         .collect();
     replace_subject(ctx, GAME_OBJECT, object.guid, wanted, newly_added);
+}
+
+fn sees_object(ctx: &ReducerContext, viewer: &AoiViewer, object: &GameObject) -> bool {
+    !object.despawned && crate::hunter_trap::shows_to(ctx, object.guid, viewer.guid)
 }
 
 pub(crate) fn corpse_changed(ctx: &ReducerContext, corpse: &Corpse, newly_added: bool) {
@@ -305,7 +309,7 @@ fn subjects_in(ctx: &ReducerContext, viewer: &AoiViewer, cell: i64, all: bool) -
         .game_gameobject()
         .by_cell()
         .filter(key)
-        .filter(|object| all || !object.despawned);
+        .filter(|object| all || sees_object(ctx, viewer, object));
     let corpses = ctx.db.game_corpse().by_cell().filter(key);
     let dynamic = ctx.db.game_dynamic_object().by_cell().filter(key);
     entities

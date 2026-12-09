@@ -669,6 +669,7 @@ impl Aura {
         if aura.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH {
             crate::aoi::refresh_entity(ctx, aura.target_guid);
         }
+        crate::hunter_trap::aura_changed(ctx, &aura);
         crate::skill::aura_changed(ctx, None, Some(&aura));
         crate::combat::disarm_changed(ctx, None, Some(&aura));
         crate::native::aura::changed(ctx, None, Some(&aura));
@@ -760,6 +761,7 @@ impl Aura {
             if aura.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH {
                 crate::aoi::refresh_entity(ctx, aura.target_guid);
             }
+            crate::hunter_trap::aura_changed(ctx, aura);
             crate::skill::aura_changed(ctx, Some(aura), None);
             crate::combat::disarm_changed(ctx, Some(aura), None);
             crate::native::aura::changed(ctx, Some(aura), None);
