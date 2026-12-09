@@ -179,7 +179,8 @@ The recovery window and independent snapshots are in [`retention.rs`](../native-
 [`independent-snapshots.patch`](../native-host/independent-snapshots.patch). The window is not an
 archive or a disk limit: recovery still needs one readable retained snapshot and the log after it.
 Local measurements and their limits are in
-[`development-reload-speed.json`](../native-host/results/development-reload-speed.json).
+[`development-reload-speed.json`](../native-host/results/development-reload-speed.json) and
+[`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json).
 
 ### Native protocol coverage
 
