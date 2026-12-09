@@ -21,12 +21,14 @@ const SMSG_SUPERCEDED_SPELL: u16 = 0x012C;
 const BUTTON: u8 = 1;
 const BUTTON_ROW: u64 = 5_090_500;
 
-/// Two ranks the SkillLineAbility forward link joins, with the `game_spell_chain` rows the
-/// importer gives them: `(spell, prev_spell, first_spell, rank)`.
+/// Two ranks, joined by a SkillLineAbility forward link when `linked`, with the
+/// `game_spell_chain` rows `(spell, prev_spell, first_spell, rank)`.
 struct Family {
     earlier: u32,
     later: u32,
     chain: &'static [(u32, u32, u32, u8)],
+    linked: bool,
+    power_type: u8,
 }
 
 // Devotion Aura 465 to 10290: both ranks in a chain, neither passive, power type 0.
@@ -34,23 +36,40 @@ const AURA_LINE: Family = Family {
     earlier: 50_810,
     later: 50_811,
     chain: &[(50_810, 0, 50_810, 1), (50_811, 50_810, 50_810, 2)],
+    linked: true,
+    power_type: 0,
 };
 // Apprentice Mining 2575 to Journeyman Mining 2576: no chain row at all.
 const PROFESSION_RANK: Family = Family {
     earlier: 50_820,
     later: 50_821,
     chain: &[],
+    linked: true,
+    power_type: 0,
 };
 // Scare Beast 1513 to 1528: the earlier rank is a spell_chain first rank, the later has no row.
 const SCARE_BEAST: Family = Family {
     earlier: 50_830,
     later: 50_831,
     chain: &[(50_830, 0, 50_830, 1)],
+    linked: true,
+    power_type: 0,
 };
 const LATE_LEARNED: Family = Family {
     earlier: 50_840,
     later: 50_841,
     chain: &[],
+    linked: true,
+    power_type: 0,
+};
+
+// Rank rows in a spell_chain with a power type other than mana and no forward link, as Life Tap.
+const UNLINKED_RANKS: Family = Family {
+    earlier: 50_850,
+    later: 50_851,
+    chain: &[(50_850, 0, 50_850, 1), (50_851, 50_850, 50_850, 2)],
+    linked: false,
+    power_type: 3,
 };
 
 fn seed(shard: &Standalone, family: &Family) {
@@ -62,6 +81,7 @@ fn seed(shard: &Standalone, family: &Family) {
                 ("name", &format!("Rank fixture {spell}")),
                 ("duration_ms", &600_000),
                 ("gcd_ms", &0),
+                ("power_type", &family.power_type),
             ],
         );
         shard.insert_row(
@@ -76,13 +96,15 @@ fn seed(shard: &Standalone, family: &Family) {
             ],
         );
     }
-    shard.insert_row(
-        "game_spell_book_successor",
-        &[
-            ("spell_id", &family.earlier),
-            ("successor_spell_id", &family.later),
-        ],
-    );
+    if family.linked {
+        shard.insert_row(
+            "game_spell_book_successor",
+            &[
+                ("spell_id", &family.earlier),
+                ("successor_spell_id", &family.later),
+            ],
+        );
+    }
     for &(spell, previous, first, rank) in family.chain {
         shard.insert_row(
             "game_spell_chain",
@@ -205,7 +227,13 @@ fn listed_at_login(packets: Vec<NativePacket>) -> Vec<u32> {
 fn a_later_rank_answers_superseded_and_leaves_the_earlier_rank_known_but_uncastable() {
     let shard = stage(
         "spellbook-successor-learn",
-        &[&AURA_LINE, &PROFESSION_RANK, &SCARE_BEAST, &LATE_LEARNED],
+        &[
+            &AURA_LINE,
+            &PROFESSION_RANK,
+            &SCARE_BEAST,
+            &LATE_LEARNED,
+            &UNLINKED_RANKS,
+        ],
     );
     let mut wire = enter_world(&shard);
     for (shape, family) in [
@@ -253,12 +281,28 @@ fn a_later_rank_answers_superseded_and_leaves_the_earlier_rank_known_but_uncasta
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn ranks_in_a_chain_without_a_forward_link_are_both_learned_shown_and_castable() {
+    let shard = stage("spellbook-unlinked-ranks", &[&UNLINKED_RANKS]);
+    let mut wire = enter_world(&shard);
+    for spell in [UNLINKED_RANKS.earlier, UNLINKED_RANKS.later] {
+        assert_eq!(
+            learn(&mut wire, spell),
+            [learned(spell)],
+            "vmangos answers SMSG_SUPERCEDED_SPELL only for a SkillLineAbility forward link"
+        );
+        cast(&mut wire, spell).unwrap();
+        assert_eq!(aura_count(&shard, spell), 1);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn login_lists_only_the_rank_the_book_shows_and_moves_a_button_off_the_other() {
     let shard = stage(
         "spellbook-successor-login",
-        &[&AURA_LINE, &PROFESSION_RANK, &SCARE_BEAST],
+        &[&AURA_LINE, &PROFESSION_RANK, &SCARE_BEAST, &UNLINKED_RANKS],
     );
-    for family in [&AURA_LINE, &PROFESSION_RANK, &SCARE_BEAST] {
+    for family in [&AURA_LINE, &PROFESSION_RANK, &SCARE_BEAST, &UNLINKED_RANKS] {
         shard.assert_call("debug_learn_spell", &["1", &family.earlier.to_string()]);
         shard.assert_call("debug_learn_spell", &["1", &family.later.to_string()]);
     }
@@ -277,6 +321,10 @@ fn login_lists_only_the_rank_the_book_shows_and_moves_a_button_off_the_other() {
 
     let mut wire = enter_world(&shard);
     let listed = listed_at_login(wire.drain_packets());
+    assert!(
+        listed.contains(&UNLINKED_RANKS.earlier) && listed.contains(&UNLINKED_RANKS.later),
+        "both ranks of a chain without a forward link are listed: {listed:?}"
+    );
     for (shape, family) in [
         ("an aura line", &AURA_LINE),
         ("a profession rank", &PROFESSION_RANK),

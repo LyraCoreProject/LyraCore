@@ -72,13 +72,13 @@ pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32, change:
             codec::build_learned_spell(spell),
         )],
         BookChange::Hidden => Vec::new(),
-        BookChange::Replaces(replaced) => replaced
+        BookChange::Replaces { retired, shown } => retired
             .iter()
-            .map(|&(old, new)| {
+            .map(|&old| {
                 ServerOpcodeMessage::SMSG_SUPERCEDED_SPELL(SMSG_SUPERCEDED_SPELL {
                     // Build 5875 expects old then new; the generated field names are reversed.
                     new_spell_id: old as u16,
-                    old_spell_id: new as u16,
+                    old_spell_id: *shown as u16,
                 })
             })
             .collect(),

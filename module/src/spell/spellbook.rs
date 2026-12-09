@@ -111,7 +111,7 @@ fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
         spell_id,
     });
     let change = book_change(ctx, guid, spell_id);
-    if matches!(change, BookChange::Replaces(_)) {
+    if matches!(change, BookChange::Replaces { .. }) {
         upgrade_action_buttons(ctx, guid);
     }
     crate::native::book::spell_learned(ctx, guid, spell_id, &change);
@@ -123,8 +123,11 @@ fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
 pub(crate) enum BookChange {
     Shown,
     Hidden,
-    /// Each known rank it succeeds, with the rank the book shows in its place.
-    Replaces(Vec<(u32, u32)>),
+    /// The known ranks it succeeds leave the book; `shown` takes their place.
+    Replaces {
+        retired: Vec<u32>,
+        shown: u32,
+    },
 }
 
 /// vmangos `GetSpellBookSuccessorSpellId`: the spell that takes `spell_id`'s place in the book.
@@ -153,16 +156,16 @@ fn shown_rank(ctx: &ReducerContext, guid: u64, spell_id: u32) -> u32 {
 /// vmangos `Player::AddSpell`: a spell is inactive while its book successor is known.
 fn book_change(ctx: &ReducerContext, guid: u64, spell_id: u32) -> BookChange {
     let shown = shown_rank(ctx, guid, spell_id);
-    let replaced: Vec<(u32, u32)> = ctx
+    let retired: Vec<u32> = ctx
         .db
         .game_spell_book_successor()
         .by_successor()
         .filter(spell_id)
-        .filter(|row| knows_spell(ctx, guid, row.spell_id))
-        .map(|row| (row.spell_id, shown))
+        .map(|row| row.spell_id)
+        .filter(|&earlier| knows_spell(ctx, guid, earlier))
         .collect();
-    if !replaced.is_empty() {
-        BookChange::Replaces(replaced)
+    if !retired.is_empty() {
+        BookChange::Replaces { retired, shown }
     } else if shown != spell_id {
         BookChange::Hidden
     } else {

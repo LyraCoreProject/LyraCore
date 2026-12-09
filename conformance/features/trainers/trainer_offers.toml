@@ -8,7 +8,7 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = [
-  { id = "earlier_rank_learned_under_its_successor_is_inactive_at_once", result = "A Character that learns a spell whose book successor it already knows hears nothing and cannot cast the spell, and SMSG_INITIAL_SPELLS leaves it out at the next login too. vmangos Player::LearnSpell sends SMSG_LEARNED_SPELL and keeps the spell active until its next load, when AddSpell marks it inactive.", reason = "An inactive spell is derived from the known successor, so no stored flag can lag behind it. The vmangos state lasts only until the next login and shows a rank the book hides everywhere else.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp" },
+  { id = "earlier_rank_learned_under_its_successor_is_inactive_at_once", result = "A Character that learns a spell whose book successor it already knows hears nothing and cannot cast the spell, and SMSG_INITIAL_SPELLS leaves it out at every login. vmangos Player::LearnSpell sends SMSG_LEARNED_SPELL and keeps the spell active; after a reload it stays active when the successor loaded first and becomes inactive when it loaded before the successor, as _LoadSpells reads character_spell in no fixed order.", reason = "An inactive spell is derived from the known successor, so no stored flag can lag behind it. The vmangos state depends on row load order, and it shows a rank the book hides everywhere else.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp" },
 ]
 prerequisites = []
 tests = [
@@ -31,6 +31,7 @@ tests = [
     { path = "importer/src/world_import_spellmeta.rs", function = "a_spell_with_two_forward_spells_fails_the_import", rung = "unit" },
     { path = "module/tests/spellbook_successors.rs", function = "a_later_rank_answers_superseded_and_leaves_the_earlier_rank_known_but_uncastable", rung = "durable_module" },
     { path = "module/tests/spellbook_successors.rs", function = "login_lists_only_the_rank_the_book_shows_and_moves_a_button_off_the_other", rung = "durable_module" },
+    { path = "module/tests/spellbook_successors.rs", function = "ranks_in_a_chain_without_a_forward_link_are_both_learned_shown_and_castable", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -70,6 +71,12 @@ description = "The primary profession limit checks the offer's skill line, not t
 path = "module/src/trainer.rs"
 symbol = "assess"
 evidence = "vmangos Player::GetTrainerSpellState and SpellMgr::IsPrimaryProfessionFirstRankSpell(triggerSpell) at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
+
+[[known_gaps]]
+description = "Scare Beast rank 2, 1528, has no game_spell_chain row. vmangos LoadSpellChains builds one for every spell that a SkillLineAbility forward link names, so 1528 is rank 2 of 1513. The importer's derived ranks skip a link that touches a spell_chain row, so a trainer asks for no previous rank for 1528. 1 link is affected: 1513 to 1528 (20154 to 21084 is the other link that touches a spell_chain row, and vmangos keeps 20154 out of every chain)."
+path = "importer/src/world_import.rs"
+symbol = "derived_spell_rank_rows"
+evidence = "vmangos SpellMgr::LoadSpellChains at d9173eca3ea08dd985c52dabbcc826898d1d0b77. World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 skill_line_ability at build 5875 and spell_chain: 3 of the 405 importable links touch a spell_chain component, and 1528 is the only spell among them with no chain row besides 20154."
 
 [[known_gaps]]
 description = "Forgetting a later rank leaves the earlier rank out of the client's book until the next login. The Module derives an earlier rank's activity from its known successor, so the earlier rank is active again at once on the server, but only the later rank's SMSG_REMOVED_SPELL is sent; vmangos RemoveSpell with learnLowRank sends SMSG_SUPERCEDED_SPELL back to the earlier rank. No Module path forgets a later rank alone: talents forget their lower ranks, and a skill unlearn forgets every rank. 405 forward links are imported."
