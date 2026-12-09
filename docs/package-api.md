@@ -305,8 +305,9 @@ names a different spell or target. It never restarts that cast. `Resolved` means
 synchronously, which does not imply a projectile hit. Channeled spells return `UnsupportedChannel`
 until bot requests can retain their lifecycle. Client casts keep their existing channel behavior.
 `actor::cast_at` is the adapter that discards this distinction. Character Actor requests require the
-spell in `game_player_spell`. Creature and triggered spell-engine entries keep their existing
-spellbook exemption.
+spell in `game_player_spell`, unless the Character knows its book successor in
+`game_spell_book_successor`; that earlier rank answers `UnlearnedSpell`. Creature and triggered
+spell-engine entries keep their existing spellbook exemption.
 
 A scheduled cast ends through `on_cast_finished`. Its payload carries the caster, target, scheduled
 identity, and `actor::CastFinish`. Packages must match the scheduled identity before updating retained
