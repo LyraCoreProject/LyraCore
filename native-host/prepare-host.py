@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,18 +20,27 @@ def host_toolchain():
     return match[1]
 
 
-def prepare_cranelift(checkout):
-    target = checkout / '.lyracore-patched/cranelift-codegen'
-    if target.exists():
+# Applied in this order. Later patches change lines that earlier ones add.
+PATCHES = ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch', 'cranelift-exception-tables.patch',
+    'retention.patch', 'independent-snapshots.patch', 'dev-reload-speed.patch')
+# Registry crates the patches change. Each is copied to `.lyracore-patched/` at its locked version.
+PATCHED_CRATES = {'cranelift-codegen': '0.126.1', 'wasmtime-internal-cranelift': '39.0.1'}
+
+
+def prepare_patched_crates(checkout):
+    missing = {name: version for name, version in PATCHED_CRATES.items()
+        if not (checkout / '.lyracore-patched' / name).exists()}
+    if not missing:
         return
     metadata = subprocess.check_output(
         ['cargo', f'+{host_toolchain()}', 'metadata', '--format-version', '1', '--locked'],
         cwd=checkout, text=True)
     packages = json.loads(metadata)['packages']
-    source = next(Path(package['manifest_path']).parent for package in packages
-        if package['name'] == 'cranelift-codegen' and package['version'] == '0.126.1'
-        and package['source'].startswith('registry+'))
-    shutil.copytree(source, target)
+    for name, version in missing.items():
+        source = next(Path(package['manifest_path']).parent for package in packages
+            if package['name'] == name and package['version'] == version
+            and package['source'].startswith('registry+'))
+        shutil.copytree(source, checkout / '.lyracore-patched' / name)
 
 
 def main():
@@ -45,7 +55,15 @@ def main():
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=checkout, text=True).strip()
     if revision != REVISION:
         raise RuntimeError(f'expected SpacetimeDB {REVISION}, got {revision}')
-    prepare_cranelift(checkout)
+    # The checkout records the patch set it holds. A different set starts again from upstream,
+    # because one patch cannot be told apart from the patches layered on it.
+    patches = hashlib.sha256(b''.join((ROOT / name).read_bytes() for name in PATCHES)).hexdigest()
+    applied = checkout / '.lyracore-patched/applied'
+    stale = not applied.is_file() or applied.read_text() != patches
+    if stale:
+        subprocess.run(['git', 'restore', '--source=HEAD', '--worktree', '--', '.'], cwd=checkout, check=True)
+        shutil.rmtree(checkout / '.lyracore-patched', ignore_errors=True)
+    prepare_patched_crates(checkout)
     changes = {
         'crates/standalone/Cargo.toml': ('[dependencies]', '[dependencies]\nwow_srp = "=0.7.0"\nspacetimedb-auth.workspace = true'),
         'crates/standalone/src/lib.rs': ('mod control_db;', 'mod control_db;\npub mod native_world;'),
@@ -63,14 +81,10 @@ def main():
             raise RuntimeError(f'refusing to overwrite unrelated changes in {target}')
         if current != desired:
             target.write_text(desired)
-    for name in ('host-lock.patch', 'dev-reload.patch', 'compile-cache.patch',
-            'cranelift-exception-tables.patch', 'retention.patch', 'independent-snapshots.patch'):
-        patch = str(ROOT / name)
-        check = subprocess.run(['git', 'apply', '--check', patch], cwd=checkout, capture_output=True)
-        if check.returncode == 0:
-            subprocess.run(['git', 'apply', patch], cwd=checkout, check=True)
-        else:
-            subprocess.run(['git', 'apply', '--reverse', '--check', patch], cwd=checkout, check=True)
+    if stale:
+        for name in PATCHES:
+            subprocess.run(['git', 'apply', str(ROOT / name)], cwd=checkout, check=True)
+        applied.write_text(patches)
     sources = {
         'retention': 'crates/engine/src/retention.rs',
         'compile_cache': 'crates/core/src/host/wasmtime/compile_cache.rs',

@@ -101,13 +101,13 @@ jobs:
         with:
           workspaces: .lyracore/native-host/SpacetimeDB -> target
       # One command, because each package selection resolves different features and rebuilds.
-      - name: Check cached compilation, recovery history retention, delivery routing, motion relay and the Module row layouts
+      - name: Check cached compilation, the reload contract, recovery history retention, delivery routing, motion relay and the Module row layouts
         if: steps.passed.outputs.cache-hit != 'true'
         working-directory: ${{ env.HOST_CHECKOUT }}
         run: |
           cargo +"$HOST_TOOLCHAIN" test --release --locked \
-            -p spacetimedb-core -p spacetimedb-engine -p spacetimedb-standalone --lib \
-            -- host::wasmtime::compile_cache::tests retention::tests native_world::
+            -p spacetimedb-core -p spacetimedb-engine -p spacetimedb-schema -p spacetimedb-standalone --lib \
+            -- host::wasmtime::compile_cache::tests development_reload retention::tests native_world::
       - if: steps.passed.outputs.cache-hit != 'true'
         run: touch .native-host-tests-passed
 

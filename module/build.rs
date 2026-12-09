@@ -1,7 +1,9 @@
 // Before changing what this script generates, read docs/module-build.md.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 #[allow(dead_code)]
 #[path = "build_support/source.rs"]
@@ -39,7 +41,60 @@ enum HookFieldType {
     Text,
 }
 
-static HOOK_EVENTS: std::sync::LazyLock<Vec<HookEvent>> = std::sync::LazyLock::new(|| {
+struct Source {
+    raw: String,
+    code: String,
+}
+
+static SOURCES: LazyLock<Mutex<HashMap<PathBuf, Arc<Source>>>> = LazyLock::new(Mutex::default);
+
+fn read_source(file: &Path) -> Source {
+    let raw = fs::read_to_string(file)
+        .unwrap_or_else(|e| panic!("build.rs: cannot read {}: {e}", file.display()));
+    let code = strip_comments_and_strings(&raw);
+    Source { raw, code }
+}
+
+/// A file's text and its stripped code. Every pass shares one read, because this script runs
+/// before each Module build and stripping the whole tree is its main cost.
+fn source(file: &Path) -> Arc<Source> {
+    if let Some(source) = SOURCES.lock().unwrap().get(file) {
+        return source.clone();
+    }
+    let source = Arc::new(read_source(file));
+    SOURCES
+        .lock()
+        .unwrap()
+        .insert(file.to_path_buf(), source.clone());
+    source
+}
+
+fn preload_sources(files: &[PathBuf]) {
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    let loaded: Vec<(PathBuf, Arc<Source>)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = files
+            .chunks(files.len().div_ceil(workers).max(1))
+            .map(|chunk| {
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|file| (file.clone(), Arc::new(read_source(file))))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| match handle.join() {
+                Ok(loaded) => loaded,
+                Err(panic) => std::panic::resume_unwind(panic),
+            })
+            .collect()
+    });
+    SOURCES.lock().unwrap().extend(loaded);
+}
+
+static HOOK_EVENTS: LazyLock<Vec<HookEvent>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../datascripts/runtime-scripts/events.json"))
         .expect("the checked-in Runtime Script event catalogue must have valid rows")
 });
@@ -68,6 +123,7 @@ fn main() {
     let mut files = Vec::new();
     collect_rs_files(&src_dir, &mut files);
     files.sort();
+    preload_sources(&files);
     for file in &files {
         let prefix = core_module_path(&src_dir, file);
         scan_file(file, &src_dir, false, &prefix, &mut registries);
@@ -105,6 +161,7 @@ fn main() {
             let mut pkg_files = Vec::new();
             collect_rs_files(&pkg_src, &mut pkg_files);
             pkg_files.sort();
+            preload_sources(&pkg_files);
             for file in &pkg_files {
                 scan_file(file, &pkg_src, true, &prefix, &mut registries);
             }
@@ -865,9 +922,8 @@ fn module_cfgs(src_root: &Path, file: &Path, raw: &str) -> Vec<String> {
                 dir.with_extension("rs")
             }
         };
-        let source = fs::read_to_string(&parent)
-            .unwrap_or_else(|e| panic!("build.rs: cannot read {}: {e}", parent.display()));
-        let parent_code = strip_comments_and_strings(&source);
+        let parent_source = source(&parent);
+        let (source, parent_code) = (&parent_source.raw, &parent_source.code);
         let name = &segments[depth];
         let declaration = parent_code
             .match_indices("mod ")
@@ -886,7 +942,7 @@ fn module_cfgs(src_root: &Path, file: &Path, raw: &str) -> Vec<String> {
                 )
             });
         let (head, _) = split_visibility(&parent_code[..declaration]);
-        cfgs.extend(cfg_attributes(&source, &parent_code, head.len()));
+        cfgs.extend(cfg_attributes(source, parent_code, head.len()));
     }
     if let Some(gate) = file_gate(raw)
         .and_then(|line| line.strip_prefix("#![cfg("))
@@ -933,12 +989,11 @@ fn uncatalogued_accessors(code: &str, declared: &[DeclaredRow], file: &Path) -> 
 }
 
 fn catalog_rows(src_root: &Path, file: &Path) -> Vec<CatalogRow> {
-    let raw = fs::read_to_string(file)
-        .unwrap_or_else(|e| panic!("build.rs: cannot read {}: {e}", file.display()));
-    let code = strip_comments_and_strings(&raw);
-    let declared = declared_rows(&raw, &code);
-    let uncatalogued = uncatalogued_accessors(&code, &declared, file);
-    declared_tables(src_root, file, &raw, declared)
+    let source = source(file);
+    let (raw, code) = (&source.raw, &source.code);
+    let declared = declared_rows(raw, code);
+    let uncatalogued = uncatalogued_accessors(code, &declared, file);
+    declared_tables(src_root, file, raw, declared)
         .into_iter()
         .filter_map(|(mut row, public)| {
             row.accessors
@@ -962,11 +1017,10 @@ fn catalog_rows(src_root: &Path, file: &Path) -> Vec<CatalogRow> {
 
 /// Every `#[table]` row in `file`, catalogued or not, as the Row Loader's dispatch names them.
 fn all_table_rows(src_root: &Path, file: &Path) -> Vec<CatalogRow> {
-    let raw = fs::read_to_string(file)
-        .unwrap_or_else(|e| panic!("build.rs: cannot read {}: {e}", file.display()));
-    let code = strip_comments_and_strings(&raw);
-    let declared = declared_rows(&raw, &code);
-    declared_tables(src_root, file, &raw, declared)
+    let source = source(file);
+    let (raw, code) = (&source.raw, &source.code);
+    let declared = declared_rows(raw, code);
+    declared_tables(src_root, file, raw, declared)
         .into_iter()
         .map(|(row, _)| row)
         .collect()
@@ -1211,10 +1265,11 @@ fn check_facade_reexport(file: &Path, scan_root: &Path, in_package: bool, name: 
     } else {
         return;
     };
-    let content = fs::read_to_string(&facade)
-        .unwrap_or_else(|e| panic!("build.rs: cannot read facade {}: {e}", facade.display()));
-    let stripped = strip_comments_and_strings(&content);
-    let norm: String = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    let norm: String = source(&facade)
+        .code
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     for vis in ["pub use ", "pub(crate) use "] {
         for path_head in [format!("{vis}{sub}::"), format!("{vis}self::{sub}::")] {
             let mut from = 0usize;
@@ -1323,17 +1378,16 @@ fn match_fn_name(rest: &str) -> Option<String> {
 }
 
 fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg: &mut Registries) {
-    let raw = fs::read_to_string(file)
-        .unwrap_or_else(|e| panic!("build.rs: cannot read {}: {e}", file.display()));
+    let source = source(file);
+    let (raw, content) = (&source.raw, &source.code);
     if !registry_file_enabled(
-        &raw,
+        raw,
         std::env::var_os("CARGO_FEATURE_DEBUG_REDUCERS").is_some(),
     ) {
         return;
     }
-    let content = strip_comments_and_strings(&raw);
 
-    scan_marker(&content, file, "character_owned!", |head, line| {
+    scan_marker(content, file, "character_owned!", |head, line| {
         match try_match_character_owned(head) {
             Some((kind, name)) => {
                 check_facade_reexport(file, scan_root, in_package, &name);
@@ -1362,7 +1416,7 @@ fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg:
     });
 
     scan_marker(
-        &content,
+        content,
         file,
         "game_tick_pass!",
         |head, line| match try_match_tick_pass(head) {
@@ -1380,7 +1434,7 @@ fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg:
     );
 
     scan_marker(
-        &content,
+        content,
         file,
         "game_hook!",
         |head, line| match try_match_hook(head) {
@@ -1407,7 +1461,7 @@ fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg:
         },
     );
 
-    scan_marker(&content, file, "game_client_command!", |head, line| {
+    scan_marker(content, file, "game_client_command!", |head, line| {
         match try_match_client_command(head) {
             Some((parse, apply, reply)) => {
                 if !in_package {
@@ -1433,7 +1487,7 @@ fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg:
     });
 
     if let Some(package) = prefix.strip_prefix("crate::pkg_") {
-        for table in table_accessors(&content) {
+        for table in table_accessors(content) {
             reg.package_tables.push((package.to_string(), table));
         }
     }
@@ -1442,15 +1496,15 @@ fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg:
     let mut schedules = if in_package {
         Vec::new()
     } else {
-        scheduled_tables(&raw, &content)
+        scheduled_tables(raw, content)
     };
     if !schedules.is_empty() {
-        let module_cfgs = module_cfgs(scan_root, file, &raw);
+        let module_cfgs = module_cfgs(scan_root, file, raw);
         for table in &mut schedules {
             table.cfgs.splice(0..0, module_cfgs.iter().cloned());
         }
     }
-    scan_marker(&content, file, "virtual_clock_exempt!", |head, line| {
+    scan_marker(content, file, "virtual_clock_exempt!", |head, line| {
         let accessor = head
             .strip_prefix('(')
             .and_then(|rest| leading_ident(rest.trim_start()))
@@ -1473,7 +1527,7 @@ fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg:
     let module = module_path(scan_root, file);
     if !in_package {
         reg.reducers.extend(
-            reducer_names(&content)
+            reducer_names(content)
                 .into_iter()
                 .map(|name| (name, module.clone())),
         );
@@ -1481,7 +1535,7 @@ fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg:
     reg.schedules
         .extend(schedules.into_iter().map(|table| (module.clone(), table)));
 
-    scan_marker(&content, file, "game_package_characters!", |head, line| {
+    scan_marker(content, file, "game_package_characters!", |head, line| {
         match (try_match_tick_pass(head), prefix.strip_prefix("crate::pkg_")) {
             (Some(name), Some(package)) => {
                 check_facade_reexport(file, scan_root, in_package, &name);
@@ -1502,7 +1556,7 @@ fn scan_file(file: &Path, scan_root: &Path, in_package: bool, prefix: &str, reg:
     });
 
     scan_marker(
-        &content,
+        content,
         file,
         "encounter_package!",
         |head, line| match try_match_encounter_package(head) {

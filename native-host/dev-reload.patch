@@ -18,102 +18,169 @@ index 8deff0a..fd8fdff 100644
          .epoch_interruption(true)
          .wasm_backtrace_details(wasmtime::WasmBacktraceDetails::Enable);
 diff --git i/crates/schema/src/auto_migrate.rs w/crates/schema/src/auto_migrate.rs
-index 12acc9c..122a074 100644
+index e53864f..1312a8a 100644
 --- i/crates/schema/src/auto_migrate.rs
 +++ w/crates/schema/src/auto_migrate.rs
-@@ -351,6 +351,12 @@ pub struct ChangeColumnTypeParts {
+@@ -351,6 +351,9 @@ pub struct ChangeColumnTypeParts {
  /// Something that might prevent an automatic migration.
  #[derive(thiserror::Error, Debug, PartialEq, Eq, PartialOrd, Ord)]
  pub enum AutoMigrateError {
-+    #[error("Development reload requires an unchanged Module definition; use a planned update for schema changes")]
-+    DevelopmentSchemaChange,
-+
-+    #[error("Cannot compare Module definitions for development reload: {0}")]
-+    DevelopmentSchemaEncoding(String),
++    #[error("Development reload cannot change {0}, which the running Native Host uses; restart the Host for this change")]
++    DevelopmentHostContract(String),
 +
      #[error("Adding a column {column} to table {table} requires a default value annotation")]
      AddColumn { table: Identifier, column: Identifier },
  
-@@ -494,15 +500,27 @@ pub enum AutoMigrateError {
+@@ -494,13 +497,49 @@ pub enum AutoMigrateError {
      },
  }
  
 -/// Construct a migration plan.
 -/// If `new` has an `__update__` reducer, return a manual migration plan.
 -/// Otherwise, try to plan an automatic migration. This may fail.
-+/// Plan an update; development reload requires an identical Module definition.
++/// Plan an update; development reload also holds the Native Host's contract fixed.
  pub fn ponder_migrate<'def>(old: &'def ModuleDef, new: &'def ModuleDef) -> Result<MigratePlan<'def>> {
 -    // TODO(1.0): Implement this function.
 -    // Currently we only can do automatic migrations.
+-    ponder_auto_migrate(old, new).map(MigratePlan::Auto)
++    let plan = ponder_auto_migrate(old, new)?;
 +    if std::env::var_os("LYRACORE_NATIVE_DEV").is_some_and(|value| value == "1") {
-+        check_development_schema(old, new)?;
++        check_host_contract(&plan)?;
 +    }
-     ponder_auto_migrate(old, new).map(MigratePlan::Auto)
- }
- 
-+fn check_development_schema(old: &ModuleDef, new: &ModuleDef) -> Result<()> {
-+    use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10;
-+
-+    let encode = |definition: &ModuleDef| {
-+        spacetimedb_sats::bsatn::to_vec(&RawModuleDefV10::from(definition.clone()))
-+            .map_err(|error| AutoMigrateError::DevelopmentSchemaEncoding(error.to_string()))
-+    };
-+    if old.raw_module_def_version() != new.raw_module_def_version() || encode(old)? != encode(new)? {
-+        return Err(AutoMigrateError::DevelopmentSchemaChange.into());
-+    }
-+    Ok(())
++    Ok(MigratePlan::Auto(plan))
 +}
 +
++// The Native Host calls only `native_` reducers and reads only `game_native_` tables.
++const HOST_REDUCERS: &str = "native_";
++const HOST_TABLES: &str = "game_native_";
++
++/// Development reload replaces the Module under a running Native Host. The Host encodes reducer
++/// arguments and decodes rows from layouts compiled into it, so those must not change.
++fn check_host_contract(plan: &AutoMigratePlan<'_>) -> Result<()> {
++    // Parameters name their types by position in the typespace, which any new type can shift.
++    let reducers = |definition: &ModuleDef| {
++        let mut reducers: Vec<_> = definition
++            .reducers()
++            .filter(|reducer| reducer.name.local().starts_with(HOST_REDUCERS))
++            .map(|reducer| {
++                let parameters = AlgebraicType::Product(reducer.params.clone());
++                let resolved = definition.typespace().with_type(&parameters).resolve_refs().ok();
++                (reducer.name.local().to_string(), resolved)
++            })
++            .collect();
++        reducers.sort_by(|(a, _), (b, _)| a.cmp(b));
++        reducers
++    };
++    let (old, new) = (reducers(plan.old), reducers(plan.new));
++    if let Some((name, _)) = old
++        .iter()
++        .chain(&new)
++        .find(|reducer| reducer.1.is_none() || !(old.contains(reducer) && new.contains(reducer)))
++    {
++        return Err(AutoMigrateError::DevelopmentHostContract(format!("the reducer `{name}`")).into());
++    }
++    // Every step names the table, index, sequence or constraint it changes.
++    if let Some(step) = plan.steps.iter().find(|step| format!("{step:?}").contains(HOST_TABLES)) {
++        return Err(AutoMigrateError::DevelopmentHostContract(format!("a `{HOST_TABLES}` table ({step:?})")).into());
++    }
++    Ok(())
+ }
+ 
  /// Construct an automatic migration plan, or reject with reasons why automatic migration can't be performed.
- pub fn ponder_auto_migrate<'def>(old: &'def ModuleDef, new: &'def ModuleDef) -> Result<AutoMigratePlan<'def>> {
-     // Both the old and new database definitions have already been validated (this is enforced by the types).
-@@ -1389,6 +1407,51 @@ mod tests {
+@@ -1389,6 +1428,98 @@ mod tests {
              .expect("new_def should be a valid database definition")
      }
  
-+    #[test]
-+    fn development_reload_accepts_an_unchanged_definition() {
-+        let build = |builder: &mut RawModuleDefV9Builder| {
++    fn host_contract(old: &ModuleDef, new: &ModuleDef) -> Result<()> {
++        check_host_contract(&ponder_auto_migrate(old, new)?)
++    }
++
++    fn development_module(extend: impl Fn(&mut RawModuleDefV9Builder)) -> ModuleDef {
++        create_module_def(|builder| {
 +            builder.add_reducer(
 +                "native_world_open",
 +                ProductType::from([("seed", AlgebraicType::U32)]),
 +                None,
 +            );
 +            builder
-+                .build_table_with_new_type("delivery", ProductType::from([("body", AlgebraicType::U8)]), true)
++                .build_table_with_new_type(
++                    "game_native_packet",
++                    ProductType::from([("body", AlgebraicType::U8)]),
++                    true,
++                )
 +                .with_access(TableAccess::Private)
 +                .finish();
-+        };
-+        let old = create_module_def(build);
++            extend(builder);
++        })
++    }
++
++    #[test]
++    fn development_reload_accepts_an_unchanged_definition() {
++        let old = development_module(|_| {});
 +        for _ in 0..20 {
-+            check_development_schema(&old, &create_module_def(build)).unwrap();
++            host_contract(&old, &development_module(|_| {})).unwrap();
 +        }
 +    }
 +
 +    #[test]
-+    fn development_reload_refuses_a_reducer_argument_change() {
-+        let build = |argument| {
-+            create_module_def(|builder| {
-+                builder.add_reducer("native_world_open", ProductType::from([("seed", argument)]), None);
-+            })
-+        };
-+        let old = build(AlgebraicType::U32);
-+        let new = build(AlgebraicType::I32);
-+        assert!(ponder_auto_migrate(&old, &new).is_ok());
-+        assert!(check_development_schema(&old, &new).is_err());
++    fn development_reload_accepts_additions_the_host_does_not_use() {
++        let old = development_module(|builder| {
++            builder.add_reducer("cast", ProductType::from([("spell", AlgebraicType::U32)]), None);
++        });
++        let new = development_module(|builder| {
++            builder.add_reducer("cast", ProductType::from([("spell", AlgebraicType::U64)]), None);
++            builder.add_reducer("heal", ProductType::from([("amount", AlgebraicType::U32)]), None);
++            builder
++                .build_table_with_new_type("game_aura", ProductType::from([("spell", AlgebraicType::U32)]), true)
++                .finish();
++        });
++        host_contract(&old, &new).unwrap();
 +    }
 +
 +    #[test]
-+    fn development_reload_refuses_a_private_table_addition() {
-+        let old = create_module_def(|_| {});
-+        let new = create_module_def(|builder| {
++    fn development_reload_refuses_a_host_reducer_argument_change() {
++        let build = |argument: AlgebraicType| {
++            create_module_def(|builder| {
++                builder.add_reducer("native_world_open", ProductType::from([("seed", argument.clone())]), None);
++            })
++        };
++        let old = build(AlgebraicType::U32);
++        assert!(ponder_auto_migrate(&old, &build(AlgebraicType::I32)).is_ok());
++        assert!(host_contract(&old, &build(AlgebraicType::I32)).is_err());
++        assert!(host_contract(&old, &create_module_def(|_| {})).is_err());
++        assert!(host_contract(&create_module_def(|_| {}), &old).is_err());
++    }
++
++    #[test]
++    fn development_reload_refuses_a_host_table_change() {
++        let old = development_module(|_| {});
++        let without = create_module_def(|builder| {
++            builder.add_reducer(
++                "native_world_open",
++                ProductType::from([("seed", AlgebraicType::U32)]),
++                None,
++            );
++        });
++        assert!(ponder_auto_migrate(&without, &old).is_ok());
++        assert!(host_contract(&without, &old).is_err());
++        let indexed = create_module_def(|builder| {
++            builder.add_reducer(
++                "native_world_open",
++                ProductType::from([("seed", AlgebraicType::U32)]),
++                None,
++            );
 +            builder
-+                .build_table_with_new_type("delivery", ProductType::from([("body", AlgebraicType::U8)]), true)
++                .build_table_with_new_type(
++                    "game_native_packet",
++                    ProductType::from([("body", AlgebraicType::U8)]),
++                    true,
++                )
++                .with_index(btree(0), "game_native_packet_body_idx_btree")
 +                .with_access(TableAccess::Private)
 +                .finish();
 +        });
-+        assert!(ponder_auto_migrate(&old, &new).is_ok());
-+        assert!(check_development_schema(&old, &new).is_err());
++        assert!(ponder_auto_migrate(&old, &indexed).is_ok());
++        assert!(host_contract(&old, &indexed).is_err());
 +    }
 +
      fn outbox_module_def(outbox: Option<(&str, Vec<ColId>, Option<&str>, &str)>) -> ModuleDef {
