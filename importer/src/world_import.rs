@@ -371,8 +371,8 @@ fn build_onkill_reputation(dump: &(impl crate::dump::TableRows + ?Sized)) -> Res
     ))
 }
 
-/// vmangos `LoadReputationSpilloverTemplate`: a template of a faction Faction.dbc lacks is dropped,
-/// and so is a slot that names one.
+/// vmangos `LoadReputationSpilloverTemplate`: a template whose faction, or any related faction it
+/// names, Faction.dbc lacks is dropped whole.
 fn build_reputation_spillover(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
     let factions = parse_table(dump, "faction")?
         .iter()
@@ -381,27 +381,25 @@ fn build_reputation_spillover(dump: &(impl crate::dump::TableRows + ?Sized)) -> 
     let mut rows = Vec::new();
     for source in parse_table(dump, "reputation_spillover_template")?.iter() {
         let faction = source.number::<u32>("faction")?;
-        if !factions.contains(&faction) {
-            continue;
-        }
         let mut row = Row::new().with("faction", faction);
+        let mut known = factions.contains(&faction);
         for slot in 1..=4 {
             let related = source.number::<u32>(&format!("faction{slot}"))?;
-            let (related, rate, max_rank) = if factions.contains(&related) {
-                (
-                    related,
-                    source.number::<f32>(&format!("rate_{slot}"))?,
-                    source.number::<u8>(&format!("rank_{slot}"))?,
-                )
-            } else {
-                (0, 0.0, 0)
-            };
+            known &= related == 0 || factions.contains(&related);
             row = row
                 .with(format!("faction_{slot}"), related)
-                .with(format!("rate_{slot}"), rate)
-                .with(format!("max_rank_{slot}"), max_rank);
+                .with(
+                    format!("rate_{slot}"),
+                    source.number::<f32>(&format!("rate_{slot}"))?,
+                )
+                .with(
+                    format!("max_rank_{slot}"),
+                    source.number::<u8>(&format!("rank_{slot}"))?,
+                );
         }
-        rows.push((faction, row));
+        if known {
+            rows.push((faction, row));
+        }
     }
     rows.sort_by_key(|&(faction, _)| faction);
     eprintln!("reputation spillover: {} factions", rows.len());

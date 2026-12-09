@@ -644,8 +644,9 @@ fn pay_kill(
     }
 }
 
-/// vmangos `ReputationMgr::ModifyReputation`: the faction's `reputation_spillover_template` gives
-/// each related faction its share first, if the Character's rank there allows it, then the faction.
+/// vmangos `ReputationMgr::ModifyReputation`: the faction changes, then its
+/// `reputation_spillover_template` gives each related faction its share, in reputation list order,
+/// if the Character's rank there allows it. vmangos sends the faction itself first.
 fn change_standing(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -653,10 +654,10 @@ fn change_standing(
     amount: i32,
     spillover: bool,
 ) {
+    grant_reputation(ctx, character_guid, faction_id, amount);
     if spillover {
         spill_over(ctx, character_guid, faction_id, amount);
     }
-    grant_reputation(ctx, character_guid, faction_id, amount);
 }
 
 fn spill_over(ctx: &ReducerContext, character_guid: u64, faction_id: u32, amount: i32) {
@@ -668,6 +669,7 @@ fn spill_over(ctx: &ReducerContext, character_guid: u64, faction_id: u32, amount
     else {
         return;
     };
+    // Stands in for the faction checks of the vmangos callers.
     if ctx
         .db
         .game_faction()
@@ -677,7 +679,16 @@ fn spill_over(ctx: &ReducerContext, character_guid: u64, faction_id: u32, amount
     {
         return;
     }
-    for (related, rate, max_rank) in template.slots() {
+    let mut shares: Vec<_> = template
+        .slots()
+        .filter_map(|(related, rate, max_rank)| {
+            let faction = ctx.db.game_faction().faction_id().find(related)?;
+            Some((faction.reputation_index, related, rate, max_rank))
+        })
+        .filter(|&(index, ..)| index >= 0)
+        .collect();
+    shares.sort_by_key(|&(index, ..)| index);
+    for (_, related, rate, max_rank) in shares {
         if reputation(ctx, character_guid, related)
             .is_some_and(|standing| reputation_rank(standing) <= max_rank)
         {
