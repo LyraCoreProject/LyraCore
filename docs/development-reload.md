@@ -1,7 +1,8 @@
 # Development reload
 
-`lyracore dev watch` rebuilds Module code when you save and publishes it to the running Realm. The
-client stays connected.
+`lyracore dev watch` hot-reloads Module code. Save a Rust file and the running Realm has the new
+code while you are still in the game: no restart, no login, and your character stays where it
+stood. You can change a number, look at the result, and change it again, as often as you like.
 
 ## Start it
 
@@ -18,23 +19,24 @@ The first run builds the Native Host and the development WASM. Then:
 Saves that arrive close together are combined. A save during a build starts another build when
 the first finishes.
 
-## How long a reload takes
+## Hot reload
 
-An edit that changes only the bodies of functions builds those functions alone, and the Native
-Host loads them into the Module it runs. No Module is installed and nothing is written to the
-database. The watcher prints `Building N changed function(s)...`, and the reload takes about a
-quarter of a second on a current desktop and half a second on a four-core laptop from 2017.
+Most edits change what functions do: a formula, a condition, a new branch. The watcher builds
+only the functions you changed, and the Native Host loads them into the Module it runs. No Module
+is installed and nothing is written to the database, so the change is there when you look back at
+the game. The watcher prints `Building N changed function(s)...`, and then the time the reload
+took on your machine.
 
-A new helper function is part of the patch when only changed functions of the same file call it.
+A new helper function is part of the same reload when only changed functions of the same file
+call it. A mistake in a changed body comes back as a compiler error just as quickly, and the
+Realm keeps the code it had.
 
-Any other edit builds and publishes the whole Module: about 15 seconds on that desktop, 30 to 40
-on the laptop. The watcher names the reason, such as a changed signature, a new type or a new
-method. A change inside a generic function, a `const` or `async` function and a function with an
-attribute such as `#[inline]` also build whole.
+An edit that changes more than function bodies, such as a signature, a new type or a new method,
+builds and publishes the whole Module. That takes longer, and the client still stays connected.
+The watcher names the reason. A change inside a generic function, a `const` or `async` function
+and a function with an attribute such as `#[inline]` also build whole.
 [The command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#patched-functions)
 has the full list.
-
-A type error in a changed body shows in about a second.
 
 The patched functions are in the Host's memory, and the Module in the database is the last whole
 build. The watcher publishes a whole build of your source when it starts. A Host that restarts
