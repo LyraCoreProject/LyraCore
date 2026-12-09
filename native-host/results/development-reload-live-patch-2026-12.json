@@ -1,0 +1,36 @@
+{
+  "recorded_at": "2026-12-09",
+  "core_base": "50ac74ea8",
+  "cli_revision": "d8ddb73",
+  "machine": "Intel i7-7820HQ, 4 cores, 16 GB, no SHA extensions",
+  "scope": "One local Realm without imported content, started by the real `lyracore dev watch`; no World Session open; no recording",
+  "before": "development-reload-patch-2026-12.json, body_edits: build 1.6 to 2.0 s, publish 3.0 to 3.8 s, about 5 s an edit",
+  "first_whole_build_after_the_host_is_built_seconds": {"build": 3.04, "publish": 19.81},
+  "watch_restart_without_an_edit_seconds": {"build": 4.46, "publish": 0.38},
+  "body_edits": {
+    "edits_to_the_log_line_of_spell_scheduler_tick_auras": [
+      {"build_seconds": 0.95, "install_seconds": 0.12, "save_to_installed_seconds": 1.12, "note": "the first patch after a whole build"},
+      {"build_seconds": 0.32, "install_seconds": 0.15, "save_to_installed_seconds": 0.51},
+      {"build_seconds": 0.33, "install_seconds": 0.17, "save_to_installed_seconds": 0.53},
+      {"build_seconds": 0.39, "install_seconds": 0.13, "save_to_installed_seconds": 0.56},
+      {"build_seconds": 0.33, "install_seconds": 0.16, "save_to_installed_seconds": 0.53}
+    ],
+    "one_edit_each_to_20_functions_chosen_at_random_seconds": "0.52 to 0.71, and two of 0.95 and 1.28; all 20 were built without the linker",
+    "with_the_linker_as_before_and_the_patch_loaded_by_the_host_seconds": "build 2.05 to 2.18, install 0.12 to 0.17",
+    "return_to_the_last_whole_build_seconds": {"build": 0.21, "install": 0.12}
+  },
+  "patched_code_ran": "tick_auras logged the edited text one second after each reload",
+  "a_whole_publish_ends_the_patch": "with a patch installed, the watcher was stopped, the edit reverted and the watcher started again; its whole publish was the installed program, and the patched log line stopped at that publish",
+  "whole_builds": "an edit to a file behind a cfg: build 25.6 to 28.9 s, publish 5.3 to 9.1 s",
+  "cost_of_the_table_and_the_redirects": {
+    "first_compile_of_the_whole_module_seconds": {"before": 13.3, "now": "18 to 19"},
+    "compiled_module_megabytes": {"before": 198, "now": 252},
+    "compile_of_a_patch_milliseconds": 45
+  },
+  "limits": [
+    "One machine, one session; other work shared the machine.",
+    "No World Session was open; native-host/check.py reload was not rerun.",
+    "The cost of the redirect check on reducer time was not measured.",
+    "Imported content, macOS and a real client were not measured."
+  ]
+}
