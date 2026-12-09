@@ -40,10 +40,10 @@ index 9c513a8..efcedf2 100644
      /// Given a cache key hash, retrieves the associated opaque serialized data.
 diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/body_cache.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/body_cache.rs
 new file mode 100644
-index 0000000..bff5287
+index 0000000..d38fd71
 --- /dev/null
 +++ w/.lyracore-patched/wasmtime-internal-cranelift/src/body_cache.rs
-@@ -0,0 +1,396 @@
+@@ -0,0 +1,398 @@
 +//! Compiled functions by their WASM bytes.
 +//!
 +//! Cranelift's incremental cache finds a compiled function by the hash of its IR, so a function
@@ -67,6 +67,8 @@ index 0000000..bff5287
 +//! - the types of the functions it calls: compared on every reuse, see `Body::callees`.
 +//! - element segments and exports, which say which functions may be taken as values: a body
 +//!   that reads either is not remembered.
++//! - an instruction in dead code is validated against the program and not translated, so
++//!   nothing here sees what it names: a body with one is not remembered.
 +//!
 +//! The embedder says which program a compile is of by calling [`register`] around it. Without a
 +//! registration nothing is remembered.
@@ -441,7 +443,7 @@ index 0000000..bff5287
 +    }
 +}
 diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/compiler.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/compiler.rs
-index c0edc72..8ebc0b2 100644
+index c0edc72..83cef10 100644
 --- i/.lyracore-patched/wasmtime-internal-cranelift/src/compiler.rs
 +++ w/.lyracore-patched/wasmtime-internal-cranelift/src/compiler.rs
 @@ -58,6 +58,25 @@ struct CompilerContext {
@@ -547,7 +549,7 @@ index c0edc72..8ebc0b2 100644
  
 +        #[cfg(feature = "incremental-cache")]
 +        if let (Some((environment, key, start)), None, false) =
-+            (remembered, &func_env.state_slot, func_env.reads_elements)
++            (remembered, &func_env.state_slot, func_env.not_reusable)
 +        {
 +            let names = compiler.cx.codegen_context.func.params.user_named_funcs();
 +            let names: Vec<_> = names.values().cloned().collect();
@@ -707,64 +709,65 @@ index c0edc72..8ebc0b2 100644
          if let Some(path) = &self.compiler.clif_dir {
              use std::io::Write;
 diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs
-index 19df091..a91b391 100644
+index 19df091..20627d4 100644
 --- i/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs
 +++ w/.lyracore-patched/wasmtime-internal-cranelift/src/func_environ.rs
-@@ -103,6 +103,9 @@ pub struct FuncEnvironment<'module_environment> {
+@@ -103,6 +103,10 @@ pub struct FuncEnvironment<'module_environment> {
      wasm_func_ty: &'module_environment WasmFuncType,
      sig_ref_to_ty: SecondaryMap<ir::SigRef, Option<&'module_environment WasmFuncType>>,
      needs_gc_heap: bool,
-+    /// Whether the function reads an element segment or takes a function as a value. Such a
-+    /// function is valid only for what the program's element segments and exports declare.
-+    pub(crate) reads_elements: bool,
++    /// Whether the function is valid for more of the program than `body_cache` holds equal: it
++    /// reads an element segment, takes a function as a value, or has an instruction in dead
++    /// code, which is validated and not translated.
++    pub(crate) not_reusable: bool,
      entities: WasmEntities,
  
      /// Translation state at the given point.
-@@ -217,6 +220,7 @@ impl<'module_environment> FuncEnvironment<'module_environment> {
+@@ -217,6 +221,7 @@ impl<'module_environment> FuncEnvironment<'module_environment> {
              wasm_func_ty,
              sig_ref_to_ty: SecondaryMap::default(),
              needs_gc_heap: false,
-+            reads_elements: false,
++            not_reusable: false,
              entities: WasmEntities::default(),
              stacks: FuncTranslationStacks::new(),
  
-@@ -2902,6 +2906,7 @@ impl FuncEnvironment<'_> {
+@@ -2902,6 +2907,7 @@ impl FuncEnvironment<'_> {
          elem_offset: ir::Value,
          len: ir::Value,
      ) -> WasmResult<ir::Value> {
-+        self.reads_elements = true;
++        self.not_reusable = true;
          let libcall = gc::builtins::array_new_elem(self, builder.func)?;
          let vmctx = self.vmctx_val(&mut builder.cursor());
          let interned_type_index = self.module.types[array_type_index].unwrap_module_type_index();
-@@ -2990,6 +2995,7 @@ impl FuncEnvironment<'_> {
+@@ -2990,6 +2996,7 @@ impl FuncEnvironment<'_> {
          elem_offset: ir::Value,
          len: ir::Value,
      ) -> WasmResult<()> {
-+        self.reads_elements = true;
++        self.not_reusable = true;
          let libcall = gc::builtins::array_init_elem(self, builder.func)?;
          let vmctx = self.vmctx_val(&mut builder.cursor());
          let interned_type_index = self.module.types[array_type_index].unwrap_module_type_index();
-@@ -3102,6 +3108,7 @@ impl FuncEnvironment<'_> {
+@@ -3102,6 +3109,7 @@ impl FuncEnvironment<'_> {
          mut pos: cranelift_codegen::cursor::FuncCursor<'_>,
          func_index: FuncIndex,
      ) -> WasmResult<ir::Value> {
-+        self.reads_elements = true;
++        self.not_reusable = true;
          let func_index = pos.ins().iconst(I32, func_index.as_u32() as i64);
          let ref_func = self.builtin_functions.ref_func(&mut pos.func);
          let vmctx = self.vmctx_val(&mut pos);
-@@ -3637,6 +3644,7 @@ impl FuncEnvironment<'_> {
+@@ -3637,6 +3645,7 @@ impl FuncEnvironment<'_> {
          src: ir::Value,
          len: ir::Value,
      ) -> WasmResult<()> {
-+        self.reads_elements = true;
++        self.not_reusable = true;
          let mut pos = builder.cursor();
          let table_init = self.builtin_functions.table_init(&mut pos.func);
          let table_index_arg = pos.ins().iconst(I32, i64::from(table_index.as_u32()));
-@@ -3656,6 +3664,7 @@ impl FuncEnvironment<'_> {
+@@ -3656,6 +3665,7 @@ impl FuncEnvironment<'_> {
      }
  
      pub fn translate_elem_drop(&mut self, mut pos: FuncCursor, elem_index: u32) -> WasmResult<()> {
-+        self.reads_elements = true;
++        self.not_reusable = true;
          let elem_drop = self.builtin_functions.elem_drop(&mut pos.func);
          let elem_index_arg = pos.ins().iconst(I32, elem_index as i64);
          let vmctx = self.vmctx_val(&mut pos);
@@ -781,6 +784,29 @@ index b44e3cd..44e5946 100644
  mod bounds_checks;
  mod builder;
  mod compiler;
+diff --git i/.lyracore-patched/wasmtime-internal-cranelift/src/translate/code_translator.rs w/.lyracore-patched/wasmtime-internal-cranelift/src/translate/code_translator.rs
+index e2dc4b5..c7ba972 100644
+--- i/.lyracore-patched/wasmtime-internal-cranelift/src/translate/code_translator.rs
++++ w/.lyracore-patched/wasmtime-internal-cranelift/src/translate/code_translator.rs
+@@ -3304,6 +3304,18 @@ fn translate_unreachable_operator(
+     environ: &mut FuncEnvironment<'_>,
+ ) -> WasmResult<()> {
+     debug_assert!(!environ.is_reachable());
++    if !matches!(
++        op,
++        Operator::If { .. }
++            | Operator::Loop { .. }
++            | Operator::Block { .. }
++            | Operator::TryTable { .. }
++            | Operator::Else
++            | Operator::End
++    ) {
++        // The validator checks this instruction against the program and nothing below reads it.
++        environ.not_reusable = true;
++    }
+     match *op {
+         Operator::If { blockty } => {
+             // Push a placeholder control stack entry. The if isn't reachable,
 diff --git i/Cargo.lock w/Cargo.lock
 index aab77fe..2b090c0 100644
 --- i/Cargo.lock

@@ -29,6 +29,7 @@
       {"edit": "a function in pvp.rs, new to the patch", "functions_patched": 5, "build_seconds": 1.99, "publish_seconds": 3.04, "save_to_installed_seconds": 5.11},
       {"edit": "gm::set_gm_level again", "functions_patched": 5, "build_seconds": 1.72, "publish_seconds": 3.84, "save_to_installed_seconds": 5.65}
     ],
+    "run_after_the_review_fixes_seconds": [5.02, 4.67, 4.66, 4.81, 5.62],
     "earlier_run_of_13_edits_on_the_same_sources_seconds": "4.70 to 5.51, and one of 6.09",
     "with_the_body_cache_and_a_fixed_function_table": "an edit to a function new to the patch took 7.4 to 7.9 s",
     "publish_of_a_one_byte_change_without_the_watcher_seconds": {"before": "5.8 to 5.9", "with_dev_modules": "5.1 to 5.6", "with_the_body_cache": "2.8 to 3.5"},

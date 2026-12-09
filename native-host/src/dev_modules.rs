@@ -26,13 +26,22 @@ impl DevModules {
     /// `dir` holds the compiled form of the last program between Host runs.
     pub(super) fn new(dir: Option<PathBuf>) -> Self {
         Self {
-            dir,
+            dir: dir.and_then(Self::of_this_build),
             last: Mutex::default(),
         }
     }
 
     fn file(&self, program: &blake3::Hash) -> Option<PathBuf> {
         Some(self.dir.as_ref()?.join(format!("{}.cwasm", program.to_hex())))
+    }
+
+    /// A directory under `dir` for this build of the Host. Wasmtime tells a compiled program of
+    /// another wasmtime version or configuration apart, and not one of a Host whose patches to
+    /// the compiler differ.
+    fn of_this_build(dir: PathBuf) -> Option<PathBuf> {
+        let host = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+        let built = host.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(dir.join(format!("{}-{}", built.as_nanos(), host.len())))
     }
 
     /// The compiled `program`, for `sync` and for `procedures`.
@@ -44,8 +53,8 @@ impl DevModules {
         }
         let file = self.file(&hash);
         let stored = file.as_deref().filter(|file| file.is_file()).and_then(|file| {
-            // SAFETY: the file is this Host's own `Module::serialize` output, renamed into place
-            // only once complete. Wasmtime refuses one written for another build or configuration.
+            // SAFETY: the file is the `Module::serialize` output of this build of the Host, see
+            // `of_this_build`, renamed into place only once complete.
             let load = |engine| unsafe { Module::deserialize_file(engine, file) }.ok();
             Some((load(sync)?, load(procedures)?))
         });
@@ -76,7 +85,7 @@ impl DevModules {
     }
 }
 
-/// Leaves `bytes` at `file` and removes the programs stored before it.
+/// Leaves `bytes` at `file` and removes the programs stored before it, by any build.
 fn store(file: &Path, bytes: &[u8]) {
     let Some(dir) = file.parent() else { return };
     let partial = file.with_extension("partial");
@@ -90,6 +99,14 @@ fn store(file: &Path, bytes: &[u8]) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let other = entry.path();
         if other != file && other.extension().is_some_and(|extension| extension == "cwasm") {
+            let _ = std::fs::remove_file(other);
+        }
+    }
+    // What other builds of the Host stored is of no use to this one.
+    let builds = dir.parent().and_then(|all| std::fs::read_dir(all).ok());
+    for entry in builds.into_iter().flatten().flatten() {
+        let other = entry.path();
+        if other != dir && std::fs::remove_dir_all(&other).is_err() {
             let _ = std::fs::remove_file(other);
         }
     }
