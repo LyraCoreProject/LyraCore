@@ -59,11 +59,12 @@ pub(crate) use control::{
     aura_survives_death, break_auras_on_absorbed_hit, break_auras_on_aura_landed,
     break_auras_on_damage, break_auras_on_leaving, break_auras_on_move, break_auras_on_take_off,
     break_channel, buff_status, cancel_cast_attempt, cannot_react, casting_ms, channel_cancelled,
-    control_status, effect_is_harmful, expire_cast_attempt, fear_source, flees_or_confuses,
-    has_aura, interrupt_cast, interrupt_cast_and_lock, interrupt_on_absorbed_hit,
-    interrupt_on_npc_interaction, is_action_blocked, is_casting_a_spell_movement_ends, is_disarmed,
-    is_fleeing_or_confused, is_immune_to_effect, is_immune_to_spell, is_movement_blocked,
-    is_non_melee_spell_casting, is_rooted, is_self_movement_suppressed, is_stunned,
+    control_status, effect_is_harmful, expire_cast_attempt, fear_source, fleeing_or_confused_by,
+    flees_or_confuses, has_aura, interrupt_cast, interrupt_cast_and_lock,
+    interrupt_on_absorbed_hit, interrupt_on_npc_interaction, is_action_blocked,
+    is_casting_a_spell_movement_ends, is_disarmed, is_fleeing_or_confused, is_immune_to_effect,
+    is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting, is_rooted,
+    is_self_movement_suppressed, is_stunned, prevents_fleeing, prevents_fleeing_aura,
     pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, spell_control,
     spell_is_harmful,
 };
@@ -106,8 +107,9 @@ pub(crate) use spell_modifier::{
     spell_mod, spell_modified_value, ModifiedCast, ModifierCharges,
 };
 pub(crate) use spellbook::{
-    apply_starting_passives, first_rank, forget_spell, knows_spell, learn_from_effect, learn_spell,
-    learn_spell_with_dependents, replace_book_predecessors, strip_spell_auras,
+    active_spells, apply_starting_passives, first_rank, forget_spell, knows_active_spell,
+    knows_spell, learn_from_effect, learn_spell, learn_spell_with_dependents, strip_spell_auras,
+    upgrade_action_buttons,
 };
 
 pub(crate) use tables::{

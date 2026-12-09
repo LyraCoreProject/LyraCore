@@ -233,12 +233,6 @@ symbol = "plan"
 evidence = "Compatibility Manifest quests.flags; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "quests.reputation-spillover-mask full-world 723, alliance-single 338: Per-quest reputation spillover masks are not represented."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest quests.reputation-spillover-mask; conformance/vmangos-port-census/quests.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "quests.start-script full-world 55 of 103, alliance-single not measured: The import keeps an acceptance script only when a placed creature starts the quest and every command translates. 8 are started only by a GameObject and 2 by no placed creature. 45 are refused, most often for a scripted map event (command 61, 22 scripts), an emote that clears an emote state or is targeted (1, 6), a GameObject respawn (9, 4) or a script with no rows (3)."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "compile_script"

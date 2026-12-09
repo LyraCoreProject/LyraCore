@@ -9,7 +9,7 @@ use lyracore_shared::spell::taxonomy::{
 use spacetimedb::ReducerContext;
 
 use super::control::{
-    is_mechanic_immunity_mask, source_aura, SOURCE_AURA_MASK, SOURCE_STATE_IMMUNITY,
+    is_feared, is_mechanic_immunity_mask, source_aura, SOURCE_AURA_MASK, SOURCE_STATE_IMMUNITY,
     SPELL_ATTR_NO_IMMUNITIES,
 };
 use super::formulas::dispel_mask;
@@ -182,9 +182,11 @@ pub(crate) fn caster_is_blocked(
         return true;
     }
     let spells = ctx.db.game_spell();
+    let feared = is_feared(ctx, caster_guid);
     auras_on(ctx, caster_guid)
         .filter(|aura| {
-            aura.eff_kind == A_CONTROL && matches!(aura.eff_p0, M_STUN | M_FEAR | M_POLY)
+            aura.eff_kind == A_CONTROL
+                && (matches!(aura.eff_p0, M_STUN | M_POLY) || (aura.eff_p0 == M_FEAR && feared))
         })
         .any(|aura| {
             !spells

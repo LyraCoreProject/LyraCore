@@ -531,7 +531,7 @@ pub(crate) fn apply_player_login(
     }
 
     if entry == WorldEntry::Login {
-        crate::spell::replace_book_predecessors(ctx, character_guid);
+        crate::spell::upgrade_action_buttons(ctx, character_guid);
         crate::skill::convert_old_riding(ctx, character_guid);
         crate::items::begin_buyback_session(ctx, character_guid);
         crate::combat::sweep_delete_game_character_regeneration(ctx, character_guid);

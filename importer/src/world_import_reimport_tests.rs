@@ -265,6 +265,7 @@ fn a_quests_reimport_replaces_every_quest_row_package_quests_included() {
             over("game_quest_reward_choice", "id", 8_000_001),
             over("game_quest_acceptance", "quest_entry", 8_000_001),
             over("game_quest_availability", "quest_entry", 8_000_001),
+            over("game_quest_no_spillover", "quest_entry", 8_000_001),
             over("game_quest_prerequisite", "id", 8_000_001),
             over("game_creature_quest", "id", 8_000_001),
             over("game_gameobject_quest", "id", 8_000_001),
@@ -331,6 +332,7 @@ fn a_spellmeta_reimport_replaces_proc_events_below_spell_50_000_and_every_other_
         "spellmeta",
         &[
             below("game_spell_proc_event", "spell_id", FIXTURE_SPELL_ID_FLOOR),
+            over("game_spell_book_successor", "spell_id", 14_000_001),
             over("game_spell_chain", "spell_id", 14_000_001),
             over("game_spell_cone", "spell_id", 14_000_001),
             over("game_spell_learn", "id", 14_000_001),

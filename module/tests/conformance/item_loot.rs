@@ -3,7 +3,8 @@ use std::io::Cursor;
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, E_OPEN_LOCK, M_FEAR, M_POLY, M_ROOT, M_STUN, P_MECHANIC, P_RAW, T_SCRIPTED, T_SELF,
+    A_CONTROL, A_FLAG, E_OPEN_LOCK, M_FEAR, M_POLY, M_ROOT, M_STUN, P_FLAG, P_MECHANIC, P_RAW,
+    T_SCRIPTED, T_SELF,
 };
 use lyracore_test_support::{actor, Field, ReducerConnection, Standalone};
 use wow_world_messages::vanilla::{
@@ -59,6 +60,9 @@ const VIRTUAL_START_MICROS: &str = "1800000000000000";
 const CLAM_COPPER: u32 = 37;
 const CHEST_COPPER: u32 = 25;
 const CONTROL_SELF: u32 = 5_093_091;
+const PREVENT_FLEEING_SELF: u32 = 5_093_093;
+// Spell.dbc SPELL_AURA_PREVENTS_FLEEING, as Judgement of Justice carries it.
+const AURA_PREVENTS_FLEEING: i32 = 92;
 // (control class, Spell.dbc source aura); Gouge's source stun imports with the M_POLY class.
 const STUN: (i32, i32) = (M_STUN, 12);
 const FEAR: (i32, i32) = (M_FEAR, 7);
@@ -411,6 +415,40 @@ impl Stage {
         self.shard.assert_call(
             "debug_force_cast",
             &[&self.character.to_string(), &CONTROL_SELF.to_string()],
+        );
+    }
+
+    /// Applies a self-cast Aura that prevents fleeing, as Judgement of Justice does to its target.
+    fn prevent_fleeing(&self) {
+        self.shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &PREVENT_FLEEING_SELF),
+                ("name", &"Loot fixture prevent fleeing"),
+                ("school_mask", &2u8),
+                ("range_yd", &30),
+                ("duration_ms", &600_000u32),
+                ("spell_level", &1),
+            ],
+        );
+        self.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(PREVENT_FLEEING_SELF, 0)),
+                ("spell_id", &PREVENT_FLEEING_SELF),
+                ("effect_index", &0u8),
+                ("kind", &A_FLAG),
+                ("target", &T_SELF),
+                ("p_0_kind", &P_FLAG),
+                ("p_1", &AURA_PREVENTS_FLEEING),
+            ],
+        );
+        self.shard.assert_call(
+            "debug_force_cast",
+            &[
+                &self.character.to_string(),
+                &PREVENT_FLEEING_SELF.to_string(),
+            ],
         );
     }
 
@@ -1257,6 +1295,29 @@ fn a_fear_on_a_character_with_an_emptied_opened_item_open_releases_it() {
     assert!(packets.contains(&release_response(clam)));
     assert_eq!(stage.open_loot(), "0");
     assert_eq!(stage.held(CLAM), 0, "the emptied clam is destroyed");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_fear_on_a_character_that_prevents_fleeing_releases_its_loot_only_when_that_ends() {
+    let mut stage = stage("item-loot-clam-fear-prevented");
+    stage.prevent_fleeing();
+    // vmangos Unit::SetFeared returns before ModConfuseSpell releases loot.
+    stage.control_leaves_window_open(FEAR);
+
+    stage.shard.assert_call(
+        "debug_shed_spell_auras",
+        &[
+            &stage.character.to_string(),
+            &PREVENT_FLEEING_SELF.to_string(),
+        ],
+    );
+
+    assert_eq!(
+        stage.open_loot(),
+        "0",
+        "Aura::HandlePreventFleeing applies the held fear, and ModConfuseSpell releases loot"
+    );
 }
 
 #[test]

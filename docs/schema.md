@@ -75,7 +75,12 @@ template whose choices all weigh 0 keeps what the creature shows, as vmangos
 `Creature::LoadEquipment` does. A script, Package or Operator `equip_swap` replaces what it shows,
 until one of those choices replaces it again. The CREATE of a creature carries the virtual items,
 each item's display with its class, subclass, inventory type and sheath; a change is sent to its
-viewers as a values update.
+viewers as a values update. A creature whose template has the `WIELDS_LOOT` trait (vmangos
+`CAN_WIELD_LOOT`) rolls its body loot whenever it takes its own template's equipment, and shows the
+weapons, shield and ranged weapon of that roll over it. The private `game_creature_wielded_loot`
+keeps the roll until the creature's death hands it out in place of a new roll; a pickpocket
+discards it, so that death rolls again, and the creature's teardown deletes it. A relay's
+`set-equipment` reset and the end of a transform show the template's equipment without a roll.
 
 EventAI keeps the published rule's policy enums fieldless. The private
 `game_creature_ai_script_policy` table holds command-list boundaries and event admission policies,
@@ -770,6 +775,15 @@ is in loot reward reach (`DeathEntitlement::fallen`). A Group is paid only with 
 reach, or with its tagger in reach alive or dead. The payment reads only the creature's Shard, so a
 member whose ghost has moved to another Shard gets nothing, though its Corpse stays.
 
+`game_reputation_spillover` holds each `reputation_spillover_template` row, from the `globals`
+Import Family: up to four related factions, each with a rate and the highest rank at which it still
+takes a share. A kill, a quest or a spell that changes a faction with a row first changes each
+related faction by the change times the rate, cut toward zero, if the Character's rank there before
+the change allows it; the share is not itself spilled over. A kill's team faction and
+`debug_grant_reputation` spill nothing. `game_quest_no_spillover` holds `RewRepSpilloverMask` for a
+quest with a nonzero mask, from the `quests` family: bit `n` keeps reward `n + 1` from spilling
+over. A change reads one template by faction, and a quest turn-in one mask by quest.
+
 ### Honor (`module/src/honor/`)
 
 `game_character_honor` holds one row for each Character with any honor: its rank points, the
@@ -1184,6 +1198,13 @@ by its first rank. Higher ranks take the first rank's rate through `game_spell_c
 `spell_enchant_charges` count: the charges a temporary enchantment spell puts on its item. An absent
 row means no charge limit. It is private. The `spellmeta` dump family loads it, and packages cannot
 claim it.
+
+`game_spell_book_successor` (`module/src/spell/tables.rs`) carries the 5875 client's SkillLineAbility
+forward link, which vmangos reads with `GetSpellBookSuccessorSpellId`: the spell that takes
+`spell_id`'s place in the spellbook. A known spell is inactive while its successor is known. The
+Module stores no flag: an inactive spell stays in `game_player_spell`, so trainers, talents and
+prerequisites still count it as known, and it is left out of `SMSG_INITIAL_SPELLS` and its cast is
+refused. It is private. The `spellmeta` dump family loads it, and packages cannot claim it.
 
 `game_spell_cone` (`module/src/spell/tables.rs`) carries the vmangos `spell_cone` row: the width
 in degrees of a `T_CONE_ENEMY` spell, behind the caster when negative. A cone without a row is 60
@@ -2615,6 +2636,9 @@ to `eff_p1`. The Module reads these by that id:
 - 149 `SPELL_AURA_RESIST_PUSHBACK`: [Interrupt flags](#interrupt-flags).
 - 16 `MOD_STEALTH`, 18 `MOD_INVISIBILITY`, 66 `FEIGN_DEATH` and 93 `MOD_UNATTACKABLE`:
   [Aura interrupt bits](#aura-interrupt-bits).
+- 92 `PREVENTS_FLEEING`: a fear on the unit neither moves nor holds it nor closes its loot window,
+  and it does not flee at low health or for an EventAI flee. When the Aura ends, a fear it held
+  closes the loot window.
 - 156 `MOD_REPUTATION_GAIN` raises every reputation gain, never a loss, by its amount in percent,
   with the fraction of a point as the chance of one point more.
 - 190 `MOD_FACTION_REPUTATION_GAIN` does the same for a kill's gain with the one faction in `p0`.
@@ -2773,15 +2797,10 @@ nothing and the Seal stays. A caster holds one Seal at a time, so a new Seal end
 `A_SEAL` marks only Seal of Righteousness's per-swing holy damage. Judgement of Righteousness, a
 magic Spell, raises the melee ability proc flags, as vmangos `Spell::DoAllEffectOnTarget` gives it.
 
-Seal of Righteousness 21084 succeeds 20154 in the spellbook, through the client's SkillLineAbility
-forward link that vmangos reads with `GetSpellBookSuccessorSpellId`. As a deliberate deviation,
-`game_spell_chain` stores 20154 as the `prev_spell` of 21084, whose row keeps rank 1; vmangos keeps
-20154 out of every spell chain. The importer does this for a link into a vmangos `spell_chain` first
-rank from a spell outside every chain, and 20154 to 21084 is the only one. A rank-1 row's
-`prev_spell` is no prerequisite rank for a trainer or a profile spell. A Character that learns 21084
-forgets 20154 and its action buttons on 20154 switch to 21084, with `SMSG_SUPERCEDED_SPELL`; one
-that already holds both does the same at login, as vmangos does at load. vmangos keeps 20154
-inactive and refuses its cast instead. The other forward links are a known gap in `trainer_offers`.
+Seal of Righteousness 21084 succeeds 20154 in the spellbook through `game_spell_book_successor`, as
+every client SkillLineAbility forward link does. A Character that learns 21084 hears
+`SMSG_SUPERCEDED_SPELL`, keeps 20154 in `game_player_spell` as an inactive spell, and its action
+buttons on 20154 switch to 21084; one that already holds both has the buttons switched at login.
 
 The Judgement of Command dummies import as an `E_TRIGGER` of the spell their base points name, and
 their damage spells carry `CAST_FLAG_JUDGEMENT_OF_COMMAND`: half the base damage unless the target

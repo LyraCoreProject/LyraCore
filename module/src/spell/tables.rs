@@ -492,6 +492,17 @@ pub struct SpellCone {
     pub turn_degrees: i16,
 }
 
+// vmangos SkillLineAbility `forward_spellid`: the spell that takes `spell_id`'s place in the book.
+#[table(
+    accessor = game_spell_book_successor,
+    index(accessor = by_successor, btree(columns = [successor_spell_id]))
+)]
+pub struct SpellBookSuccessor {
+    #[primary_key]
+    pub spell_id: u32,
+    pub successor_spell_id: u32,
+}
+
 #[table(accessor = game_spell_proc_event)]
 pub struct SpellProcEvent {
     #[primary_key]
@@ -595,6 +606,7 @@ pub struct ItemAuraExpiry {
 crate::outside_table_catalog!(
     game_item_aura,
     game_item_aura_expiry,
+    game_spell_book_successor,
     game_spell_cone,
     game_spell_form,
     game_spell_target_position,
@@ -675,14 +687,15 @@ impl Aura {
         crate::threat::taunt_aura_changed(ctx, None, Some(&aura));
         crate::creatures::owner_aura_changed(ctx, &aura, true);
         super::area_aura::record_source(ctx, &aura);
-        if aura.releases_loot() {
+        if aura.releases_loot(ctx) {
             crate::native::loot::close_window(ctx, aura.target_guid);
         }
         aura
     }
 
     /// vmangos releases loot on a stun, fear, confuse, charm or possess Aura and on spell 28410.
-    fn releases_loot(&self) -> bool {
+    /// A fear on a unit that prevents fleeing (Aura 92) holds nothing, so it leaves loot open.
+    fn releases_loot(&self, ctx: &ReducerContext) -> bool {
         use lyracore_shared::spell::taxonomy::{A_CONTROL, M_FEAR, M_STUN};
         const AURA_MOD_POSSESS: i32 = 2;
         const AURA_MOD_CONFUSE: i32 = 5;
@@ -691,7 +704,8 @@ impl Aura {
         const AURA_AOE_CHARM: i32 = 177;
         const CHAINS_OF_KELTHUZAD: u32 = 28410;
         self.eff_kind == A_CONTROL
-            && (matches!(self.eff_p0, M_STUN | M_FEAR)
+            && (self.eff_p0 == M_STUN
+                || (self.eff_p0 == M_FEAR && !super::prevents_fleeing(ctx, self.target_guid))
                 || matches!(
                     self.eff_p1,
                     AURA_MOD_POSSESS | AURA_MOD_CONFUSE | AURA_MOD_CHARM | AURA_MOD_STUN
@@ -768,6 +782,12 @@ impl Aura {
             super::area_aura::deleted(ctx, aura);
             super::ground_area::aura_deleted(ctx, aura.id);
             crate::battleground::aura_removed(ctx, aura.target_guid, aura.spell_id);
+            // vmangos Aura::HandlePreventFleeing gives a held fear back, which releases loot.
+            if super::prevents_fleeing_aura(aura)
+                && super::control::is_feared(ctx, aura.target_guid)
+            {
+                crate::native::loot::close_window(ctx, aura.target_guid);
+            }
         }
         previous
     }
