@@ -550,10 +550,6 @@ fn findings(
             source_entries.contains(&breadcrumb_for) && !quests.entries.contains(&breadcrumb_for),
         );
         add(
-            "quests.reputation-spillover-mask",
-            row.number::<i64>("RewRepSpilloverMask")? != 0,
-        );
-        add(
             "quests.flags",
             row.number::<u32>("QuestFlags")? != 0 || row.number::<u32>("SpecialFlags")? & !3 != 0,
         );
