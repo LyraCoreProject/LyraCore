@@ -87,7 +87,6 @@ pub(crate) fn unlearn_skill(ctx: &ReducerContext, entity: &WorldEntity, skill_li
     for spell_id in abilities {
         forgetting_order(ctx, guid, spell_id, &mut seen, &mut order);
     }
-    crate::spell::strip_spell_auras(ctx, guid, &order);
     for spell_id in order {
         crate::spell::forget_spell(ctx, guid, spell_id);
     }

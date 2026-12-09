@@ -1185,7 +1185,9 @@ forward link, which vmangos reads with `GetSpellBookSuccessorSpellId`: the spell
 `spell_id`'s place in the spellbook. A known spell is inactive while its successor is known. The
 Module stores no flag: an inactive spell stays in `game_player_spell`, so trainers, talents and
 prerequisites still count it as known, and it is left out of `SMSG_INITIAL_SPELLS` and its cast is
-refused. It is private. The `spellmeta` dump family loads it, and packages cannot claim it.
+refused. An inactive passive holds no Aura: learning its successor ends it, and world entry, which
+gives every other known passive its Aura again, skips it. It is private. The `spellmeta` dump
+family loads it, and packages cannot claim it.
 
 `game_spell_cone` (`module/src/spell/tables.rs`) carries the vmangos `spell_cone` row: the width
 in degrees of a `T_CONE_ENEMY` spell, behind the caster when negative. A cone without a row is 60

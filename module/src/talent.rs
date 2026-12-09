@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::{game_character, game_spell, game_spell_effect, game_world_entity, Spell, SpellEffect};
@@ -417,7 +419,7 @@ fn apply_talent_rank(ctx: &ReducerContext, talent: &Talent, guid: u64, rank: u8,
         let rank_spell = talent_rank_spell(talent, rank);
         if rank_spell != 0 {
             if let Some(spell) = ctx.db.game_spell().spell_id().find(rank_spell) {
-                crate::spell::learn_spell(ctx, guid, rank_spell);
+                crate::spell::spellbook::learn_talent_rank(ctx, guid, rank_spell);
                 let stack = if talent.tab_id != 0 { 1 } else { rank };
                 if crate::form::binds_to_forms(ctx, &spell) {
                     crate::form::project_form(ctx, guid);
@@ -444,6 +446,19 @@ fn apply_talent_rank(ctx: &ReducerContext, talent: &Talent, guid: u64, rank: u8,
     if talent.grant_spell_id != 0 && rank == 1 {
         crate::spell::learn_spell(ctx, guid, talent.grant_spell_id);
     }
+}
+
+/// The rank spells of the Character's learned talents, whose Auras `apply_talent_rank` places.
+pub(crate) fn learned_rank_spells(ctx: &ReducerContext, guid: u64) -> HashSet<u32> {
+    let talents = ctx.db.game_talent();
+    ctx.db
+        .game_character_talent()
+        .by_character()
+        .filter(&guid)
+        .filter_map(|learned| Some((talents.talent_id().find(learned.talent_id)?, learned.rank)))
+        .flat_map(|(talent, rank)| (1..=rank).map(move |r| talent_rank_spell(&talent, r)))
+        .filter(|&spell| spell != 0)
+        .collect()
 }
 
 pub(crate) fn apply_learned_talents(ctx: &ReducerContext, guid: u64, level: u32) {

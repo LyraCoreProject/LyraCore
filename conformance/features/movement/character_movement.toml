@@ -31,3 +31,9 @@ description = "A feared or confused Character keeps its Motion Permit, so the Na
 path = "module/src/native/motion_permit.rs"
 symbol = "refresh"
 evidence = "Source reading, not measured. At d9173eca, MovementHandler.cpp WorldSession::HandleMovementOpcodes returns without relaying when GetConfirmedMover() finds no mover or the mover's movespline is not Finalized(), which a fear or confuse keeps running. LyraCore: refresh withdraws the permit through free_mover, which asks spell::is_movement_blocked, and modifiers::holds_in_place matches only stun, root and polymorph; a charmed or possessed Character has no mover of its own and loses the permit. Found in PR 1444."
+
+[[known_gaps]]
+description = "A Character with a Safe Fall Aura takes the fall damage of the full height. vmangos takes the sum of the Character's SPELL_AURA_SAFE_FALL amounts off the fall height before it computes the damage, 17 yd for Safe Fall (1860) and for Feline Grace (20719) in Cat Form. Both are trainer-taught passives whose Aura the Character now holds; 5 spells carry the aura."
+path = "module/src/world.rs"
+symbol = "fall_damage"
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::HandleFall (20842-20850) computes 0.018 * (zDiff - GetTotalAuraModifier(SPELL_AURA_SAFE_FALL)) - 0.2426, and SpellAuras.cpp HandleAuraSafeFall does nothing else. The importer keeps aura 144 as an A_FLAG; world::fall_damage reads only the fall time and the maximum health. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, highest build <= 5875: 5 spells with aura 144, effectBasePoints1 16 for 1860 and 20719."
