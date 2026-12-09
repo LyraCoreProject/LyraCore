@@ -13692,10 +13692,10 @@ symbol = "templates"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultEquipment; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_addon at patch 10."
 
 [[known_gaps]]
-description = "A creature that wields its loot (CAN_WIELD_LOOT, 38 templates and 341 spawns at the pin, 34 of the templates with loot) rolls it as the Reference Server does, except in cases no row at the pin reaches. At the roll a grouped loot row with a team condition is allowed, where the Reference Server, rolling for no team, refuses it: the 34 loot tables hold 62 conditional rows, all ungrouped. A spawn roll with no item and no money is kept, where the Reference Server rolls again at death: every one of the 34 templates has gold_min above 0. A wielder that takes another template or loses its event equipment while dead rolls nothing, where the Reference Server rolls again into its corpse: no spawn of the 38 templates has game_event_creature_data. A spawn whose creature_addon names equipment wields nothing in the Reference Server: none of the 341 does."
+description = "A creature that wields its loot (CAN_WIELD_LOOT, 38 templates and 341 spawns at the pin, 34 of the templates with loot) rolls it as the Reference Server does, except in cases no row at the pin reaches. At the roll a grouped loot row with a team condition is allowed, where the Reference Server, rolling for no team, refuses it: the 34 loot tables hold 62 conditional rows, all ungrouped. A spawn roll with no item and no money is kept, where the Reference Server rolls again at death: every one of the 34 templates has gold_min above 0. A wielder that takes another template or loses its event equipment while dead rolls nothing, where the Reference Server rolls again into its corpse: no spawn of the 38 templates has game_event_creature_data. A spawn whose creature_addon names equipment wields nothing in the Reference Server: none of the 341 does. A creature that spawns dead wields nothing, where the Reference Server rolls its loot: none of the 341 spawns has SPAWN_FLAG_DEAD or health_percent 0."
 path = "module/src/loot/wielded.rs"
 symbol = "roll_wielded_loot"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultEquipment, Creature::GenerateLootForBody, Unit::Kill and LootTemplate::LootGroup::Roll; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template static_flags1 bit 0x80, loot_id and gold_min at each entry's highest patch up to 10, creature rows of patch 10 by id, creature_loot_template rows of patch 10 by condition_id and groupid, game_event_creature_data and creature_addon equipment_id, by query."
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::LoadDefaultEquipment, Creature::GenerateLootForBody, Unit::Kill and LootTemplate::LootGroup::Roll; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template static_flags1 bit 0x80, loot_id and gold_min at each entry's highest patch up to 10, creature rows of patch 10 by id, creature_loot_template rows of patch 10 by condition_id and groupid, game_event_creature_data and creature_addon equipment_id, and the spawns' spawn_flags and health_percent, by query."
 
 [[known_gaps]]
 description = "A creature's virtual equipment is only shown. In the Reference Server a weapon in the off hand makes the creature swing with it, Disarm fails on a creature that holds no weapon, a weapon-percent damage spell from a creature without a weapon deals its flat damage, and a creature's shot shows the projectile of its bow, gun or thrown weapon. A weapon changes neither its damage school, which comes from creature_template.damage_school, nor gives it a ranged auto-attack, in both servers."
@@ -14075,6 +14075,11 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/wielded_loot.rs"
 function = "a_respawned_wielder_rolls_its_loot_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/wielded_loot.rs"
+function = "a_wielder_that_takes_another_template_rolls_that_templates_loot"
 rung = "durable_module"
 
 [[tests]]

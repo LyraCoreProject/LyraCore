@@ -13,8 +13,8 @@ pub struct CreatureWieldedLoot {
     pub drops: Vec<LootDrop>,
 }
 
-/// vmangos `Creature::GenerateLootForBody` with no looter: rolls `creature`'s body loot and keeps it
-/// for its death in place of what it rolled before.
+/// vmangos `Creature::GenerateLootForBody` with no looter: rolls `creature`'s body loot and keeps
+/// it for its death in place of what it rolled before.
 pub(crate) fn roll_wielded_loot(ctx: &ReducerContext, creature: &WorldEntity) -> Vec<LootDrop> {
     let guid = creature.guid;
     let mut conditions = LootConditions::new(ctx, conditions::source_of(guid), &[]);

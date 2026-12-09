@@ -1755,6 +1755,13 @@ empty event table.
 `game_fishing_loot` gain `min_count`, END-appended with default 0, which keeps the stack fixed at
 `count`. Reimport the `items` and `loot` families after the publish.
 
+### Wielded loot migration
+
+`game_creature_wielded_loot` is a new private table, so the publish disconnects no client and needs
+no `debug_repair_after_publish`. Reimport the `creatures` family to give the 38 CAN_WIELD_LOOT
+templates the `WIELDS_LOOT` trait; until then no template carries it. A creature takes the trait as
+it next spawns.
+
 ### World Session end migration
 
 A split Realm adds the `idc_end_world_session` reducer, the `game_world_session_end` outbox, the

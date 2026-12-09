@@ -1,6 +1,6 @@
 mod support;
 
-use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, TEST_WOLF_ENTRY};
+use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, TEST_WOLF_ELDER_ENTRY, TEST_WOLF_ENTRY};
 use lyracore_package_delta::{packed_creature_spawn_guid, packed_spell_effect_id};
 use lyracore_shared::constants::creature_traits::WIELDS_LOOT;
 use lyracore_shared::spell::taxonomy::{E_PICKPOCKET, T_TARGET_ANY};
@@ -10,6 +10,8 @@ const CHARACTER: u64 = 1;
 const VIRTUAL_START_SECS: i64 = 1_800_000_000;
 const PICKPOCKET: u32 = 5_301_100;
 const RESPAWNING_WOLF: u32 = 3_001_001;
+const DRESSED_WOLF: u32 = 3_001_002;
+const FESTIVAL: u32 = 5_301_300;
 
 const AXE: u32 = 5_301_001;
 const SHIELD: u32 = 5_301_002;
@@ -57,19 +59,23 @@ fn realm(name: &str) -> Standalone {
 
 /// The wolf template drops each of `items` every time; `wields` gives it CAN_WIELD_LOOT.
 fn wolf_loot(shard: &Standalone, items: &[u32], wields: bool) {
+    template_loot(shard, TEST_WOLF_ENTRY, items, wields);
+}
+
+fn template_loot(shard: &Standalone, entry: u32, items: &[u32], wields: bool) {
     let traits = if wields { WIELDS_LOOT } else { 0 };
     shard.assert_sql(&format!(
-        "UPDATE game_creature_template SET traits = {traits} WHERE entry = {TEST_WOLF_ENTRY}"
+        "UPDATE game_creature_template SET traits = {traits} WHERE entry = {entry}"
     ));
     shard.assert_sql(&format!(
-        "DELETE FROM game_creature_loot WHERE creature_entry = {TEST_WOLF_ENTRY}"
+        "DELETE FROM game_creature_loot WHERE creature_entry = {entry}"
     ));
-    for (id, item) in (5_301_200u64..).zip(items) {
+    for (id, item) in ((u64::from(entry) << 8)..).zip(items) {
         shard.insert_row(
             "game_creature_loot",
             &[
                 ("id", &id),
-                ("creature_entry", &TEST_WOLF_ENTRY),
+                ("creature_entry", &entry),
                 ("item_entry", item),
                 ("chance_bp", &10_000),
                 ("count", &1),
@@ -194,24 +200,20 @@ fn a_pickpocketed_wielder_keeps_its_weapons_and_rolls_its_body_loot_at_death() {
     assert_eq!(corpse_items(&shard, wolf), [STAFF]);
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_respawned_wielder_rolls_its_loot_again() {
-    let shard = realm("wielded-loot-respawn");
-    wolf_loot(&shard, &[AXE], true);
+/// Imports a wolf spawn far enough from the Character that it engages nothing, and lets it spawn.
+fn world_wolf(shard: &Standalone, low: u32) -> u64 {
     let at = shard.query_rows(&format!(
         "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {CHARACTER}"
     ))[0]
         .clone();
-    let wolf = packed_creature_spawn_guid(TEST_WOLF_ENTRY, RESPAWNING_WOLF);
-    // Far enough from the Character that the wolf engages nothing.
+    let wolf = packed_creature_spawn_guid(TEST_WOLF_ENTRY, low);
     let position = [
         number::<f32>(&at, "x") + 300.0,
         number(&at, "y"),
         number(&at, "z"),
     ];
     load_spawns(
-        &shard,
+        shard,
         "insert",
         &[world_spawn(
             wolf,
@@ -223,6 +225,67 @@ fn a_respawned_wielder_rolls_its_loot_again() {
         )],
     );
     shard.assert_call("debug_advance_roll_batch", &["200"]);
+    wolf
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_wielder_that_takes_another_template_rolls_that_templates_loot() {
+    let shard = realm("wielded-loot-template-change");
+    wolf_loot(&shard, &[AXE], true);
+    template_loot(&shard, TEST_WOLF_ELDER_ENTRY, &[STAFF], true);
+    shard.insert_row(
+        "game_event",
+        &[
+            ("event_entry", &FESTIVAL),
+            ("start_secs", &(VIRTUAL_START_SECS + 86_400)),
+            ("end_secs", &(VIRTUAL_START_SECS + 100_000_000)),
+            ("occurrence_mins", &525_600u32),
+            ("length_mins", &1u32),
+            ("scripted", &false),
+            ("disabled", &false),
+            ("description", &"Fixture festival"),
+        ],
+    );
+    let wolf = packed_creature_spawn_guid(TEST_WOLF_ENTRY, DRESSED_WOLF);
+    shard.insert_row(
+        "game_event_creature_data",
+        &[
+            ("data_id", &1u64),
+            ("spawn_guid", &wolf),
+            ("event_entry", &FESTIVAL),
+            ("creature_entry", &TEST_WOLF_ELDER_ENTRY),
+            ("main_hand", &0u32),
+            ("off_hand", &0u32),
+            ("ranged", &0u32),
+            ("start_spell", &0u32),
+            ("end_spell", &0u32),
+        ],
+    );
+    world_wolf(&shard, DRESSED_WOLF);
+    assert_eq!(shown(&shard, wolf)[0], (AXE, AXE_DISPLAY));
+
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert_eq!(
+        shown(&shard, wolf),
+        [(STAFF, STAFF_DISPLAY), (0, 0), (0, 0)],
+        "as the Elder, the wolf rolls the Elder's loot"
+    );
+
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert_eq!(
+        shown(&shard, wolf),
+        [(AXE, AXE_DISPLAY), (0, 0), (0, 0)],
+        "its own template back, it rolls its own loot again"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_respawned_wielder_rolls_its_loot_again() {
+    let shard = realm("wielded-loot-respawn");
+    wolf_loot(&shard, &[AXE], true);
+    let wolf = world_wolf(&shard, RESPAWNING_WOLF);
     assert_eq!(shown(&shard, wolf)[0], (AXE, AXE_DISPLAY));
 
     wolf_loot(&shard, &[STAFF], true);

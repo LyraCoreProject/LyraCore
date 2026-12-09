@@ -8,6 +8,7 @@ use crate::{
     game_creature_ai_state, game_creature_template, game_encounter_equip, game_item_template,
     game_world_entity,
 };
+use lyracore_shared::item::item_class;
 
 // vmangos `DEFAULT_WORLD_OBJECT_SIZE`, which a display without an addon row keeps.
 const DEFAULT_BOUNDING_RADIUS_YD: f32 = 0.389;
@@ -117,8 +118,6 @@ struct HeldItem {
     inventory_type: u8,
 }
 
-const ITEM_CLASS_WEAPON: u8 = 2;
-
 fn held_item(ctx: &ReducerContext, entry: u32) -> Option<HeldItem> {
     ctx.db
         .game_item_template()
@@ -162,7 +161,7 @@ fn wielded_slots(
             off_hand = item;
             continue;
         }
-        let ranged_fits = item.class == ITEM_CLASS_WEAPON
+        let ranged_fits = item.class == item_class::WEAPON
             && matches!(
                 item.inventory_type,
                 invtype::RANGED | invtype::THROWN | invtype::RANGED_RIGHT
@@ -850,8 +849,7 @@ fn apply_flag_override(flags: u32, bit: u32, override_state: FlagOverride) -> u3
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const ARMOR: u8 = 4;
+    use lyracore_shared::item::item_class::{ARMOR, WEAPON};
 
     fn held(entry: u32, class: u8, inventory_type: u8) -> HeldItem {
         HeldItem {
@@ -862,7 +860,7 @@ mod tests {
     }
 
     fn sword(entry: u32) -> HeldItem {
-        held(entry, ITEM_CLASS_WEAPON, invtype::WEAPON)
+        held(entry, WEAPON, invtype::WEAPON)
     }
 
     const NOTHING: [HeldItem; 3] = [HeldItem {
@@ -873,10 +871,10 @@ mod tests {
 
     #[test]
     fn two_one_handers_take_both_hands_and_a_bow_the_ranged_slot() {
-        let bow = held(3, ITEM_CLASS_WEAPON, invtype::RANGED);
+        let bow = held(3, WEAPON, invtype::RANGED);
         let taken = wielded_slots(
             NOTHING,
-            [sword(1), sword(2), bow, held(4, 2, invtype::RANGED)],
+            [sword(1), sword(2), bow, held(4, WEAPON, invtype::RANGED)],
         );
         assert_eq!(taken, [Some(sword(1)), Some(sword(2)), Some(bow)]);
     }
@@ -891,7 +889,7 @@ mod tests {
 
     #[test]
     fn a_two_hander_needs_an_empty_off_hand_and_then_keeps_it_empty() {
-        let staff = held(6, ITEM_CLASS_WEAPON, invtype::TWO_HAND_WEAPON);
+        let staff = held(6, WEAPON, invtype::TWO_HAND_WEAPON);
         let shield = held(5, ARMOR, invtype::SHIELD);
         let held_off_hand = [HeldItem::default(), shield, HeldItem::default()];
         assert_eq!(wielded_slots(held_off_hand, [staff]), [None; 3]);
@@ -905,7 +903,7 @@ mod tests {
 
     #[test]
     fn only_a_weapon_takes_the_ranged_slot() {
-        let thrown = held(7, ITEM_CLASS_WEAPON, invtype::THROWN);
+        let thrown = held(7, WEAPON, invtype::THROWN);
         let relic = held(8, ARMOR, invtype::RANGED_RIGHT);
         assert_eq!(
             wielded_slots(NOTHING, [relic, thrown]),
