@@ -171,8 +171,8 @@ compiles only the WASM functions that changed, which holds because of three choi
 - The Host keys its function cache with BLAKE3
   ([`dev-reload-speed.patch`](../native-host/dev-reload-speed.patch)). The cache trusts a key match
   without comparing the function, so the key must resist collisions.
-- The Host compiles the Module once and hands the result to its second engine. Outside
-  Development reload it compiles the Module for each engine.
+- The Host hands the compiled Module to its second engine. Outside Development reload the second
+  engine reads it back from the disk cache, which costs a 34 MB read and a decompression.
 
 The recovery window and independent snapshots are in [`retention.rs`](../native-host/src/retention.rs),
 [`retention.patch`](../native-host/retention.patch) and

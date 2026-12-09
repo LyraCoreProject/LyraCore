@@ -40,9 +40,9 @@ opt-level = 1
 debug = 0
 incremental = true
 
-# More units than the Module has functions to place, so rustc merges none of them. A merge is
-# decided again on each build: one edit then moves half the WASM's functions, and the Native Host
-# compiles every function that moved.
+# More units than rustc starts with for the Module, so it merges none of them. A merge is decided
+# again on each build: one edit then moves half the WASM's functions, and the Native Host compiles
+# every function that moved.
 [profile.dev-reload.package.lyracore-module]
 opt-level = 0
 codegen-units = 8192

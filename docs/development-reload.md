@@ -27,7 +27,9 @@ running. `lyracore dev down` stops the Realm and keeps its data.
 - **Code.** Any change to reducer bodies and the functions they call.
 - **Additions the Native Host does not use.** A reload can add a table, an index or a reducer, and
   can change or remove a reducer. When a table changes, the watcher then runs
-  `debug_repair_after_publish`, as `dev up` does, to seed the new table and arm new schedules.
+  `debug_repair_after_publish`, as `dev up` does, to seed the new table and arm its schedule. An
+  edit to seed data or to a schedule's interval changes no table, so it takes effect at the next
+  `dev up`.
 
 ## What it will not reload
 
