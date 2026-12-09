@@ -1166,6 +1166,13 @@ by its first rank. Higher ranks take the first rank's rate through `game_spell_c
 row means no charge limit. It is private. The `spellmeta` dump family loads it, and packages cannot
 claim it.
 
+`game_spell_book_successor` (`module/src/spell/tables.rs`) carries the 5875 client's SkillLineAbility
+forward link, which vmangos reads with `GetSpellBookSuccessorSpellId`: the spell that takes
+`spell_id`'s place in the spellbook. A known spell is inactive while its successor is known. The
+Module stores no flag: an inactive spell stays in `game_player_spell`, so trainers, talents and
+prerequisites still count it as known, and it is left out of `SMSG_INITIAL_SPELLS` and its cast is
+refused. It is private. The `spellmeta` dump family loads it, and packages cannot claim it.
+
 `game_spell_cone` (`module/src/spell/tables.rs`) carries the vmangos `spell_cone` row: the width
 in degrees of a `T_CONE_ENEMY` spell, behind the caster when negative. A cone without a row is 60
 degrees wide. `turn_degrees` turns the cone counterclockwise from the caster's facing: the importer
@@ -2754,15 +2761,10 @@ nothing and the Seal stays. A caster holds one Seal at a time, so a new Seal end
 `A_SEAL` marks only Seal of Righteousness's per-swing holy damage. Judgement of Righteousness, a
 magic Spell, raises the melee ability proc flags, as vmangos `Spell::DoAllEffectOnTarget` gives it.
 
-Seal of Righteousness 21084 succeeds 20154 in the spellbook, through the client's SkillLineAbility
-forward link that vmangos reads with `GetSpellBookSuccessorSpellId`. As a deliberate deviation,
-`game_spell_chain` stores 20154 as the `prev_spell` of 21084, whose row keeps rank 1; vmangos keeps
-20154 out of every spell chain. The importer does this for a link into a vmangos `spell_chain` first
-rank from a spell outside every chain, and 20154 to 21084 is the only one. A rank-1 row's
-`prev_spell` is no prerequisite rank for a trainer or a profile spell. A Character that learns 21084
-forgets 20154 and its action buttons on 20154 switch to 21084, with `SMSG_SUPERCEDED_SPELL`; one
-that already holds both does the same at login, as vmangos does at load. vmangos keeps 20154
-inactive and refuses its cast instead. The other forward links are a known gap in `trainer_offers`.
+Seal of Righteousness 21084 succeeds 20154 in the spellbook through `game_spell_book_successor`, as
+every client SkillLineAbility forward link does. A Character that learns 21084 hears
+`SMSG_SUPERCEDED_SPELL`, keeps 20154 in `game_player_spell` as an inactive spell, and its action
+buttons on 20154 switch to 21084; one that already holds both has the buttons switched at login.
 
 The Judgement of Command dummies import as an `E_TRIGGER` of the spell their base points name, and
 their damage spells carry `CAST_FLAG_JUDGEMENT_OF_COMMAND`: half the base damage unless the target

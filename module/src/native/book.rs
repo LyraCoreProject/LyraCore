@@ -7,7 +7,7 @@ use spacetimedb::ReducerContext;
 use crate::{
     game_world_entity,
     skill::{game_player_skill, PlayerSkill},
-    spell::spellbook::{game_player_spell, game_spell_chain},
+    spell::spellbook::{game_player_spell, BookChange},
     talent::game_character_talent,
 };
 
@@ -63,41 +63,29 @@ pub(crate) fn talent_points(ctx: &ReducerContext, guid: u64, level: u32) {
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
-/// `replaced` is the spell `spell` took the place of in the spellbook.
-pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32, replaced: Option<u32>) {
+pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32, change: &BookChange) {
     if !super::has_world_session(ctx, guid) {
         return;
     }
-    use crate::game_spell;
-    let ranks_stack = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(spell)
-        .is_none_or(|row| {
-            row.attributes & lyracore_shared::spell::taxonomy::SPELL_ATTR_PASSIVE == 0
-                && row.power_type == 0
-        });
-    let previous = replaced.or_else(|| {
-        (!ranks_stack)
-            .then(|| ctx.db.game_spell_chain().spell_id().find(spell))
-            .flatten()
-            .map(|row| row.prev_spell)
-            .filter(|previous| {
-                *previous != 0
-                    && *previous != spell
-                    && crate::spell::knows_spell(ctx, guid, *previous)
+    let messages: Vec<ServerOpcodeMessage> = match change {
+        BookChange::Shown => vec![ServerOpcodeMessage::SMSG_LEARNED_SPELL(
+            codec::build_learned_spell(spell),
+        )],
+        BookChange::Hidden => Vec::new(),
+        BookChange::Replaces(replaced) => replaced
+            .iter()
+            .map(|&(old, new)| {
+                ServerOpcodeMessage::SMSG_SUPERCEDED_SPELL(SMSG_SUPERCEDED_SPELL {
+                    // Build 5875 expects old then new; the generated field names are reversed.
+                    new_spell_id: old as u16,
+                    old_spell_id: new as u16,
+                })
             })
-    });
-    let message = match previous {
-        Some(old) => ServerOpcodeMessage::SMSG_SUPERCEDED_SPELL(SMSG_SUPERCEDED_SPELL {
-            // Build 5875 expects old then new; the generated field names are reversed.
-            new_spell_id: old as u16,
-            old_spell_id: spell as u16,
-        }),
-        None => ServerOpcodeMessage::SMSG_LEARNED_SPELL(codec::build_learned_spell(spell)),
+            .collect(),
     };
-    super::send_to_character(ctx, guid, message, super::EncodeFailure::Panic);
+    for message in messages {
+        super::send_to_character(ctx, guid, message, super::EncodeFailure::Panic);
+    }
     proficiency(ctx, guid);
 }
 

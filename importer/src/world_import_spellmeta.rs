@@ -5,7 +5,8 @@ use super::*;
 pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     let catalogue = spell::source_catalogue(source)?;
     let known = |id: u32| id == 0 || catalogue.ids.contains(&u64::from(id));
-    let mut explicit_rows = std::collections::BTreeMap::new();
+    let mut chains = Vec::new();
+    let mut explicit = BTreeSet::new();
     for row in source.rows("spell_chain")?.iter() {
         let id: u32 = row.number("spell_id")?;
         let previous: u32 = row.number("prev_spell")?;
@@ -16,7 +17,8 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
             id != 0 && [id, previous, first, required].into_iter().all(known),
             "spell_chain {id}: missing spell"
         );
-        explicit_rows.insert(id, (previous, first, rank, required));
+        explicit.insert(id);
+        chains.push(spell_chain(id, previous, first, rank, required));
     }
     let mut links = Vec::new();
     let mut missing_ranks = Vec::new();
@@ -34,18 +36,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
             links.push((id, next));
         }
     }
-    let explicit: BTreeSet<u32> = explicit_rows.keys().copied().collect();
-    for (spell, first) in book_predecessors(&links, &explicit_rows) {
-        if let Some(row) = explicit_rows.get_mut(&first) {
-            row.0 = spell;
-        }
-    }
-    let mut chains: Vec<Row> = explicit_rows
-        .into_iter()
-        .map(|(id, (previous, first, rank, required))| {
-            spell_chain(id, previous, first, rank, required)
-        })
-        .collect();
+    let successors = book_successors(&links)?;
     chains.extend(derived_spell_rank_rows(&links, &explicit)?);
 
     let mut learns = Vec::new();
@@ -118,6 +109,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     let cones = spell_cones(source, known)?;
     let load = |table, rows| TableLoad::new(lyracore_package_delta::SPELLMETA_FAMILY, table, rows);
     let loads = vec![
+        load("game_spell_book_successor", successors),
         load("game_spell_chain", chains),
         load("game_spell_learn", learns),
         load("game_spell_proc_event", procs),
@@ -144,29 +136,28 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     })
 }
 
-/// Deliberate deviation, docs/schema.md#seal-judgements: 20154 becomes 21084's `prev_spell`.
-fn book_predecessors(
-    links: &[(u32, u32)],
-    explicit: &std::collections::BTreeMap<u32, (u32, u32, u8, u32)>,
-) -> Vec<(u32, u32)> {
-    let links: BTreeSet<(u32, u32)> = links.iter().copied().collect();
-    let linked = |spell: u32| {
-        links
-            .iter()
-            .filter(|&&(from, to)| from == spell || to == spell)
-            .count()
-    };
-    links
+/// vmangos `GetSpellBookSuccessorSpellId`: the SkillLineAbility forward link of each spell.
+fn book_successors(links: &[(u32, u32)]) -> Result<Vec<Row>> {
+    let mut successors = std::collections::BTreeMap::new();
+    for &(spell, next) in links
         .iter()
-        .copied()
-        .filter(|&(spell, first)| {
-            !explicit.contains_key(&spell)
-                && linked(spell) == 1
-                && explicit
-                    .get(&first)
-                    .is_some_and(|&(previous, _, rank, _)| previous == 0 && rank == 1)
+        .filter(|&&(spell, next)| spell != 0 && next != 0)
+    {
+        anyhow::ensure!(
+            successors
+                .insert(spell, next)
+                .is_none_or(|seen| seen == next),
+            "skill_line_ability {spell}: more than one forward spell"
+        );
+    }
+    Ok(successors
+        .into_iter()
+        .map(|(spell, next)| {
+            Row::new()
+                .with("spell_id", spell)
+                .with("successor_spell_id", next)
         })
-        .collect()
+        .collect())
 }
 
 /// vmangos `SpellMgr::LoadSpellTargetPositions`: one place for each spell.
@@ -476,6 +467,10 @@ pub(crate) mod tests {
             rows("game_spell_learn"),
             ["id=1,parent_spell=10,learn_spell=20"]
         );
+        assert_eq!(
+            rows("game_spell_book_successor"),
+            ["spell_id=30,successor_spell_id=40"]
+        );
         assert_eq!(rows("game_enchant_proc_rate"), ["spell_id=20,ppm_rate=1.6"]);
         assert_eq!(
             rows("game_spell_enchant_charges"),
@@ -502,31 +497,46 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_book_successor_link_into_a_first_rank_names_the_spell_it_replaces() {
+    fn every_forward_link_is_a_book_successor_even_into_a_first_rank_or_out_of_a_chain() {
         let source = fixture();
         let connection = source.fixture_connection();
         connection
             .execute_batch(
                 "INSERT INTO spell_template VALUES (50,5875,2,0,0,0,0,0),(60,5875,2,0,0,0,0,0);
                  INSERT INTO spell_chain VALUES (60,0,60,1,0,0,5875);
-                 INSERT INTO skill_line_ability VALUES (3,5875,50,60),(4,5875,10,60);",
+                 INSERT INTO skill_line_ability VALUES (3,5875,50,60),(4,5875,10,60),(5,5875,50,60);",
             )
             .unwrap();
         let plan = plan(&source).unwrap();
-        let chains = crate::load::loaded_text(&plan.loads, "game_spell_chain");
-        assert!(
-            chains
-                .iter()
-                .any(|row| row == "spell_id=60,prev_spell=50,first_spell=60,rank=1,req_spell=0"),
-            "Seal of Righteousness 20154 to 21084: {chains:?}"
+        let rows = |table| crate::load::loaded_text(&plan.loads, table);
+        assert_eq!(
+            rows("game_spell_book_successor"),
+            [
+                "spell_id=10,successor_spell_id=60",
+                "spell_id=30,successor_spell_id=40",
+                "spell_id=50,successor_spell_id=60",
+            ],
+            "Seal of Righteousness 20154 to 21084, a spell in a chain, and a repeated link"
         );
+        let chains = rows("game_spell_chain");
         assert!(
             chains
                 .iter()
-                .any(|row| row == "spell_id=10,prev_spell=0,first_spell=10,rank=1,req_spell=0"),
-            "a spell in a chain replaces no first rank: {chains:?}"
+                .any(|row| row == "spell_id=60,prev_spell=0,first_spell=60,rank=1,req_spell=0"),
+            "a link into a first rank leaves its chain row alone: {chains:?}"
         );
         assert!(!chains.iter().any(|row| row.starts_with("spell_id=50,")));
+    }
+
+    #[test]
+    fn a_spell_with_two_forward_spells_fails_the_import() {
+        let source = fixture();
+        source
+            .fixture_connection()
+            .execute("INSERT INTO skill_line_ability VALUES (2,5875,30,20)", [])
+            .unwrap();
+        let error = plan(&source).err().unwrap().to_string();
+        assert_eq!(error, "skill_line_ability 30: more than one forward spell");
     }
 
     #[test]

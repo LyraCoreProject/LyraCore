@@ -492,6 +492,17 @@ pub struct SpellCone {
     pub turn_degrees: i16,
 }
 
+// vmangos SkillLineAbility `forward_spellid`: the spell that takes `spell_id`'s place in the book.
+#[table(
+    accessor = game_spell_book_successor,
+    index(accessor = by_successor, btree(columns = [successor_spell_id]))
+)]
+pub struct SpellBookSuccessor {
+    #[primary_key]
+    pub spell_id: u32,
+    pub successor_spell_id: u32,
+}
+
 #[table(accessor = game_spell_proc_event)]
 pub struct SpellProcEvent {
     #[primary_key]
@@ -595,6 +606,7 @@ pub struct ItemAuraExpiry {
 crate::outside_table_catalog!(
     game_item_aura,
     game_item_aura_expiry,
+    game_spell_book_successor,
     game_spell_cone,
     game_spell_form,
     game_spell_target_position,

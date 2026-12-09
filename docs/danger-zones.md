@@ -1146,10 +1146,10 @@ without disconnecting a client. Nothing more is needed.
 Judgement casts the Judgement its Seal names, and the `spell` Import Family carries the link
 ([Seal Judgements](schema.md#seal-judgements)). The publish changes no schema. Until the `spell`
 reimport, the Judgement of Command dummies stay `E_SCRIPTED`, so Judgement under Seal of Command ends
-the Seal and deals nothing. Until the `spellmeta` reimport, `game_spell_chain` lacks the link from
-Seal of Righteousness 20154 to 21084, so a Paladin keeps 20154 beside 21084, and Judgement under
-20154 deals nothing and keeps the Seal. Reimport both Families with the publish. A Character
-replaces 20154 at its next login after the reimport.
+the Seal and deals nothing. Until the `spellmeta` reimport, `game_spell_book_successor` lacks the link
+from Seal of Righteousness 20154 to 21084, so a Paladin keeps 20154 beside 21084, and Judgement
+under 20154 deals nothing and keeps the Seal. Reimport both Families with the publish. A Character
+stops listing 20154 at its next login after the reimport.
 
 ### Kill and spell reputation migration
 
@@ -1735,6 +1735,15 @@ empty. Reimport `spell` and then `spellmeta` before play resumes: until the `spe
 (targets 24 and 54) and an enemy area around the caster (target 36) keep `T_SCRIPTED` and land as
 they did before; until the `spellmeta` reimport, every cone is 60 degrees wide, none points behind
 and no Shadow Bolt Whirl turns. No repair is needed.
+
+### Spellbook successor migration
+
+No column changes, so the publish disconnects no client. The private `game_spell_book_successor`
+table starts empty. Reimport `spellmeta` before play resumes: until then no earlier rank counts as
+superseded, as before, and Seal of Righteousness 21084 keeps the `prev_spell` of 20154 that an
+older import wrote. No repair is needed: a Character that holds both ranks stops listing the
+earlier one at its next login, and its buttons on it move then. The table holds no Character rows,
+so a Transfer and a Character Migration need nothing.
 
 ### Native Relay events
 

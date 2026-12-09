@@ -106,8 +106,9 @@ pub(crate) use spell_modifier::{
     spell_mod, spell_modified_value, ModifiedCast, ModifierCharges,
 };
 pub(crate) use spellbook::{
-    apply_starting_passives, first_rank, forget_spell, knows_spell, learn_from_effect, learn_spell,
-    learn_spell_with_dependents, replace_book_predecessors, strip_spell_auras,
+    active_spells, apply_starting_passives, first_rank, forget_spell, knows_active_spell,
+    knows_spell, learn_from_effect, learn_spell, learn_spell_with_dependents, strip_spell_auras,
+    upgrade_action_buttons,
 };
 
 pub(crate) use tables::{
