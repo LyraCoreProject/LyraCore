@@ -16,7 +16,7 @@ const DAMAGE_DONE_BUFF: u32 = 5090400;
 // Seal of Righteousness (21084) and the Judgement of Righteousness (20187) its third effect names.
 const SEAL: u32 = 5090401;
 const RIGHTEOUSNESS: u32 = 5090411;
-// Seal of Righteousness 20154, which names no Judgement and which 21084 replaces in the spellbook.
+// Seal of Righteousness 20154, which names no Judgement and whose book successor is 21084.
 const FIRST_SEAL: u32 = 5090412;
 const JUDGEMENT: u32 = 5090402;
 const HOLY_AND_SHADOW: i32 = 2 | 32;
@@ -496,18 +496,13 @@ fn seal(shard: &Standalone, spell_id: u32, family_flags: u64, judgement: u32) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn learning_the_seal_that_succeeds_another_replaces_it_in_the_book_and_on_the_bar() {
+fn learning_the_seal_that_succeeds_another_moves_the_bar_button_to_it() {
     let (shard, wolf) = stage();
     // 20154 has no third effect; base points 0 name no Judgement.
     seal(&shard, FIRST_SEAL, CF_PALADIN_SEALS, 0);
     shard.insert_row(
-        "game_spell_chain",
-        &[
-            ("spell_id", &SEAL),
-            ("prev_spell", &FIRST_SEAL),
-            ("first_spell", &SEAL),
-            ("rank", &1u8),
-        ],
+        "game_spell_book_successor",
+        &[("spell_id", &FIRST_SEAL), ("successor_spell_id", &SEAL)],
     );
     shard.assert_call("debug_learn_spell", &["1", &FIRST_SEAL.to_string()]);
     shard.assert_sql(&format!(
@@ -539,7 +534,11 @@ fn learning_the_seal_that_succeeds_another_replaces_it_in_the_book_and_on_the_ba
             ))
             .len()
     };
-    assert_eq!(known(FIRST_SEAL), 0, "vmangos SMSG_SUPERCEDED_SPELL");
+    assert_eq!(
+        known(FIRST_SEAL),
+        1,
+        "vmangos keeps it as an inactive spell"
+    );
     assert_eq!(known(SEAL), 1);
     assert_eq!(
         shard.query_rows(&format!(

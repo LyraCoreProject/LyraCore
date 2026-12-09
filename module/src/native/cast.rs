@@ -100,7 +100,7 @@ pub(super) fn cast_result(reason: CastRefusalReason) -> u8 {
 }
 
 fn known(ctx: &ReducerContext, guid: u64, spell: u32) -> Result<(), Refusal> {
-    if crate::spell::knows_spell(ctx, guid, spell) {
+    if crate::spell::knows_active_spell(ctx, guid, spell) {
         Ok(())
     } else {
         Err(format!("spell {spell} is not in the caster's spellbook").into())

@@ -259,7 +259,7 @@ fn ready_spell(
     spell_id: u32,
     target_guid: u64,
 ) -> Result<LoadedSpell, CastRefusal> {
-    if caster.is_player() && !knows_spell(ctx, caster.guid, spell_id) {
+    if caster.is_player() && !knows_active_spell(ctx, caster.guid, spell_id) {
         return Err(CastRefusal::new(
             CastRefusalKind::UnlearnedSpell,
             format!("spell {spell_id} is not in the caster's spellbook"),

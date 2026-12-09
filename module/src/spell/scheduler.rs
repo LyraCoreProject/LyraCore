@@ -82,7 +82,7 @@ pub(crate) fn do_cast_spell(
     spell_id: u32,
     target_guid: u64,
 ) -> Result<(), crate::spell::CastGateRefusal> {
-    if !knows_spell(ctx, caster.guid, spell_id) {
+    if !knows_active_spell(ctx, caster.guid, spell_id) {
         return Err(format!("spell {spell_id} is not in the caster's spellbook").into());
     }
     let target = if target_guid == 0 {
@@ -110,7 +110,7 @@ pub(crate) fn apply_cast_spell_at(
     y: f32,
     z: f32,
 ) -> Result<(), crate::spell::CastGateRefusal> {
-    if !knows_spell(ctx, caster.guid, spell_id) {
+    if !knows_active_spell(ctx, caster.guid, spell_id) {
         return Err(format!("spell {spell_id} is not in the caster's spellbook").into());
     }
     if !(x.is_finite() && y.is_finite() && z.is_finite()) {

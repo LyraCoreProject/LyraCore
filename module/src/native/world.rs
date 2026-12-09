@@ -7,7 +7,6 @@ use crate::aoi::game_aoi_grant;
 use crate::character::CharacterDeparture;
 use crate::game_world_entity;
 use crate::skill::game_player_skill;
-use crate::spell::spellbook::game_player_spell;
 
 use super::{
     game_native_player, game_native_world_connection, NativeActive, NativePlayer,
@@ -99,13 +98,7 @@ pub(super) fn enter_character(
     let mut entity = super::view::entity(ctx, &live);
     super::taxi::create_spline(ctx, guid, &mut entity);
     let items = super::view::items(ctx, guid);
-    let learned = ctx
-        .db
-        .game_player_spell()
-        .by_character()
-        .filter(guid)
-        .map(|spell| spell.spell_id)
-        .collect::<Vec<_>>();
+    let learned = crate::spell::active_spells(ctx, guid);
     let skills = ctx
         .db
         .game_player_skill()

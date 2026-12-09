@@ -116,7 +116,7 @@ impl Trainee {
             });
         let previous_rank_missing = chain
             .as_ref()
-            .is_some_and(|chain| lacks(chain.previous_rank()) && !riding_step_held);
+            .is_some_and(|chain| lacks(chain.prev_spell) && !riding_step_held);
         let required_spell_missing = chain.as_ref().is_some_and(|chain| lacks(chain.req_spell));
         let base_required_skill =
             self.skills
@@ -133,7 +133,7 @@ impl Trainee {
             .count();
         Assessment {
             known,
-            previous_spell: chain.as_ref().map_or(0, |chain| chain.previous_rank()),
+            previous_spell: chain.as_ref().map_or(0, |chain| chain.prev_spell),
             required_spell: chain.as_ref().map_or(0, |chain| chain.req_spell),
             gates: OfferingGates {
                 previous_rank_missing,
@@ -545,7 +545,7 @@ pub(crate) fn reconcile_profile_spell(
         admit_profile_spell(ctx, spell_id, actor.class(), actor.level)?;
     }
     if let Some(chain) = ctx.db.game_spell_chain().spell_id().find(spell_id) {
-        let previous = chain.previous_rank();
+        let previous = chain.prev_spell;
         if previous != 0 && !crate::spell::knows_spell(ctx, guid, previous) {
             return Err(crate::actor::ActionRefusal::new(
                 crate::actor::ActionRefusalKind::Prerequisite,

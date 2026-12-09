@@ -1,7 +1,10 @@
+use std::collections::HashSet;
+
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::action_bar::game_player_action;
 use crate::skill::SkillStart;
+use crate::spell::tables::game_spell_book_successor;
 use crate::{game_spell, game_world_entity};
 
 #[table(
@@ -107,47 +110,77 @@ fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
         owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         spell_id,
     });
-    let replaced = replace_book_predecessor(ctx, guid, spell_id);
-    crate::native::book::spell_learned(ctx, guid, spell_id, replaced);
+    let change = book_change(ctx, guid, spell_id);
+    if matches!(change, BookChange::Replaces { .. }) {
+        upgrade_action_buttons(ctx, guid);
+    }
+    crate::native::book::spell_learned(ctx, guid, spell_id, &change);
     crate::skill::grant_lockpicking_on_learn(ctx, guid, spell_id);
     crate::skill::grant_combat_skill_on_learn(ctx, guid, spell_id, start);
 }
 
-/// vmangos `Player::AddSpell`: the spell `spell_id` succeeds leaves the book and the action bar.
-fn replace_book_predecessor(ctx: &ReducerContext, guid: u64, spell_id: u32) -> Option<u32> {
-    let replaced = ctx
-        .db
-        .game_spell_chain()
-        .spell_id()
-        .find(spell_id)
-        .and_then(|chain| chain.book_predecessor())
-        .filter(|&replaced| knows_spell(ctx, guid, replaced))?;
-    let spells = ctx.db.game_player_spell();
-    for row in spells
-        .by_character_spell()
-        .filter((guid, replaced))
-        .collect::<Vec<_>>()
-    {
-        spells.id().delete(row.id);
-    }
-    let actions = ctx.db.game_player_action();
-    for mut action in actions
-        .by_character()
-        .filter(guid)
-        .filter(|action| {
-            action.action_type == crate::action_bar::ACTION_BUTTON_SPELL
-                && action.action == replaced
-        })
-        .collect::<Vec<_>>()
-    {
-        action.action = spell_id;
-        actions.id().update(action);
-    }
-    Some(replaced)
+/// What a learned spell does to the book the client shows.
+pub(crate) enum BookChange {
+    Shown,
+    Hidden,
+    /// The known ranks it succeeds leave the book; `shown` takes their place.
+    Replaces {
+        retired: Vec<u32>,
+        shown: u32,
+    },
 }
 
-/// vmangos `Player::AddSpell` at load: a Character that holds both keeps only the successor.
-pub(crate) fn replace_book_predecessors(ctx: &ReducerContext, guid: u64) {
+/// vmangos `GetSpellBookSuccessorSpellId`: the spell that takes `spell_id`'s place in the book.
+fn book_successor(ctx: &ReducerContext, spell_id: u32) -> Option<u32> {
+    ctx.db
+        .game_spell_book_successor()
+        .spell_id()
+        .find(spell_id)
+        .map(|row| row.successor_spell_id)
+}
+
+const RANKS_FOLLOWED_AT_MOST: u8 = 32;
+
+/// The rank of `spell_id`'s family the book shows: the last successor the Character knows.
+fn shown_rank(ctx: &ReducerContext, guid: u64, spell_id: u32) -> u32 {
+    let mut shown = spell_id;
+    for _ in 0..RANKS_FOLLOWED_AT_MOST {
+        match book_successor(ctx, shown).filter(|&next| knows_spell(ctx, guid, next)) {
+            Some(next) => shown = next,
+            None => break,
+        }
+    }
+    shown
+}
+
+/// vmangos `Player::AddSpell`: a spell is inactive while its book successor is known.
+fn book_change(ctx: &ReducerContext, guid: u64, spell_id: u32) -> BookChange {
+    let shown = shown_rank(ctx, guid, spell_id);
+    let retired: Vec<u32> = ctx
+        .db
+        .game_spell_book_successor()
+        .by_successor()
+        .filter(spell_id)
+        .map(|row| row.spell_id)
+        .filter(|&earlier| knows_spell(ctx, guid, earlier))
+        .collect();
+    if !retired.is_empty() {
+        BookChange::Replaces { retired, shown }
+    } else if shown != spell_id {
+        BookChange::Hidden
+    } else {
+        BookChange::Shown
+    }
+}
+
+/// vmangos `Player::HasActiveSpell`: a known spell whose book successor is unknown.
+pub(crate) fn knows_active_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) -> bool {
+    knows_spell(ctx, guid, spell_id)
+        && !book_successor(ctx, spell_id).is_some_and(|next| knows_spell(ctx, guid, next))
+}
+
+/// vmangos `Player::SendInitialSpells`: the known spells that are not superseded.
+pub(crate) fn active_spells(ctx: &ReducerContext, guid: u64) -> Vec<u32> {
     let known: Vec<u32> = ctx
         .db
         .game_player_spell()
@@ -155,8 +188,27 @@ pub(crate) fn replace_book_predecessors(ctx: &ReducerContext, guid: u64) {
         .filter(guid)
         .map(|row| row.spell_id)
         .collect();
-    for spell_id in known {
-        replace_book_predecessor(ctx, guid, spell_id);
+    let held: HashSet<u32> = known.iter().copied().collect();
+    known
+        .into_iter()
+        .filter(|&spell_id| !book_successor(ctx, spell_id).is_some_and(|next| held.contains(&next)))
+        .collect()
+}
+
+/// A button on a rank the book no longer shows moves to the rank it shows.
+pub(crate) fn upgrade_action_buttons(ctx: &ReducerContext, guid: u64) {
+    let actions = ctx.db.game_player_action();
+    for mut action in actions
+        .by_character()
+        .filter(guid)
+        .filter(|action| action.action_type == crate::action_bar::ACTION_BUTTON_SPELL)
+        .collect::<Vec<_>>()
+    {
+        let shown = shown_rank(ctx, guid, action.action);
+        if shown != action.action {
+            action.action = shown;
+            actions.id().update(action);
+        }
     }
 }
 
@@ -196,23 +248,6 @@ pub struct SpellChain {
     pub first_spell: u32,
     pub rank: u8,
     pub req_spell: u32,
-}
-
-impl SpellChain {
-    /// The rank a Character needs first. A first rank has none.
-    pub(crate) fn previous_rank(&self) -> u32 {
-        if self.rank == 1 {
-            0
-        } else {
-            self.prev_spell
-        }
-    }
-
-    /// The spell a first rank replaces in the spellbook: a deliberate deviation, docs/schema.md.
-    fn book_predecessor(&self) -> Option<u32> {
-        (self.rank == 1 && self.prev_spell != 0 && self.prev_spell != self.spell_id)
-            .then_some(self.prev_spell)
-    }
 }
 
 #[table(accessor = game_spell_learn, index(accessor = by_parent, btree(columns = [parent_spell])))]

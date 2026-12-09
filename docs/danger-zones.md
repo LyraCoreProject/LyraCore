@@ -1746,6 +1746,15 @@ empty. Reimport `spell` and then `spellmeta` before play resumes: until the `spe
 they did before; until the `spellmeta` reimport, every cone is 60 degrees wide, none points behind
 and no Shadow Bolt Whirl turns. No repair is needed.
 
+### Spellbook successor migration
+
+No column changes, so the publish disconnects no client. The private `game_spell_book_successor`
+table starts empty. Reimport `spellmeta` before play resumes. Until then no earlier rank counts as
+superseded, and Seal of Righteousness 21084 keeps the `prev_spell` of 20154 that an older import
+wrote, so trainers and profile spells require 20154 before 21084. No repair is needed: a Character
+that holds both ranks stops listing the earlier one at its next login, and its buttons on it move
+then. The table holds no Character rows, so a Transfer and a Character Migration need nothing.
+
 ### Native Relay events
 
 Combat, spell cast, spell impact, Speech and emote notifications use SpacetimeDB event tables, each
