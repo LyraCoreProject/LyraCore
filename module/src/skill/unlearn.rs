@@ -66,6 +66,11 @@ pub(crate) fn unlearn_skill(ctx: &ReducerContext, entity: &WorldEntity, skill_li
         spacetimedb::log::warn!("character {guid} tried to unlearn skill {skill_line}");
         return;
     }
+    drop_skill(ctx, guid, skill_line);
+}
+
+/// Removes a held skill row with every spell of its skill line and every quest that requires it.
+pub(crate) fn drop_skill(ctx: &ReducerContext, guid: u64, skill_line: u32) {
     let Some(row) = ctx
         .db
         .game_player_skill()

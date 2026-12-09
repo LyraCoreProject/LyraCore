@@ -1,7 +1,7 @@
 schema_version = 1
 id = "trainer_offers"
 system = "trainers"
-scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A trainer neither lists nor sells an offer whose first taught spell is closed to the Character's race or class by its SkillLineAbility rows, or by a SkillRaceClassInfo line that no trainer teaches or whose minimum level the Character has not reached; a purchase attempt answers not enough skill. A spell that a SkillLineAbility forward link names as the successor of a known spell retires it: the client hears SMSG_SUPERCEDED_SPELL, SMSG_INITIAL_SPELLS leaves the retired spell out and its cast is refused, and it stays known to trainers, talents and prerequisites. A button on it moves to the rank shown when the successor is learned or at login (Seal of Righteousness 20154 to 21084). A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
+scope = "A trainer offers spells under their skill and riding requirements. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A mount trainer that names a race serves that race, and any race that is Exalted with the trainer's faction. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A trainer neither lists nor sells an offer whose first taught spell is closed to the Character's race or class by its SkillLineAbility rows, or by a SkillRaceClassInfo line that no trainer teaches or whose minimum level the Character has not reached; a purchase attempt answers not enough skill. A spell that a SkillLineAbility forward link names as the successor of a known spell retires it: the client hears SMSG_SUPERCEDED_SPELL, SMSG_INITIAL_SPELLS leaves the retired spell out and its cast is refused, and it stays known to trainers, talents and prerequisites. A button on it moves to the rank shown when the successor is learned or at login (Seal of Righteousness 20154 to 21084). A login without Riding converts an old racial riding line or a class mount spell to Apprentice Riding, or to Journeyman with an epic mount. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
 requests = []
 replies = []
 dependencies = []
@@ -32,6 +32,15 @@ tests = [
     { path = "module/tests/spellbook_successors.rs", function = "a_later_rank_answers_superseded_and_leaves_the_earlier_rank_known_but_uncastable", rung = "durable_module" },
     { path = "module/tests/spellbook_successors.rs", function = "login_lists_only_the_rank_the_book_shows_and_moves_a_button_off_the_other", rung = "durable_module" },
     { path = "module/tests/spellbook_successors.rs", function = "ranks_in_a_chain_without_a_forward_link_are_both_learned_shown_and_castable", rung = "durable_module" },
+    { path = "module/tests/riding_trainers.rs", function = "a_mount_trainer_naming_a_race_lists_and_sells_only_to_that_race", rung = "durable_module" },
+    { path = "module/tests/riding_trainers.rs", function = "an_exalted_character_of_another_race_is_served_by_a_mount_trainer_naming_a_race", rung = "durable_module" },
+    { path = "module/src/skill/riding.rs", function = "an_old_line_or_a_class_mount_converts_to_apprentice_or_journeyman", rung = "unit" },
+    { path = "module/tests/riding_trainers.rs", function = "an_old_racial_riding_line_becomes_apprentice_riding_at_login", rung = "durable_module" },
+    { path = "module/tests/riding_trainers.rs", function = "a_class_mount_spell_gives_apprentice_riding_at_login", rung = "durable_module" },
+    { path = "module/tests/riding_trainers.rs", function = "an_epic_class_mount_spell_gives_journeyman_riding_at_login", rung = "durable_module" },
+    { path = "module/tests/riding_trainers.rs", function = "a_rank_150_mount_item_in_the_bags_makes_the_converted_riding_journeyman", rung = "durable_module" },
+    { path = "module/tests/riding_trainers.rs", function = "an_epic_mount_without_an_old_line_or_a_class_mount_converts_nothing_at_login", rung = "durable_module" },
+    { path = "module/tests/riding_trainers.rs", function = "a_character_holding_riding_keeps_it_at_login_whatever_mounts_it_knows", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -41,12 +50,6 @@ symbol = "ObjectMgr::LoadTrainers"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "No riding skill is converted at login. vmangos swaps an old racial riding line for Apprentice Riding 33388, or Journeyman 33391 for a holder of a rank 150 mount, and gives the same to a holder of a class mount spell (13819, 5784, 23214, 23161). So a Paladin or Warlock with its class mount has no Riding skill here and cannot use the 103 mount items that ask for it until it buys Riding. The old lines come only from 7 offers on 7 riding trainer templates that have no spawn."
-path = "module/src/skill.rs"
-symbol = "learn_riding"
-evidence = "vmangos Player::UpdateOldRidingSkillToNew at d9173eca3ea08dd985c52dabbcc826898d1d0b77; npc_trainer, creature and item_template in the pinned World Source."
 
 [[known_gaps]]
 description = "The Module does not import spell_area (71 rows for 67 spells). vmangos binds the 5 Ahn'Qiraj Battle Tank spells to area 3428 from it; mount.rs names those spells and map 531 instead. Used outside (4 crystal items), they answer SPELL_FAILED_NO_MOUNTS_ALLOWED, where vmangos answers SPELL_FAILED_REQUIRES_AREA and the client names the zone."
@@ -61,10 +64,10 @@ symbol = "cast_triggered"
 evidence = "vmangos Spell::CheckCast SPELL_AURA_MOUNTED at d9173eca3ea08dd985c52dabbcc826898d1d0b77; Spell.dbc effects at build 5875."
 
 [[known_gaps]]
-description = "A riding trainer serves every race. vmangos turns another race away from a riding trainer that names one, unless the Character is Exalted with the trainer's faction: 15 trainer templates name a race, 8 of them spawned, and the Module imports no trainer_race."
-path = "crates/lyracore-shared/src/trainer.rs"
-symbol = "serves"
-evidence = "vmangos Creature::IsTrainerOf TRAINER_TYPE_MOUNTS at d9173eca3ea08dd985c52dabbcc826898d1d0b77; creature_template trainer_race and creature in the pinned World Source."
+description = "An Operator or Package creature template cannot name the race a mount trainer serves: game_creature_template has no trainer_race column, and game_trainer_race is written only by the trainers import. vmangos reads trainer_race from any creature_template row; 15 source templates name one (8 of them spawned)."
+path = "module/src/trainer.rs"
+symbol = "game_trainer_race"
+evidence = "vmangos Creature::IsTrainerOf TRAINER_TYPE_MOUNTS at d9173eca3ea08dd985c52dabbcc826898d1d0b77; creature_template trainer_type 1 with trainer_race nonzero at each entry's highest patch <= 10, and creature spawns by id, in the pinned World Source."
 
 [[known_gaps]]
 description = "The primary profession limit checks the offer's skill line, not the taught spell: a line-0 wrapper offer, which a Package can add, that teaches a primary first rank skips the limit."
