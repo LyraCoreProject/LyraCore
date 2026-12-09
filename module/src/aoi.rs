@@ -278,11 +278,10 @@ pub(crate) fn objects_changed_for(ctx: &ReducerContext, viewer_guid: u64, object
         match held {
             Some(held) if !sees_object(ctx, &viewer, object) => revoke(ctx, &held),
             None if viewer.contains(object.map_id, object.instance_id, object.cell)
-                && sees_object(ctx, &viewer, object) =>
+                && sees_object(ctx, &viewer, object)
+                && !grant(ctx, viewer_guid, GAME_OBJECT, object.guid, false) =>
             {
-                if !grant(ctx, viewer_guid, GAME_OBJECT, object.guid, false) {
-                    return;
-                }
+                return;
             }
             _ => {}
         }
