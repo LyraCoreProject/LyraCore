@@ -196,7 +196,7 @@ fn stage(shard: &mut Standalone) {
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET godmode = true, health = {HEALTH}, \
+        "UPDATE game_world_entity SET health = {HEALTH}, \
          max_health = {HEALTH} WHERE guid = {PLAYER}"
     ));
 }

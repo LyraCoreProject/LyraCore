@@ -2596,8 +2596,9 @@ to `eff_p1`. The Module reads these by that id:
 - 149 `SPELL_AURA_RESIST_PUSHBACK`: [Interrupt flags](#interrupt-flags).
 - 16 `MOD_STEALTH`, 18 `MOD_INVISIBILITY`, 66 `FEIGN_DEATH` and 93 `MOD_UNATTACKABLE`:
   [Aura interrupt bits](#aura-interrupt-bits).
-- 92 `PREVENTS_FLEEING`: a fear on the unit neither moves nor holds it, and it does not flee at low
-  health or for an EventAI flee.
+- 92 `PREVENTS_FLEEING`: a fear on the unit neither moves nor holds it nor closes its loot window,
+  and it does not flee at low health or for an EventAI flee. When the Aura ends, a fear it held
+  closes the loot window.
 - 156 `MOD_REPUTATION_GAIN` raises every reputation gain, never a loss, by its amount in percent,
   with the fraction of a point as the chance of one point more.
 - 190 `MOD_FACTION_REPUTATION_GAIN` does the same for a kill's gain with the one faction in `p0`.
