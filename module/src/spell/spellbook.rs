@@ -5,8 +5,8 @@ use spacetimedb::{table, Identity, ReducerContext, Table};
 use crate::action_bar::game_player_action;
 use crate::skill::SkillStart;
 use crate::spell::tables::game_spell_book_successor;
-use crate::spell::SPELL_ATTR_PASSIVE;
-use crate::{game_spell, game_world_entity};
+use crate::spell::{KIND_AURA_BIT, SPELL_ATTR_PASSIVE};
+use crate::{game_spell, game_spell_effect, game_world_entity};
 
 #[table(
     accessor = game_player_spell,
@@ -84,10 +84,22 @@ pub(crate) fn apply_known_passives(ctx: &ReducerContext, guid: u64, level: u8) {
         let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
             continue;
         };
-        if spell.attributes & SPELL_ATTR_PASSIVE != 0 && !crate::form::binds_to_forms(ctx, &spell) {
+        if spell.attributes & SPELL_ATTR_PASSIVE != 0
+            && places_auras(ctx, spell_id)
+            && !crate::form::binds_to_forms(ctx, &spell)
+        {
             crate::spell::apply_spell_auras(ctx, spell_id, guid, level, 1);
         }
     }
+}
+
+/// Whether an effect places an Aura: no proficiency, Dual Wield, Parry or riding passive does.
+fn places_auras(ctx: &ReducerContext, spell_id: u32) -> bool {
+    ctx.db
+        .game_spell_effect()
+        .by_spell()
+        .filter(spell_id)
+        .any(|effect| effect.kind & KIND_AURA_BIT != 0)
 }
 
 pub(crate) fn learn_spell(ctx: &ReducerContext, guid: u64, spell_id: u32) {
@@ -153,8 +165,9 @@ fn cast_learned_passive(ctx: &ReducerContext, guid: u64, spell_id: u32, change: 
     };
     if crate::form::binds_to_forms(ctx, &spell) {
         crate::form::project_form(ctx, guid);
-    } else if spell.attributes & SPELL_ATTR_PASSIVE != 0 {
+    } else if spell.attributes & SPELL_ATTR_PASSIVE != 0 && places_auras(ctx, spell_id) {
         crate::spell::apply_spell_auras(ctx, spell_id, guid, unit.level as u8, 1);
+        crate::spell::recompute_sheet(ctx, guid);
     }
 }
 

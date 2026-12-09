@@ -433,7 +433,6 @@ fn apply_talent_rank(ctx: &ReducerContext, talent: &Talent, guid: u64, rank: u8,
                 for &prev in &previous_ranks {
                     crate::spell::forget_spell(ctx, guid, prev);
                 }
-                crate::spell::strip_spell_auras(ctx, guid, &previous_ranks);
                 crate::spell::recompute_sheet(ctx, guid);
             } else {
                 spacetimedb::log::info!(
