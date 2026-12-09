@@ -8,8 +8,8 @@ use lyracore_shared::trainer::{
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{
-    game_character, game_creature_template, game_player_skill, game_spell, game_spell_chain,
-    game_spell_effect, game_world_entity,
+    game_character, game_creature_template, game_faction_template, game_player_skill, game_spell,
+    game_spell_chain, game_spell_effect, game_world_entity,
     skilldata::{game_skill_ability, game_skill_availability, SkillAbility},
     spell::spellbook::game_player_spell,
     WorldEntity,
@@ -43,6 +43,18 @@ pub struct TrainerSpell {
     #[default(0u32)]
     pub required_skill_value: u32,
 }
+
+/// The race a mount trainer names; read docs/schema.md#race-named-mount-trainers.
+#[table(accessor = game_trainer_race)]
+pub struct TrainerRace {
+    #[primary_key]
+    pub trainer_entry: u32,
+    pub race: u8,
+}
+
+crate::outside_table_catalog!(game_trainer_race);
+
+const EXALTED_RANK: u8 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BuyGrant {
@@ -558,6 +570,33 @@ pub(crate) fn reconcile_profile_spell(
     Ok(true)
 }
 
+fn serves_race_of(
+    ctx: &ReducerContext,
+    learner: &WorldEntity,
+    trainer: &WorldEntity,
+    trainer_type: u8,
+) -> bool {
+    if trainer_type != lyracore_shared::trainer::trainer_type::MOUNTS {
+        return true;
+    }
+    let Some(named) = ctx
+        .db
+        .game_trainer_race()
+        .trainer_entry()
+        .find(trainer.entry)
+    else {
+        return true;
+    };
+    lyracore_shared::trainer::serves_race(named.race, learner.race(), || {
+        ctx.db
+            .game_faction_template()
+            .id()
+            .find(trainer.faction_template)
+            .and_then(|template| crate::reputation::reputation(ctx, learner.guid, template.faction))
+            .is_some_and(|standing| crate::reputation::reputation_rank(standing) >= EXALTED_RANK)
+    })
+}
+
 pub(crate) fn validate_trainer_interaction(
     ctx: &ReducerContext,
     caster: &WorldEntity,
@@ -569,16 +608,18 @@ pub(crate) fn validate_trainer_interaction(
         trainer_guid,
         crate::npc_interaction::NpcService::Trainer,
     )?;
-    if ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(trainer.entry)
-        .is_some_and(|t| {
-            !lyracore_shared::trainer::serves(caster.class(), t.trainer_type, t.trainer_class)
-        })
-    {
+    let Some(template) = ctx.db.game_creature_template().entry().find(trainer.entry) else {
+        return Ok(trainer);
+    };
+    if !lyracore_shared::trainer::serves(
+        caster.class(),
+        template.trainer_type,
+        template.trainer_class,
+    ) {
         return Err("trainer does not teach your class".to_string());
+    }
+    if !serves_race_of(ctx, caster, &trainer, template.trainer_type) {
+        return Err("trainer does not teach your race".to_string());
     }
     Ok(trainer)
 }

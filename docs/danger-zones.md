@@ -1591,6 +1591,14 @@ offer then reads as known. Call `debug_repair_after_publish` on every World Shar
 holder of a first learn target the others. Until then such a Paladin cannot buy Seal of
 Righteousness rank 2.
 
+### Trainer race migration
+
+`game_trainer_race` (Row Loader table of the `trainers` family) is a new private table. No column is
+added and no table removed, so World Sessions stay connected, and `debug_repair_after_publish` is
+not needed. Reimport the `trainers` family; until then every mount trainer serves every race. A
+Character without Riding that holds an old racial line or a class mount spell gets Riding at its
+next login, with no reimport.
+
 ### Trainer skill requirement migration
 
 `game_trainer_spell` gains `required_skill` and `required_skill_value`, END-appended with default

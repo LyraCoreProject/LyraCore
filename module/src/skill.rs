@@ -7,7 +7,9 @@ use lyracore_shared::spell::taxonomy::A_MOD_SKILL;
 use crate::skilldata::{game_skill_ability, game_skill_availability, SkillAbility};
 use crate::{game_player_spell, game_world_entity, Aura, WorldEntity};
 
+mod riding;
 mod unlearn;
+pub(crate) use riding::convert_old_riding;
 pub(crate) use unlearn::unlearn_skill;
 
 pub const SKILL_PER_LEVEL: u32 = 5;
