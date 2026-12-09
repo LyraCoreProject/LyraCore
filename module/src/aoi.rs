@@ -253,10 +253,43 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
         return;
     }
     let wanted = nearby_viewers(ctx, object.map_id, object.instance_id, object.cell)
-        .filter(|_| !object.despawned)
+        .filter(|viewer| sees_object(ctx, viewer, object))
         .map(|viewer| viewer.guid)
         .collect();
     replace_subject(ctx, GAME_OBJECT, object.guid, wanted, newly_added);
+}
+
+pub(crate) fn is_viewer(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db.game_aoi_viewer().guid().find(guid).is_some()
+}
+
+/// Decides `objects` again for one viewer alone: a held Grant it no longer sees goes, and an
+/// object in its AOI that it now sees is granted. Other viewers' Grants stay as they are.
+pub(crate) fn objects_changed_for(ctx: &ReducerContext, viewer_guid: u64, objects: &[GameObject]) {
+    let Some(viewer) = ctx.db.game_aoi_viewer().guid().find(viewer_guid) else {
+        return;
+    };
+    let grants = ctx.db.game_aoi_grant();
+    for object in objects {
+        let held = grants
+            .by_viewer()
+            .filter((viewer_guid, GAME_OBJECT, object.guid))
+            .next();
+        match held {
+            Some(held) if !sees_object(ctx, &viewer, object) => revoke(ctx, &held),
+            None if viewer.contains(object.map_id, object.instance_id, object.cell)
+                && sees_object(ctx, &viewer, object)
+                && !grant(ctx, viewer_guid, GAME_OBJECT, object.guid, false) =>
+            {
+                return;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn sees_object(ctx: &ReducerContext, viewer: &AoiViewer, object: &GameObject) -> bool {
+    !object.despawned && crate::hunter_trap::shows_to(ctx, object.guid, viewer.guid)
 }
 
 pub(crate) fn corpse_changed(ctx: &ReducerContext, corpse: &Corpse, newly_added: bool) {
@@ -305,7 +338,7 @@ fn subjects_in(ctx: &ReducerContext, viewer: &AoiViewer, cell: i64, all: bool) -
         .game_gameobject()
         .by_cell()
         .filter(key)
-        .filter(|object| all || !object.despawned);
+        .filter(|object| all || sees_object(ctx, viewer, object));
     let corpses = ctx.db.game_corpse().by_cell().filter(key);
     let dynamic = ctx.db.game_dynamic_object().by_cell().filter(key);
     entities

@@ -1382,6 +1382,13 @@ cache and the nav cell cache, and reads nothing once the last trap goes. Each pa
   `Spell::prepareDataForTriggerSystem` allows a spell a GameObject casts. Its hits that deal no
   damage raise `PROC_FLAG_ON_TRAP_ACTIVATION`, which Entrapment reads.
 
+A placed trap is stealthed, as every Hunter Trap template sets `data9`, which is not imported; its
+object guid in `HUNTER_TRAP_BAND` marks it. An AOI viewer hostile to the owner holds no Grant for
+it unless an Aura of the viewer is aura 19 with misc value 3, Detect Traps, as vmangos
+`GameObject::IsVisibleForInState` hides it; a trap whose owner is gone hides from every viewer.
+Gaining or losing that Aura decides the placed traps again for that viewer alone. A stealthed or invisible unit still springs a trap, as vmangos `CanSeeInWorld` compares only
+world masks.
+
 A trap and its owner are on the Shard that holds the map, so a split Realm needs no Peer Call.
 
 ### GameObject pools
@@ -2617,6 +2624,8 @@ to `eff_p1`. The Module reads these by that id:
 - 149 `SPELL_AURA_RESIST_PUSHBACK`: [Interrupt flags](#interrupt-flags).
 - 16 `MOD_STEALTH`, 18 `MOD_INVISIBILITY`, 66 `FEIGN_DEATH` and 93 `MOD_UNATTACKABLE`:
   [Aura interrupt bits](#aura-interrupt-bits).
+- 19 `MOD_INVISIBILITY_DETECTION` with misc value 3 in `p0`, Detect Traps:
+  [Hunter Traps](#hunter-traps).
 - 92 `PREVENTS_FLEEING`: a fear on the unit neither moves nor holds it nor closes its loot window,
   and it does not flee at low health or for an EventAI flee. When the Aura ends, a fear it held
   closes the loot window.

@@ -394,6 +394,13 @@ pub(crate) fn banded_object_guid(band: u64, character_guid: u64, local_id: u64) 
     (payload < band).then_some(gameobject_guid(band | payload))
 }
 
+/// The `local_id` that `banded_object_guid` put in `guid`; `None` for a guid outside `band`.
+pub(crate) fn banded_local_id(band: u64, guid: u64) -> Option<u64> {
+    let low = lyracore_shared::guid::low(guid);
+    (is_gameobject_guid(guid) && low & !(band - 1) == band)
+        .then(|| (low & (band - 1)) % crate::auth::GUID_RANGE_SIZE)
+}
+
 /// Replaces the template's standalone spawn at its packed guid; keeps an existing template row.
 #[cfg(feature = "debug_reducers")]
 pub(crate) fn spawn_standalone(
@@ -2578,5 +2585,17 @@ mod tests {
         let point = (1 << 40) | 3_998_642;
         assert_eq!(pool_point_id_of(pool_point_guid(point)), Some(point));
         assert_eq!(pool_point_guid(point) & GO_COPY_BAND, 0);
+    }
+
+    #[test]
+    fn a_banded_guid_gives_back_its_local_id_and_no_other_band_does() {
+        let character_guid = 3 * crate::auth::GUID_RANGE_SIZE + 17;
+        let guid = banded_object_guid(HUNTER_TRAP_BAND, character_guid, 42).unwrap();
+        assert_eq!(banded_local_id(HUNTER_TRAP_BAND, guid), Some(42));
+        let ritual = banded_object_guid(RITUAL_BAND, character_guid, 42).unwrap();
+        assert_eq!(banded_local_id(HUNTER_TRAP_BAND, ritual), None);
+        assert_eq!(banded_local_id(HUNTER_TRAP_BAND, gameobject_guid(42)), None);
+        let unit = lyracore_shared::guid::compose(lyracore_shared::guid::UNIT, HUNTER_TRAP_BAND);
+        assert_eq!(banded_local_id(HUNTER_TRAP_BAND, unit), None);
     }
 }

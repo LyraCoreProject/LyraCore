@@ -5,8 +5,9 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::go_type;
 use lyracore_shared::spatial::{grid_cell, grid_cell_id};
 use lyracore_shared::spell::taxonomy::{
-    A_INERT, A_PERIODIC_DAMAGE, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES,
-    E_PLACE_TRAP, P_GAMEOBJECT_ENTRY, T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
+    A_FLAG, A_INERT, A_PERIODIC_DAMAGE, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT,
+    CAST_FLAG_IGNORE_RESISTANCES, E_PLACE_TRAP, P_FLAG, P_GAMEOBJECT_ENTRY, T_AREA_ENEMY, T_SELF,
+    T_TARGET_ENEMY,
 };
 use support::{number, Field, Row, Standalone};
 
@@ -22,6 +23,13 @@ const TRAP_ACTIVATION_PROC: u32 = 5_124_005;
 const TRAP_ACTIVATED: u32 = 5_124_006;
 // vmangos PROC_FLAG_ON_TRAP_ACTIVATION.
 const ON_TRAP_ACTIVATION: u32 = 0x20_0000;
+// A Detect Traps shape: vmangos SPELL_AURA_MOD_INVISIBILITY_DETECTION (19) with misc value 3.
+const DETECT_TRAPS: u32 = 5_124_007;
+const AURA_MOD_INVISIBILITY_DETECTION: i32 = 19;
+const DETECT_TRAP: i32 = 3;
+// The seeded fixture Stealth.
+const STEALTH: u32 = 1784;
+const GAME_OBJECT_LAYER: u8 = 1;
 const SPELL_FAMILY_HUNTER: u8 = 9;
 // vmangos CF_HUNTER_FIRE_TRAP_EFFECTS and CF_HUNTER_FREEZING_TRAP_EFFECT.
 const FIRE_TRAP_EFFECTS: u64 = 0x4;
@@ -175,6 +183,84 @@ fn a_traps_area_reaches_a_unit_the_trap_sees_and_the_hunter_does_not() {
         1,
         "vmangos SpellNotifierCreatureAndPlayer checks sight from the trap that casts"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_placed_trap_shows_to_its_owner_and_a_friend_and_hides_from_an_enemy() {
+    let (shard, _) = stage("hunter-trap-hidden");
+    place_trap(&shard, PLACE_TRAP);
+    let (trap, at) = placed_trap(&shard);
+
+    let friend = character_at(&shard, "Friend", CHARACTER_FACTION, at);
+    let enemy = character_at(&shard, "Enemy", WOLF_FACTION, at);
+    shard.assert_call("debug_register_aoi_viewer", &[&CHARACTER.to_string()]);
+
+    assert!(sees(&shard, CHARACTER, trap), "the owner sees the trap");
+    assert!(
+        sees(&shard, friend, trap),
+        "a unit not hostile to the owner sees it"
+    );
+    assert!(
+        !sees(&shard, enemy, trap),
+        "vmangos GameObject::IsVisibleForInState hides a stealthed trap from a hostile unit"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_enemy_sees_a_placed_trap_while_it_detects_traps() {
+    let (shard, _) = stage("hunter-trap-detected");
+    insert_detect_traps(&shard);
+    let (x, y, _) = position(&shard, CHARACTER);
+    let enemy = character_at(&shard, "Enemy", WOLF_FACTION, (x, y));
+    place_trap(&shard, PLACE_TRAP);
+    let (trap, _) = placed_trap(&shard);
+    assert!(
+        !sees(&shard, enemy, trap),
+        "the trap stays hidden as it is placed"
+    );
+
+    let enemy_guid = enemy.to_string();
+    let detect = DETECT_TRAPS.to_string();
+    shard.assert_call("debug_force_cast_at", &[&enemy_guid, &detect, &enemy_guid]);
+    assert!(
+        sees(&shard, enemy, trap),
+        "vmangos: bit 3 of m_detectInvisibilityMask, Detect Trap, shows a stealthed trap"
+    );
+
+    shard.assert_call("debug_shed_spell_auras", &[&enemy_guid, &detect]);
+    assert!(
+        !sees(&shard, enemy, trap),
+        "the trap hides once detection ends"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_stealthed_enemy_springs_a_trap() {
+    let (shard, wolf) = stage("hunter-trap-stealthed");
+    shard.assert_call(
+        "debug_force_cast",
+        &[&wolf.to_string(), &STEALTH.to_string()],
+    );
+    assert_eq!(
+        auras(&shard, wolf, STEALTH).len(),
+        1,
+        "the wolf is stealthed"
+    );
+    place_trap(&shard, PLACE_TRAP);
+    let (_, at) = placed_trap(&shard);
+
+    move_unit(&shard, wolf, (at.0, at.1));
+    shard.assert_call("debug_advance_roll_batch", &[ONE_PASS_TICKS]);
+
+    assert_eq!(
+        auras(&shard, wolf, TRAP_EFFECT).len(),
+        1,
+        "vmangos HunterTrapTargetSelectorCheck's CanSeeInWorld compares only world masks"
+    );
+    assert_trap_gone(&shard);
 }
 
 fn stage(name: &str) -> (Standalone, u64) {
@@ -360,6 +446,69 @@ fn insert_trap_activation_proc(shard: &Standalone) {
         ],
     );
     assert_eq!(auras(shard, CHARACTER, TRAP_ACTIVATION_PROC).len(), 1);
+}
+
+fn insert_detect_traps(shard: &Standalone) {
+    insert_spell(
+        shard,
+        DETECT_TRAPS,
+        &[("is_negative", &false), ("duration_ms", &600_000)],
+        &[
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_0", &DETECT_TRAP),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &AURA_MOD_INVISIBILITY_DETECTION),
+        ],
+    );
+}
+
+/// A new Character of `faction` at `at` beside the Character, registered as an AOI viewer.
+fn character_at(shard: &Standalone, name: &str, faction: u32, at: (f32, f32)) -> u64 {
+    shard.assert_call(
+        "create_character",
+        &[
+            "1",
+            &format!("\"{name}\""),
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let guid: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_character WHERE name = '{name}'"
+        ))[0],
+        "guid",
+    );
+    shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    let home = shard
+        .query_rows(&format!(
+            "SELECT map_id, instance_id FROM game_world_entity WHERE guid = {CHARACTER}"
+        ))
+        .remove(0);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = {}, instance_id = {}, faction_template = {faction}, \
+         godmode = false WHERE guid = {guid}",
+        home["map_id"], home["instance_id"]
+    ));
+    move_unit(shard, guid, at);
+    shard.assert_call("debug_register_aoi_viewer", &[&guid.to_string()]);
+    guid
+}
+
+fn sees(shard: &Standalone, viewer: u64, object: u64) -> bool {
+    !shard
+        .query_rows(&format!(
+            "SELECT id FROM game_aoi_grant WHERE viewer_guid = {viewer} \
+             AND layer = {GAME_OBJECT_LAYER} AND entity_guid = {object}"
+        ))
+        .is_empty()
 }
 
 fn trap_activations(shard: &Standalone) -> u32 {
