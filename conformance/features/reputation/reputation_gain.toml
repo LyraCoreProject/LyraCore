@@ -1,14 +1,14 @@
 schema_version = 1
 id = "reputation_gain"
 system = "reputation"
-scope = "A quest, a battleground, a creature kill or a spell changes a Character's standing with a faction. The two reputation gain Auras raise a gain; a grey kill and a quest below the Character's level lower it."
+scope = "A quest, a battleground, a creature kill or a spell changes a Character's standing with a faction and, by reputation_spillover_template, with up to four related factions. The two reputation gain Auras raise a gain; a grey kill and a quest below the Character's level lower it; a quest's spillover mask keeps a reward from spilling over."
 requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
-prerequisites = ["The `globals` Import Family has loaded game_creature_onkill_reputation; before it a kill changes no reputation.", "The `spell` Import Family has been reimported, so reputation effects have a handler; before it they do nothing and Cenarion Favor raises nothing."]
+prerequisites = ["The `globals` Import Family has loaded game_creature_onkill_reputation; before it a kill changes no reputation.", "The `spell` Import Family has been reimported, so reputation effects have a handler; before it they do nothing and Cenarion Favor raises nothing.", "The `globals` Import Family has loaded game_reputation_spillover and the `quests` family game_quest_no_spillover; before them nothing spills over."]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -41,6 +41,26 @@ rung = "unit"
 [[tests]]
 path = "importer/src/world_import_source_tests.rs"
 function = "on_kill_reputation_takes_the_latest_patch_and_names_the_team_award_faction"
+rung = "unit"
+
+[[tests]]
+path = "module/src/reputation.rs"
+function = "a_spilled_share_is_cut_toward_zero"
+rung = "unit"
+
+[[tests]]
+path = "module/src/reputation.rs"
+function = "a_quest_mask_bit_keeps_that_reward_from_spilling_over"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_source_tests.rs"
+function = "a_reputation_spillover_template_naming_a_faction_faction_dbc_lacks_is_dropped_whole"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_quests_tests.rs"
+function = "named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells"
 rung = "unit"
 
 [[tests]]
@@ -79,15 +99,35 @@ function = "a_reputation_spell_takes_the_general_gain_aura_only_and_its_loss_non
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "a_kill_spills_a_share_over_to_each_related_faction_whose_rank_allows_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "a_reputation_spell_spills_over_and_the_debug_grant_does_not"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/conformance/quest_turn_in.rs"
 function = "quest_reputation_falls_with_the_level_above_the_quest_and_a_loss_does_not"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "quest_reputation_spills_over_to_the_related_factions"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "a_quest_spillover_mask_bit_keeps_that_reward_from_spilling_over"
+rung = "durable_module"
+
 [[known_gaps]]
-description = "No reputation spills over to related factions. vmangos ReputationMgr::SetReputation also changes up to four other factions by a rate from reputation_spillover_template. 7 factions have a template at build 5875; 124 creatures with on-kill reputation, 7 reputation spells and 286 quests that allow spillover change one of them."
-path = "module/src/reputation.rs"
-symbol = "grant_reputation"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ReputationMgr.cpp ReputationMgr::SetReputation; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 reputation_spillover_template, creature_onkill_reputation and quest_template at patch 10, spell_template at build 5875"
+description = "A spill sends a separate SMSG_SET_FACTION_STANDING for each faction it changes, the faction itself first and the related factions after it in reputation list order; vmangos ReputationMgr::SendState sends them in one packet."
+path = "module/src/native/reputation.rs"
+symbol = "changed"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ReputationMgr.cpp ReputationMgr::SendState and ReputationMgr::SetReputation; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 reputation_spillover_template"
 
 [[known_gaps]]
 description = "A Group member more than 74 yards from the death of a creature with CREATURE_STATIC_FLAG_CORPSE_RAID in a dungeon gets no kill reputation; vmangos pays every member in the instance. LyraCore does not import the flag. 13 of the 640 creatures with on-kill reputation carry it and spawn on a non-raid dungeon map."

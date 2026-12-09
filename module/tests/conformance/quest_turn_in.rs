@@ -871,6 +871,76 @@ fn quest_reputation_falls_with_the_level_above_the_quest_and_a_loss_does_not() {
     assert_eq!(fixture_standings(&shard, guid), [(9201, 80), (9202, -50)]);
 }
 
+/// Factions 9301 and 9304 spill half of a change over to 9302 and 9305, and 9301 a quarter to 9303.
+fn stage_spillover(shard: &Standalone) {
+    for (slot, faction) in [9301, 9302, 9303, 9304, 9305].into_iter().enumerate() {
+        shard.insert_row(
+            "game_faction",
+            &[
+                ("faction_id", &faction),
+                ("reputation_index", &(30 + slot as i32)),
+            ],
+        );
+    }
+    for (faction, related, rate, quarter) in
+        [(9301, 9302, 0.5f32, Some(9303)), (9304, 9305, 0.5, None)]
+    {
+        shard.insert_row(
+            "game_reputation_spillover",
+            &[
+                ("faction", &faction),
+                ("faction_1", &related),
+                ("rate_1", &rate),
+                ("max_rank_1", &7),
+                ("faction_2", &quarter.unwrap_or(0)),
+                ("rate_2", &0.25f32),
+                ("max_rank_2", &7),
+            ],
+        );
+    }
+    for (slot, (faction, value)) in [(9301, 100), (9304, 80)].into_iter().enumerate() {
+        shard.assert_sql(&format!(
+            "UPDATE game_quest_template SET rew_rep_faction_{n} = {faction}, rew_rep_value_{n} = {value} WHERE entry = {QUEST}",
+            n = slot + 1
+        ));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn quest_reputation_spills_over_to_the_related_factions() {
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-spillover");
+    stage_spillover(&shard);
+    grant_quest(&shard, guid, QUEST);
+
+    choose_reward(&mut connection, giver);
+
+    assert_eq!(
+        fixture_standings(&shard, guid),
+        [(9301, 100), (9302, 50), (9303, 25), (9304, 80), (9305, 40)]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_spillover_mask_bit_keeps_that_reward_from_spilling_over() {
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-spillover-mask");
+    stage_spillover(&shard);
+    shard.insert_row(
+        "game_quest_no_spillover",
+        &[("quest_entry", &QUEST), ("reward_mask", &1)],
+    );
+    grant_quest(&shard, guid, QUEST);
+
+    choose_reward(&mut connection, giver);
+
+    assert_eq!(
+        fixture_standings(&shard, guid),
+        [(9301, 100), (9304, 80), (9305, 40)],
+        "the first reward spills nowhere and the second still does"
+    );
+}
+
 /// The standings with the factions a test inserted above 9100, by faction.
 fn fixture_standings(shard: &Standalone, guid: u64) -> Vec<(u32, i32)> {
     let mut granted: Vec<(u32, i32)> = shard

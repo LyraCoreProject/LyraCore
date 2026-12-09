@@ -770,6 +770,15 @@ is in loot reward reach (`DeathEntitlement::fallen`). A Group is paid only with 
 reach, or with its tagger in reach alive or dead. The payment reads only the creature's Shard, so a
 member whose ghost has moved to another Shard gets nothing, though its Corpse stays.
 
+`game_reputation_spillover` holds each `reputation_spillover_template` row, from the `globals`
+Import Family: up to four related factions, each with a rate and the highest rank at which it still
+takes a share. A kill, a quest or a spell that changes a faction with a row first changes each
+related faction by the change times the rate, cut toward zero, if the Character's rank there before
+the change allows it; the share is not itself spilled over. A kill's team faction and
+`debug_grant_reputation` spill nothing. `game_quest_no_spillover` holds `RewRepSpilloverMask` for a
+quest with a nonzero mask, from the `quests` family: bit `n` keeps reward `n + 1` from spilling
+over. A change reads one template by faction, and a quest turn-in one mask by quest.
+
 ### Honor (`module/src/honor/`)
 
 `game_character_honor` holds one row for each Character with any honor: its rank points, the
@@ -2605,6 +2614,9 @@ to `eff_p1`. The Module reads these by that id:
   [Aura interrupt bits](#aura-interrupt-bits).
 - 19 `MOD_INVISIBILITY_DETECTION` with misc value 3 in `p0`, Detect Traps:
   [Hunter Traps](#hunter-traps).
+- 92 `PREVENTS_FLEEING`: a fear on the unit neither moves nor holds it nor closes its loot window,
+  and it does not flee at low health or for an EventAI flee. When the Aura ends, a fear it held
+  closes the loot window.
 - 156 `MOD_REPUTATION_GAIN` raises every reputation gain, never a loss, by its amount in percent,
   with the fraction of a point as the chance of one point more.
 - 190 `MOD_FACTION_REPUTATION_GAIN` does the same for a kill's gain with the one faction in `p0`.
