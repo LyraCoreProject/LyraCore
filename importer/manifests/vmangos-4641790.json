@@ -3186,6 +3186,28 @@
       },
       "locked_rows": 10231
     },
+    "reputation_spillover_template": {
+      "columns": {
+        "integer": [
+          "faction",
+          "faction1",
+          "faction2",
+          "faction3",
+          "faction4",
+          "rank_1",
+          "rank_2",
+          "rank_3",
+          "rank_4"
+        ],
+        "real": [
+          "rate_1",
+          "rate_2",
+          "rate_3",
+          "rate_4"
+        ]
+      },
+      "locked_rows": 7
+    },
     "skill_line_ability": {
       "columns": {
         "integer": [

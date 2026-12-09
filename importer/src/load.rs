@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     /// Every (Import Family, table) `load_rows` takes.
-    const LOADED: [(&str, &str); 140] = [
+    const LOADED: [(&str, &str); 142] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1124,6 +1124,7 @@ mod tests {
         ("globals", "game_crit_per_agility"),
         ("globals", "game_graveyard_zone"),
         ("globals", "game_level_stats"),
+        ("globals", "game_reputation_spillover"),
         ("globals", "game_start_item"),
         ("globals", "game_start_position"),
         ("globals", "game_tavern_area_trigger"),
@@ -1164,6 +1165,7 @@ mod tests {
         ("quests", "game_quest_cast_objective"),
         ("quests", "game_quest_emote"),
         ("quests", "game_quest_flags"),
+        ("quests", "game_quest_no_spillover"),
         ("quests", "game_quest_objective"),
         ("quests", "game_quest_prerequisite"),
         ("quests", "game_quest_reward_choice"),

@@ -28,7 +28,7 @@ use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
 use crate::creatures::population::{
     game_creature_population, game_creature_population_member, game_creature_population_selection,
 };
-use crate::faction::game_creature_onkill_reputation;
+use crate::faction::{game_creature_onkill_reputation, game_reputation_spillover};
 use crate::form::tables::{game_form, game_form_spell};
 use crate::game_events::mail::game_event_mail;
 use crate::game_events::{
@@ -50,7 +50,7 @@ use crate::meeting_stone::game_meeting_stone;
 use crate::operator_content::spells::game_operator_spell_source;
 use crate::quest::{
     game_quest_acceptance, game_quest_availability, game_quest_emote, game_quest_flags,
-    game_quest_prerequisite, game_quest_script,
+    game_quest_no_spillover, game_quest_prerequisite, game_quest_script,
 };
 use crate::spell::chance_on_hit::game_enchant_proc_rate;
 use crate::spell::stacking::{game_spell_group, game_spell_group_rule};
@@ -436,6 +436,11 @@ fn quest_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(
                 row.quest_entry > 0
             })
         }
+        "game_quest_no_spillover" => {
+            keyed!(db, mode, rows, game_quest_no_spillover.quest_entry, |row| {
+                row.quest_entry > 0
+            })
+        }
         "game_quest_prerequisite" => {
             keyed!(db, mode, rows, game_quest_prerequisite.id, |row| row.id > 0)
         }
@@ -575,6 +580,9 @@ fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> 
         }
         "game_graveyard_zone" => keyed!(db, mode, rows, game_graveyard_zone.row_id, |_| true),
         "game_level_stats" => keyed!(db, mode, rows, game_level_stats.race_class_level, |_| true),
+        "game_reputation_spillover" => {
+            keyed!(db, mode, rows, game_reputation_spillover.faction, |_| true)
+        }
         "game_start_position" => keyed!(db, mode, rows, game_start_position.race_class, |_| true),
         "game_tavern_area_trigger" => {
             keyed!(db, mode, rows, game_tavern_area_trigger.trigger_id, |_| {
