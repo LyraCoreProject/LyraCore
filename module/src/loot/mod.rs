@@ -29,7 +29,7 @@ pub(crate) use take::{apply_take_loot, request_take_loot, take_item};
 pub(crate) mod conditions;
 pub(crate) use conditions::LootConditions;
 
-mod wielded;
+pub(crate) mod wielded;
 pub(crate) use wielded::{forget_wielded_loot, roll_wielded_loot};
 
 mod item;
