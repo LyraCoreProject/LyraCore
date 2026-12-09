@@ -314,7 +314,7 @@ fn roll_corpse_loot(
     if loot > 0 {
         target.money = loot;
     }
-    let dropped = crate::loot::roll_creature_loot(ctx, target.entry, target_guid);
+    let dropped = crate::loot::roll_creature_loot(ctx, target);
     if let Some(group_id) = entitlement.group_id {
         crate::loot::apply_group_loot_rules(ctx, target_guid, group_id);
     }

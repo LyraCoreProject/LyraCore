@@ -3,8 +3,10 @@ use spacetimedb::{log, table, ReducerContext, Table};
 use super::catalogue::TemplateEquipment;
 use super::eventai::RelayFlagOperation;
 use super::eventai::{CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride};
+use crate::items::invtype;
 use crate::{
-    game_creature_ai_state, game_creature_template, game_item_template, game_world_entity,
+    game_creature_ai_state, game_creature_template, game_encounter_equip, game_item_template,
+    game_world_entity,
 };
 
 // vmangos `DEFAULT_WORLD_OBJECT_SIZE`, which a display without an addon row keeps.
@@ -47,17 +49,129 @@ pub(crate) fn equip_swap(
 
 /// vmangos `Creature::LoadDefaultEquipment`: `creature` shows `event` equipment when given, else a
 /// choice of its template's equipment, else none; a template whose choices weigh 0 keeps the
-/// current slots. An item the Realm lacks leaves its slot empty.
+/// current slots. A creature that wields its loot then rolls it and takes up its weapons. An item
+/// the Realm lacks leaves its slot empty.
 pub(crate) fn wear_default_equipment(
     ctx: &ReducerContext,
     creature: &crate::WorldEntity,
     event: Option<[u32; 3]>,
 ) {
     let Some(items) = event else {
-        wear_template_equipment(ctx, creature, creature.entry);
+        let choice = super::catalogue::equipment(ctx, creature.entry);
+        show_equipment(ctx, creature, wield_loot(ctx, creature, choice));
         return;
     };
     show_equipment(ctx, creature, TemplateEquipment::Items(items));
+}
+
+/// `choice` with the weapons a living wielder takes up from the loot it rolls now; any other
+/// creature keeps `choice` and rolls nothing.
+fn wield_loot(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+    choice: TemplateEquipment,
+) -> TemplateEquipment {
+    if creature.dead
+        || !creature.has_trait(lyracore_shared::constants::creature_traits::WIELDS_LOOT)
+    {
+        return choice;
+    }
+    let worn = match choice {
+        TemplateEquipment::Items(items) => items,
+        TemplateEquipment::NoEquipment => [0; 3],
+        TemplateEquipment::Unpicked => ctx
+            .db
+            .game_encounter_equip()
+            .creature_guid()
+            .find(creature.guid)
+            .map_or([0; 3], |row| {
+                [row.main_hand_item, row.off_hand_item, row.ranged_item]
+            }),
+    };
+    let loot = crate::loot::roll_wielded_loot(ctx, creature)
+        .into_iter()
+        .filter(|rolled| !rolled.quest_only)
+        .filter_map(|rolled| held_item(ctx, rolled.item_entry));
+    let taken = wielded_slots(
+        worn.map(|entry| held_item(ctx, entry).unwrap_or_default()),
+        loot,
+    );
+    let mut items = worn;
+    for (slot, item) in items.iter_mut().zip(taken) {
+        if let Some(item) = item {
+            *slot = item.entry;
+        }
+    }
+    if items == worn {
+        choice
+    } else {
+        TemplateEquipment::Items(items)
+    }
+}
+
+/// An item a creature holds, as its virtual item info describes it; the default holds nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct HeldItem {
+    entry: u32,
+    class: u8,
+    inventory_type: u8,
+}
+
+const ITEM_CLASS_WEAPON: u8 = 2;
+
+fn held_item(ctx: &ReducerContext, entry: u32) -> Option<HeldItem> {
+    ctx.db
+        .game_item_template()
+        .entry()
+        .find(entry)
+        .map(|template| HeldItem {
+            entry,
+            class: template.class,
+            inventory_type: template.inventory_type,
+        })
+}
+
+/// vmangos `Creature::LoadDefaultEquipment`: the loot item each of main hand, off hand and ranged
+/// takes over `worn`, the first that fits in roll order; `None` keeps the worn item.
+fn wielded_slots(
+    worn: [HeldItem; 3],
+    loot: impl IntoIterator<Item = HeldItem>,
+) -> [Option<HeldItem>; 3] {
+    let [mut main_hand, mut off_hand, _] = worn;
+    let mut taken = [None; 3];
+    for item in loot {
+        let main_hand_fits = matches!(
+            item.inventory_type,
+            invtype::WEAPON | invtype::WEAPON_MAINHAND
+        ) || (item.inventory_type == invtype::TWO_HAND_WEAPON
+            && off_hand.entry == 0);
+        if taken[0].is_none() && main_hand_fits {
+            taken[0] = Some(item);
+            main_hand = item;
+            continue;
+        }
+        let off_hand_fits = matches!(
+            item.inventory_type,
+            invtype::WEAPON | invtype::WEAPON_OFFHAND | invtype::SHIELD | invtype::HOLDABLE
+        );
+        if taken[1].is_none()
+            && main_hand.inventory_type != invtype::TWO_HAND_WEAPON
+            && off_hand_fits
+        {
+            taken[1] = Some(item);
+            off_hand = item;
+            continue;
+        }
+        let ranged_fits = item.class == ITEM_CLASS_WEAPON
+            && matches!(
+                item.inventory_type,
+                invtype::RANGED | invtype::THROWN | invtype::RANGED_RIGHT
+            );
+        if taken[2].is_none() && ranged_fits {
+            taken[2] = Some(item);
+        }
+    }
+    taken
 }
 
 /// Shows a choice of template `entry`'s equipment, else none (vmangos `Creature::LoadEquipment`).
@@ -736,6 +850,68 @@ fn apply_flag_override(flags: u32, bit: u32, override_state: FlagOverride) -> u3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ARMOR: u8 = 4;
+
+    fn held(entry: u32, class: u8, inventory_type: u8) -> HeldItem {
+        HeldItem {
+            entry,
+            class,
+            inventory_type,
+        }
+    }
+
+    fn sword(entry: u32) -> HeldItem {
+        held(entry, ITEM_CLASS_WEAPON, invtype::WEAPON)
+    }
+
+    const NOTHING: [HeldItem; 3] = [HeldItem {
+        entry: 0,
+        class: 0,
+        inventory_type: 0,
+    }; 3];
+
+    #[test]
+    fn two_one_handers_take_both_hands_and_a_bow_the_ranged_slot() {
+        let bow = held(3, ITEM_CLASS_WEAPON, invtype::RANGED);
+        let taken = wielded_slots(
+            NOTHING,
+            [sword(1), sword(2), bow, held(4, 2, invtype::RANGED)],
+        );
+        assert_eq!(taken, [Some(sword(1)), Some(sword(2)), Some(bow)]);
+    }
+
+    #[test]
+    fn a_shield_takes_the_off_hand_beside_a_worn_main_hand() {
+        let shield = held(5, ARMOR, invtype::SHIELD);
+        let worn = [sword(9), HeldItem::default(), HeldItem::default()];
+        let taken = wielded_slots(worn, [shield]);
+        assert_eq!(taken, [None, Some(shield), None]);
+    }
+
+    #[test]
+    fn a_two_hander_needs_an_empty_off_hand_and_then_keeps_it_empty() {
+        let staff = held(6, ITEM_CLASS_WEAPON, invtype::TWO_HAND_WEAPON);
+        let shield = held(5, ARMOR, invtype::SHIELD);
+        let held_off_hand = [HeldItem::default(), shield, HeldItem::default()];
+        assert_eq!(wielded_slots(held_off_hand, [staff]), [None; 3]);
+        assert_eq!(
+            wielded_slots(NOTHING, [staff, shield]),
+            [Some(staff), None, None]
+        );
+        let worn_staff = [staff, HeldItem::default(), HeldItem::default()];
+        assert_eq!(wielded_slots(worn_staff, [shield]), [None; 3]);
+    }
+
+    #[test]
+    fn only_a_weapon_takes_the_ranged_slot() {
+        let thrown = held(7, ITEM_CLASS_WEAPON, invtype::THROWN);
+        let relic = held(8, ARMOR, invtype::RANGED_RIGHT);
+        assert_eq!(
+            wielded_slots(NOTHING, [relic, thrown]),
+            [None, None, Some(thrown)]
+        );
+    }
 
     #[test]
     fn template_update_preserves_health_percent_with_live_bounds() {

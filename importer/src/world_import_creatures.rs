@@ -335,9 +335,10 @@ fn level_stats(
 }
 
 /// vmangos `CreatureStaticFlags` bits and the `constants::creature_traits` bit each imports as.
-const STATIC_FLAGS_1_TRAITS: [(u32, u32); 7] = [
+const STATIC_FLAGS_1_TRAITS: [(u32, u32); 8] = [
     (0x0000_0002, creature_traits::NO_KILL_XP),
     (STATIC_FLAG_UNKILLABLE, creature_traits::UNKILLABLE),
+    (0x0000_0080, creature_traits::WIELDS_LOOT),
     (0x0000_0100, creature_traits::SESSILE),
     (
         STATIC_FLAG_NO_AUTOMATIC_REGEN,
@@ -1623,6 +1624,35 @@ pub(crate) mod tests {
         assert!(
             !findings.contains_key("creatures.static-behavior"),
             "LOCK_TAPPERS_TO_RAID_ON_DEATH is read"
+        );
+    }
+
+    #[test]
+    fn a_template_that_wields_its_loot_carries_its_trait() {
+        let source = template_source();
+        source
+            .fixture_connection()
+            .execute("UPDATE creature_template SET static_flags1 = 128", [])
+            .unwrap();
+        let mut loads = Vec::new();
+        let mut findings = Findings::new();
+        templates(
+            &source,
+            &HashSet::from([5090042]),
+            &HashSet::new(),
+            None,
+            &mut loads,
+            &mut findings,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            template_value(&loads, "traits"),
+            Value::Int(i128::from(creature_traits::WIELDS_LOOT))
+        );
+        assert!(
+            !findings.contains_key("creatures.static-behavior"),
+            "CAN_WIELD_LOOT is read"
         );
     }
 
