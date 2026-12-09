@@ -3,7 +3,7 @@
 
 use lyracore_shared::constants::go_type;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
-use lyracore_shared::spell::taxonomy::T_TARGET_ENEMY;
+use lyracore_shared::spell::taxonomy::{A_FLAG, T_TARGET_ENEMY};
 use spacetimedb::{
     log, reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp,
 };
@@ -12,7 +12,7 @@ use crate::gameobject::{
     game_gameobject, game_gameobject_template, game_gameobject_trap, GameObject, HUNTER_TRAP_BAND,
 };
 use crate::spell::CastRequest;
-use crate::{game_spell, game_spell_effect, game_world_entity, WorldEntity};
+use crate::{game_spell, game_spell_effect, game_world_entity, Aura, WorldEntity};
 
 // vmangos runs `GameObject::Update` on its 100 ms map tick.
 const PASS_MICROS: i64 = 100_000;
@@ -24,6 +24,10 @@ const OBJECT_SIZE_YD: f32 = 0.388_888_9;
 const SEARCH_YD: f32 = 10.0;
 // Module GameObject state 0 is the client's GO_STATE_READY.
 const TRAP_READY: u8 = 0;
+// vmangos SPELL_AURA_MOD_INVISIBILITY_DETECTION and its Detect Trap misc value 3, an A_FLAG
+// effect's p1 and p0: docs/schema.md#flag-auras.
+const AURA_MOD_INVISIBILITY_DETECTION: i32 = 19;
+const DETECT_TRAP: i32 = 3;
 
 /// The trap a Hunter placed; vmangos `Unit::m_ObjectSlot[0]` holds one per caster.
 #[table(accessor = game_hunter_trap)]
@@ -258,7 +262,8 @@ fn gap_to(ctx: &ReducerContext, object: &GameObject, unit: &WorldEntity) -> f32 
     (dx * dx + dy * dy + dz * dz).sqrt() - OBJECT_SIZE_YD - unit_radius
 }
 
-/// vmangos `HunterTrapTargetSelectorCheck`, which leaves stealth and visibility to a later slice.
+/// vmangos `HunterTrapTargetSelectorCheck`; a stealthed or invisible unit springs it, as its
+/// `CanSeeInWorld` compares only world masks.
 fn springs_on(
     ctx: &ReducerContext,
     owner: &WorldEntity,
@@ -311,4 +316,46 @@ fn spring(ctx: &ReducerContext, owner: &WorldEntity, object: &GameObject, unit_g
 fn remove(ctx: &ReducerContext, trap: &HunterTrap) {
     ctx.db.game_hunter_trap().id().delete(trap.id);
     GameObject::delete(ctx, trap.go_guid);
+}
+
+/// vmangos `GameObject::IsVisibleForInState`: a stealthed trap hides from a unit hostile to its
+/// owner unless that unit detects traps. Every Hunter Trap template sets stealthed. A trap whose
+/// owner is gone hides, as vmangos removes it with its owner.
+pub(crate) fn shows_to(ctx: &ReducerContext, object_guid: u64, viewer_guid: u64) -> bool {
+    let Some(trap_id) = crate::gameobject::banded_local_id(HUNTER_TRAP_BAND, object_guid) else {
+        return true;
+    };
+    let entities = ctx.db.game_world_entity();
+    let owner = ctx
+        .db
+        .game_hunter_trap()
+        .id()
+        .find(trap_id)
+        .and_then(|trap| entities.guid().find(trap.owner_guid));
+    let (Some(owner), Some(viewer)) = (owner, entities.guid().find(viewer_guid)) else {
+        return false;
+    };
+    viewer.godmode
+        || crate::combat::relation(ctx, &owner, &viewer) != crate::combat::Relation::Hostile
+        || crate::spell::auras_on(ctx, viewer_guid).any(|aura| detects_traps(&aura))
+}
+
+fn detects_traps(aura: &Aura) -> bool {
+    aura.eff_kind == A_FLAG
+        && aura.eff_p1 == AURA_MOD_INVISIBILITY_DETECTION
+        && aura.eff_p0 == DETECT_TRAP
+}
+
+/// An AOI viewer that gains or loses Detect Traps sees each placed trap anew.
+pub(crate) fn aura_changed(ctx: &ReducerContext, aura: &Aura) {
+    if !detects_traps(aura) || !crate::aoi::is_viewer(ctx, aura.target_guid) {
+        return;
+    }
+    let objects: Vec<GameObject> = ctx
+        .db
+        .game_hunter_trap()
+        .iter()
+        .filter_map(|trap| ctx.db.game_gameobject().guid().find(trap.go_guid))
+        .collect();
+    crate::aoi::objects_changed_for(ctx, aura.target_guid, &objects);
 }

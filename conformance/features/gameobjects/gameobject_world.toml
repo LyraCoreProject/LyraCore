@@ -99,3 +99,9 @@ description = "gameobjects.visibility full-world 4, alliance-single 0: Per-spawn
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
 evidence = "Compatibility Manifest gameobjects.visibility; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+
+[[known_gaps]]
+description = "A world trap whose template sets stealthed shows to every client. vmangos hides it from a unit hostile to it, by the object's faction or from every unit for faction 0, unless that unit detects traps. 615 spawns of 12 such templates, such as Stormpike Landmine (179325, 177 spawns), Frostwolf Landmine (179324, 175) and Blood of Heroes (176214, 88). The importer does not keep data9 (stealthed); only a placed Hunter Trap hides."
+path = "module/src/aoi.rs"
+symbol = "sees_object"
+evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::IsVisibleForInState hides a GAMEOBJECT_TYPE_TRAP with trap.stealthed from a unit it IsHostileTo without bit 3 of m_detectInvisibilityMask, and GameObject::IsHostileTo is hostile to every unit for an ownerless object of faction 0. gameobject_template (highest patch) and gameobject (patch_min <= 10) at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 29 type 6 templates set data9, 12 of them the Hunter Traps, and 12 others have spawns, 615 in all."
