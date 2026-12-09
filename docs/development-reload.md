@@ -20,11 +20,14 @@ the first finishes.
 
 ## How long a reload takes
 
-An edit that changes only the bodies of functions builds those functions alone. The watcher prints
-`Building N changed function(s)...`, and the reload takes about 5 seconds on a four-core laptop
-from 2017: under 2 for the build, 3 for the publish.
+An edit that changes only the bodies of functions builds those functions alone, and the Native
+Host loads them into the Module it runs. No Module is installed and nothing is written to the
+database. The watcher prints `Building N
+changed function(s)...`, and the reload takes about half a second on a four-core laptop from
+2017: 0.35 for the build, 0.15 for the Host.
 
-Any other edit builds the whole Module, which takes about 30 seconds on that laptop. The watcher
+Any other edit builds and publishes the whole Module, which takes 30 to 40 seconds on that
+laptop. The watcher
 names the reason, such as a changed signature, a new item, or a file behind a `cfg` like
 `module/src/debug/`. A generic function, a `const` or `async` function and a function with an
 attribute such as `#[inline]` also build whole.
@@ -32,6 +35,10 @@ attribute such as `#[inline]` also build whole.
 has the full list.
 
 A type error in a changed body shows in about a second.
+
+The patched functions are in the Host's memory, and the Module in the database is the last whole
+build. The watcher publishes a whole build of your source when it starts. A Host that restarts
+while the watcher runs is back on the last whole build until your next save.
 
 To patch functions, the watcher builds from a copy of the Module source in which every item is
 public. That build does not report a use of a private item from another module; `lyracore
@@ -96,8 +103,9 @@ A Rust constant still needs a code edit.
 The build cache is in `.lyracore/dev-reload-target/`, and the public copy of the Module source in
 `.lyracore/dev-reload-source/`. Keep both between edits.
 
-Each reload writes the old and the new WASM to the local commit log. With the current 34 MB
-development artifact that is about 68 MB a reload. While the watcher runs, the Native Host keeps
+A reload of function bodies writes nothing to the Realm's data. A whole reload writes the old
+and the new WASM to the local commit log, about 68 MB with the current 34 MB development
+artifact. While the watcher runs, the Native Host keeps
 two verified snapshots to recover from and removes older history. Accounts, Characters, items and
 the installed Module stay in what it keeps.
 

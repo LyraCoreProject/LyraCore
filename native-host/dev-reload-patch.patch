@@ -1,0 +1,339 @@
+diff --git i/crates/core/src/host/host_controller.rs w/crates/core/src/host/host_controller.rs
+index 3216c23..879b1cb 100644
+--- i/crates/core/src/host/host_controller.rs
++++ w/crates/core/src/host/host_controller.rs
+@@ -671,6 +671,27 @@ impl HostController {
+         environment: spacetimedb_lib::environment::EnvironmentUpdate,
+     ) -> anyhow::Result<UpdateDatabaseResult> {
+         environment.validate()?;
++        if self.runtimes.wasmtime.is_patch(&program_bytes) {
++            anyhow::ensure!(
++                environment.values.is_empty() && environment.remove == spacetimedb_lib::environment::EnvironmentRemove::No,
++                "a patch cannot change the environment"
++            );
++            let database_identity = database.database_identity;
++            return self
++                .update_module_inner(database, replica_id, async move |this, mut host| {
++                    let patched = host
++                        .patch_module(
++                            this.runtimes.clone(),
++                            program_bytes,
++                            this.energy_monitor.clone(),
++                            this.unregister_fn(replica_id, database_identity),
++                            this.db_cores.take(),
++                        )
++                        .await;
++                    (host, patched.map(|()| UpdateDatabaseResult::NoUpdateNeeded))
++                })
++                .await;
++        }
+         let program = Program::from_bytes(host_type.into(), program_bytes);
+         trace!(
+             "update module host {}/{}: genesis={} update-to={}",
+@@ -684,6 +705,18 @@ impl HostController {
+ 
+         self.update_module_inner(database, replica_id, async move |this, mut host| {
+             let update_result = async {
++                let installed = host.module.borrow().info.module_hash;
++                if program.hash == installed && this.runtimes.wasmtime.patched() {
++                    // The installed program is published whole, so it runs alone from here on.
++                    host.patch_module(
++                        this.runtimes.clone(),
++                        program.bytes.clone(),
++                        this.energy_monitor.clone(),
++                        this.unregister_fn(replica_id, database_identity),
++                        this.db_cores.take(),
++                    )
++                    .await?;
++                }
+                 let module = host.module.borrow().clone();
+                 let previous = host
+                     .replica_ctx
+@@ -1684,6 +1717,62 @@ impl Host {
+         Ok(update_result)
+     }
+ 
++    /// Replace this [`Host`]'s [`ModuleHost`] with one that runs the same program. `program` is
++    /// a patch, which every instance then loads, or the installed program, which then runs
++    /// without one. Development reload sends a patch when an edit changed only the bodies of
++    /// functions.
++    ///
++    /// The database is not updated: a patch that changes what the Module declares is refused,
++    /// and the current module keeps running.
++    async fn patch_module(
++        &mut self,
++        runtimes: Arc<HostRuntimes>,
++        program: Box<[u8]>,
++        energy_monitor: Arc<dyn EnergyMonitor>,
++        on_panic: impl Fn() + Send + Sync + 'static,
++        core: AllocatedJobCore,
++    ) -> anyhow::Result<()> {
++        let replica_ctx = &self.replica_ctx;
++        let database_identity = replica_ctx.database_identity;
++        let (scheduler, scheduler_starter) = Scheduler::open(replica_ctx.relational_db().clone());
++        let (idc_starter, idc_sender) = idc_actor::channel(&database_identity);
++        let old_module_info = self.module.borrow().info.clone();
++        let mcc = ModuleCreationContext {
++            replica_ctx: replica_ctx.clone(),
++            scheduler: scheduler.clone(),
++            idc_sender,
++            program_hash: old_module_info.module_hash,
++            energy_monitor,
++        };
++        let (module, keep) = asyncify(move || {
++            let (module, keep) = runtimes.wasmtime.make_patched_actor(mcc, &program, core)?;
++            anyhow::Ok((ModuleHost::new(module, on_panic, database_identity), keep))
++        })
++        .await?;
++
++        let declared = |def: &ModuleDef| {
++            spacetimedb_lib::bsatn::to_vec(&spacetimedb_lib::db::raw_def::v10::RawModuleDefV10::from(def.clone()))
++        };
++        anyhow::ensure!(
++            declared(&old_module_info.module_def)? == declared(&module.info().module_def)?,
++            "the patch changes the tables or reducers the Module declares"
++        );
++
++        self.scheduler = scheduler;
++        scheduler_starter.start(&module)?;
++        let old_module = self.module.send_replace(module.clone());
++        keep();
++        old_module.exit().await;
++        self.idc_actor = idc_starter.start(
++            replica_ctx.relational_db().clone(),
++            database_identity,
++            self.idc_client.clone(),
++            self.idc_config.clone(),
++            module.downgrade(),
++        )?;
++        Ok(())
++    }
++
+     /// Generate a migration plan for the given `program`.
+     async fn migrate_plan(
+         &self,
+diff --git i/crates/core/src/host/wasmtime/mod.rs w/crates/core/src/host/wasmtime/mod.rs
+index e5d1051..d6ff8ea 100644
+--- i/crates/core/src/host/wasmtime/mod.rs
++++ w/crates/core/src/host/wasmtime/mod.rs
+@@ -28,7 +28,7 @@ pub struct WasmtimeRuntime {
+     async_linker: Box<Linker<WasmInstanceEnv>>,
+     config: WasmConfig,
+     /// Set under Development reload.
+-    dev_modules: Option<dev_modules::DevModules>,
++    dev_modules: Option<std::sync::Arc<dev_modules::DevModules>>,
+ }
+ 
+ const EPOCH_TICK_LENGTH: Duration = Duration::from_millis(10);
+@@ -93,7 +93,9 @@ impl WasmtimeRuntime {
+             async_linker,
+             config,
+             dev_modules: development().then(|| {
+-                dev_modules::DevModules::new(data_dir.map(|dir| dir.wasmtime_cache().0.join("development")))
++                std::sync::Arc::new(dev_modules::DevModules::new(
++                    data_dir.map(|dir| dir.wasmtime_cache().0.join("development")),
++                ))
+             }),
+         }
+     }
+@@ -175,13 +177,63 @@ impl WasmtimeRuntime {
+         program_bytes: &[u8],
+         core: AllocatedJobCore,
+     ) -> anyhow::Result<super::module_host::ModuleWithInstance> {
+-        let (module, procedure_module) = match &self.dev_modules {
+-            Some(dev) => dev.load(&self.sync_engine, &self.async_engine, program_bytes),
++        let (compiled, patch) = match &self.dev_modules {
++            Some(dev) => dev.load(
++                &self.sync_engine,
++                &self.async_engine,
++                program_bytes,
++                mcc.program_hash.data,
++            ),
+             None => wasmtime::Module::new(&self.sync_engine, program_bytes).and_then(|module| {
+-                Ok((module, wasmtime::Module::new(&self.async_engine, program_bytes)?))
++                let procedures = wasmtime::Module::new(&self.async_engine, program_bytes)?;
++                Ok(((module, procedures), None))
+             }),
+         }
+         .map_err(ModuleCreationError::WasmCompileError)?;
++        self.actor(mcc, compiled, patch, core)
++    }
++
++    /// Whether `program` is a patch for the installed Module, which only Development reload takes.
++    pub fn is_patch(&self, program: &[u8]) -> bool {
++        self.dev_modules.is_some() && dev_modules::is_patch(program)
++    }
++
++    /// Whether the instances of the installed Module load a patch.
++    pub fn patched(&self) -> bool {
++        self.dev_modules.as_ref().is_some_and(|dev| dev.patched())
++    }
++
++    /// The installed Module, `mcc.program_hash`, once more. `program` is a patch, which each
++    /// instance then loads, or the installed program itself, which then runs alone.
++    /// The second value records which of the two is in use, once it is.
++    pub fn make_patched_actor(
++        &self,
++        mcc: ModuleCreationContext,
++        program: &[u8],
++        core: AllocatedJobCore,
++    ) -> anyhow::Result<(super::module_host::ModuleWithInstance, impl FnOnce() + Send + use<>)> {
++        let dev = self.dev_modules.clone().context("only Development reload takes a patch")?;
++        let installed = mcc.program_hash.data;
++        let (sync, procedures) = (&self.sync_engine, &self.async_engine);
++        let (compiled, patch) = if dev_modules::is_patch(program) {
++            dev.patch(sync, procedures, installed, program)
++                .map(|(compiled, patch)| (compiled, Some(patch)))
++        } else {
++            dev.load(sync, procedures, program, installed)
++                .map(|(compiled, _)| (compiled, None))
++        }
++        .map_err(ModuleCreationError::WasmCompileError)?;
++        let actor = self.actor(mcc, compiled, patch.clone(), core)?;
++        Ok((actor, move || dev.keep(installed, patch)))
++    }
++
++    fn actor(
++        &self,
++        mcc: ModuleCreationContext,
++        (module, procedure_module): dev_modules::Compiled,
++        patch: Option<dev_modules::Compiled>,
++        core: AllocatedJobCore,
++    ) -> anyhow::Result<super::module_host::ModuleWithInstance> {
+ 
+         let func_imports = module
+             .imports()
+@@ -199,8 +251,11 @@ impl WasmtimeRuntime {
+             .instantiate_pre(&procedure_module)
+             .map_err(InitializationError::Instantiation)?;
+ 
+-        let module = WasmtimeModule::new(module);
+-        let procedure_module = WasmtimeAsyncModule::new(procedure_module);
++        let (patch, procedure_patch) = patch.unzip();
++        let patch = patch.map(|patch| wasmtime_module::Patch::new(patch, &self.sync_linker));
++        let procedure_patch = procedure_patch.map(|patch| wasmtime_module::Patch::new(patch, &self.async_linker));
++        let module = WasmtimeModule::new(module, patch);
++        let procedure_module = WasmtimeAsyncModule::new(procedure_module, procedure_patch);
+         let thread_name = wasm_worker_thread_name(&mcc.replica_ctx.database_identity);
+ 
+         let (module, init_inst) = WasmModuleHostActor::new(mcc, module)?;
+diff --git i/crates/core/src/host/wasmtime/wasmtime_module.rs w/crates/core/src/host/wasmtime/wasmtime_module.rs
+index e53b165..2d0e0fb 100644
+--- i/crates/core/src/host/wasmtime/wasmtime_module.rs
++++ w/crates/core/src/host/wasmtime/wasmtime_module.rs
+@@ -43,16 +43,64 @@ fn log_traceback(func_type: &str, func: &str, e: &wasmtime::Error) {
+ #[derive(Clone)]
+ pub struct WasmtimeModule {
+     module: InstancePre<WasmInstanceEnv>,
++    patch: Option<Patch>,
+ }
+ 
+ #[derive(Clone)]
+ pub struct WasmtimeAsyncModule {
+     module: InstancePre<WasmInstanceEnv>,
++    patch: Option<Patch>,
++}
++
++/// Functions that replace some of a Module's, under Development reload. Every instance of the
++/// Module loads the patch onto its own memory and function table.
++#[derive(Clone)]
++pub(super) struct Patch {
++    module: wasmtime::Module,
++    /// Supplies the Host functions the patch calls.
++    linker: std::sync::Arc<Linker<WasmInstanceEnv>>,
++}
++
++impl Patch {
++    pub(super) fn new(module: wasmtime::Module, linker: &Linker<WasmInstanceEnv>) -> Self {
++        Self {
++            module,
++            linker: std::sync::Arc::new(linker.clone()),
++        }
++    }
++
++    fn load(
++        &self,
++        instance: &Instance,
++        store: &mut Store<WasmInstanceEnv>,
++        supports_async: bool,
++    ) -> anyhow::Result<()> {
++        let mut imports = Vec::new();
++        for import in self.module.imports() {
++            let found = match (import.module(), import.name()) {
++                ("lyracore", "memory") => instance.get_export(&mut *store, "memory"),
++                ("lyracore", "table") => instance.get_export(&mut *store, "__indirect_function_table"),
++                ("lyracore", "stack") => instance.get_export(&mut *store, "__stack_pointer"),
++                (module, name) => self.linker.get(&mut *store, module, name),
++            };
++            imports.push(found.ok_or_else(|| {
++                anyhow::anyhow!("the Module has no `{}` `{}` for a patch", import.module(), import.name())
++            })?);
++        }
++        if supports_async {
++            Instance::new_async(&mut *store, &self.module, &imports)
++                .now_or_never()
++                .expect("`Instance::new_async` did not immediately return `Ready`")?;
++        } else {
++            Instance::new(&mut *store, &self.module, &imports)?;
++        }
++        Ok(())
++    }
+ }
+ 
+ impl WasmtimeModule {
+-    pub(super) fn new(module: InstancePre<WasmInstanceEnv>) -> Self {
+-        WasmtimeModule { module }
++    pub(super) fn new(module: InstancePre<WasmInstanceEnv>, patch: Option<Patch>) -> Self {
++        WasmtimeModule { module, patch }
+     }
+ 
+     pub const IMPLEMENTED_ABI: abi::VersionTuple = abi::VersionTuple::new(10, 6);
+@@ -63,8 +111,8 @@ impl WasmtimeModule {
+ }
+ 
+ impl WasmtimeAsyncModule {
+-    pub(super) fn new(module: InstancePre<WasmInstanceEnv>) -> Self {
+-        WasmtimeAsyncModule { module }
++    pub(super) fn new(module: InstancePre<WasmInstanceEnv>, patch: Option<Patch>) -> Self {
++        WasmtimeAsyncModule { module, patch }
+     }
+ 
+     pub(super) fn link_imports(linker: &mut Linker<WasmInstanceEnv>) -> anyhow::Result<()> {
+@@ -295,6 +343,7 @@ impl module_host_actor::WasmInstancePre for WasmtimeModule {
+     fn instantiate(&self, env: InstanceEnv, func_names: &FuncNames) -> Result<Self::Instance, InitializationError> {
+         instantiate_wasmtime_instance(
+             &self.module,
++            self.patch.as_ref(),
+             env,
+             func_names,
+             false,
+@@ -310,6 +359,7 @@ impl module_host_actor::WasmInstancePre for WasmtimeAsyncModule {
+     fn instantiate(&self, env: InstanceEnv, func_names: &FuncNames) -> Result<Self::Instance, InitializationError> {
+         instantiate_wasmtime_instance(
+             &self.module,
++            self.patch.as_ref(),
+             env,
+             func_names,
+             true,
+@@ -339,6 +389,7 @@ fn instantiate_async(
+ 
+ fn instantiate_wasmtime_instance(
+     module: &InstancePre<WasmInstanceEnv>,
++    patch: Option<&Patch>,
+     env: InstanceEnv,
+     func_names: &FuncNames,
+     supports_async: bool,
+@@ -370,6 +421,13 @@ fn instantiate_wasmtime_instance(
+     set_store_fuel(&mut store, FunctionBudget::DEFAULT_BUDGET.into());
+     store.set_epoch_deadline(EPOCH_TICKS_PER_SECOND);
+ 
++    // Before any code of the Module runs.
++    if let Some(patch) = patch {
++        patch
++            .load(&instance, &mut store, supports_async)
++            .map_err(InitializationError::Instantiation)?;
++    }
++
+     // NativeAOT-LLVM modules are WASI reactors that export `_initialize`
+     // to set up the native runtime. This must be called before any other exports.
+     // Traditional .NET 8 WASI modules export `_start` instead (which is not called here).
