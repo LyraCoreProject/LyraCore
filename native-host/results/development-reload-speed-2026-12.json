@@ -1,0 +1,60 @@
+{
+  "recorded_at": "2026-12-09",
+  "core_base": "2415154fb",
+  "cli_revision": "def561c",
+  "machine": "Intel i7-7820HQ, 4 cores, 16 GB, no SHA extensions; a CI runner shares it",
+  "scope": "Disposable local Realms without imported content; three Cargo jobs for the Host; no recording",
+  "edit": "One added statement in module/src/chat.rs",
+  "module": {"lines": 247000, "tables": 654, "reducers": 730, "wasm_functions": 29000},
+  "before": {
+    "wasm_bytes": 78600000,
+    "build_script_seconds": 3.06,
+    "rustc_seconds": 17.5,
+    "publish_seconds": [13.1, 13.9],
+    "functions_compiled_after_one_edit": 24600,
+    "codegen_units_changed_by_one_edit": "127 of 257",
+    "save_to_installed_seconds": "about 35, a sum of phases timed apart"
+  },
+  "publish_steps_seconds": {
+    "wasm_without_function_names": 12.0,
+    "module_codegen_units_never_merged": 9.5,
+    "blake3_key_shared_engine_module_zstd_1": 6.65,
+    "hash_map_for_defined_function_references": 5.34,
+    "functions_compiled_after_one_edit": 296
+  },
+  "real_cli_watch": {
+    "wasm_bytes": 34541997,
+    "first_publish_of_a_new_realm_seconds": 10.74,
+    "edits": [
+      {"build_seconds": 18.72, "publish_seconds": 7.94, "save_to_installed_seconds": 27.01},
+      {"build_seconds": 20.12, "publish_seconds": 5.96, "save_to_installed_seconds": 26.38},
+      {"build_seconds": 20.51, "publish_seconds": 5.87, "save_to_installed_seconds": 26.79},
+      {"build_seconds": 19.77, "publish_seconds": 7.07, "save_to_installed_seconds": 27.22}
+    ],
+    "returns_to_code_the_host_has_seen": [
+      {"build_seconds": 18.68, "publish_seconds": 1.76},
+      {"build_seconds": 20.05, "publish_seconds": 2.03},
+      {"build_seconds": 20.62, "publish_seconds": 1.89},
+      {"build_seconds": 20.05, "publish_seconds": 1.85}
+    ],
+    "added_table_and_reducer": {
+      "build_seconds": 57.30,
+      "publish_and_repair_seconds": 8.44,
+      "reducer_called_and_row_read": true
+    },
+    "removal_of_that_table_refused": true
+  },
+  "reload_check": "native-host/check.py reload passed: 2746 movement requests during 20 reloads, a renamed reducer accepted, a renamed game_native_ table refused",
+  "tried_and_dropped": {
+    "module_opt_level_1": "33 s an edit",
+    "inline_mir": "no build gain",
+    "rustc_parallel_front_end_8_threads": "about 1 s, needs a nightly flag"
+  },
+  "limits": [
+    "The before and step figures come from isolated builds and publishes; only real_cli_watch is a measured watcher round.",
+    "The watcher builds ran about 2 s slower than the isolated rustc runs on the same machine.",
+    "Four edits are not a statistical study, and other work shared the machine.",
+    "No World Session was open during the watcher run; the reload check covers reloads under sessions.",
+    "Imported content, macOS, a real client and a CPU with SHA extensions were not measured."
+  ]
+}
