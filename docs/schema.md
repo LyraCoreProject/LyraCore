@@ -1133,6 +1133,25 @@ holds where a mount is refused: indoors, some maps and areas, and most of a ship
 with no `Spell.dbc` row, so the purchase confirmation does not echo it as a learned spell. The
 trainer NPC declares itself with `trainer_type::MOUNTS`.
 
+### Race-named mount trainers
+
+`game_trainer_race` holds the race a mount trainer names, from `creature_template.trainer_race`, one
+row per trainer entry. The `trainers` Import Family owns it whole; no Package or Operator writes it,
+and it is no Package catalogue table. A mount trainer without a row serves every race. A trainer
+that names a race serves that race, and a Character of any race that is Exalted with the trainer's
+faction template. The refusal is the class refusal's: no gossip option, no list, a buy answers
+Unavailable. vmangos picks the text it shows from `trainer_class`, which every mount trainer leaves
+0, so it shows none. A split Realm needs nothing more: a Shard that imports the offers imports the
+race with them, and the standing is the Character's own.
+
+### Riding conversion
+
+A login that finds no Riding skill row converts what the Character holds, as vmangos does: an old
+racial line (148, 149, 150, 152, 533, 553, 554, 713) or a class mount spell (13819, 5784) gives
+Riding 75 with spell 33388, or Riding 150 with spell 33391 when the Character also knows 23214 or
+23161 or holds an item that asks for Riding 150 anywhere in its bags, bank or equipment. Each old line is
+dropped as an unlearn drops it, with its spells. It reads one index of skill rows for a Character that already has Riding.
+
 ### Trainer offering gates (`module/src/trainer.rs`)
 
 An offer whose first taught spell is closed to the Character's race, class or level, found through

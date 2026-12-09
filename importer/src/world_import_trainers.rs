@@ -6,6 +6,7 @@ use crate::dump::TableRows;
 use crate::load::{Row as NamedRow, TableLoad};
 use crate::world_source::Row;
 use lyracore_shared::constants::npc_flags;
+use lyracore_shared::trainer::trainer_type;
 use wow_world_base::vanilla::SpellEffect;
 
 use super::{vmangos_creature_entries, DumpPlan, WorldImportArgs};
@@ -104,9 +105,19 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         .map(|row| Ok((row.number::<u32>("entry")?, row)))
         .collect::<Result<BTreeMap<_, _>>>()?;
     let mut rows = Vec::new();
+    let mut races = Vec::new();
     let mut findings: BTreeMap<&str, HashSet<(u64, u32)>> = BTreeMap::new();
     for creature in dump
-        .columns("creature_template", &["entry", "trainer_id", "npc_flags"])?
+        .columns(
+            "creature_template",
+            &[
+                "entry",
+                "trainer_id",
+                "npc_flags",
+                "trainer_type",
+                "trainer_race",
+            ],
+        )?
         .iter()
     {
         let entry = creature.number::<u64>("entry")?;
@@ -114,6 +125,14 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
             || creature.number::<u32>("npc_flags")? & npc_flags::TRAINER == 0
         {
             continue;
+        }
+        let trainer_race = creature.number::<u8>("trainer_race")?;
+        if creature.number::<u8>("trainer_type")? == trainer_type::MOUNTS && trainer_race != 0 {
+            races.push(
+                NamedRow::new()
+                    .with("trainer_entry", entry)
+                    .with("race", trainer_race),
+            );
         }
         let mut selected = direct.get(&entry).cloned().unwrap_or_default();
         if let Some(offers) = shared.get(&creature.number("trainer_id")?) {
@@ -161,11 +180,18 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
     let count = rows.len() as u64;
     let findings = findings.into_iter().map(|(code, keys)| serde_json::json!({"code":code,"classification":"unsupported","occurrences":keys.len()})).collect::<Vec<_>>();
     Ok(DumpPlan {
-        loads: vec![TableLoad::new(
-            lyracore_package_delta::TRAINER_FAMILY,
-            "game_trainer_spell",
-            rows,
-        )],
+        loads: vec![
+            TableLoad::new(
+                lyracore_package_delta::TRAINER_FAMILY,
+                "game_trainer_race",
+                races,
+            ),
+            TableLoad::new(
+                lyracore_package_delta::TRAINER_FAMILY,
+                "game_trainer_spell",
+                rows,
+            ),
+        ],
         stamps: vec![(lyracore_package_delta::TRAINER_FAMILY, count)],
         world_source_manifest: Some(serde_json::to_string_pretty(
             &serde_json::json!({"format_version":1,"source":"vmangos","family":"trainers","patch":crate::source_selection::PATCH,"client_build":crate::source_selection::CLIENT_BUILD,"findings":findings}),
@@ -250,6 +276,8 @@ pub(crate) mod tests {
                     ("patch", "INTEGER"),
                     ("trainer_id", "INTEGER"),
                     ("npc_flags", "INTEGER"),
+                    ("trainer_type", "INTEGER"),
+                    ("trainer_race", "INTEGER"),
                 ],
                 key: &["entry", "patch"],
                 rows: &[
@@ -258,24 +286,32 @@ pub(crate) mod tests {
                         ("patch", N(9)),
                         ("trainer_id", N(6)),
                         ("npc_flags", N(16)),
+                        ("trainer_type", N(1)),
+                        ("trainer_race", N(7)),
                     ],
                     &[
                         ("entry", N(100)),
                         ("patch", N(10)),
                         ("trainer_id", N(7)),
                         ("npc_flags", N(16)),
+                        ("trainer_type", N(1)),
+                        ("trainer_race", N(2)),
                     ],
                     &[
                         ("entry", N(101)),
                         ("patch", N(10)),
                         ("trainer_id", N(0)),
                         ("npc_flags", N(16)),
+                        ("trainer_type", N(0)),
+                        ("trainer_race", N(4)),
                     ],
                     &[
                         ("entry", N(102)),
                         ("patch", N(10)),
                         ("trainer_id", N(7)),
                         ("npc_flags", N(0)),
+                        ("trainer_type", N(1)),
+                        ("trainer_race", N(3)),
                     ],
                 ],
             },
@@ -312,6 +348,10 @@ pub(crate) mod tests {
         ]);
         let plan = plan(&source, &args).unwrap();
         assert_eq!(plan.stamps, [("trainers", 3)]);
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_trainer_race"),
+            ["trainer_entry=100,race=2"]
+        );
         assert_eq!(
             crate::load::loaded_text(&plan.loads, "game_trainer_spell"),
             [

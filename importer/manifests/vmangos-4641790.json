@@ -1239,6 +1239,7 @@
           "totem_spell_id",
           "trainer_class",
           "trainer_id",
+          "trainer_race",
           "trainer_type",
           "type",
           "unit_class",
