@@ -162,25 +162,46 @@ remain. The watcher does not pause gameplay, restore durable data or make change
 semantics compatible with existing state. An HTTP failure can leave the outcome unknown, and the
 watcher reports it instead of claiming a rollback. Host changes still need a restart.
 
-A reload costs a Module build, then a publish. The build is one `rustc` run over the whole Module
-crate, and most of it is work rustc repeats for the crate however small the edit is. The publish
-compiles only the WASM functions that changed, which holds because of three choices:
+A reload costs a Module build, then a publish. One `rustc` run over the whole Module crate takes
+about 18 s on a four-core laptop, and most of it is work rustc repeats for the crate however small
+the edit is. So the watcher builds the Module once as a library and, when an edit changes only
+function bodies, compiles those functions in a second crate, links both with the library's
+functions and data at their old addresses, and replaces each old function's body in the WASM with
+a call to the new one. That build takes under 2 s. Any other edit builds the library again. The
+[command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#patched-functions)
+says which edits patch and what the public copy of the source changes.
+
+The publish compiles only the WASM functions that changed, which holds because of these choices:
 
 - The `dev-reload` profile gives the Module more codegen units than it can fill. With fewer, rustc
   merges units differently on each build, and one edit moves half the functions in the WASM.
 - The Host keys its function cache with BLAKE3
   ([`dev-reload-speed.patch`](../native-host/dev-reload-speed.patch)). The cache trusts a key match
   without comparing the function, so the key must resist collisions.
-- The Host hands the compiled Module to its second engine. Outside Development reload the second
-  engine reads it back from the disk cache, which costs a 34 MB read and a decompression.
+- The Host finds an unchanged function by its WASM bytes
+  ([`dev-reload-bodies.patch`](../native-host/dev-reload-bodies.patch)). Cranelift's cache is keyed
+  by a function's IR, so every function was translated from WASM on every publish to learn that it
+  had not changed; that was 2 of the publish's 6 seconds. A body is reused only where the program
+  declares the same types, imports, memories and tables around it and the functions it calls have
+  the types they had. `body_cache.rs` in the patch lists what a body depends on and how each is held
+  equal.
+- The watcher links a patched Module with a function table that has no maximum. A newly patched
+  function adds table entries, and the size of a fixed table is compiled into every indirect call.
+- The Host keeps the last compiled Module in memory and on disk uncompressed
+  ([`dev_modules.rs`](../native-host/src/dev_modules.rs)). A publish loads its program twice, and
+  wasmtime's disk cache compresses and decompresses 200 MB of compiled code for each load.
+
+What is left of a 3 s publish is mostly one thread laying 200,000 compiled functions out in the
+compiled Module, which wasmtime does again for every program.
 
 The recovery window and independent snapshots are in [`retention.rs`](../native-host/src/retention.rs),
 [`retention.patch`](../native-host/retention.patch) and
 [`independent-snapshots.patch`](../native-host/independent-snapshots.patch). The window is not an
 archive or a disk limit: recovery still needs one readable retained snapshot and the log after it.
 Local measurements and their limits are in
-[`development-reload-speed.json`](../native-host/results/development-reload-speed.json) and
-[`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json).
+[`development-reload-speed.json`](../native-host/results/development-reload-speed.json),
+[`development-reload-speed-2026-12.json`](../native-host/results/development-reload-speed-2026-12.json) and
+[`development-reload-patch-2026-12.json`](../native-host/results/development-reload-patch-2026-12.json).
 
 ### Native protocol coverage
 

@@ -43,6 +43,8 @@ incremental = true
 # More units than rustc starts with for the Module, so it merges none of them. A merge is decided
 # again on each build: one edit then moves half the WASM's functions, and the Native Host compiles
 # every function that moved.
+# `lyracore dev watch` patches single functions only at opt-level 0: an optimised build copies a
+# function into its callers.
 [profile.dev-reload.package.lyracore-module]
 opt-level = 0
 codegen-units = 8192
