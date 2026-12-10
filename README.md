@@ -11,41 +11,42 @@ files, and players connect with an unmodified client.
 
 ## Quickstart
 
-### Requirements
-- A World of Warcraft 1.12.1 client, build 5875. None is distributed here.
-- [Rust](https://rust-lang.org/tools/install/) through rustup. `rust-toolchain.toml` pins 1.97.1, and rustup installs it on the first `cargo` call.
-- The SpacetimeDB CLI, exactly version 2.14.0. `module/Cargo.toml` pins it, and `lyracore preflight` refuses any other version. `install.sh --source` offers to install it.
-- A Linux or macOS machine or container. On Windows, use WSL2 with Ubuntu; see [`docs/windows.md`](docs/windows.md).
+You need a World of Warcraft 1.12.1 client, build 5875. None is distributed here.
 
-### Installing
+### Run LyraCore
+
+Download the Official Release. You can still change the server with Packages: quests, items,
+creatures, spells and scripts, without touching the source.
+
+```bash
+curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh
+lyracore init my-realm && cd my-realm
+lyracore start                                    # start the Realm
+lyracore import --client-data <client Data folder> # the world, from vmangos and your client
+lyracore account create admin                     # a login for your client
+```
+
+The Official Release runs on Linux x86_64 with glibc 2.35 or later and needs only `python3`, for
+the import. Point your client's `realmlist.wtf` at `127.0.0.1` and log in.
+[Run the Official Release](./docs/quickstart-release.md) has every step.
+
+### Change core systems
+
+Clone the source. When you are done, `lyracore build` turns your work into a Release you can run on
+a server or share.
+
 ```bash
 curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --source
 cd LyraCore
+lyracore doctor    # is this machine ready?
+lyracore dev up    # build and start the local Realm
 ```
-The script puts the LyraCore folder in your current directory and a launcher for the
-[lyracore CLI](https://github.com/LyraCoreProject/lyracore-cli) in `~/.local/bin`. It offers to
-install Rust, SpacetimeDB 2.14.0 and `wasm-opt` if they are missing. Nothing needs root.
 
-```bash
-lyracore doctor                  # is this machine ready?
-lyracore dev up                  # start the local realm
-lyracore account create admin    # a login for your client
-```
-Point your client's `realmlist.wtf` at `127.0.0.1` and log in. The realm starts with a small seed
-world. Import the real one next.
-
-### Importing data
-```bash
-lyracore config set client-data <path-to-client-Data-folder>
-lyracore import
-```
-You supply your own client's `Data` folder. After you confirm the prompt, `lyracore import`
-downloads the current SQLite snapshot from [vmangos](https://github.com/vmangos/core), verifies
-GitHub's asset digest, and checks its Source Profile before import. It records the actual source
-commit and combines the world data with the remaining catalogues and geometry from your client.
-
-See the [detailed import instructions](./docs/importing-the-world.md) for what
-the import loads and how long it takes.
+With `--source`, the script clones LyraCore into the current folder and offers to install Rust,
+SpacetimeDB 2.14.0 and `wasm-opt`. Nothing needs root. On Windows, use WSL2 with Ubuntu; see
+[`docs/windows.md`](docs/windows.md). [Build from source](./docs/quickstart-source.md) has every
+step, and [importing the world](./docs/importing-the-world.md) says what the import loads and how
+long it takes.
 
 ## Can I use my existing client?
 
@@ -66,7 +67,8 @@ lyracore packages apply             # build and activate enabled Packages
 
 The official Packages live in [LyraCoreProject/packages](https://github.com/LyraCoreProject/packages).
 [Applying packages](./packages/README.md#applying-packages) explains what the command changes.
-[`docs/package-api.md`](./docs/package-api.md) lists what a Package's Rust code may call.
+[`docs/package-api.md`](./docs/package-api.md) lists what a Package's Rust code may call. A Package
+with Rust changes the Module, so it needs the source and `lyracore build`.
 
 ## Architecture
 
@@ -94,7 +96,7 @@ To move a local Realm, a branch or a Package from the Gateway, read
 
 Anyone can open an issue or a pull request. Start with [`CONTRIBUTING.md`](./CONTRIBUTING.md). It
 names the three required reads and explains how to file an issue or a pull request.
-[`docs/quickstart.md`](./docs/quickstart.md) goes from a clone to a connected client.
+[`docs/quickstart-source.md`](./docs/quickstart-source.md) goes from a clone to a connected client.
 
 To lend your agent, run `git clone https://github.com/LyraCoreProject/LyraCore && cd LyraCore`,
 start the agent in that folder and paste:
