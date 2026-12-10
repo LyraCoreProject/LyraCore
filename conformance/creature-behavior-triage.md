@@ -24,8 +24,10 @@ when only a script table LyraCore starts does it, or, for movement or combat con
 creature's Spell List has a main ranged spell. A command counts for the creature it runs as,
 after `Map::FindScriptFinalTargets` swaps and finds its buddy. A kind no data source gives is
 bucket 2 when vmangos C++ names the entry in a constant such as `NPC_FOO = 1234`, and bucket 3
-otherwise. Kinds compare coarse categories: a bucket 0 script may run at another moment, say
-other text, or be refused by the Compatibility Manifest.
+otherwise. A bucket 0 source that the importer refuses, by the Compatibility Manifest of a
+full-world creature-ai dry run, or a rest spell that holds no Aura (`creatures.auras`) is
+bucket 1 instead. Kinds compare coarse categories: a bucket 0 script may run at another moment
+or say other text than classic-db did.
 
 ## Counts
 
@@ -33,19 +35,19 @@ other text, or be refused by the Compatibility Manifest.
 
 | Bucket | Creature kinds | Creatures |
 | ---: | ---: | ---: |
-| 0 | 644 | 635 |
-| 1 | 325 | 249 |
+| 0 | 595 | 592 |
+| 1 | 374 | 288 |
 | 2 | 516 | 323 |
 | 3 | 1668 | 1454 |
 
 | Missing kind | Bucket 0 | Bucket 1 | Bucket 2 | Bucket 3 |
 | --- | ---: | ---: | ---: | ---: |
-| speech | 45 | 55 | 102 | 1111 |
-| movement or combat controls | 508 | 127 | 51 | 100 |
-| casts | 65 | 34 | 190 | 135 |
+| speech | 23 | 77 | 102 | 1111 |
+| movement or combat controls | 497 | 138 | 51 | 100 |
+| casts | 52 | 47 | 190 | 135 |
 | phase or HP rules | 0 | 11 | 76 | 117 |
-| despawn or emote | 19 | 27 | 31 | 51 |
-| presentation or state | 7 | 48 | 29 | 32 |
+| despawn or emote | 18 | 28 | 31 | 51 |
+| presentation or state | 5 | 50 | 29 | 32 |
 | summons | 0 | 6 | 11 | 74 |
 | flee or help | 0 | 6 | 13 | 31 |
 | encounter or AI notification | 0 | 8 | 7 | 17 |
@@ -56,24 +58,29 @@ Creature kinds per mechanism; a kind with several mechanisms counts under each.
 
 | Bucket | Mechanism | Creature kinds |
 | ---: | --- | ---: |
-| 0 | creature_spells main ranged spell | 499 |
-| 0 | creature_template auras or spawn spell | 57 |
-| 0 | quest_end_scripts | 31 |
+| 0 | creature_spells main ranged spell | 497 |
+| 0 | creature_template auras or spawn spell | 44 |
+| 0 | quest_end_scripts | 18 |
 | 0 | creature_addon stand or emote state | 16 |
-| 0 | creature_movement_scripts | 15 |
-| 0 | gossip_scripts | 8 |
-| 0 | generic_scripts | 7 |
-| 0 | quest_start_scripts | 7 |
-| 0 | creature_addon auras | 5 |
+| 0 | creature_movement_scripts | 7 |
+| 0 | gossip_scripts | 5 |
+| 0 | creature_addon auras | 4 |
 | 0 | creature_template mount | 4 |
-| 0 | event_scripts | 4 |
+| 0 | quest_start_scripts | 4 |
 | 1 | EventAI rule LyraCore refuses | 251 |
 | 1 | creature_groups | 64 |
 | 1 | creature_addon display or equipment | 16 |
+| 1 | creatures.auras rest spell holds no Aura | 14 |
+| 1 | generic_scripts the importer refuses | 13 |
+| 1 | quest_end_scripts the importer refuses | 13 |
+| 1 | creature_movement_scripts the importer refuses | 8 |
 | 1 | creature_spells_scripts | 3 |
+| 1 | gossip_scripts the importer refuses | 3 |
+| 1 | quest_start_scripts the importer refuses | 3 |
 | 1 | static flag CALLS_GUARDS | 2 |
 | 1 | areatrigger_scripts | 1 |
 | 1 | creature_linking | 1 |
+| 1 | event_scripts the importer refuses | 1 |
 | 1 | extra flag CAN_ASSIST | 1 |
 | 2 | C++ script_name | 383 |
 | 2 | C++ names the entry | 123 |
@@ -81,1464 +88,1464 @@ Creature kinds per mechanism; a kind with several mechanisms counts under each.
 
 ## Classic-db had more (bucket 3)
 
-The user rules on each row: keep it out, author it, or drop it. Write the decision in the last column.
+Ruling (2026-12-10): these are not conformance gaps, because the Reference Server does not do them either. The list stays as optional content to author later; a single creature can still be picked from it.
 
-| Entry | Name | Missing | Cause | Content | Decision |
-| ---: | --- | --- | --- | --- | --- |
-| 36 | Harvest Golem | casts | No vmangos EventAI | Alliance starter profile |  |
-| 38 | Defias Thug | phase or HP rules | Refused translation: `eventai.condition:3804` | Alliance starter profile |  |
-| 94 | Defias Cutpurse | speech | No vmangos EventAI | Alliance starter profile |  |
-| 100 | Gruff Swiftbite | speech | No vmangos EventAI | Alliance starter profile |  |
-| 125 | Riverpaw Overseer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 126 | Murloc Coastrunner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 127 | Murloc Tidehunter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 171 | Murloc Warrior | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 215 | Defias Night Runner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 218 | Grave Robber | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 288 | Jitters | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 300 | Zzarc' Vul | speech | No vmangos EventAI | Alliance starter profile |  |
-| 314 | Eliza | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 343 | Chef Breanna | speech | No vmangos EventAI | Alliance starter profile |  |
-| 352 | Dungar Longdrink | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 391 | Old Murk-Eye | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 422 | Murloc Flesheater | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 431 | Shadowhide Slayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 450 | Defias Renegade Mage | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 456 | Murloc Minor Oracle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 458 | Murloc Hunter | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 487 | Protector Bialon | speech | No vmangos EventAI | Alliance starter profile |  |
-| 490 | Protector Gariel | speech | No vmangos EventAI | Alliance starter profile |  |
-| 502 | Benny Blaanco | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 506 | Sergeant Brashclaw | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 513 | Murloc Netter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 515 | Murloc Raider | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 517 | Murloc Oracle | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 518 | Yowler | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 519 | Slark | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 520 | Brack | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 523 | Thor | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 543 | Nalesette Wildbringer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 545 | Murloc Tidecaller | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 548 | Murloc Minor Tidecaller | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 550 | Defias Messenger | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 575 | Fire Elemental | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 578 | Murloc Scout | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 579 | Shadowhide Assassin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 580 | Redridge Drudger | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 584 | Kazon | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 596 | Brainwashed Noble | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |  |
-| 598 | Defias Miner | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 599 | Marisa du'Paige | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |  |
-| 619 | Defias Conjurer | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 622 | Goblin Engineer | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 634 | Defias Overseer | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 641 | Goblin Woodcarver | phase or HP rules | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 645 | Cookie | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 669 | Skullsplitter Hunter | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 672 | Skullsplitter Spiritchaser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 674 | Venture Co. Strip Miner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 676 | Venture Co. Surveyor | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 677 | Venture Co. Tinkerer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 696 | Skullsplitter Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 699 | Bloodscalp Beastmaster | flee or help, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 703 | Lieutenant Fangore | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 712 | Redridge Thrasher | casts, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 731 | King Bangalash | flee or help, speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 743 | Wyrmkin Dreamwalker | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 747 | Marsh Murloc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 750 | Marsh Inkspewer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 752 | Marsh Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 755 | Lost One Mudlurker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 757 | Lost One Fisherman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 759 | Lost One Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 760 | Lost One Muckdweller | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 761 | Lost One Seer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 762 | Lost One Riftseeker | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 775 | Kurzen's Agent | speech | Refused translation: `eventai.command:60:parameters` | Outside current starter and Deadmines checks |  |
-| 780 | Skullsplitter Mystic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 783 | Skullsplitter Berserker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 784 | Skullsplitter Beastmaster | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 787 | Skeletal Healer | phase or HP rules | No vmangos EventAI | Alliance starter profile |  |
-| 804 | Dana | movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 806 | John | movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 807 | Lisa | movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 810 | Aaron | movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 811 | Jose | movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 814 | Sergeant Malthus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 815 | Bookie Herod | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 861 | Stonard Scout | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 862 | Stonard Explorer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 863 | Stonard Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 864 | Stonard Orc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 865 | Stonard Wayfinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 866 | Stonard Grunt | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 867 | Stonard Cartographer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 868 | Stonard Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 871 | Saltscale Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 873 | Saltscale Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 875 | Saltscale Tide Lord | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 877 | Saltscale Forager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 879 | Saltscale Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 909 | Defias Night Blade | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 910 | Defias Enchanter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 921 | Venture Co. Lumberjack | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 928 | Lord Grayson Shadowbreaker | phase or HP rules | No vmangos EventAI | Alliance starter profile |  |
-| 931 | Ariena Stormfeather | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 937 | Kurzen Jungle Fighter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 939 | Kurzen Elite | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 940 | Kurzen Medicine Man | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 941 | Kurzen Headshrinker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 942 | Kurzen Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 943 | Kurzen Wrangler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 950 | Swamp Talker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 978 | Kurzen Subchief | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 979 | Kurzen Shadow Hunter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 988 | Kartosh | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1024 | Bluegill Murloc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1025 | Bluegill Puddlejumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1026 | Bluegill Forager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1027 | Bluegill Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1028 | Bluegill Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1029 | Bluegill Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1037 | Dragonmaw Battlemaster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1038 | Dragonmaw Shadowwarder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1041 | Fen Lord | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1057 | Dragonmaw Bonewarder | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1059 | Ana'thek the Cruel | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 1061 | Gan'zulah | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 1062 | Nezzliok the Dire | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1083 | Murloc Shorestriker | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1095 | Venture Co. Workboss | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1096 | Venture Co. Geologist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1097 | Venture Co. Mechanic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1117 | Rockjaw Bonesnapper | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1119 | Hammerspine | flee or help | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1142 | Mosh'Ogg Brute | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 1144 | Mosh'Ogg Witch Doctor | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 1164 | Stonesplinter Bonesnapper | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1176 | Tunnel Rat Forager | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1182 | Brother Anton | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1183 | Mo'grosh Mystic | phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1206 | Gnasher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1207 | Brawler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1224 | Young Threshadon | casts | No vmangos EventAI | Alliance starter profile |  |
-| 1243 | Hegnar Rumbleshot | movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 1259 | Gobbler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1284 | Archbishop Benedictus | movement or combat controls, speech | Refused translation: `eventai.command:16:parameters` | Alliance starter profile |  |
-| 1322 | Maxton Strang | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1328 | Elly Langston | movement or combat controls, presentation or state | Refused translation: `eventai.script:132801:command:1:parameters`, `eventai.script:132802:command:1:parameters`, `eventai.script:132803:command:1:parameters`, `eventai.script:132804:command:1:parameters`, `eventai.script:132805:command:1:parameters`, `eventai.script:132806:command:1:parameters`, `eventai.script:132807:command:1:parameters` | Alliance starter profile |  |
-| 1355 | Cook Ghilm | movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 1364 | Balgaras the Foul | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1367 | Billy | encounter or AI notification | Refused translation: `eventai.script:136701:command-flags-or-swap` | Alliance starter profile |  |
-| 1387 | Thysta | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1399 | Magosh | phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1418 | Bluegill Raider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1424 | Master Digger | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1425 | Grizlak | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1487 | Splinter Fist Enslaver | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |  |
-| 1490 | Zanzil Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1502 | Wretched Zombie | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 1539 | Scarlet Neophyte | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1543 | Vile Fin Puddlejumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1544 | Vile Fin Minor Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1545 | Vile Fin Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1561 | Bloodsail Raider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1562 | Bloodsail Mage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1563 | Bloodsail Swashbuckler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1564 | Bloodsail Warlock | speech, summons | Refused translation: `eventai.condition:1564` | Outside current starter and Deadmines checks |  |
-| 1565 | Bloodsail Sea Dog | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1571 | Shellei Brondir | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1572 | Thorgrum Borrelson | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1573 | Gryth Thurden | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1653 | Bloodsail Elder Magus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1654 | Gregor Agamand | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 1662 | Captain Perrine | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1663 | Dextren Ward | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |  |
-| 1664 | Captain Vachon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1665 | Captain Melrache | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1666 | Kam Deepfury | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |  |
-| 1695 | Rendow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1706 | Defias Prisoner | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |  |
-| 1707 | Defias Captive | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |  |
-| 1708 | Defias Inmate | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |  |
-| 1711 | Defias Convict | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |  |
-| 1715 | Defias Insurgent | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |  |
-| 1720 | Bruegal Ironknuckle | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |  |
-| 1725 | Defias Watchman | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 1726 | Defias Magician | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1727 | Defias Worker | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 1729 | Defias Evoker | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 1731 | Goblin Craftsman | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 1732 | Defias Squallshaper | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 1767 | Vile Fin Shredder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1768 | Vile Fin Tidehunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1773 | Rot Hide Mystic | phase or HP rules | Refused translation: `eventai.command:10:parameters` | Outside current starter and Deadmines checks |  |
-| 1789 | Skeletal Acolyte | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 1826 | Scarlet Mage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1831 | Scarlet Hunter | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1833 | Scarlet Knight | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1835 | Scarlet Invoker | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1837 | Scarlet Judge | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1839 | Scarlet High Clerist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1843 | Foreman Jerris | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1845 | High Protector Tarsen | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1848 | Lord Maldazzar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1849 | Dreadwhisper | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 1854 | High Priest Thel'danis | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1867 | Dalaran Apprentice | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1883 | Scarlet Worker | speech | Refused translation: `eventai.condition:188304` | Outside current starter and Deadmines checks |  |
-| 1884 | Scarlet Lumberjack | casts, speech | Refused translation: `eventai.condition:188403` | Outside current starter and Deadmines checks |  |
-| 1885 | Scarlet Smith | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1888 | Dalaran Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1889 | Dalaran Wizard | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 1891 | Pyrewood Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1892 | Moonrage Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1893 | Moonrage Sentry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1894 | Pyrewood Sentry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1895 | Pyrewood Elder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1896 | Moonrage Elder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1907 | Naga Explorer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1908 | Vile Fin Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1909 | Vile Fin Lakestalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1910 | Muad | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1911 | Deeb | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1914 | Dalaran Mage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1915 | Dalaran Conjuror | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1918 | Karrel Grayves | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 1920 | Dalaran Spellscribe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1934 | Tirisfal Farmer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1935 | Tirisfal Farmhand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1936 | Farmer Solliden | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1944 | Rot Hide Bruiser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1947 | Thule Ravenclaw | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1957 | Vile Fin Shorecreeper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1958 | Vile Fin Tidecaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1983 | Nightlash | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 1992 | Tarindrella | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2006 | Gnarlpine Ursa | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2007 | Gnarlpine Gardener | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2008 | Gnarlpine Warrior | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2009 | Gnarlpine Shaman | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2010 | Gnarlpine Defender | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2021 | Bloodfeather Matriarch | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2038 | Lord Melenas | presentation or state | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2054 | Sickly Refugee | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2060 | Councilman Smithers | speech | Refused translation: `eventai.command-condition:45201`, `eventai.condition:45201` | Outside current starter and Deadmines checks |  |
-| 2061 | Councilman Thatcher | speech | Refused translation: `eventai.command-condition:45203`, `eventai.command:78:source-target-swap`, `eventai.condition:45201` | Outside current starter and Deadmines checks |  |
-| 2062 | Councilman Hendricks | speech | Refused translation: `eventai.command-condition:45203` | Outside current starter and Deadmines checks |  |
-| 2063 | Councilman Wilhelm | speech | Refused translation: `eventai.command-condition:45203` | Outside current starter and Deadmines checks |  |
-| 2064 | Councilman Hartin | speech | Refused translation: `eventai.command-condition:45203`, `eventai.command:78:source-target-swap`, `eventai.condition:45201` | Outside current starter and Deadmines checks |  |
-| 2066 | Councilman Higarth | speech | Refused translation: `eventai.command-condition:45203` | Outside current starter and Deadmines checks |  |
-| 2068 | Lord Mayor Morrison | speech | Refused translation: `eventai.command-condition:45203`, `eventai.command:78:source-target-swap`, `eventai.condition:45201` | Outside current starter and Deadmines checks |  |
-| 2071 | Moonstalker Matriarch | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2077 | Melithar Staghelm | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2078 | Athridas Bearmantle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2079 | Conservator Ilthalaine | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2081 | Sentinel Kyra Starsong | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2082 | Gilshalan Windwalker | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2083 | Syral Bladeleaf | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2090 | Ma'ruk Wyrmscale | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2107 | Gaerolas Talvethren | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2151 | Moon Priestess Amara | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2155 | Sentinel Shayla Nightbreeze | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2172 | Strider Clutchmother | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2179 | Stormscale Wave Rider | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2180 | Stormscale Siren | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2181 | Stormscale Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2182 | Stormscale Sorceress | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2183 | Stormscale Warrior | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2184 | Lady Moongazer | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |  |
-| 2192 | Firecaller Radison | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2201 | Greymist Raider | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2203 | Greymist Seer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2204 | Greymist Netter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2207 | Greymist Oracle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2208 | Greymist Tidehunter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2226 | Karos Razok | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2240 | Syndicate Footpad | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2241 | Syndicate Thief | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2242 | Syndicate Spy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2243 | Syndicate Sentry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2244 | Syndicate Shadow Mage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2245 | Syndicate Saboteur | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2246 | Syndicate Assassin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2247 | Syndicate Enforcer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2261 | Syndicate Watchman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2264 | Hillsbrad Tailor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2265 | Hillsbrad Apprentice Blacksmith | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2266 | Hillsbrad Farmer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2267 | Hillsbrad Peasant | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2268 | Hillsbrad Footman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2269 | Hillsbrad Miner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2270 | Hillsbrad Sentry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2271 | Dalaran Shield Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2272 | Dalaran Theurgist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2276 | Magistrate Henry Maleb | flee or help, phase or HP rules | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 2299 | Borgus Stoutarm | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2304 | Captain Ironhill | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2306 | Baron Vardus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2318 | Argus Shadow Mage | flee or help | Refused translation: `eventai.command:19:parameters` | Outside current starter and Deadmines checks |  |
-| 2321 | Foreststrider Fledgling | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2332 | Valdred Moray | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2333 | Henchman Valik | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2335 | Magistrate Burnside | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2336 | Dark Strand Fanatic | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2337 | Dark Strand Voidcaller | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2344 | Dun Garok Mountaineer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2345 | Dun Garok Rifleman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2346 | Dun Garok Priest | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2360 | Hillsbrad Farmhand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2369 | Daggerspine Shorehunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2371 | Daggerspine Siren | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2373 | Mudsnout Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2374 | Torn Fin Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2375 | Torn Fin Coastrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2376 | Torn Fin Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2377 | Torn Fin Tidehunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2378 | Kundric Zanden | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2379 | Caretaker Smithers | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2380 | Nandar Branson | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2381 | Micha Yance | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2382 | Darren Malvew | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2383 | Lindea Rabonne | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2386 | Southshore Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2387 | Hillsbrad Councilman | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 2389 | Zarise | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2403 | Farmer Getz | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2404 | Blacksmith Verringtan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2409 | Felicia Maline | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2415 | Warden Belamoore | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2423 | Lord Aliden Perenolde | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2428 | Jailor Marlgen | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 2431 | Jailor Borhuin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2432 | Darla Harris | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2448 | Clerk Horrace Whitesteed | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2449 | Citizen Wilkes | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2450 | Miner Hackett | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2451 | Farmer Kalaba | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2503 | Hillsbrad Foreman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2534 | Zanzil the Outcast | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2535 | Maury "Club Foot" Wilkins | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2536 | Jon-Jon the Crow | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2537 | Chucky "Ten Thumbs" | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2545 | "Pretty Boy" Duncan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2547 | Ironpatch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2548 | Captain Keelhaul | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2549 | Garr Salthoof | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2550 | Captain Stillwater | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2552 | Witherbark Troll | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2553 | Witherbark Shadowcaster | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2554 | Witherbark Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2555 | Witherbark Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2556 | Witherbark Headhunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2557 | Witherbark Shadow Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2558 | Witherbark Berserker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2572 | Drywhisker Kobold | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2573 | Drywhisker Surveyor | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 2575 | Dark Iron Supplier | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2577 | Dark Iron Shadowcaster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2582 | Dabyrie Laborer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2586 | Syndicate Highwayman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2587 | Syndicate Pathstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2588 | Syndicate Prowler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2589 | Syndicate Mercenary | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2590 | Syndicate Conjuror | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2591 | Syndicate Magus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2598 | Darbel Montrose | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2599 | Otto | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2604 | Molok the Crusher | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2606 | Nimar the Slayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2609 | Geomancer Flintdagger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2628 | Dalaran Worker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2638 | Syndicate Spectre | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2639 | Vilebranch Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2640 | Vilebranch Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2641 | Vilebranch Headhunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2642 | Vilebranch Shadowcaster | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2644 | Vilebranch Hideskinner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2645 | Vilebranch Shadow Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2646 | Vilebranch Blood Drinker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2647 | Vilebranch Soul Eater | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2648 | Vilebranch Aman'zasi Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2649 | Witherbark Scalper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2651 | Witherbark Hideskinner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2652 | Witherbark Venomblood | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2653 | Witherbark Sadist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2654 | Witherbark Caller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2656 | Jade Ooze | casts, despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2667 | Ward of Laze | despawn or emote | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 2676 | Compact Harvest Reaper | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2683 | Namdo Bizzfizzle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2692 | Highvale Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2693 | Highvale Marksman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2711 | Phin Odelic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2716 | Dustbelcher Wyrmhunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2718 | Dustbelcher Shaman | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2739 | Shadowforge Tunneler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2740 | Shadowforge Darkweaver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2742 | Shadowforge Chanter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2743 | Shadowforge Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2744 | Shadowforge Commander | flee or help, phase or HP rules, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2775 | Daggerspine Marauder | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2783 | Marez Cowl | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2803 | Malygen | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2835 | Cedrik Prose | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2851 | Urda | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2858 | Gringer | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2859 | Gyll | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2861 | Gorrik | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2887 | Prismatic Exile | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2892 | Stonevault Seer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2893 | Stonevault Bonesnapper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2919 | Fam'retor Guardian | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2925 | Silvermane Howler | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2937 | Dagun the Ravenous | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2941 | Lanie Reed | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 2944 | Boss Tho'grun | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2945 | Murdaloc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2947 | Harken Windtotem | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2951 | Palemane Poacher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2955 | Plainstrider | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 2956 | Adult Plainstrider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2962 | Windfury Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2963 | Windfury Wind Witch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2964 | Windfury Sorceress | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2965 | Windfury Matriarch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2968 | Galak Outrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2976 | Venture Co. Laborer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2977 | Venture Co. Taskmaster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2978 | Venture Co. Worker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2980 | Grull Hawkwind | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2981 | Chief Hawkwind | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2982 | Seer Graytongue | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2985 | Ruul Eagletalon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2988 | Morin Cloudstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2989 | Bael'dun Digger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2994 | Ancestral Spirit | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 2995 | Tal | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3055 | Maur Raincaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3059 | Harutt Thunderhorn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3060 | Gart Mistrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3061 | Lanka Farshot | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3062 | Meela Dawnstrider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3063 | Krang Stonehoof | encounter or AI notification, presentation or state | Refused translation: `eventai.script:306301:command-flags-or-swap` | Outside current starter and Deadmines checks |  |
-| 3064 | Gennia Runetotem | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3066 | Narm Skychaser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3067 | Pyall Silentstride | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3069 | Chaw Stronghide | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3072 | Kawnie Softbreeze | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3073 | Marjak Keenblade | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3074 | Varia Hardhide | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3075 | Bronk Steelrage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3076 | Moorat Longstride | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3077 | Mahnott Roughwound | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3078 | Kennah Hawkseye | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3079 | Varg Windwhisper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3080 | Harant Ironbrace | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3081 | Wunna Darkmane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3103 | Makrura Clacker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3104 | Makrura Shellhide | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3105 | Makrura Snapclaw | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3106 | Pygmy Surf Crawler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3107 | Surf Crawler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3111 | Razormane Quilboar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3112 | Razormane Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3113 | Razormane Dustrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3114 | Razormane Battleguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3115 | Dustwind Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3116 | Dustwind Pillager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3117 | Dustwind Savage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3118 | Dustwind Storm Witch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3119 | Kolkar Drudge | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3120 | Kolkar Outrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3129 | Kul Tiras Marine | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3139 | Gar'Thok | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3140 | Lar Prowltusk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3141 | Makrura Elder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3143 | Gornek | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3145 | Zureetha Fargaze | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3147 | Furl Scornbrow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3153 | Frang | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3154 | Jen'shan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3155 | Rwag | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3156 | Nartok | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3157 | Shikrik | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3158 | Duokna | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3159 | Kzan Thornslash | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3160 | Huklah | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3161 | Rarc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3163 | Uhgar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3164 | Jark | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3165 | Ghrawt | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3166 | Cutac | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3167 | Wuark | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3168 | Flakk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3169 | Tarshaw Jaggedscar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3170 | Kaplak | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3171 | Thotar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3172 | Dhugru Gorelust | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3173 | Swart | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3174 | Dwukk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3175 | Krunn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3184 | Miao'zan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3185 | Mishiki | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3186 | K'waii | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3187 | Tai'tasi | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3190 | Rhinag | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3191 | Cook Torka | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3192 | Lieutenant Benedict | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3193 | Misha Tor'kren | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3194 | Vel'rin Fang | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3198 | Burning Blade Apprentice | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3199 | Burning Blade Cultist | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3203 | Fizzle Darkstorm | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3204 | Gazz'uz | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3206 | Voodoo Troll | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3207 | Hexed Troll | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3232 | Bristleback Interloper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3233 | Lorekeeper Raintotem | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3244 | Greater Plainstrider | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3245 | Ornery Plainstrider | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3246 | Fleeting Plainstrider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3252 | Silithid Swarmer | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3258 | Bristleback Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3263 | Bristleback Geomancer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3265 | Razormane Hunter | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3269 | Razormane Geomancer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3270 | Elder Mystic Razorsnout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3272 | Kolkar Wrangler | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 3273 | Kolkar Stormer | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3276 | Witchwing Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3278 | Witchwing Slayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3284 | Venture Co. Drudger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3285 | Venture Co. Peon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3286 | Venture Co. Overseer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3294 | Ophek | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3297 | Sen'jin Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3304 | Master Vornal | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3305 | Grisha | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3310 | Doras | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3336 | Takrin Pathseeker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3374 | Bael'dun Excavator | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3375 | Bael'dun Foreman | speech | Refused translation: `eventai.command:19:parameters` | Outside current starter and Deadmines checks |  |
-| 3376 | Bael'dun Soldier | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3377 | Bael'dun Rifleman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3378 | Bael'dun Officer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3382 | Southsea Cannoneer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3384 | Southsea Privateer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3385 | Theramore Marine | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3386 | Theramore Preserver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3394 | Barak Kodobane | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 3395 | Verog the Dervish | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3411 | Denni'ka | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3416 | Savannah Matriarch | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3435 | Lok Orcbane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3445 | Supervisor Lugwizzle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3452 | Serena Bloodfeather | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3454 | Cannoneer Smythe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3455 | Cannoneer Whessan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3456 | Razormane Pathfinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3459 | Razormane Warfrenzy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3467 | Baron Longshore | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3471 | Tinkerer Sniggles | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3520 | Ol' Emma | despawn or emote, movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3528 | Pyrewood Armorer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3529 | Moonrage Armorer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3540 | Hal McAllister | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3541 | Sarah Raycroft | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3542 | Jaysin Lanyda | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3543 | Robert Aebischer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3586 | Miner Johnson | flee or help, phase or HP rules, speech | No vmangos EventAI | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 3615 | Devrak | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3620 | Harruk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3626 | Jenn Langston | movement or combat controls, presentation or state | Refused translation: `eventai.script:132801:command:1:parameters`, `eventai.script:132802:command:1:parameters`, `eventai.script:132803:command:1:parameters`, `eventai.script:132804:command:1:parameters`, `eventai.script:132805:command:1:parameters`, `eventai.script:132806:command:1:parameters`, `eventai.script:132807:command:1:parameters` | Alliance starter profile |  |
-| 3638 | Devouring Ectoplasm | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 3649 | Thundris Windweaver | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3652 | Trigore the Lasher | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 3670 | Lord Pythas | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 43, encounter support unverified |  |
-| 3671 | Lady Anacondra | flee or help, phase or HP rules | Refused translation: `eventai.encounter-state:3671:0:4` | Instance population 43, encounter support unverified |  |
-| 3672 | Boahn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3673 | Lord Serpentis | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 43, encounter support unverified |  |
-| 3688 | Reban Freerunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3690 | Kar Stormsinger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3691 | Raene Wolfrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3696 | Ran Bloodtooth | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3700 | Jadenvis Seawatcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3706 | Tai'jin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3707 | Ken'jai | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3711 | Wrathtail Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3712 | Wrathtail Razortail | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3713 | Wrathtail Wave Rider | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3715 | Wrathtail Sea Witch | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3717 | Wrathtail Sorceress | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3725 | Dark Strand Cultist | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3728 | Dark Strand Adept | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3732 | Forsaken Seeker | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3735 | Apothecary Falthis | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3737 | Saltspittle Puddlejumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3739 | Saltspittle Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3740 | Saltspittle Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3742 | Saltspittle Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3743 | Foulweald Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3745 | Foulweald Pathfinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3746 | Foulweald Den Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3748 | Foulweald Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3749 | Foulweald Ursa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3750 | Foulweald Totemic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3758 | Felmusk Satyr | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3759 | Felmusk Rogue | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3762 | Felmusk Felsworn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3763 | Felmusk Shadowstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3765 | Bleakheart Satyr | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3767 | Bleakheart Trickster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3770 | Bleakheart Shadowstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3771 | Bleakheart Hellcaller | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3797 | Cenarion Protector | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3799 | Severed Druid | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 3808 | Forsaken Dark Stalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3823 | Ghostpaw Runner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3833 | Cenarion Vindicator | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3838 | Vesprystus | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3841 | Caylais Moonfeather | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3880 | Sentinel Melyria Frostshadow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3881 | Grimtak | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3882 | Zlagk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3883 | Moodan Sungrain | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3884 | Jhawna Oatwind | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3897 | Krolg | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3901 | Illiyana | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3920 | Anilia | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3923 | Thistlefur Den Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3924 | Thistlefur Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3925 | Thistlefur Avenger | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3933 | Hai'zan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3941 | Uthil Mooncall | presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3943 | Ruuzel | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3944 | Wrathtail Priestess | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 3947 | Goblin Shipbuilder | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 3956 | Harklan Moongrove | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3960 | Ulthaan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3961 | Maliynn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3962 | Haljan Oakheart | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3963 | Danlaar Nightstride | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3964 | Kylanna | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3965 | Cylania Rootstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3967 | Aayndia Floralwind | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3969 | Fahran Silentblade | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3970 | Llana | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3987 | Dal Bloodclaw | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3988 | Venture Co. Operator | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3989 | Venture Co. Logger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3991 | Venture Co. Deforester | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3992 | Venture Co. Engineer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3993 | Venture Co. Machine Smith | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 3996 | Faldreas Goeth'Shael | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4002 | Windshear Stonecutter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4003 | Windshear Geomancer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4004 | Windshear Overlord | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4007 | Deepmoss Venomspitter | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 4022 | Bloodfury Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4027 | Bloodfury Storm Witch | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4050 | Cenarion Caretaker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4051 | Cenarion Botanist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4053 | Daughter of Cenarius | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4054 | Laughing Sister | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4057 | Son of Cenarius | summons | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 4061 | Mirkfallon Dryad | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4070 | Venture Co. Builder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4072 | Prisoner of Jin'Zil | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 4077 | Gaxim Rustfizzle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4079 | Sentinel Thenysil | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4080 | Kaela Shadowspear | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4082 | Grawnal | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4083 | Jeeda | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4084 | Chylina | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4085 | Nizzik | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4093 | Galak Wrangler | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 4094 | Galak Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4095 | Galak Mauler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4096 | Galak Windchaser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4097 | Galak Stormer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4099 | Galak Marauder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4111 | Gravelsnout Kobold | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4112 | Gravelsnout Vermin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4113 | Gravelsnout Digger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4114 | Gravelsnout Forager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4116 | Gravelsnout Surveyor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4126 | Crag Stalker | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4154 | Salt Flats Scavenger | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 4158 | Salt Flats Vulture | casts, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 4182 | Dalmond | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4183 | Naram Longclaw | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4185 | Shaldyn | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4186 | Mavralyn | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4187 | Harlon Thornguard | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4188 | Illyanie | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4189 | Valdaron | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4190 | Kyndri | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4191 | Allyndia | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4192 | Taldan | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4193 | Grondal Moonbreeze | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4194 | Ullanna | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4195 | Tiyani | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4196 | Silithid Swarm | summons | Refused translation: `eventai.event:30:parameters` | Outside current starter and Deadmines checks |  |
-| 4197 | Ken'zigla | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4198 | Braelyn Firehand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4200 | Laird | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4202 | Gerenzo Wrenchwhistle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4267 | Daelyshia | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4273 | Keeper Ordanus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4280 | Scarlet Preserver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4281 | Scarlet Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4282 | Scarlet Magician | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4283 | Scarlet Sentry | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |  |
-| 4284 | Scarlet Augur | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4285 | Scarlet Disciple | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4289 | Scarlet Evoker | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |  |
-| 4290 | Scarlet Guardsman | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |  |
-| 4291 | Scarlet Diviner | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |  |
-| 4296 | Scarlet Adept | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |  |
-| 4297 | Scarlet Conjuror | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |  |
-| 4307 | Heldan Galesong | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4311 | Holgar Stormaxe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4312 | Tharm | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4314 | Gorkas | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4317 | Nyse | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4319 | Thyssiana | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4320 | Caelyb | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4321 | Baldruc | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4358 | Mirefin Puddlejumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4359 | Mirefin Murloc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4360 | Mirefin Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4361 | Mirefin Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4362 | Mirefin Coastrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4363 | Mirefin Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4364 | Strashaz Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4366 | Strashaz Serpent Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4368 | Strashaz Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4370 | Strashaz Sorceress | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4371 | Strashaz Siren | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4392 | Corrosive Swamp Ooze | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4402 | Muckshell Snapclaw | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4407 | Teloren | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4409 | Gatekeeper Kordurus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4418 | Defias Wizard | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |  |
-| 4423 | Darnassian Protector | casts | No vmangos EventAI | Alliance starter profile |  |
-| 4429 | Goblin Pit Crewman | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 4430 | Gnome Pit Crewman | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 4456 | Fiora Longears | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4457 | Murkgill Forager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4458 | Murkgill Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4459 | Murkgill Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4460 | Murkgill Lord | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 4461 | Murkgill Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4463 | Blackrock Summoner | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4465 | Vilebranch Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4466 | Vilebranch Scalper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4467 | Vilebranch Soothsayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4479 | Fardel Dabyrie | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4480 | Kenata Dabyrie | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4481 | Marcel Dabyrie | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4493 | Scarlet Avenger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4494 | Scarlet Spellbinder | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 4505 | Bloodsail Deckhand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4506 | Bloodsail Swabby | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4516 | Death's Head Adept | speech | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |  |
-| 4517 | Death's Head Priest | speech | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |  |
-| 4520 | Razorfen Geomancer | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |  |
-| 4522 | Razorfen Dustweaver | summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |  |
-| 4530 | Razorfen Handler | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |  |
-| 4531 | Razorfen Beast Trainer | movement or combat controls, speech, summons | Refused translation: `eventai.command:15:parameters` | Instance population 47, encounter support unverified |  |
-| 4532 | Razorfen Beastmaster | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |  |
-| 4607 | Father Lankester | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 4632 | Kolkar Centaur | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4637 | Kolkar Destroyer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4639 | Magram Outrunner | flee or help, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 4646 | Gelkis Outrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4647 | Gelkis Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4648 | Gelkis Stamper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4651 | Gelkis Earthcaller | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4654 | Maraudine Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4656 | Maraudine Mauler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4657 | Maraudine Windchaser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4663 | Burning Blade Augur | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4665 | Burning Blade Adept | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4667 | Burning Blade Shadowmage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4668 | Burning Blade Summoner | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4711 | Slitherblade Naga | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4712 | Slitherblade Sorceress | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4713 | Slitherblade Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4714 | Slitherblade Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4715 | Slitherblade Razortail | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4716 | Slitherblade Tidehunter | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 4718 | Slitherblade Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4719 | Slitherblade Sea Witch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4723 | Foreman Cozzle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4794 | Morgan Stern | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4802 | Blackfathom Tide Priestess | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4803 | Blackfathom Oracle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 4805 | Blackfathom Sea Witch | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |  |
-| 4811 | Twilight Aquamancer | summons | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |  |
-| 4813 | Twilight Shadowmage | flee or help, phase or HP rules, summons | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |  |
-| 4820 | Blindlight Oracle | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |  |
-| 4821 | Skittering Crustacean | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |  |
-| 4822 | Snapping Crustacean | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |  |
-| 4823 | Barbed Crustacean | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |  |
-| 4829 | Aku'mai | phase or HP rules | Refused translation: `eventai.command:4:source-target-swap` | Instance population 48, encounter support unverified |  |
-| 4834 | Theramore Infiltrator | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4842 | Earthcaller Halmgar | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |  |
-| 4844 | Shadowforge Surveyor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4845 | Shadowforge Ruffian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4846 | Shadowforge Digger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4847 | Shadowforge Relic Hunter | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 4848 | Shadowforge Darkcaster | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 4849 | Shadowforge Archaeologist | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 4850 | Stonevault Cave Lurker | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 4852 | Stonevault Oracle | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 4853 | Stonevault Geomancer | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 4856 | Stonevault Cave Hunter | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 4872 | Obsidian Golem | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 4886 | Hans Weston | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4888 | Marie Holdston | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4889 | Torq Ironblast | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4890 | Piter Verance | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4891 | Dwane Wertle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4892 | Jensen Farran | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4893 | Bartender Lillian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4894 | Craig Nollward | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4896 | Charity Mipsy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4897 | Helenia Olden | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4898 | Brant Jasperbloom | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4899 | Uma Bartulm | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4900 | Alchemist Narett | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4901 | Sara Pierce | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4902 | Mikal Pierce | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4921 | Guard Byron | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4941 | Caz Twosprocket | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4951 | Theramore Practicing Guard | encounter or AI notification, presentation or state, speech | Refused translation: `eventai.command:73:parameters`, `eventai.condition:6567` | Outside current starter and Deadmines checks |  |
-| 4964 | Commander Samaul | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 4979 | Theramore Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5057 | Theramore Deserter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5058 | Wolfguard Worg | speech | No vmangos EventAI for the missing behavior categories | Instance population 33, encounter support unverified |  |
-| 5083 | Clerk Lendry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5111 | Innkeeper Firebrew | despawn or emote | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 5199 | Medic Tamberlyn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5200 | Medic Helaina | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5229 | Gordunni Ogre | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5232 | Gordunni Brute | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5234 | Gordunni Mauler | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5236 | Gordunni Shaman | phase or HP rules, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5237 | Gordunni Ogre Mage | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5238 | Gordunni Battlemaster | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5239 | Gordunni Mage-Lord | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5240 | Gordunni Warlock | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5241 | Gordunni Warlord | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5244 | Zukk'ash Stinger | casts, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5246 | Zukk'ash Worker | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5254 | Woodpaw Mystic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5259 | Atal'ai Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Instance population 109, encounter support unverified |  |
-| 5269 | Atal'ai Priest | speech | No vmangos EventAI for the missing behavior categories | Instance population 109, encounter support unverified |  |
-| 5317 | Jademir Oracle | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5331 | Hatecrest Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5332 | Hatecrest Wave Rider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5333 | Hatecrest Serpent Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5334 | Hatecrest Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5335 | Hatecrest Screamer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5336 | Hatecrest Sorceress | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5337 | Hatecrest Siren | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5343 | Lady Szallah | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5348 | Dreamwatcher Forktongue | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5349 | Arash-ethis | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5357 | Land Walker | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |  |
-| 5358 | Cliff Giant | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |  |
-| 5359 | Shore Strider | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |  |
-| 5360 | Deep Strider | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |  |
-| 5361 | Wave Strider | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |  |
-| 5362 | Northspring Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5363 | Northspring Roguefeather | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5364 | Northspring Slayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5366 | Northspring Windcaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5388 | Ingo Woolybush | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5393 | Quartermaster Lungertz | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5396 | Captain Pentigast | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5409 | Harvester Swarm | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5451 | Hazzali Swarmer | summons | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 5452 | Hazzali Worker | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 5457 | Centipaar Swarmer | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5458 | Centipaar Worker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5471 | Dunemaul Ogre | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 5473 | Dunemaul Ogre Mage | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5475 | Dunemaul Warlock | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5501 | Kaerbrus | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 5615 | Wastewander Rogue | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5616 | Wastewander Thief | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5617 | Wastewander Shadow Mage | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5618 | Wastewander Bandit | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5623 | Wastewander Assassin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5638 | Kreldig Ungor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5642 | Vahlarriel Demonslayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5643 | Tyranis Malem | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5645 | Sandfury Hideskinner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5646 | Sandfury Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5647 | Sandfury Firecaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5648 | Sandfury Shadowcaster | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |  |
-| 5649 | Sandfury Blood Drinker | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |  |
-| 5650 | Sandfury Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |  |
-| 5653 | Tyler | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5654 | Edward | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5661 | Brother Malach | despawn or emote | Refused translation: `eventai.script:566101:command-flags-or-swap` | Outside current starter and Deadmines checks |  |
-| 5676 | Summoned Voidwalker | movement or combat controls, presentation or state, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 5677 | Summoned Succubus | movement or combat controls, presentation or state, speech | No vmangos EventAI | Alliance starter profile |  |
-| 5680 | Male Human Captive | casts, despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5681 | Female Human Captive | casts, despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5685 | Captive Ghoul | despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5686 | Captive Zombie | casts, despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5687 | Captive Abomination | casts, despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5697 | Theresa | encounter or AI notification, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5749 | Kayla Smithe | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5750 | Gina Lang | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5752 | Corporal Melkins | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5765 | Ruzan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5771 | Jugkar Grim'rod | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5781 | Silithid Creeper Egg | despawn or emote | Refused translation: `eventai.script:578101:condition:1000` | Outside current starter and Deadmines checks |  |
-| 5785 | Sister Hatelash | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5809 | Watch Commander Zalaphil | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5822 | Felweaver Scornn | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5824 | Captain Flat Tusk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5826 | Geolord Mottle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5830 | Sister Rathtalon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5838 | Brokespear | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5839 | Dark Iron Geologist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5843 | Slave Worker | casts, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 5847 | Heggin Stonewhisker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5849 | Digger Flameforge | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5862 | Twilight Geomancer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 5870 | Krond | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5880 | Un'Thuwa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5884 | Mai'ah | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5887 | Canaga Earthcaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5895 | Minor Manifestation of Water | encounter or AI notification, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5897 | Corrupt Water Spirit | despawn or emote, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5900 | Telf Joolam | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5931 | Foreman Rigger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5932 | Taskmaster Whipfang | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5938 | Uthan Stillwater | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5939 | Vira Younghoof | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5940 | Harn Longcast | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5941 | Lau'Tiki | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5942 | Zansoa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5943 | Rawrk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5952 | Den Grunt | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5975 | Dreadmaul Ogre Mage | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 5978 | Dreadmaul Warlock | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 5981 | Portal Seeker | flee or help, movement or combat controls, phase or HP rules, speech | No vmangos EventAI | Alliance starter profile |  |
-| 5996 | Nethergarde Miner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 5997 | Nethergarde Engineer | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 5998 | Nethergarde Foreman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6000 | Nethergarde Cleric | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6002 | Nethergarde Riftwatcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6003 | Nethergarde Officer | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6008 | Shadowsworn Warlock | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6026 | Breyk | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6027 | Kitha | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6070 | Maraudine Khan Advisor | flee or help, movement or combat controls, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6123 | Dark Iron Spy | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6127 | Haldarr Felsworn | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6132 | Razorfen Servitor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6138 | Arkkoran Oracle | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6168 | Roogug | summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |  |
-| 6184 | Timbermaw Pathfinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6185 | Timbermaw Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6186 | Timbermaw Totemic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6187 | Timbermaw Den Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6188 | Timbermaw Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6189 | Timbermaw Ursa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6199 | Blood Elf Reclaimer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6209 | Caverndeep Looter | flee or help, phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6222 | Leprous Technician | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |  |
-| 6224 | Leprous Machinesmith | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |  |
-| 6225 | Mechano-Tank | movement or combat controls | No vmangos EventAI | Instance population 90, encounter support unverified |  |
-| 6228 | Dark Iron Ambassador | speech | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |  |
-| 6268 | Summoned Felhunter | despawn or emote, movement or combat controls, presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6290 | Yonn Deepcut | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6297 | Kurdram Stonehammer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6298 | Thelgrum Stonehammer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6299 | Delfrum Flintbeard | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6300 | Elisa Steelhand | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6301 | Gorbold Steelhand | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6351 | Storm Bay Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6366 | Kurzen Mindslave | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6370 | Makrinni Scrabbler | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6371 | Storm Bay Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6373 | Dane Winslow | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6374 | Cylina Darkheart | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6376 | Wren Darkspring | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6392 | Holdout Medic | speech | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |  |
-| 6407 | Holdout Technician | speech | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |  |
-| 6514 | Un'Goro Gorilla | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6516 | Un'Goro Thunderer | despawn or emote | Refused translation: `eventai.condition:225` | Outside current starter and Deadmines checks |  |
-| 6519 | Tar Lord | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6552 | Gorishi Worker | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6555 | Gorishi Tunneler | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6556 | Muculent Ooze | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6559 | Glutinous Ooze | despawn or emote, speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 6576 | Brienna Starglow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6586 | Rokar Bladeshadow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6606 | Overseer Glibby | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6607 | Harroc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6647 | Magister Hawkhelm | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6649 | Lady Sesspira | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6706 | Baritanas Skyriver | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6726 | Thalon | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6732 | Amie Pierce | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6733 | Stonevault Basher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6735 | Innkeeper Saelienne | despawn or emote | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6740 | Innkeeper Allison | despawn or emote | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 6746 | Innkeeper Pala | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6748 | Water Spirit | movement or combat controls, phase or HP rules | Refused translation: `eventai.target:25:parameters` | Outside current starter and Deadmines checks |  |
-| 6775 | Antur Fallow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6776 | Magrin Rivermane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6786 | Ukor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6787 | Yelnagi Blackarm | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 6906 | Baelog | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 6913 | Lost One Rift Traveler | casts, despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 6929 | Innkeeper Gryshka | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7015 | Flagglemurk the Cruel | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 7016 | Lady Vespira | flee or help, phase or HP rules, speech | No vmangos EventAI | Alliance starter profile |  |
-| 7017 | Lord Sinslayer | flee or help, phase or HP rules, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 7025 | Blackrock Soldier | despawn or emote, phase or HP rules | No vmangos EventAI | Alliance starter profile |  |
-| 7026 | Blackrock Sorcerer | despawn or emote, phase or HP rules | No vmangos EventAI | Alliance starter profile |  |
-| 7027 | Blackrock Slayer | despawn or emote | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 7028 | Blackrock Warlock | phase or HP rules | No vmangos EventAI | Alliance starter profile |  |
-| 7029 | Blackrock Battlemaster | despawn or emote, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7030 | Shadowforge Geologist | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 7068 | Condemned Acolyte | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7070 | Condemned Cleric | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7091 | Shadowforge Ambusher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7093 | Vile Ooze | despawn or emote, movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 7112 | Jaedenar Cultist | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 7115 | Jaedenar Adept | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 7118 | Jaedenar Darkweaver | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 7120 | Jaedenar Warlock | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 7156 | Deadwood Den Watcher | speech | Refused translation: `eventai.command:85:source-target-swap` | Alliance starter profile |  |
-| 7157 | Deadwood Avenger | phase or HP rules | Refused translation: `eventai.command:85:source-target-swap`, `eventai.event:31:parameters` | Alliance starter profile |  |
-| 7167 | Polly | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7246 | Sandfury Shadowhunter | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |  |
-| 7247 | Sandfury Soul Eater | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |  |
-| 7267 | Chief Ukorz Sandscalp | summons | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |  |
-| 7275 | Shadowpriest Sezz'ziz | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7286 | Zul'Farrak Zombie | casts | Refused translation: `eventai.condition:298`, `eventai.target:11:parameters` | Outside current starter and Deadmines checks |  |
-| 7290 | Shadowforge Sharpshooter | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 7321 | Stonevault Flameweaver | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |  |
-| 7337 | Death's Head Necromancer | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 129, encounter support unverified |  |
-| 7342 | Skeletal Summoner | speech, summons | No vmangos EventAI | Instance population 129, encounter support unverified |  |
-| 7354 | Ragglesnout | phase or HP rules | No vmangos EventAI | Instance population 129, encounter support unverified |  |
-| 7358 | Amnennar the Coldbringer | summons | Refused translation: `eventai.command:68:parameters`, `eventai.event:33:parameters` | Instance population 129, encounter support unverified |  |
-| 7411 | Spirit of Sathrah | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7430 | Frostsaber Cub | encounter or AI notification, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7434 | Frostsaber Pride Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7452 | Crazed Owlbeast | casts, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7453 | Moontouched Owlbeast | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7455 | Winterspring Owl | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7523 | Suffering Highborne | presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7524 | Anguished Highborne | presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7584 | Wandering Forest Walker | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7725 | Grimtotem Raider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7726 | Grimtotem Naturalist | speech | Refused translation: `eventai.command:55:parameters`, `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 7727 | Grimtotem Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7729 | Spirit of Kirith | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7734 | Ilifar | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7795 | Hydromancer Velratha | phase or HP rules | No vmangos EventAI | Instance population 209, encounter support unverified |  |
-| 7809 | Vilebranch Ambusher | speech | Refused translation: `eventai.event:29:parameters` | Outside current starter and Deadmines checks |  |
-| 7823 | Bera Stonehammer | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7824 | Bulkrek Ragefist | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7843 | Gnomeregan Evacuee | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 7846 | Teremus the Devourer | phase or HP rules | Refused translation: `eventai.command:29:parameters` | Outside current starter and Deadmines checks |  |
-| 7847 | Caliph Scorpidsting | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7852 | Pratt McGrubben | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7855 | Southsea Pirate | speech | Refused translation: `eventai.condition:621` | Outside current starter and Deadmines checks |  |
-| 7856 | Southsea Freebooter | speech | Refused translation: `eventai.condition:621` | Outside current starter and Deadmines checks |  |
-| 7857 | Southsea Dock Worker | speech | Refused translation: `eventai.condition:585` | Outside current starter and Deadmines checks |  |
-| 7858 | Southsea Swashbuckler | speech | Refused translation: `eventai.condition:595` | Outside current starter and Deadmines checks |  |
-| 7872 | Death's Head Cultist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7873 | Razorfen Battleguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7874 | Razorfen Thornweaver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7877 | Latronicus Moonspear | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7878 | Vestia Moonspear | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7880 | Ginro Hearthkindle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7883 | Andre Firebeard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7895 | Ambassador Bloodrage | summons | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 7900 | Angelas Moonbreeze | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7917 | Brother Sarno | presentation or state | No vmangos EventAI | Alliance starter profile |  |
-| 7939 | Feathermoon Sentinel | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7941 | Mardrack Greenwell | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7942 | Faralorn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7943 | Harklane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7945 | Savanne | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7946 | Brannock | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7947 | Vivianna | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7948 | Kylanna Windwhisper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7949 | Xylinnia Starshine | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7953 | Xar'Ti | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7957 | Jer'kai Moonweaver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7995 | Vile Priestess Hexx | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 7996 | Qiaga the Keeper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8017 | Sen'jin Guardian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8018 | Guthrum Thunderfist | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8019 | Fyldren Moonfeather | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8020 | Shyn | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8140 | Brother Karman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8141 | Captain Evencane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8143 | Loorana | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8145 | Sheendra Tallgrass | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8146 | Ruw | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8150 | Janet Hommers | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8151 | Nijel's Point Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8152 | Harnor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8157 | Logannas | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8158 | Bronk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8202 | Cyclok the Mad | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 8214 | Jalinde Summerdrake | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8219 | Zul'arek Hatefowler | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8282 | Highlord Mastrogonde | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 8283 | Slave Master Blackheart | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |  |
-| 8324 | Atal'ai Skeleton | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 8338 | Dark Iron Marksman | casts, flee or help, movement or combat controls, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 8378 | Alexandra Blazen | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8386 | Horizon Scout Crewman | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 8419 | Twilight Idolater | movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 8506 | Eranikus the Chained | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 8518 | Rynthariel the Keymaster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8520 | Plague Ravager | casts | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |  |
-| 8524 | Cursed Mage | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 8530 | Cannibal Ghoul | casts, phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8531 | Gibbering Ghoul | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8538 | Unseen Servant | presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8550 | Shadowmage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8551 | Dark Summoner | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8553 | Necromancer | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8561 | Mossflayer Shadowhunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8564 | Ranger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8566 | Dark Iron Lookout | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 8567 | Glutton | presentation or state | No vmangos EventAI for the missing behavior categories | Instance population 129, encounter support unverified |  |
-| 8578 | Magus Rimtori | presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8581 | Blood Elf Defender | movement or combat controls, presentation or state, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8608 | Angered Infernal | casts, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 8609 | Alexandra Constantine | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8610 | Kroum | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8636 | Morta'gya the Keeper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8766 | Forest Ooze | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8876 | Sandfury Acolyte | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8890 | Anvilrage Warden | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 8892 | Anvilrage Footman | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 8897 | Doomforge Craftsman | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 8899 | Doomforge Dragoon | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 8900 | Doomforge Arcanasmith | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 8912 | Twilight's Hammer Torturer | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 8913 | Twilight Emissary | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 8914 | Twilight Bodyguard | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 8917 | Quarry Slave | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8920 | Weapon Technician | casts, movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 8928 | Burrowing Thundersnout | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 8997 | Gershala Nightwhisper | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 9016 | Bael'Gar | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 9017 | Lord Incendius | speech | No vmangos EventAI | Instance population 230, encounter support unverified |  |
-| 9041 | Warder Stilgiss | speech | Refused translation: `eventai.event:33:parameters` | Instance population 230, encounter support unverified |  |
-| 9045 | Scarshield Acolyte | despawn or emote, presentation or state, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9096 | Rage Talon Dragonspawn | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9097 | Scarshield Legionnaire | despawn or emote | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9098 | Scarshield Spellbinder | despawn or emote, presentation or state, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9157 | Bloodpetal Pest | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 9197 | Spirestone Battle Mage | speech | No vmangos EventAI | Instance population 229, encounter support unverified |  |
-| 9198 | Spirestone Mystic | phase or HP rules, speech | No vmangos EventAI | Instance population 229, encounter support unverified |  |
-| 9199 | Spirestone Enforcer | speech | No vmangos EventAI | Instance population 229, encounter support unverified |  |
-| 9200 | Spirestone Reaver | speech | No vmangos EventAI | Instance population 229, encounter support unverified |  |
-| 9201 | Spirestone Ogre Magus | phase or HP rules, speech | No vmangos EventAI | Instance population 229, encounter support unverified |  |
-| 9217 | Spirestone Lord Magus | phase or HP rules, speech | No vmangos EventAI | Instance population 229, encounter support unverified |  |
-| 9218 | Spirestone Battle Lord | speech | No vmangos EventAI | Instance population 229, encounter support unverified |  |
-| 9241 | Smolderthorn Headhunter | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9257 | Scarshield Warlock | encounter or AI notification, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9261 | Firebrand Darkweaver | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9262 | Firebrand Invoker | despawn or emote, presentation or state, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9263 | Firebrand Dreadweaver | despawn or emote | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9264 | Firebrand Pyromancer | despawn or emote | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9265 | Smolderthorn Shadow Hunter | despawn or emote, presentation or state | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9267 | Smolderthorn Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9269 | Smolderthorn Seer | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9336 | Boss Copperplug | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9449 | Scarlet Cleric | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 9450 | Scarlet Curate | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9451 | Scarlet Archmage | flee or help, phase or HP rules, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9452 | Scarlet Enchanter | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 9462 | Chieftain Bloodmaw | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 9464 | Overlord Ror | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 9465 | Golhine the Hooded | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 9467 | Miblon Snarltooth | despawn or emote, encounter or AI notification, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 9477 | Cloned Ooze | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 9496 | Gorishi Egg | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9517 | Shadow Lord Fel'dan | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 9523 | Kolkar Stormseer | flee or help, phase or HP rules, speech | Refused translation: `eventai.command-condition:486`, `eventai.condition:486` | Outside current starter and Deadmines checks |  |
-| 9542 | Franclorn's Spirit | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 9548 | Cawind Trueaim | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9549 | Borand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9564 | Frezza | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9676 | Tink Sprocketwhistle | speech | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |  |
-| 9693 | Bloodaxe Evoker | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9707 | Scarshield Portal | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9708 | Burning Imp | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9718 | Ghok Bashguud | casts, despawn or emote, phase or HP rules, presentation or state, speech | No vmangos EventAI | Instance population 229, encounter support unverified |  |
-| 9796 | Galgar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9817 | Blackhand Dreadweaver | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |  |
-| 9978 | Wesley | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 9987 | Shoja'my | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10040 | Gorishi Hive Guard | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10041 | Gorishi Hive Queen | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10047 | Michael | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10048 | Gereck | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10050 | Seikwa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10052 | Maluressian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10059 | Antarius | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10082 | Zerillis | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |  |
-| 10085 | Jaelysia | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 10116 | Slave | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |  |
-| 10157 | Moonkin Oracle | phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 10161 | Rookery Whelp | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10176 | Kaltunk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10196 | General Colbatann | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10219 | Gwennyth Bly'Leggonde | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 10261 | Burning Felhound | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10263 | Burning Felguard | despawn or emote, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10293 | Dulciea Frostmoon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10318 | Blackhand Assassin | presentation or state | Refused translation: `eventai.command:15:parameters` | Instance population 229, encounter support unverified |  |
-| 10369 | Trayexir | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10378 | Omusa Thunderhorn | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10383 | Broken Cadaver | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10400 | Thuzadin Necromancer | summons | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |  |
-| 10408 | Rockwing Gargoyle | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |  |
-| 10411 | Eye of Naxxramas | movement or combat controls, summons | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |  |
-| 10419 | Crimson Conjuror | speech | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |  |
-| 10420 | Crimson Initiate | speech | Refused translation: `eventai.condition:54055`, `eventai.condition:54090` | Instance population 329, encounter support unverified |  |
-| 10421 | Crimson Defender | speech | Refused translation: `eventai.condition:54148` | Instance population 329, encounter support unverified |  |
-| 10422 | Crimson Sorcerer | speech | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |  |
-| 10423 | Crimson Priest | speech | Refused translation: `eventai.condition:54148` | Instance population 329, encounter support unverified |  |
-| 10425 | Crimson Battle Mage | speech | Refused translation: `eventai.condition:52145`, `eventai.condition:54232` | Instance population 329, encounter support unverified |  |
-| 10426 | Crimson Inquisitor | speech | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |  |
-| 10469 | Scholomance Adept | speech | No vmangos EventAI for the missing behavior categories | Instance population 289, encounter support unverified |  |
-| 10471 | Scholomance Acolyte | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 289, encounter support unverified |  |
-| 10477 | Scholomance Necromancer | speech | No vmangos EventAI for the missing behavior categories | Instance population 289, encounter support unverified |  |
-| 10559 | Lady Vespia | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 10578 | Bom'bay | speech | Refused translation: `eventai.script:1057802:command:20:parameters` | Outside current starter and Deadmines checks |  |
-| 10583 | Gryfe | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10599 | Hulfnar Stonetotem | encounter or AI notification, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10600 | Thontek Rumblehoof | encounter or AI notification, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10605 | Scarlet Medic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10608 | Scarlet Priest | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10680 | Summoned Blackhand Dreadweaver | despawn or emote, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10681 | Summoned Blackhand Veteran | despawn or emote, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10682 | Raider Kerr | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10717 | Temporal Parasite | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10759 | Grimtotem Stomper | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10760 | Grimtotem Geomancer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10761 | Grimtotem Reaver | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10802 | Hitah'ya the Keeper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10817 | Duggan Wildhammer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10820 | Duke Ragereaver | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10821 | Hed'mush the Rotting | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 10823 | Zul'Brin Warpbranch | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10824 | Ranger Lord Hawkspear | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10882 | Arikara | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 10897 | Sindrayl | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 10916 | Winterfall Runner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 10942 | Nessy | casts | No vmangos EventAI | Alliance starter profile |  |
-| 10987 | Irondeep Trogg | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11025 | Mukdrak | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11037 | Jenna Lemkenilli | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 11052 | Timothy Worthington | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11053 | High Priestess MacDonnell | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11074 | Hgarth | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11102 | Argent Rider | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 11104 | Shelgrayn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11120 | Crimson Hammersmith | flee or help, movement or combat controls, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 11121 | Black Guard Swordsmith | movement or combat controls, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 11137 | Xai'ander | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11138 | Maethrya | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11139 | Yugrek | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11290 | Mossflayer Zombie | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 11324 | Searing Blade Warlock | summons | No vmangos EventAI for the missing behavior categories | Instance population 389, encounter support unverified |  |
-| 11340 | Hakkari Blood Priest | phase or HP rules | No vmangos EventAI | Instance population 309, encounter support unverified |  |
-| 11346 | Hakkari Oracle | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 11350 | Gurubashi Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Instance population 309, encounter support unverified |  |
-| 11355 | Gurubashi Warrior | casts, phase or HP rules | Refused translation: `eventai.condition:1135501`, `eventai.condition:1135502` | Outside current starter and Deadmines checks |  |
-| 11360 | Zulian Cub | speech | No vmangos EventAI for the missing behavior categories | Instance population 309, encounter support unverified |  |
-| 11378 | Foreman Thazz'ril | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11383 | High Priestess Hai'watna | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 11387 | Sandfury Speaker | casts | No vmangos EventAI | Instance population 309, encounter support unverified |  |
-| 11407 | Var'jun | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11446 | Gordok Spirit | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified |  |
-| 11448 | Gordok Warlock | summons | Refused translation: `eventai.command:1:parameters` | Instance population 429, encounter support unverified |  |
-| 11455 | Wildspawn Felsworn | phase or HP rules | Refused translation: `eventai.command:15:parameters` | Instance population 429, encounter support unverified |  |
-| 11473 | Eldreth Spectre | presentation or state | Refused translation: `eventai.command:15:parameters` | Instance population 429, encounter support unverified |  |
-| 11562 | Drysnap Crawler | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11582 | Scholomance Dark Summoner | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Instance population 289, encounter support unverified |  |
-| 11600 | Irondeep Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11602 | Irondeep Skullthumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11604 | Whitewhisker Geomancer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11611 | Cavalier Durgen | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11613 | Huntsman Radley | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11656 | Horde Peon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11657 | Morloch | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11680 | Horde Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11683 | Horde Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11752 | Blaise Montgomery | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11806 | Sentinel Onaeya | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11818 | Orik'ando | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11820 | Locke Okarr | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11821 | Darn Talongrip | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11824 | Erik Felixe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11825 | Paige Felixe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11826 | Kristy Grant | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11838 | Wildpaw Mystic | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 11860 | Maggran Earthbinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11861 | Mor'rogal | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11864 | Tammra Windfield | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11881 | Twilight Geolord | speech | Refused translation: `eventai.command:85:source-target-swap` | Outside current starter and Deadmines checks |  |
-| 11882 | Twilight Stonecaller | speech, summons | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 11883 | Twilight Master | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 11886 | Mercutio Filthgorger | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11899 | Shardi | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11900 | Brakkar | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 11901 | Andruk | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11910 | Grimtotem Ruffian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11911 | Grimtotem Mercenary | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11912 | Grimtotem Brute | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11913 | Grimtotem Sorcerer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11914 | Gorehoof the Black | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 11943 | Magga | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12043 | Kulwia | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12125 | Mammoth Shark | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 12128 | Crimson Elite | speech | Refused translation: `eventai.event:29:parameters`, `eventai.event:31:parameters` | Outside current starter and Deadmines checks |  |
-| 12136 | Snurk Bucksquick | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12178 | Tortured Druid | phase or HP rules | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 12201 | Princess Theradras | summons | Refused translation: `eventai.command:15:source-target-swap` | Instance population 349, encounter support unverified |  |
-| 12216 | Poison Sprite | speech | No vmangos EventAI for the missing behavior categories | Instance population 349, encounter support unverified |  |
-| 12321 | Stormscale Toxicologist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12322 | Quel'Lithien Protector | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12337 | Crimson Courier | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12387 | Large Vile Slime | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 12476 | Emeraldon Oracle | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 12478 | Verdantine Oracle | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 12481 | Justine Demalier | encounter or AI notification, phase or HP rules, presentation or state | Refused translation: `eventai.condition:982` | Alliance starter profile |  |
-| 12577 | Jarrodenus | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12578 | Mishellena | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 12596 | Bibilfaz Featherwhistle | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12616 | Vhulgra | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12617 | Khaelyn Steelwing | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12636 | Georgia | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12656 | Thamarian | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 12716 | Decedra Willham | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12737 | Mastok Wrilehiss | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12740 | Faustron | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 12776 | Hraug | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12807 | Greshka | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12816 | Xen'Zilla | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12862 | Warsong Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12863 | Warsong Runner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12960 | Christi Galvanis | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 12996 | Mounted Ironforge Mountaineer | flee or help, movement or combat controls, phase or HP rules, speech | Refused translation: `eventai.command:1:parameters` | Alliance starter profile |  |
-| 13019 | Burning Blade Seer | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 13118 | Crimson Bodyguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 13158 | Lieutenant Sanders | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 13177 | Vahgruk | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 13197 | Fel Lash | movement or combat controls | No vmangos EventAI | Instance population 429, encounter support unverified |  |
-| 13277 | Dahne Pierce | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 13301 | Hive'Ashi Ambusher | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 13696 | Noxxious Scion | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 13736 | Noxxious Essence | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 14101 | Enraged Felguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14221 | Gravis Slipknot | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14230 | Burgle Eye | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14236 | Lord Angler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14270 | Squiddic | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 14271 | Ribchaser | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 14281 | Jimmy the Bleeder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14304 | Kor'kron Elite | movement or combat controls | Refused translation: `eventai.command:15:parameters`, `eventai.command:1:parameters` | Outside current starter and Deadmines checks |  |
-| 14307 | Black Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 14309 | Red Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 14310 | Green Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 14311 | Bronze Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 14312 | Blue Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 14373 | Sage Korolusk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14374 | Scholar Runethorn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14389 | Netherwalker | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14393 | Expeditionary Priest | movement or combat controls | No vmangos EventAI | Alliance starter profile |  |
-| 14394 | Major Mattingly | phase or HP rules | No vmangos EventAI | Alliance starter profile |  |
-| 14425 | Gnawbone | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14426 | Harb Foulmountain | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14435 | Prince Thunderaan | movement or combat controls, speech | Refused translation: `eventai.command:29:parameters` | Outside current starter and Deadmines checks |  |
-| 14446 | Fingat | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14447 | Gilmorian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14473 | Lapress | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 14479 | Twilight Lord Everun | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14487 | Gluggle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14522 | Ur'dan | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 14523 | Ulathek | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 14621 | Overseer Maltorius | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 14636 | Chambermaid Pillaclencher | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 14684 | Balzaphon | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |  |
-| 14686 | Lady Falther'ess | movement or combat controls | Refused translation: `eventai.condition:85` | Instance population 129, encounter support unverified |  |
-| 14695 | Lord Blackwood | movement or combat controls | No vmangos EventAI | Instance population 289, encounter support unverified |  |
-| 14715 | Silverwing Elite | speech | Refused translation: `eventai.condition:1471503`, `eventai.condition:1471504` | Outside current starter and Deadmines checks |  |
-| 14733 | Sentinel Farsong | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 14753 | Illiyana Moonblaze | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15067 | Zulian Stalker | casts | No vmangos EventAI | Instance population 309, encounter support unverified |  |
-| 15111 | Mad Servant | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 309, encounter support unverified |  |
-| 15177 | Cloud Skydancer | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15178 | Runk Windtamer | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15180 | Baristolth of the Shifting Sands | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15199 | Sergeant Hartman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15202 | Vyral the Vile | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15205 | Baron Kazum | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15209 | Crimson Templar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15211 | Azure Templar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15212 | Hoary Templar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15213 | Twilight Overlord | speech | Refused translation: `eventai.command:85:source-target-swap`, `eventai.event:33:parameters` | Outside current starter and Deadmines checks |  |
-| 15215 | Mistress Natalia Mar'alith | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15293 | Aendel Windspear | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15307 | Earthen Templar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 15315 | Mylini Frostmoon | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |  |
-| 15440 | Captain Blackanvil | despawn or emote, movement or combat controls, presentation or state, speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15441 | Ironforge Brigade Rifleman | despawn or emote, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15442 | Ironforge Brigade Footman | despawn or emote, movement or combat controls, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15443 | Janela Stouthammer | movement or combat controls, presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15444 | Arcanist Nozzlespring | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15449 | Hive'Zora Abomination | despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15692 | Dark Iron Kidnapper | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15720 | Timbermaw Ancestor | phase or HP rules | Refused translation: `eventai.command-condition:15720` | Outside current starter and Deadmines checks |  |
-| 15770 | Greater Resonating Crystal | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15771 | Major Resonating Crystal | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15800 | Exit Trigger | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15804 | Lesser Resonating Crystal | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15805 | Minor Resonating Crystal | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15816 | Qiraji Major He'al-ie | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15901 | Vanquished Tentacle | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15903 | Sergeant Carnes | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 15925 | Toxic Slime | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 16042 | Lord Valthalak | speech | Refused translation: `eventai.command:2:parameters` | Outside current starter and Deadmines checks |  |
-| 16073 | Spirit of Lord Valthalak | speech | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 16080 | Mor Grayhoof | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 16093 | Spectral Stalker | presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 16096 | Steamwheedle Bruiser | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 16101 | Jarien | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 16102 | Sothos | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |  |
-| 16112 | Korfax, Champion of the Light | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 16118 | Kormok | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 16120 | Bone Mage | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 16227 | Bragok | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
-| 16284 | Argent Medic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 16387 | Atiesh | movement or combat controls, phase or HP rules | Refused translation: `eventai.command:19:parameters`, `eventai.event:34:parameters` | Outside current starter and Deadmines checks |  |
-| 16781 | Midsummer Celebrant | despawn or emote | No vmangos EventAI | Alliance starter profile |  |
-| 17209 | William Kielar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |  |
-| 17231 | Garden Gas | casts | No vmangos EventAI | Outside current starter and Deadmines checks |  |
+| Entry | Name | Missing | Cause | Content |
+| ---: | --- | --- | --- | --- |
+| 36 | Harvest Golem | casts | No vmangos EventAI | Alliance starter profile |
+| 38 | Defias Thug | phase or HP rules | Refused translation: `eventai.condition:3804` | Alliance starter profile |
+| 94 | Defias Cutpurse | speech | No vmangos EventAI | Alliance starter profile |
+| 100 | Gruff Swiftbite | speech | No vmangos EventAI | Alliance starter profile |
+| 125 | Riverpaw Overseer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 126 | Murloc Coastrunner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 127 | Murloc Tidehunter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 171 | Murloc Warrior | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 215 | Defias Night Runner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 218 | Grave Robber | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 288 | Jitters | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 300 | Zzarc' Vul | speech | No vmangos EventAI | Alliance starter profile |
+| 314 | Eliza | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 343 | Chef Breanna | speech | No vmangos EventAI | Alliance starter profile |
+| 352 | Dungar Longdrink | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 391 | Old Murk-Eye | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 422 | Murloc Flesheater | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 431 | Shadowhide Slayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 450 | Defias Renegade Mage | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 456 | Murloc Minor Oracle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 458 | Murloc Hunter | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 487 | Protector Bialon | speech | No vmangos EventAI | Alliance starter profile |
+| 490 | Protector Gariel | speech | No vmangos EventAI | Alliance starter profile |
+| 502 | Benny Blaanco | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 506 | Sergeant Brashclaw | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 513 | Murloc Netter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 515 | Murloc Raider | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 517 | Murloc Oracle | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 518 | Yowler | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 519 | Slark | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 520 | Brack | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 523 | Thor | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 543 | Nalesette Wildbringer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 545 | Murloc Tidecaller | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 548 | Murloc Minor Tidecaller | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 550 | Defias Messenger | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 575 | Fire Elemental | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 578 | Murloc Scout | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 579 | Shadowhide Assassin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 580 | Redridge Drudger | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 584 | Kazon | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 596 | Brainwashed Noble | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |
+| 598 | Defias Miner | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 599 | Marisa du'Paige | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |
+| 619 | Defias Conjurer | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 622 | Goblin Engineer | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 634 | Defias Overseer | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 641 | Goblin Woodcarver | phase or HP rules | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 645 | Cookie | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 669 | Skullsplitter Hunter | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 672 | Skullsplitter Spiritchaser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 674 | Venture Co. Strip Miner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 676 | Venture Co. Surveyor | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 677 | Venture Co. Tinkerer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 696 | Skullsplitter Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 699 | Bloodscalp Beastmaster | flee or help, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 703 | Lieutenant Fangore | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 712 | Redridge Thrasher | casts, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 731 | King Bangalash | flee or help, speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 743 | Wyrmkin Dreamwalker | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 747 | Marsh Murloc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 750 | Marsh Inkspewer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 752 | Marsh Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 755 | Lost One Mudlurker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 757 | Lost One Fisherman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 759 | Lost One Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 760 | Lost One Muckdweller | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 761 | Lost One Seer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 762 | Lost One Riftseeker | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 775 | Kurzen's Agent | speech | Refused translation: `eventai.command:60:parameters` | Outside current starter and Deadmines checks |
+| 780 | Skullsplitter Mystic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 783 | Skullsplitter Berserker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 784 | Skullsplitter Beastmaster | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 787 | Skeletal Healer | phase or HP rules | No vmangos EventAI | Alliance starter profile |
+| 804 | Dana | movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 806 | John | movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 807 | Lisa | movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 810 | Aaron | movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 811 | Jose | movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 814 | Sergeant Malthus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 815 | Bookie Herod | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 861 | Stonard Scout | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 862 | Stonard Explorer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 863 | Stonard Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 864 | Stonard Orc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 865 | Stonard Wayfinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 866 | Stonard Grunt | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 867 | Stonard Cartographer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 868 | Stonard Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 871 | Saltscale Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 873 | Saltscale Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 875 | Saltscale Tide Lord | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 877 | Saltscale Forager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 879 | Saltscale Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 909 | Defias Night Blade | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 910 | Defias Enchanter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 921 | Venture Co. Lumberjack | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 928 | Lord Grayson Shadowbreaker | phase or HP rules | No vmangos EventAI | Alliance starter profile |
+| 931 | Ariena Stormfeather | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 937 | Kurzen Jungle Fighter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 939 | Kurzen Elite | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 940 | Kurzen Medicine Man | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 941 | Kurzen Headshrinker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 942 | Kurzen Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 943 | Kurzen Wrangler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 950 | Swamp Talker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 978 | Kurzen Subchief | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 979 | Kurzen Shadow Hunter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 988 | Kartosh | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1024 | Bluegill Murloc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1025 | Bluegill Puddlejumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1026 | Bluegill Forager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1027 | Bluegill Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1028 | Bluegill Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1029 | Bluegill Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1037 | Dragonmaw Battlemaster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1038 | Dragonmaw Shadowwarder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1041 | Fen Lord | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1057 | Dragonmaw Bonewarder | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1059 | Ana'thek the Cruel | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 1061 | Gan'zulah | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 1062 | Nezzliok the Dire | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1083 | Murloc Shorestriker | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1095 | Venture Co. Workboss | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1096 | Venture Co. Geologist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1097 | Venture Co. Mechanic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1117 | Rockjaw Bonesnapper | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1119 | Hammerspine | flee or help | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1142 | Mosh'Ogg Brute | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 1144 | Mosh'Ogg Witch Doctor | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 1164 | Stonesplinter Bonesnapper | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1176 | Tunnel Rat Forager | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1182 | Brother Anton | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1183 | Mo'grosh Mystic | phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1206 | Gnasher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1207 | Brawler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1224 | Young Threshadon | casts | No vmangos EventAI | Alliance starter profile |
+| 1243 | Hegnar Rumbleshot | movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 1259 | Gobbler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1284 | Archbishop Benedictus | movement or combat controls, speech | Refused translation: `eventai.command:16:parameters` | Alliance starter profile |
+| 1322 | Maxton Strang | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1328 | Elly Langston | movement or combat controls, presentation or state | Refused translation: `eventai.script:132801:command:1:parameters`, `eventai.script:132802:command:1:parameters`, `eventai.script:132803:command:1:parameters`, `eventai.script:132804:command:1:parameters`, `eventai.script:132805:command:1:parameters`, `eventai.script:132806:command:1:parameters`, `eventai.script:132807:command:1:parameters` | Alliance starter profile |
+| 1355 | Cook Ghilm | movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 1364 | Balgaras the Foul | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1367 | Billy | encounter or AI notification | Refused translation: `eventai.script:136701:command-flags-or-swap` | Alliance starter profile |
+| 1387 | Thysta | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1399 | Magosh | phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1418 | Bluegill Raider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1424 | Master Digger | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1425 | Grizlak | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1487 | Splinter Fist Enslaver | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |
+| 1490 | Zanzil Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1502 | Wretched Zombie | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 1539 | Scarlet Neophyte | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1543 | Vile Fin Puddlejumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1544 | Vile Fin Minor Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1545 | Vile Fin Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1561 | Bloodsail Raider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1562 | Bloodsail Mage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1563 | Bloodsail Swashbuckler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1564 | Bloodsail Warlock | speech, summons | Refused translation: `eventai.condition:1564` | Outside current starter and Deadmines checks |
+| 1565 | Bloodsail Sea Dog | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1571 | Shellei Brondir | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1572 | Thorgrum Borrelson | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1573 | Gryth Thurden | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1653 | Bloodsail Elder Magus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1654 | Gregor Agamand | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 1662 | Captain Perrine | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1663 | Dextren Ward | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |
+| 1664 | Captain Vachon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1665 | Captain Melrache | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1666 | Kam Deepfury | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |
+| 1695 | Rendow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1706 | Defias Prisoner | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |
+| 1707 | Defias Captive | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |
+| 1708 | Defias Inmate | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |
+| 1711 | Defias Convict | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |
+| 1715 | Defias Insurgent | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |
+| 1720 | Bruegal Ironknuckle | speech | No vmangos EventAI for the missing behavior categories | Instance population 34, encounter support unverified |
+| 1725 | Defias Watchman | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 1726 | Defias Magician | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1727 | Defias Worker | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 1729 | Defias Evoker | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 1731 | Goblin Craftsman | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 1732 | Defias Squallshaper | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 1767 | Vile Fin Shredder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1768 | Vile Fin Tidehunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1773 | Rot Hide Mystic | phase or HP rules | Refused translation: `eventai.command:10:parameters` | Outside current starter and Deadmines checks |
+| 1789 | Skeletal Acolyte | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 1826 | Scarlet Mage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1831 | Scarlet Hunter | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1833 | Scarlet Knight | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1835 | Scarlet Invoker | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1837 | Scarlet Judge | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1839 | Scarlet High Clerist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1843 | Foreman Jerris | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1845 | High Protector Tarsen | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1848 | Lord Maldazzar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1849 | Dreadwhisper | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 1854 | High Priest Thel'danis | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1867 | Dalaran Apprentice | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1883 | Scarlet Worker | speech | Refused translation: `eventai.condition:188304` | Outside current starter and Deadmines checks |
+| 1884 | Scarlet Lumberjack | casts, speech | Refused translation: `eventai.condition:188403` | Outside current starter and Deadmines checks |
+| 1885 | Scarlet Smith | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1888 | Dalaran Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1889 | Dalaran Wizard | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 1891 | Pyrewood Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1892 | Moonrage Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1893 | Moonrage Sentry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1894 | Pyrewood Sentry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1895 | Pyrewood Elder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1896 | Moonrage Elder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1907 | Naga Explorer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1908 | Vile Fin Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1909 | Vile Fin Lakestalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1910 | Muad | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1911 | Deeb | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1914 | Dalaran Mage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1915 | Dalaran Conjuror | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1918 | Karrel Grayves | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 1920 | Dalaran Spellscribe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1934 | Tirisfal Farmer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1935 | Tirisfal Farmhand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1936 | Farmer Solliden | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1944 | Rot Hide Bruiser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1947 | Thule Ravenclaw | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1957 | Vile Fin Shorecreeper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1958 | Vile Fin Tidecaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1983 | Nightlash | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 1992 | Tarindrella | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2006 | Gnarlpine Ursa | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2007 | Gnarlpine Gardener | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2008 | Gnarlpine Warrior | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2009 | Gnarlpine Shaman | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2010 | Gnarlpine Defender | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2021 | Bloodfeather Matriarch | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2038 | Lord Melenas | presentation or state | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2054 | Sickly Refugee | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2060 | Councilman Smithers | speech | Refused translation: `eventai.command-condition:45201`, `eventai.condition:45201` | Outside current starter and Deadmines checks |
+| 2061 | Councilman Thatcher | speech | Refused translation: `eventai.command-condition:45203`, `eventai.command:78:source-target-swap`, `eventai.condition:45201` | Outside current starter and Deadmines checks |
+| 2062 | Councilman Hendricks | speech | Refused translation: `eventai.command-condition:45203` | Outside current starter and Deadmines checks |
+| 2063 | Councilman Wilhelm | speech | Refused translation: `eventai.command-condition:45203` | Outside current starter and Deadmines checks |
+| 2064 | Councilman Hartin | speech | Refused translation: `eventai.command-condition:45203`, `eventai.command:78:source-target-swap`, `eventai.condition:45201` | Outside current starter and Deadmines checks |
+| 2066 | Councilman Higarth | speech | Refused translation: `eventai.command-condition:45203` | Outside current starter and Deadmines checks |
+| 2068 | Lord Mayor Morrison | speech | Refused translation: `eventai.command-condition:45203`, `eventai.command:78:source-target-swap`, `eventai.condition:45201` | Outside current starter and Deadmines checks |
+| 2071 | Moonstalker Matriarch | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2077 | Melithar Staghelm | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2078 | Athridas Bearmantle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2079 | Conservator Ilthalaine | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2081 | Sentinel Kyra Starsong | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2082 | Gilshalan Windwalker | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2083 | Syral Bladeleaf | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2090 | Ma'ruk Wyrmscale | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2107 | Gaerolas Talvethren | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2151 | Moon Priestess Amara | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2155 | Sentinel Shayla Nightbreeze | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2172 | Strider Clutchmother | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2179 | Stormscale Wave Rider | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2180 | Stormscale Siren | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2181 | Stormscale Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2182 | Stormscale Sorceress | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2183 | Stormscale Warrior | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2184 | Lady Moongazer | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |
+| 2192 | Firecaller Radison | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2201 | Greymist Raider | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2203 | Greymist Seer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2204 | Greymist Netter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2207 | Greymist Oracle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2208 | Greymist Tidehunter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2226 | Karos Razok | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2240 | Syndicate Footpad | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2241 | Syndicate Thief | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2242 | Syndicate Spy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2243 | Syndicate Sentry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2244 | Syndicate Shadow Mage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2245 | Syndicate Saboteur | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2246 | Syndicate Assassin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2247 | Syndicate Enforcer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2261 | Syndicate Watchman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2264 | Hillsbrad Tailor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2265 | Hillsbrad Apprentice Blacksmith | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2266 | Hillsbrad Farmer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2267 | Hillsbrad Peasant | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2268 | Hillsbrad Footman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2269 | Hillsbrad Miner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2270 | Hillsbrad Sentry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2271 | Dalaran Shield Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2272 | Dalaran Theurgist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2276 | Magistrate Henry Maleb | flee or help, phase or HP rules | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 2299 | Borgus Stoutarm | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2304 | Captain Ironhill | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2306 | Baron Vardus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2318 | Argus Shadow Mage | flee or help | Refused translation: `eventai.command:19:parameters` | Outside current starter and Deadmines checks |
+| 2321 | Foreststrider Fledgling | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2332 | Valdred Moray | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2333 | Henchman Valik | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2335 | Magistrate Burnside | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2336 | Dark Strand Fanatic | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2337 | Dark Strand Voidcaller | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2344 | Dun Garok Mountaineer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2345 | Dun Garok Rifleman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2346 | Dun Garok Priest | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2360 | Hillsbrad Farmhand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2369 | Daggerspine Shorehunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2371 | Daggerspine Siren | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2373 | Mudsnout Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2374 | Torn Fin Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2375 | Torn Fin Coastrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2376 | Torn Fin Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2377 | Torn Fin Tidehunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2378 | Kundric Zanden | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2379 | Caretaker Smithers | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2380 | Nandar Branson | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2381 | Micha Yance | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2382 | Darren Malvew | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2383 | Lindea Rabonne | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2386 | Southshore Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2387 | Hillsbrad Councilman | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 2389 | Zarise | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2403 | Farmer Getz | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2404 | Blacksmith Verringtan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2409 | Felicia Maline | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2415 | Warden Belamoore | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2423 | Lord Aliden Perenolde | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2428 | Jailor Marlgen | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 2431 | Jailor Borhuin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2432 | Darla Harris | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2448 | Clerk Horrace Whitesteed | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2449 | Citizen Wilkes | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2450 | Miner Hackett | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2451 | Farmer Kalaba | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2503 | Hillsbrad Foreman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2534 | Zanzil the Outcast | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2535 | Maury "Club Foot" Wilkins | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2536 | Jon-Jon the Crow | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2537 | Chucky "Ten Thumbs" | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2545 | "Pretty Boy" Duncan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2547 | Ironpatch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2548 | Captain Keelhaul | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2549 | Garr Salthoof | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2550 | Captain Stillwater | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2552 | Witherbark Troll | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2553 | Witherbark Shadowcaster | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2554 | Witherbark Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2555 | Witherbark Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2556 | Witherbark Headhunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2557 | Witherbark Shadow Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2558 | Witherbark Berserker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2572 | Drywhisker Kobold | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2573 | Drywhisker Surveyor | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 2575 | Dark Iron Supplier | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2577 | Dark Iron Shadowcaster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2582 | Dabyrie Laborer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2586 | Syndicate Highwayman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2587 | Syndicate Pathstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2588 | Syndicate Prowler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2589 | Syndicate Mercenary | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2590 | Syndicate Conjuror | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2591 | Syndicate Magus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2598 | Darbel Montrose | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2599 | Otto | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2604 | Molok the Crusher | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2606 | Nimar the Slayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2609 | Geomancer Flintdagger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2628 | Dalaran Worker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2638 | Syndicate Spectre | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2639 | Vilebranch Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2640 | Vilebranch Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2641 | Vilebranch Headhunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2642 | Vilebranch Shadowcaster | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2644 | Vilebranch Hideskinner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2645 | Vilebranch Shadow Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2646 | Vilebranch Blood Drinker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2647 | Vilebranch Soul Eater | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2648 | Vilebranch Aman'zasi Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2649 | Witherbark Scalper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2651 | Witherbark Hideskinner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2652 | Witherbark Venomblood | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2653 | Witherbark Sadist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2654 | Witherbark Caller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2656 | Jade Ooze | casts, despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2667 | Ward of Laze | despawn or emote | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 2676 | Compact Harvest Reaper | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2683 | Namdo Bizzfizzle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2692 | Highvale Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2693 | Highvale Marksman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2711 | Phin Odelic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2716 | Dustbelcher Wyrmhunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2718 | Dustbelcher Shaman | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2739 | Shadowforge Tunneler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2740 | Shadowforge Darkweaver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2742 | Shadowforge Chanter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2743 | Shadowforge Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2744 | Shadowforge Commander | flee or help, phase or HP rules, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2775 | Daggerspine Marauder | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2783 | Marez Cowl | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2803 | Malygen | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2835 | Cedrik Prose | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2851 | Urda | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2858 | Gringer | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2859 | Gyll | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2861 | Gorrik | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2887 | Prismatic Exile | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2892 | Stonevault Seer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2893 | Stonevault Bonesnapper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2919 | Fam'retor Guardian | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2925 | Silvermane Howler | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2937 | Dagun the Ravenous | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2941 | Lanie Reed | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 2944 | Boss Tho'grun | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2945 | Murdaloc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2947 | Harken Windtotem | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2951 | Palemane Poacher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2955 | Plainstrider | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 2956 | Adult Plainstrider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2962 | Windfury Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2963 | Windfury Wind Witch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2964 | Windfury Sorceress | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2965 | Windfury Matriarch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2968 | Galak Outrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2976 | Venture Co. Laborer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2977 | Venture Co. Taskmaster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2978 | Venture Co. Worker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2980 | Grull Hawkwind | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2981 | Chief Hawkwind | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2982 | Seer Graytongue | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2985 | Ruul Eagletalon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2988 | Morin Cloudstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2989 | Bael'dun Digger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2994 | Ancestral Spirit | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 2995 | Tal | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3055 | Maur Raincaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3059 | Harutt Thunderhorn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3060 | Gart Mistrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3061 | Lanka Farshot | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3062 | Meela Dawnstrider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3063 | Krang Stonehoof | encounter or AI notification, presentation or state | Refused translation: `eventai.script:306301:command-flags-or-swap` | Outside current starter and Deadmines checks |
+| 3064 | Gennia Runetotem | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3066 | Narm Skychaser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3067 | Pyall Silentstride | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3069 | Chaw Stronghide | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3072 | Kawnie Softbreeze | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3073 | Marjak Keenblade | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3074 | Varia Hardhide | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3075 | Bronk Steelrage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3076 | Moorat Longstride | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3077 | Mahnott Roughwound | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3078 | Kennah Hawkseye | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3079 | Varg Windwhisper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3080 | Harant Ironbrace | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3081 | Wunna Darkmane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3103 | Makrura Clacker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3104 | Makrura Shellhide | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3105 | Makrura Snapclaw | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3106 | Pygmy Surf Crawler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3107 | Surf Crawler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3111 | Razormane Quilboar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3112 | Razormane Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3113 | Razormane Dustrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3114 | Razormane Battleguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3115 | Dustwind Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3116 | Dustwind Pillager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3117 | Dustwind Savage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3118 | Dustwind Storm Witch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3119 | Kolkar Drudge | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3120 | Kolkar Outrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3129 | Kul Tiras Marine | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3139 | Gar'Thok | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3140 | Lar Prowltusk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3141 | Makrura Elder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3143 | Gornek | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3145 | Zureetha Fargaze | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3147 | Furl Scornbrow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3153 | Frang | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3154 | Jen'shan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3155 | Rwag | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3156 | Nartok | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3157 | Shikrik | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3158 | Duokna | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3159 | Kzan Thornslash | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3160 | Huklah | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3161 | Rarc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3163 | Uhgar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3164 | Jark | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3165 | Ghrawt | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3166 | Cutac | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3167 | Wuark | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3168 | Flakk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3169 | Tarshaw Jaggedscar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3170 | Kaplak | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3171 | Thotar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3172 | Dhugru Gorelust | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3173 | Swart | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3174 | Dwukk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3175 | Krunn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3184 | Miao'zan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3185 | Mishiki | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3186 | K'waii | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3187 | Tai'tasi | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3190 | Rhinag | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3191 | Cook Torka | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3192 | Lieutenant Benedict | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3193 | Misha Tor'kren | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3194 | Vel'rin Fang | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3198 | Burning Blade Apprentice | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3199 | Burning Blade Cultist | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3203 | Fizzle Darkstorm | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3204 | Gazz'uz | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3206 | Voodoo Troll | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3207 | Hexed Troll | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3232 | Bristleback Interloper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3233 | Lorekeeper Raintotem | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3244 | Greater Plainstrider | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3245 | Ornery Plainstrider | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3246 | Fleeting Plainstrider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3252 | Silithid Swarmer | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3258 | Bristleback Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3263 | Bristleback Geomancer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3265 | Razormane Hunter | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3269 | Razormane Geomancer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3270 | Elder Mystic Razorsnout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3272 | Kolkar Wrangler | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 3273 | Kolkar Stormer | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3276 | Witchwing Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3278 | Witchwing Slayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3284 | Venture Co. Drudger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3285 | Venture Co. Peon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3286 | Venture Co. Overseer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3294 | Ophek | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3297 | Sen'jin Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3304 | Master Vornal | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3305 | Grisha | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3310 | Doras | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3336 | Takrin Pathseeker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3374 | Bael'dun Excavator | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3375 | Bael'dun Foreman | speech | Refused translation: `eventai.command:19:parameters` | Outside current starter and Deadmines checks |
+| 3376 | Bael'dun Soldier | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3377 | Bael'dun Rifleman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3378 | Bael'dun Officer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3382 | Southsea Cannoneer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3384 | Southsea Privateer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3385 | Theramore Marine | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3386 | Theramore Preserver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3394 | Barak Kodobane | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 3395 | Verog the Dervish | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3411 | Denni'ka | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3416 | Savannah Matriarch | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3435 | Lok Orcbane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3445 | Supervisor Lugwizzle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3452 | Serena Bloodfeather | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3454 | Cannoneer Smythe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3455 | Cannoneer Whessan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3456 | Razormane Pathfinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3459 | Razormane Warfrenzy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3467 | Baron Longshore | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3471 | Tinkerer Sniggles | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3520 | Ol' Emma | despawn or emote, movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3528 | Pyrewood Armorer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3529 | Moonrage Armorer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3540 | Hal McAllister | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3541 | Sarah Raycroft | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3542 | Jaysin Lanyda | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3543 | Robert Aebischer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3586 | Miner Johnson | flee or help, phase or HP rules, speech | No vmangos EventAI | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 3615 | Devrak | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3620 | Harruk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3626 | Jenn Langston | movement or combat controls, presentation or state | Refused translation: `eventai.script:132801:command:1:parameters`, `eventai.script:132802:command:1:parameters`, `eventai.script:132803:command:1:parameters`, `eventai.script:132804:command:1:parameters`, `eventai.script:132805:command:1:parameters`, `eventai.script:132806:command:1:parameters`, `eventai.script:132807:command:1:parameters` | Alliance starter profile |
+| 3638 | Devouring Ectoplasm | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 3649 | Thundris Windweaver | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3652 | Trigore the Lasher | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 3670 | Lord Pythas | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 43, encounter support unverified |
+| 3671 | Lady Anacondra | flee or help, phase or HP rules | Refused translation: `eventai.encounter-state:3671:0:4` | Instance population 43, encounter support unverified |
+| 3672 | Boahn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3673 | Lord Serpentis | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 43, encounter support unverified |
+| 3688 | Reban Freerunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3690 | Kar Stormsinger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3691 | Raene Wolfrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3696 | Ran Bloodtooth | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3700 | Jadenvis Seawatcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3706 | Tai'jin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3707 | Ken'jai | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3711 | Wrathtail Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3712 | Wrathtail Razortail | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3713 | Wrathtail Wave Rider | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3715 | Wrathtail Sea Witch | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3717 | Wrathtail Sorceress | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3725 | Dark Strand Cultist | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3728 | Dark Strand Adept | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3732 | Forsaken Seeker | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3735 | Apothecary Falthis | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3737 | Saltspittle Puddlejumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3739 | Saltspittle Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3740 | Saltspittle Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3742 | Saltspittle Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3743 | Foulweald Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3745 | Foulweald Pathfinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3746 | Foulweald Den Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3748 | Foulweald Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3749 | Foulweald Ursa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3750 | Foulweald Totemic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3758 | Felmusk Satyr | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3759 | Felmusk Rogue | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3762 | Felmusk Felsworn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3763 | Felmusk Shadowstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3765 | Bleakheart Satyr | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3767 | Bleakheart Trickster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3770 | Bleakheart Shadowstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3771 | Bleakheart Hellcaller | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3797 | Cenarion Protector | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3799 | Severed Druid | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 3808 | Forsaken Dark Stalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3823 | Ghostpaw Runner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3833 | Cenarion Vindicator | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3838 | Vesprystus | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3841 | Caylais Moonfeather | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3880 | Sentinel Melyria Frostshadow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3881 | Grimtak | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3882 | Zlagk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3883 | Moodan Sungrain | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3884 | Jhawna Oatwind | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3897 | Krolg | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3901 | Illiyana | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3920 | Anilia | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3923 | Thistlefur Den Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3924 | Thistlefur Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3925 | Thistlefur Avenger | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3933 | Hai'zan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3941 | Uthil Mooncall | presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3943 | Ruuzel | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3944 | Wrathtail Priestess | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 3947 | Goblin Shipbuilder | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 3956 | Harklan Moongrove | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3960 | Ulthaan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3961 | Maliynn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3962 | Haljan Oakheart | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3963 | Danlaar Nightstride | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3964 | Kylanna | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3965 | Cylania Rootstalker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3967 | Aayndia Floralwind | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3969 | Fahran Silentblade | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3970 | Llana | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3987 | Dal Bloodclaw | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3988 | Venture Co. Operator | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3989 | Venture Co. Logger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3991 | Venture Co. Deforester | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3992 | Venture Co. Engineer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3993 | Venture Co. Machine Smith | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 3996 | Faldreas Goeth'Shael | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4002 | Windshear Stonecutter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4003 | Windshear Geomancer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4004 | Windshear Overlord | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4007 | Deepmoss Venomspitter | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 4022 | Bloodfury Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4027 | Bloodfury Storm Witch | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4050 | Cenarion Caretaker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4051 | Cenarion Botanist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4053 | Daughter of Cenarius | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4054 | Laughing Sister | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4057 | Son of Cenarius | summons | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 4061 | Mirkfallon Dryad | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4070 | Venture Co. Builder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4072 | Prisoner of Jin'Zil | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 4077 | Gaxim Rustfizzle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4079 | Sentinel Thenysil | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4080 | Kaela Shadowspear | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4082 | Grawnal | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4083 | Jeeda | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4084 | Chylina | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4085 | Nizzik | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4093 | Galak Wrangler | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 4094 | Galak Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4095 | Galak Mauler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4096 | Galak Windchaser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4097 | Galak Stormer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4099 | Galak Marauder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4111 | Gravelsnout Kobold | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4112 | Gravelsnout Vermin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4113 | Gravelsnout Digger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4114 | Gravelsnout Forager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4116 | Gravelsnout Surveyor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4126 | Crag Stalker | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4154 | Salt Flats Scavenger | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 4158 | Salt Flats Vulture | casts, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 4182 | Dalmond | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4183 | Naram Longclaw | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4185 | Shaldyn | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4186 | Mavralyn | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4187 | Harlon Thornguard | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4188 | Illyanie | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4189 | Valdaron | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4190 | Kyndri | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4191 | Allyndia | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4192 | Taldan | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4193 | Grondal Moonbreeze | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4194 | Ullanna | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4195 | Tiyani | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4196 | Silithid Swarm | summons | Refused translation: `eventai.event:30:parameters` | Outside current starter and Deadmines checks |
+| 4197 | Ken'zigla | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4198 | Braelyn Firehand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4200 | Laird | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4202 | Gerenzo Wrenchwhistle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4267 | Daelyshia | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4273 | Keeper Ordanus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4280 | Scarlet Preserver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4281 | Scarlet Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4282 | Scarlet Magician | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4283 | Scarlet Sentry | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |
+| 4284 | Scarlet Augur | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4285 | Scarlet Disciple | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4289 | Scarlet Evoker | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |
+| 4290 | Scarlet Guardsman | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |
+| 4291 | Scarlet Diviner | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |
+| 4296 | Scarlet Adept | speech | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |
+| 4297 | Scarlet Conjuror | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 189, encounter support unverified |
+| 4307 | Heldan Galesong | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4311 | Holgar Stormaxe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4312 | Tharm | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4314 | Gorkas | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4317 | Nyse | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4319 | Thyssiana | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4320 | Caelyb | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4321 | Baldruc | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4358 | Mirefin Puddlejumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4359 | Mirefin Murloc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4360 | Mirefin Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4361 | Mirefin Muckdweller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4362 | Mirefin Coastrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4363 | Mirefin Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4364 | Strashaz Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4366 | Strashaz Serpent Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4368 | Strashaz Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4370 | Strashaz Sorceress | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4371 | Strashaz Siren | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4392 | Corrosive Swamp Ooze | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4402 | Muckshell Snapclaw | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4407 | Teloren | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4409 | Gatekeeper Kordurus | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4418 | Defias Wizard | speech | No vmangos EventAI for the missing behavior categories | Deadmines, playable with the encounter-owning Package; Alliance starter profile |
+| 4423 | Darnassian Protector | casts | No vmangos EventAI | Alliance starter profile |
+| 4429 | Goblin Pit Crewman | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 4430 | Gnome Pit Crewman | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 4456 | Fiora Longears | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4457 | Murkgill Forager | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4458 | Murkgill Hunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4459 | Murkgill Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4460 | Murkgill Lord | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 4461 | Murkgill Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4463 | Blackrock Summoner | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4465 | Vilebranch Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4466 | Vilebranch Scalper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4467 | Vilebranch Soothsayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4479 | Fardel Dabyrie | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4480 | Kenata Dabyrie | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4481 | Marcel Dabyrie | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4493 | Scarlet Avenger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4494 | Scarlet Spellbinder | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 4505 | Bloodsail Deckhand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4506 | Bloodsail Swabby | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4516 | Death's Head Adept | speech | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |
+| 4517 | Death's Head Priest | speech | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |
+| 4520 | Razorfen Geomancer | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |
+| 4522 | Razorfen Dustweaver | summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |
+| 4530 | Razorfen Handler | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |
+| 4531 | Razorfen Beast Trainer | movement or combat controls, speech, summons | Refused translation: `eventai.command:15:parameters` | Instance population 47, encounter support unverified |
+| 4532 | Razorfen Beastmaster | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |
+| 4607 | Father Lankester | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 4632 | Kolkar Centaur | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4637 | Kolkar Destroyer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4639 | Magram Outrunner | flee or help, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 4646 | Gelkis Outrunner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4647 | Gelkis Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4648 | Gelkis Stamper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4651 | Gelkis Earthcaller | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4654 | Maraudine Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4656 | Maraudine Mauler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4657 | Maraudine Windchaser | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4663 | Burning Blade Augur | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4665 | Burning Blade Adept | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4667 | Burning Blade Shadowmage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4668 | Burning Blade Summoner | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4711 | Slitherblade Naga | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4712 | Slitherblade Sorceress | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4713 | Slitherblade Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4714 | Slitherblade Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4715 | Slitherblade Razortail | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4716 | Slitherblade Tidehunter | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 4718 | Slitherblade Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4719 | Slitherblade Sea Witch | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4723 | Foreman Cozzle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4794 | Morgan Stern | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4802 | Blackfathom Tide Priestess | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4803 | Blackfathom Oracle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 4805 | Blackfathom Sea Witch | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |
+| 4811 | Twilight Aquamancer | summons | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |
+| 4813 | Twilight Shadowmage | flee or help, phase or HP rules, summons | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |
+| 4820 | Blindlight Oracle | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |
+| 4821 | Skittering Crustacean | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |
+| 4822 | Snapping Crustacean | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |
+| 4823 | Barbed Crustacean | speech | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |
+| 4829 | Aku'mai | phase or HP rules | Refused translation: `eventai.command:4:source-target-swap` | Instance population 48, encounter support unverified |
+| 4834 | Theramore Infiltrator | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4842 | Earthcaller Halmgar | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |
+| 4844 | Shadowforge Surveyor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4845 | Shadowforge Ruffian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4846 | Shadowforge Digger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4847 | Shadowforge Relic Hunter | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 4848 | Shadowforge Darkcaster | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 4849 | Shadowforge Archaeologist | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 4850 | Stonevault Cave Lurker | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 4852 | Stonevault Oracle | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 4853 | Stonevault Geomancer | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 4856 | Stonevault Cave Hunter | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 4872 | Obsidian Golem | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 4886 | Hans Weston | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4888 | Marie Holdston | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4889 | Torq Ironblast | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4890 | Piter Verance | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4891 | Dwane Wertle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4892 | Jensen Farran | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4893 | Bartender Lillian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4894 | Craig Nollward | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4896 | Charity Mipsy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4897 | Helenia Olden | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4898 | Brant Jasperbloom | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4899 | Uma Bartulm | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4900 | Alchemist Narett | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4901 | Sara Pierce | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4902 | Mikal Pierce | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4921 | Guard Byron | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4941 | Caz Twosprocket | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4951 | Theramore Practicing Guard | encounter or AI notification, presentation or state, speech | Refused translation: `eventai.command:73:parameters`, `eventai.condition:6567` | Outside current starter and Deadmines checks |
+| 4964 | Commander Samaul | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 4979 | Theramore Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5057 | Theramore Deserter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5058 | Wolfguard Worg | speech | No vmangos EventAI for the missing behavior categories | Instance population 33, encounter support unverified |
+| 5083 | Clerk Lendry | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5111 | Innkeeper Firebrew | despawn or emote | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 5199 | Medic Tamberlyn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5200 | Medic Helaina | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5229 | Gordunni Ogre | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5232 | Gordunni Brute | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5234 | Gordunni Mauler | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5236 | Gordunni Shaman | phase or HP rules, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5237 | Gordunni Ogre Mage | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5238 | Gordunni Battlemaster | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5239 | Gordunni Mage-Lord | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5240 | Gordunni Warlock | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5241 | Gordunni Warlord | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5244 | Zukk'ash Stinger | casts, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5246 | Zukk'ash Worker | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5254 | Woodpaw Mystic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5259 | Atal'ai Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Instance population 109, encounter support unverified |
+| 5269 | Atal'ai Priest | speech | No vmangos EventAI for the missing behavior categories | Instance population 109, encounter support unverified |
+| 5317 | Jademir Oracle | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5331 | Hatecrest Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5332 | Hatecrest Wave Rider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5333 | Hatecrest Serpent Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5334 | Hatecrest Myrmidon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5335 | Hatecrest Screamer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5336 | Hatecrest Sorceress | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5337 | Hatecrest Siren | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5343 | Lady Szallah | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5348 | Dreamwatcher Forktongue | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5349 | Arash-ethis | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5357 | Land Walker | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |
+| 5358 | Cliff Giant | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |
+| 5359 | Shore Strider | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |
+| 5360 | Deep Strider | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |
+| 5361 | Wave Strider | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |
+| 5362 | Northspring Harpy | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5363 | Northspring Roguefeather | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5364 | Northspring Slayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5366 | Northspring Windcaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5388 | Ingo Woolybush | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5393 | Quartermaster Lungertz | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5396 | Captain Pentigast | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5409 | Harvester Swarm | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5451 | Hazzali Swarmer | summons | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 5452 | Hazzali Worker | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 5457 | Centipaar Swarmer | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5458 | Centipaar Worker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5471 | Dunemaul Ogre | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 5473 | Dunemaul Ogre Mage | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5475 | Dunemaul Warlock | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5501 | Kaerbrus | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 5615 | Wastewander Rogue | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5616 | Wastewander Thief | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5617 | Wastewander Shadow Mage | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5618 | Wastewander Bandit | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5623 | Wastewander Assassin | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5638 | Kreldig Ungor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5642 | Vahlarriel Demonslayer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5643 | Tyranis Malem | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5645 | Sandfury Hideskinner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5646 | Sandfury Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5647 | Sandfury Firecaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5648 | Sandfury Shadowcaster | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |
+| 5649 | Sandfury Blood Drinker | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |
+| 5650 | Sandfury Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |
+| 5653 | Tyler | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5654 | Edward | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5661 | Brother Malach | despawn or emote | Refused translation: `eventai.script:566101:command-flags-or-swap` | Outside current starter and Deadmines checks |
+| 5676 | Summoned Voidwalker | movement or combat controls, presentation or state, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 5677 | Summoned Succubus | movement or combat controls, presentation or state, speech | No vmangos EventAI | Alliance starter profile |
+| 5680 | Male Human Captive | casts, despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5681 | Female Human Captive | casts, despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5685 | Captive Ghoul | despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5686 | Captive Zombie | casts, despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5687 | Captive Abomination | casts, despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5697 | Theresa | encounter or AI notification, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5749 | Kayla Smithe | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5750 | Gina Lang | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5752 | Corporal Melkins | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5765 | Ruzan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5771 | Jugkar Grim'rod | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5781 | Silithid Creeper Egg | despawn or emote | Refused translation: `eventai.script:578101:condition:1000` | Outside current starter and Deadmines checks |
+| 5785 | Sister Hatelash | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5809 | Watch Commander Zalaphil | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5822 | Felweaver Scornn | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5824 | Captain Flat Tusk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5826 | Geolord Mottle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5830 | Sister Rathtalon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5838 | Brokespear | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5839 | Dark Iron Geologist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5843 | Slave Worker | casts, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 5847 | Heggin Stonewhisker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5849 | Digger Flameforge | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5862 | Twilight Geomancer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 5870 | Krond | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5880 | Un'Thuwa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5884 | Mai'ah | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5887 | Canaga Earthcaller | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5895 | Minor Manifestation of Water | encounter or AI notification, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5897 | Corrupt Water Spirit | despawn or emote, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5900 | Telf Joolam | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5931 | Foreman Rigger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5932 | Taskmaster Whipfang | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5938 | Uthan Stillwater | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5939 | Vira Younghoof | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5940 | Harn Longcast | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5941 | Lau'Tiki | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5942 | Zansoa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5943 | Rawrk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5952 | Den Grunt | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5975 | Dreadmaul Ogre Mage | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 5978 | Dreadmaul Warlock | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 5981 | Portal Seeker | flee or help, movement or combat controls, phase or HP rules, speech | No vmangos EventAI | Alliance starter profile |
+| 5996 | Nethergarde Miner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 5997 | Nethergarde Engineer | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 5998 | Nethergarde Foreman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6000 | Nethergarde Cleric | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6002 | Nethergarde Riftwatcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6003 | Nethergarde Officer | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6008 | Shadowsworn Warlock | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6026 | Breyk | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6027 | Kitha | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6070 | Maraudine Khan Advisor | flee or help, movement or combat controls, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6123 | Dark Iron Spy | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6127 | Haldarr Felsworn | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6132 | Razorfen Servitor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6138 | Arkkoran Oracle | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6168 | Roogug | summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |
+| 6184 | Timbermaw Pathfinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6185 | Timbermaw Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6186 | Timbermaw Totemic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6187 | Timbermaw Den Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6188 | Timbermaw Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6189 | Timbermaw Ursa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6199 | Blood Elf Reclaimer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6209 | Caverndeep Looter | flee or help, phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6222 | Leprous Technician | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |
+| 6224 | Leprous Machinesmith | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |
+| 6225 | Mechano-Tank | movement or combat controls | No vmangos EventAI | Instance population 90, encounter support unverified |
+| 6228 | Dark Iron Ambassador | speech | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |
+| 6268 | Summoned Felhunter | despawn or emote, movement or combat controls, presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6290 | Yonn Deepcut | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6297 | Kurdram Stonehammer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6298 | Thelgrum Stonehammer | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6299 | Delfrum Flintbeard | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6300 | Elisa Steelhand | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6301 | Gorbold Steelhand | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6351 | Storm Bay Oracle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6366 | Kurzen Mindslave | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6370 | Makrinni Scrabbler | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6371 | Storm Bay Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6373 | Dane Winslow | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6374 | Cylina Darkheart | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6376 | Wren Darkspring | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6392 | Holdout Medic | speech | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |
+| 6407 | Holdout Technician | speech | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |
+| 6514 | Un'Goro Gorilla | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6516 | Un'Goro Thunderer | despawn or emote | Refused translation: `eventai.condition:225` | Outside current starter and Deadmines checks |
+| 6519 | Tar Lord | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6552 | Gorishi Worker | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6555 | Gorishi Tunneler | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6556 | Muculent Ooze | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6559 | Glutinous Ooze | despawn or emote, speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 6576 | Brienna Starglow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6586 | Rokar Bladeshadow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6606 | Overseer Glibby | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6607 | Harroc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6647 | Magister Hawkhelm | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6649 | Lady Sesspira | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6706 | Baritanas Skyriver | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6726 | Thalon | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6732 | Amie Pierce | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6733 | Stonevault Basher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6735 | Innkeeper Saelienne | despawn or emote | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6740 | Innkeeper Allison | despawn or emote | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 6746 | Innkeeper Pala | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6748 | Water Spirit | movement or combat controls, phase or HP rules | Refused translation: `eventai.target:25:parameters` | Outside current starter and Deadmines checks |
+| 6775 | Antur Fallow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6776 | Magrin Rivermane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6786 | Ukor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6787 | Yelnagi Blackarm | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 6906 | Baelog | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 6913 | Lost One Rift Traveler | casts, despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 6929 | Innkeeper Gryshka | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7015 | Flagglemurk the Cruel | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 7016 | Lady Vespira | flee or help, phase or HP rules, speech | No vmangos EventAI | Alliance starter profile |
+| 7017 | Lord Sinslayer | flee or help, phase or HP rules, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 7025 | Blackrock Soldier | despawn or emote, phase or HP rules | No vmangos EventAI | Alliance starter profile |
+| 7026 | Blackrock Sorcerer | despawn or emote, phase or HP rules | No vmangos EventAI | Alliance starter profile |
+| 7027 | Blackrock Slayer | despawn or emote | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 7028 | Blackrock Warlock | phase or HP rules | No vmangos EventAI | Alliance starter profile |
+| 7029 | Blackrock Battlemaster | despawn or emote, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7030 | Shadowforge Geologist | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 7068 | Condemned Acolyte | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7070 | Condemned Cleric | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7091 | Shadowforge Ambusher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7093 | Vile Ooze | despawn or emote, movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 7112 | Jaedenar Cultist | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 7115 | Jaedenar Adept | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 7118 | Jaedenar Darkweaver | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 7120 | Jaedenar Warlock | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 7156 | Deadwood Den Watcher | speech | Refused translation: `eventai.command:85:source-target-swap` | Alliance starter profile |
+| 7157 | Deadwood Avenger | phase or HP rules | Refused translation: `eventai.command:85:source-target-swap`, `eventai.event:31:parameters` | Alliance starter profile |
+| 7167 | Polly | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7246 | Sandfury Shadowhunter | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |
+| 7247 | Sandfury Soul Eater | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |
+| 7267 | Chief Ukorz Sandscalp | summons | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |
+| 7275 | Shadowpriest Sezz'ziz | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7286 | Zul'Farrak Zombie | casts | Refused translation: `eventai.condition:298`, `eventai.target:11:parameters` | Outside current starter and Deadmines checks |
+| 7290 | Shadowforge Sharpshooter | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 7321 | Stonevault Flameweaver | speech | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified |
+| 7337 | Death's Head Necromancer | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 129, encounter support unverified |
+| 7342 | Skeletal Summoner | speech, summons | No vmangos EventAI | Instance population 129, encounter support unverified |
+| 7354 | Ragglesnout | phase or HP rules | No vmangos EventAI | Instance population 129, encounter support unverified |
+| 7358 | Amnennar the Coldbringer | summons | Refused translation: `eventai.command:68:parameters`, `eventai.event:33:parameters` | Instance population 129, encounter support unverified |
+| 7411 | Spirit of Sathrah | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7430 | Frostsaber Cub | encounter or AI notification, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7434 | Frostsaber Pride Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7452 | Crazed Owlbeast | casts, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7453 | Moontouched Owlbeast | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7455 | Winterspring Owl | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7523 | Suffering Highborne | presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7524 | Anguished Highborne | presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7584 | Wandering Forest Walker | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7725 | Grimtotem Raider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7726 | Grimtotem Naturalist | speech | Refused translation: `eventai.command:55:parameters`, `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 7727 | Grimtotem Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7729 | Spirit of Kirith | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7734 | Ilifar | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7795 | Hydromancer Velratha | phase or HP rules | No vmangos EventAI | Instance population 209, encounter support unverified |
+| 7809 | Vilebranch Ambusher | speech | Refused translation: `eventai.event:29:parameters` | Outside current starter and Deadmines checks |
+| 7823 | Bera Stonehammer | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7824 | Bulkrek Ragefist | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7843 | Gnomeregan Evacuee | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 7846 | Teremus the Devourer | phase or HP rules | Refused translation: `eventai.command:29:parameters` | Outside current starter and Deadmines checks |
+| 7847 | Caliph Scorpidsting | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7852 | Pratt McGrubben | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7855 | Southsea Pirate | speech | Refused translation: `eventai.condition:621` | Outside current starter and Deadmines checks |
+| 7856 | Southsea Freebooter | speech | Refused translation: `eventai.condition:621` | Outside current starter and Deadmines checks |
+| 7857 | Southsea Dock Worker | speech | Refused translation: `eventai.condition:585` | Outside current starter and Deadmines checks |
+| 7858 | Southsea Swashbuckler | speech | Refused translation: `eventai.condition:595` | Outside current starter and Deadmines checks |
+| 7872 | Death's Head Cultist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7873 | Razorfen Battleguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7874 | Razorfen Thornweaver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7877 | Latronicus Moonspear | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7878 | Vestia Moonspear | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7880 | Ginro Hearthkindle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7883 | Andre Firebeard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7895 | Ambassador Bloodrage | summons | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 7900 | Angelas Moonbreeze | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7917 | Brother Sarno | presentation or state | No vmangos EventAI | Alliance starter profile |
+| 7939 | Feathermoon Sentinel | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7941 | Mardrack Greenwell | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7942 | Faralorn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7943 | Harklane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7945 | Savanne | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7946 | Brannock | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7947 | Vivianna | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7948 | Kylanna Windwhisper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7949 | Xylinnia Starshine | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7953 | Xar'Ti | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7957 | Jer'kai Moonweaver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7995 | Vile Priestess Hexx | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 7996 | Qiaga the Keeper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8017 | Sen'jin Guardian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8018 | Guthrum Thunderfist | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8019 | Fyldren Moonfeather | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8020 | Shyn | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8140 | Brother Karman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8141 | Captain Evencane | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8143 | Loorana | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8145 | Sheendra Tallgrass | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8146 | Ruw | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8150 | Janet Hommers | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8151 | Nijel's Point Guard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8152 | Harnor | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8157 | Logannas | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8158 | Bronk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8202 | Cyclok the Mad | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 8214 | Jalinde Summerdrake | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8219 | Zul'arek Hatefowler | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8282 | Highlord Mastrogonde | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 8283 | Slave Master Blackheart | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |
+| 8324 | Atal'ai Skeleton | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 8338 | Dark Iron Marksman | casts, flee or help, movement or combat controls, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 8378 | Alexandra Blazen | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8386 | Horizon Scout Crewman | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 8419 | Twilight Idolater | movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 8506 | Eranikus the Chained | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 8518 | Rynthariel the Keymaster | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8520 | Plague Ravager | casts | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |
+| 8524 | Cursed Mage | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 8530 | Cannibal Ghoul | casts, phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8531 | Gibbering Ghoul | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8538 | Unseen Servant | presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8550 | Shadowmage | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8551 | Dark Summoner | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8553 | Necromancer | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8561 | Mossflayer Shadowhunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8564 | Ranger | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8566 | Dark Iron Lookout | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 8567 | Glutton | presentation or state | No vmangos EventAI for the missing behavior categories | Instance population 129, encounter support unverified |
+| 8578 | Magus Rimtori | presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8581 | Blood Elf Defender | movement or combat controls, presentation or state, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8608 | Angered Infernal | casts, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 8609 | Alexandra Constantine | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8610 | Kroum | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8636 | Morta'gya the Keeper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8766 | Forest Ooze | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8876 | Sandfury Acolyte | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8890 | Anvilrage Warden | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 8892 | Anvilrage Footman | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 8897 | Doomforge Craftsman | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 8899 | Doomforge Dragoon | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 8900 | Doomforge Arcanasmith | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 8912 | Twilight's Hammer Torturer | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 8913 | Twilight Emissary | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 8914 | Twilight Bodyguard | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 8917 | Quarry Slave | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8920 | Weapon Technician | casts, movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 8928 | Burrowing Thundersnout | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 8997 | Gershala Nightwhisper | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 9016 | Bael'Gar | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 9017 | Lord Incendius | speech | No vmangos EventAI | Instance population 230, encounter support unverified |
+| 9041 | Warder Stilgiss | speech | Refused translation: `eventai.event:33:parameters` | Instance population 230, encounter support unverified |
+| 9045 | Scarshield Acolyte | despawn or emote, presentation or state, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9096 | Rage Talon Dragonspawn | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9097 | Scarshield Legionnaire | despawn or emote | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9098 | Scarshield Spellbinder | despawn or emote, presentation or state, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9157 | Bloodpetal Pest | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 9197 | Spirestone Battle Mage | speech | No vmangos EventAI | Instance population 229, encounter support unverified |
+| 9198 | Spirestone Mystic | phase or HP rules, speech | No vmangos EventAI | Instance population 229, encounter support unverified |
+| 9199 | Spirestone Enforcer | speech | No vmangos EventAI | Instance population 229, encounter support unverified |
+| 9200 | Spirestone Reaver | speech | No vmangos EventAI | Instance population 229, encounter support unverified |
+| 9201 | Spirestone Ogre Magus | phase or HP rules, speech | No vmangos EventAI | Instance population 229, encounter support unverified |
+| 9217 | Spirestone Lord Magus | phase or HP rules, speech | No vmangos EventAI | Instance population 229, encounter support unverified |
+| 9218 | Spirestone Battle Lord | speech | No vmangos EventAI | Instance population 229, encounter support unverified |
+| 9241 | Smolderthorn Headhunter | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9257 | Scarshield Warlock | encounter or AI notification, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9261 | Firebrand Darkweaver | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9262 | Firebrand Invoker | despawn or emote, presentation or state, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9263 | Firebrand Dreadweaver | despawn or emote | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9264 | Firebrand Pyromancer | despawn or emote | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9265 | Smolderthorn Shadow Hunter | despawn or emote, presentation or state | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9267 | Smolderthorn Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9269 | Smolderthorn Seer | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9336 | Boss Copperplug | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9449 | Scarlet Cleric | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 9450 | Scarlet Curate | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9451 | Scarlet Archmage | flee or help, phase or HP rules, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9452 | Scarlet Enchanter | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 9462 | Chieftain Bloodmaw | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 9464 | Overlord Ror | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 9465 | Golhine the Hooded | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 9467 | Miblon Snarltooth | despawn or emote, encounter or AI notification, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 9477 | Cloned Ooze | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 9496 | Gorishi Egg | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9517 | Shadow Lord Fel'dan | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 9523 | Kolkar Stormseer | flee or help, phase or HP rules, speech | Refused translation: `eventai.command-condition:486`, `eventai.condition:486` | Outside current starter and Deadmines checks |
+| 9542 | Franclorn's Spirit | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 9548 | Cawind Trueaim | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9549 | Borand | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9564 | Frezza | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9676 | Tink Sprocketwhistle | speech | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified |
+| 9693 | Bloodaxe Evoker | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9707 | Scarshield Portal | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9708 | Burning Imp | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9718 | Ghok Bashguud | casts, despawn or emote, phase or HP rules, presentation or state, speech | No vmangos EventAI | Instance population 229, encounter support unverified |
+| 9796 | Galgar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9817 | Blackhand Dreadweaver | speech | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
+| 9978 | Wesley | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 9987 | Shoja'my | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10040 | Gorishi Hive Guard | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10041 | Gorishi Hive Queen | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10047 | Michael | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10048 | Gereck | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10050 | Seikwa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10052 | Maluressian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10059 | Antarius | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10082 | Zerillis | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified |
+| 10085 | Jaelysia | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 10116 | Slave | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified |
+| 10157 | Moonkin Oracle | phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 10161 | Rookery Whelp | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10176 | Kaltunk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10196 | General Colbatann | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10219 | Gwennyth Bly'Leggonde | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 10261 | Burning Felhound | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10263 | Burning Felguard | despawn or emote, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10293 | Dulciea Frostmoon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10318 | Blackhand Assassin | presentation or state | Refused translation: `eventai.command:15:parameters` | Instance population 229, encounter support unverified |
+| 10369 | Trayexir | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10378 | Omusa Thunderhorn | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10383 | Broken Cadaver | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10400 | Thuzadin Necromancer | summons | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |
+| 10408 | Rockwing Gargoyle | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |
+| 10411 | Eye of Naxxramas | movement or combat controls, summons | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |
+| 10419 | Crimson Conjuror | speech | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |
+| 10420 | Crimson Initiate | speech | Refused translation: `eventai.condition:54055`, `eventai.condition:54090` | Instance population 329, encounter support unverified |
+| 10421 | Crimson Defender | speech | Refused translation: `eventai.condition:54148` | Instance population 329, encounter support unverified |
+| 10422 | Crimson Sorcerer | speech | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |
+| 10423 | Crimson Priest | speech | Refused translation: `eventai.condition:54148` | Instance population 329, encounter support unverified |
+| 10425 | Crimson Battle Mage | speech | Refused translation: `eventai.condition:52145`, `eventai.condition:54232` | Instance population 329, encounter support unverified |
+| 10426 | Crimson Inquisitor | speech | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |
+| 10469 | Scholomance Adept | speech | No vmangos EventAI for the missing behavior categories | Instance population 289, encounter support unverified |
+| 10471 | Scholomance Acolyte | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 289, encounter support unverified |
+| 10477 | Scholomance Necromancer | speech | No vmangos EventAI for the missing behavior categories | Instance population 289, encounter support unverified |
+| 10559 | Lady Vespia | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 10578 | Bom'bay | speech | Refused translation: `eventai.script:1057802:command:20:parameters` | Outside current starter and Deadmines checks |
+| 10583 | Gryfe | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10599 | Hulfnar Stonetotem | encounter or AI notification, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10600 | Thontek Rumblehoof | encounter or AI notification, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10605 | Scarlet Medic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10608 | Scarlet Priest | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10680 | Summoned Blackhand Dreadweaver | despawn or emote, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10681 | Summoned Blackhand Veteran | despawn or emote, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10682 | Raider Kerr | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10717 | Temporal Parasite | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10759 | Grimtotem Stomper | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10760 | Grimtotem Geomancer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10761 | Grimtotem Reaver | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10802 | Hitah'ya the Keeper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10817 | Duggan Wildhammer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10820 | Duke Ragereaver | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10821 | Hed'mush the Rotting | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 10823 | Zul'Brin Warpbranch | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10824 | Ranger Lord Hawkspear | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10882 | Arikara | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 10897 | Sindrayl | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 10916 | Winterfall Runner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 10942 | Nessy | casts | No vmangos EventAI | Alliance starter profile |
+| 10987 | Irondeep Trogg | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11025 | Mukdrak | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11037 | Jenna Lemkenilli | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 11052 | Timothy Worthington | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11053 | High Priestess MacDonnell | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11074 | Hgarth | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11102 | Argent Rider | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 11104 | Shelgrayn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11120 | Crimson Hammersmith | flee or help, movement or combat controls, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 11121 | Black Guard Swordsmith | movement or combat controls, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 11137 | Xai'ander | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11138 | Maethrya | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11139 | Yugrek | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11290 | Mossflayer Zombie | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 11324 | Searing Blade Warlock | summons | No vmangos EventAI for the missing behavior categories | Instance population 389, encounter support unverified |
+| 11340 | Hakkari Blood Priest | phase or HP rules | No vmangos EventAI | Instance population 309, encounter support unverified |
+| 11346 | Hakkari Oracle | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 11350 | Gurubashi Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Instance population 309, encounter support unverified |
+| 11355 | Gurubashi Warrior | casts, phase or HP rules | Refused translation: `eventai.condition:1135501`, `eventai.condition:1135502` | Outside current starter and Deadmines checks |
+| 11360 | Zulian Cub | speech | No vmangos EventAI for the missing behavior categories | Instance population 309, encounter support unverified |
+| 11378 | Foreman Thazz'ril | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11383 | High Priestess Hai'watna | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 11387 | Sandfury Speaker | casts | No vmangos EventAI | Instance population 309, encounter support unverified |
+| 11407 | Var'jun | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11446 | Gordok Spirit | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified |
+| 11448 | Gordok Warlock | summons | Refused translation: `eventai.command:1:parameters` | Instance population 429, encounter support unverified |
+| 11455 | Wildspawn Felsworn | phase or HP rules | Refused translation: `eventai.command:15:parameters` | Instance population 429, encounter support unverified |
+| 11473 | Eldreth Spectre | presentation or state | Refused translation: `eventai.command:15:parameters` | Instance population 429, encounter support unverified |
+| 11562 | Drysnap Crawler | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11582 | Scholomance Dark Summoner | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Instance population 289, encounter support unverified |
+| 11600 | Irondeep Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11602 | Irondeep Skullthumper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11604 | Whitewhisker Geomancer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11611 | Cavalier Durgen | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11613 | Huntsman Radley | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11656 | Horde Peon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11657 | Morloch | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11680 | Horde Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11683 | Horde Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11752 | Blaise Montgomery | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11806 | Sentinel Onaeya | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11818 | Orik'ando | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11820 | Locke Okarr | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11821 | Darn Talongrip | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11824 | Erik Felixe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11825 | Paige Felixe | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11826 | Kristy Grant | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11838 | Wildpaw Mystic | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 11860 | Maggran Earthbinder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11861 | Mor'rogal | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11864 | Tammra Windfield | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11881 | Twilight Geolord | speech | Refused translation: `eventai.command:85:source-target-swap` | Outside current starter and Deadmines checks |
+| 11882 | Twilight Stonecaller | speech, summons | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 11883 | Twilight Master | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 11886 | Mercutio Filthgorger | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11899 | Shardi | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11900 | Brakkar | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 11901 | Andruk | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11910 | Grimtotem Ruffian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11911 | Grimtotem Mercenary | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11912 | Grimtotem Brute | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11913 | Grimtotem Sorcerer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11914 | Gorehoof the Black | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 11943 | Magga | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12043 | Kulwia | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12125 | Mammoth Shark | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 12128 | Crimson Elite | speech | Refused translation: `eventai.event:29:parameters`, `eventai.event:31:parameters` | Outside current starter and Deadmines checks |
+| 12136 | Snurk Bucksquick | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12178 | Tortured Druid | phase or HP rules | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 12201 | Princess Theradras | summons | Refused translation: `eventai.command:15:source-target-swap` | Instance population 349, encounter support unverified |
+| 12216 | Poison Sprite | speech | No vmangos EventAI for the missing behavior categories | Instance population 349, encounter support unverified |
+| 12321 | Stormscale Toxicologist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12322 | Quel'Lithien Protector | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12337 | Crimson Courier | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12387 | Large Vile Slime | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 12476 | Emeraldon Oracle | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 12478 | Verdantine Oracle | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 12481 | Justine Demalier | encounter or AI notification, phase or HP rules, presentation or state | Refused translation: `eventai.condition:982` | Alliance starter profile |
+| 12577 | Jarrodenus | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12578 | Mishellena | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 12596 | Bibilfaz Featherwhistle | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12616 | Vhulgra | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12617 | Khaelyn Steelwing | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12636 | Georgia | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12656 | Thamarian | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 12716 | Decedra Willham | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12737 | Mastok Wrilehiss | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12740 | Faustron | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 12776 | Hraug | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12807 | Greshka | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12816 | Xen'Zilla | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12862 | Warsong Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12863 | Warsong Runner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12960 | Christi Galvanis | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 12996 | Mounted Ironforge Mountaineer | flee or help, movement or combat controls, phase or HP rules, speech | Refused translation: `eventai.command:1:parameters` | Alliance starter profile |
+| 13019 | Burning Blade Seer | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 13118 | Crimson Bodyguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 13158 | Lieutenant Sanders | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 13177 | Vahgruk | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 13197 | Fel Lash | movement or combat controls | No vmangos EventAI | Instance population 429, encounter support unverified |
+| 13277 | Dahne Pierce | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 13301 | Hive'Ashi Ambusher | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 13696 | Noxxious Scion | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 13736 | Noxxious Essence | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 14101 | Enraged Felguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14221 | Gravis Slipknot | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14230 | Burgle Eye | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14236 | Lord Angler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14270 | Squiddic | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 14271 | Ribchaser | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 14281 | Jimmy the Bleeder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14304 | Kor'kron Elite | movement or combat controls | Refused translation: `eventai.command:15:parameters`, `eventai.command:1:parameters` | Outside current starter and Deadmines checks |
+| 14307 | Black Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 14309 | Red Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 14310 | Green Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 14311 | Bronze Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 14312 | Blue Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 14373 | Sage Korolusk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14374 | Scholar Runethorn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14389 | Netherwalker | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14393 | Expeditionary Priest | movement or combat controls | No vmangos EventAI | Alliance starter profile |
+| 14394 | Major Mattingly | phase or HP rules | No vmangos EventAI | Alliance starter profile |
+| 14425 | Gnawbone | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14426 | Harb Foulmountain | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14435 | Prince Thunderaan | movement or combat controls, speech | Refused translation: `eventai.command:29:parameters` | Outside current starter and Deadmines checks |
+| 14446 | Fingat | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14447 | Gilmorian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14473 | Lapress | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 14479 | Twilight Lord Everun | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14487 | Gluggle | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14522 | Ur'dan | speech, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 14523 | Ulathek | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 14621 | Overseer Maltorius | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 14636 | Chambermaid Pillaclencher | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 14684 | Balzaphon | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |
+| 14686 | Lady Falther'ess | movement or combat controls | Refused translation: `eventai.condition:85` | Instance population 129, encounter support unverified |
+| 14695 | Lord Blackwood | movement or combat controls | No vmangos EventAI | Instance population 289, encounter support unverified |
+| 14715 | Silverwing Elite | speech | Refused translation: `eventai.condition:1471503`, `eventai.condition:1471504` | Outside current starter and Deadmines checks |
+| 14733 | Sentinel Farsong | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 14753 | Illiyana Moonblaze | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15067 | Zulian Stalker | casts | No vmangos EventAI | Instance population 309, encounter support unverified |
+| 15111 | Mad Servant | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 309, encounter support unverified |
+| 15177 | Cloud Skydancer | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15178 | Runk Windtamer | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15180 | Baristolth of the Shifting Sands | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15199 | Sergeant Hartman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15202 | Vyral the Vile | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15205 | Baron Kazum | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15209 | Crimson Templar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15211 | Azure Templar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15212 | Hoary Templar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15213 | Twilight Overlord | speech | Refused translation: `eventai.command:85:source-target-swap`, `eventai.event:33:parameters` | Outside current starter and Deadmines checks |
+| 15215 | Mistress Natalia Mar'alith | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15293 | Aendel Windspear | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15307 | Earthen Templar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 15315 | Mylini Frostmoon | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
+| 15440 | Captain Blackanvil | despawn or emote, movement or combat controls, presentation or state, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15441 | Ironforge Brigade Rifleman | despawn or emote, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15442 | Ironforge Brigade Footman | despawn or emote, movement or combat controls, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15443 | Janela Stouthammer | movement or combat controls, presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15444 | Arcanist Nozzlespring | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15449 | Hive'Zora Abomination | despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15692 | Dark Iron Kidnapper | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15720 | Timbermaw Ancestor | phase or HP rules | Refused translation: `eventai.command-condition:15720` | Outside current starter and Deadmines checks |
+| 15770 | Greater Resonating Crystal | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15771 | Major Resonating Crystal | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15800 | Exit Trigger | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15804 | Lesser Resonating Crystal | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15805 | Minor Resonating Crystal | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15816 | Qiraji Major He'al-ie | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15901 | Vanquished Tentacle | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15903 | Sergeant Carnes | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 15925 | Toxic Slime | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 16042 | Lord Valthalak | speech | Refused translation: `eventai.command:2:parameters` | Outside current starter and Deadmines checks |
+| 16073 | Spirit of Lord Valthalak | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 16080 | Mor Grayhoof | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 16093 | Spectral Stalker | presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 16096 | Steamwheedle Bruiser | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 16101 | Jarien | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 16102 | Sothos | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 16112 | Korfax, Champion of the Light | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 16118 | Kormok | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 16120 | Bone Mage | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 16227 | Bragok | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
+| 16284 | Argent Medic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 16387 | Atiesh | movement or combat controls, phase or HP rules | Refused translation: `eventai.command:19:parameters`, `eventai.event:34:parameters` | Outside current starter and Deadmines checks |
+| 16781 | Midsummer Celebrant | despawn or emote | No vmangos EventAI | Alliance starter profile |
+| 17209 | William Kielar | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 17231 | Garden Gas | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
 
 ## Already read (bucket 0)
 
@@ -1546,7 +1553,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 
 | Entry | Name | Missing | Cause | Content | References |
 | ---: | --- | --- | --- | --- | --- |
-| 89 | Infernal | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 89 auras 19483 spawn_spell_id 0 |
 | 203 | Skeletal Mage | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 2030 slot 1 |
 | 335 | Singe | movement or combat controls | No vmangos EventAI | Alliance starter profile | creature_spells 3350 slot 2 |
 | 397 | Morganth | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 3970 slot 1 |
@@ -1609,15 +1615,11 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 1173 | Tunnel Rat Scout | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 11730 slot 1 |
 | 1181 | Mo'grosh Shaman | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 11810 slot 2 |
 | 1183 | Mo'grosh Mystic | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 11830 slot 2 |
-| 1355 | Cook Ghilm | presentation or state | No vmangos EventAI | Alliance starter profile | creature_movement_scripts 135501 command 19; creature_movement_scripts 135502 command 19 |
-| 1370 | Brandon | movement or combat controls | No vmangos EventAI | Alliance starter profile | creature_movement_scripts 7981501 command 3; creature_movement_scripts 7981530 command 3 |
-| 1371 | Roman | movement or combat controls | No vmangos EventAI | Alliance starter profile | creature_movement_scripts 7981501 command 3; creature_movement_scripts 7981530 command 3 |
 | 1397 | Frostmane Seer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 13970 slot 1 |
 | 1399 | Magosh | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 13990 slot 3 |
 | 1418 | Bluegill Raider | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 14180 slot 2 |
 | 1443 | Fel'zerul | casts | No vmangos EventAI | Outside current starter and Deadmines checks | quest_end_scripts 1445 command 15 |
 | 1476 | Hargin Mundar | speech | No vmangos EventAI | Outside current starter and Deadmines checks | creature_movement_scripts 147601 command 0; creature_movement_scripts 147602 command 0 |
-| 1477 | Christoph Faral | movement or combat controls | No vmangos EventAI | Alliance starter profile | creature_movement_scripts 147895 command 3 |
 | 1489 | Zanzil Hunter | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 14890 slot 1 |
 | 1490 | Zanzil Witch Doctor | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 14900 slot 2 |
 | 1507 | Scarlet Initiate | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 15070 slot 1 |
@@ -1637,7 +1639,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 1822 | Venom Mist Lurker | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 1822 auras 10022 spawn_spell_id 0 |
 | 1826 | Scarlet Mage | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 18260 slot 2 |
 | 1832 | Scarlet Magus | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 18320 slot 4 |
-| 1836 | Scarlet Cavalier | speech | Refused translation: `eventai.event:31:parameters` | Outside current starter and Deadmines checks | generic_scripts 48188 command 0; generic_scripts 48190 command 0; generic_scripts 49594 command 0; generic_scripts 52005 command 0 |
 | 1848 | Lord Maldazzar | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 18480 slot 3 |
 | 1852 | Araj the Summoner | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_spells 18520 slot 2 |
 | 1867 | Dalaran Apprentice | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 18670 slot 1 |
@@ -1650,8 +1651,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 2012 | Gnarlpine Pathfinder | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 20120 slot 1 |
 | 2018 | Bloodfeather Sorceress | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 20180 slot 1 |
 | 2021 | Bloodfeather Matriarch | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 20210 slot 2 |
-| 2044 | Forlorn Spirit | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | quest_end_scripts 67 command 26; quest_start_scripts 74 command 26 |
-| 2080 | Denalan | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | quest_end_scripts 927 command 0; quest_end_scripts 930 command 0; quest_end_scripts 931 command 0; quest_end_scripts 997 command 0 |
 | 2097 | Harlo Barnaby | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks | creature_addon 9443 stand_state 7 emote_state 0 |
 | 2103 | Dragonmaw Scout | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 21030 slot 1 |
 | 2150 | Zenn Foulhoof | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | quest_end_scripts 489 command 0 |
@@ -1741,7 +1740,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 3279 | Witchwing Ambusher | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_template 3279 auras 6408 spawn_spell_id 0 |
 | 3282 | Venture Co. Mercenary | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 32820 slot 1 |
 | 3291 | Greishan Ironstove | speech | No vmangos EventAI | Alliance starter profile | creature_movement_scripts 883701 command 0 |
-| 3301 | Morgan Ladimore | despawn or emote, speech | No vmangos EventAI | Outside current starter and Deadmines checks | quest_end_scripts 231 command 0; quest_end_scripts 231 command 1; quest_end_scripts 231 command 28 |
 | 3377 | Bael'dun Rifleman | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 33770 slot 1 |
 | 3382 | Southsea Cannoneer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 33820 slot 1 |
 | 3384 | Southsea Privateer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 33840 slot 2 |
@@ -1754,7 +1752,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 3634 | Deviate Stalker | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 3634 auras 6408 spawn_spell_id 0 |
 | 3649 | Thundris Windweaver | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 36490 slot 1 |
 | 3662 | Delmanis the Hated | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 36620 slot 2 |
-| 3663 | Delgren the Purifier | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | quest_end_scripts 970 command 0 |
 | 3664 | Ilkrud Magthrull | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 36640 slot 1 |
 | 3670 | Lord Pythas | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 43, encounter support unverified | creature_spells 36700 slot 4 |
 | 3671 | Lady Anacondra | movement or combat controls | Refused translation: `eventai.encounter-state:3671:0:4` | Instance population 43, encounter support unverified | creature_spells 36710 slot 4 |
@@ -1767,7 +1764,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 3728 | Dark Strand Adept | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 37280 slot 1 |
 | 3735 | Apothecary Falthis | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 37350 slot 1 |
 | 3740 | Saltspittle Muckdweller | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 37400 slot 1 |
-| 3743 | Foulweald Warrior | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_template 3743 auras 6821 spawn_spell_id 0 |
 | 3745 | Foulweald Pathfinder | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 37450 slot 1 |
 | 3757 | Xavian Hellcaller | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 37570 slot 2 |
 | 3765 | Bleakheart Satyr | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_template 3765 auras 6947 spawn_spell_id 0 |
@@ -1784,8 +1780,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 3900 | Caedakar the Vicious | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 39000 slot 2 |
 | 3920 | Anilia | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_addon 32438 stand_state 7 emote_state 0 |
 | 3926 | Thistlefur Pathfinder | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 39260 slot 1 |
-| 3950 | Minor Water Guardian | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 3950 auras 6488 6498 spawn_spell_id 0 |
-| 3980 | Raleigh the Devout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | quest_end_scripts 1052 command 0 |
 | 3981 | Vorrel Sengutz | despawn or emote | No vmangos EventAI | Instance population 189, encounter support unverified | creature_addon 39850 stand_state 7 emote_state 0 |
 | 3984 | Nancy Vishas | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_movement_scripts 398401 command 0; creature_movement_scripts 398402 command 0 |
 | 3985 | Grandpa Vishas | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_movement_scripts 398401 command 0 |
@@ -1798,7 +1792,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 4008 | Cliff Stormer | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 40080 slot 2 |
 | 4032 | Young Chimaera | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 40320 slot 2 |
 | 4038 | Burning Destroyer | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 40380 slot 2 |
-| 4048 | Falfindel Waywarder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_movement_scripts 404801 command 0; quest_end_scripts 1059 command 0 |
 | 4051 | Cenarion Botanist | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 40510 slot 2 |
 | 4052 | Cenarion Druid | despawn or emote | Refused translation: `eventai.command:55:parameters` | Outside current starter and Deadmines checks | creature_addon 32216 stand_state 3 emote_state 0; creature_addon 32222 stand_state 3 emote_state 0; creature_addon 32223 stand_state 3 emote_state 0 |
 | 4053 | Daughter of Cenarius | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 40530 slot 3 |
@@ -1841,7 +1834,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 4530 | Razorfen Handler | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified | creature_spells 45300 slot 1 |
 | 4532 | Razorfen Beastmaster | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified | creature_spells 45320 slot 2 |
 | 4543 | Bloodmage Thalnos | movement or combat controls | Refused translation: `eventai.command-condition:14693`, `eventai.command:16:parameters` | Instance population 189, encounter support unverified | creature_spells 45430 slot 3 |
-| 4607 | Father Lankester | speech | No vmangos EventAI | Outside current starter and Deadmines checks | creature_movement_scripts 569701 command 0 |
 | 4633 | Kolkar Scout | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 46330 slot 1 |
 | 4635 | Kolkar Windchaser | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 46350 slot 2 |
 | 4638 | Magram Scout | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 46380 slot 1 |
@@ -1869,15 +1861,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 4853 | Stonevault Geomancer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 70, encounter support unverified | creature_spells 48530 slot 2 |
 | 4889 | Torq Ironblast | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 48890 slot 1 |
 | 4892 | Jensen Farran | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 48920 slot 1 |
-| 4944 | Captain Garran Vimes | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | quest_end_scripts 1220 command 0; quest_end_scripts 1284 command 0 |
-| 4948 | Adjutant Tesoran | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | quest_end_scripts 1284 command 0 |
 | 4973 | Guard Lasiter | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_movement_scripts 3045802 command 0; creature_movement_scripts 3045805 command 0; creature_spells 49730 slot 1 |
-| 5088 | Falgran Hastil | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | quest_end_scripts 1284 command 0 |
-| 5091 | Guard Kahil | movement or combat controls, speech | Refused translation: `eventai.command:62:parameters` | Outside current starter and Deadmines checks | generic_scripts 44400 command 0; generic_scripts 44400 command 3 |
-| 5092 | Guard Lana | speech | Refused translation: `eventai.command:62:parameters`, `eventai.event:31:parameters` | Outside current starter and Deadmines checks | generic_scripts 44400 command 0 |
-| 5093 | Guard Narrisha | movement or combat controls, speech | Refused translation: `eventai.command:62:parameters` | Outside current starter and Deadmines checks | generic_scripts 44401 command 0; generic_scripts 44401 command 3 |
-| 5094 | Guard Tark | speech | Refused translation: `eventai.command:62:parameters`, `eventai.event:31:parameters` | Outside current starter and Deadmines checks | generic_scripts 44401 command 0 |
-| 5184 | Theramore Sentry | speech | Refused translation: `eventai.event:29:parameters` | Outside current starter and Deadmines checks | generic_scripts 132401 command 0 |
 | 5224 | Murk Slitherer | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 5224 auras 3616 spawn_spell_id 0 |
 | 5225 | Murk Spitter | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 52250 slot 2 |
 | 5237 | Gordunni Ogre Mage | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 52370 slot 2 |
@@ -1898,7 +1882,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 5473 | Dunemaul Ogre Mage | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 54730 slot 3 |
 | 5475 | Dunemaul Warlock | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 54750 slot 3 |
 | 5617 | Wastewander Shadow Mage | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 56170 slot 2 |
-| 5635 | Falstad Wildhammer | speech | No vmangos EventAI | Outside current starter and Deadmines checks | event_scripts 8608 command 0 |
 | 5638 | Kreldig Ungor | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 56380 slot 1 |
 | 5643 | Tyranis Malem | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 56430 slot 2 |
 | 5646 | Sandfury Axe Thrower | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 56460 slot 1 |
@@ -1911,7 +1894,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 5847 | Heggin Stonewhisker | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 58470 slot 2 |
 | 5862 | Twilight Geomancer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 58620 slot 3 |
 | 5888 | Seer Ravenfeather | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | quest_end_scripts 1521 command 0 |
-| 5895 | Minor Manifestation of Water | movement or combat controls, presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks | creature_movement_scripts 589500 command 4; quest_start_scripts 96 command 60 |
+| 5895 | Minor Manifestation of Water | presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks | creature_movement_scripts 589500 command 4 |
 | 5908 | Grunt Dogran | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks | creature_addon 13175 stand_state 7 emote_state 0 |
 | 5975 | Dreadmaul Ogre Mage | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 59750 slot 1 |
 | 5978 | Dreadmaul Warlock | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 59780 slot 2 |
@@ -1990,7 +1973,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 7795 | Hydromancer Velratha | movement or combat controls | No vmangos EventAI | Instance population 209, encounter support unverified | creature_spells 77950 slot 4 |
 | 7856 | Southsea Freebooter | movement or combat controls | Refused translation: `eventai.condition:621` | Outside current starter and Deadmines checks | creature_spells 78560 slot 1 |
 | 7872 | Death's Head Cultist | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 78720 slot 2 |
-| 7879 | Quintis Jonespyre | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | quest_end_scripts 4129 command 0 |
 | 7895 | Ambassador Bloodrage | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 78950 slot 3 |
 | 7953 | Xar'Ti | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_addon 6402 stand_state 0 emote_state 10 |
 | 7996 | Qiaga the Keeper | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 79960 slot 3 |
@@ -2034,7 +2016,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 8978 | Thauris Balgarr | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 89780 slot 3 |
 | 9034 | Hate'rel | movement or combat controls | Refused translation: `eventai.encounter-binding:9034:4` | Instance population 230, encounter support unverified | creature_spells 90340 slot 4 |
 | 9036 | Vile'rel | movement or combat controls | Refused translation: `eventai.encounter-binding:9036:4` | Instance population 230, encounter support unverified | creature_spells 90360 slot 5 |
-| 9119 | Muigin | speech | Refused translation: `eventai.command:10:parameters` | Outside current starter and Deadmines checks | quest_end_scripts 4144 command 0 |
 | 9217 | Spirestone Lord Magus | movement or combat controls | No vmangos EventAI | Instance population 229, encounter support unverified | creature_spells 92170 slot 5 |
 | 9241 | Smolderthorn Headhunter | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified | creature_spells 92410 slot 3 |
 | 9257 | Scarshield Warlock | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified | creature_spells 92570 slot 2 |
@@ -2051,10 +2032,8 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 9441 | Dark Keeper Zimrel | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 94410 slot 2 |
 | 9443 | Dark Keeper Pelver | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 94430 slot 1 |
 | 9451 | Scarlet Archmage | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 94510 slot 3 |
-| 9467 | Miblon Snarltooth | movement or combat controls, presentation or state, speech | No vmangos EventAI | Outside current starter and Deadmines checks | generic_scripts 9467 command 0; generic_scripts 9467 command 20; generic_scripts 9467 command 25; generic_scripts 9467 command 3 |
 | 9517 | Shadow Lord Fel'dan | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 95170 slot 3 |
 | 9523 | Kolkar Stormseer | movement or combat controls | Refused translation: `eventai.command-condition:486`, `eventai.condition:486` | Outside current starter and Deadmines checks | creature_spells 95230 slot 2 |
-| 9543 | Ribbly Screwspigot | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | gossip_scripts 197000 command 0 |
 | 9547 | Guzzling Patron | movement or combat controls | Refused translation: `eventai.encounter-binding:9547:100`, `eventai.event:29:parameters` | Instance population 230, encounter support unverified | creature_spells 95470 slot 1; creature_spells 95470 slot 2 |
 | 9548 | Cawind Trueaim | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 95480 slot 1 |
 | 9583 | Bloodaxe Veteran | despawn or emote | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified | creature_addon 45776 stand_state 0 emote_state 12 |
@@ -2062,7 +2041,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 9778 | Flamekin Torcher | movement or combat controls | No vmangos EventAI | Alliance starter profile | creature_spells 97780 slot 1 |
 | 9817 | Blackhand Dreadweaver | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified | creature_spells 98170 slot 3 |
 | 9818 | Blackhand Summoner | movement or combat controls | Refused translation: `eventai.command:38:parameters` | Instance population 229, encounter support unverified | creature_spells 98180 slot 2 |
-| 9879 | Entropic Horror | casts | No vmangos EventAI | Alliance starter profile | creature_template 9879 auras 11966 spawn_spell_id 0 |
 | 9956 | Shadowforge Flame Keeper | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_spells 99560 slot 3 |
 | 10041 | Gorishi Hive Queen | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 10041 auras 8601 spawn_spell_id 0 |
 | 10078 | Terrorspark | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_spells 100780 slot 1 |
@@ -2080,13 +2058,11 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 10470 | Scholomance Neophyte | movement or combat controls | No vmangos EventAI | Instance population 289, encounter support unverified | creature_spells 104700 slot 2 |
 | 10476 | Scholomance Necrolyte | movement or combat controls | No vmangos EventAI | Instance population 289, encounter support unverified | creature_spells 104760 slot 3 |
 | 10558 | Hearthsinger Forresten | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified | creature_spells 105580 slot 4 |
-| 10580 | Fetid Zombie | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_addon 45326 auras 8713; creature_template 10580 auras 8713 spawn_spell_id 0 |
 | 10604 | Huntress Nhemai | presentation or state | No vmangos EventAI | Alliance starter profile | creature_template 10604 mount_display_id 9991 |
 | 10606 | Huntress Yaeliura | presentation or state | No vmangos EventAI | Alliance starter profile | creature_template 10606 mount_display_id 9991 |
 | 10608 | Scarlet Priest | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 106080 slot 4 |
 | 10647 | Prince Raze | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 106470 slot 2 |
 | 10660 | Cobalt Broodling | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 106600 slot 2 |
-| 10676 | Raider Jhash | speech | Refused translation: `eventai.command:16:parameters` | Outside current starter and Deadmines checks | creature_movement_scripts 1067602 command 0 |
 | 10680 | Summoned Blackhand Dreadweaver | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 106800 slot 3 |
 | 10684 | Remorseful Highborne | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 106840 slot 1 |
 | 10817 | Duggan Wildhammer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 108170 slot 2 |
@@ -2111,7 +2087,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 11680 | Horde Scout | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 116800 slot 2 |
 | 11683 | Horde Shaman | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 116830 slot 2 |
 | 11686 | Ghostly Raider | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 116860 slot 3 |
-| 11711 | Sentinel Aynasha | speech | Refused translation: `eventai.command:16:parameters` | Alliance starter profile | quest_start_scripts 5713 command 0 |
 | 11715 | Talendria | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | quest_start_scripts 7041 command 0 |
 | 11723 | Hive'Ashi Sandstalker | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 11723 auras 6408 spawn_spell_id 0 |
 | 11782 | Ambershard Destroyer | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 117820 slot 3 |
@@ -2146,13 +2121,9 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 13546 | Seasoned Coldmine Explorer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 135460 slot 3 |
 | 13547 | Veteran Coldmine Explorer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 135470 slot 3 |
 | 13548 | Champion Coldmine Explorer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 135480 slot 3 |
-| 14081 | Demon Portal | casts | Refused translation: `eventai.script:4:command:88:parameters` | Outside current starter and Deadmines checks | creature_template 14081 auras 22391 spawn_spell_id 0 |
 | 14266 | Shanda the Spinner | casts | No vmangos EventAI | Alliance starter profile | creature_template 14266 auras 11919 spawn_spell_id 0 |
-| 14354 | Pusillin | movement or combat controls | No vmangos EventAI | Instance population 429, encounter support unverified | creature_spells 143540 slot 3; gossip_scripts 5709 command 25; gossip_scripts 5709 command 60 |
-| 14386 | Wandering Eye of Kilrogg | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified | creature_movement_scripts 1 command 25 |
 | 14479 | Twilight Lord Everun | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 144790 slot 2 |
 | 14522 | Ur'dan | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 145220 slot 1 |
-| 14523 | Ulathek | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 145230 slot 1; gossip_scripts 56002 command 26 |
 | 14621 | Overseer Maltorius | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 146210 slot 4 |
 | 14715 | Silverwing Elite | movement or combat controls | Refused translation: `eventai.condition:1471503`, `eventai.condition:1471504` | Outside current starter and Deadmines checks | creature_spells 147150 slot 2 |
 | 14733 | Sentinel Farsong | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 147330 slot 1 |
@@ -2161,7 +2132,6 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 14823 | Silas Darkmoon | speech | No vmangos EventAI | Alliance starter profile | creature_movement_scripts 1482301 command 0; creature_movement_scripts 1482302 command 0; creature_movement_scripts 1482303 command 0 |
 | 14880 | Razzashi Skitterer | casts | No vmangos EventAI | Instance population 309, encounter support unverified | creature_template 14880 auras 11838 spawn_spell_id 0 |
 | 14894 | Swarm of bees | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 14894 auras 6590 spawn_spell_id 0 |
-| 15201 | Twilight Flamereaver | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_template 15201 auras 15733 11966 spawn_spell_id 0 |
 | 15441 | Ironforge Brigade Rifleman | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 154410 slot 1 |
 | 15541 | Twilight Marauder Morna | presentation or state | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 15541 mount_display_id 14337 |
 | 15542 | Twilight Marauder | presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_template 15542 mount_display_id 14337 |
@@ -2174,10 +2144,4 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 16103 | Spirit of Jarien | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_template 16103 auras 27650 spawn_spell_id 0 |
 | 16104 | Spirit of Sothos | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_template 16104 auras 27650 spawn_spell_id 0 |
 | 16380 | Bone Witch | movement or combat controls | Refused translation: `eventai.command-condition:12398`, `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_spells 163800 slot 2 |
-| 17038 | Stormwind Firebreather | casts | No vmangos EventAI | Alliance starter profile | creature_template 17038 auras 29402 spawn_spell_id 0 |
-| 17041 | Orgrimmar Fireeater | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 17041 auras 29402 spawn_spell_id 0 |
-| 17048 | Ironforge Firebreather | casts | No vmangos EventAI | Alliance starter profile | creature_template 17048 auras 29402 spawn_spell_id 0 |
-| 17049 | Darnassus Firebreather | casts | No vmangos EventAI | Alliance starter profile | creature_template 17049 auras 29402 spawn_spell_id 0 |
-| 17050 | Thunder Bluff Fireeater | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 17050 auras 29402 spawn_spell_id 0 |
-| 17051 | Undercity Fireeater | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 17051 auras 29402 spawn_spell_id 0 |
 | 17209 | William Kielar | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | gossip_scripts 737901 command 15; gossip_scripts 737902 command 15; gossip_scripts 737903 command 15 |

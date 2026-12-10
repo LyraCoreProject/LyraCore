@@ -40,6 +40,10 @@ class Description(unittest.TestCase):
         self.assertEqual(triage.DESCRIPTION.match(original).groups(), expected)
         self.assertEqual(triage.DESCRIPTION.match(triaged).groups(), expected)
 
+    def test_a_mechanism_with_a_dot_reads_back_too(self):
+        triaged = 'Creature 89 Infernal: missing casts; No vmangos EventAI. Bucket 1: creatures.auras rest spell holds no Aura. Outside current starter and Deadmines checks.'
+        self.assertEqual(triage.DESCRIPTION.match(triaged).groups(), ('89', 'Infernal', 'casts', 'No vmangos EventAI', 'Outside current starter and Deadmines checks'))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -75,6 +75,52 @@ READ_SCRIPT_TABLES = {
     'generic_scripts', 'quest_start_scripts', 'quest_end_scripts', 'gossip_scripts',
     'event_scripts', 'creature_movement_scripts', 'gameobject_scripts',
 }
+# Bucket 0 sources the importer refuses: (table, script id) -> reason, from the Compatibility
+# Manifest of `--family creature-ai --world-profile full-world` at World Source 4641790 and importer
+# 75c37906. Only scripts this triage would otherwise put in bucket 0 are listed.
+REFUSED_SCRIPTS = {
+    ('creature_movement_scripts', 1): 'target:10:search-from-target',
+    ('creature_movement_scripts', 135501): 'command:82:parameters',
+    ('creature_movement_scripts', 135502): 'command:19:parameters',
+    ('creature_movement_scripts', 147895): 'command:3:movement-options',
+    ('creature_movement_scripts', 569701): 'command:19:parameters',
+    ('creature_movement_scripts', 1067602): 'command:16:parameters',
+    ('creature_movement_scripts', 7981501): 'command:79:parameters',
+    ('creature_movement_scripts', 7981530): 'command:79:parameters',
+    ('event_scripts', 8608): 'command:86:parameters',
+    ('generic_scripts', 9467): 'command:3:coordinates-type',
+    ('generic_scripts', 44400): 'condition:4403',
+    ('generic_scripts', 44401): 'condition:4405',
+    ('generic_scripts', 48188): 'command:63:parameters',
+    ('generic_scripts', 48190): 'command:63:parameters',
+    ('generic_scripts', 49594): 'command:63:parameters',
+    ('generic_scripts', 52005): 'command:63:parameters',
+    ('generic_scripts', 132401): 'command:73:parameters',
+    ('gossip_scripts', 5709): 'command:84:parameters',
+    ('gossip_scripts', 56002): 'command:14:source-kind',
+    ('gossip_scripts', 197000): 'command:37:parameters',
+    ('quest_end_scripts', 67): 'target:10:search-from-target',
+    ('quest_end_scripts', 231): 'no-imported-row-starts-script',
+    ('quest_end_scripts', 931): 'command:76:parameters',
+    ('quest_end_scripts', 970): 'command:0:source-kind',
+    ('quest_end_scripts', 1052): 'command:19:parameters',
+    ('quest_end_scripts', 1059): 'command:20:parameters',
+    ('quest_end_scripts', 1284): 'command:60:parameters',
+    ('quest_end_scripts', 4129): 'command:4:flags',
+    ('quest_end_scripts', 4144): 'command:20:parameters',
+    ('quest_start_scripts', 74): 'target:10:search-from-target',
+    ('quest_start_scripts', 96): 'command:60:parameters',
+    ('quest_start_scripts', 5713): 'command:61:parameters',
+}
+# Rest spells that hold no Aura in the Module (Ledger gap creatures.auras): unchanneled periodic
+# triggers the importer turns into one instant trigger. Derived with the importer's rule for the
+# full-world profile; it flags the gap's 91 templates and 58 addon rows.
+UNHELD_AURAS = {
+    184, 3825, 4048, 6498, 6523, 6718, 6820, 6821, 6823, 8327, 8328, 8434, 8713,
+    9769, 11350, 11966, 12187, 12627, 12743, 13377, 15127, 16345, 16577, 17467, 18148, 18873,
+    18968, 19226, 19230, 19483, 20556, 21130, 22391, 22638, 23184, 23245, 24310, 24983, 25818,
+    26575, 27793, 27987, 28090, 28156, 28292, 28340, 28346, 28362, 28534, 28874, 29327, 29402,
+}
 UNREAD_SCRIPT_TABLES = {'spell_scripts', 'areatrigger_scripts', 'creature_spells_scripts'}
 SCRIPT_TABLES = sorted(READ_SCRIPT_TABLES | UNREAD_SCRIPT_TABLES | {'creature_ai_scripts'})
 
@@ -85,8 +131,8 @@ BUCKETS = {
     3: 'vmangos does not do it',
 }
 
-DESCRIPTION = re.compile(r'^Creature (\d+) (.*?): missing (.*?); (.*?)\.(?: Bucket \d: [^.]*\.)? (.*)\.$')
-TRIAGE_ROW = re.compile(r'^\| (\d+) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \|')
+DESCRIPTION = re.compile(r'^Creature (\d+) (.*?): missing (.*?); (.*?)\.(?: Bucket \d: (?:[^.]|\.(?! ))*\.)? (.*)\.$')
+TRIAGE_ROW = re.compile(r'^\| (\d+) \| (.*?) \| (.*?) \| (.*?) \| (.*?) \|')
 
 
 def connect(path):
@@ -334,6 +380,10 @@ def read_gaps():
     return gaps
 
 
+def spells(auras):
+    return {int(spell) for spell in (auras or '').split()}
+
+
 def references_for(world, entry, kind, cause):
     """(bucket, mechanism, references) for one missing kind of a creature without C++ AI."""
     unread, read = [], []
@@ -345,6 +395,8 @@ def references_for(world, entry, kind, cause):
             unread.append((root, reference))
         elif command in UNTRANSLATED_COMMANDS:
             unread.append((f'script command {command}', reference))
+        elif (table, script) in REFUSED_SCRIPTS:
+            unread.append((f'{table} the importer refuses', f'{reference}, refused {REFUSED_SCRIPTS[(table, script)]}'))
         else:
             read.append((root, reference))
     if kind == 'phase or HP rules':
@@ -359,10 +411,18 @@ def references_for(world, entry, kind, cause):
                 read.append(('creature_spells main ranged spell', f'creature_spells {spell_list["entry"]} slot {slot}'))
     if kind == 'casts':
         if template['auras'] or template['spawn_spell_id']:
-            read.append(('creature_template auras or spawn spell', f'creature_template {entry} auras {template["auras"] or "-"} spawn_spell_id {template["spawn_spell_id"]}'))
+            reference = f'creature_template {entry} auras {template["auras"] or "-"} spawn_spell_id {template["spawn_spell_id"]}'
+            if spells(template['auras']) & UNHELD_AURAS:
+                unread.append(('creatures.auras rest spell holds no Aura', reference))
+            else:
+                read.append(('creature_template auras or spawn spell', reference))
         for addon in world.addons.get(entry, []):
             if addon['auras']:
-                read.append(('creature_addon auras', f'creature_addon {addon["guid"]} auras {addon["auras"]}'))
+                reference = f'creature_addon {addon["guid"]} auras {addon["auras"]}'
+                if spells(addon['auras']) & UNHELD_AURAS:
+                    unread.append(('creatures.auras rest spell holds no Aura', reference))
+                else:
+                    read.append(('creature_addon auras', reference))
     if kind == 'despawn or emote':
         for addon in world.addons.get(entry, []):
             if addon['stand_state'] or addon['emote_state']:
@@ -525,8 +585,10 @@ def write_triage(rows):
         'creature\'s Spell List has a main ranged spell. A command counts for the creature it runs as,',
         'after `Map::FindScriptFinalTargets` swaps and finds its buddy. A kind no data source gives is',
         'bucket 2 when vmangos C++ names the entry in a constant such as `NPC_FOO = 1234`, and bucket 3',
-        'otherwise. Kinds compare coarse categories: a bucket 0 script may run at another moment, say',
-        'other text, or be refused by the Compatibility Manifest.',
+        'otherwise. A bucket 0 source that the importer refuses, by the Compatibility Manifest of a',
+        'full-world creature-ai dry run, or a rest spell that holds no Aura (`creatures.auras`) is',
+        'bucket 1 instead. Kinds compare coarse categories: a bucket 0 script may run at another moment',
+        'or say other text than classic-db did.',
         '',
         '## Counts',
         '',
@@ -545,16 +607,18 @@ def write_triage(rows):
         for mechanism, count in sorted(by_mechanism[bucket].items(), key=lambda item: (-item[1], item[0])):
             out.append(f'| {bucket} | {mechanism} | {count} |')
     for bucket, title, note in [
-        (3, 'Classic-db had more (bucket 3)', 'The user rules on each row: keep it out, author it, or drop it. Write the decision in the last column.'),
+        (3, 'Classic-db had more (bucket 3)', 'Ruling (2026-12-10): these are not conformance gaps, because the Reference Server does not do them either. The list stays as optional content to author later; a single creature can still be picked from it.'),
         (0, 'Already read (bucket 0)', 'vmangos does these kinds through a source LyraCore compiles. The References column names it.'),
     ]:
-        out += ['', f'## {title}', '', note, '', '| Entry | Name | Missing | Cause | Content | ' + ('Decision |' if bucket == 3 else 'References |'), '| ---: | --- | --- | --- | --- | --- |']
+        out += ['', f'## {title}', '', note, '', '| Entry | Name | Missing | Cause | Content |' + ('' if bucket == 3 else ' References |'), '| ---: | --- | --- | --- | --- |' + ('' if bucket == 3 else ' --- |')]
         for entry, gap, per_kind in rows:
             kinds = sorted(kind for kind, value in per_kind.items() if value[0] == bucket)
             if not kinds:
                 continue
-            last = '' if bucket == 3 else '; '.join(sorted({r for kind in kinds for r in per_kind[kind][2]})[:4])
-            out.append(f'| {entry} | {cell(gap["name"])} | {", ".join(kinds)} | {cell(gap["cause"])} | {cell(gap["content"])} | {cell(last)} |')
+            row = f'| {entry} | {cell(gap["name"])} | {", ".join(kinds)} | {cell(gap["cause"])} | {cell(gap["content"])} |'
+            if bucket == 0:
+                row += f' {cell("; ".join(sorted({r for kind in kinds for r in per_kind[kind][2]})[:4]))} |'
+            out.append(row)
     TRIAGE.write_text('\n'.join(out) + '\n')
     return by_bucket, by_kind, by_mechanism, creatures
 
