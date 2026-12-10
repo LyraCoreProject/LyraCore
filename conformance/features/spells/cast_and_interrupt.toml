@@ -1488,22 +1488,16 @@ symbol = "instant_effect_to_kind"
 evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectSummonObject handles 104 and 105 and Spell::EffectTransmitted handles 50. instant_effect_to_kind maps 105 to E_SCRIPTED, and summoning_ritual::place places only a summoning ritual. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry: 2 spells with effect 105, and 7 with effect 50 in any slot whose misc value in that slot names a type 6 gameobject_template."
 
 [[known_gaps]]
-description = "No item set gives its bonus spells, so no Character gets the Redemption Armor 2-piece Judgement of Light (28775): a Judgement of Light heals 20 more only for a Paladin that holds that Aura. 172 sets list 471 bonus spells, 238 of them distinct. vmangos casts a set's spell while the Character wears enough of its Items."
-path = "module/src/items/equip.rs"
-symbol = "reconcile"
-evidence = "Source reading, not measured. At d9173eca, Item.cpp AddItemsSetItem applies each ItemSet.dbc spell at its threshold, and RemoveItemsSetItem ends it. Client 5875 ItemSet.dbc: 172 sets, 471 non-zero bonus slots. item_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the newest patch of each entry up to 10: 952 entries with a set_id."
-
-[[known_gaps]]
 description = "A Paladin's melee hits do not refresh the Judgement on the unit hit, so Judgement of Light, Wisdom, Justice and the Crusader end after their first duration. vmangos refreshes them on each melee hit that deals damage. 14 Judgement spells: 4 of Light, 3 of Wisdom, 1 of Justice and 6 of the Crusader."
 path = "module/src/combat/swing.rs"
 symbol = "resolve_swing"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealMeleeDamage refreshes each holder of family PALADIN with SPELL_ATTR_EX3_ALWAYS_HIT that the attacker cast on the victim (1759-1768). spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the highest build <= 5875 of each entry: the named Judgement spells with that attribute."
 
 [[known_gaps]]
-description = "No melee swing, melee Spell or Judgement of Command reads SPELL_AURA_MOD_DAMAGE_DONE_CREATURE (59, 59 spells), MOD_DAMAGE_DONE_VERSUS (168, 19 spells), MOD_MELEE_DAMAGE_TAKEN (125, 6 spells) or MOD_MELEE_DAMAGE_TAKEN_PCT (126, 3 spells). Each imports as an inert effect. vmangos adds each in its melee damage bonuses."
+description = "No melee swing, melee Spell, magic Spell or Judgement of Command reads SPELL_AURA_MOD_DAMAGE_DONE_CREATURE (59, 59 spells) or MOD_DAMAGE_DONE_VERSUS (168, 19 spells), and no swing, melee Spell or Judgement of Command reads MOD_MELEE_DAMAGE_TAKEN (125, 6 spells) or MOD_MELEE_DAMAGE_TAKEN_PCT (126, 3 spells). Each imports as an inert effect. vmangos adds all four in its melee damage bonuses, and 59 and 168 in SpellDamageBonusDone for magic Spells."
 path = "module/src/spell/bonuses.rs"
-symbol = "command_melee_bonuses"
-evidence = "Source reading, not measured. At d9173eca, SpellCaster.cpp SpellCaster::MeleeDamageBonusDone reads auras 59 and 168 and Unit.cpp Unit::MeleeDamageBonusTaken reads 125 and 126. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the highest build <= 5875 of each entry: the counts of spells with each aura in an effect slot."
+symbol = "damage_done"
+evidence = "Source reading, not measured. At d9173eca, SpellCaster.cpp SpellCaster::MeleeDamageBonusDone and SpellCaster::SpellDamageBonusDone (1619-1628) read auras 59 and 168 and Unit.cpp Unit::MeleeDamageBonusTaken reads 125 and 126. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the highest build <= 5875 of each entry: the counts of spells with each aura in an effect slot."
 
 [[known_gaps]]
 description = "The periodic trigger of a Ground Area runs its spell as the unit inside, with no original caster, so what the trigger gives is credited to that unit: the Water Breathing (18733) that Air Bubbles (17441) gives names the unit inside as its caster. vmangos passes the area's caster as the original caster. 4 spells have such a trigger: Frost Trap Aura (13810), Air Bubbles (17441) and Summoning Portal (16136, 16139). Frost Trap Aura's trap activation already raises the area caster's procs."

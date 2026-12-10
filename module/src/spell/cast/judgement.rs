@@ -66,10 +66,12 @@ pub(super) fn is_judgement_of_righteousness(hdr: &Spell) -> bool {
 pub(super) fn light_bonus_points(
     ctx: &ReducerContext,
     hdr: &Spell,
+    effect_index: u8,
     caster_guid: u64,
     points: i32,
 ) -> i32 {
-    if JUDGEMENTS_OF_LIGHT.contains(&hdr.spell_id)
+    if effect_index == 0
+        && JUDGEMENTS_OF_LIGHT.contains(&hdr.spell_id)
         && crate::spell::has_aura(ctx, caster_guid, REDEMPTION_JUDGEMENT_OF_LIGHT)
     {
         REDEMPTION_HEAL_BONUS

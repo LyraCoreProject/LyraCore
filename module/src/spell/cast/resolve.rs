@@ -318,7 +318,7 @@ pub(crate) enum CastOrigin {
         source_spell: u32,
         periodic: bool,
         raising_spell: u32,
-        /// vmangos `m_triggeredByAuraBasePoints`, which the triggered spell's first effect adds.
+        /// vmangos `m_triggeredByAuraBasePoints`: only its Judgement of Light heal script adds it.
         added_points: i32,
     },
     DeadCreatureCallbackTriggered,

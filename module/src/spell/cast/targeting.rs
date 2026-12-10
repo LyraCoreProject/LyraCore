@@ -992,7 +992,8 @@ pub(crate) fn aura_points(
     caster_guid: u64,
     points: i32,
 ) -> i32 {
-    let points = super::judgement::light_bonus_points(ctx, hdr, caster_guid, points);
+    let points =
+        super::judgement::light_bonus_points(ctx, hdr, e.effect_index, caster_guid, points);
     let points = if e.p0_kind == lyracore_shared::spell::taxonomy::P_COMBAT_PERCENT {
         points.saturating_mul(100)
     } else {
