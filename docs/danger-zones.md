@@ -1734,8 +1734,10 @@ deletes no data, disconnects no client and needs no `debug_repair_after_publish`
 
 Reimport with `--family creature-ai` and the updated importer on each Shard of a split Realm. Until
 then every stored EventAI and Relay cast is unforced, so it makes the `Creature::TryToCast` checks,
-and the casts with `CF_FORCE_CAST` stay out. The importer writes a 13-field `cast` and a 6-field `cast-options` step, which a Module older
-than the importer refuses.
+and the casts with `CF_FORCE_CAST` stay out. Run the importer and the Module from the same revision:
+the importer writes a 13-field `cast` and a 6-field `cast-options` step. An older Module refuses
+them, and this Module refuses an older importer's 12-field and 5-field steps, so the whole import
+fails.
 
 ### Taxi multi-hop migration
 

@@ -3023,6 +3023,24 @@ mod tests {
     }
 
     #[test]
+    fn a_cast_options_step_reads_the_forced_flag_from_its_sixth_field() {
+        assert!(matches!(
+            parse_instruction("cast-options:42:0:0:0:0:1"),
+            Ok(RelayInstruction::ForcedCastWithOptions(cast))
+                if cast.spell_id == 42
+                    && cast.start_mode == super::super::SpellStartMode::Direct
+                    && !cast.interrupt_previous
+                    && !cast.aura_absent
+                    && !cast.target_must_be_casting
+        ));
+        assert!(matches!(
+            parse_instruction("cast-options:42:1:1:1:1:0"),
+            Ok(RelayInstruction::CastWithOptions(_))
+        ));
+        assert!(parse_instruction("cast-options:42:1:1:0:0").is_err());
+    }
+
+    #[test]
     fn weighted_script_dependencies_are_checked_once_per_distinct_choice() {
         let choices = step(
             0,
