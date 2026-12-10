@@ -122,6 +122,8 @@ fn an_area_spell_hits_an_enemy_character_only_when_both_characters_are_flagged()
 fn two_characters_of_one_faction_harm_each_other_only_inside_an_arena_area() {
     let (shard, fighter, rival) = arena_pair("pvp-arena-harm");
     damage_spell(&shard, ARCANE_BURST, 0, T_TARGET_ENEMY);
+    // Harm to a flagged Character flags its attacker, unless the two are FFA PvP.
+    set_flagged(&shard, rival);
     assert!(
         !strike(&shard, fighter, rival),
         "two Characters of one faction are friends outside an arena area"
@@ -152,10 +154,8 @@ fn two_characters_of_one_faction_harm_each_other_only_inside_an_arena_area() {
         "vmangos TogglePlayerPvPFlagOnAttackVictim: harm between FFA PvP Characters flags neither"
     );
 
-    shard.assert_call(
-        "debug_check_rest_at",
-        &[&rival.to_string(), "0", "5000", "5000"],
-    );
+    // The next terrain cell, which holds no area, 40 yd from the fighter.
+    shard.assert_call("debug_check_rest_at", &[&rival.to_string(), "0", "40", "0"]);
     assert_eq!(
         flags(&shard, rival).1 & player_flags::FFA_PVP,
         0,
@@ -164,6 +164,26 @@ fn two_characters_of_one_faction_harm_each_other_only_inside_an_arena_area() {
     assert!(
         !strike(&shard, fighter, rival),
         "outside the arena area the rival is a friend again"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_character_resurrected_in_an_arena_area_is_ffa_pvp_at_once() {
+    let (shard, fighter, _) = arena_pair("pvp-arena-resurrection");
+    shard.assert_call("debug_set_health", &[&fighter.to_string(), "0"]);
+    // A ghost's movement runs no area check, so a ghost that ran into the arena is not FFA PvP.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 0.0, y = 0.0 WHERE guid = {fighter}"
+    ));
+    assert_eq!(flags(&shard, fighter).1 & player_flags::FFA_PVP, 0);
+
+    shard.assert_call("debug_set_health", &[&fighter.to_string(), "100"]);
+
+    assert_ne!(
+        flags(&shard, fighter).1 & player_flags::FFA_PVP,
+        0,
+        "vmangos Player::ResurrectPlayer runs UpdateZone, which runs UpdateArea"
     );
 }
 

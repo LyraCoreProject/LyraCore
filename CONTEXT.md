@@ -1748,10 +1748,11 @@ one Shard the pass turns them into standings and rank points.
 _Avoid_: maintenance week
 
 **PvP Flag**:
-A Character's PvP state, saved as `pvp_flagged`. Another Character may harm it only while the flag is
-set, in a started Duel, or while both are FFA PvP. The `/pvp` toggle, a PvP-enforced zone and PvP combat set it. It drops 5
-minutes after the last of them ends, or at a taxi take-off without the `/pvp` toggle. It survives
-logout and Transfer. A Character's pets and guardians carry the same flag.
+A Character's PvP state, saved as `pvp_flagged`. Another Character may harm it only while the flag
+is set, in a started Duel, or while both are FFA PvP. The `/pvp` toggle, a PvP-enforced zone and PvP
+combat set it. It drops 5 minutes after the last of them ends, or at a taxi take-off without the
+`/pvp` toggle. It survives logout and Transfer. A Character's pets and guardians carry the same
+flag.
 _Avoid_: PvP mode, PvP status
 
 ## Retired terms

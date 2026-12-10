@@ -26,6 +26,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/pvp.rs"
+function = "a_character_resurrected_in_an_arena_area_is_ffa_pvp_at_once"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
 function = "an_area_spell_hits_an_ffa_pvp_rival_while_neither_is_flagged"
 rung = "durable_module"
 
@@ -495,10 +500,22 @@ symbol = "update_area"
 evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::UpdateZone calls SetFFAPvP(IsPvP() && !IsGameMaster() && !RESTING) when sWorld.IsFFAPvPRealm() (6636-6637), and Player::UpdateArea keeps the flag outside an arena area on such a Realm (6579). pvp::update_area reads only the area's AREA_FLAG_ARENA (0x80); realm_type::FFA_PVP (16) counts only as a PvP Realm in pvp::is_pvp_realm."
 
 [[known_gaps]]
-description = "A dead Character's area is not checked as it moves, so a ghost that runs out of an arena area stays FFA PvP until its first area check after resurrection, about a second of movement. vmangos Player::UpdateArea runs for a ghost too."
+description = "A ghost's area is not checked as it moves, so a ghost that runs into or out of an arena area keeps the FFA PvP state it died with until it resurrects. While it lasts, a placed Hunter Trap shows or hides to the ghost by that old state. vmangos Player::UpdateArea runs for a ghost too."
 path = "module/src/world.rs"
 symbol = "apply_movement"
-evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::Update calls UpdateZone and UpdateArea on an area change whatever the Character's death state. world.rs apply_movement calls rest::check_rest_state, which runs pvp::update_area, only for a living Character."
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::Update calls UpdateZone and UpdateArea on an area change whatever the Character's death state. world.rs apply_movement calls rest::check_rest_state, which runs pvp::update_area, only for a living Character; ghost::finish_resurrection runs pvp::update_area at resurrection, as Player::ResurrectPlayer runs UpdateZone (4657-4660)."
+
+[[known_gaps]]
+description = "The party member status never carries MEMBER_STATUS_PVP (0x02), so a group member's client does not show that a member is flagged for PvP. vmangos sets the bit for a member whose IsPvP() holds."
+path = "crates/lyracore-protocol/src/codec/member_stats.rs"
+symbol = "MemberStats::from_entity"
+evidence = "Source reading, not measured. At d9173eca, Group.cpp GetGroupMemberStatus sets MEMBER_STATUS_PVP when member->IsPvP() (51-52). MemberStats::from_entity reads only dead and player_flags; MemberEntity in native/member_stats.rs carries no unit_flags."
+
+[[known_gaps]]
+description = "A Character that another Character charms counts as FFA PvP by its own PLAYER_FLAGS_FFA_PVP, not its charmer's: a charmed Character outside an arena area is not hostile to an FFA PvP unit even while its charmer is FFA PvP. vmangos reads the charmer's state through GetAffectingPlayer."
+path = "module/src/pvp.rs"
+symbol = "ffa_rival_units"
+evidence = "Source reading, not measured. At d9173eca, Object.cpp WorldObject::GetReactionTo reads IsFFAPvP of GetAffectingPlayer, the charmer for a charmed Character. pvp::ffa_rival_units returns false before it resolves the charmer when the charmed Character's own bit is clear."
 
 [[known_gaps]]
 description = "A teleport that stays on one map does not stop combat: the Character keeps its attack and the creatures keep their threat. vmangos stops combat for every Player::TeleportTo without TELE_TO_NOT_LEAVE_COMBAT, which a hearthstone, a summon, an AreaTrigger and a GM teleport use."
