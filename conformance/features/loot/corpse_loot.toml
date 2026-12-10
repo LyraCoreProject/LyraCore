@@ -57,3 +57,21 @@ description = "Uncovered: the scenario never shows the LOOTABLE dynamic flag. vm
 path = "module/src/loot/mod.rs"
 symbol = "refresh_lootable"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/58"
+
+[[known_gaps]]
+description = "A Loot Source is in reach at 10 yards here (INTERACTION_RANGE_SQ), so the corpse 6 yards away opens with loot type 1; vmangos refuses it with SMSG_LOOT_RESPONSE loot type 0 and LOOT_ERROR_TOO_FAR, because its reach for this pair is 5 yards. The next open then also sends SMSG_LOOT_RELEASE_RESPONSE for that window."
+path = "module/src/loot/mod.rs"
+symbol = "reach_through"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/corpse_loot.toml"
+
+[[known_gaps]]
+description = "Opening a Loot Window does not set UNIT_FLAG_LOOTING (0x400) on the Character, and releasing it does not clear the flag; vmangos Player::SendLoot sets it and WorldSession::DoLootRelease clears it."
+path = "module/src/native/loot.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "CMSG_AUTOSTORE_LOOT_ITEM sends SMSG_LOOT_REMOVED after the new item's updates here; vmangos sends it before the item reaches the backpack."
+path = "module/src/native/loot.rs"
+symbol = "receive"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/corpse_loot.toml"

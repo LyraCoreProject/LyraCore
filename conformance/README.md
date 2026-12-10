@@ -533,6 +533,12 @@ conditions and NPC text as `world_import_gossip.rs` and `conditions.rs`, trainer
 spell headers and effects as `spell.rs`. Fixture rows that need a key of their own use ids from
 900000 (9000001 for the loot row).
 
+The corpse loot and spell cast scenarios compare the Character's own fields, so their Characters
+start with the vmangos start outfit, as an import gives them: the corpse looter from
+`support/character_world.rs`, and the priest and warlock from start item rows in
+`support/spell_cast_world.rs`, in CharStartOutfit.dbc order with `playercreateinfo_item` counts.
+Item templates come from `support/transaction_world.rs` where it has them.
+
 Creature, gameobject and item names and NPC text are fixture-authored. Gossip option labels are
 the source broadcast text, because the scenarios compare option text strictly: the packet carries
 no option id, so the text is what tells two options apart. Only the first NPC text slot is a data

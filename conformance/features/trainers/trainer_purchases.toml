@@ -64,3 +64,9 @@ description = "A newly learned skill line takes LyraCore's next skill slot. vman
 path = "crates/lyracore-protocol/src/codec/entity.rs"
 symbol = "skill_slot_layout"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"
+
+[[known_gaps]]
+description = "Every learned spell sends both SMSG_SET_PROFICIENCY packets here, so a trainer purchase of Rend or Battle Shout sends them; vmangos sends SMSG_SET_PROFICIENCY only when the learned spell is a weapon or armor proficiency."
+path = "module/src/native/book.rs"
+symbol = "proficiency"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/trainer_purchases.toml"

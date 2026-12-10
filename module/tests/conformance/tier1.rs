@@ -569,7 +569,8 @@ fn seed_statements(shard: &Standalone, statements: &[&str]) -> Result<()> {
     Ok(())
 }
 
-fn seed_corpse_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+fn seed_corpse_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_transaction_world(shard, scenario)?;
     seed_statements(shard, super::corpse_world::STATEMENTS)
 }
 
@@ -581,7 +582,11 @@ fn seed_gossip_world(shard: &Standalone, _: &wire_client::scenario::Scenario) ->
     seed_statements(shard, super::gossip_world::STATEMENTS)
 }
 
-fn seed_spell_cast_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+fn seed_spell_cast_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_transaction_world(shard, scenario)?;
     seed_statements(shard, super::spell_cast_world::STATEMENTS)
 }
 
