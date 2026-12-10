@@ -14,11 +14,11 @@ server without the toolchains, use the [Official Release](./quickstart-release.m
 ## 1. Install
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh
+curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --source
 cd LyraCore
 ```
 
-The installer clones the repository into `./LyraCore` and puts a `lyracore` launcher in
+Without `--source`, the same script installs the Official Release instead. With it, the installer clones the repository into `./LyraCore` and puts a `lyracore` launcher in
 `~/.local/bin`. It checks the [requirements](./requirements.md) and offers to install Rust and
 SpacetimeDB 2.14.0 if they are missing. It never runs `sudo`. A missing system package prints the
 `apt-get` line for you to run. It refuses a `./LyraCore` that already exists.
@@ -26,14 +26,14 @@ SpacetimeDB 2.14.0 if they are missing. It never runs `sudo`. A missing system p
 A piped run cannot prompt. If something is still missing, answer every prompt in advance:
 
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --yes
+curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --source --yes
 ```
 
 To read the script before you run it:
 
 ```bash
 curl -sSfLO https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh
-less install.sh && sh install.sh
+less install.sh && sh install.sh --source
 ```
 
 To set up with a plain `git clone`, see

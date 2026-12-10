@@ -1,6 +1,6 @@
 # Requirements
 
-`install.sh` checks everything on this page and offers to install Rust and SpacetimeDB for you.
+`install.sh --source` checks everything on this page and offers to install Rust and SpacetimeDB for you.
 Read it when the installer or `lyracore doctor` reports something missing, or to set up by hand.
 
 | Requirement | Version | Notes |
