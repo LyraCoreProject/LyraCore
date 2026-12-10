@@ -37,6 +37,12 @@ pub(crate) trait EventAiWorld {
     fn eventai_aura_stacks(&self, guid: u64, spell_id: u32) -> u32;
     fn eventai_is_crowd_controlled(&self, guid: u64, dispel_type: u32) -> bool;
     fn eventai_is_casting(&self, guid: u64) -> bool;
+    fn eventai_unforced_cast_refused(
+        &self,
+        caster_guid: u64,
+        target_guid: u64,
+        spell_id: u32,
+    ) -> bool;
     fn eventai_factions_friendly(&self, first: u32, second: u32) -> bool;
     fn eventai_factions_hostile(&self, first: u32, second: u32) -> bool;
     fn eventai_line_of_sight(&self, first: &EventAiUnit, second: &EventAiUnit) -> bool;
@@ -489,7 +495,7 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
-        CreatureInstruction::Cast(cast) => {
+        CreatureInstruction::Cast(cast) | CreatureInstruction::ForcedCast(cast) => {
             let Some(target) =
                 super::combat::target(world, context, cast.target, Some(cast), linked_choice)
             else {
@@ -498,7 +504,8 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
             if cast.spell_id == 0 {
                 ActionResult::Refused
             } else {
-                super::combat::cast(world, context, cast, target)
+                let forced = matches!(instruction, CreatureInstruction::ForcedCast(_));
+                super::combat::cast(world, context, cast, target, forced)
             }
         }
         CreatureInstruction::SetPhase(_)
@@ -920,7 +927,9 @@ fn rule_uses_linked_random(rule: &EventAiRule) -> bool {
 fn instruction_uses_random(instruction: &CreatureInstruction) -> bool {
     match instruction {
         CreatureInstruction::Speak(speech) => speech.broadcast_ids.len() > 1,
-        CreatureInstruction::Cast(cast) => random_target(cast.target),
+        CreatureInstruction::Cast(cast) | CreatureInstruction::ForcedCast(cast) => {
+            random_target(cast.target)
+        }
         CreatureInstruction::AttackStart(target) => random_target(*target),
         CreatureInstruction::Emote(emote) => random_target(emote.target),
         CreatureInstruction::RandomEmote(_) => true,
@@ -1210,6 +1219,22 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_is_casting(&self, guid: u64) -> bool {
         crate::spell::is_non_melee_spell_casting(self.ctx, guid)
+    }
+
+    fn eventai_unforced_cast_refused(
+        &self,
+        caster_guid: u64,
+        target_guid: u64,
+        spell_id: u32,
+    ) -> bool {
+        let entities = self.ctx.db.game_world_entity();
+        let (Some(caster), Some(target)) = (
+            entities.guid().find(caster_guid),
+            entities.guid().find(target_guid),
+        ) else {
+            return false;
+        };
+        crate::creatures::cycle::unforced_cast_refused(self.ctx, &caster, &target, spell_id)
     }
 
     fn eventai_factions_friendly(&self, first: u32, second: u32) -> bool {

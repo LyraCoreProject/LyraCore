@@ -119,8 +119,8 @@ pub(crate) fn condition<W: EventAiWorld>(
         EventCondition::FriendlyHealthDeficit(deficit) if context.engaged => {
             let exclude_actor = rule.instructions.iter().any(|instruction| {
                 matches!(
-                    instruction,
-                    CreatureInstruction::Cast(CastInstruction {
+                    instruction.cast(),
+                    Some(CastInstruction {
                         spell_id,
                         target: InstructionTarget::EventSubject,
                         ..
@@ -514,6 +514,7 @@ pub(super) fn cast<W: EventAiWorld>(
     context: &EventContext,
     cast: &CastInstruction,
     selected: SpellCastTarget,
+    forced: bool,
 ) -> ActionResult {
     let Some(actor) = world.eventai_unit(context.creature_guid) else {
         return ActionResult::Refused;
@@ -560,6 +561,17 @@ pub(super) fn cast<W: EventAiWorld>(
     {
         return ActionResult::Refused;
     }
+    // vmangos `Map::ScriptCommand_CastSpell` uses `Creature::TryToCast` for a creature caster.
+    let judged_guid = match spell_target {
+        SpellCastTarget::Unit(guid) => guid,
+        SpellCastTarget::None | SpellCastTarget::CasterArea => caster.guid,
+    };
+    if !forced
+        && !caster.is_player
+        && world.eventai_unforced_cast_refused(caster.guid, judged_guid, cast.spell_id)
+    {
+        return ActionResult::Refused;
+    }
     if world.eventai_start_spell(
         &caster,
         cast.spell_id,
@@ -593,14 +605,9 @@ impl AuthoredCombat {
                 continue;
             }
             for instruction in &rule.instructions {
-                authored.casting |= matches!(instruction, CreatureInstruction::Cast(_));
-                authored.main_spell_posture |= matches!(
-                    instruction,
-                    CreatureInstruction::Cast(CastInstruction {
-                        main_spell: true,
-                        ..
-                    })
-                );
+                let cast = instruction.cast();
+                authored.casting |= cast.is_some();
+                authored.main_spell_posture |= cast.is_some_and(|cast| cast.main_spell);
                 authored.flee |= matches!(
                     instruction,
                     CreatureInstruction::FleeForAssist | CreatureInstruction::FleeWithText(_)

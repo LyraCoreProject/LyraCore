@@ -1,4 +1,4 @@
-use super::{census, joined, Command, Source};
+use super::{census, joined, Command, Source, CARRIED_CAST_FLAGS};
 use lyracore_shared::eventai::ScriptTable;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -525,14 +525,18 @@ impl Compiling<'_> {
             14 if b == 0 && source.spells.contains(&a) => {
                 Ok(format!("creature-control:remove-aura:{a}"))
             }
-            15 if no_extra && b & !(1 | 2 | 32 | 256) == 0 && source.spells.contains(&a) => {
+            15 if b & !CARRIED_CAST_FLAGS == 0 => {
+                if !source.spells.contains(&a) {
+                    return Err(self.refused("missing-spell"));
+                }
                 self.unit_target()?;
                 Ok(format!(
-                    "cast-options:{a}:{}:{}:{}:{}",
+                    "cast-options:{a}:{}:{}:{}:{}:{}",
                     u8::from(b & 2 != 0),
                     u8::from(b & 1 != 0),
                     u8::from(b & 32 != 0),
-                    u8::from(b & 256 != 0)
+                    u8::from(b & 256 != 0),
+                    u8::from(b & 4 != 0)
                 ))
             }
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
@@ -1016,7 +1020,11 @@ mod tests {
             ),
             (
                 aimed(15, [42, 0, 0, 0], (0, [0, 0]), 4),
-                "source>source,cast-options:42:0:0:0:0".to_owned(),
+                "source>source,cast-options:42:0:0:0:0:0".to_owned(),
+            ),
+            (
+                aimed(15, [42, 7, 0, 0], (0, [0, 0]), 4),
+                "source>source,cast-options:42:1:1:0:0:1".to_owned(),
             ),
             (
                 aimed(26, [0; 4], (0, [0, 0]), 1 | 2),

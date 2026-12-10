@@ -48,20 +48,20 @@ or say other text than classic-db did.
 
 | Bucket | Creature kinds | Creatures |
 | ---: | ---: | ---: |
-| 0 | 1683 | 1396 |
-| 1 | 390 | 305 |
+| 0 | 1713 | 1417 |
+| 1 | 360 | 282 |
 | 2 | 487 | 296 |
 | 3 | 593 | 450 |
 
 | Missing kind | Bucket 0 | Bucket 1 | Bucket 2 | Bucket 3 |
 | --- | ---: | ---: | ---: | ---: |
-| speech | 1039 | 77 | 77 | 120 |
-| movement or combat controls | 479 | 156 | 50 | 101 |
-| casts | 60 | 47 | 189 | 128 |
-| phase or HP rules | 0 | 11 | 78 | 115 |
+| speech | 1044 | 72 | 77 | 120 |
+| movement or combat controls | 481 | 154 | 50 | 101 |
+| casts | 77 | 30 | 189 | 128 |
+| phase or HP rules | 3 | 8 | 78 | 115 |
 | despawn or emote | 23 | 25 | 31 | 49 |
 | presentation or state | 12 | 49 | 29 | 26 |
-| summons | 70 | 8 | 6 | 7 |
+| summons | 73 | 5 | 6 | 7 |
 | flee or help | 0 | 6 | 14 | 30 |
 | encounter or AI notification | 0 | 8 | 7 | 17 |
 | threat | 0 | 2 | 4 | 0 |
@@ -73,22 +73,22 @@ Creature kinds per mechanism; a kind with several mechanisms counts under each.
 | ---: | --- | ---: |
 | 0 | EventAI flee or help command | 1026 |
 | 0 | creature_spells main ranged spell | 478 |
-| 0 | EventAI casts command | 66 |
+| 0 | EventAI casts command | 69 |
+| 0 | EventAI rule LyraCore compiles | 49 |
 | 0 | creature_template auras or spawn spell | 43 |
-| 0 | EventAI rule LyraCore compiles | 22 |
 | 0 | quest_end_scripts | 20 |
 | 0 | creature_addon stand or emote state | 19 |
 | 0 | creature_movement_scripts | 9 |
+| 0 | creature_addon auras | 7 |
 | 0 | creature_addon mount, sheath or auras | 7 |
 | 0 | creature_spells summon spell | 7 |
-| 0 | creature_addon auras | 6 |
 | 0 | creature_template mount | 6 |
 | 0 | generic_scripts | 5 |
 | 0 | gossip_scripts | 5 |
 | 0 | quest_start_scripts | 5 |
 | 0 | event_scripts | 1 |
 | 0 | gameobject_scripts | 1 |
-| 1 | EventAI rule LyraCore refuses | 235 |
+| 1 | EventAI rule LyraCore refuses | 204 |
 | 1 | creature_groups | 74 |
 | 1 | generic_scripts the importer refuses | 58 |
 | 1 | quest_end_scripts the importer refuses | 18 |
@@ -115,7 +115,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | Entry | Name | Missing | Cause | Content |
 | ---: | --- | --- | --- | --- |
 | 36 | Harvest Golem | casts | No vmangos EventAI | Alliance starter profile |
-| 38 | Defias Thug | phase or HP rules | Refused translation: `eventai.condition:3804` | Alliance starter profile |
+| 38 | Defias Thug | phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
 | 94 | Defias Cutpurse | speech | No vmangos EventAI | Alliance starter profile |
 | 100 | Gruff Swiftbite | speech | No vmangos EventAI | Alliance starter profile |
 | 125 | Riverpaw Overseer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
@@ -159,7 +159,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 1284 | Archbishop Benedictus | movement or combat controls, speech | Refused translation: `eventai.command:16:parameters` | Alliance starter profile |
 | 1328 | Elly Langston | movement or combat controls, presentation or state | Refused translation: `eventai.script:132801:command:1:parameters`, `eventai.script:132802:command:1:parameters`, `eventai.script:132803:command:1:parameters`, `eventai.script:132804:command:1:parameters`, `eventai.script:132805:command:1:parameters`, `eventai.script:132806:command:1:parameters`, `eventai.script:132807:command:1:parameters` | Alliance starter profile |
 | 1355 | Cook Ghilm | movement or combat controls | No vmangos EventAI | Alliance starter profile |
-| 1367 | Billy | encounter or AI notification | Refused translation: `eventai.script:136701:command-flags-or-swap` | Alliance starter profile |
+| 1367 | Billy | encounter or AI notification | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
 | 1387 | Thysta | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 1399 | Magosh | phase or HP rules | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
 | 1487 | Splinter Fist Enslaver | speech | Refused translation: `eventai.event:33:parameters` | Alliance starter profile |
@@ -173,7 +173,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 1789 | Skeletal Acolyte | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 1849 | Dreadwhisper | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 1854 | High Priest Thel'danis | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
-| 1884 | Scarlet Lumberjack | casts | Refused translation: `eventai.condition:188403` | Outside current starter and Deadmines checks |
+| 1884 | Scarlet Lumberjack | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 1910 | Muad | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 1918 | Karrel Grayves | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 1983 | Nightlash | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
@@ -199,7 +199,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 2604 | Molok the Crusher | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 2638 | Syndicate Spectre | casts, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 2656 | Jade Ooze | casts, despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
-| 2667 | Ward of Laze | despawn or emote | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 2667 | Ward of Laze | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 2676 | Compact Harvest Reaper | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 2716 | Dustbelcher Wyrmhunter | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 2718 | Dustbelcher Shaman | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
@@ -217,7 +217,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 2944 | Boss Tho'grun | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 2955 | Plainstrider | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 2995 | Tal | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
-| 3063 | Krang Stonehoof | encounter or AI notification, presentation or state | Refused translation: `eventai.script:306301:command-flags-or-swap` | Outside current starter and Deadmines checks |
+| 3063 | Krang Stonehoof | encounter or AI notification, presentation or state | Refused translation: `eventai.script:306301:command:68:parameters` | Outside current starter and Deadmines checks |
 | 3244 | Greater Plainstrider | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 3245 | Ornery Plainstrider | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 3273 | Kolkar Stormer | movement or combat controls, speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
@@ -257,7 +257,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 4402 | Muckshell Snapclaw | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 4407 | Teloren | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 4423 | Darnassian Protector | casts | No vmangos EventAI | Alliance starter profile |
-| 4531 | Razorfen Beast Trainer | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Instance population 47, encounter support unverified |
+| 4531 | Razorfen Beast Trainer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified |
 | 4607 | Father Lankester | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 4639 | Magram Outrunner | flee or help, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 4813 | Twilight Shadowmage | flee or help, phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified |
@@ -287,20 +287,20 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 5361 | Wave Strider | phase or HP rules | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |
 | 5393 | Quartermaster Lungertz | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5409 | Harvester Swarm | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
-| 5471 | Dunemaul Ogre | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 5471 | Dunemaul Ogre | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 5473 | Dunemaul Ogre Mage | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5475 | Dunemaul Warlock | phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5618 | Wastewander Bandit | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 5653 | Tyler | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5654 | Edward | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
-| 5661 | Brother Malach | despawn or emote | Refused translation: `eventai.script:566101:command-flags-or-swap` | Outside current starter and Deadmines checks |
+| 5661 | Brother Malach | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 5680 | Male Human Captive | despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5681 | Female Human Captive | despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5685 | Captive Ghoul | despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5686 | Captive Zombie | despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5687 | Captive Abomination | despawn or emote, encounter or AI notification | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5697 | Theresa | encounter or AI notification, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
-| 5781 | Silithid Creeper Egg | despawn or emote | Refused translation: `eventai.script:578101:condition:1000` | Outside current starter and Deadmines checks |
+| 5781 | Silithid Creeper Egg | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 5838 | Brokespear | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 5843 | Slave Worker | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
 | 5895 | Minor Manifestation of Water | encounter or AI notification, phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
@@ -327,7 +327,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 6552 | Gorishi Worker | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 6555 | Gorishi Tunneler | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 6556 | Muculent Ooze | despawn or emote | No vmangos EventAI | Outside current starter and Deadmines checks |
-| 6559 | Glutinous Ooze | despawn or emote, speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 6559 | Glutinous Ooze | despawn or emote, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 6606 | Overseer Glibby | flee or help, phase or HP rules, speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 6706 | Baritanas Skyriver | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 6726 | Thalon | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
@@ -385,7 +385,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 8419 | Twilight Idolater | movement or combat controls | No vmangos EventAI | Alliance starter profile |
 | 8506 | Eranikus the Chained | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 8520 | Plague Ravager | casts | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks |
-| 8524 | Cursed Mage | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 8524 | Cursed Mage | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 8530 | Cannibal Ghoul | casts, phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 8531 | Gibbering Ghoul | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 8538 | Unseen Servant | presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
@@ -439,7 +439,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 10196 | General Colbatann | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 10261 | Burning Felhound | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 10263 | Burning Felguard | despawn or emote, movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
-| 10318 | Blackhand Assassin | presentation or state | Refused translation: `eventai.command:15:parameters` | Instance population 229, encounter support unverified |
+| 10318 | Blackhand Assassin | presentation or state | No vmangos EventAI for the missing behavior categories | Instance population 229, encounter support unverified |
 | 10378 | Omusa Thunderhorn | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 10383 | Broken Cadaver | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 10408 | Rockwing Gargoyle | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |
@@ -470,23 +470,23 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 11340 | Hakkari Blood Priest | phase or HP rules | No vmangos EventAI | Instance population 309, encounter support unverified |
 | 11346 | Hakkari Oracle | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 11350 | Gurubashi Axe Thrower | speech | No vmangos EventAI for the missing behavior categories | Instance population 309, encounter support unverified |
-| 11355 | Gurubashi Warrior | casts, phase or HP rules | Refused translation: `eventai.condition:1135501`, `eventai.condition:1135502` | Outside current starter and Deadmines checks |
+| 11355 | Gurubashi Warrior | casts, phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 11360 | Zulian Cub | speech | No vmangos EventAI for the missing behavior categories | Instance population 309, encounter support unverified |
 | 11383 | High Priestess Hai'watna | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 11387 | Sandfury Speaker | casts | No vmangos EventAI | Instance population 309, encounter support unverified |
 | 11446 | Gordok Spirit | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified |
-| 11455 | Wildspawn Felsworn | phase or HP rules | Refused translation: `eventai.command:15:parameters` | Instance population 429, encounter support unverified |
-| 11473 | Eldreth Spectre | presentation or state | Refused translation: `eventai.command:15:parameters` | Instance population 429, encounter support unverified |
+| 11455 | Wildspawn Felsworn | phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified |
+| 11473 | Eldreth Spectre | presentation or state | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified |
 | 11562 | Drysnap Crawler | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 11582 | Scholomance Dark Summoner | movement or combat controls, presentation or state | No vmangos EventAI for the missing behavior categories | Instance population 289, encounter support unverified |
 | 11838 | Wildpaw Mystic | phase or HP rules | No vmangos EventAI | Outside current starter and Deadmines checks |
-| 11882 | Twilight Stonecaller | summons | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 11882 | Twilight Stonecaller | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 11886 | Mercutio Filthgorger | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 11899 | Shardi | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 11900 | Brakkar | casts | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
 | 11901 | Andruk | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 12125 | Mammoth Shark | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
-| 12178 | Tortured Druid | phase or HP rules | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 12178 | Tortured Druid | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 12201 | Princess Theradras | summons | Refused translation: `eventai.command:15:source-target-swap` | Instance population 349, encounter support unverified |
 | 12337 | Crimson Courier | phase or HP rules | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 12387 | Large Vile Slime | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
@@ -508,7 +508,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 13696 | Noxxious Scion | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 13736 | Noxxious Essence | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 14101 | Enraged Felguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
-| 14304 | Kor'kron Elite | movement or combat controls | Refused translation: `eventai.command:15:parameters`, `eventai.command:1:parameters` | Outside current starter and Deadmines checks |
+| 14304 | Kor'kron Elite | movement or combat controls | Refused translation: `eventai.command:1:parameters` | Outside current starter and Deadmines checks |
 | 14307 | Black Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 14309 | Red Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 14310 | Green Drakonid Spawner | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
@@ -521,7 +521,7 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 14522 | Ur'dan | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile |
 | 14636 | Chambermaid Pillaclencher | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 14684 | Balzaphon | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified |
-| 14686 | Lady Falther'ess | movement or combat controls | Refused translation: `eventai.condition:85` | Instance population 129, encounter support unverified |
+| 14686 | Lady Falther'ess | movement or combat controls | Refused translation: `eventai.command:22:parameters` | Instance population 129, encounter support unverified |
 | 14695 | Lord Blackwood | movement or combat controls | No vmangos EventAI | Instance population 289, encounter support unverified |
 | 15010 | Jungle Toad | casts | vmangos C++ AI `BasicAI` | Outside current starter and Deadmines checks |
 | 15067 | Zulian Stalker | casts | No vmangos EventAI | Instance population 309, encounter support unverified |
@@ -554,8 +554,8 @@ Ruling (2026-12-10): these are not conformance gaps, because the Reference Serve
 | 16073 | Spirit of Lord Valthalak | speech | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 16080 | Mor Grayhoof | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 16096 | Steamwheedle Bruiser | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
-| 16101 | Jarien | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
-| 16102 | Sothos | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks |
+| 16101 | Jarien | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
+| 16102 | Sothos | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 16112 | Korfax, Champion of the Light | casts | No vmangos EventAI | Outside current starter and Deadmines checks |
 | 16118 | Kormok | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks |
 | 16120 | Bone Mage | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks |
@@ -571,7 +571,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 
 | Entry | Name | Missing | Cause | Content | References |
 | ---: | --- | --- | --- | --- | --- |
-| 38 | Defias Thug | despawn or emote | Refused translation: `eventai.condition:3804` | Alliance starter profile | creature_ai_scripts 3802 command 1, rule 3802 |
+| 38 | Defias Thug | despawn or emote | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 3802 command 1, rule 3802 |
 | 126 | Murloc Coastrunner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 12602 command 47, rule 12602 |
 | 127 | Murloc Tidehunter | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 12703 command 47, rule 12703 |
 | 171 | Murloc Warrior | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 17101 command 47, rule 17101 |
@@ -640,7 +640,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 755 | Lost One Mudlurker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 75502 command 47, rule 75502 |
 | 757 | Lost One Fisherman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 75701 command 47, rule 75701 |
 | 759 | Lost One Hunter | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 75901 command 47, rule 75901; creature_spells 7590 slot 2 |
-| 760 | Lost One Muckdweller | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 76001 command 47, rule 76001 |
+| 760 | Lost One Muckdweller | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 76001 command 47, rule 76001; creature_ai_scripts 76002 command 15, rule 76002 |
 | 761 | Lost One Seer | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 76103 command 47, rule 76103 |
 | 762 | Lost One Riftseeker | movement or combat controls, speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 76201 command 47, rule 76201; creature_ai_scripts 76202 command 15, rule 76202; creature_spells 7620 slot 2 |
 | 775 | Kurzen's Agent | speech | Refused translation: `eventai.command:60:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 77501 command 47, rule 77501 |
@@ -715,11 +715,11 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 1322 | Maxton Strang | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 132201 command 47, rule 132201 |
 | 1364 | Balgaras the Foul | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 136401 command 15, rule 136401 |
 | 1366 | Adam | speech | No vmangos EventAI | Alliance starter profile | generic_scripts 136701 command 0; generic_scripts 136701 command 0, rule 136701 |
-| 1367 | Billy | speech | Refused translation: `eventai.script:136701:command-flags-or-swap` | Alliance starter profile | generic_scripts 136701 command 0, rule 136701 |
+| 1367 | Billy | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | generic_scripts 136701 command 0, rule 136701 |
 | 1380 | Saean | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 138001 command 47, rule 138001 |
 | 1397 | Frostmane Seer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 13970 slot 1 |
 | 1399 | Magosh | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 13990 slot 3 |
-| 1413 | Janey Anship | speech | Refused translation: `eventai.script:141301:command-flags-or-swap` | Alliance starter profile | generic_scripts 141301 command 0, rule 141301; generic_scripts 141302 command 0, rule 141301 |
+| 1413 | Janey Anship | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | generic_scripts 141301 command 0, rule 141301; generic_scripts 141302 command 0, rule 141301 |
 | 1418 | Bluegill Raider | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 141801 command 47, rule 141801; creature_spells 14180 slot 2 |
 | 1424 | Master Digger | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 142403 command 47, rule 142403 |
 | 1425 | Grizlak | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 142502 command 47, rule 142502 |
@@ -736,7 +736,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 1561 | Bloodsail Raider | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 156103 command 47, rule 156103 |
 | 1562 | Bloodsail Mage | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 156201 command 47, rule 156201; creature_spells 15620 slot 2 |
 | 1563 | Bloodsail Swashbuckler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 156303 command 47, rule 156303 |
-| 1564 | Bloodsail Warlock | movement or combat controls, speech, summons | Refused translation: `eventai.condition:1564` | Outside current starter and Deadmines checks | creature_ai_scripts 156402 command 15, rule 156402; creature_ai_scripts 156403 command 15, rule 156403; creature_ai_scripts 156404 command 47, rule 156404; creature_ai_scripts 156405 command 15, rule 156405 |
+| 1564 | Bloodsail Warlock | movement or combat controls, speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 156402 command 15, rule 156402; creature_ai_scripts 156403 command 15, rule 156403; creature_ai_scripts 156404 command 47, rule 156404; creature_ai_scripts 156405 command 15, rule 156405 |
 | 1565 | Bloodsail Sea Dog | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 156504 command 47, rule 156504 |
 | 1642 | Northshire Guard | casts | No vmangos EventAI | Alliance starter profile | creature_template 1642 auras 18950 spawn_spell_id 0 |
 | 1653 | Bloodsail Elder Magus | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 165301 command 47, rule 165301; creature_spells 16530 slot 3 |
@@ -774,11 +774,11 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 1843 | Foreman Jerris | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 184303 command 47, rule 184303 |
 | 1845 | High Protector Tarsen | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 184505 command 47, rule 184505 |
 | 1848 | Lord Maldazzar | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 184801 command 47, rule 184801; creature_spells 18480 slot 3 |
-| 1852 | Araj the Summoner | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_spells 18520 slot 2 |
+| 1852 | Araj the Summoner | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 18520 slot 2 |
 | 1854 | High Priest Thel'danis | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 185403 command 47, rule 185403 |
 | 1867 | Dalaran Apprentice | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 186701 command 47, rule 186701; creature_spells 18670 slot 1 |
-| 1883 | Scarlet Worker | speech | Refused translation: `eventai.condition:188304` | Outside current starter and Deadmines checks | creature_ai_scripts 188302 command 47, rule 188302 |
-| 1884 | Scarlet Lumberjack | speech | Refused translation: `eventai.condition:188403` | Outside current starter and Deadmines checks | creature_ai_scripts 188402 command 47, rule 188402 |
+| 1883 | Scarlet Worker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 188302 command 47, rule 188302 |
+| 1884 | Scarlet Lumberjack | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 188402 command 47, rule 188402 |
 | 1885 | Scarlet Smith | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 188503 command 47, rule 188503 |
 | 1888 | Dalaran Watcher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 188803 command 47, rule 188803 |
 | 1889 | Dalaran Wizard | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 188904 command 47, rule 188904 |
@@ -961,7 +961,9 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 2652 | Witherbark Venomblood | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 265201 command 47, rule 265201 |
 | 2653 | Witherbark Sadist | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 265302 command 47, rule 265302 |
 | 2654 | Witherbark Caller | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 265401 command 47, rule 265401; creature_spells 26540 slot 2 |
+| 2667 | Ward of Laze | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 266701 command 42, rule 266701; creature_ai_scripts 266702 command 42, rule 266702; creature_ai_scripts 266703 command 42, rule 266703 |
 | 2683 | Namdo Bizzfizzle | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 268301 command 47, rule 268301 |
+| 2686 | Witherbark Broodguard | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 268601 command 15, rule 268601 |
 | 2691 | Highvale Outrunner | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 269101 command 47, rule 269101; creature_spells 26910 slot 1 |
 | 2692 | Highvale Scout | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 269201 command 47, rule 269201 |
 | 2693 | Highvale Marksman | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 269301 command 47, rule 269301; creature_spells 26930 slot 2 |
@@ -1188,6 +1190,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 3821 | Wildthorn Lurker | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 3821 auras 3616 6920 spawn_spell_id 0 |
 | 3823 | Ghostpaw Runner | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 382301 command 47, rule 382301 |
 | 3833 | Cenarion Vindicator | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 383302 command 47, rule 383302 |
+| 3835 | Biletoad | casts | No vmangos EventAI for the missing behavior categories | Instance population 43, encounter support unverified | creature_ai_scripts 383501 command 15, rule 383501 |
 | 3845 | Shindrell Swiftfire | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 38450 slot 3 |
 | 3846 | Talen | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 384601 command 47, rule 384601; quest_end_scripts 1007 command 0 |
 | 3847 | Orendil Broadleaf | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 384701 command 47, rule 384701; quest_end_scripts 1010 command 0 |
@@ -1243,6 +1246,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 4052 | Cenarion Druid | despawn or emote | Refused translation: `eventai.command:55:parameters` | Outside current starter and Deadmines checks | creature_addon 32216 stand_state 3 emote_state 0; creature_addon 32222 stand_state 3 emote_state 0; creature_addon 32223 stand_state 3 emote_state 0 |
 | 4053 | Daughter of Cenarius | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 405301 command 47, rule 405301; creature_spells 40530 slot 3 |
 | 4054 | Laughing Sister | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 405401 command 47, rule 405401 |
+| 4057 | Son of Cenarius | casts, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 405701 command 15, rule 405701 |
 | 4061 | Mirkfallon Dryad | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 406101 command 47, rule 406101; creature_spells 40610 slot 2 |
 | 4064 | Blackrock Scout | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 40640 slot 2 |
 | 4070 | Venture Co. Builder | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 407001 command 47, rule 407001; creature_spells 40700 slot 1 |
@@ -1343,7 +1347,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 4520 | Razorfen Geomancer | movement or combat controls, speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified | creature_ai_scripts 452001 command 47, rule 452001; creature_ai_scripts 452002 command 15, rule 452002; creature_spells 45200 slot 1 |
 | 4522 | Razorfen Dustweaver | summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified | creature_ai_scripts 452201 command 15, rule 452201 |
 | 4530 | Razorfen Handler | movement or combat controls, speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified | creature_ai_scripts 453001 command 15, rule 453001; creature_ai_scripts 453002 command 47, rule 453002; creature_spells 45300 slot 1 |
-| 4531 | Razorfen Beast Trainer | speech | Refused translation: `eventai.command:15:parameters` | Instance population 47, encounter support unverified | creature_ai_scripts 453104 command 47, rule 453104 |
+| 4531 | Razorfen Beast Trainer | speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified | creature_ai_scripts 453101 command 15, rule 453101; creature_ai_scripts 453104 command 47, rule 453104 |
 | 4532 | Razorfen Beastmaster | movement or combat controls, speech, summons | No vmangos EventAI for the missing behavior categories | Instance population 47, encounter support unverified | creature_ai_scripts 453201 command 47, rule 453201; creature_ai_scripts 453202 command 15, rule 453202; creature_spells 45320 slot 2 |
 | 4543 | Bloodmage Thalnos | movement or combat controls | Refused translation: `eventai.command-condition:14693`, `eventai.command:16:parameters` | Instance population 189, encounter support unverified | creature_spells 45430 slot 3 |
 | 4632 | Kolkar Centaur | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 463201 command 47, rule 463201 |
@@ -1451,14 +1455,15 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 5366 | Northspring Windcaller | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 536601 command 47, rule 536601; creature_spells 53660 slot 3 |
 | 5388 | Ingo Woolybush | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 538801 command 47, rule 538801 |
 | 5396 | Captain Pentigast | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 539601 command 47, rule 539601 |
-| 5452 | Hazzali Worker | speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 545201 command 47, rule 545201 |
+| 5451 | Hazzali Swarmer | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 545101 command 15, rule 545101; creature_ai_scripts 545102 command 15, rule 545102 |
+| 5452 | Hazzali Worker | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 545201 command 47, rule 545201; creature_ai_scripts 545202 command 15, rule 545202 |
 | 5457 | Centipaar Swarmer | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 545702 command 15, rule 545702; creature_spells 54570 slot 2 spell 6589 |
 | 5458 | Centipaar Worker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 545802 command 47, rule 545802 |
 | 5462 | Sea Spray | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 54620 slot 3 |
 | 5473 | Dunemaul Ogre Mage | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 54730 slot 3 |
 | 5475 | Dunemaul Warlock | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 54750 slot 3 |
 | 5501 | Kaerbrus | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 550101 command 47, rule 550101 |
-| 5607 | Roger | speech | Refused translation: `eventai.script:560801:command-flags-or-swap` | Alliance starter profile | creature_ai_scripts 560701 command 0, rule 560701; generic_scripts 560801 command 0, rule 560701 |
+| 5607 | Roger | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 560701 command 0, rule 560701; generic_scripts 560801 command 0, rule 560701 |
 | 5615 | Wastewander Rogue | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 561503 command 47, rule 561503 |
 | 5616 | Wastewander Thief | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 561602 command 47, rule 561602 |
 | 5617 | Wastewander Shadow Mage | speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 561701 command 47, rule 561701; creature_ai_scripts 561702 command 15, rule 561702 |
@@ -1473,7 +1478,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 5648 | Sandfury Shadowcaster | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified | creature_ai_scripts 564801 command 47, rule 564801 |
 | 5649 | Sandfury Blood Drinker | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified | creature_ai_scripts 564902 command 47, rule 564902 |
 | 5650 | Sandfury Witch Doctor | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified | creature_ai_scripts 565005 command 47, rule 565005 |
-| 5661 | Brother Malach | casts, speech, summons | Refused translation: `eventai.script:566101:command-flags-or-swap` | Outside current starter and Deadmines checks | generic_scripts 566101 command 0, rule 566101; generic_scripts 566101 command 10, rule 566101; generic_scripts 566101 command 15, rule 566101 |
+| 5661 | Brother Malach | casts, speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | generic_scripts 566101 command 0, rule 566101; generic_scripts 566101 command 10, rule 566101; generic_scripts 566101 command 15, rule 566101 |
 | 5680 | Male Human Captive | casts | No vmangos EventAI | Outside current starter and Deadmines checks | generic_scripts 568001 command 15; generic_scripts 568001 command 15, rule 566101 |
 | 5681 | Female Human Captive | casts | No vmangos EventAI | Outside current starter and Deadmines checks | generic_scripts 568001 command 15; generic_scripts 568001 command 15, rule 566101 |
 | 5686 | Captive Zombie | casts | No vmangos EventAI | Outside current starter and Deadmines checks | generic_scripts 568001 command 15; generic_scripts 568001 command 15, rule 566101 |
@@ -1485,7 +1490,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 5752 | Corporal Melkins | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 575201 command 47, rule 575201 |
 | 5765 | Ruzan | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 576501 command 47, rule 576501 |
 | 5771 | Jugkar Grim'rod | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 577101 command 47, rule 577101; creature_spells 57710 slot 3 |
-| 5781 | Silithid Creeper Egg | casts, speech | Refused translation: `eventai.script:578101:condition:1000` | Outside current starter and Deadmines checks | generic_scripts 578101 command 0, rule 578101; generic_scripts 578102 command 0, rule 578101; generic_scripts 578102 command 15, rule 578101 |
+| 5781 | Silithid Creeper Egg | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | generic_scripts 578101 command 0, rule 578101; generic_scripts 578102 command 0, rule 578101; generic_scripts 578102 command 15, rule 578101 |
 | 5785 | Sister Hatelash | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 578501 command 47, rule 578501; creature_spells 57850 slot 2 |
 | 5809 | Watch Commander Zalaphil | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 580904 command 47, rule 580904 |
 | 5822 | Felweaver Scornn | movement or combat controls, speech, summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 582202 command 15, rule 582202; creature_ai_scripts 582203 command 47, rule 582203; creature_spells 58220 slot 1 |
@@ -1541,6 +1546,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 6188 | Timbermaw Shaman | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 618801 command 47, rule 618801; creature_spells 61880 slot 3 |
 | 6189 | Timbermaw Ursa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 618902 command 47, rule 618902 |
 | 6202 | Legashi Hellcaller | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 62020 slot 2 |
+| 6213 | Irradiated Invader | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 621305 command 0, rule 621305 |
 | 6221 | Addled Leper | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 62210 slot 3 |
 | 6224 | Leprous Machinesmith | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified | creature_spells 62240 slot 2 |
 | 6228 | Dark Iron Ambassador | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 90, encounter support unverified | creature_spells 62280 slot 2 |
@@ -1565,10 +1571,11 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 6491 | Spirit Healer | casts | No vmangos EventAI | Alliance starter profile | creature_template 6491 auras 10848 9036 spawn_spell_id 0 |
 | 6506 | Ravasaur Runner | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 6506 auras 3417 spawn_spell_id 0 |
 | 6511 | Bloodpetal Thresher | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 6511 auras 8876 14111 spawn_spell_id 0 |
-| 6516 | Un'Goro Thunderer | despawn or emote | Refused translation: `eventai.condition:225` | Outside current starter and Deadmines checks | creature_addon 24081 stand_state 7 emote_state 0 |
-| 6523 | Dark Iron Rifleman | movement or combat controls | Refused translation: `eventai.condition:652303`, `eventai.condition:652304`, `eventai.condition:652305` | Outside current starter and Deadmines checks | creature_spells 65230 slot 2 |
+| 6516 | Un'Goro Thunderer | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_addon 24081 stand_state 7 emote_state 0 |
+| 6523 | Dark Iron Rifleman | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 65230 slot 2 |
 | 6547 | Suffering Victim | despawn or emote | No vmangos EventAI | Instance population 189, encounter support unverified | creature_addon 39849 stand_state 7 emote_state 0; creature_addon 39856 stand_state 7 emote_state 0; creature_addon 53036 stand_state 7 emote_state 0; creature_addon 84825 stand_state 7 emote_state 0 |
 | 6556 | Muculent Ooze | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 6556 auras 14133 spawn_spell_id 0 |
+| 6559 | Glutinous Ooze | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 655901 command 15, rule 655901 |
 | 6576 | Brienna Starglow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 657601 command 47, rule 657601 |
 | 6586 | Rokar Bladeshadow | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 658601 command 47, rule 658601 |
 | 6607 | Harroc | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 660701 command 47, rule 660701 |
@@ -1592,9 +1599,9 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 7038 | Thaurissan Agent | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 70380 slot 3 |
 | 7041 | Black Wyrmkin | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 70410 slot 1 |
 | 7043 | Flamescale Wyrmkin | movement or combat controls | No vmangos EventAI | Alliance starter profile | creature_spells 70430 slot 2 |
-| 7047 | Black Broodling | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Alliance starter profile | creature_spells 70470 slot 1 |
-| 7048 | Scalding Broodling | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Alliance starter profile | creature_spells 70480 slot 1 |
-| 7049 | Flamescale Broodling | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Alliance starter profile | creature_spells 70490 slot 2 |
+| 7047 | Black Broodling | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 70470 slot 1 |
+| 7048 | Scalding Broodling | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 70480 slot 1 |
+| 7049 | Flamescale Broodling | movement or combat controls | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_spells 70490 slot 2 |
 | 7070 | Condemned Cleric | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 70701 slot 2 |
 | 7075 | Writhing Mage | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 70750 slot 1 |
 | 7091 | Shadowforge Ambusher | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 709104 command 47, rule 709104 |
@@ -1631,15 +1638,15 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 7726 | Grimtotem Naturalist | speech | Refused translation: `eventai.command:55:parameters`, `eventai.event:33:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 772605 command 47, rule 772605 |
 | 7727 | Grimtotem Shaman | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 772701 command 47, rule 772701 |
 | 7795 | Hydromancer Velratha | movement or combat controls | No vmangos EventAI | Instance population 209, encounter support unverified | creature_spells 77950 slot 4 |
-| 7804 | Trenton Lighthammer | despawn or emote | Refused translation: `eventai.script:780401:command:1:parameters` | Outside current starter and Deadmines checks | generic_scripts 780401 command 1, rule 780401; quest_start_scripts 3321 command 1 |
+| 7804 | Trenton Lighthammer | despawn or emote | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | generic_scripts 780401 command 1, rule 780401; quest_start_scripts 3321 command 1 |
 | 7809 | Vilebranch Ambusher | speech | Refused translation: `eventai.event:29:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 780901 command 47, rule 780901 |
 | 7843 | Gnomeregan Evacuee | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 784301 command 47, rule 784301 |
 | 7847 | Caliph Scorpidsting | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 784701 command 47, rule 784701 |
 | 7852 | Pratt McGrubben | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 785201 command 47, rule 785201 |
-| 7855 | Southsea Pirate | speech | Refused translation: `eventai.condition:621` | Outside current starter and Deadmines checks | creature_ai_scripts 785502 command 47, rule 785502 |
-| 7856 | Southsea Freebooter | movement or combat controls, speech | Refused translation: `eventai.condition:621` | Outside current starter and Deadmines checks | creature_ai_scripts 785601 command 47, rule 785601; creature_spells 78560 slot 1 |
-| 7857 | Southsea Dock Worker | speech | Refused translation: `eventai.condition:585` | Outside current starter and Deadmines checks | creature_ai_scripts 785702 command 47, rule 785702 |
-| 7858 | Southsea Swashbuckler | speech | Refused translation: `eventai.condition:595` | Outside current starter and Deadmines checks | creature_ai_scripts 785802 command 47, rule 785802 |
+| 7855 | Southsea Pirate | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 785502 command 47, rule 785502 |
+| 7856 | Southsea Freebooter | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 785601 command 47, rule 785601; creature_spells 78560 slot 1 |
+| 7857 | Southsea Dock Worker | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 785702 command 47, rule 785702 |
+| 7858 | Southsea Swashbuckler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 785802 command 47, rule 785802 |
 | 7872 | Death's Head Cultist | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 787201 command 47, rule 787201; creature_spells 78720 slot 2 |
 | 7873 | Razorfen Battleguard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 787301 command 47, rule 787301 |
 | 7874 | Razorfen Thornweaver | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 787403 command 47, rule 787403 |
@@ -1649,6 +1656,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 7883 | Andre Firebeard | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 788301 command 47, rule 788301 |
 | 7895 | Ambassador Bloodrage | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 78950 slot 3 |
 | 7900 | Angelas Moonbreeze | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 790001 command 47, rule 790001 |
+| 7915 | Walking Bomb | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 791501 command 15, rule 791501 |
 | 7939 | Feathermoon Sentinel | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 793901 command 47, rule 793901 |
 | 7941 | Mardrack Greenwell | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 794101 command 47, rule 794101 |
 | 7942 | Faralorn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 794201 command 47, rule 794201 |
@@ -1693,7 +1701,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 8518 | Rynthariel the Keymaster | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 851801 command 47, rule 851801; creature_spells 85180 slot 2 |
 | 8519 | Blighted Surge | movement or combat controls | Refused translation: `eventai.command:27:parameters` | Outside current starter and Deadmines checks | creature_spells 85190 slot 1 |
 | 8526 | Dark Caster | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 85260 slot 2 |
-| 8539 | Eyeless Watcher | presentation or state | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_addon 56694; creature_addon 69687; creature_addon 69707; creature_addon 92177 |
+| 8539 | Eyeless Watcher | casts, presentation or state | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_addon 56694; creature_addon 56694 auras 8279; creature_addon 69687; creature_addon 69687 auras 8279 |
 | 8550 | Shadowmage | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 855001 command 47, rule 855001; creature_spells 85500 slot 1 |
 | 8551 | Dark Summoner | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 855101 command 47, rule 855101 |
 | 8553 | Necromancer | summons | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 855302 command 15, rule 855302 |
@@ -1715,6 +1723,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 8900 | Doomforge Arcanasmith | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_scripts 890001 command 47, rule 890001; creature_spells 89000 slot 2 |
 | 8902 | Shadowforge Citizen | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_scripts 890201 command 47, rule 890201; creature_spells 89020 slot 7 |
 | 8904 | Shadowforge Senator | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_spells 89040 slot 8 |
+| 8906 | Ragereaver Golem | casts, phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_events 890601; creature_ai_scripts 890601 command 15, rule 890601 |
 | 8909 | Fireguard | movement or combat controls | No vmangos EventAI | Instance population 230, encounter support unverified | creature_spells 89090 slot 1 |
 | 8912 | Twilight's Hammer Torturer | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_scripts 891201 command 47, rule 891201 |
 | 8913 | Twilight Emissary | speech | No vmangos EventAI for the missing behavior categories | Instance population 230, encounter support unverified | creature_ai_scripts 891301 command 47, rule 891301 |
@@ -1772,18 +1781,20 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 10050 | Seikwa | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1005001 command 47, rule 1005001 |
 | 10052 | Maluressian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1005201 command 47, rule 1005201 |
 | 10059 | Antarius | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1005901 command 47, rule 1005901 |
-| 10078 | Terrorspark | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_spells 100780 slot 1 |
+| 10078 | Terrorspark | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 100780 slot 1 |
 | 10082 | Zerillis | speech | No vmangos EventAI for the missing behavior categories | Instance population 209, encounter support unverified | creature_ai_scripts 1008201 command 47, rule 1008201 |
 | 10085 | Jaelysia | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 1008501 command 47, rule 1008501 |
 | 10161 | Rookery Whelp | casts | No vmangos EventAI | Outside current starter and Deadmines checks | creature_template 10161 auras - spawn_spell_id 15750 |
 | 10176 | Kaltunk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1017601 command 47, rule 1017601 |
+| 10200 | Rak'shiri | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1020002 command 0, rule 1020002 |
 | 10216 | Gubber Blump | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 1021601 command 47, rule 1021601; gossip_scripts 256200 command 0; gossip_scripts 256201 command 0 |
 | 10219 | Gwennyth Bly'Leggonde | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 1021901 command 47, rule 1021901 |
 | 10293 | Dulciea Frostmoon | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1029301 command 47, rule 1029301 |
-| 10299 | Scarshield Infiltrator | casts, despawn or emote, speech | Refused translation: `eventai.command:27:parameters`, `eventai.condition:85` | Instance population 229, encounter support unverified | creature_addon 42798 stand_state 8 emote_state 0; creature_ai_scripts 1029901 command 15, rule 1029901; generic_scripts 16037 command 0, rule 1029901; generic_scripts 16037 command 1, rule 1029901 |
+| 10299 | Scarshield Infiltrator | casts, despawn or emote, speech | Refused translation: `eventai.command:27:parameters` | Instance population 229, encounter support unverified | creature_addon 42798 stand_state 8 emote_state 0; creature_ai_scripts 1029901 command 15, rule 1029901; generic_scripts 16037 command 0, rule 1029901; generic_scripts 16037 command 1, rule 1029901 |
 | 10316 | Blackhand Incarcerator | speech | Refused translation: `eventai.target:10:parameters` | Instance population 229, encounter support unverified | creature_ai_scripts 1031603 command 47, rule 1031603 |
 | 10358 | Fellicent's Shade | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 103580 slot 4 |
 | 10369 | Trayexir | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1036901 command 47, rule 1036901 |
+| 10381 | Ravaged Cadaver | speech | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified | creature_ai_scripts 1038103 command 0, rule 1038103 |
 | 10390 | Skeletal Guardian | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified | creature_spells 103900 slot 4 |
 | 10393 | Skul | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 329, encounter support unverified | creature_spells 103930 slot 3 |
 | 10398 | Thuzadin Shadowcaster | movement or combat controls | No vmangos EventAI | Instance population 329, encounter support unverified | creature_spells 103980 slot 3 |
@@ -1836,10 +1847,11 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 11378 | Foreman Thazz'ril | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1137801 command 47, rule 1137801 |
 | 11407 | Var'jun | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1140701 command 47, rule 1140701 |
 | 11443 | Gordok Ogre-Mage | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 114430 slot 2 |
-| 11444 | Gordok Mage-Lord | despawn or emote | Refused translation: `eventai.command:1:parameters` | Instance population 429, encounter support unverified | creature_addon 134827 stand_state 1 emote_state 0; creature_addon 136154 stand_state 1 emote_state 0; creature_addon 136157 stand_state 1 emote_state 0; creature_addon 136159 stand_state 1 emote_state 0 |
-| 11448 | Gordok Warlock | movement or combat controls, summons | Refused translation: `eventai.command:1:parameters` | Instance population 429, encounter support unverified | creature_ai_scripts 1144803 command 15, rule 1144803; creature_spells 114480 slot 4 |
+| 11444 | Gordok Mage-Lord | despawn or emote | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified | creature_addon 134827 stand_state 1 emote_state 0; creature_addon 136154 stand_state 1 emote_state 0; creature_addon 136157 stand_state 1 emote_state 0; creature_addon 136159 stand_state 1 emote_state 0 |
+| 11448 | Gordok Warlock | movement or combat controls, summons | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified | creature_ai_scripts 1144803 command 15, rule 1144803; creature_spells 114480 slot 4 |
 | 11454 | Wildspawn Betrayer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified | creature_spells 114540 slot 4 |
-| 11455 | Wildspawn Felsworn | movement or combat controls | Refused translation: `eventai.command:15:parameters` | Instance population 429, encounter support unverified | creature_spells 114550 slot 4 |
+| 11455 | Wildspawn Felsworn | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified | creature_spells 114550 slot 4 |
+| 11458 | Petrified Treant | casts, phase or HP rules | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified | creature_ai_events 1145801; creature_ai_scripts 1145801 command 15, rule 1145801 |
 | 11466 | Highborne Summoner | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified | creature_spells 114660 slot 3 |
 | 11470 | Eldreth Sorcerer | movement or combat controls | No vmangos EventAI | Instance population 429, encounter support unverified | creature_spells 114700 slot 3 |
 | 11471 | Eldreth Apparition | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 429, encounter support unverified | creature_spells 114710 slot 3 |
@@ -1875,7 +1887,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 11877 | Roon Wildmane | movement or combat controls | No vmangos EventAI | Outside current starter and Deadmines checks | creature_spells 118770 slot 1 |
 | 11878 | Nathanos Blightcaller | movement or combat controls | Refused translation: `eventai.condition:269` | Outside current starter and Deadmines checks | creature_spells 118780 slot 6 |
 | 11881 | Twilight Geolord | speech | Refused translation: `eventai.command:85:source-target-swap` | Outside current starter and Deadmines checks | creature_ai_scripts 1188101 command 47, rule 1188101 |
-| 11882 | Twilight Stonecaller | movement or combat controls, speech | Refused translation: `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 1188202 command 47, rule 1188202; creature_spells 118820 slot 2 |
+| 11882 | Twilight Stonecaller | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1188202 command 47, rule 1188202; creature_spells 118820 slot 2 |
 | 11883 | Twilight Master | speech | Refused translation: `eventai.event:33:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 1188302 command 47, rule 1188302 |
 | 11910 | Grimtotem Ruffian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1191001 command 47, rule 1191001 |
 | 11911 | Grimtotem Mercenary | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1191101 command 47, rule 1191101 |
@@ -1887,7 +1899,10 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 12043 | Kulwia | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1204301 command 47, rule 1204301 |
 | 12128 | Crimson Elite | speech | Refused translation: `eventai.event:29:parameters`, `eventai.event:31:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 1212803 command 47, rule 1212803 |
 | 12136 | Snurk Bucksquick | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1213601 command 47, rule 1213601 |
+| 12178 | Tortured Druid | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1217801 command 0, rule 1217801 |
+| 12179 | Tortured Sentinel | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1217901 command 0, rule 1217901; creature_ai_scripts 1217901 command 15, rule 1217901 |
 | 12216 | Poison Sprite | speech | No vmangos EventAI for the missing behavior categories | Instance population 349, encounter support unverified | creature_ai_scripts 1221601 command 47, rule 1221601 |
+| 12221 | Noxious Slime | casts | No vmangos EventAI for the missing behavior categories | Instance population 349, encounter support unverified | creature_ai_scripts 1222101 command 15, rule 1222101 |
 | 12236 | Lord Vyletongue | movement or combat controls | No vmangos EventAI | Instance population 349, encounter support unverified | creature_spells 122360 slot 4 |
 | 12321 | Stormscale Toxicologist | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1232101 command 47, rule 1232101; creature_spells 123210 slot 2 |
 | 12322 | Quel'Lithien Protector | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1232202 command 47, rule 1232202; creature_spells 123220 slot 3 |
@@ -1907,6 +1922,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 12896 | Silverwing Sentinel | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1289601 command 47, rule 1289601; creature_spells 128960 slot 1 |
 | 12897 | Silverwing Warrior | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1289702 command 47, rule 1289702 |
 | 12902 | Lorgus Jett | movement or combat controls | No vmangos EventAI for the missing behavior categories | Instance population 48, encounter support unverified | creature_spells 129020 slot 1 |
+| 12918 | Chief Murgut | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1291802 command 15, rule 1291802 |
 | 12922 | Imp Minion | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 129220 slot 1 |
 | 12960 | Christi Galvanis | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1296001 command 47, rule 1296001 |
 | 12976 | Kolkar Waylayer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 129760 slot 2 |
@@ -1921,6 +1937,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 13546 | Seasoned Coldmine Explorer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 135460 slot 3 |
 | 13547 | Veteran Coldmine Explorer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 135470 slot 3 |
 | 13548 | Champion Coldmine Explorer | movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_spells 135480 slot 3 |
+| 14122 | Massive Geyser | casts, movement or combat controls | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1412201 command 15, rule 1412201; creature_ai_scripts 1412201 command 42, rule 1412201 |
 | 14221 | Gravis Slipknot | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1422101 command 47, rule 1422101 |
 | 14230 | Burgle Eye | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1423001 command 47, rule 1423001 |
 | 14236 | Lord Angler | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1423601 command 47, rule 1423601 |
@@ -1928,11 +1945,13 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 14270 | Squiddic | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 1427001 command 47, rule 1427001 |
 | 14271 | Ribchaser | speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 1427101 command 47, rule 1427101 |
 | 14281 | Jimmy the Bleeder | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1428101 command 47, rule 1428101 |
-| 14362 | Thornling | casts, speech | Refused translation: `eventai.script:14362:condition:1000` | Outside current starter and Deadmines checks | creature_ai_scripts 1436201 command 15, rule 1436201; generic_scripts 14362 command 0, rule 1436201; generic_scripts 14362 command 15, rule 1436201 |
+| 14304 | Kor'kron Elite | phase or HP rules | Refused translation: `eventai.command:1:parameters` | Outside current starter and Deadmines checks | creature_ai_events 1430404 |
+| 14362 | Thornling | casts, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1436201 command 15, rule 1436201; generic_scripts 14362 command 0, rule 1436201; generic_scripts 14362 command 15, rule 1436201 |
 | 14373 | Sage Korolusk | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1437301 command 47, rule 1437301 |
 | 14374 | Scholar Runethorn | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1437401 command 47, rule 1437401 |
 | 14425 | Gnawbone | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1442502 command 47, rule 1442502 |
 | 14426 | Harb Foulmountain | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1442601 command 47, rule 1442601 |
+| 14434 | Alarm-o-Bot | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1443402 command 15, rule 1443402; creature_ai_scripts 1443402 command 15, rule 1443403; creature_ai_scripts 1443402 command 15, rule 1443404; creature_ai_scripts 1443402 command 15, rule 1443405 |
 | 14435 | Prince Thunderaan | movement or combat controls, speech | Refused translation: `eventai.command:29:parameters` | Outside current starter and Deadmines checks | generic_scripts 14435 command 0; generic_scripts 14435 command 26 |
 | 14446 | Fingat | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1444602 command 47, rule 1444602 |
 | 14447 | Gilmorian | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1444703 command 47, rule 1444703 |
@@ -1941,7 +1960,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 14522 | Ur'dan | movement or combat controls, summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 1452202 command 15, rule 1452202; creature_spells 145220 slot 1 |
 | 14523 | Ulathek | summons | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 1452302 command 15, rule 1452302 |
 | 14621 | Overseer Maltorius | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Alliance starter profile | creature_ai_scripts 1462101 command 47, rule 1462101; creature_spells 146210 slot 4 |
-| 14715 | Silverwing Elite | movement or combat controls, speech | Refused translation: `eventai.condition:1471503`, `eventai.condition:1471504` | Outside current starter and Deadmines checks | creature_ai_scripts 1471501 command 47, rule 1471501; creature_spells 147150 slot 2 |
+| 14715 | Silverwing Elite | movement or combat controls, speech | Refused translation: `eventai.command:68:parameters` | Outside current starter and Deadmines checks | creature_ai_scripts 1471501 command 47, rule 1471501; creature_spells 147150 slot 2 |
 | 14733 | Sentinel Farsong | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1473301 command 47, rule 1473301; creature_spells 147330 slot 1 |
 | 14748 | Vilebranch Kidnapper | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1474802 command 47, rule 1474802 |
 | 14753 | Illiyana Moonblaze | movement or combat controls, speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1475302 command 47, rule 1475302; creature_spells 147530 slot 2 |
@@ -1965,5 +1984,7 @@ vmangos does these kinds through a source LyraCore compiles. The References colu
 | 16103 | Spirit of Jarien | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_template 16103 auras 27650 spawn_spell_id 0 |
 | 16104 | Spirit of Sothos | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_template 16104 auras 27650 spawn_spell_id 0 |
 | 16284 | Argent Medic | speech | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1628401 command 47, rule 1628401 |
-| 16380 | Bone Witch | movement or combat controls | Refused translation: `eventai.command-condition:12398`, `eventai.command:15:parameters` | Outside current starter and Deadmines checks | creature_spells 163800 slot 2 |
+| 16286 | Spore | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1628601 command 15, rule 1628601 |
+| 16380 | Bone Witch | movement or combat controls | Refused translation: `eventai.command-condition:12398` | Outside current starter and Deadmines checks | creature_spells 163800 slot 2 |
+| 16385 | Lightning Totem | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | creature_ai_scripts 1638501 command 15, rule 1638501 |
 | 17209 | William Kielar | casts | No vmangos EventAI for the missing behavior categories | Outside current starter and Deadmines checks | gossip_scripts 737901 command 15; gossip_scripts 737902 command 15; gossip_scripts 737903 command 15 |

@@ -91,6 +91,9 @@ REFUSALS = Path(__file__).resolve().with_name('creature-behavior-refusals.json')
 REFUSAL_FINDINGS = ('creatures.auras', 'creatures.addon-display', 'creatures.addon-equipment')
 EVENTAI_DEBUG_ONLY = 0x10  # EFLAG_DEBUG_ONLY; the importer leaves these rules out, like a release vmangos.
 MANIFEST_HEADING = 'World Source Compatibility Manifest'
+# The two causes `creature-behavior-ledger.py` gives a creature that has vmangos EventAI.
+REFUSED_CAUSE = 'Refused translation: '
+NO_EVENTAI_CAUSE = 'No vmangos EventAI for the missing behavior categories'
 UNREAD_SCRIPT_TABLES = {'spell_scripts', 'areatrigger_scripts', 'creature_spells_scripts'}
 SCRIPT_TABLES = sorted(READ_SCRIPT_TABLES | UNREAD_SCRIPT_TABLES | {'creature_ai_scripts'})
 
@@ -592,6 +595,17 @@ def references_for(world, entry, kind):
     return 3, [], []
 
 
+def refresh_causes(gaps, rules):
+    """A cause that reports refused translations names the ones the manifest still has."""
+    refused = defaultdict(set)
+    for entry, code in rules.values():
+        refused[entry].add(code)
+    for entry, gap in gaps.items():
+        if gap['cause'].startswith(REFUSED_CAUSE) or gap['cause'] == NO_EVENTAI_CAUSE:
+            codes = ', '.join(f'`{code}`' for code in sorted(refused[entry]))
+            gap['cause'] = REFUSED_CAUSE + codes if codes else NO_EVENTAI_CAUSE
+
+
 def triage(world, registry, cpp_references, gaps):
     rows = []
     for entry in sorted(gaps):
@@ -794,6 +808,7 @@ def main():
     gaps = read_gaps()
     connection = connect(args.sqlite)
     world = World(connection, Refusals.load(), classic_profile(args.acid))
+    refresh_causes(gaps, world.refusals.rules)
     rows = triage(world, registry, cpp_references, gaps)
     write_ledger(rows)
     by_bucket, by_kind, by_mechanism, creatures = write_triage(rows)

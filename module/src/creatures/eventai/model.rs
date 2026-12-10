@@ -667,6 +667,17 @@ pub enum CreatureInstruction {
     CheckedIncrementPhase(IncrementPhaseInstruction),
     RuledSummon(RuledSummonInstruction),
     RuledSpawnAtActor(RuledSpawnAtActorInstruction),
+    /// A cast that skips the checks vmangos `Creature::TryToCast` makes without `CF_FORCE_CAST`.
+    ForcedCast(CastInstruction),
+}
+
+impl CreatureInstruction {
+    pub fn cast(&self) -> Option<&CastInstruction> {
+        match self {
+            Self::Cast(cast) | Self::ForcedCast(cast) => Some(cast),
+            _ => None,
+        }
+    }
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]

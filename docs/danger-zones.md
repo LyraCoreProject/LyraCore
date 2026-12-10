@@ -1726,6 +1726,19 @@ migration](#quest-and-gossip-script-migration), on each Shard of a split Realm. 
 summon leaves at death as before and the newly translated scripts stay out. A Module older than the
 importer refuses the new definitions.
 
+### EventAI forced cast migration
+
+`CreatureInstruction` gains `ForcedCast` and `RelayInstruction` gains `ForcedCastWithOptions`, both
+after the existing variants and with an existing payload, so neither type changes size. The publish
+deletes no data, disconnects no client and needs no `debug_repair_after_publish`.
+
+Reimport with `--family creature-ai` and the updated importer on each Shard of a split Realm. Until
+then every stored EventAI and Relay cast is unforced, so it makes the `Creature::TryToCast` checks,
+and the casts with `CF_FORCE_CAST` stay out. Run the importer and the Module from the same revision:
+the importer writes a 13-field `cast` and a 6-field `cast-options` step. An older Module refuses
+them, and this Module refuses an older importer's 12-field and 5-field steps, so the whole import
+fails.
+
 ### Taxi multi-hop migration
 
 `game_active_taxi_flight` gains `current_leg_index`, END-appended with default 0, and the private

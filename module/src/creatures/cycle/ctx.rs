@@ -1170,34 +1170,6 @@ impl CtxWorld<'_> {
         }
     }
 
-    /// The checks vmangos `Creature::TryToCast` makes unless the slot carries `CF_FORCE_CAST`.
-    fn unforced_cast_refused(
-        &self,
-        caster: &WorldEntity,
-        target: &WorldEntity,
-        spell_id: u32,
-    ) -> bool {
-        let ctx = self.ctx;
-        let Ok(spell) = crate::spell::LoadedSpell::load(ctx, spell_id) else {
-            return false;
-        };
-        let (hdr, effects) = (&spell.header, spell.effects.as_slice());
-        let immune = target.guid != caster.guid
-            && crate::spell::spell_is_harmful(hdr, effects)
-            && crate::spell::school_refuses_spell(ctx, caster.guid, target, hdr, true);
-        // A charm would take the only unit the caster fights.
-        let charms_its_only_enemy = effects.iter().any(crate::spell::charm::is_charm_effect)
-            && crate::threat::threat_list_len(ctx, caster.guid) == 1;
-        immune
-            || charms_its_only_enemy
-            || effects.iter().any(|effect| {
-                effect.kind == E_SUMMON_GUARDIANS
-                    && u32::try_from(effect.p0).is_ok_and(|entry| {
-                        crate::creatures::guardian::has_guardian(ctx, caster.guid, entry)
-                    })
-            })
-    }
-
     /// vmangos `CF_TARGET_UNREACHABLE`: chasing a victim it is rooted from or has no path to.
     fn chase_cannot_reach(&self, creature_guid: u64) -> bool {
         let state = self
@@ -1216,6 +1188,33 @@ impl CtxWorld<'_> {
         });
         found_no_path || crate::spell::is_rooted(self.ctx, creature_guid)
     }
+}
+
+/// The checks vmangos `Creature::TryToCast` makes unless the cast carries `CF_FORCE_CAST`.
+pub(crate) fn unforced_cast_refused(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target: &WorldEntity,
+    spell_id: u32,
+) -> bool {
+    let Ok(spell) = crate::spell::LoadedSpell::load(ctx, spell_id) else {
+        return false;
+    };
+    let (hdr, effects) = (&spell.header, spell.effects.as_slice());
+    let immune = target.guid != caster.guid
+        && crate::spell::spell_is_harmful(hdr, effects)
+        && crate::spell::school_refuses_spell(ctx, caster.guid, target, hdr, true);
+    // A charm would take the only unit the caster fights.
+    let charms_its_only_enemy = effects.iter().any(crate::spell::charm::is_charm_effect)
+        && crate::threat::threat_list_len(ctx, caster.guid) == 1;
+    immune
+        || charms_its_only_enemy
+        || effects.iter().any(|effect| {
+            effect.kind == E_SUMMON_GUARDIANS
+                && u32::try_from(effect.p0).is_ok_and(|entry| {
+                    crate::creatures::guardian::has_guardian(ctx, caster.guid, entry)
+                })
+        })
 }
 
 fn missing_health_pct(health: u32, max_health: u32) -> u32 {
@@ -1355,7 +1354,7 @@ impl SpellListSink for CtxWorld<'_> {
                 return false;
             }
         }
-        has(cast_flag::FORCE_CAST) || !self.unforced_cast_refused(&unit, &aimed_at, slot.spell_id)
+        has(cast_flag::FORCE_CAST) || !unforced_cast_refused(ctx, &unit, &aimed_at, slot.spell_id)
     }
     fn interrupt_list_caster(&mut self, guid: u64) {
         self.combat_rows.forget();

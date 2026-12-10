@@ -1417,6 +1417,39 @@ fn target_casting_conditions_and_cast_filters_recognize_an_active_channel() {
 }
 
 #[test]
+fn only_a_forced_cast_starts_a_spell_the_creature_judges_pointless() {
+    let cast = CastInstruction {
+        spell_id: 309,
+        target: InstructionTarget::CurrentOpponent,
+        interrupt_previous: false,
+        start_mode: SpellStartMode::Direct,
+        caster_role: SpellCasterRole::Actor,
+        target_role: SpellTargetRole::Selected,
+        aura_absent: false,
+        character_only: false,
+        target_must_be_casting: false,
+        main_spell: false,
+        distance_after_start: false,
+    };
+    for (instruction, casts) in [
+        (CreatureInstruction::Cast(cast), vec![]),
+        (
+            CreatureInstruction::ForcedCast(cast),
+            vec![(CREATURE, 309, TARGET)],
+        ),
+    ] {
+        let mut scenario = world()
+            .threat(CREATURE, TARGET, 100)
+            .unforced_refused(309)
+            .eventai_native_definition(aggro_threat_definition(vec![instruction]));
+
+        dispatch_aggro(&mut scenario, Some(TARGET));
+
+        assert_eq!(scenario.casts(), casts);
+    }
+}
+
+#[test]
 fn a_combat_action_waits_while_the_actor_channels() {
     let mut rule = condition_rule(
         509_03035,

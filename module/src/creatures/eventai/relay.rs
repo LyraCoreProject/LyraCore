@@ -404,6 +404,8 @@ pub enum RelayInstruction {
     OpenDoor(RelayObjectTimer),
     /// Skips the next step unless the condition holds for the run's source and target.
     SkipUnless(RelayCondition),
+    /// A cast that skips the checks vmangos `Creature::TryToCast` makes without `CF_FORCE_CAST`.
+    ForcedCastWithOptions(super::CastInstruction),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -680,6 +682,7 @@ fn validate_definition_dependencies(
                     }
                 }
                 RelayInstruction::CastWithOptions(cast)
+                | RelayInstruction::ForcedCastWithOptions(cast)
                     if ctx.db.game_spell().spell_id().find(cast.spell_id).is_none() =>
                 {
                     return Err(missing_dependency(definition, step, "spell", cast.spell_id));
@@ -1326,8 +1329,13 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             world_state_id: parse_i32(id)?,
             value: parse_i32(value)?,
         })),
-        ["cast-options", spell, triggered, interrupt, absent, casting] => {
-            Ok(RelayInstruction::CastWithOptions(super::CastInstruction {
+        ["cast-options", spell, triggered, interrupt, absent, casting, forced] => {
+            let cast = if parse_bool(forced)? {
+                RelayInstruction::ForcedCastWithOptions
+            } else {
+                RelayInstruction::CastWithOptions
+            };
+            Ok(cast(super::CastInstruction {
                 spell_id: parse_u32(spell)?,
                 target: super::InstructionTarget::ProvidedTarget,
                 interrupt_previous: parse_bool(interrupt)?,
@@ -1965,7 +1973,7 @@ fn apply_leaf_for_pair(
                 Err("script creature control was refused".into())
             }
         }
-        RelayInstruction::CastWithOptions(cast) => {
+        RelayInstruction::CastWithOptions(cast) | RelayInstruction::ForcedCastWithOptions(cast) => {
             let source = live_unit_in_run(ctx, run, guid)?;
             if source.is_player() {
                 return Err("script spell source must be a creature".into());
@@ -1989,6 +1997,7 @@ fn apply_leaf_for_pair(
                 &context,
                 cast,
                 super::SpellCastTarget::Unit(target_guid),
+                matches!(instruction, RelayInstruction::ForcedCastWithOptions(_)),
             );
             if result == super::ActionResult::Applied {
                 Ok(())
@@ -3011,6 +3020,24 @@ mod tests {
             lifetime: RelayLifetime::MapOrInstance,
             steps: vec![emote(0)],
         }
+    }
+
+    #[test]
+    fn a_cast_options_step_reads_the_forced_flag_from_its_sixth_field() {
+        assert!(matches!(
+            parse_instruction("cast-options:42:0:0:0:0:1"),
+            Ok(RelayInstruction::ForcedCastWithOptions(cast))
+                if cast.spell_id == 42
+                    && cast.start_mode == super::super::SpellStartMode::Direct
+                    && !cast.interrupt_previous
+                    && !cast.aura_absent
+                    && !cast.target_must_be_casting
+        ));
+        assert!(matches!(
+            parse_instruction("cast-options:42:1:1:1:1:0"),
+            Ok(RelayInstruction::CastWithOptions(_))
+        ));
+        assert!(parse_instruction("cast-options:42:1:1:0:0").is_err());
     }
 
     #[test]
