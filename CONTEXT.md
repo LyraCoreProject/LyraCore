@@ -630,7 +630,9 @@ The first positive player-controlled threat on a live creature. It owns kill rew
 eligibility until the creature leaves combat. A death pays the Group that held the tag, while that
 Group exists, and only the members it had at the tag; otherwise the Group the tagger is in at the
 death; otherwise the tagger alone, wherever it is on the Shard. The tagger keeps kill rewards when
-the tagging Group disbands or they leave it, but loot follows the Group while it exists. The corpse
+the tagging Group disbands or they leave it, but loot follows the Group while it exists. A dead
+member whose body or Corpse is in loot reward reach is eligible for the corpse and gets quest credit
+until it releases its spirit; experience and honor go only to the living. The corpse
 opens only to that kill Group's current members, and once it disbands only to the kill's looter (the
 round-robin turn, the master looter, or else the tagger), or to every Character eligible at the kill
 when that looter was not. Skinning asks only eligibility at the kill. The existing

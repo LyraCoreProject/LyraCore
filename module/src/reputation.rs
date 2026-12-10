@@ -592,11 +592,15 @@ pub(crate) fn reward_kill(
     else {
         return;
     };
-    // vmangos `RewardGroupAtKill` needs a living member in reach, or the tagger alive or dead.
-    if entitlement.recipients.is_empty() && !entitlement.fallen.contains(&entitlement.tagger_guid) {
+    if !entitlement.pays() {
         return;
     }
-    for &character_guid in entitlement.recipients.iter().chain(&entitlement.fallen) {
+    for character_guid in entitlement
+        .recipients
+        .iter()
+        .copied()
+        .chain(entitlement.fallen_guids())
+    {
         pay_kill(ctx, character_guid, &reward, victim.level);
     }
 }
