@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tomllib
 
-from workspace import harness_pin, tier1_scenarios
+from workspace import harness_pin
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -86,6 +86,10 @@ def prepare(output):
 
 
 def missing_scenarios():
+    """Return the harness catalogue scenarios no Behavior lists; each needs a core PR first.
+
+    A listed scenario without a tier 1 test is unmeasured: the pin bump measures only tested ones.
+    """
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--format-version", "1", "--locked"], text=True,
     ))
@@ -98,11 +102,10 @@ def missing_scenarios():
     entries = re.findall(r'^\s+Entry\s*\{\s*id:\s*"([a-z0-9_]+)"', catalogue, re.MULTILINE)
     if not entries or len(entries) != catalogue.count("    Entry {") or len(entries) != len(set(entries)):
         raise ValueError("could not read the harness scenario catalogue")
-    tested = tier1_scenarios(ROOT)
     ledger = set()
     for path in (ROOT / "conformance/features").glob("*/*.toml"):
         ledger.update(tomllib.loads(path.read_text())["scenarios"])
-    return sorted(set(entries) - (tested & ledger))
+    return sorted(set(entries) - ledger)
 
 
 def check_catalogue(output):
@@ -110,7 +113,7 @@ def check_catalogue(output):
     with open(output, "a") as stream:
         stream.write(f"missing={str(bool(missing)).lower()}\n")
     if missing:
-        message = "New harness scenarios need a combined core PR: " + ", ".join(missing)
+        message = "New harness scenarios need a core PR that lists them in the Feature Ledger: " + ", ".join(missing)
         print("::warning title=Harness pin proposal blocked::" + message)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
             stream.write(f"{message}\n")
@@ -235,7 +238,7 @@ def describe(body_path, output):
         f"tested comparison at `{tag} {sha}`.", "",
         "## What you verified", "",
         "- All tier 1 scenarios ran against a disposable Shard before and after baseline regeneration.",
-        "- `./conformance/baseline` regenerated every catalogue entry.", "",
+        "- `./conformance/baseline` regenerated every scenario with a tier 1 test.", "",
         "## Signature changes", "",
     ]
     if changes:

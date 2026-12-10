@@ -541,6 +541,12 @@ impl Report {
 pub enum State {
     NoScenario,
     NotRun,
+    // A listed scenario has no tier 1 test, so tier 1 evidence cannot be complete.
+    #[allow(
+        dead_code,
+        reason = "only the scoreboard knows which scenarios have a tier 1 test"
+    )]
+    Unmeasured,
     Stale,
     Different(Summary),
     PropertyViolations(usize, Summary),
@@ -560,6 +566,7 @@ impl std::fmt::Display for State {
         match self {
             Self::NoScenario => f.write_str("no scenario"),
             Self::NotRun => f.write_str("not run"),
+            Self::Unmeasured => f.write_str("unmeasured"),
             Self::Stale => f.write_str("stale"),
             Self::PropertyViolations(count, summary) => {
                 write!(f, "{count} property violations; {summary}")

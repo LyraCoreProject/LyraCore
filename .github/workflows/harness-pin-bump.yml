@@ -38,7 +38,7 @@ jobs:
         env:
           HARNESS_SHA: ${{ steps.pin.outputs.sha }}
         run: cargo update -p wire-client --precise "$HARNESS_SHA"
-      - name: Check for scenarios without core tests
+      - name: Check for scenarios no Behavior lists
         if: steps.pin.outputs.new == 'true'
         id: catalogue
         run: python3 conformance/pin_bump.py catalogue --output "$GITHUB_OUTPUT"

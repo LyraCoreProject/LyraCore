@@ -9,16 +9,18 @@ use property_violation::Violation;
 mod report;
 use report::Report;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::{fs::OpenOptions, io::Write};
 
 use anyhow::{ensure, Context, Result};
 use wire_client::catalogue;
 
+// `expected` names the scenarios the result must measure, each exactly once.
 fn baseline_from_result(
     result: Report,
     current_commit: &str,
-    requested: Option<&str>,
+    expected: &BTreeSet<String>,
 ) -> Result<ratchet::Baseline> {
     result.ensure_current(
         "tier1",
@@ -47,20 +49,9 @@ fn baseline_from_result(
         ));
     }
     scenarios.sort_by(|left, right| left.scenario.cmp(&right.scenario));
-    let mut expected: Vec<_> = match requested {
-        Some(id) => {
-            catalogue::get(id)?;
-            vec![id]
-        }
-        None => catalogue::ENTRIES.iter().map(|entry| entry.id).collect(),
-    };
-    expected.sort_unstable();
-    let actual: Vec<_> = scenarios
-        .iter()
-        .map(|entry| entry.scenario.as_str())
-        .collect();
+    let actual: Vec<_> = scenarios.iter().map(|entry| &entry.scenario).collect();
     ensure!(
-        actual == expected,
+        actual.iter().copied().eq(expected),
         "tier 1 result must contain the requested scenarios exactly once: {actual:?}"
     );
     Ok(ratchet::Baseline {
@@ -161,7 +152,15 @@ fn main() -> Result<()> {
         .output()?;
     ensure!(output.status.success(), "git rev-parse HEAD failed");
     let commit = String::from_utf8(output.stdout)?;
-    let current = baseline_from_result(result, commit.trim(), requested)?;
+    let tested = lyracore_conformance::tier1_scenarios(root)?;
+    let expected = match requested {
+        Some(id) => {
+            ensure!(tested.contains(id), "{id} has no tier 1 test");
+            BTreeSet::from([id.to_owned()])
+        }
+        None => tested,
+    };
+    let current = baseline_from_result(result, commit.trim(), &expected)?;
     let path = root.join("conformance/tier1-baseline.json");
     write_baseline(&path, current, requested)?;
     println!("wrote {}", path.display());
@@ -249,7 +248,8 @@ mod tests {
             scenarios: vec![],
             audit: None,
         };
-        assert!(baseline_from_result(result, "commit", Some("taxi_single_hop")).is_err());
+        let expected = BTreeSet::from(["taxi_single_hop".to_owned()]);
+        assert!(baseline_from_result(result, "commit", &expected).is_err());
     }
 
     #[test]

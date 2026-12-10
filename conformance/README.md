@@ -73,7 +73,16 @@ Maintain the Behavior TOML files, inventory and scope decisions by hand. New ent
 workspace pin, `dev smoke` and every consumer on that one revision, and refuses Cargo or `.cargo`
 overrides of `wire-client`. No local harness checkout is read and no catalogue check can skip.
 
-Every scenario reference must exist in that catalogue and name the Behavior that lists it.
+Every scenario reference must exist in that catalogue and name the Behavior that lists it, and
+every catalogue scenario must be listed by its Behavior.
+
+A scenario has a tier 1 test when `module/tests/conformance/tier1.rs` defines
+`fn <scenario>_matches_its_golden_trace`; those lines are the one list of measured scenarios. A
+listed scenario without one is unmeasured: it has no Tier 1 baseline entry, pin bumps and baseline
+regeneration skip it, and the scoreboard shows its Behavior's tier 1 state as `unmeasured`, never a
+pass. A scenario batch can therefore land as a harness PR plus a ledger-only core PR that bumps the
+pin and adds `scenarios` and `known_gaps`; the implementation batch adds the tier 1 test and baseline
+entry. A Behavior is done only with no unmeasured scenario.
 
 Run tier 1 with the disposable Shard commands in [testing](../docs/testing.md#conformance).
 The tier 1 runner supports schema 3 single-Character scenarios and schema 4 named-Character
@@ -82,11 +91,12 @@ the same virtual clock with a fixed starting timestamp, and each receives only p
 Reconnecting a Character keeps its GUID.
 
 The committed `tier1-baseline.json` holds the sorted rule and data signature sets for every
-catalogue scenario. A signature is the rule, receiving Character when named, checkpoint, stream,
+scenario with a tier 1 test, and for no other. Each entry names a catalogue scenario and its
+Behavior. `tests/ratchet.rs` checks both. A signature is the rule, receiving Character when named, checkpoint, stream,
 opcode and field path. It holds no reason or packet values. The durable test requires exact set
 equality, including when a difference disappears. After one scenario changes,
-use `./conformance/baseline <scenario>`. It runs only that scenario's tier 1 test and replaces its
-entry; other entries stay byte-identical. To regenerate every entry, run all tier 1 scenarios,
+use `./conformance/baseline <scenario>`. It runs only that scenario's tier 1 test and replaces or
+adds its entry; other entries stay byte-identical. To regenerate every entry, run all tier 1 tests,
 then `./conformance/baseline`.
 Review the changed signatures with the behavior change. This baseline does not change comparator
 tags, scoreboard pass/fail or the Conformance Audit.
@@ -134,11 +144,10 @@ regenerates the pin, `Cargo.lock` and the Tier 1 baseline, and opens or updates 
 `ci/auto-harness-pin` PR. It never merges. Signature changes add the `ready-for-human` label.
 Comparisons run without a credential; a separate runner holds `HARNESS_PIN_TOKEN`.
 
-A scenario has a core tier 1 test when `module/tests/conformance/tier1.rs` defines
-`fn <scenario>_matches_its_golden_trace` and its Behavior lists the scenario. If the harness
-catalogue adds a scenario without one, the workflow names it in its run summary and opens no PR.
-The scenario author then makes one core PR that advances the pin and `wire-client` revision, updates
-`Cargo.lock`, adds the test and Feature Ledger entry, and regenerates the Tier 1 baseline.
+The proposal measures only scenarios with a tier 1 test. If the harness catalogue adds a scenario no
+Behavior lists, the workflow names it in its run summary and opens no PR. The scenario author then
+makes one core PR that advances the pin and `wire-client` revision, updates `Cargo.lock` and adds
+the scenario to its Behavior's `scenarios`, leaving it unmeasured.
 `HARNESS_PIN_TOKEN` is a fine-grained personal access token scoped only to this repository, with
 Contents and Pull requests read and write. A PR opened with the default `GITHUB_TOKEN` can leave its
 checks waiting for approval; the token lets them run.
@@ -298,7 +307,9 @@ a pass from a test declaration or claim overall completion from these columns.
 
 `--summary` prints the short summary CI uses. Low counts do not fail the scoreboard; invalid inputs
 do. A pass total of zero alone does not mean measured failure: check `evidence` and `states`.
-`absent` means no report; `not_run` means a Behavior lacks complete evidence.
+`absent` means no report; `not_run` means a Behavior lacks complete evidence; `unmeasured` (tier 1
+only) means a listed scenario has no tier 1 test. An `unmeasured` implementer item names that
+scenario in `next_command` and asks for its tier 1 test as a prerequisite.
 
 The open-work list gives each entry a kind and a `next_command`. Within each group it sorts by
 descending number of other Behaviors that directly depend on the entry, then descending measured

@@ -126,6 +126,28 @@ impl FeatureLedger {
     }
 }
 
+/// Returns the scenario ids that have a tier 1 test: one `fn <id>_matches_its_golden_trace(` line
+/// each in `module/tests/conformance/tier1.rs`. `conformance/workspace.py` reads the same lines.
+/// A catalogue scenario without one is unmeasured and has no Tier 1 baseline entry.
+pub fn tier1_scenarios(core_root: &Path) -> Result<BTreeSet<String>> {
+    let path = core_root.join("module/tests/conformance/tier1.rs");
+    let source = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+    Ok(source
+        .lines()
+        .filter_map(|line| {
+            let rest = line.trim_start().strip_prefix("fn ")?;
+            Some(rest.split_once("_matches_its_golden_trace(")?.0)
+        })
+        .filter(|id| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        })
+        .map(str::to_owned)
+        .collect())
+}
+
 fn visit_dependencies<'a>(
     id: &'a str,
     by_id: &BTreeMap<&str, &'a Behavior>,

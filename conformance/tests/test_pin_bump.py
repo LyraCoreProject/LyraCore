@@ -9,14 +9,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from unittest import mock
 
-from conformance.workspace import scratch, tier1_scenarios
+from conformance.workspace import scratch
 
 
-ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).resolve().parents[1] / "pin_bump.py"
 sys.path.insert(0, str(SCRIPT.parent))
 SPEC = importlib.util.spec_from_file_location("pin_bump", SCRIPT)
@@ -26,7 +24,7 @@ SCRATCH = scratch("conformance")
 
 
 class PinBumpTests(unittest.TestCase):
-    def test_catalogue_skips_new_scenarios_without_core_evidence(self):
+    def test_catalogue_skips_new_scenarios_no_behavior_lists(self):
         scratch = SCRATCH
         scratch.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=scratch) as directory:
@@ -35,7 +33,7 @@ class PinBumpTests(unittest.TestCase):
             (harness / "src").mkdir(parents=True)
             (harness / "src/catalogue.rs").write_text(
                 '    Entry { id: "existing", },\n    Entry { id: "existing_multi", },\n'
-                '    Entry { id: "new_scenario", },\n'
+                '    Entry { id: "unmeasured", },\n    Entry { id: "new_scenario", },\n'
             )
             tests = root / "module/tests/conformance/tier1.rs"
             tests.parent.mkdir(parents=True)
@@ -46,7 +44,7 @@ class PinBumpTests(unittest.TestCase):
                              'fn existing_merge_seed() -> Result<()> {\n    Ok(())\n}\n')
             ledger = root / "conformance/features/system/existing.toml"
             ledger.parent.mkdir(parents=True)
-            ledger.write_text('scenarios = ["existing", "existing_multi"]\n')
+            ledger.write_text('scenarios = ["existing", "existing_multi", "unmeasured"]\n')
             metadata = {"packages": [{
                 "name": "wire-client", "manifest_path": str(harness / "Cargo.toml"),
                 "source": "git+https://github.com/LyraCoreProject/wire-harness?rev=abc",
@@ -55,12 +53,6 @@ class PinBumpTests(unittest.TestCase):
                 with mock.patch.object(PIN_BUMP.subprocess, "check_output",
                                        return_value=json.dumps(metadata)):
                     self.assertEqual(PIN_BUMP.missing_scenarios(), ["new_scenario"])
-
-    def test_every_feature_ledger_scenario_has_a_tier1_test(self):
-        ledger = set()
-        for path in (ROOT / "conformance/features").glob("*/*.toml"):
-            ledger.update(tomllib.loads(path.read_text())["scenarios"])
-        self.assertLessEqual(ledger, tier1_scenarios(ROOT))
 
     def test_missing_scenarios_emit_a_workflow_warning(self):
         SCRATCH.mkdir(parents=True, exist_ok=True)
