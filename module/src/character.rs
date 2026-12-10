@@ -671,6 +671,7 @@ pub(crate) fn apply_player_login(
             crate::world::apply_zone_transition(ctx, &mut entity, resolved_zone);
             crate::rest::check_rest_state(ctx, &mut entity, resolved_area.as_ref());
         }
+        crate::pvp::update_area(&mut entity, resolved_area.as_ref());
         if previous_zone != entity.zone_id
             || was_resting != entity.resting
             || previous_flags != entity.player_flags

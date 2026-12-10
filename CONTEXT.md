@@ -23,7 +23,7 @@ entry in both files.
 
 **E** [Effect Kind](#requests-and-delivery) · [Encounter Binding](#realm-topology) · [Encounter Signal](#realm-topology) · [Engagement](#creature-ai) · [Entity Handle](#runtime-scripts) · [Equivalence Rule](#conformance) · [Escrow](#retired-terms) · [Event Binding](#packages) · [Evidence document](CORE_TERMS.md#evidence-document) · [Extra Attack](#procs)
 
-**F** [Fake](CORE_TERMS.md#fake) · [Fan-out](#chat) · [Feature Ledger](#conformance) · [Fee Hold](#retired-terms) · [Fixed Rout](#creature-ai) · [Fixture Verb](#conformance) · [Fixture-Reserved Identifier](#packages) · [Flat Cast](#creature-ai) · [Follow-up Cast](#procs) · [Forced Death](#creature-ai) · [Form](#forms) · [Form Projection](#forms) · [Form Set](#forms) · [Fuel Budget](#runtime-scripts)
+**F** [Fake](CORE_TERMS.md#fake) · [Fan-out](#chat) · [Feature Ledger](#conformance) · [Fee Hold](#retired-terms) · [FFA PvP](#pvp) · [Fixed Rout](#creature-ai) · [Fixture Verb](#conformance) · [Fixture-Reserved Identifier](#packages) · [Flat Cast](#creature-ai) · [Follow-up Cast](#procs) · [Forced Death](#creature-ai) · [Form](#forms) · [Form Projection](#forms) · [Form Set](#forms) · [Fuel Budget](#runtime-scripts)
 
 **G** [Game Event](#world-clock-and-weather) · [Game Event Link](#world-clock-and-weather) · [GameObject Collider](#gameobject-collision) · [Gate](CORE_TERMS.md#gate) · [Geometry Generation](#realm-topology) · [Gateway](#retired-terms) · [Gateway Verb](#retired-terms) · [Git Package Source](#packages) · [GM level](#accounts-characters-and-sessions) · [GM Ticket](#accounts-characters-and-sessions) · [Golden Trace](#conformance) · [Ground Area](#area-auras) · [Group](#groups) · [Group Audience](#groups) · [Group Broadcast](#groups) · [Group Intent](#retired-terms) · [Guardian](#creature-ai) · [GUID Range](#accounts-characters-and-sessions) · [Guild](#guilds) · [Guild Charter](#guilds) · [Guild Emblem](#guilds) · [Guild Event](#guilds) · [Guild Invite](#guilds) · [Guild Leader](#guilds) · [Guild Projection](#guilds) · [Guild Rank](#guilds)
 
@@ -1730,6 +1730,12 @@ _Avoid_: DK, civilian kill
 A fight that one Character challenges another of its own team to, beside a flag GameObject. A started
 Duel lets the two harm each other, and nobody else may help either of them.
 
+**FFA PvP**:
+The state of a Character standing in an arena area, an AreaTable area with flag 0x80 such as the
+Battle Ring of Gurubashi Arena, outside godmode. Two FFA PvP Characters and their units are hostile
+whatever their faction, unless they share a group. The client sees it as `PLAYER_FLAGS_FFA_PVP`.
+_Avoid_: free-for-all flag, arena flag
+
 **Honor Rank**:
 The rank byte the 1.12 client reads for a Character: 0 for no rank and 5 to 18 for the fourteen
 ranks, from the Character's rank points. The rank number players use, 1 to 14, is the byte minus 4.
@@ -1742,10 +1748,11 @@ one Shard the pass turns them into standings and rank points.
 _Avoid_: maintenance week
 
 **PvP Flag**:
-A Character's PvP state, saved as `pvp_flagged`. Another Character may harm it only while the flag is
-set, or in a started Duel. The `/pvp` toggle, a PvP-enforced zone and PvP combat set it. It drops 5
-minutes after the last of them ends, or at a taxi take-off without the `/pvp` toggle. It survives
-logout and Transfer. A Character's pets and guardians carry the same flag.
+A Character's PvP state, saved as `pvp_flagged`. Another Character may harm it only while the flag
+is set, in a started Duel, or while both are FFA PvP. The `/pvp` toggle, a PvP-enforced zone and PvP
+combat set it. It drops 5 minutes after the last of them ends, or at a taxi take-off without the
+`/pvp` toggle. It survives logout and Transfer. A Character's pets and guardians carry the same
+flag.
 _Avoid_: PvP mode, PvP status
 
 ### Releases

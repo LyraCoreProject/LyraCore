@@ -426,6 +426,13 @@ pub(crate) fn group_of(ctx: &ReducerContext, character_guid: u64) -> Option<Grou
         .next()
 }
 
+pub(crate) fn same_group(ctx: &ReducerContext, a: u64, b: u64) -> bool {
+    match (group_of(ctx, a), group_of(ctx, b)) {
+        (Some(a), Some(b)) => a.group_id == b.group_id,
+        _ => false,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartyUnitFacts {
     pub map_id: u32,

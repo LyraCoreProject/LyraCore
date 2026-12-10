@@ -40,10 +40,10 @@ pub(crate) fn area_may_harm(
     {
         return false;
     }
-    let dueling = in_duel(ctx, by, of);
-    let to_target = reaction(ctx, (caster, by), (target, of), dueling);
-    let to_caster = reaction(ctx, (target, of), (caster, by), dueling);
-    attack_allowed(by, of, to_target, to_caster, dueling)
+    let pvp_rivals = rivals(ctx, by, of);
+    let to_target = reaction(ctx, (caster, by), (target, of), pvp_rivals);
+    let to_caster = reaction(ctx, (target, of), (caster, by), pvp_rivals);
+    attack_allowed(by, of, to_target, to_caster, pvp_rivals)
 }
 
 /// The unit flags of vmangos `Unit::IsTargetableBy` that refuse a harmful spell, single or area.
@@ -72,7 +72,7 @@ pub(crate) fn area_may_help(
 ) -> bool {
     let by = crate::pvp::affecting_character(ctx, caster);
     let of = crate::pvp::affecting_character(ctx, target);
-    let to_target = reaction(ctx, (caster, by), (target, of), in_duel(ctx, by, of));
+    let to_target = reaction(ctx, (caster, by), (target, of), rivals(ctx, by, of));
     help_allowed(
         same_master(
             (caster.guid, caster.owner_guid),
@@ -82,10 +82,12 @@ pub(crate) fn area_may_help(
     )
 }
 
-fn in_duel(ctx: &ReducerContext, by: Option<Combatant>, of: Option<Combatant>) -> bool {
+/// Two Characters a started Duel or an arena area makes hostile.
+fn rivals(ctx: &ReducerContext, by: Option<Combatant>, of: Option<Combatant>) -> bool {
     matches!(
         (by, of),
         (Some(by), Some(of)) if crate::duel::active_opponents(ctx, by.guid, of.guid)
+            || crate::pvp::ffa_rivals(ctx, by, of)
     )
 }
 
@@ -142,11 +144,11 @@ fn reaction(
     ctx: &ReducerContext,
     (from, from_side): (&WorldEntity, Option<Combatant>),
     (to, to_side): (&WorldEntity, Option<Combatant>),
-    dueling: bool,
+    rivals: bool,
 ) -> u8 {
     match (from_side, to_side) {
         (Some(a), Some(b)) if a.guid == b.guid => return REP_FRIENDLY,
-        (Some(_), Some(_)) if dueling => return REP_HOSTILE,
+        (Some(_), Some(_)) if rivals => return REP_HOSTILE,
         (Some(character), None) => {
             if let Some((_, at_war)) = reputation_with(ctx, character.guid, to) {
                 return toward_reputation_faction(at_war);
@@ -209,18 +211,19 @@ fn template_reaction(hostile: bool, friendly: bool) -> u8 {
     }
 }
 
-/// vmangos `IsValidAttackTarget` on both reactions, plus the patch 1.7 rule for Characters.
+/// vmangos `IsValidAttackTarget` on both reactions, plus the patch 1.7 rule for Characters, which
+/// `CanAttackWithoutEnablingPvP` waives for Duel and FFA PvP `rivals`.
 fn attack_allowed(
     by: Option<Combatant>,
     of: Option<Combatant>,
     to_target: u8,
     to_caster: u8,
-    dueling: bool,
+    rivals: bool,
 ) -> bool {
     match (by, of) {
         (None, None) => to_target <= REP_HOSTILE || to_caster <= REP_HOSTILE,
         _ if to_target > REP_NEUTRAL || to_caster > REP_NEUTRAL => false,
-        (Some(by), Some(of)) => dueling || (by.flagged && of.flagged),
+        (Some(by), Some(of)) => rivals || (by.flagged && of.flagged),
         _ => true,
     }
 }
@@ -234,7 +237,11 @@ mod tests {
     const REP_HONORED: u8 = 5;
 
     fn character(guid: u64, flagged: bool) -> Option<Combatant> {
-        Some(Combatant { guid, flagged })
+        Some(Combatant {
+            guid,
+            flagged,
+            ffa: false,
+        })
     }
 
     fn neutral() -> u8 {

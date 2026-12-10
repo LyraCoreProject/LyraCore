@@ -946,6 +946,7 @@ fn apply_movement(
     let (old_gx, old_gy) = (mover.grid_x, mover.grid_y);
     let old_move_ms = mover.last_move_ms;
     let (old_flags, old_resting, old_health) = (mover.movement_flags, mover.resting, mover.health);
+    let old_pvp_state = (mover.unit_flags, mover.player_flags);
 
     // A zero client time keeps the stored clock, so only a new entity or a Passenger the server
     // moved has a zero clock.
@@ -1030,7 +1031,9 @@ fn apply_movement(
         opcode,
         grid_x != old_gx || grid_y != old_gy,
         mover.movement_flags != old_flags,
-        rose || mover.resting != old_resting || mover.health != old_health,
+        rose || mover.resting != old_resting
+            || mover.health != old_health
+            || (mover.unit_flags, mover.player_flags) != old_pvp_state,
         drift_sq,
     ) {
         mover.update(ctx)
