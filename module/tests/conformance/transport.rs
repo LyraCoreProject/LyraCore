@@ -31,6 +31,9 @@ pub struct OperatorTransport {
     batches: Vec<Batch>,
     projections: BTreeMap<u64, Projection>,
     virtual_micros: u64,
+    /// A request failed as a reducer error, which ends the World Session: nothing reaches the
+    /// client after it.
+    ended: bool,
 }
 
 impl OperatorTransport {
@@ -101,6 +104,7 @@ impl OperatorTransport {
             batches: Vec::new(),
             projections: BTreeMap::new(),
             virtual_micros: 0,
+            ended: false,
         };
         transport.capture()?;
         transport.opening = transport
@@ -197,11 +201,13 @@ impl OperatorTransport {
             projections,
             creates,
         });
-        self.pending.extend(
-            packets
-                .into_iter()
-                .map(|packet| (packet.opcode, packet.body)),
-        );
+        if !self.ended {
+            self.pending.extend(
+                packets
+                    .into_iter()
+                    .map(|packet| (packet.opcode, packet.body)),
+            );
+        }
         Ok(())
     }
 }
@@ -351,41 +357,41 @@ fn prepare_fixtures(
                 );
             }
             FixtureVerb::Creature { id, entry, offset } => {
-                let query = format!("SELECT * FROM game_world_entity WHERE entry = {entry}");
-                let before: BTreeSet<_> = shard
-                    .query_rows(&query)
-                    .into_iter()
-                    .map(|row| row["guid"].clone())
-                    .collect();
-                shard.assert_call(
-                    "debug_spawn_at_feet",
-                    &[&guid.to_string(), &entry.to_string(), &offset.to_string()],
-                );
-                let spawned: Vec<_> = shard
-                    .query_rows(&query)
-                    .into_iter()
-                    .filter(|row| !before.contains(&row["guid"]))
-                    .collect();
-                ensure!(
-                    spawned.len() == 1,
-                    "fixture {id} did not spawn one creature"
-                );
-                let creature = &spawned[0];
-                ensure!(
-                    creature["map_id"].parse::<u32>()? == at.map && creature["instance_id"] == "0",
-                    "fixture {id} partition differs"
-                );
-                for (field, expected) in [
-                    ("x", at.x + offset * at.orientation.cos()),
-                    ("y", at.y + offset * at.orientation.sin()),
-                    ("z", at.z),
-                ] {
-                    ensure!(
-                        (creature[field].parse::<f32>()? - expected).abs() < 0.01,
-                        "fixture {id} {field} differs"
-                    );
-                }
+                let creature =
+                    spawn_fixture(shard, guid, "debug_spawn_at_feet", id, *entry, *offset, at)?;
                 fixtures.insert(id.clone(), creature["guid"].parse()?);
+            }
+            FixtureVerb::CreatureCorpse { id, entry, offset } => {
+                let corpse = spawn_fixture(
+                    shard,
+                    guid,
+                    "debug_spawn_corpse_at_feet",
+                    id,
+                    *entry,
+                    *offset,
+                    at,
+                )?;
+                ensure!(
+                    corpse["dead"] == "true" && corpse["health"] == "0",
+                    "corpse fixture {id} is alive"
+                );
+                fixtures.insert(id.clone(), corpse["guid"].parse()?);
+            }
+            FixtureVerb::Gameobject { id, entry, offset } => {
+                let gameobject = spawn_fixture(
+                    shard,
+                    guid,
+                    "debug_spawn_gameobject_at_feet",
+                    id,
+                    *entry,
+                    *offset,
+                    at,
+                )?;
+                ensure!(
+                    gameobject["state"] == "1",
+                    "gameobject fixture {id} is not closed"
+                );
+                fixtures.insert(id.clone(), gameobject["guid"].parse()?);
             }
         }
     }
@@ -424,6 +430,55 @@ fn prepare_fixtures(
         }
     }
     Ok(fixtures)
+}
+
+/// Calls `reducer` to spawn one fixture of `entry` at the Character's forward `offset` and returns
+/// its new row: a creature from `game_world_entity`, a gameobject from `game_gameobject`.
+fn spawn_fixture(
+    shard: &Standalone,
+    guid: u64,
+    reducer: &str,
+    id: &str,
+    entry: u32,
+    offset: f32,
+    at: &wire_client::scenario::Position,
+) -> Result<BTreeMap<String, String>> {
+    let query = if reducer == "debug_spawn_gameobject_at_feet" {
+        format!("SELECT * FROM game_gameobject WHERE template_entry = {entry}")
+    } else {
+        format!("SELECT * FROM game_world_entity WHERE entry = {entry}")
+    };
+    let before: BTreeSet<_> = shard
+        .query_rows(&query)
+        .into_iter()
+        .map(|row| row["guid"].clone())
+        .collect();
+    shard.assert_call(
+        reducer,
+        &[&guid.to_string(), &entry.to_string(), &offset.to_string()],
+    );
+    let mut spawned: Vec<_> = shard
+        .query_rows(&query)
+        .into_iter()
+        .filter(|row| !before.contains(&row["guid"]))
+        .collect();
+    ensure!(spawned.len() == 1, "fixture {id} did not spawn one object");
+    let object = spawned.remove(0);
+    ensure!(
+        object["map_id"].parse::<u32>()? == at.map && object["instance_id"] == "0",
+        "fixture {id} partition differs"
+    );
+    for (field, expected) in [
+        ("x", at.x + offset * at.orientation.cos()),
+        ("y", at.y + offset * at.orientation.sin()),
+        ("z", at.z),
+    ] {
+        ensure!(
+            (object[field].parse::<f32>()? - expected).abs() < 0.01,
+            "fixture {id} {field} differs"
+        );
+    }
+    Ok(object)
 }
 
 fn verify_opening(
@@ -677,20 +732,29 @@ impl Transport for OperatorTransport {
     }
 
     fn send(&mut self, opcode: u32, body: &[u8]) -> Result<()> {
+        if self.ended {
+            return self.capture();
+        }
         match self
             .connection
             .call("native_world_receive", json!([opcode, body]))
         {
             Ok(_) => (),
-            Err(reason) => {
-                let Some(reply) = reason.strip_prefix("native_reply:") else {
-                    bail!(reason)
-                };
-                let packets: Vec<(u16, Vec<u8>)> = serde_json::from_str(reply)?;
-                self.connection
-                    .call("native_world_reply", json!([packets]))
-                    .map_err(|e| anyhow!(e))?;
-            }
+            Err(reason) => match reason.strip_prefix("native_reply:") {
+                Some(reply) => {
+                    let packets: Vec<(u16, Vec<u8>)> = serde_json::from_str(reply)?;
+                    self.connection
+                        .call("native_world_reply", json!([packets]))
+                        .map_err(|e| anyhow!(e))?;
+                }
+                // The Native Host ends the World Session when a request fails with any other
+                // reducer error (`native-host` `serve`). The missing replies after it are the
+                // differences the comparison records.
+                None => {
+                    println!("request 0x{opcode:04x} ended the World Session: {reason}");
+                    self.ended = true;
+                }
+            },
         }
         self.capture()
     }

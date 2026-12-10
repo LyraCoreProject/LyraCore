@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["gossip_menu"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -110,3 +110,21 @@ description = "gossip.spawn-greeting selected 8: Greeting tables are keyed by cr
 path = "importer/src/world_import_gossip.rs"
 symbol = "plan"
 evidence = "Compatibility Manifest gossip.spawn-greeting; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+
+[[known_gaps]]
+description = "Uncovered: no scenario selects an option with action_menu_id 0, runs an option or greeting script, sends a point of interest or opens a quest giver's hello, and the 30 yard refusal does not locate the range boundary."
+path = "module/src/gossip.rs"
+symbol = "apply_gossip_select"
+evidence = "https://github.com/LyraCoreProject/wire-harness/pull/59"
+
+[[known_gaps]]
+description = "A CMSG_GOSSIP_SELECT_OPTION that names no option on the open menu answers SMSG_GOSSIP_COMPLETE here; vmangos Player::OnGossipSelect returns without a packet, so the window stays open."
+path = "module/src/native/gossip.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp"
+
+[[known_gaps]]
+description = "SMSG_NPC_TEXT_UPDATE sends a slot as stored. vmangos sends 'Greetings $N' in each slot with no broadcast text, copies the female text into an empty male text (and the reverse), and sends the broadcast text's language and emotes. LyraCore stores no language or emotes for a slot."
+path = "module/src/native/query.rs"
+symbol = "npc_text"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QueryHandler.cpp"

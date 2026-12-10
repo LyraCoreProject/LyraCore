@@ -192,6 +192,36 @@ pub fn debug_spawn_at_feet(
     creature_entry: u32,
     offset: f32,
 ) -> Result<(), String> {
+    spawn_at_feet(ctx, character_guid, creature_entry, offset).map(|_| ())
+}
+
+/// Spawns a creature at the Character's forward `offset` and kills it for the Character in one
+/// transaction: the Character holds its Loot Tag, and the creature never engages or acts.
+#[reducer]
+pub fn debug_spawn_corpse_at_feet(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    creature_entry: u32,
+    offset: f32,
+) -> Result<(), String> {
+    let creature = spawn_at_feet(ctx, character_guid, creature_entry, offset)?;
+    if !crate::loot::tag::record_first_threat(ctx, creature, character_guid) {
+        return Err(format!(
+            "Character {character_guid} could not tag creature {creature}"
+        ));
+    }
+    if !crate::combat::kill_creature(ctx, creature, Some(character_guid)) {
+        return Err(format!("creature {creature} did not die"));
+    }
+    Ok(())
+}
+
+fn spawn_at_feet(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    creature_entry: u32,
+    offset: f32,
+) -> Result<u64, String> {
     let entities = ctx.db.game_world_entity();
     let player = entities
         .guid()
@@ -237,7 +267,73 @@ pub fn debug_spawn_at_feet(
     ctx.db.game_creature_spawn().insert(spawn);
     crate::creatures::insert_creature_entity(ctx, entity);
     log::info!(
-        "debug_spawn_at_feet: spawned entry {creature_entry} as guid {new_guid} for player {character_guid}"
+        "spawn_at_feet: spawned entry {creature_entry} as guid {new_guid} for player {character_guid}"
+    );
+    Ok(new_guid)
+}
+
+/// Spawns the world template of `gameobject_entry` closed at the Character's forward `offset`, with
+/// the Character's orientation, at the template's standalone spawn guid.
+#[reducer]
+pub fn debug_spawn_gameobject_at_feet(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    gameobject_entry: u32,
+    offset: f32,
+) -> Result<(), String> {
+    let player = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(character_guid)
+        .ok_or_else(|| format!("no live entity for guid {character_guid}"))?;
+    if ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(gameobject_entry)
+        .is_none()
+    {
+        return Err(format!(
+            "no gameobject template for entry {gameobject_entry}"
+        ));
+    }
+    // The template's standalone spawn guid, as `spawn_standalone` uses: one fixture per template.
+    let guid = lyracore_package_delta::packed_gameobject_spawn_guid(gameobject_entry);
+    if ctx.db.game_gameobject().guid().find(guid).is_some() {
+        return Err(format!(
+            "gameobject {guid} of entry {gameobject_entry} already exists"
+        ));
+    }
+    let orientation = player.orientation;
+    let (sin_o, cos_o) = orientation.sin_cos();
+    crate::GameObject {
+        guid,
+        template_entry: gameobject_entry,
+        map_id: player.map_id,
+        x: player.x + offset * cos_o,
+        y: player.y + offset * sin_o,
+        z: player.z,
+        orientation,
+        // GO_STATE_READY: a door stands closed.
+        state: 1,
+        created_at: crate::time::now(ctx),
+        respawn_at_micros: 0,
+        instance_id: player.instance_id,
+        grid_x: 0,
+        grid_y: 0,
+        cell: 0,
+        rotation_0: 0.0,
+        rotation_1: 0.0,
+        rotation_2: (orientation / 2.0).sin(),
+        rotation_3: (orientation / 2.0).cos(),
+        respawn_min_secs: 0,
+        respawn_max_secs: 0,
+        despawned: false,
+    }
+    .try_insert(ctx)?;
+    log::info!(
+        "debug_spawn_gameobject_at_feet: spawned entry {gameobject_entry} as guid {guid} for player {character_guid}"
     );
     Ok(())
 }

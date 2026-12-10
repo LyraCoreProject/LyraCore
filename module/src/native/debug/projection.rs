@@ -3,7 +3,7 @@ use crate::game_item_instance;
 use crate::group::game_group_member;
 use crate::native::{self, game_native_player};
 use crate::skill::game_player_skill;
-use crate::{game_corpse, game_dynamic_object, game_gameobject, game_world_entity};
+use crate::{game_aura, game_corpse, game_dynamic_object, game_gameobject, game_world_entity};
 use lyracore_protocol::codec::{self, update_mask::idx};
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, Table};
 
@@ -200,6 +200,11 @@ fn entity_projection(
     let damage_bonuses = (viewer == guid).then(|| crate::spell::bonuses::damage_fields(ctx, guid));
     let defence = (viewer == guid).then(|| native::view::defence(ctx, &entity));
     let power_costs = (viewer == guid).then(|| crate::spell::power_cost_fields(ctx, guid));
+    // `aura::replay` sends the owner's resistance buff mods right after its CREATE.
+    let resistances = (viewer == guid).then(|| {
+        let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
+        crate::modifiers::resistance_values(ctx, &entity, &auras)
+    });
     let (body, extra) = encoded(
         ctx,
         connection_id,
@@ -217,6 +222,12 @@ fn entity_projection(
             &power_costs,
             &defence,
             stats.as_ref().map(|stats| stats.crit_pct.to_bits()),
+            resistances.as_ref().map(|values| {
+                (
+                    values.buff.map(f32::to_bits),
+                    values.malus.map(f32::to_bits),
+                )
+            }),
         ),
         || {
             let mut create = match &defence {
@@ -235,6 +246,15 @@ fn entity_projection(
             let extra = stats.as_ref().map(|stats| {
                 let mut sheet = codec::update_mask::UpdateMaskValues::new();
                 codec::set_sheet_stats(&mut sheet, stats);
+                if let Some(values) = &resistances {
+                    for (offset, (&buff, &malus)) in
+                        (0u16..).zip(values.buff.iter().zip(&values.malus))
+                    {
+                        sheet
+                            .set_f32(idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE + offset, buff)
+                            .set_f32(idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE + offset, malus);
+                    }
+                }
                 let mut buyback_fields = codec::update_mask::UpdateMaskValues::new();
                 for index in 0..12u16 {
                     let (item, price, timestamp) = buyback
