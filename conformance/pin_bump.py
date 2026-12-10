@@ -8,7 +8,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import tomllib
 
 from workspace import harness_pin
 
@@ -83,40 +82,6 @@ def prepare(output):
     changed = apply_pin(tag, sha)
     with open(output, "a") as stream:
         stream.write(f"new={str(changed).lower()}\ntag={tag}\nsha={sha}\n")
-
-
-def missing_scenarios():
-    """Return the harness catalogue scenarios no Behavior lists; each needs a core PR first.
-
-    A listed scenario without a tier 1 test is unmeasured: the pin bump measures only tested ones.
-    """
-    metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1", "--locked"], text=True,
-    ))
-    clients = [package for package in metadata["packages"]
-               if package["name"] == "wire-client"
-               and package["source"].startswith("git+https://github.com/LyraCoreProject/wire-harness")]
-    if len(clients) != 1:
-        raise ValueError("expected one resolved wire-client package")
-    catalogue = (Path(clients[0]["manifest_path"]).parent / "src/catalogue.rs").read_text()
-    entries = re.findall(r'^\s+Entry\s*\{\s*id:\s*"([a-z0-9_]+)"', catalogue, re.MULTILINE)
-    if not entries or len(entries) != catalogue.count("    Entry {") or len(entries) != len(set(entries)):
-        raise ValueError("could not read the harness scenario catalogue")
-    ledger = set()
-    for path in (ROOT / "conformance/features").glob("*/*.toml"):
-        ledger.update(tomllib.loads(path.read_text())["scenarios"])
-    return sorted(set(entries) - ledger)
-
-
-def check_catalogue(output):
-    missing = missing_scenarios()
-    with open(output, "a") as stream:
-        stream.write(f"missing={str(bool(missing)).lower()}\n")
-    if missing:
-        message = "New harness scenarios need a core PR that lists them in the Feature Ledger: " + ", ".join(missing)
-        print("::warning title=Harness pin proposal blocked::" + message)
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
-            stream.write(f"{message}\n")
 
 
 def signature_changes(before, after):
@@ -237,7 +202,7 @@ def describe(body_path, output):
         "This automated PR advances both pins and regenerates the Tier 1 baseline from the "
         f"tested comparison at `{tag} {sha}`.", "",
         "## What you verified", "",
-        "- All tier 1 scenarios ran against a disposable Shard before and after baseline regeneration.",
+        "- All tier 1 tests ran against a disposable Shard before and after baseline regeneration.",
         "- `./conformance/baseline` regenerated every scenario with a tier 1 test.", "",
         "## Signature changes", "",
     ]
@@ -352,7 +317,7 @@ def checkout_proposal(saved):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("prepare", "catalogue", "proposal", "publish", "checkout"))
+    parser.add_argument("command", choices=("prepare", "proposal", "publish", "checkout"))
     parser.add_argument("--output")
     parser.add_argument("--body")
     parser.add_argument("--saved", type=Path)
@@ -361,8 +326,6 @@ def main():
         parser.error(f"{args.command} requires --output")
     if args.command == "prepare":
         prepare(args.output)
-    elif args.command == "catalogue":
-        check_catalogue(args.output)
     elif args.command == "proposal":
         proposal(args.output)
     elif args.command == "checkout":

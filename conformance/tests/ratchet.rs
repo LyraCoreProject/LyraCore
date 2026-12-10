@@ -6,10 +6,10 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use lyracore_conformance::FeatureLedger;
-use wire_client::catalogue;
 
-// A catalogue scenario without a tier 1 test is unmeasured: the ledger lists it, the baseline does
-// not. `tests/ledger.rs` checks that each listed scenario names the Behavior that lists it.
+// A listed scenario without a tier 1 test is unmeasured and has no baseline entry. `tests/ledger.rs`
+// checks that each listed scenario is in the catalogue and names the Behavior that lists it; the
+// catalogue may hold scenarios no Behavior lists yet.
 #[test]
 fn every_tier1_test_has_one_baseline() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -25,12 +25,6 @@ fn every_tier1_test_has_one_baseline() -> Result<()> {
                 .map(|id| (id.as_str(), behavior.id.as_str()))
         })
         .collect();
-    let catalogue: BTreeSet<_> = catalogue::ENTRIES.iter().map(|entry| entry.id).collect();
-    assert_eq!(
-        listed.keys().copied().collect::<BTreeSet<_>>(),
-        catalogue,
-        "every catalogue scenario is listed by its Behavior"
-    );
     let measured: BTreeMap<_, _> = baseline
         .scenarios
         .iter()

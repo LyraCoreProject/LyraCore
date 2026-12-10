@@ -63,7 +63,7 @@ struct ScoreboardData<'a> {
     counts: &'a counts::Counts,
     spells: &'a spells::SpellCounts,
     tier1: Option<(&'a Path, &'a Report)>,
-    tier1_tests: &'a BTreeSet<String>,
+    measured: &'a BTreeSet<String>,
     audit: Option<(&'a Path, &'a Report)>,
     tier1_head: &'a str,
     audit_head: &'a str,
@@ -71,38 +71,53 @@ struct ScoreboardData<'a> {
     work: &'a [OpenWork],
 }
 
+fn committed_baseline() -> Result<Value> {
+    Ok(serde_json::from_str(include_str!(
+        "../tier1-baseline.json"
+    ))?)
+}
+
+// `tests/ratchet.rs` keeps one baseline entry for each scenario with a tier 1 test, so the baseline
+// names the measured scenarios. A listed scenario without an entry is unmeasured.
+fn measured_scenarios(baseline: &Value) -> Result<BTreeSet<String>> {
+    baseline["scenarios"]
+        .as_array()
+        .context("tier 1 baseline scenarios")?
+        .iter()
+        .map(|entry| {
+            entry["scenario"]
+                .as_str()
+                .map(str::to_owned)
+                .context("tier 1 baseline scenario id")
+        })
+        .collect()
+}
+
+#[cfg(test)]
 fn open_work(
     ledger: &FeatureLedger,
     audit: Option<&Report>,
     tier1: Option<&Report>,
-    tier1_tests: &BTreeSet<String>,
     tier1_head: &str,
     audit_head: &str,
     revision: &str,
 ) -> Result<Vec<OpenWork>> {
-    let baseline = serde_json::from_str(include_str!("../tier1-baseline.json"))?;
     open_work_from(
-        &baseline,
+        &committed_baseline()?,
         ledger,
         audit,
         tier1,
-        tier1_tests,
         tier1_head,
         audit_head,
         revision,
     )
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "tests pass their own baseline and tier 1 tests"
-)]
 fn open_work_from(
     baseline: &Value,
     ledger: &FeatureLedger,
     audit: Option<&Report>,
     tier1: Option<&Report>,
-    tier1_tests: &BTreeSet<String>,
     tier1_head: &str,
     audit_head: &str,
     revision: &str,
@@ -110,9 +125,10 @@ fn open_work_from(
     let baseline_scenarios = baseline["scenarios"]
         .as_array()
         .context("tier 1 baseline scenarios")?;
+    let measured_ids = measured_scenarios(baseline)?;
     let mut work = Vec::new();
     for behavior in ledger.behaviors() {
-        let tier1_state = state(tier1, behavior, tier1_head, revision, Some(tier1_tests))?;
+        let tier1_state = state(tier1, behavior, tier1_head, revision, Some(&measured_ids))?;
         let audit_state = state(audit, behavior, audit_head, revision, None)?;
         let data_gaps = behavior
             .known_gaps
@@ -212,7 +228,7 @@ fn open_work_from(
         let unmeasured = behavior
             .scenarios
             .iter()
-            .find(|id| !tier1_tests.contains(*id));
+            .find(|id| !measured_ids.contains(*id));
         let next_command = match reproduce_with {
             Some("audit") if kind == "evidence_refresh" => audit_command()?,
             Some("audit") => format!(
@@ -317,14 +333,14 @@ fn tier_summary(
     report: Option<&Report>,
     head: &str,
     revision: &str,
-    tier1_tests: Option<&BTreeSet<String>>,
+    measured: Option<&BTreeSet<String>>,
 ) -> Result<TierSummary> {
     let mut states = BTreeMap::new();
     let mut pass = 0;
     let mut rule_signatures = 0;
     let mut data_signatures = 0;
     for behavior in ledger.behaviors() {
-        let state = state(report, behavior, head, revision, tier1_tests)?;
+        let state = state(report, behavior, head, revision, measured)?;
         pass += usize::from(state.is_match());
         let kind = state_json(&state)["state"]
             .as_str()
@@ -383,7 +399,7 @@ fn scoreboard_summary(data: &ScoreboardData<'_>) -> Result<ScoreboardSummary> {
             data.tier1.map(|(_, report)| report),
             data.tier1_head,
             data.revision,
-            Some(data.tier1_tests),
+            Some(data.measured),
         )?,
         audit: tier_summary(
             data.ledger,
@@ -490,7 +506,7 @@ fn scoreboard_json(data: &ScoreboardData<'_>) -> Result<Value> {
         counts,
         spells,
         tier1,
-        tier1_tests,
+        measured,
         audit,
         tier1_head,
         audit_head,
@@ -510,7 +526,7 @@ fn scoreboard_json(data: &ScoreboardData<'_>) -> Result<Value> {
             "system": behavior.system, "scenarios": behavior.scenarios,
             "scope_verification": behavior.scope_verification,
             "dependencies": behavior.dependencies, "required_rungs": behavior.required_rungs,
-            "tier1": state_json(&state(tier1.map(|(_, report)| report), behavior, tier1_head, revision, Some(*tier1_tests))?),
+            "tier1": state_json(&state(tier1.map(|(_, report)| report), behavior, tier1_head, revision, Some(*measured))?),
             "audit": state_json(&state(audit.map(|(_, report)| report), behavior, audit_head, revision, None)?),
             "real_client": real_client, "claimed_opcodes": claimed.len(),
             "unavailable": claimed.intersection(&counts.unavailable).count(),
@@ -585,14 +601,14 @@ fn unclaimed_requests(ledger: &FeatureLedger, counts: &counts::Counts) -> Result
         .collect())
 }
 
-// `tier1_tests` is Some for tier 1. A Behavior that lists a scenario without a tier 1 test cannot
-// complete tier 1 evidence, so it shows `unmeasured` where it would show `not run`.
+// `measured` is Some for tier 1. A Behavior that lists an unmeasured scenario cannot pass tier 1,
+// whatever the report holds; only a stale result or a measured failure still shows.
 fn state(
     report: Option<&Report>,
     behavior: &Behavior,
     head: &str,
     revision: &str,
-    tier1_tests: Option<&BTreeSet<String>>,
+    measured: Option<&BTreeSet<String>>,
 ) -> Result<State> {
     let state = match report {
         Some(report) => report.state(behavior, head, revision)?,
@@ -600,12 +616,19 @@ fn state(
         None => State::NotRun,
     };
     let unmeasured =
-        tier1_tests.is_some_and(|tests| behavior.scenarios.iter().any(|id| !tests.contains(id)));
-    Ok(if unmeasured && state == State::NotRun {
-        State::Unmeasured
-    } else {
-        state
-    })
+        measured.is_some_and(|ids| behavior.scenarios.iter().any(|id| !ids.contains(id)));
+    Ok(
+        if unmeasured
+            && !matches!(
+                state,
+                State::Different(_) | State::PropertyViolations(..) | State::Stale
+            )
+        {
+            State::Unmeasured
+        } else {
+            state
+        },
+    )
 }
 
 fn provenance(path: &Path, report: &Report) {
@@ -673,7 +696,8 @@ fn main() -> Result<()> {
     let head = head.trim();
     let revision = lyracore_conformance::harness_pin().revision;
     let ledger = FeatureLedger::load(&root.join("conformance/features"))?;
-    let tier1_tests = lyracore_conformance::tier1_scenarios(root)?;
+    let baseline = committed_baseline()?;
+    let measured = measured_scenarios(&baseline)?;
     let catalogue = wire_client::catalogue::ENTRIES
         .iter()
         .map(|entry| wire_client::catalogue::get(entry.id))
@@ -726,11 +750,11 @@ fn main() -> Result<()> {
         _ => head,
     };
     let spells = spells::read(root, vmangos_path.as_deref())?;
-    let work = open_work(
+    let work = open_work_from(
+        &baseline,
         &ledger,
         audit,
         tier1.as_ref(),
-        &tier1_tests,
         tier1_head,
         audit_head,
         revision,
@@ -740,7 +764,7 @@ fn main() -> Result<()> {
         counts: &counts,
         spells: &spells,
         tier1: tier1.as_ref().map(|report| (tier1_path.as_path(), report)),
-        tier1_tests: &tier1_tests,
+        measured: &measured,
         audit: audit_evidence
             .as_ref()
             .map(|(path, report)| (path.as_path(), report)),
@@ -768,7 +792,7 @@ fn print_text(data: &ScoreboardData<'_>) -> Result<()> {
         ledger,
         counts,
         spells,
-        tier1_tests,
+        measured,
         tier1_head,
         audit_head,
         revision,
@@ -819,7 +843,7 @@ fn print_text(data: &ScoreboardData<'_>) -> Result<()> {
         let claimed = requests(behaviors)?;
         let tier1_pass = behaviors
             .iter()
-            .map(|behavior| state(tier1, behavior, tier1_head, revision, Some(*tier1_tests)))
+            .map(|behavior| state(tier1, behavior, tier1_head, revision, Some(*measured)))
             .collect::<Result<Vec<_>>>()?
             .iter()
             .filter(|state| state.is_match())
@@ -861,7 +885,7 @@ fn print_text(data: &ScoreboardData<'_>) -> Result<()> {
             println!(
                 "| {system} / {} | {} | {} | {real_client} | {} | {} | {} |",
                 behavior.id,
-                state(tier1, behavior, tier1_head, revision, Some(*tier1_tests))?,
+                state(tier1, behavior, tier1_head, revision, Some(*measured))?,
                 state(audit, behavior, audit_head, revision, None)?,
                 claimed.len(),
                 claimed.intersection(&counts.unavailable).count(),
@@ -919,18 +943,6 @@ fn protocol_coverage_exposes_unclaimed_requests_and_rejects_overlap() -> Result<
     counts.out_of_scope.insert(0x0050);
     assert!(unclaimed_requests(&ledger, &counts).is_err());
     Ok(())
-}
-
-#[cfg(test)]
-fn tier1_tests() -> BTreeSet<String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    lyracore_conformance::tier1_scenarios(root.parent().unwrap()).unwrap()
-}
-
-// The synthetic `branch` Behavior lists one scenario, `branch`, which has a tier 1 test.
-#[cfg(test)]
-fn synthetic_tests() -> BTreeSet<String> {
-    BTreeSet::from(["branch".to_owned()])
 }
 
 #[cfg(test)]
@@ -1005,15 +1017,7 @@ status = "unverified"
 #[test]
 fn open_work_ranks_synthetic_ledger_deterministically() -> Result<()> {
     let ledger = synthetic_ledger();
-    let work = open_work(
-        &ledger,
-        None,
-        None,
-        &synthetic_tests(),
-        "head",
-        "head",
-        "pin",
-    )?;
+    let work = open_work(&ledger, None, None, "head", "head", "pin")?;
     assert_eq!(
         work.iter()
             .map(|item| item.behavior.as_str())
@@ -1023,7 +1027,7 @@ fn open_work_ranks_synthetic_ledger_deterministically() -> Result<()> {
     assert_eq!(work[0].dependents, 2);
     assert_eq!(work[1].kind, "implementer");
     assert_eq!(work[1].next_command, "./conformance/run branch");
-    assert!(work[1].prerequisites.is_empty());
+    assert!(work[1].prerequisites[0].contains("module/tests/conformance/tier1.rs"));
     assert_eq!(work[2].kind, "scenario_author");
     assert_eq!(work[5].open_signatures_or_gaps, 1);
     Ok(())
@@ -1033,7 +1037,7 @@ fn open_work_ranks_synthetic_ledger_deterministically() -> Result<()> {
 fn unverified_request_scope_follows_established_work_before_evidence_refresh() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let ledger = FeatureLedger::load(&root.join("features"))?;
-    let work = open_work(&ledger, None, None, &tier1_tests(), "head", "head", "pin")?;
+    let work = open_work(&ledger, None, None, "head", "head", "pin")?;
     let position = |id| work.iter().position(|item| item.behavior == id).unwrap();
     assert!(position("direct_trade") < position("debug_motion_controls"));
     assert!(position("cast_and_interrupt") < position("debug_motion_controls"));
@@ -1058,7 +1062,7 @@ fn audit_name_skips_existing_report_parts() -> Result<()> {
 
 #[cfg(test)]
 fn clean_baseline() -> Result<Value> {
-    let mut baseline: Value = serde_json::from_str(include_str!("../tier1-baseline.json"))?;
+    let mut baseline = committed_baseline()?;
     for scenario in baseline["scenarios"].as_array_mut().unwrap() {
         scenario["rule"] = json!([]);
     }
@@ -1068,17 +1072,8 @@ fn clean_baseline() -> Result<Value> {
 #[test]
 fn clean_baseline_without_report_requests_audit() -> Result<()> {
     let ledger = synthetic_ledger();
-    let baseline = json!({"scenarios": [{"behavior": "branch", "rule": []}]});
-    let work = open_work_from(
-        &baseline,
-        &ledger,
-        None,
-        None,
-        &synthetic_tests(),
-        "head",
-        "head",
-        "pin",
-    )?;
+    let baseline = json!({"scenarios": [{"scenario": "branch", "behavior": "branch", "rule": []}]});
+    let work = open_work_from(&baseline, &ledger, None, None, "head", "head", "pin")?;
     let item = work.iter().find(|item| item.behavior == "branch").unwrap();
     assert_eq!(item.kind, "evidence_refresh");
     assert!(item.next_command.starts_with("./conformance/audit --date "));
@@ -1103,7 +1098,6 @@ fn clean_tier1_with_stale_audit_requests_evidence_refresh() -> Result<()> {
         &ledger,
         Some(&audit),
         Some(&tier1),
-        &tier1_tests(),
         &tier1.core_commit,
         "stale-head",
         &tier1.harness_revision,
@@ -1147,7 +1141,6 @@ fn clean_tier1_with_stale_audit_requests_evidence_refresh() -> Result<()> {
         &ledger,
         Some(&audit),
         None,
-        &tier1_tests(),
         &tier1.core_commit,
         "stale-head",
         &tier1.harness_revision,
@@ -1165,7 +1158,6 @@ fn clean_tier1_with_stale_audit_requests_evidence_refresh() -> Result<()> {
         &ledger,
         None,
         Some(&tier1),
-        &tier1_tests(),
         &tier1.core_commit,
         &tier1.core_commit,
         &tier1.harness_revision,
@@ -1223,7 +1215,6 @@ fn clean_tier1_with_audit_difference_reproduces_with_audit() -> Result<()> {
         &ledger,
         Some(&audit),
         Some(&tier1),
-        &tier1_tests(),
         &tier1.core_commit,
         &audit.core_commit,
         &tier1.harness_revision,
@@ -1266,21 +1257,13 @@ fn json_reports_behavior_evidence_and_scenario_coverage() -> Result<()> {
         expected: Some("missing".into()),
         classes: Vec::new(),
     };
-    let work = open_work(
-        &ledger,
-        None,
-        None,
-        &synthetic_tests(),
-        "head",
-        "head",
-        "pin",
-    )?;
+    let work = open_work(&ledger, None, None, "head", "head", "pin")?;
     let output = scoreboard_json(&ScoreboardData {
         ledger: &ledger,
         counts: &counts,
         spells: &spells,
         tier1: None,
-        tier1_tests: &synthetic_tests(),
+        measured: &BTreeSet::new(),
         audit: None,
         tier1_head: "head",
         audit_head: "head",
@@ -1289,7 +1272,7 @@ fn json_reports_behavior_evidence_and_scenario_coverage() -> Result<()> {
     })?;
     assert_eq!(output["summary"]["tier1"]["evidence"], "absent");
     assert_eq!(output["summary"]["tier1"]["pass"], 0);
-    assert_eq!(output["summary"]["tier1"]["states"]["not_run"], 1);
+    assert_eq!(output["summary"]["tier1"]["states"]["unmeasured"], 1);
     assert_eq!(output["summary"]["tier1"]["rule_signatures"], Value::Null);
     assert_eq!(output["schema_version"], 1);
     assert_eq!(
@@ -1303,7 +1286,10 @@ fn json_reports_behavior_evidence_and_scenario_coverage() -> Result<()> {
     );
     assert_eq!(output["systems"]["sample"]["with_scenario"], 1);
     assert_eq!(output["systems"]["sample"]["without_scenario"], 5);
-    assert_eq!(output["behaviors"]["branch"]["tier1"]["state"], "not_run");
+    assert_eq!(
+        output["behaviors"]["branch"]["tier1"]["state"],
+        "unmeasured"
+    );
     assert_eq!(output["behaviors"]["root"]["tier1"]["state"], "no_scenario");
     assert_eq!(
         output["behaviors"]["branch"]["required_rungs"],
@@ -1347,7 +1333,13 @@ fn measured_connection() -> Result<(FeatureLedger, Report)> {
 #[test]
 fn summary_separates_partial_evidence_from_measured_passes() -> Result<()> {
     let (ledger, report) = measured_connection()?;
-    let summary = tier_summary(&ledger, Some(&report), "head", "pin", Some(&tier1_tests()))?;
+    let summary = tier_summary(
+        &ledger,
+        Some(&report),
+        "head",
+        "pin",
+        Some(&measured_scenarios(&committed_baseline()?)?),
+    )?;
     assert_eq!(summary.evidence, "present");
     assert_eq!(summary.pass, 1);
     assert_eq!(summary.scenarios_recorded, 1);
@@ -1371,7 +1363,13 @@ fn summary_keeps_recorded_signatures_when_evidence_is_stale() -> Result<()> {
     data_difference["classification"] = json!("data");
     report.scenarios[0].comparison.differences =
         serde_json::from_value(json!([difference, difference, data_difference,]))?;
-    let summary = tier_summary(&ledger, Some(&report), "head", "pin", Some(&tier1_tests()))?;
+    let summary = tier_summary(
+        &ledger,
+        Some(&report),
+        "head",
+        "pin",
+        Some(&measured_scenarios(&committed_baseline()?)?),
+    )?;
     assert_eq!(summary.pass, 0);
     assert_eq!(summary.states["different"], 1);
     assert_eq!(summary.rule_signatures, Some(1));
@@ -1381,7 +1379,7 @@ fn summary_keeps_recorded_signatures_when_evidence_is_stale() -> Result<()> {
         Some(&report),
         "new-head",
         "pin",
-        Some(&tier1_tests()),
+        Some(&measured_scenarios(&committed_baseline()?)?),
     )?;
     assert_eq!(stale.pass, 0);
     assert_eq!(stale.states["stale"], 2);
@@ -1392,24 +1390,22 @@ fn summary_keeps_recorded_signatures_when_evidence_is_stale() -> Result<()> {
 
 #[test]
 fn unmeasured_scenario_is_never_a_pass() -> Result<()> {
+    // The report matches connection_identity, but without a baseline entry it is unmeasured.
     let (ledger, report) = measured_connection()?;
-    let tested = BTreeSet::from(["connection_identity".to_owned()]);
-    let summary = tier_summary(&ledger, Some(&report), "head", "pin", Some(&tested))?;
-    assert_eq!(summary.pass, 1);
-    assert_eq!(summary.states["match"], 1);
-    assert_eq!(summary.states["unmeasured"], 1);
-    let ledger = synthetic_ledger();
-    let baseline = json!({"scenarios": [{"behavior": "branch", "rule": []}]});
-    let work = open_work_from(
-        &baseline,
+    let summary = tier_summary(
         &ledger,
-        None,
-        None,
-        &BTreeSet::new(),
-        "head",
+        Some(&report),
         "head",
         "pin",
+        Some(&BTreeSet::new()),
     )?;
+    assert_eq!(summary.pass, 0);
+    assert_eq!(summary.states["unmeasured"], 2);
+    // `branch` has a clean measured scenario and an unmeasured one: wire tier 1, not refresh.
+    let ledger = synthetic_ledger();
+    let baseline =
+        json!({"scenarios": [{"scenario": "branch_measured", "behavior": "branch", "rule": []}]});
+    let work = open_work_from(&baseline, &ledger, None, None, "head", "head", "pin")?;
     let branch = work.iter().find(|item| item.behavior == "branch").unwrap();
     assert_eq!(branch.kind, "implementer");
     assert_eq!(branch.next_command, "./conformance/run branch");
@@ -1440,7 +1436,7 @@ fn json_keeps_committed_audit_evidence() -> Result<()> {
         counts: &counts,
         spells: &spells,
         tier1: None,
-        tier1_tests: &tier1_tests(),
+        measured: &measured_scenarios(&committed_baseline()?)?,
         audit: Some((&path, &report)),
         tier1_head: "head",
         audit_head: "head",
@@ -1541,7 +1537,7 @@ fn external_report_with_canonical_predecessor_link_passes() -> Result<()> {
 fn importer_gaps_have_their_own_work_instead_of_scenario_rank() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let ledger = FeatureLedger::load(&root.join("features"))?;
-    let work = open_work(&ledger, None, None, &tier1_tests(), "head", "head", "pin")?;
+    let work = open_work(&ledger, None, None, "head", "head", "pin")?;
     let mut imports = 0;
     for behavior in ledger.behaviors() {
         let data_gaps = behavior

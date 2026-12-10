@@ -531,7 +531,11 @@ fn replay_fixture(path: &Path) -> Result<(FeatureLedger, Report)> {
     std::fs::create_dir_all(path.with_extension("traces"))?;
     let (ledger, mut value) = audit_example();
     let mut scenarios = Vec::new();
-    for entry in wire_client::catalogue::ENTRIES {
+    let listed = ledger.scenario_ids();
+    for entry in wire_client::catalogue::ENTRIES
+        .iter()
+        .filter(|entry| listed.contains(entry.id))
+    {
         let golden = wire_client::catalogue::get(entry.id)?;
         let mut comparisons = Vec::new();
         let mut digests = Vec::new();

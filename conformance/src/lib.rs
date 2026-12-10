@@ -95,6 +95,15 @@ impl FeatureLedger {
         &self.behaviors
     }
 
+    /// Returns every scenario id a Behavior lists. The harness catalogue can hold more: an
+    /// automated pin bump lands new scenarios before a ledger PR lists them.
+    pub fn scenario_ids(&self) -> BTreeSet<&str> {
+        self.behaviors
+            .iter()
+            .flat_map(|behavior| behavior.scenarios.iter().map(String::as_str))
+            .collect()
+    }
+
     pub fn validate_scenarios<'a>(
         &self,
         scenarios: impl IntoIterator<Item = (&'a str, &'a str)>,

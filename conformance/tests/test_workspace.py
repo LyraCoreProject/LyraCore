@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from conformance.workspace import check_spacetime_version, harness_pin
+from conformance.workspace import check_spacetime_version, harness_pin, tier1_scenarios
 
 
 class SpacetimeVersionTests(unittest.TestCase):
@@ -31,6 +31,19 @@ class SpacetimeVersionTests(unittest.TestCase):
                 with patch("subprocess.run", **options):
                     with self.assertRaisesRegex(RuntimeError, "required .*version install"):
                         check_spacetime_version(root)
+
+
+class Tier1ScenarioTests(unittest.TestCase):
+    def test_only_lines_that_start_with_fn_name_a_tier1_test(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tests = root / "module/tests/conformance/tier1.rs"
+            tests.parent.mkdir(parents=True)
+            tests.write_text("    fn kept_matches_its_golden_trace() =\n"
+                             "// fn commented_matches_its_golden_trace() =\n"
+                             "pub fn public_matches_its_golden_trace() {}\n"
+                             "#[test] fn inline_matches_its_golden_trace() {}\n")
+            self.assertEqual(tier1_scenarios(root), {"kept"})
 
 
 class HarnessPinTests(unittest.TestCase):

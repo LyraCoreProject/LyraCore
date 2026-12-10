@@ -73,16 +73,23 @@ Maintain the Behavior TOML files, inventory and scope decisions by hand. New ent
 workspace pin, `dev smoke` and every consumer on that one revision, and refuses Cargo or `.cargo`
 overrides of `wire-client`. No local harness checkout is read and no catalogue check can skip.
 
-Every scenario reference must exist in that catalogue and name the Behavior that lists it, and
-every catalogue scenario must be listed by its Behavior.
+Every scenario reference must exist in that catalogue and name the Behavior that lists it. The
+catalogue can hold scenarios no Behavior lists yet; the scoreboard and the Conformance Audit ignore
+them until a Behavior lists them.
 
-A scenario has a tier 1 test when `module/tests/conformance/tier1.rs` defines
-`fn <scenario>_matches_its_golden_trace`; those lines are the one list of measured scenarios. A
+A scenario has a tier 1 test when a line of `module/tests/conformance/tier1.rs` starts with
+`fn <scenario>_matches_its_golden_trace(`; those lines are the one list of tested scenarios. A
 listed scenario without one is unmeasured: it has no Tier 1 baseline entry, pin bumps and baseline
 regeneration skip it, and the scoreboard shows its Behavior's tier 1 state as `unmeasured`, never a
-pass. A scenario batch can therefore land as a harness PR plus a ledger-only core PR that bumps the
-pin and adds `scenarios` and `known_gaps`; the implementation batch adds the tier 1 test and baseline
-entry. A Behavior is done only with no unmeasured scenario.
+pass. A Behavior is done only with no unmeasured scenario.
+
+The pin moves only through the [automated pin proposal](#automated-harness-pin-proposals), or through
+a PR that also runs every tier 1 test and regenerates the Tier 1 baseline: each entry records the
+harness revision it was measured at, and the tier 1 tests refuse an entry from another revision. A
+scenario batch therefore lands as a harness PR, then the automated pin proposal, then a ledger-only
+core PR. That core PR changes only Feature Ledger TOMLs (`scenarios` and `known_gaps`), never
+`.wire-harness-rev`, `Cargo.lock` or the baseline. The implementation batch adds each tier 1 test and
+its baseline entry.
 
 Run tier 1 with the disposable Shard commands in [testing](../docs/testing.md#conformance).
 The tier 1 runner supports schema 3 single-Character scenarios and schema 4 named-Character
@@ -92,7 +99,8 @@ Reconnecting a Character keeps its GUID.
 
 The committed `tier1-baseline.json` holds the sorted rule and data signature sets for every
 scenario with a tier 1 test, and for no other. Each entry names a catalogue scenario and its
-Behavior. `tests/ratchet.rs` checks both. A signature is the rule, receiving Character when named, checkpoint, stream,
+Behavior. `tests/ratchet.rs` checks both, and the scoreboard reads the measured scenarios from
+these entries. A signature is the rule, receiving Character when named, checkpoint, stream,
 opcode and field path. It holds no reason or packet values. The durable test requires exact set
 equality, including when a difference disappears. After one scenario changes,
 use `./conformance/baseline <scenario>`. It runs only that scenario's tier 1 test and replaces or
@@ -107,9 +115,11 @@ The `Conformance ratchet` job (`.github/workflows/conformance-ratchet.yml`) comp
 baseline with its merge base. For a scenario with unchanged `scenario_sha256` and
 `harness_revision`, any added rule signature fails, even if another signature was removed.
 New scenarios and changed scenario hashes or harness revisions are new measurements and pass.
+A removed scenario entry (an unwired tier 1 test) drops its recorded signatures, so it fails like an
+added signature.
 
-A maintainer can apply the PR label `conformance-accept-signature` to accept a deliberate addition.
-Keep its reason and added signatures in the PR.
+A maintainer can apply the PR label `conformance-accept-signature` to accept a deliberate addition
+or removal. Keep its reason and the changed signatures or scenarios in the PR.
 
 ### Global tier 1 properties
 
@@ -144,10 +154,8 @@ regenerates the pin, `Cargo.lock` and the Tier 1 baseline, and opens or updates 
 `ci/auto-harness-pin` PR. It never merges. Signature changes add the `ready-for-human` label.
 Comparisons run without a credential; a separate runner holds `HARNESS_PIN_TOKEN`.
 
-The proposal measures only scenarios with a tier 1 test. If the harness catalogue adds a scenario no
-Behavior lists, the workflow names it in its run summary and opens no PR. The scenario author then
-makes one core PR that advances the pin and `wire-client` revision, updates `Cargo.lock` and adds
-the scenario to its Behavior's `scenarios`, leaving it unmeasured.
+The proposal measures only scenarios with a tier 1 test. It also lands catalogue scenarios that no
+Behavior lists yet; a later ledger-only core PR lists them, unmeasured.
 `HARNESS_PIN_TOKEN` is a fine-grained personal access token scoped only to this repository, with
 Contents and Pull requests read and write. A PR opened with the default `GITHUB_TOKEN` can leave its
 checks waiting for approval; the token lets them run.
