@@ -145,10 +145,13 @@ fn grant_reputation(shard: &Standalone, guid: u64, faction_id: u32, amount: i32)
     );
 }
 
-fn set_at_war(connection: &mut lyracore_test_support::ReducerConnection, index: u32) {
+fn set_at_war(
+    connection: &mut lyracore_test_support::ReducerConnection,
+    index: u32,
+) -> Vec<(u16, Vec<u8>)> {
     let mut body = index.to_le_bytes().to_vec();
     body.push(1);
-    request(connection, CMSG_SET_FACTION_ATWAR, body);
+    request(connection, CMSG_SET_FACTION_ATWAR, body)
 }
 
 #[test]
@@ -190,8 +193,14 @@ fn a_peace_forced_faction_cannot_be_set_at_war() {
     insert_faction(&shard, 5_120_812, 55, [0, VISIBLE]);
 
     set_at_war(&mut connection, 54);
-    set_at_war(&mut connection, 55);
+    let declared = set_at_war(&mut connection, 55);
 
+    assert!(
+        declared
+            .iter()
+            .all(|(opcode, _)| *opcode != SMSG_SET_FACTION_STANDING),
+        "the client shows the war itself: {declared:?}"
+    );
     let at_war = shard.query_rows(&format!(
         "SELECT faction_id FROM game_player_reputation WHERE character_guid = {guid} AND at_war = true"
     ));

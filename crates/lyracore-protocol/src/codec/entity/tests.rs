@@ -207,8 +207,7 @@ fn character_create_restores_the_private_watched_faction() {
 
 #[test]
 fn set_faction_standing_raw_sends_the_rep_index_not_the_faction_id() {
-    let (opcode, body) =
-        build_set_faction_standing_raw(19, 500).expect("a valid rep-index always builds");
+    let (opcode, body) = build_set_faction_standing_raw(&[(19, 500)]);
     assert_eq!(opcode, 0x0124);
     assert_eq!(
         body.len(),
@@ -230,11 +229,21 @@ fn set_faction_standing_raw_sends_the_rep_index_not_the_faction_id() {
         500,
         "standing survives"
     );
-    let (_, neg) = build_set_faction_standing_raw(19, -42000).unwrap();
+    let (_, neg) = build_set_faction_standing_raw(&[(19, -42000)]);
     assert_eq!(
         u32::from_le_bytes(neg[8..12].try_into().unwrap()) as i32,
         -42000
     );
+}
+
+#[test]
+fn set_faction_standing_raw_lists_every_faction_in_the_order_given() {
+    let (_, body) = build_set_faction_standing_raw(&[(21, 100), (18, -25)]);
+    let expected: Vec<u8> = [2, 21, 100, 18, -25]
+        .into_iter()
+        .flat_map(i32::to_le_bytes)
+        .collect();
+    assert_eq!(body, expected, "count, then each index and standing");
 }
 
 #[test]
