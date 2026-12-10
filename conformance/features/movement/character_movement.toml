@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,6 +17,26 @@ symbol = "WorldSession::HandleMovementOpcodes"
 
 [real_client]
 status = "unverified"
+
+[[tests]]
+path = "module/src/world.rs"
+function = "fall_damage_curve"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/character_damage_death.rs"
+function = "safe_fall_takes_its_yards_off_the_height_of_a_fall"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/character_damage_death.rs"
+function = "a_slow_falling_character_takes_no_fall_damage"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "feline_grace_shortens_a_fall_only_in_cat_form"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Stock-client use of MSG_MOVE_TELEPORT, CMSG_MOVE_START_SWIM_CHEAT, CMSG_MOVE_STOP_SWIM_CHEAT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
@@ -33,7 +52,20 @@ symbol = "refresh"
 evidence = "Source reading, not measured. At d9173eca, MovementHandler.cpp WorldSession::HandleMovementOpcodes returns without relaying when GetConfirmedMover() finds no mover or the mover's movespline is not Finalized(), which a fear or confuse keeps running. LyraCore: refresh withdraws the permit through free_mover, which asks spell::is_movement_blocked, and modifiers::holds_in_place matches only stun, root and polymorph; a charmed or possessed Character has no mover of its own and loses the permit. Found in PR 1444."
 
 [[known_gaps]]
-description = "A Character with a Safe Fall Aura takes the fall damage of the full height. vmangos takes the sum of the Character's SPELL_AURA_SAFE_FALL amounts off the fall height before it computes the damage, 17 yd for Safe Fall (1860) and for Feline Grace (20719) in Cat Form. Both are trainer-taught passives whose Aura the Character now holds; 5 spells carry the aura."
+description = "Fall damage takes its height from the client's fall time, which counts a jump's rise as falling. vmangos takes the difference between the highest height reported in the fall and the landing height. A jump off a 15 yd ledge is computed as 28.7 yd and costs 27 percent of maximum health, where vmangos takes under 6."
 path = "module/src/world.rs"
 symbol = "fall_damage"
-evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::HandleFall (20842-20850) computes 0.018 * (zDiff - GetTotalAuraModifier(SPELL_AURA_SAFE_FALL)) - 0.2426, and SpellAuras.cpp HandleAuraSafeFall does nothing else. The importer keeps aura 144 as an A_FLAG; world::fall_damage reads only the fall time and the maximum health. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, highest build <= 5875: 5 spells with aura 144, effectBasePoints1 16 for 1860 and 20719."
+evidence = "Source reading and arithmetic, not measured. At d9173eca, Player.cpp Player::UpdateFallInformationIfNeed keeps the highest z of a falling Character and Player::HandleFall subtracts the landing z. A jump rises at 7.958 yd/s (MovementHandler.cpp), so under 19.29 yd/s2 it tops out 1.64 yd up after 0.41 s, and the ground 15 yd below the takeoff is reached at 1.73 s."
+
+[[known_gaps]]
+description = "A Slow Fall or Hover that ends in the air may leave its whole fall time to count as free fall. vmangos counts the height only from where the slow fall ended. If the 1.12 client keeps its fall time, a Character whose Slow Fall (130) is cancelled or dispelled 2 yd above the ground after 8 s lands with a computed height of about 617 yd and dies, where vmangos does no damage. 14 spells carry SPELL_AURA_FEATHER_FALL and 4 carry SPELL_AURA_HOVER."
+path = "module/src/world.rs"
+symbol = "landing_damage"
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::UpdateFallInformationIfNeed (20798-20812) clears the fall start on every packet with MOVEFLAG_HOVER or MOVEFLAG_SAFE_FALL. LyraCore reads the Feather Fall and Hover Auras held at the landing and the client's fall time. Whether the 1.12 client restarts its fall time when Feather Fall ends is not verified. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, highest build <= 5875: 14 spells with aura 105, 4 with aura 106."
+needs_real_client = true
+
+[[known_gaps]]
+description = "No Aura that changes physical damage taken scales fall damage, so Shield Wall (871) and Defensive Stance (7376) lower it for nobody. vmangos multiplies fall damage by the Character's SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN Auras for the physical school; 34 spells carry that aura for it."
+path = "module/src/world.rs"
+symbol = "landing_damage"
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::HandleFall multiplies by GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, SPELL_SCHOOL_MASK_NORMAL). LyraCore applies A_MOD_DAMAGE_TAKEN in spell/bonuses.rs, which environmental damage does not reach. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, highest build <= 5875: 34 spells with aura 87 and misc value bit 1."
