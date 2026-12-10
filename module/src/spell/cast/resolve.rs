@@ -318,6 +318,8 @@ pub(crate) enum CastOrigin {
         source_spell: u32,
         periodic: bool,
         raising_spell: u32,
+        /// vmangos `m_triggeredByAuraBasePoints`, which the triggered spell's first effect adds.
+        added_points: i32,
     },
     DeadCreatureCallbackTriggered,
     ChanceOnHit,
@@ -338,6 +340,13 @@ impl CastOrigin {
                 | Self::Unseen
                 | Self::Trap
         )
+    }
+
+    fn added_points(self, effect_index: u8) -> i32 {
+        match self {
+            Self::AuraTriggered { added_points, .. } if effect_index == 0 => added_points,
+            _ => 0,
+        }
     }
 
     /// Whether the cast's hits raise no procs, as a Triggered Cast's hits; a trap's that can
@@ -1190,7 +1199,7 @@ fn run_spell_effects(
                 hdr.spell_level,
                 hdr.max_level,
                 draw,
-            );
+            ) + origin.added_points(e.effect_index);
             if ground_area::places_area(e) {
                 if targets.may_reach(caster_guid) {
                     ground_area::place(ctx, e, hdr, caster_guid, target_guid, points, dest);
@@ -1764,6 +1773,28 @@ pub(crate) fn cast_aura_triggered(
             source_spell,
             periodic: false,
             raising_spell,
+            added_points: 0,
+        },
+    )
+}
+
+/// A Judgement's reward, which the attacker casts on itself with the Judgement Aura's amount added.
+pub(crate) fn cast_judgement_reward(
+    ctx: &ReducerContext,
+    judgement: &crate::Aura,
+    attacker_guid: u64,
+    reward: u32,
+    level: u8,
+    raising_spell: u32,
+) -> Result<(), CastGateRefusal> {
+    cast_aura_trigger(
+        ctx,
+        &CastRequest::new(attacker_guid, reward, level, attacker_guid),
+        CastOrigin::AuraTriggered {
+            source_spell: judgement.spell_id,
+            periodic: false,
+            raising_spell,
+            added_points: judgement.amount,
         },
     )
 }
@@ -1784,6 +1815,7 @@ pub(crate) fn cast_periodic_trigger(
             source_spell,
             periodic: true,
             raising_spell: 0,
+            added_points: 0,
         },
     )
 }
@@ -4278,6 +4310,7 @@ mod launch_packet_tests {
             source_spell: 13810,
             periodic: true,
             raising_spell: 0,
+            added_points: 0,
         }
     }
 
@@ -4309,6 +4342,7 @@ mod launch_packet_tests {
             source_spell: 13810,
             periodic: false,
             raising_spell: 0,
+            added_points: 0,
         };
         assert!(proc.sends_launch(&dummy));
         assert!(CastOrigin::Triggered.sends_launch(&dummy));

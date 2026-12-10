@@ -12,6 +12,11 @@ const SEAL_FAMILY_FLAGS: u64 = 0x0000_0200 | 0x0200_0000 | 0x0800_0000;
 const CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS: u64 = 0x0000_0400;
 // vmangos reads a Seal's Judgement from its third effect, EFFECT_INDEX_2.
 const JUDGEMENT_EFFECT_INDEX: u8 = 2;
+// The spells vmangos gives spell_paladin_judgement_of_light_proc_aura.
+const JUDGEMENTS_OF_LIGHT: [u32; 5] = [20185, 20344, 20345, 20346, 25751];
+// Redemption Armor's two-piece bonus, and the health it adds to each Judgement of Light heal.
+const REDEMPTION_JUDGEMENT_OF_LIGHT: u32 = 28775;
+const REDEMPTION_HEAL_BONUS: i32 = 20;
 
 /// vmangos `Spell::EffectScriptEffect`: Judgement ends the Seal and casts the spell it names.
 pub(super) fn cast_seal_judgement(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
@@ -55,6 +60,22 @@ pub(super) fn is_seal(hdr: &Spell) -> bool {
 pub(super) fn is_judgement_of_righteousness(hdr: &Spell) -> bool {
     hdr.family_name == SPELL_FAMILY_PALADIN
         && hdr.family_flags & CF_PALADIN_JUDGEMENT_OF_RIGHTEOUSNESS != 0
+}
+
+/// vmangos `PaladinJudgementOfLightProcAuraScript`: the Aura keeps the heal bonus it landed with.
+pub(super) fn light_bonus_points(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    caster_guid: u64,
+    points: i32,
+) -> i32 {
+    if JUDGEMENTS_OF_LIGHT.contains(&hdr.spell_id)
+        && crate::spell::has_aura(ctx, caster_guid, REDEMPTION_JUDGEMENT_OF_LIGHT)
+    {
+        REDEMPTION_HEAL_BONUS
+    } else {
+        points
+    }
 }
 
 /// The Judgement spell a Seal names, vmangos `CalculateSimpleValue(EFFECT_INDEX_2)` above 1.

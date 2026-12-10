@@ -992,6 +992,7 @@ pub(crate) fn aura_points(
     caster_guid: u64,
     points: i32,
 ) -> i32 {
+    let points = super::judgement::light_bonus_points(ctx, hdr, caster_guid, points);
     let points = if e.p0_kind == lyracore_shared::spell::taxonomy::P_COMBAT_PERCENT {
         points.saturating_mul(100)
     } else {
@@ -1338,6 +1339,7 @@ pub(crate) fn place_aura(
     }
     crate::spell::immunity_purge::purge_on_land(ctx, hdr, e, target_guid);
     crate::spell::break_auras_on_aura_landed(ctx, hdr, e, target_guid);
+    crate::creatures::tick::end_rout_on_landing(ctx, e, target_guid);
     if e.kind == lyracore_shared::spell::taxonomy::A_SHAPESHIFT {
         let form_id = e.p0.max(0) as u32;
         if refreshing {
@@ -1754,6 +1756,7 @@ pub(super) fn roll_spell_damage(
     let scaled = bonuses::spell_damage_done_float(ctx, hdr, e, caster_guid, points as f32, false);
     let is_crit = landed_crit(ctx, hdr, caster_guid, target_guid, weapon_crit);
     let scaled = bonuses::spell_damage_taken(ctx, hdr, e, caster_guid, target_guid, scaled, 1);
+    let scaled = bonuses::command_melee_bonuses(ctx, hdr, e, caster_guid, target_guid, scaled);
     let crit_scaled = if is_crit {
         if matches!(hdr.damage_class, 2 | 3) {
             ((scaled as i32) * 2) as f32

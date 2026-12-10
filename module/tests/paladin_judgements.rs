@@ -28,6 +28,11 @@ const WISDOM_MANA: u32 = 20268;
 const JUDGEMENT_OF_JUSTICE: u32 = 20184;
 const FEAR: u32 = 5_141_001;
 const SELF_HEAL: u32 = 5_141_002;
+// Judgement of Light (28775), Redemption Armor's two-piece bonus, and the 20 health it adds.
+const REDEMPTION_JUDGEMENT_OF_LIGHT: u32 = 28775;
+const REDEMPTION_HEAL_BONUS: u32 = 20;
+// Source aura id SPELL_AURA_DUMMY.
+const AURA_DUMMY: i32 = 4;
 // spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70: base points 24 and 32, plus one.
 const LIGHT_HEALS: u32 = 25;
 const WISDOM_RESTORES: u32 = 33;
@@ -74,6 +79,53 @@ fn judgement_of_light_heals_the_attacker_who_strikes_the_judged_unit_and_not_its
         "vmangos has the attacker cast the rank's heal on itself"
     );
     assert_eq!(health(&shard, judge), WOUNDED, "the Paladin gains nothing");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn judgement_of_light_heals_more_when_its_paladin_held_the_redemption_bonus() {
+    let mut shard = Standalone::start("judgement-of-light-redemption");
+    stage(&mut shard);
+    let judge = spawn_wolf(&shard);
+    let attacker = spawn_wolf(&shard);
+    set_health(&shard, attacker, WOUNDED);
+    judgement(
+        &shard,
+        JUDGEMENT_OF_LIGHT,
+        LIGHT_PROC_FLAGS,
+        LIGHT_INTERMEDIATE,
+    );
+    spell(
+        &shard,
+        LIGHT_HEAL,
+        &[("cast_flags", &CAST_FLAG_CANNOT_CRIT)],
+        &[(E_HEAL, T_SELF, 0, P_NONE, 0)],
+        LIGHT_HEALS as i32,
+    );
+    spell(
+        &shard,
+        REDEMPTION_JUDGEMENT_OF_LIGHT,
+        &[],
+        &[(A_FLAG, T_SELF, 0, P_FLAG, AURA_DUMMY)],
+        0,
+    );
+    cast(&shard, judge, REDEMPTION_JUDGEMENT_OF_LIGHT, judge);
+    cast(&shard, judge, JUDGEMENT_OF_LIGHT, PLAYER);
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[
+            &judge.to_string(),
+            &REDEMPTION_JUDGEMENT_OF_LIGHT.to_string(),
+        ],
+    );
+
+    strike(&shard, PLAYER, attacker);
+
+    assert_eq!(
+        health(&shard, attacker),
+        WOUNDED + LIGHT_HEALS + REDEMPTION_HEAL_BONUS,
+        "vmangos fixes the bonus on the Judgement Aura when it lands"
+    );
 }
 
 #[test]
@@ -160,15 +212,7 @@ fn a_feared_creature_under_judgement_of_justice_stands_until_the_judgement_ends(
 fn a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_ends() {
     let mut shard = Standalone::start("judgement-of-justice-rout");
     stage(&mut shard);
-    shard.assert_sql(&format!(
-        "UPDATE game_creature_template SET creature_type = {HUMANOID} \
-         WHERE entry = {TEST_WOLF_ENTRY}"
-    ));
-    let wolf = spawn_wolf(&shard);
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET simulation_indexed = true, health = 100, \
-         max_health = 1000 WHERE guid = {wolf}"
-    ));
+    let wolf = spawn_wounded_humanoid(&shard);
     justice_and_fear(&shard);
     cast(&shard, PLAYER, JUDGEMENT_OF_JUSTICE, wolf);
     strike(&shard, wolf, PLAYER);
@@ -187,6 +231,33 @@ fn a_wounded_humanoid_under_judgement_of_justice_fights_on_until_the_judgement_e
     );
     advance_seconds(&shard, 1);
     assert_ne!(rout_ends_ms(&shard, wolf), 0, "the wounded humanoid flees");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn judgement_of_justice_ends_the_flee_of_a_fleeing_creature_for_good() {
+    let mut shard = Standalone::start("judgement-of-justice-ends-rout");
+    stage(&mut shard);
+    let wolf = spawn_wounded_humanoid(&shard);
+    justice_and_fear(&shard);
+    strike(&shard, wolf, PLAYER);
+    shard.assert_call("debug_engage", &[&wolf.to_string(), "1"]);
+    advance_seconds(&shard, 3);
+    assert!(wolf_distance(&shard, wolf) > MELEE_YD, "the wolf flees");
+
+    // The 10 s rout window is still open when the Judgement ends.
+    cast(&shard, PLAYER, JUDGEMENT_OF_JUSTICE, wolf);
+    advance_seconds(&shard, 4);
+    shard.assert_call(
+        "debug_shed_spell_auras",
+        &[&wolf.to_string(), &JUDGEMENT_OF_JUSTICE.to_string()],
+    );
+    advance_seconds(&shard, 2);
+
+    assert!(
+        wolf_distance(&shard, wolf) < MELEE_YD,
+        "vmangos Aura::HandlePreventFleeing ends the flee for good"
+    );
 }
 
 fn stage(shard: &mut Standalone) {
@@ -217,6 +288,20 @@ fn spawn_wolf(shard: &Standalone) -> u64 {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, armor = 0, level = 1, \
          health = {HEALTH}, max_health = {HEALTH} WHERE guid = {wolf}"
+    ));
+    wolf
+}
+
+/// A wolf the Realm ticks, wounded low enough to flee as a humanoid does.
+fn spawn_wounded_humanoid(shard: &Standalone) -> u64 {
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET creature_type = {HUMANOID} \
+         WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let wolf = spawn_wolf(shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = true, health = 100, \
+         max_health = 1000 WHERE guid = {wolf}"
     ));
     wolf
 }

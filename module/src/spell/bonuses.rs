@@ -2,7 +2,7 @@ use spacetimedb::ReducerContext;
 
 use lyracore_shared::spell::taxonomy::{
     A_MOD_DAMAGE_DONE_FLAT, A_MOD_DAMAGE_DONE_PCT, A_MOD_DAMAGE_TAKEN, A_MOD_DAMAGE_TAKEN_FLAT,
-    A_MOD_HEALING_TAKEN, A_MOD_SCHOOL_CRIT,
+    A_MOD_HEALING_TAKEN, A_MOD_SCHOOL_CRIT, CAST_FLAG_JUDGEMENT_OF_COMMAND,
 };
 
 use super::{auras_on, spell_mod, spell_power, SPELLMOD_OP_DAMAGE};
@@ -129,6 +129,10 @@ fn weapon_damage_mods(ctx: &ReducerContext, unit: &crate::WorldEntity, slot: u8)
     (flat, multiplier)
 }
 
+fn is_judgement_of_command(hdr: &Spell) -> bool {
+    hdr.cast_flags & CAST_FLAG_JUDGEMENT_OF_COMMAND != 0
+}
+
 pub(crate) fn spell_damage_done_float(
     ctx: &ReducerContext,
     hdr: &Spell,
@@ -137,6 +141,37 @@ pub(crate) fn spell_damage_done_float(
     points: f32,
     periodic: bool,
 ) -> f32 {
+    // vmangos gives Judgement of Command a magic Spell's bonuses first, in its SpellScript.
+    let melee_bonuses = matches!(hdr.damage_class, 2 | 3) && !is_judgement_of_command(hdr);
+    damage_done(ctx, hdr, effect, caster, points, periodic, melee_bonuses)
+}
+
+/// vmangos `CalculateSpellDamage` then gives Judgement of Command its melee bonuses as well.
+pub(crate) fn command_melee_bonuses(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    effect: &SpellEffect,
+    caster: u64,
+    target: u64,
+    damage: f32,
+) -> f32 {
+    if !is_judgement_of_command(hdr) {
+        return damage;
+    }
+    let done = damage_done(ctx, hdr, effect, caster, damage, false, true);
+    let bonus = taken_flat_bonus(ctx, hdr, effect, caster, target, 1);
+    ((done + bonus) * damage_taken_multiplier(ctx, target, hdr.school_mask)).max(0.0)
+}
+
+fn damage_done(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    effect: &SpellEffect,
+    caster: u64,
+    points: f32,
+    periodic: bool,
+    melee_bonuses: bool,
+) -> f32 {
     if hdr.custom_flags & lyracore_shared::spell_custom::FIXED_DAMAGE != 0
         || hdr.attributes_ex_3 & 0x2000_0000 != 0
         || (hdr.family_name == 3 && hdr.family_flags & 0x0800_0000 != 0)
@@ -144,8 +179,6 @@ pub(crate) fn spell_damage_done_float(
         return points;
     }
     let seal = hdr.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_RIGHTEOUSNESS != 0;
-    let melee_bonuses = matches!(hdr.damage_class, 2 | 3)
-        && hdr.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_JUDGEMENT_OF_COMMAND == 0;
     let power = if melee_bonuses && !seal {
         // vmangos MeleeDamageBonusDone: melee Spells need physical bonuses, ranged any school.
         let gear = crate::items::equipped_school_stat_bonus(
@@ -254,6 +287,21 @@ pub(crate) fn spell_damage_taken(
     {
         return damage;
     }
+    let mut bonus = taken_flat_bonus(ctx, hdr, effect, caster, target, stacks);
+    if !matches!(hdr.damage_class, 2 | 3) || is_judgement_of_command(hdr) {
+        bonus = bonus.max(-(damage / 2.0));
+    }
+    ((damage + bonus) * damage_taken_multiplier(ctx, target, hdr.school_mask)).max(0.0)
+}
+
+fn taken_flat_bonus(
+    ctx: &ReducerContext,
+    hdr: &Spell,
+    effect: &SpellEffect,
+    caster: u64,
+    target: u64,
+    stacks: u8,
+) -> f32 {
     let flat: i32 = auras_on(ctx, target)
         .filter(|aura| {
             aura.eff_kind == A_MOD_DAMAGE_TAKEN_FLAT
@@ -262,11 +310,7 @@ pub(crate) fn spell_damage_taken(
         .map(|aura| amount(&aura))
         .sum();
     let coefficient = spell_coefficient(ctx, hdr, effect, caster, target, false);
-    let mut bonus = flat as f32 * coefficient * f32::from(stacks.max(1));
-    if !matches!(hdr.damage_class, 2 | 3) {
-        bonus = bonus.max(-(damage / 2.0));
-    }
-    ((damage + bonus) * damage_taken_multiplier(ctx, target, hdr.school_mask)).max(0.0)
+    flat as f32 * coefficient * f32::from(stacks.max(1))
 }
 
 pub(crate) fn damage_taken_multiplier(ctx: &ReducerContext, target: u64, school: u8) -> f32 {

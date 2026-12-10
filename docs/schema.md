@@ -2816,7 +2816,8 @@ buttons on 20154 switch to 21084; one that already holds both has the buttons sw
 The Judgement of Command dummies import as an `E_TRIGGER` of the spell their base points name, and
 their damage spells carry `CAST_FLAG_JUDGEMENT_OF_COMMAND`: half the base damage unless the target
 holds a stun Aura (Gouge's, under the Polymorph mechanic, counts), then the spell damage bonuses of
-a magic Spell. `DATA_SCRIPTS` (`importer/src/spell_overrides.rs`) binds both by vmangos script name,
+a magic Spell and then those of a melee Spell, so the target's damage-taken Auras count twice.
+`DATA_SCRIPTS` (`importer/src/spell_overrides.rs`) binds both by vmangos script name,
 so neither is a `spells.script` finding.
 
 ### Follow-up casts
