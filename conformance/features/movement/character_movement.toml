@@ -58,6 +58,13 @@ symbol = "fall_damage"
 evidence = "Source reading and arithmetic, not measured. At d9173eca, Player.cpp Player::UpdateFallInformationIfNeed keeps the highest z of a falling Character and Player::HandleFall subtracts the landing z. A jump rises at 7.958 yd/s (MovementHandler.cpp), so under 19.29 yd/s2 it tops out 1.64 yd up after 0.41 s, and the ground 15 yd below the takeoff is reached at 1.73 s."
 
 [[known_gaps]]
+description = "A Slow Fall or Hover that ends in the air may leave its whole fall time to count as free fall. vmangos counts the height only from where the slow fall ended. If the 1.12 client keeps its fall time, a Character whose Slow Fall (130) is cancelled or dispelled 2 yd above the ground after 8 s lands with a computed height of about 617 yd and dies, where vmangos does no damage. 14 spells carry SPELL_AURA_FEATHER_FALL and 4 carry SPELL_AURA_HOVER."
+path = "module/src/world.rs"
+symbol = "landing_damage"
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::UpdateFallInformationIfNeed (20798-20812) clears the fall start on every packet with MOVEFLAG_HOVER or MOVEFLAG_SAFE_FALL. LyraCore reads the Feather Fall and Hover Auras held at the landing and the client's fall time. Whether the 1.12 client restarts its fall time when Feather Fall ends is not verified. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, highest build <= 5875: 14 spells with aura 105, 4 with aura 106."
+needs_real_client = true
+
+[[known_gaps]]
 description = "No Aura that changes physical damage taken scales fall damage, so Shield Wall (871) and Defensive Stance (7376) lower it for nobody. vmangos multiplies fall damage by the Character's SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN Auras for the physical school; 34 spells carry that aura for it."
 path = "module/src/world.rs"
 symbol = "landing_damage"
