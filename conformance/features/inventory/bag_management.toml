@@ -150,12 +150,6 @@ path = "module/src/spell/cast/resolve.rs"
 symbol = "apply_item_auras"
 evidence = "Unsupported casts retain inert Aura holders and publish repair updates stale cast metadata automatically. Source-backed durable equip tests cover supported aura effects at ItemInstance writes and world entry. The 52-type source-to-consumer audit is in docs/schema.md#equip-aura-support; pinned vmangos Player::ApplyEquipSpell performs a triggered cast of the full spell."
 
-[[known_gaps]]
-description = "No item set gives its bonus spells, so no Character gets the Redemption Armor 2-piece Judgement of Light (28775): a Judgement of Light heals 20 more only for a Paladin that holds that Aura. 172 sets list 471 bonus spells, 238 of them distinct. vmangos casts a set's spell while the Character wears enough of its Items."
-path = "module/src/items/equip.rs"
-symbol = "reconcile"
-evidence = "Source reading, not measured. At d9173eca, Item.cpp AddItemsSetItem applies each ItemSet.dbc spell at its threshold, and RemoveItemsSetItem ends it. Client 5875 ItemSet.dbc: 172 sets, 471 non-zero bonus slots. item_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the newest patch of each entry up to 10: 952 entries with a set_id."
-
 [[tests]]
 path = "importer/src/spell_power_tests.rs"
 function = "actual_spell_power_world_plan_scales_cast_and_equipped_damage_once"
@@ -348,7 +342,7 @@ symbol = "reconcile"
 evidence = "Read-only query on the pinned World Source against the aura mapping in importer/src/spell.rs: 13 of the 238 distinct ItemSet.dbc bonus spells have an effect imported as A_INERT."
 
 [[known_gaps]]
-description = "Nine set bonus spells are Dummy auras (aura 4) that vmangos scripts: 23582, 24746, 26169, 28719, 28764, 28775, 28789, 28809, 28823. LyraCore places the Aura and runs no script, so the bonus does nothing; the Judgement of Light heal of 28775 is its own gap in spells/cast_and_interrupt.toml."
+description = "Eight set bonus spells are Dummy auras (aura 4) that vmangos scripts: 23582, 24746, 26169, 28719, 28764, 28789, 28809, 28823. LyraCore places the Aura and runs no script, so the bonus does nothing. The ninth, Judgement of Light (28775), works: the Judgement reads it."
 path = "module/src/items/set_bonus.rs"
 symbol = "reconcile"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789, 28809 and 28823; src/scripts/spells/spell_paladin.cpp handles 28775."
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789, 28809 and 28823; src/scripts/spells/spell_paladin.cpp handles 28775, which module/src/spell/cast/judgement.rs follows."
