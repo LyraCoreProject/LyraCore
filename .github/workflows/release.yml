@@ -1,0 +1,137 @@
+name: Release
+
+# Makes the Official Release: `lyracore build` on a clean checkout, then a Realm started from the
+# archive alone on a runner with no Rust and no SpacetimeDB. The archive is a workflow artifact.
+# Publishing a GitHub Release from a tag is a separate, manual step.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, such as 0.1.0-alpha.1
+        required: true
+  push:
+    tags: ["v*"]
+  # workflow_dispatch needs this file on main, so a change to it proves itself on its PR.
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  PLATFORM: linux-x86_64
+
+jobs:
+  build:
+    # The oldest supported Ubuntu, so the Release runs on any glibc from 2.35 on.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+    env:
+      CARGO_BUILD_JOBS: 4
+      HOST_CHECKOUT: .lyracore/native-host/SpacetimeDB
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          case $GITHUB_EVENT_NAME in
+            push) version=${GITHUB_REF_NAME#v} ;;
+            workflow_dispatch) version=$INPUT_VERSION ;;
+            *) version=0.0.0-pr.$PR_NUMBER.$GITHUB_RUN_NUMBER ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "name=lyracore-$version-$PLATFORM" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-host-toolchain
+      # The checkout comes first, so the cache restores its target folder into it.
+      - run: python3 native-host/prepare-host.py --checkout "$HOST_CHECKOUT"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: |
+            . -> target
+            .lyracore/native-host/SpacetimeDB -> target
+      - name: Build the Release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./lyracore build --version "$VERSION" --out "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.version.outputs.name }}
+          path: |
+            ${{ runner.temp }}/release/${{ steps.version.outputs.name }}.tar.gz
+            ${{ runner.temp }}/release/${{ steps.version.outputs.name }}.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  # A Release user's machine: the archive and python3, nothing else. No checkout on purpose.
+  clean-machine:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NAME: ${{ needs.build.outputs.name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: ${{ runner.temp }}/download
+      - name: Remove Rust and check that no toolchain is on PATH
+        run: |
+          rm -rf "${CARGO_HOME:-$HOME/.cargo}" "${RUSTUP_HOME:-$HOME/.rustup}"
+          for tool in cargo rustc rustup spacetime spacetimedb-standalone bun; do
+            if command -v "$tool"; then echo "::error::$tool is on PATH"; exit 1; fi
+          done
+      - name: Check and unpack the archive
+        working-directory: ${{ runner.temp }}/download
+        run: |
+          sha256sum -c "$NAME.tar.gz.sha256"
+          tar -xzf "$NAME.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$NAME/bin" >> "$GITHUB_PATH"
+          cat "$RUNNER_TEMP/$NAME/release.json"
+      - name: Make a project folder and start the Realm
+        run: |
+          lyracore init "$RUNNER_TEMP/realm"
+          cd "$RUNNER_TEMP/realm"
+          lyracore start
+      - name: Create an Account
+        working-directory: ${{ runner.temp }}/realm
+        run: printf 'release-check' | lyracore account create RELEASECHECK --password-stdin
+      - name: Check that the world listener sends a 1.12.1 authentication challenge
+        run: |
+          python3 - <<'PY'
+          import socket
+          with socket.create_connection(("127.0.0.1", 8085), timeout=5) as stream:
+              stream.settimeout(5)
+              packet = b""
+              while len(packet) < 8:
+                  chunk = stream.recv(8 - len(packet))
+                  if not chunk:
+                      break
+                  packet += chunk
+          # Build 5875 sends an unencrypted SMSG_AUTH_CHALLENGE: size 6, opcode 0x01EC, a seed.
+          assert packet[:4] == bytes([0, 6, 0xEC, 1]), packet.hex()
+          print("world listener: SMSG_AUTH_CHALLENGE", packet.hex())
+          PY
+      - name: Check that a checkout command is refused
+        working-directory: ${{ runner.temp }}/realm
+        run: |
+          if lyracore dev up > dev-up.txt 2>&1; then cat dev-up.txt; exit 1; fi
+          cat dev-up.txt
+          grep -q 'lyracore start' dev-up.txt
+      - name: Stop the Realm
+        working-directory: ${{ runner.temp }}/realm
+        run: lyracore status && lyracore stop
+      - name: Show the logs
+        if: failure()
+        working-directory: ${{ runner.temp }}/realm
+        run: lyracore logs --all || true
