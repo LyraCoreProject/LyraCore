@@ -19,6 +19,9 @@ pub(crate) fn flee_eligible(creature_type: u8) -> bool {
 
 pub(crate) const ROUT_DURATION_MS: u32 = 10_000;
 
+// A rout window that is closed at once and still marks the fight's one low-health rout as used.
+pub(crate) const ROUT_SPENT_MS: u32 = 1;
+
 pub(crate) fn rout_window_open(now_ms: u32, rout_ends_ms: u32) -> bool {
     rout_ends_ms != 0 && now_ms < rout_ends_ms
 }
