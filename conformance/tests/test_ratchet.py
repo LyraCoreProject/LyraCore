@@ -106,11 +106,12 @@ class RatchetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unique"):
             self.compare()
 
-    def test_removed_scenario_passes(self):
+    def test_removed_scenario_fails_without_label(self):
         self.current["scenarios"] = []
         result = self.compare()
-        self.assertTrue(result["passes"])
+        self.assertFalse(result["passes"])
         self.assertEqual(result["removed_scenarios"], ["sample"])
+        self.assertTrue(self.compare(["conformance-accept-signature"])["passes"])
 
 
 if __name__ == "__main__":

@@ -204,7 +204,12 @@ fn compare_run(
         scenarios: Vec::new(),
         audit: None,
     };
-    for entry in catalogue::ENTRIES {
+    // A catalogue scenario no Behavior lists yet has nowhere to report; capture still records it.
+    let listed = ledger.scenario_ids();
+    for entry in catalogue::ENTRIES
+        .iter()
+        .filter(|entry| listed.contains(entry.id))
+    {
         let golden = catalogue::get(entry.id)?;
         let compare = |adapter: &str| -> Result<_> {
             let bytes = std::fs::read(directory.join(format!("{}-{adapter}.json", entry.id)))?;
@@ -491,7 +496,7 @@ mod tests {
             )?)?)
         };
         let report = compare_run(&directory, &ledger, load_run()?, None)?;
-        assert_eq!(report.scenarios.len(), catalogue::ENTRIES.len());
+        assert_eq!(report.scenarios.len(), ledger.scenario_ids().len());
         for (behavior, result) in &report.audit.as_ref().unwrap().behaviors {
             assert_eq!(result.candidate, result.reference);
             let missing_sample = match behavior.as_str() {

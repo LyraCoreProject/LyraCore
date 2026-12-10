@@ -365,14 +365,20 @@ impl Report {
             std::fs::read_to_string(path.with_extension("md"))? == markdown(self, date)?,
             "Markdown report differs from JSON rendering"
         );
+        // The audit compares every scenario the ledger listed when it ran (`compare_run` fails on
+        // a missing trace), and the catalogue can hold more. A later ledger can list more too, so a
+        // stored report is checked only against the catalogue; a listed scenario it lacks reads as
+        // `not run`, never a pass.
         if self.harness_revision == lyracore_conformance::harness_pin().revision {
-            let ids: BTreeSet<_> = self.scenarios.iter().map(|s| s.id.as_str()).collect();
+            let catalogue: BTreeSet<_> = wire_client::catalogue::ENTRIES
+                .iter()
+                .map(|entry| entry.id)
+                .collect();
             ensure!(
-                ids == wire_client::catalogue::ENTRIES
+                self.scenarios
                     .iter()
-                    .map(|entry| entry.id)
-                    .collect(),
-                "audit must contain every catalogue scenario"
+                    .all(|s| catalogue.contains(s.id.as_str())),
+                "audit names a scenario outside the catalogue"
             );
         }
         for result in &self.scenarios {
@@ -541,6 +547,12 @@ impl Report {
 pub enum State {
     NoScenario,
     NotRun,
+    // A listed scenario has no tier 1 test, so tier 1 evidence cannot be complete.
+    #[allow(
+        dead_code,
+        reason = "only the scoreboard knows which scenarios have a tier 1 test"
+    )]
+    Unmeasured,
     Stale,
     Different(Summary),
     PropertyViolations(usize, Summary),
@@ -560,6 +572,7 @@ impl std::fmt::Display for State {
         match self {
             Self::NoScenario => f.write_str("no scenario"),
             Self::NotRun => f.write_str("not run"),
+            Self::Unmeasured => f.write_str("unmeasured"),
             Self::Stale => f.write_str("stale"),
             Self::PropertyViolations(count, summary) => {
                 write!(f, "{count} property violations; {summary}")

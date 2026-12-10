@@ -64,12 +64,14 @@ def compare(base, current, labels):
         if before - after:
             removed[name] = len(before - after)
     accepted = ACCEPT_LABEL in labels
+    # A removed entry drops a measured scenario's signatures, so it needs the label too.
+    removed_scenarios = sorted(previous.keys() - candidate.keys())
     return {
-        "passes": not additions or accepted,
+        "passes": not (additions or removed_scenarios) or accepted,
         "accepted_by_label": accepted,
         "added_rule_signatures": additions,
         "removed_rule_signatures": removed,
-        "removed_scenarios": sorted(previous.keys() - candidate.keys()),
+        "removed_scenarios": removed_scenarios,
         "new_measurements": measurements,
     }
 
@@ -91,7 +93,8 @@ def main():
     if result["passes"]:
         print("Passed.")
     else:
-        print(f"Failed: a maintainer must apply `{ACCEPT_LABEL}` to accept added rule signatures.")
+        print(f"Failed: a maintainer must apply `{ACCEPT_LABEL}` to accept added rule signatures "
+              "or removed scenarios.")
     print("\n<pre>" + html.escape(json.dumps(result, indent=2)) + "</pre>")
     return 0 if result["passes"] else 1
 
