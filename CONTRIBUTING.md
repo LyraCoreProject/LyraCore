@@ -21,7 +21,7 @@ annotations belong beside it.
 Look everything else up when a change needs it. [`docs/README.md`](docs/README.md) lists every
 document and who reads it. The ones a first change most often needs:
 
-- [`docs/quickstart.md`](docs/quickstart.md): from a clone to a connected client.
+- [`docs/quickstart-source.md`](docs/quickstart-source.md): from a clone to a connected client.
 - [`docs/testing.md`](docs/testing.md): the commands CI runs, tier by tier.
 - The recipes for [a new opcode](docs/recipes/add-an-opcode.md) and
   [a new spell effect](docs/recipes/add-a-spell-effect.md): every file and step, in order.
@@ -119,7 +119,7 @@ that is out of scope is closed with the reason.
 ## Setting up
 
 You need Linux, macOS or WSL2 on Windows, Rust, and your own 1.12.1 build 5875 client. [`README.md`](README.md) has
-the install, and [`docs/quickstart.md`](docs/quickstart.md) goes from clone to a connected client.
+the install, and [`docs/quickstart-source.md`](docs/quickstart-source.md) goes from clone to a connected client.
 `./lyracore doctor` says what your machine is missing.
 
 The seeded world needs no client data, and most tests run against it. Tests that need your own

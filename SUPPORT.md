@@ -7,7 +7,8 @@ and no hosted service.
 
 | Your situation | Where to look |
 |---|---|
-| You cloned it and want a running realm | [`docs/quickstart.md`](./docs/quickstart.md): prerequisites, `./lyracore dev up`, accounts, `realmlist.wtf` and LAN play. |
+| You want to run a server without the source | [`docs/quickstart-release.md`](./docs/quickstart-release.md): the Official Release, `lyracore init`, `start`, import and accounts. |
+| You cloned it and want a running realm | [`docs/quickstart-source.md`](./docs/quickstart-source.md): prerequisites, `./lyracore dev up`, accounts, `realmlist.wtf` and LAN play. |
 | The stack does not start, a port is busy, `doctor` complains, or the client does not connect | [`docs/troubleshooting.md`](./docs/troubleshooting.md), one entry per failure with the message it prints. |
 | What a CLI command does, and whether it is safe | The [CLI command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md) in the `lyracore-cli` repository. |
 | How the server works | [`docs/architecture.md`](./docs/architecture.md). |
@@ -45,7 +46,7 @@ This repository and that Discord server are the only official channels.
 We support:
 
 - The local development fixture on Linux and macOS: `./lyracore` and everything
-  [`docs/quickstart.md`](./docs/quickstart.md) describes.
+  [`docs/quickstart-source.md`](./docs/quickstart-source.md) describes.
 - WSL2 with Ubuntu on Windows, as [`docs/windows.md`](./docs/windows.md) describes. The maintainers
   do not test it on every change.
 - An unmodified 1.12.1 build 5875 client over loopback or a private LAN.
