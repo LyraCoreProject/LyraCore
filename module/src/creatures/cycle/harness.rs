@@ -205,6 +205,7 @@ struct Scenario {
     sessile: RefCell<HashSet<u64>>,
     chase_distances: RefCell<HashMap<u64, f32>>,
     not_ready: RefCell<HashSet<u32>>,
+    unforced_refused: RefCell<HashSet<u32>>,
     eventai_spell_ranges: RefCell<HashMap<u32, u32>>,
     casts: RefCell<Vec<CastEffect>>,
     eventai_spell_starts:
@@ -734,6 +735,11 @@ impl Scenario {
 
     fn not_ready(self, spell_id: u32) -> Self {
         self.not_ready.borrow_mut().insert(spell_id);
+        self
+    }
+
+    fn unforced_refused(self, spell_id: u32) -> Self {
+        self.unforced_refused.borrow_mut().insert(spell_id);
         self
     }
 
@@ -1730,6 +1736,10 @@ impl EventAiWorld for Scenario {
 
     fn eventai_is_casting(&self, guid: u64) -> bool {
         self.casting.borrow().contains(&guid) || self.channeling.borrow().contains(&guid)
+    }
+
+    fn eventai_unforced_cast_refused(&self, _caster: u64, _target: u64, spell_id: u32) -> bool {
+        self.unforced_refused.borrow().contains(&spell_id)
     }
 
     fn eventai_factions_friendly(&self, first: u32, second: u32) -> bool {

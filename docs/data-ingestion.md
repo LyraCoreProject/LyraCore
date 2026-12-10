@@ -733,5 +733,18 @@ with the accepted snapshot are informational and appear in the Source Profile re
 zero-radius destination. A caster with more than 15 Guardians of the summoned entry skips the cast.
 Losing the owner or moving more than 120 yards from it ends the summon. The vmangos importer admits
 spell 5200 as this effect only while its source shape stays an NPC Guardian summon at the caster's
-position with template levels and no secondary effect or script. Other force casts remain
-unsupported.
+position with template levels and no secondary effect or script.
+
+## EventAI cast flags
+
+A compiled EventAI or Relay cast carries the vmangos `CastFlags` of command 15 that the World
+Source uses: interrupt previous (1), triggered (2), force cast (4), aura not present (32) and target
+casting (256). The importer refuses a cast with any other flag; no row uses one at the pin. vmangos
+reads only datalong and datalong2 for command 15, so the importer ignores datalong3 and datalong4. A
+cast of a spell that `spell_template` lacks is refused as `command:15:missing-spell`.
+
+A creature's cast without force cast makes the checks of `Creature::TryToCast` that a Spell List
+slot makes: it skips a harmful spell at a target immune to its school, a charm while one unit is on
+its threat list, and a guardian summon while a guardian of that entry lives. A forced cast skips
+them, and a Character's cast never makes them, as `Map::ScriptCommand_CastSpell` calls
+`Unit::CastSpell` for a source that is not a creature.

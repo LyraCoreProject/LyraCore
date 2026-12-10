@@ -5,6 +5,10 @@ use anyhow::{ensure, Context, Result};
 use lyracore_shared::eventai::ScriptTable;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+/// vmangos `CastFlags` a compiled cast carries: interrupt previous, triggered, force cast, aura not
+/// present and target casting.
+const CARRIED_CAST_FLAGS: u32 = 1 | 2 | 4 | 32 | 256;
+
 #[path = "eventai_vmangos_scripts.rs"]
 mod delayed;
 
@@ -863,11 +867,10 @@ impl Source {
             14 if actor && b == 0 && self.spells.contains(&a) => {
                 Ok(format!("remove-aura:{a}:self"))
             }
-            15 if no_extra
-                && self.spells.contains(&a)
-                && (b & !(1 | 2 | 32 | 256) == 0
-                    || (target == "self" && b == 4 && self.guardian_entries.contains_key(&a))) =>
-            {
+            15 if b & !CARRIED_CAST_FLAGS == 0 => {
+                if !self.spells.contains(&a) {
+                    return Err(format!("command:{}:missing-spell", c.kind));
+                }
                 if let Some(entry) = self.guardian_entries.get(&a) {
                     if !templates.contains(&u64::from(*entry)) {
                         return Err("guardian-template-dependency".into());
@@ -875,11 +878,12 @@ impl Source {
                     compiled.templates.insert(u64::from(*entry));
                 }
                 Ok(format!(
-                    "cast:{a}:{target}:{}:{}:actor:selected:{}:0:{}:0:0",
+                    "cast:{a}:{target}:{}:{}:actor:selected:{}:0:{}:0:0:{}",
                     u8::from(b & 1 != 0),
                     if b & 2 != 0 { "triggered" } else { "direct" },
                     u8::from(b & 32 != 0),
-                    u8::from(b & 256 != 0)
+                    u8::from(b & 256 != 0),
+                    u8::from(b & 4 != 0)
                 ))
             }
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
@@ -1349,7 +1353,7 @@ mod tests {
     }
 
     #[test]
-    fn forced_guardian_cast_keeps_normal_cast_gates_and_its_template_dependency() {
+    fn a_guardian_cast_keeps_its_template_dependency() {
         let mut source = source();
         source.spells.insert(5200);
         source.guardian_entries.insert(5200, 636);
@@ -1362,7 +1366,7 @@ mod tests {
             source
                 .compile_command(&cast, &mut compiled, &HashSet::from([636]))
                 .unwrap(),
-            "cast:5200:self:0:direct:actor:selected:0:0:0:0:0"
+            "cast:5200:self:0:direct:actor:selected:0:0:0:0:0:1"
         );
         assert_eq!(compiled.templates, BTreeSet::from([636]));
         assert_eq!(
@@ -1371,12 +1375,74 @@ mod tests {
                 .unwrap_err(),
             "guardian-template-dependency"
         );
-        source.guardian_entries.clear();
+    }
+
+    #[test]
+    fn a_cast_carries_each_flag_vmangos_cast_spell_reads() {
+        let source = source();
+        for (flags, carried) in [
+            (0, "0:direct:actor:selected:0:0:0:0:0:0"),
+            (4, "0:direct:actor:selected:0:0:0:0:0:1"),
+            (7, "1:triggered:actor:selected:0:0:0:0:0:1"),
+            (38, "0:triggered:actor:selected:1:0:0:0:0:1"),
+            (256, "0:direct:actor:selected:0:0:1:0:0:0"),
+        ] {
+            assert_eq!(
+                source
+                    .compile_command(
+                        &step(15, [42, flags, 0, 0]),
+                        &mut Compiled::default(),
+                        &HashSet::new()
+                    )
+                    .unwrap(),
+                format!("cast:42:provided:{carried}"),
+                "flags {flags}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cast_ignores_datalong3_and_datalong4_as_vmangos_does() {
         assert_eq!(
-            source
-                .compile_command(&cast, &mut Compiled::default(), &HashSet::from([636]))
+            source()
+                .compile_command(
+                    &step(15, [42, 0, 7, 9]),
+                    &mut Compiled::default(),
+                    &HashSet::new()
+                )
+                .unwrap(),
+            "cast:42:provided:0:direct:actor:selected:0:0:0:0:0:0"
+        );
+    }
+
+    #[test]
+    fn a_cast_flag_the_module_cannot_honour_drops_the_command() {
+        for flags in [8, 16, 64, 128, 512] {
+            assert_eq!(
+                source()
+                    .compile_command(
+                        &step(15, [42, flags, 0, 0]),
+                        &mut Compiled::default(),
+                        &HashSet::new()
+                    )
+                    .unwrap_err(),
+                "command:15:parameters",
+                "flags {flags}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cast_of_a_spell_the_world_source_lacks_names_the_missing_spell() {
+        assert_eq!(
+            source()
+                .compile_command(
+                    &step(15, [43, 7, 0, 0]),
+                    &mut Compiled::default(),
+                    &HashSet::new()
+                )
                 .unwrap_err(),
-            "command:15:parameters"
+            "command:15:missing-spell"
         );
     }
 
