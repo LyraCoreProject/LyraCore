@@ -56,7 +56,7 @@ pub(crate) struct DeathEntitlement {
     pub tagger_guid: u64,
     pub group_id: Option<u64>,
     pub recipients: Vec<u64>,
-    /// The paid Group's dead members whose body or Corpse is in loot reward reach.
+    /// The paid Group's dead members whose body, released spirit or Corpse is in loot reward reach.
     pub fallen: Vec<FallenMember>,
 }
 

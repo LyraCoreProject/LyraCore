@@ -162,19 +162,7 @@ fn dead_members_in_reach_may_loot_and_roll_unless_only_their_corpse_is_in_reach(
     spawn_beside(&shard, ghost, tagger, 4.0);
     spawn_beside(&shard, wanderer, tagger, 5.0);
     spawn_beside(&shard, far, tagger, OUT_OF_REWARD_RANGE);
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_loot WHERE creature_entry = {TEST_WOLF_ENTRY}"
-    ));
-    shard.insert_row(
-        "game_creature_loot",
-        &[
-            ("id", &5_093_872u64),
-            ("creature_entry", &TEST_WOLF_ENTRY),
-            ("item_entry", &FIXTURE_JERKY),
-            ("chance_bp", &10_000u32),
-            ("count", &1u32),
-        ],
-    );
+    jerky_drop(&shard);
     let wolf = tagged_wolf(&shard, tagger);
     shard.assert_call("debug_set_health", &[&body.to_string(), "0"]);
     release_spirit(&shard, ghost);
@@ -182,9 +170,7 @@ fn dead_members_in_reach_may_loot_and_roll_unless_only_their_corpse_is_in_reach(
     release_spirit(&shard, wanderer);
     move_beside(&shard, wanderer, tagger, OUT_OF_REWARD_RANGE);
     group(&shard, &[tagger, body, ghost, wanderer, far]);
-    shard.assert_sql(&format!(
-        "UPDATE game_group SET loot_method = {GROUP_LOOT}, loot_threshold = 0 WHERE group_id = {GROUP}"
-    ));
+    group_loot(&shard);
 
     kill_wolf(&shard, tagger);
 
@@ -216,6 +202,44 @@ fn dead_members_in_reach_may_loot_and_roll_unless_only_their_corpse_is_in_reach(
         )),
         sorted(vec![tagger, body, ghost]),
         "vmangos Group::StartLootRoll asks for the member itself in reach"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_lone_looter_beside_a_member_reached_only_by_its_corpse_loots_without_a_roll() {
+    let (shard, account) = realm("loot-tag-corpse-only-member");
+    let tagger = character(&shard, &account, "Tagger");
+    let wanderer = character(&shard, &account, "Wanderer");
+    spawn(&shard, tagger);
+    spawn_beside(&shard, wanderer, tagger, 5.0);
+    jerky_drop(&shard);
+    let wolf = tagged_wolf(&shard, tagger);
+    release_spirit(&shard, wanderer);
+    move_beside(&shard, wanderer, tagger, OUT_OF_REWARD_RANGE);
+    group(&shard, &[tagger, wanderer]);
+    group_loot(&shard);
+
+    kill_wolf(&shard, tagger);
+
+    assert_eq!(
+        sorted(guids(
+            &shard,
+            &format!(
+                "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {wolf}"
+            ),
+            "eligible_guid",
+        )),
+        sorted(vec![tagger, wanderer])
+    );
+    assert!(
+        guids(
+            &shard,
+            &format!("SELECT id FROM game_loot_roll WHERE corpse_guid = {wolf}"),
+            "id",
+        )
+        .is_empty(),
+        "vmangos Group::StartLootRoll gives a single roller the item at once"
     );
 }
 
@@ -299,7 +323,6 @@ fn release_spirit(shard: &Standalone, guid: u64) {
     shard.assert_call("debug_repop", &[&guid.to_string()]);
 }
 
-/// Moves `guid`'s world entity `offset` yards along +x from `anchor`.
 fn move_beside(shard: &Standalone, guid: u64, anchor: u64, offset: f32) {
     let (map_id, x, y, z) = position(shard, anchor);
     shard.assert_sql(&format!(
@@ -319,6 +342,29 @@ fn guids(shard: &Standalone, sql: &str, column: &str) -> Vec<u64> {
 fn sorted(mut guids: Vec<u64>) -> Vec<u64> {
     guids.sort_unstable();
     guids
+}
+
+fn jerky_drop(shard: &Standalone) {
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_loot WHERE creature_entry = {TEST_WOLF_ENTRY}"
+    ));
+    shard.insert_row(
+        "game_creature_loot",
+        &[
+            ("id", &5_093_872u64),
+            ("creature_entry", &TEST_WOLF_ENTRY),
+            ("item_entry", &FIXTURE_JERKY),
+            ("chance_bp", &10_000u32),
+            ("count", &1u32),
+        ],
+    );
+}
+
+/// The Group rolls for every item, whatever its quality.
+fn group_loot(shard: &Standalone) {
+    shard.assert_sql(&format!(
+        "UPDATE game_group SET loot_method = {GROUP_LOOT}, loot_threshold = 0 WHERE group_id = {GROUP}"
+    ));
 }
 
 fn group(shard: &Standalone, members: &[u64]) {

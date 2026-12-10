@@ -151,8 +151,12 @@ pub(crate) fn apply_group_loot_rules(
     let Some(group_id) = entitlement.group_id else {
         return;
     };
-    let recipients = super::tag::corpse_eligible_recipients(ctx, corpse_guid);
-    if recipients.len() < 2 {
+    // Stable GUID order keeps the round-robin cursor meaningful across kills.
+    let members: Vec<u64> = super::tag::corpse_eligible_recipients(ctx, corpse_guid)
+        .into_iter()
+        .filter(|guid| entitlement.takes_turns(*guid))
+        .collect();
+    if members.len() < 2 {
         return;
     }
     let Some(mut group) = ctx.db.game_group().group_id().find(group_id) else {
@@ -163,13 +167,6 @@ pub(crate) fn apply_group_loot_rules(
         return;
     }
 
-    // Stable GUID order keeps the round-robin cursor meaningful across kills.
-    let mut members: Vec<u64> = recipients
-        .iter()
-        .copied()
-        .filter(|guid| entitlement.takes_turns(*guid))
-        .collect();
-    members.sort_unstable();
     let online: Vec<bool> = members
         .iter()
         .map(|g| ctx.db.game_world_entity().guid().find(g).is_some())

@@ -497,6 +497,12 @@ symbol = "award_kill_xp"
 evidence = "At d9173eca, Formulas.h MaNGOS::XP::Gain multiplies by xp_multiplier. The importer carries only the 0 case, as creature_traits::ZERO_XP_MULTIPLIER; 222 templates of the pinned World Source have another value, 179 of them spawned."
 
 [[known_gaps]]
+description = "A dead tagger in loot reward reach takes no part in the Group's experience split. vmangos counts it in the member count and the level sum, and it can be the highest-level member and the highest-level member for whom the kill is not grey, which set the base experience and halve the shares; only the living are then paid. The Module splits among the living members only. Example: a dead level-30 tagger in reach and two living level-20 members. vmangos divides by three members and a level sum of 70, from the experience of a level-30 killer when the kill is not grey to it; the Module divides by two members and a level sum of 40, from that of a level-20 killer."
+path = "module/src/xp.rs"
+symbol = "award_kill_xp"
+evidence = "At d9173eca, Group.cpp Group::GetDataForXPAtKill skips a member that is not alive, except the tagger (the additional Player), which it counts when Player::IsAtGroupRewardDistance accepts it; Group::RewardGroupAtKill then computes the rate as group_rate * level / sum_level and RewardGroupAtKill_helper gives experience only to the living. award_kill_xp drops every dead recipient before party_kill counts levels, and death_entitlement lists a dead tagger in DeathEntitlement::fallen, which award_kill_xp does not read."
+
+[[known_gaps]]
 description = "A tagger with no entity on this World Shard gets nothing from its kill, honor included: one on another World Shard, and one logged out whose tag-time Group no longer exists. vmangos finds an online tagger on any map. When the tagger is offline and its tag-time Group no longer exists, vmangos pays the Character that lands the killing blow and that Character's Group instead, where the Module pays the logged-out tagger's current Group, or no one."
 path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
