@@ -601,13 +601,18 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 distance_after_start: false,
             }))
         }
-        ["cast", spell, target, interrupt, start, caster, target_role, aura_absent, character, casting, main, distance] =>
+        ["cast", spell, target, interrupt, start, caster, target_role, aura_absent, character, casting, main, distance, forced] =>
         {
             let spell_id = parse_u32(spell)?;
             if spell_id == 0 {
                 return Err("cast spell must be nonzero".to_string());
             }
-            Ok(CreatureInstruction::Cast(CastInstruction {
+            let cast = if parse_bool(forced)? {
+                CreatureInstruction::ForcedCast
+            } else {
+                CreatureInstruction::Cast
+            };
+            Ok(cast(CastInstruction {
                 spell_id,
                 target: parse_target(target)?,
                 interrupt_previous: parse_bool(interrupt)?,
