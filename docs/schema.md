@@ -2538,7 +2538,7 @@ feature ledger records this remaining item-enchantment representation and delive
 | 139 ForceReaction | 1 | faction reaction needs mechanics | Inert | 28282 |
 | 140 ModRangedHaste | 1 | `SPEED_RANGED_SWING` consumer exists; equip use not certified | Inert | 23674 |
 | 141 ModRangedAmmoHaste | 21 | ammo haste ignores whether the launcher takes ammo | Inert | 14824 |
-| 144 SafeFall | 2 | safe fall placeholder | Inert | 23409 |
+| 144 SafeFall | 2 | fall damage reads the Aura; equip use not certified | Inert | 23409 |
 | 154 ModStealthLevel | 5 | stealth level needs mechanics | Inert | 17746 |
 | 158 ModShieldBlockvalue | 21 | block value needs mechanics | Inert | 22852 |
 | 161 ModHealthRegenInCombat | 38 | flat HP5 in and out of combat, with health fraction carry | Correct | 12956 |
@@ -2655,6 +2655,8 @@ to `eff_p1`. The Module reads these by that id:
 - 92 `PREVENTS_FLEEING`: a fear on the unit neither moves nor holds it nor closes its loot window,
   and it does not flee at low health or for an EventAI flee. When the Aura ends, a fear it held
   closes the loot window.
+- 105 `FEATHER_FALL`, 106 `HOVER` and 144 `SAFE_FALL`, at a landing: either of the first two
+  prevents all fall damage, and the sum of the third's amounts, in yards, comes off the fall height.
 - 156 `MOD_REPUTATION_GAIN` raises every reputation gain, never a loss, by its amount in percent,
   with the fraction of a point as the chance of one point more.
 - 190 `MOD_FACTION_REPUTATION_GAIN` does the same for a kill's gain with the one faction in `p0`.
@@ -2821,7 +2823,8 @@ buttons on 20154 switch to 21084; one that already holds both has the buttons sw
 The Judgement of Command dummies import as an `E_TRIGGER` of the spell their base points name, and
 their damage spells carry `CAST_FLAG_JUDGEMENT_OF_COMMAND`: half the base damage unless the target
 holds a stun Aura (Gouge's, under the Polymorph mechanic, counts), then the spell damage bonuses of
-a magic Spell. `DATA_SCRIPTS` (`importer/src/spell_overrides.rs`) binds both by vmangos script name,
+a magic Spell and then those of a melee Spell, so the target's damage-taken Auras count twice.
+`DATA_SCRIPTS` (`importer/src/spell_overrides.rs`) binds both by vmangos script name,
 so neither is a `spells.script` finding.
 
 ### Follow-up casts
