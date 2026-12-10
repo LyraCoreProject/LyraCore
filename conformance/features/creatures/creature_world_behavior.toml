@@ -264,22 +264,10 @@ symbol = "into_template"
 evidence = "module/src/operator_content/creatures.rs into_template copies the columns from the stored row; crates/lyracore-package-delta/src/claim_columns.rs lists them for game_creature_template and game_creature_spawn."
 
 [[known_gaps]]
-description = "Creature 36 Harvest Golem: missing casts; No vmangos EventAI. Bucket 2: C++ names the entry. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/burning_steppes.cpp:187 `case 36`; src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_majordomo_executus.cpp:316 `case 36`; src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:567 `case 36`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 38 Defias Thug: missing despawn or emote; Refused translation: `eventai.condition:3804`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 3802 command 1; refusal eventai.condition:3804. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 38 Defias Thug: missing phase or HP rules; Refused translation: `eventai.condition:3804`. Bucket 2: C++ names the entry. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:575 `case 38`; src/scripts/kalimdor/felwood/felwood.cpp:214 `case 38`; src/scripts/kalimdor/silithus/silithus.cpp:1901 `case 38`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 89 Infernal: missing casts; No vmangos EventAI. Bucket 1: creatures.auras rest spell holds no Aura. Outside current starter and Deadmines checks."
@@ -292,12 +280,6 @@ description = "Creature 95 Defias Smuggler: missing movement or combat controls;
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 9503 command 20; refusal eventai.event:33:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 100 Gruff Swiftbite: missing speech; No vmangos EventAI. Bucket 2: C++ names the entry. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/custom/custom_creatures.cpp:518 `case 100`; src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_herod.cpp:320 `case 100`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 314 Eliza: missing movement or combat controls, presentation or state; No vmangos EventAI for the missing behavior categories. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
@@ -334,12 +316,6 @@ description = "Creature 599 Marisa du'Paige: missing movement or combat controls
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 59901 command 20; refusal eventai.event:33:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 619 Defias Conjurer: missing summons; No vmangos EventAI for the missing behavior categories. Bucket 2: C++ names the entry. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/custom/custom_creatures.cpp:481 `case 619`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 671 Bloodscalp Headhunter: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Outside current starter and Deadmines checks."

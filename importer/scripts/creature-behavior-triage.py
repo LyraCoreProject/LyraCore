@@ -229,14 +229,16 @@ def classic_profile(path):
             continue
         entry = int(fields[1])
         for action in (12, 16, 20):
-            if fields[action] in ('1', '54'):
+            if fields[action] == '1':
                 texts[entry] |= {int(value) for value in fields[action + 1:action + 4] if int(value)}
+            elif fields[action] == '54':  # TEXT_NEW: a text id, then a target and a template
+                texts[entry] |= {int(fields[action + 1])} - {0}
             elif fields[action] == '53':
                 relays.add(entry)
             elif fields[action] in CLASSIC_MOVEMENT_ACTIONS:
                 controls[entry].add(fields[action])
     flee_text_only = {entry for entry, ids in texts.items() if ids <= {FLEE_TEXT} and entry not in relays}
-    ranged_only = {entry for entry, actions in controls.items() if actions <= CLASSIC_RANGED_ACTIONS}
+    ranged_only = {entry for entry, actions in controls.items() if actions <= CLASSIC_RANGED_ACTIONS and entry not in relays}
     return flee_text_only, ranged_only
 
 
@@ -432,19 +434,24 @@ def script_registry(source):
 
 
 def entry_references(source):
-    """entry -> [(path, line, symbol)] for C++ constants such as `NPC_FOO = 1234` and `case 1234:`.
-
-    A bare case label can be a spell or a text id, so a match is a lead for the bucket 2 work.
+    """entry -> [(path, line, symbol)] for C++ constants such as `NPC_FOO = 1234`, and for `case 1234:`
+    labels of a `switch` on an entry (`switch (pCreature->GetEntry())`, `switch (npcEntry)`).
     """
     references = defaultdict(list)
     pattern = re.compile(r'\b((?:NPC|MOB|CREATURE|BOSS|ENTRY)_\w+)\s*=\s*(\d+)\b|\b(case)\s+(\d+)\s*:')
     for path in sorted(source.rglob('*')):
         if path.suffix not in ('.cpp', '.h'):
             continue
+        on_entry = False
         for number, line in enumerate(path.read_text(errors='replace').splitlines(), 1):
+            switch = re.search(r'\bswitch\s*\((.*)\)', line)
+            if switch:
+                on_entry = 'entry' in switch[1].lower()
             for match in pattern.finditer(line):
-                symbol, value = (match[1], match[2]) if match[1] else (f'case {match[4]}', match[4])
-                references[int(value)].append((path.relative_to(source.parent.parent).as_posix(), number, symbol))
+                if match[1]:
+                    references[int(match[2])].append((path.relative_to(source.parent.parent).as_posix(), number, match[1]))
+                elif on_entry:
+                    references[int(match[4])].append((path.relative_to(source.parent.parent).as_posix(), number, f'case {match[4]}'))
     return references
 
 
@@ -725,7 +732,8 @@ def write_triage(rows):
         'its buddy. A script also starts from a summon (as the summoned creature) and from START_SCRIPT_FOR_ALL',
         'with an entry (as that entry). A spawn counts for each of its up to five entries. A kind that no',
         'data source gives is bucket 2 when the creature has a `script_name` with other hooks, or when',
-        'vmangos C++ names the entry in a constant such as `NPC_FOO = 1234` or a `case 1234:` label, and',
+        'vmangos C++ names the entry in a constant such as `NPC_FOO = 1234` or a `case 1234:` label of a',
+        '`switch` on an entry, and',
         'bucket 3 otherwise. Kinds compare coarse categories: a bucket 0 source may act at another moment',
         'or say other text than classic-db did.',
         '',
