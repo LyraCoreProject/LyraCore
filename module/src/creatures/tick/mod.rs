@@ -420,6 +420,22 @@ pub(crate) fn creature_is_routing(ctx: &ReducerContext, c: &WorldEntity) -> bool
         && !crate::spell::prevents_fleeing(ctx, c.guid)
 }
 
+/// vmangos `Aura::HandlePreventFleeing`: a flee in progress ends for good when the Aura lands.
+pub(crate) fn end_rout_on_landing(ctx: &ReducerContext, effect: &crate::SpellEffect, guid: u64) {
+    if !crate::spell::prevents_fleeing_effect(effect.kind, effect.p1) {
+        return;
+    }
+    let fights = ctx.db.game_melee_attack();
+    let Some(mut fight) = fights.attacker_guid().find(guid) else {
+        return;
+    };
+    if !rout_window_open(crate::time::now_ms_u32(ctx), fight.rout_ends_ms) {
+        return;
+    }
+    fight.rout_ends_ms = ROUT_SPENT_MS;
+    crate::MeleeAttack::update(ctx, fight);
+}
+
 fn active_cells(
     positions: impl IntoIterator<Item = (u32, u64, f32, f32)>,
     radius: f32,

@@ -1131,15 +1131,9 @@ fn reward_attacker(
         .map_or(row.level, |attacker| {
             u8::try_from(attacker.level).unwrap_or(u8::MAX)
         });
-    if let Err(err) = crate::spell::cast_aura_triggered(
-        ctx,
-        row.spell_id,
-        attacker_guid,
-        reward,
-        level,
-        attacker_guid,
-        raising_spell,
-    ) {
+    if let Err(err) =
+        crate::spell::cast_judgement_reward(ctx, row, attacker_guid, reward, level, raising_spell)
+    {
         log::info!(
             "proc: Judgement {} could not give {attacker_guid} its {reward}: {err}",
             row.spell_id

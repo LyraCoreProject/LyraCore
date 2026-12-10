@@ -150,6 +150,12 @@ path = "module/src/spell/cast/resolve.rs"
 symbol = "apply_item_auras"
 evidence = "Unsupported casts retain inert Aura holders and publish repair updates stale cast metadata automatically. Source-backed durable equip tests cover supported aura effects at ItemInstance writes and world entry. The 52-type source-to-consumer audit is in docs/schema.md#equip-aura-support; pinned vmangos Player::ApplyEquipSpell performs a triggered cast of the full spell."
 
+[[known_gaps]]
+description = "No item set gives its bonus spells, so no Character gets the Redemption Armor 2-piece Judgement of Light (28775): a Judgement of Light heals 20 more only for a Paladin that holds that Aura. 172 sets list 471 bonus spells, 238 of them distinct. vmangos casts a set's spell while the Character wears enough of its Items."
+path = "module/src/items/equip.rs"
+symbol = "reconcile"
+evidence = "Source reading, not measured. At d9173eca, Item.cpp AddItemsSetItem applies each ItemSet.dbc spell at its threshold, and RemoveItemsSetItem ends it. Client 5875 ItemSet.dbc: 172 sets, 471 non-zero bonus slots. item_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the newest patch of each entry up to 10: 952 entries with a set_id."
+
 [[tests]]
 path = "importer/src/spell_power_tests.rs"
 function = "actual_spell_power_world_plan_scales_cast_and_equipped_damage_once"

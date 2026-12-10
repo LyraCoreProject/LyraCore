@@ -235,7 +235,11 @@ const AURA_PREVENTS_FLEEING: i32 = 92;
 
 /// SPELL_AURA_PREVENTS_FLEEING, as Judgement of Justice and Curse of Recklessness carry it.
 pub(crate) fn prevents_fleeing_aura(aura: &Aura) -> bool {
-    aura.eff_kind == A_FLAG && aura.eff_p1 & SOURCE_AURA_MASK == AURA_PREVENTS_FLEEING
+    prevents_fleeing_effect(aura.eff_kind, aura.eff_p1)
+}
+
+pub(crate) fn prevents_fleeing_effect(kind: u8, p1: i32) -> bool {
+    kind == A_FLAG && p1 & SOURCE_AURA_MASK == AURA_PREVENTS_FLEEING
 }
 
 /// vmangos `Creature::DoFlee`, `DoFleeToGetAssistance`, `Unit::SetFleeing` and `SetFeared` move

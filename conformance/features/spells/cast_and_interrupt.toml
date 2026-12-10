@@ -593,6 +593,16 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_of_command_takes_melee_damage_done_after_its_spell_damage_done"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
+function = "a_judgement_of_command_counts_holy_damage_taken_as_a_magic_and_as_a_melee_spell"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_damage_done.rs"
 function = "a_new_seal_ends_the_seal_the_caster_holds"
 rung = "durable_module"
 
@@ -609,6 +619,16 @@ rung = "unit"
 [[tests]]
 path = "module/tests/paladin_judgements.rs"
 function = "judgement_of_light_heals_the_attacker_who_strikes_the_judged_unit_and_not_its_caster"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "judgement_of_light_heals_more_when_its_paladin_held_the_redemption_bonus"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/paladin_judgements.rs"
+function = "judgement_of_justice_ends_the_flee_of_a_fleeing_creature_for_good"
 rung = "durable_module"
 
 [[tests]]
@@ -1468,22 +1488,16 @@ symbol = "instant_effect_to_kind"
 evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectSummonObject handles 104 and 105 and Spell::EffectTransmitted handles 50. instant_effect_to_kind maps 105 to E_SCRIPTED, and summoning_ritual::place places only a summoning ritual. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry: 2 spells with effect 105, and 7 with effect 50 in any slot whose misc value in that slot names a type 6 gameobject_template."
 
 [[known_gaps]]
-description = "Judgement of Light heals without the Redemption Armor 2-piece bonus, Judgement of Light (28775) of item set 528. vmangos adds 20 to each heal of a Judgement of Light whose Paladin holds 28775."
-path = "module/src/spell/proc.rs"
-symbol = "reward_attacker"
-evidence = "Source reading, not measured. At d9173eca, spell_paladin.cpp PaladinJudgementOfLightProcAuraScript sets the Judgement Aura's base points to 20 when its caster has Aura 28775, and PaladinJudgementOfLightHealScript adds m_triggeredByAuraBasePoints to the heal. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 28775 is aura 4 with base points 19; ItemSet.dbc set 528 Redemption Armor gives it at 2 items."
+description = "A Paladin's melee hits do not refresh the Judgement on the unit hit, so Judgement of Light, Wisdom, Justice and the Crusader end after their first duration. vmangos refreshes them on each melee hit that deals damage. 14 Judgement spells: 4 of Light, 3 of Wisdom, 1 of Justice and 6 of the Crusader."
+path = "module/src/combat/swing.rs"
+symbol = "resolve_swing"
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealMeleeDamage refreshes each holder of family PALADIN with SPELL_ATTR_EX3_ALWAYS_HIT that the attacker cast on the victim (1759-1768). spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the highest build <= 5875 of each entry: the named Judgement spells with that attribute."
 
 [[known_gaps]]
-description = "A creature already fleeing at low health when SPELL_AURA_PREVENTS_FLEEING lands stops while it holds the Aura, and runs again if the Aura ends inside its 10 s rout window. vmangos Aura::HandlePreventFleeing ends the flee for good. 7 spells carry aura 92: Judgement of Justice (20184), the five Curse of Recklessness spells (704, 7658, 7659, 11717, 16231) and Explode the Spice (31362)."
-path = "module/src/creatures/tick/mod.rs"
-symbol = "creature_is_routing"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::HandlePreventFleeing calls MotionMaster::MovementExpired for a creature on FLEEING_MOTION_TYPE, ASSISTANCE_MOTION_TYPE or TIMED_FLEEING_MOTION_TYPE. creature_is_routing reads the Aura on every firing and keeps the rout window. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the highest build <= 5875 of each entry: 7 spells with aura 92 in an effect slot."
-
-[[known_gaps]]
-description = "Judgement of Command (20467, 20963 to 20966) takes only the spell damage bonuses of a magic Spell. vmangos adds the melee bonuses of its damage class after them, MeleeDamageBonusDone and MeleeDamageBonusTaken, and it gives full damage to a target whose stun is still pending, where LyraCore halves it."
+description = "No melee swing, melee Spell, magic Spell or Judgement of Command reads SPELL_AURA_MOD_DAMAGE_DONE_CREATURE (59, 59 spells) or MOD_DAMAGE_DONE_VERSUS (168, 19 spells), and no swing, melee Spell or Judgement of Command reads MOD_MELEE_DAMAGE_TAKEN (125, 6 spells) or MOD_MELEE_DAMAGE_TAKEN_PCT (126, 3 spells). Each imports as an inert effect. vmangos adds all four in its melee damage bonuses, and 59 and 168 in SpellDamageBonusDone for magic Spells."
 path = "module/src/spell/bonuses.rs"
-symbol = "spell_damage_done_float"
-evidence = "Source reading, not measured. At d9173eca, spell_paladin.cpp PaladinJudgementOfCommandDamageScript applies SpellDamageBonusDone and SpellDamageBonusTaken and tests UNIT_STATE_STUNNED | UNIT_STATE_PENDING_STUNNED; SpellCaster.cpp SpellCaster::CalculateSpellDamage then applies the melee bonuses to a SPELL_DAMAGE_CLASS_MELEE Spell (1245-1259)."
+symbol = "damage_done"
+evidence = "Source reading, not measured. At d9173eca, SpellCaster.cpp SpellCaster::MeleeDamageBonusDone and SpellCaster::SpellDamageBonusDone (1619-1628) read auras 59 and 168 and Unit.cpp Unit::MeleeDamageBonusTaken reads 125 and 126. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the highest build <= 5875 of each entry: the counts of spells with each aura in an effect slot."
 
 [[known_gaps]]
 description = "The periodic trigger of a Ground Area runs its spell as the unit inside, with no original caster, so what the trigger gives is credited to that unit: the Water Breathing (18733) that Air Bubbles (17441) gives names the unit inside as its caster. vmangos passes the area's caster as the original caster. 4 spells have such a trigger: Frost Trap Aura (13810), Air Bubbles (17441) and Summoning Portal (16136, 16139). Frost Trap Aura's trap activation already raises the area caster's procs."
