@@ -139,3 +139,15 @@ description = "On a split Realm, a dead Group member whose ghost has moved to an
 path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
 evidence = "At d9173eca, Player.cpp Player::IsAtGroupRewardDistance reads the Corpse of a dead Character. death_entitlement takes each candidate from this Shard's game_world_entity, and a Transfer moves no game_corpse row. vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_onkill_reputation, creature and map_template at patch 10."
+
+[[known_gaps]]
+description = "After a Character toggles war (CMSG_SET_FACTION_ATWAR) or inactive (CMSG_SET_FACTION_INACTIVE) on a faction, vmangos lists that faction, at its unchanged standing, in the next SMSG_SET_FACTION_STANDING; LyraCore does not. vmangos does the same after it declares a temporary war when a creature enters combat with the Character, and after it clears that war when the Character leaves combat; LyraCore declares no temporary war. 32 of the 54 reputation factions in Faction.dbc are neither hidden nor forced invisible for a Human Warrior."
+path = "module/src/reputation.rs"
+symbol = "change_standing"
+evidence = "At d9173eca, ReputationMgr.cpp ReputationMgr::SetAtWar and ReputationMgr::SetInactive set needSend and ReputationMgr::SendState lists every needSend faction; Creature.cpp calls SetAtWar on entering combat and Player.cpp Player::ClearTemporaryWarWithFactions on leaving it. Client DBC Faction.dbc."
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_SET_FACTION_VISIBLE (0x0123). vmangos sends it when a faction first becomes visible: on a reputation gain, when the Character selects a unit whose faction template is not hostile to its team, and on accepting a quest with a reputation objective; each also adds the faction to the next standing packet. LyraCore stores nothing on a selection or an accept, so the faction is not visible at the next login either. For a Human Warrior 28 of the 54 reputation factions in Faction.dbc can still become visible; 139 quests have a reputation objective."
+path = "module/src/reputation.rs"
+symbol = "write_standing"
+evidence = "At d9173eca, ReputationMgr.cpp ReputationMgr::SetVisible and ReputationMgr::SendVisible, reached from ReputationMgr::SetOneFactionReputation, MiscHandler.cpp WorldSession::HandleSetSelectionOpcode and Player.cpp Player::AddQuest. Client DBC Faction.dbc; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 quest_template at patch 10."
