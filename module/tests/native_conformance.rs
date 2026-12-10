@@ -16,6 +16,12 @@ mod buy_in_slot;
 mod buyback;
 #[path = "../../conformance/support/character_world.rs"]
 mod character_world;
+#[path = "../../conformance/support/corpse_world.rs"]
+mod corpse_world;
+#[path = "../../conformance/support/gameobject_world.rs"]
+mod gameobject_world;
+#[path = "../../conformance/support/gossip_world.rs"]
+mod gossip_world;
 #[path = "conformance/group_loot.rs"]
 mod group_loot;
 #[path = "conformance/item_equip.rs"]
@@ -56,6 +62,8 @@ mod rolls;
 mod skill_unlearning;
 #[path = "conformance/skills.rs"]
 mod skills;
+#[path = "../../conformance/support/spell_cast_world.rs"]
+mod spell_cast_world;
 #[path = "conformance/spell_rolls.rs"]
 mod spell_rolls;
 #[path = "../../conformance/support/spell_world.rs"]
@@ -72,6 +80,8 @@ mod taxi;
 mod taxi_route;
 #[path = "conformance/tier1.rs"]
 mod tier1;
+#[path = "../../conformance/support/trainer_world.rs"]
+mod trainer_world;
 #[path = "../../conformance/support/transaction_world.rs"]
 mod transaction_world;
 #[path = "conformance/transport.rs"]

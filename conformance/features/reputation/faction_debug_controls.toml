@@ -7,7 +7,7 @@ replies = []
 scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["faction_debug_controls"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -26,3 +26,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "LyraCore fails CMSG_SET_FACTION_CHEAT and CMSG_RESET_FACTION_CHEAT with a reducer error from its world decoder, where vmangos ignores them. On a live Realm the Native Host ends the World Session on that error (`native-host/src/mod.rs` `serve`), so tier 1 records the missing replies after it as differences. Tier 1 measured only CMSG_SET_FACTION_CHEAT, the scenario's first request, because the session ends there; CMSG_RESET_FACTION_CHEAT fails the same decode by code: `unavailable::intercept` does not list it, and `ClientOpcodeMessage` has no variant for it."
+path = "module/src/native/mod.rs"
+symbol = "receive"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/faction_debug_controls.toml"

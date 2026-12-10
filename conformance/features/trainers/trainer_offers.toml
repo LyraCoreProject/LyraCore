@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["trainer_offers"]
 deliberate_deviations = [
   { id = "earlier_rank_learned_under_its_successor_is_inactive_at_once", result = "A Character that learns a spell whose book successor it already knows hears nothing and cannot cast the spell, and SMSG_INITIAL_SPELLS leaves it out at every login. vmangos Player::LearnSpell sends SMSG_LEARNED_SPELL and keeps the spell active; after a reload it stays active when the successor loaded first and becomes inactive when it loaded before the successor, as _LoadSpells reads character_spell in no fixed order.", reason = "An inactive spell is derived from the known successor, so no stored flag can lag behind it. The vmangos state depends on row load order, and it shows a rank the book hides everywhere else.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp" },
 ]
@@ -86,3 +86,22 @@ description = "Forgetting a later rank leaves the earlier rank out of the client
 path = "module/src/spell/spellbook.rs"
 symbol = "forget_spell"
 evidence = "vmangos Player::RemoveSpell at d9173eca3ea08dd985c52dabbcc826898d1d0b77. The 5875 client SkillLineAbility.dbc and World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 skill_line_ability at build 5875: 406 distinct (spell_id, superseded_by_spell) pairs with a nonzero successor, 405 of them with both spells in spell_template (1515 to 2997 names an absent spell, an importer finding), 287 of them chained to another link; 49 of the 406 retire a spell_template spell with SPELL_ATTR_PASSIVE and a SPELL_EFFECT_APPLY_AURA effect."
+
+[[known_gaps]]
+description = "A class trainer of another class answers CMSG_TRAINER_LIST with nothing here: validate_trainer_interaction refuses the request. vmangos Creature::IsTrainerOf sends a gossip menu with the class's refusal text (1635 for a Paladin trainer, 328 for a Mage trainer)."
+path = "module/src/trainer.rs"
+symbol = "validate_trainer_interaction"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[known_gaps]]
+description = "The list sorts offers by spell id; vmangos sends them in its own trainer storage order. The scenario treats the order as data, so which order the stock client shows needs a real-client check."
+path = "module/src/native/trainer.rs"
+symbol = "list"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/trainer_offers.toml"
+needs_real_client = true
+
+[[known_gaps]]
+description = "Uncovered: pet trainers, mount and profession trainers, race-named mount trainers and the Exalted exception, offers closed by SkillLineAbility race or class rows, required skill values, the primary profession limit, successor retirement, multi-spell offers, reputation and rank discounts and the wrong-class texts of the other six classes."
+path = "module/src/trainer.rs"
+symbol = "open_to_learner"
+evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"

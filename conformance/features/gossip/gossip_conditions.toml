@@ -6,7 +6,7 @@ requests = ["0x017B", "0x017C"]
 replies = ["0x017D", "0x017E"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["gossip_conditions"]
 deliberate_deviations = []
 prerequisites = ["Gossip options and their referenced conditions are imported."]
 
@@ -27,3 +27,9 @@ rung = "durable_module"
 path = "module/tests/gossip_conditions.rs"
 function = "a_menu_switch_refuses_colliding_rows_and_synthesized_options_before_the_hook"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "A CMSG_GOSSIP_SELECT_OPTION that names an option the conditions hid answers SMSG_GOSSIP_COMPLETE here; vmangos Player::OnGossipSelect returns without a packet."
+path = "module/src/native/gossip.rs"
+symbol = "receive"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp"
