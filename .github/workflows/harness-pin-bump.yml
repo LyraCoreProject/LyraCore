@@ -69,7 +69,6 @@ jobs:
       contents: read
     env:
       PROPOSAL_SHA: ${{ needs.prepare.outputs.sha }}
-      BASELINE_B64: ${{ needs.prepare.outputs.baseline }}
       GIT_AUTHOR_NAME: LyraCore harness pin bot
       GIT_AUTHOR_EMAIL: harness-pin-bot@users.noreply.github.com
       GIT_COMMITTER_NAME: LyraCore harness pin bot
@@ -80,10 +79,15 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
+      # The encoded baseline is larger than Linux allows for one environment variable, so it
+      # reaches pin_bump.py as a file. printf is a shell builtin, so no process receives it as an
+      # argument either.
+      - name: Save the encoded baseline
+        run: printf '%s' '${{ needs.prepare.outputs.baseline }}' > "$RUNNER_TEMP/baseline.b64"
       - name: Validate and apply the proposal
         id: proposal
         run: |
-          python3 conformance/pin_bump.py publish \
+          python3 conformance/pin_bump.py publish --baseline "$RUNNER_TEMP/baseline.b64" \
             --body "$RUNNER_TEMP/pin-bump.md" --output "$GITHUB_OUTPUT"
       - name: Resolve the lockfile and save the proposed files
         env:

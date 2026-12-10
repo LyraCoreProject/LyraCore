@@ -393,6 +393,10 @@ fn prepare_fixtures(
                 );
                 fixtures.insert(id.clone(), gameobject["guid"].parse()?);
             }
+            // The harness adds Fixture Verbs before tier 1 can apply them (pets need
+            // debug_grant_pet). A scenario that uses one stays unmeasured until a test wires it.
+            #[allow(unreachable_patterns)]
+            other => bail!("tier 1 cannot apply fixture {other:?} yet"),
         }
     }
     let expected: Vec<_> = verbs
