@@ -927,6 +927,25 @@
         }
       ]
     },
+    "creature_movement_special": {
+      "columns": {
+        "integer": [
+          "id",
+          "path_id",
+          "point",
+          "script_id",
+          "waittime"
+        ],
+        "real": [
+          "orientation",
+          "position_x",
+          "position_y",
+          "position_z",
+          "wander_distance"
+        ]
+      },
+      "locked_rows": 1496
+    },
     "creature_movement_template": {
       "columns": {
         "integer": [
