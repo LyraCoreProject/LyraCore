@@ -192,6 +192,36 @@ pub fn debug_spawn_at_feet(
     creature_entry: u32,
     offset: f32,
 ) -> Result<(), String> {
+    spawn_at_feet(ctx, character_guid, creature_entry, offset).map(|_| ())
+}
+
+/// Spawns a creature at the Character's forward `offset` and kills it for the Character in one
+/// transaction: the Character holds its Loot Tag, and the creature never engages or acts.
+#[reducer]
+pub fn debug_spawn_corpse_at_feet(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    creature_entry: u32,
+    offset: f32,
+) -> Result<(), String> {
+    let creature = spawn_at_feet(ctx, character_guid, creature_entry, offset)?;
+    if !crate::loot::tag::record_first_threat(ctx, creature, character_guid) {
+        return Err(format!(
+            "Character {character_guid} could not tag creature {creature}"
+        ));
+    }
+    if !crate::combat::kill_creature(ctx, creature, Some(character_guid)) {
+        return Err(format!("creature {creature} did not die"));
+    }
+    Ok(())
+}
+
+fn spawn_at_feet(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    creature_entry: u32,
+    offset: f32,
+) -> Result<u64, String> {
     let entities = ctx.db.game_world_entity();
     let player = entities
         .guid()
@@ -238,6 +268,82 @@ pub fn debug_spawn_at_feet(
     crate::creatures::insert_creature_entity(ctx, entity);
     log::info!(
         "debug_spawn_at_feet: spawned entry {creature_entry} as guid {new_guid} for player {character_guid}"
+    );
+    Ok(new_guid)
+}
+
+/// Spawns the world template of `gameobject_entry` closed at the Character's forward `offset`, with
+/// the Character's orientation and a guid of its own. It never respawns.
+#[reducer]
+pub fn debug_spawn_gameobject_at_feet(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    gameobject_entry: u32,
+    offset: f32,
+) -> Result<(), String> {
+    let player = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(character_guid)
+        .ok_or_else(|| format!("no live entity for guid {character_guid}"))?;
+    if ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(gameobject_entry)
+        .is_none()
+    {
+        return Err(format!(
+            "no gameobject template for entry {gameobject_entry}"
+        ));
+    }
+    // Above every unbanded gameobject low and every entry, so no row and no template's standalone
+    // spawn (`packed_gameobject_spawn_guid`) holds it.
+    let last = ctx
+        .db
+        .game_gameobject()
+        .iter()
+        .map(|go| lyracore_shared::guid::low(go.guid))
+        .filter(|low| *low < crate::gameobject::HUNTER_TRAP_BAND)
+        .chain(
+            ctx.db
+                .game_gameobject_template()
+                .iter()
+                .map(|template| u64::from(template.entry)),
+        )
+        .max()
+        .unwrap_or(0);
+    let guid = crate::gameobject::gameobject_guid(last + 1);
+    let orientation = player.orientation;
+    let (sin_o, cos_o) = orientation.sin_cos();
+    crate::GameObject {
+        guid,
+        template_entry: gameobject_entry,
+        map_id: player.map_id,
+        x: player.x + offset * cos_o,
+        y: player.y + offset * sin_o,
+        z: player.z,
+        orientation,
+        // GO_STATE_READY: a door stands closed.
+        state: 1,
+        created_at: crate::time::now(ctx),
+        respawn_at_micros: 0,
+        instance_id: player.instance_id,
+        grid_x: 0,
+        grid_y: 0,
+        cell: 0,
+        rotation_0: 0.0,
+        rotation_1: 0.0,
+        rotation_2: (orientation / 2.0).sin(),
+        rotation_3: (orientation / 2.0).cos(),
+        respawn_min_secs: 0,
+        respawn_max_secs: 0,
+        despawned: false,
+    }
+    .try_insert(ctx)?;
+    log::info!(
+        "debug_spawn_gameobject_at_feet: spawned entry {gameobject_entry} as guid {guid} for player {character_guid}"
     );
     Ok(())
 }

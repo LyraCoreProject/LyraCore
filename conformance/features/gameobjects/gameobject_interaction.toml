@@ -6,7 +6,7 @@ requests = ["0x00B1", "0x00B2"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["gameobject_interaction"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -31,3 +31,27 @@ description = "Pick Lock on a locked chest only unlocks it: no Loot Window opens
 path = "module/src/gameobject.rs"
 symbol = "apply_pick_lock"
 evidence = "vmangos Spell::SendLoot uses the chest and sends LOOT_SKINNING, which Player::SendLoot writes as LOOT_PICKPOCKETING."
+
+[[known_gaps]]
+description = "A gameobject is in reach at 10 yards here (INTERACTION_RANGE_SQ = 100), so the 5.25 yard gate opens; vmangos refuses that use."
+path = "module/src/gameobject.rs"
+symbol = "reachable_go"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
+
+[[known_gaps]]
+description = "The gameobject CREATE and update carry GAMEOBJECT_FLAGS only for a transport: the template has no flags column, so a door lacks flag 32 and its use update lacks GAMEOBJECT_FLAGS 33, GAMEOBJECT_DYN_FLAGS 0 and ANIMPROGRESS 100."
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+symbol = "build_gameobject_create_object"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
+
+[[known_gaps]]
+description = "A second use of an open door closes it here; vmangos leaves it open."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
+
+[[known_gaps]]
+description = "Uncovered: no scenario sends CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (0x00B2), which vmangos marks unhandled; it needs the silent scenario form. Chairs, goobers, chests, buttons with linked traps, quest gameobjects and auto-close are not compared either."
+path = "module/src/native/mod.rs"
+symbol = "receive"
+evidence = "https://github.com/LyraCoreProject/wire-harness/pull/61"

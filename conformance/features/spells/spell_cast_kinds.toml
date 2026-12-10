@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["spell_cast_channel", "spell_cast_kinds"]
 prerequisites = []
 
 [[deliberate_deviations]]

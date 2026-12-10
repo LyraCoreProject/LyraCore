@@ -517,3 +517,36 @@ equality with zero, so patch 10 must hide its offer (`Player::IsVendorItemVisibl
 `game_npc_vendor` cannot retain a condition link. This does not implement vendor conditions in
 gameplay; that gap remains in the ledger.
 The baselines record differences from unsupported data and gameplay without weakening comparison.
+
+## Scenario batch S1 data
+
+Tier 1 seeds the scenarios of harness PRs #56–#61 from `support/corpse_world.rs`,
+`support/gameobject_world.rs`, `support/gossip_world.rs`, `support/spell_cast_world.rs` and
+`support/trainer_world.rs`. The six unhandled-request scenarios need no seed. Every value comes from
+a read-only query of the World Source snapshot at database commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70` (the highest patch at or below 10, and the highest build
+at or below 5875), or of the 1.12 client DBCs, converted as the importer converts it: creature
+templates, level stats, displays and combat reach as `world_import_creatures.rs`, loot and items as
+`world_import_loot.rs`, faction templates as `dbc_source.rs`, gossip menus, options, greetings,
+conditions and NPC text as `world_import_gossip.rs` and `conditions.rs`, trainer offers as
+`world_import_trainers.rs`, spell ranks as `world_import_spellmeta.rs`, skill rows as `dbc.rs` and
+spell headers and effects as `spell.rs`. Fixture rows that need a key of their own use ids from
+900000 (9000001 for the loot row).
+
+Creature, gameobject and item names and NPC text are fixture-authored. Gossip option labels are
+the source broadcast text, because the scenarios compare option text strictly: the packet carries
+no option id, so the text is what tells two options apart. Only the first NPC text slot is a data
+field, so the fixture text there is not a difference.
+
+The seeds are smaller than an import, and each omission is inert for its scenario:
+
+- Creatures assume no restorable immunity (`eventai::vmangos::restorable_immunities`); none of
+  these templates has one.
+- A trainer wrapper carries only its learn effect, the one row the list and the purchase read; it
+  has no `game_spell` header. The taught spells carry their rank rows, SkillLineAbility rows and
+  the SkillRaceClassInfo rows of their skill lines.
+- The four cast spells carry the header columns the cast path reads, and no form rows, reagents
+  or spell metadata.
+- The gossip trainers carry no trainer offers: LyraCore shows the training option without them.
+
+These are approved tier 1 fixtures, not imported world data or gameplay changes.

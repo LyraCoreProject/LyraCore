@@ -6,7 +6,7 @@ requests = ["0x017B", "0x017C"]
 replies = ["0x017D", "0x017E"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["gossip_conditions"]
 deliberate_deviations = []
 prerequisites = ["Gossip options and their referenced conditions are imported."]
 

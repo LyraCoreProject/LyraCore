@@ -6,7 +6,7 @@ requests = ["0x015D", "0x015E", "0x0108"]
 replies = ["0x0160"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["corpse_loot"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
@@ -45,3 +45,15 @@ description = "The skinning branch of CMSG_LOOT grants the skinned items at once
 path = "module/src/native/loot.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "Uncovered: the scenario loots alone, so nothing compares how a Group splits corpse money (members in range share the quotient, the remainder is not paid, absent members get none). It needs a schema 4 scenario with several Characters in a Group."
+path = "module/src/loot/mod.rs"
+symbol = "split_money"
+evidence = "https://github.com/LyraCoreProject/wire-harness/pull/58"
+
+[[known_gaps]]
+description = "Uncovered: the scenario never shows the LOOTABLE dynamic flag. vmangos hides it in the login CREATE, and the scenario drops the corpse's own updates, so a server that never sets LOOTABLE still passes."
+path = "module/src/loot/mod.rs"
+symbol = "refresh_lootable"
+evidence = "https://github.com/LyraCoreProject/wire-harness/pull/58"

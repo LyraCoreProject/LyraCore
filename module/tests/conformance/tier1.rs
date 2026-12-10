@@ -562,6 +562,33 @@ fn seed_spell_world(shard: &Standalone, scenario: &wire_client::scenario::Scenar
     Ok(())
 }
 
+fn seed_statements(shard: &Standalone, statements: &[&str]) -> Result<()> {
+    for statement in statements {
+        shard.assert_sql(statement);
+    }
+    Ok(())
+}
+
+fn seed_corpse_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::corpse_world::STATEMENTS)
+}
+
+fn seed_gameobject_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::gameobject_world::STATEMENTS)
+}
+
+fn seed_gossip_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::gossip_world::STATEMENTS)
+}
+
+fn seed_spell_cast_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::spell_cast_world::STATEMENTS)
+}
+
+fn seed_trainer_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::trainer_world::STATEMENTS)
+}
+
 #[test]
 #[ignore = "runs once on main with the merge commit seed"]
 fn white_melee_outcomes_merge_seed() -> Result<()> {
@@ -628,4 +655,32 @@ golden_trace_tests! {
     fn white_melee_outcomes_matches_its_golden_trace() = super::rolls::public_seeds();
     fn spell_direct_damage_outcomes_matches_its_golden_trace() =
         super::spell_rolls::public_seeds();
+    fn corpse_loot_matches_its_golden_trace() =
+        run_scenario("corpse_loot", seed_corpse_world, None);
+    fn faction_debug_controls_matches_its_golden_trace() =
+        run_scenario("faction_debug_controls", |_, _| Ok(()), None);
+    fn gameobject_interaction_matches_its_golden_trace() =
+        run_scenario("gameobject_interaction", seed_gameobject_world, None);
+    fn gossip_conditions_matches_its_golden_trace() =
+        run_scenario("gossip_conditions", seed_gossip_world, None);
+    fn gossip_menu_matches_its_golden_trace() =
+        run_scenario("gossip_menu", seed_gossip_world, None);
+    fn legacy_macro_request_matches_its_golden_trace() =
+        run_scenario("legacy_macro_request", |_, _| Ok(()), None);
+    fn lottery_requests_matches_its_golden_trace() =
+        run_scenario("lottery_requests", |_, _| Ok(()), None);
+    fn minigame_requests_matches_its_golden_trace() =
+        run_scenario("minigame_requests", |_, _| Ok(()), None);
+    fn pet_debug_controls_matches_its_golden_trace() =
+        run_scenario("pet_debug_controls", |_, _| Ok(()), None);
+    fn spell_cast_channel_matches_its_golden_trace() =
+        run_scenario("spell_cast_channel", seed_spell_cast_world, None);
+    fn spell_cast_kinds_matches_its_golden_trace() =
+        run_scenario("spell_cast_kinds", seed_spell_cast_world, None);
+    fn time_controls_matches_its_golden_trace() =
+        run_scenario("time_controls", |_, _| Ok(()), None);
+    fn trainer_offers_matches_its_golden_trace() =
+        run_scenario("trainer_offers", seed_trainer_world, None);
+    fn trainer_purchases_matches_its_golden_trace() =
+        run_scenario("trainer_purchases", seed_trainer_world, None);
 }

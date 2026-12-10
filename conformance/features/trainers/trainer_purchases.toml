@@ -6,7 +6,7 @@ requests = ["0x01B0", "0x01B2"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["trainer_purchases"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -46,3 +46,21 @@ description = "A trainer casts nothing at a purchase, so no client sees a cast. 
 path = "module/src/trainer.rs"
 symbol = "apply_trainer_buy"
 evidence = "vmangos WorldSession::HandleTrainerBuySpellOpcode at d9173eca3ea08dd985c52dabbcc826898d1d0b77; npc_trainer, npc_trainer_template and spell_template at build 5875 in the pinned World Source."
+
+[[known_gaps]]
+description = "A purchase casts no spell here: vmangos has the trainer cast the offered wrapper at the Character, which sends SMSG_SPELL_START and SMSG_SPELL_GO before the spell is learned."
+path = "module/src/trainer.rs"
+symbol = "apply_trainer_buy"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp"
+
+[[known_gaps]]
+description = "A buy from a class trainer of another class answers only SMSG_TRAINER_BUY_FAILED here; vmangos also sends the class refusal gossip menu (text 1635 for a Paladin trainer)."
+path = "module/src/trainer.rs"
+symbol = "validate_trainer_interaction"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp"
+
+[[known_gaps]]
+description = "A newly learned skill line takes LyraCore's next skill slot. vmangos puts Fury (256) in slot 13 after buy_exact; the slot is only the next free one, not a game rule, so the difference is in slot position, not in the skill."
+path = "crates/lyracore-protocol/src/codec/entity.rs"
+symbol = "skill_slot_layout"
+evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"
