@@ -1,0 +1,104 @@
+# Run the Official Release
+
+A Realm from the Official Release, the world imported, and a 1.12.1 client logged in to it. You
+install no compiler and no database. To change core systems instead, see
+[Build from source](./quickstart-source.md).
+
+- **Linux x86_64 with glibc 2.35 or later**, such as Ubuntu 22.04, Debian 12 or Fedora 36 and later.
+  Other machines can build their own Release from a Source Checkout. On Windows, follow the
+  [Windows guide](./windows.md) first, then this page inside Ubuntu.
+- **`python3`**, for the world import.
+- **Alpha.** The Realm runs with its debug commands on. A new alpha has no update path: it needs a new
+  project folder and a new import.
+- **Local only.** Everything binds to `127.0.0.1`. Read [Security](./lan-play.md#security) before you
+  open a port.
+
+## 1. Install
+
+```bash
+curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install-release.sh | sh
+```
+
+The script downloads the newest Official Release from
+[GitHub Releases](https://github.com/LyraCoreProject/LyraCore/releases), checks its SHA-256, unpacks
+it into `~/.local/share/lyracore/` and links `~/.local/bin/lyracore` to it. It never runs `sudo`.
+`--version 0.1.0-alpha.1` picks a Release.
+
+To install by hand, download `lyracore-<version>-linux-x86_64.tar.gz` and its `.sha256` from the
+Release page, check it with `sha256sum -c`, unpack it anywhere and run its `bin/lyracore`.
+
+## 2. Make a project folder
+
+```bash
+lyracore init my-realm
+cd my-realm
+```
+
+The project folder holds this Realm's data, keys and Packages. Run every later command inside it.
+
+## 3. Start the Realm
+
+```bash
+lyracore start
+```
+
+`start` runs the Release's SpacetimeDB and publishes the Realm. It reports success only after the
+world listener sends a WoW authentication challenge. `lyracore stop` stops it and keeps its data.
+`lyracore status` and `lyracore logs` show what runs.
+
+| Port | What listens |
+| --- | --- |
+| `127.0.0.1:3724` | Logon, where the client connects first |
+| `127.0.0.1:8085` | World |
+| `127.0.0.1:3000` | HTTP, for the CLI |
+
+## 4. Import the world
+
+```bash
+lyracore import --client-data /path/to/WoW-1.12.1/Data
+```
+
+The new Realm holds only a small fixture. The import builds the Alliance early game from the
+vmangos SQLite snapshot and the `Data/` folder of your own client. It prints a licensing notice and
+waits for you to type `yes`. It takes tens of minutes.
+[Importing the world](./importing-the-world.md) says what it does.
+
+## 5. Create an account
+
+```bash
+lyracore account create admin
+```
+
+The password is at most 16 bytes and is not case-sensitive. Running the command again sets a new
+password.
+
+## 6. Log in
+
+1. In the client folder, open `realmlist.wtf`. Make it contain exactly:
+
+   ```text
+   set realmlist "127.0.0.1"
+   ```
+
+2. Start the client, log in with the account from step 5, pick the realm and create a character.
+
+The client's login screen must show build 5875.
+
+## Change the server with Packages
+
+A Package adds or changes quests, items, creatures, spells and scripts. In the project folder:
+
+```bash
+lyracore packages add <folder, git URL or name>
+lyracore packages apply
+```
+
+[Packages](../packages/README.md) says how to write one. A Package with Rust code changes the
+Module itself. A Release cannot compile it, so it refuses the Package. Use
+[Build from source](./quickstart-source.md) and `lyracore build` for that.
+
+## Next
+
+- [Playing from another machine](./lan-play.md)
+- [Troubleshooting](./troubleshooting.md)
+- [CLI command reference](https://github.com/LyraCoreProject/lyracore-cli/blob/main/docs/commands.md#releases)

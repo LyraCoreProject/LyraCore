@@ -20,7 +20,7 @@ When a change needs a real-client check for a feature, read [checks.md](checks.m
 ## Choose the target
 
 For local work, record `./lyracore dev status` and `./lyracore packages list`, then start the Realm as
-[the quickstart](../../../docs/quickstart.md) says (wrap `./lyracore dev up` in
+[the quickstart](../../../docs/quickstart-source.md) says (wrap `./lyracore dev up` in
 `flock -o ~/.cache/lyracore-build.lock`). Another checkout can own the default ports; inspect its
 process identity before starting or stopping anything. Inspect actual socket ownership as well.
 

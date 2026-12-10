@@ -15,7 +15,7 @@ unit tier does not prove the durable tier, and neither proves what a real client
   libssl-dev` on Ubuntu). macOS needs only the Xcode Command Line Tools.
 - For the durable tier and schema checks: the SpacetimeDB CLI on `PATH` as `spacetime`, at the
   version `.github/actions/setup-spacetime` installs, with the matching standalone.
-  [`quickstart.md`](./quickstart.md) gives the install. Durable test fixtures also accept
+  [`quickstart-source.md`](./quickstart-source.md) gives the install. Durable test fixtures also accept
   `SPACETIME_BIN` to locate the CLI.
 - For the Runtime Script check: Bun, at the version `.github/workflows/runtime-scripts.yml` installs.
 

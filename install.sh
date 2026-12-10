@@ -433,4 +433,4 @@ else
 fi
 say ""
 say "The first CLI command compiles the pinned development CLI (a minute or two); later runs are"
-say "instant. Then: docs/quickstart.md — account creation, your 1.12.1 client, and troubleshooting."
+say "instant. Then: docs/quickstart-source.md — account creation, your 1.12.1 client, and troubleshooting."
