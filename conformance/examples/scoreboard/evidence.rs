@@ -365,14 +365,20 @@ impl Report {
             std::fs::read_to_string(path.with_extension("md"))? == markdown(self, date)?,
             "Markdown report differs from JSON rendering"
         );
+        // The audit compares every scenario the ledger listed when it ran (`compare_run` fails on
+        // a missing trace), and the catalogue can hold more. A later ledger can list more too, so a
+        // stored report is checked only against the catalogue; a listed scenario it lacks reads as
+        // `not run`, never a pass.
         if self.harness_revision == lyracore_conformance::harness_pin().revision {
-            let ids: BTreeSet<_> = self.scenarios.iter().map(|s| s.id.as_str()).collect();
+            let catalogue: BTreeSet<_> = wire_client::catalogue::ENTRIES
+                .iter()
+                .map(|entry| entry.id)
+                .collect();
             ensure!(
-                ids == wire_client::catalogue::ENTRIES
+                self.scenarios
                     .iter()
-                    .map(|entry| entry.id)
-                    .collect(),
-                "audit must contain every catalogue scenario"
+                    .all(|s| catalogue.contains(s.id.as_str())),
+                "audit names a scenario outside the catalogue"
             );
         }
         for result in &self.scenarios {

@@ -4,12 +4,20 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from conformance.workspace import check_spacetime_version, harness_pin, tier1_scenarios
+from conformance.workspace import check_spacetime_version, harness_pin, scratch, tier1_scenarios
+
+
+SCRATCH = scratch("conformance")
+
+
+def scratch_directory():
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(dir=SCRATCH)
 
 
 class SpacetimeVersionTests(unittest.TestCase):
     def test_required_version_comes_from_the_module_pin(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with scratch_directory() as directory:
             root = Path(directory)
             (root / "module").mkdir()
             (root / "module/Cargo.toml").write_text('[dependencies]\nspacetimedb = { version = "=9.8.7" }\n')
@@ -35,7 +43,7 @@ class SpacetimeVersionTests(unittest.TestCase):
 
 class Tier1ScenarioTests(unittest.TestCase):
     def test_only_lines_that_start_with_fn_name_a_tier1_test(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with scratch_directory() as directory:
             root = Path(directory)
             tests = root / "module/tests/conformance/tier1.rs"
             tests.parent.mkdir(parents=True)
@@ -48,7 +56,7 @@ class Tier1ScenarioTests(unittest.TestCase):
 
 class HarnessPinTests(unittest.TestCase):
     def test_pin_skips_comment_and_blank_lines(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with scratch_directory() as directory:
             root = Path(directory)
             (root / ".wire-harness-rev").write_text(
                 "# Read the notes first.\n\nv0.2.0-conformance.9 " + "b" * 40 + "\n")

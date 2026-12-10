@@ -326,6 +326,17 @@ struct ScoreboardSummary {
     audit: TierSummary,
     data_coverage: data::Coverage,
     open_work_by_kind: BTreeMap<&'static str, usize>,
+    // Catalogue scenarios no Behavior lists: new from a pin bump, or delisted.
+    unlisted_scenarios: Vec<&'static str>,
+}
+
+fn unlisted_scenarios(ledger: &FeatureLedger) -> Vec<&'static str> {
+    let listed = ledger.scenario_ids();
+    wire_client::catalogue::ENTRIES
+        .iter()
+        .map(|entry| entry.id)
+        .filter(|id| !listed.contains(id))
+        .collect()
 }
 
 fn tier_summary(
@@ -410,6 +421,7 @@ fn scoreboard_summary(data: &ScoreboardData<'_>) -> Result<ScoreboardSummary> {
         )?,
         data_coverage: data::coverage(data.ledger)?,
         open_work_by_kind,
+        unlisted_scenarios: unlisted_scenarios(data.ledger),
     })
 }
 
@@ -445,6 +457,14 @@ fn print_summary(data: &ScoreboardData<'_>) -> Result<()> {
                 .join(", ")
         );
     }
+    println!(
+        "\nCatalogue scenarios no Behavior lists: {}.",
+        if summary.unlisted_scenarios.is_empty() {
+            "none".to_owned()
+        } else {
+            summary.unlisted_scenarios.join(", ")
+        }
+    );
     println!(
         "\nOpen work: {}.",
         summary
@@ -1273,6 +1293,14 @@ fn json_reports_behavior_evidence_and_scenario_coverage() -> Result<()> {
     assert_eq!(output["summary"]["tier1"]["evidence"], "absent");
     assert_eq!(output["summary"]["tier1"]["pass"], 0);
     assert_eq!(output["summary"]["tier1"]["states"]["unmeasured"], 1);
+    // The synthetic ledger lists no catalogue scenario.
+    assert_eq!(
+        output["summary"]["unlisted_scenarios"]
+            .as_array()
+            .unwrap()
+            .len(),
+        wire_client::catalogue::ENTRIES.len()
+    );
     assert_eq!(output["summary"]["tier1"]["rule_signatures"], Value::Null);
     assert_eq!(output["schema_version"], 1);
     assert_eq!(
@@ -1401,7 +1429,7 @@ fn unmeasured_scenario_is_never_a_pass() -> Result<()> {
     )?;
     assert_eq!(summary.pass, 0);
     assert_eq!(summary.states["unmeasured"], 2);
-    // `branch` has a clean measured scenario and an unmeasured one: wire tier 1, not refresh.
+    // A clean baseline entry for `branch` does not hide its unmeasured scenario: wire tier 1.
     let ledger = synthetic_ledger();
     let baseline =
         json!({"scenarios": [{"scenario": "branch_measured", "behavior": "branch", "rule": []}]});

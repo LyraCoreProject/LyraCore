@@ -74,8 +74,9 @@ workspace pin, `dev smoke` and every consumer on that one revision, and refuses 
 overrides of `wire-client`. No local harness checkout is read and no catalogue check can skip.
 
 Every scenario reference must exist in that catalogue and name the Behavior that lists it. The
-catalogue can hold scenarios no Behavior lists yet; the scoreboard and the Conformance Audit ignore
-them until a Behavior lists them.
+catalogue can hold scenarios no Behavior lists, new from a pin bump or delisted. The scoreboard
+summary names them; the Conformance Audit compares only listed scenarios, and a stored audit is
+checked only against the catalogue, so a later listing reads as `not run` there until the next audit.
 
 A scenario has a tier 1 test when a line of `module/tests/conformance/tier1.rs` starts with
 `fn <scenario>_matches_its_golden_trace(`; those lines are the one list of tested scenarios. A
