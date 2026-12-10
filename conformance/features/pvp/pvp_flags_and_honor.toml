@@ -21,6 +21,21 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/pvp.rs"
+function = "two_characters_of_one_faction_harm_each_other_only_inside_an_arena_area"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
+function = "an_area_spell_hits_an_ffa_pvp_rival_while_neither_is_flagged"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
+function = "two_characters_of_one_group_stay_friends_in_an_arena_area"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/pvp.rs"
 function = "a_swing_the_flagged_target_absorbs_still_flags_the_attacker"
 rung = "durable_module"
 
@@ -466,6 +481,24 @@ description = "Honorless Target stays on a Character that attacks. vmangos remov
 path = "importer/src/spell.rs"
 symbol = "aura_interrupt_bits"
 evidence = "At d9173eca, SpellDefines.h names auraInterruptFlags 0x1000 AURA_INTERRUPT_ATTACKING_CANCELS, and spell 2479 carries it at build 5875. aura_interrupt_bits keeps seven other bits; 132 spells of the pinned World Source carry 0x1000."
+
+[[known_gaps]]
+description = "A Character in an arena area shows PLAYER_FLAGS_FFA_PVP to every viewer, members of its own group too, so a group member's client draws it as an enemy that the server keeps friendly and refuses to let it attack. vmangos clears the bit in the PLAYER_FLAGS it sends a viewer in the same raid."
+path = "module/src/native/view.rs"
+symbol = "entity"
+evidence = "Source reading, not measured. At d9173eca, Object.cpp Object::BuildValuesUpdate sends PLAYER_FLAGS without PLAYER_FLAGS_FFA_PVP when the owner IsInSameRaidWith the target. native::view::entity builds one PLAYER_FLAGS for every viewer, and native::visibility::entity_changed sends one shared VALUES update."
+
+[[known_gaps]]
+description = "On an FFA PvP Realm a Character is FFA PvP only in an arena area. vmangos makes every PvP-flagged Character outside a rest area FFA PvP on such a Realm, and keeps it when the Character leaves an arena area."
+path = "module/src/pvp.rs"
+symbol = "update_area"
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::UpdateZone calls SetFFAPvP(IsPvP() && !IsGameMaster() && !RESTING) when sWorld.IsFFAPvPRealm() (6636-6637), and Player::UpdateArea keeps the flag outside an arena area on such a Realm (6579). pvp::update_area reads only the area's AREA_FLAG_ARENA (0x80); realm_type::FFA_PVP (16) counts only as a PvP Realm in pvp::is_pvp_realm."
+
+[[known_gaps]]
+description = "A dead Character's area is not checked as it moves, so a ghost that runs out of an arena area stays FFA PvP until its first area check after resurrection, about a second of movement. vmangos Player::UpdateArea runs for a ghost too."
+path = "module/src/world.rs"
+symbol = "apply_movement"
+evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::Update calls UpdateZone and UpdateArea on an area change whatever the Character's death state. world.rs apply_movement calls rest::check_rest_state, which runs pvp::update_area, only for a living Character."
 
 [[known_gaps]]
 description = "A teleport that stays on one map does not stop combat: the Character keeps its attack and the creatures keep their threat. vmangos stops combat for every Player::TeleportTo without TELE_TO_NOT_LEAVE_COMBAT, which a hearthstone, a summon, an AreaTrigger and a GM teleport use."

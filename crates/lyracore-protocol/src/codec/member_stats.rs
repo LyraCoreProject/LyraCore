@@ -12,7 +12,10 @@ pub mod member_status {
     pub const ONLINE: u8 = 0x01;
     pub const DEAD: u8 = 0x04;
     pub const GHOST: u8 = 0x08;
+    pub const PVP_FFA: u8 = 0x10;
     pub const ZONE_OUT: u8 = 0x20;
+    pub const AFK: u8 = 0x40;
+    pub const DND: u8 = 0x80;
 }
 
 // Positive aura slots 0..31 use a u32 mask.
@@ -201,6 +204,15 @@ impl MemberStats {
         }
         if entity.player_flags & player_flags::GHOST != 0 {
             status |= member_status::GHOST;
+        }
+        for (flag, bit) in [
+            (player_flags::FFA_PVP, member_status::PVP_FFA),
+            (player_flags::AFK, member_status::AFK),
+            (player_flags::DND, member_status::DND),
+        ] {
+            if entity.player_flags & flag != 0 {
+                status |= bit;
+            }
         }
         Self {
             status,
@@ -636,7 +648,10 @@ mod tests {
             (member_status::ONLINE, 0x01, Gtker::ONLINE),
             (member_status::DEAD, 0x04, Gtker::DEAD),
             (member_status::GHOST, 0x08, Gtker::GHOST),
+            (member_status::PVP_FFA, 0x10, Gtker::PVP_FFA),
             (member_status::ZONE_OUT, 0x20, Gtker::ZONE_OUT),
+            (member_status::AFK, 0x40, Gtker::AFK),
+            (member_status::DND, 0x80, Gtker::DND),
         ];
         for (bit, cmangos, gtker) in pinned {
             assert_eq!((bit, bit), (cmangos, gtker));
@@ -1179,6 +1194,20 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(ghost.status, 0x0D);
+    }
+
+    #[test]
+    fn ffa_pvp_afk_and_dnd_members_carry_their_status_bits() {
+        let status = |player_flags| {
+            MemberStats::from_entity(&MemberEntity {
+                player_flags,
+                ..Default::default()
+            })
+            .status
+        };
+        assert_eq!(status(0x80), 0x11, "vmangos MEMBER_STATUS_PVP_FFA");
+        assert_eq!(status(0x02), 0x41, "vmangos MEMBER_STATUS_AFK");
+        assert_eq!(status(0x04), 0x81, "vmangos MEMBER_STATUS_DND");
     }
 
     #[test]

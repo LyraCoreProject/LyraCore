@@ -259,10 +259,6 @@ pub(crate) fn gameobject_changed(ctx: &ReducerContext, object: &GameObject, newl
     replace_subject(ctx, GAME_OBJECT, object.guid, wanted, newly_added);
 }
 
-pub(crate) fn is_viewer(ctx: &ReducerContext, guid: u64) -> bool {
-    ctx.db.game_aoi_viewer().guid().find(guid).is_some()
-}
-
 /// Decides `objects` again for one viewer alone: a held Grant it no longer sees goes, and an
 /// object in its AOI that it now sees is granted. Other viewers' Grants stay as they are.
 pub(crate) fn objects_changed_for(ctx: &ReducerContext, viewer_guid: u64, objects: &[GameObject]) {

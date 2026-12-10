@@ -1212,6 +1212,21 @@ function = "an_enemy_that_trains_detect_traps_sees_a_placed_trap"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "a_duel_that_starts_and_ends_beside_a_placed_trap_decides_its_visibility_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "arena_entry_and_exit_beside_a_placed_trap_decide_its_visibility_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "godmode_turned_on_and_off_beside_a_placed_trap_decides_its_visibility_again"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/trained_passives.rs"
 function = "a_learned_passive_gives_its_aura_once_and_world_entry_gives_back_a_missing_one"
 rung = "durable_module"
@@ -1432,16 +1447,10 @@ symbol = "build_creature_from_template"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
 
 [[known_gaps]]
-description = "A placed Hunter Trap's visibility is decided when it is placed, when a viewer's AOI reaches its cell and when a unit gains or loses Detect Traps. A Duel that starts or ends beside a standing trap, a viewer's godmode turned on or off, or any other change of reaction, does not decide it again, so the viewer keeps or lacks its Grant until one of those. vmangos decides again at the viewer's next visibility update, on its next move."
+description = "A group that two FFA PvP Characters join or leave beside a standing trap does not decide the trap's visibility again: the member keeps or lacks its Grant until a Duel, an area change, godmode, a faction change or Detect Traps decides it. vmangos GetReactionTo makes members of one group friendly before FFA PvP counts, and decides again at the viewer's next visibility update."
 path = "module/src/hunter_trap.rs"
-symbol = "shows_to"
-evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::IsVisibleForInState reads IsHostileTo, which follows the owner's GetReactionTo and so a started Duel, at each visibility update. hunter_trap::aura_changed refreshes the traps only for an Aura of aura 19 with misc value 3, and aoi::shift_viewer adds only subjects of newly entered cells."
-
-[[known_gaps]]
-description = "Two Characters of one faction in an arena area, such as the Battle Ring of Gurubashi Arena, are not hostile: the trap of one shows to the other and never springs on it. vmangos flags each Character in an area with AREA_FLAG_ARENA (0x80) for FFA PvP, GetReactionTo makes two such Characters hostile, and HunterTrapTargetSelectorCheck springs a trap on a Character when both owner and target are FFA PvP. The Module has no FFA PvP; 4 AreaTable rows set the flag: Battle Ring (2177), The Rumble Cage (2857), The Maul (3217) and The Maul UNUSED (3237)."
-path = "module/src/combat/engage.rs"
-symbol = "relation"
-evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::UpdateArea calls SetFFAPvP(true) for an AREA_FLAG_ARENA area (6568-6573), Object.cpp WorldObject::GetReactionTo returns REP_HOSTILE when both Characters are FFA PvP, and GameObject.cpp HunterTrapTargetSelectorCheck admits an FFA PvP pair. combat::relation reads only Duels and faction templates, and hunter_trap::springs_on only PvP flags and Duels. AreaTable.dbc of the extracted 5875 client: 4 rows with flag 0x80."
+symbol = "reaction_changed"
+evidence = "Source reading, not measured. At d9173eca, Object.cpp WorldObject::GetReactionTo returns REP_FRIENDLY for IsInRaidWith before the IsFFAPvP pair, and GameObject.cpp IsVisibleForInState reads IsHostileTo at each visibility update. hunter_trap::reaction_changed runs from Duel start and end, Detect Traps and a Character write that changes godmode, faction or PLAYER_FLAGS_FFA_PVP; group::remove_member and the group_member inserts call none of them."
 
 [[known_gaps]]
 description = "A Hunter Trap's spell that deals no damage leaves a stealthed or invisible unit it lands on stealthed: Freezing Trap Effect (3355, 14308, 14309), and Immolation Trap Effect (13797, 14298 to 14301) until its first tick. vmangos ends the stealth and invisibility of a unit that a spell of an unfriendly unit hits, unless the spell is SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED or SPELL_ATTR_EX2_NOT_AN_ACTION; the same holds for any other such spell."

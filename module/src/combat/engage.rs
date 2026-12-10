@@ -485,8 +485,8 @@ pub(crate) fn is_engaged(ctx: &ReducerContext, guid: u64) -> bool {
         || threats.by_source().filter(&guid).next().is_some()
 }
 
-/// How `unit` stands toward `other`: an active Duel makes opponents hostile, and hostility wins
-/// over friendliness as in vmangos `Unit::GetReactionTo`.
+/// How `unit` stands toward `other`: an active Duel or an arena area makes Characters rivals, and
+/// hostility wins over friendliness as in vmangos `Unit::GetReactionTo`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Relation {
     SelfUnit,
@@ -500,14 +500,15 @@ pub(crate) fn relation(ctx: &ReducerContext, unit: &WorldEntity, other: &WorldEn
         return Relation::SelfUnit;
     }
     relation_from(
-        crate::duel::active_opponents(ctx, unit.guid, other.guid),
+        crate::duel::active_opponents(ctx, unit.guid, other.guid)
+            || crate::pvp::ffa_rival_units(ctx, unit, other),
         crate::faction::is_hostile(ctx, unit.faction_template, other.faction_template),
         || crate::faction::is_friendly(ctx, unit.faction_template, other.faction_template),
     )
 }
 
-fn relation_from(duel: bool, hostile: bool, friendly: impl FnOnce() -> bool) -> Relation {
-    if duel || hostile {
+fn relation_from(rivals: bool, hostile: bool, friendly: impl FnOnce() -> bool) -> Relation {
+    if rivals || hostile {
         Relation::Hostile
     } else if friendly() {
         Relation::Friendly
@@ -537,7 +538,7 @@ pub(crate) fn is_hostile_target(
 }
 
 /// vmangos `WorldObject::IsValidAttackTarget`: one Character, or its pet, harms another only when
-/// the target is flagged for PvP or the two Characters duel.
+/// the target is flagged for PvP, both are FFA PvP or the two Characters duel.
 fn pvp_permits_harm(ctx: &ReducerContext, attacker: &WorldEntity, target: &WorldEntity) -> bool {
     let (Some(by), Some(of)) = (
         crate::pvp::affecting_character(ctx, attacker),
@@ -545,7 +546,10 @@ fn pvp_permits_harm(ctx: &ReducerContext, attacker: &WorldEntity, target: &World
     ) else {
         return true;
     };
-    by.guid == of.guid || of.flagged || crate::duel::active_opponents(ctx, by.guid, of.guid)
+    by.guid == of.guid
+        || of.flagged
+        || by.both_ffa(of)
+        || crate::duel::active_opponents(ctx, by.guid, of.guid)
 }
 
 /// vmangos `WorldObject::IsValidHelpfulTarget`: only a dueling Character and its own pet may help

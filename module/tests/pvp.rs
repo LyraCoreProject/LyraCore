@@ -5,6 +5,7 @@ use std::io::Cursor;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{player_flags, unit_flags};
+use lyracore_shared::spatial::{grid_cell, grid_cell_id};
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, E_DAMAGE, E_DUEL, E_HEAL, E_SUMMON_PET, P_ENTRY, P_GAMEOBJECT_ENTRY, P_SCHOOL_MASK,
     T_AREA_ENEMY, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
@@ -52,6 +53,11 @@ const REQUESTED: u8 = 0;
 const ACTIVE: u8 = 2;
 // vmangos Player::UpdatePvP holds the flag 300 s, 6000 ticks of the 50 ms virtual clock.
 const PVP_FLAG_TICKS: u32 = 6000;
+// Battle Ring (AreaTable.dbc 2177, in Stranglethorn Vale 33): flags 0xD0 hold AREA_FLAG_ARENA.
+const BATTLE_RING: u32 = 2177;
+const STRANGLETHORN_VALE: u32 = 33;
+const BATTLE_RING_FLAGS: u32 = 0xD0;
+const ARENA_PARTY: u64 = 5_091_416;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -108,6 +114,110 @@ fn an_area_spell_hits_an_enemy_character_only_when_both_characters_are_flagged()
     assert!(
         timer(&shard, rival).is_some(),
         "harm from a flagged Character refreshes the victim's flag"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn two_characters_of_one_faction_harm_each_other_only_inside_an_arena_area() {
+    let (shard, fighter, rival) = arena_pair("pvp-arena-harm");
+    damage_spell(&shard, ARCANE_BURST, 0, T_TARGET_ENEMY);
+    assert!(
+        !strike(&shard, fighter, rival),
+        "two Characters of one faction are friends outside an arena area"
+    );
+
+    enter_arena(&shard, &[fighter, rival]);
+    for guid in [fighter, rival] {
+        assert_ne!(
+            flags(&shard, guid).1 & player_flags::FFA_PVP,
+            0,
+            "vmangos Player::UpdateArea sets PLAYER_FLAGS_FFA_PVP, which the client sees"
+        );
+    }
+    let unflagged = flags(&shard, fighter).0 & unit_flags::PVP;
+    let rival_health = health(&shard, rival);
+    let mut casts = 0;
+    while health(&shard, rival) == rival_health {
+        casts += 1;
+        assert!(casts <= 20, "the FFA PvP rival never took the damage");
+        assert!(
+            strike(&shard, fighter, rival),
+            "vmangos GetReactionTo: two FFA PvP Characters are hostile"
+        );
+    }
+    assert_eq!(
+        flags(&shard, fighter).0 & unit_flags::PVP,
+        unflagged,
+        "vmangos TogglePlayerPvPFlagOnAttackVictim: harm between FFA PvP Characters flags neither"
+    );
+
+    shard.assert_call(
+        "debug_check_rest_at",
+        &[&rival.to_string(), "0", "5000", "5000"],
+    );
+    assert_eq!(
+        flags(&shard, rival).1 & player_flags::FFA_PVP,
+        0,
+        "leaving the arena area ends FFA PvP"
+    );
+    assert!(
+        !strike(&shard, fighter, rival),
+        "outside the arena area the rival is a friend again"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_area_spell_hits_an_ffa_pvp_rival_while_neither_is_flagged() {
+    let (shard, mage, rival) = arena_pair("pvp-arena-area");
+    damage_spell(&shard, ARCANE_BURST, 0, T_AREA_ENEMY);
+    enter_arena(&shard, &[mage, rival]);
+    let rival_health = health(&shard, rival);
+    let mut casts = 0;
+    while health(&shard, rival) == rival_health {
+        casts += 1;
+        assert!(casts <= 20, "the FFA PvP rival never took the area damage");
+        shard.assert_call(
+            "debug_force_cast",
+            &[&mage.to_string(), &ARCANE_BURST.to_string()],
+        );
+    }
+    assert_eq!(
+        flags(&shard, rival).0 & unit_flags::PVP,
+        0,
+        "vmangos CanAttackWithoutEnablingPvP admits two FFA PvP Characters without the PvP Flag"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn two_characters_of_one_group_stay_friends_in_an_arena_area() {
+    let (shard, fighter, rival) = arena_pair("pvp-arena-group");
+    damage_spell(&shard, ARCANE_BURST, 0, T_TARGET_ENEMY);
+    shard.insert_row(
+        "game_group",
+        &[("group_id", &ARENA_PARTY), ("leader_guid", &fighter)],
+    );
+    let no_identity = format!("0x{}", "00".repeat(32));
+    for (id, guid) in [(ARENA_PARTY, fighter), (ARENA_PARTY + 1, rival)] {
+        shard.insert_row(
+            "game_group_member",
+            &[
+                ("id", &id),
+                ("group_id", &ARENA_PARTY),
+                ("character_guid", &guid),
+                ("owner_identity", &no_identity),
+            ],
+        );
+    }
+
+    enter_arena(&shard, &[fighter, rival]);
+
+    assert_ne!(flags(&shard, rival).1 & player_flags::FFA_PVP, 0);
+    assert!(
+        !strike(&shard, fighter, rival),
+        "vmangos GetReactionTo: members of one group are friends before FFA PvP counts"
     );
 }
 
@@ -792,6 +902,66 @@ fn stormwind(shard: &Standalone, x: f32, y: f32, flags: u32) {
         0,
         &[support::flat_terrain_cell(cell(x), cell(y), 0.0, 1519)],
     );
+}
+
+/// Two Human Characters in the world, and Battle Ring under the terrain cell holding 0, 0.
+fn arena_pair(name: &str) -> (Standalone, u64, u64) {
+    let (shard, account) = realm(name);
+    let fighter = character(&shard, &account, "Fighter", HUMAN);
+    let rival = character(&shard, &account, "Rival", HUMAN);
+    for guid in [fighter, rival] {
+        shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    }
+    hostile_factions(&shard, fighter, rival);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {ALLIANCE_FACTION} WHERE guid = {rival}"
+    ));
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &BATTLE_RING),
+            ("parent_area_id", &STRANGLETHORN_VALE),
+            ("area_bit", &1),
+            ("flags", &BATTLE_RING_FLAGS),
+            ("name", &"Battle Ring"),
+        ],
+    );
+    let cell = lyracore_shared::terrain::cell_index(0.0).unwrap();
+    support::put_terrain_cells(
+        &shard,
+        0,
+        &[support::flat_terrain_cell(cell, cell, 0.0, BATTLE_RING)],
+    );
+    (shard, fighter, rival)
+}
+
+/// vmangos `Player::UpdateArea` for each of `guids` at 0, 0 on map 0, as movement runs it; the
+/// packed cell follows, as area spells find units by it.
+fn enter_arena(shard: &Standalone, guids: &[u64]) {
+    let (grid_x, grid_y) = grid_cell(0.0, 0.0);
+    for guid in guids {
+        shard.assert_call("debug_check_rest_at", &[&guid.to_string(), "0", "0", "0"]);
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET grid_x = {grid_x}, grid_y = {grid_y}, cell = {} \
+             WHERE guid = {guid}",
+            grid_cell_id(grid_x, grid_y)
+        ));
+    }
+}
+
+/// Whether `by` may cast ARCANE_BURST on `target`.
+fn strike(shard: &Standalone, by: u64, target: u64) -> bool {
+    shard
+        .call(
+            "debug_force_cast_at",
+            &[
+                &by.to_string(),
+                &ARCANE_BURST.to_string(),
+                &target.to_string(),
+            ],
+        )
+        .status
+        .success()
 }
 
 fn hostile_factions(shard: &Standalone, alliance: u64, horde: u64) {
