@@ -142,6 +142,7 @@ pub(crate) mod it {
     pub const START_QUEST: &str = "start_quest";
     pub const SHEATH: &str = "sheath";
     pub const RANDOM_PROPERTY: &str = "random_property";
+    pub const SET_ID: &str = "set_id";
     pub const BLOCK: &str = "block";
     pub const MAX_DURABILITY: &str = "max_durability";
     pub const BAG_FAMILY: &str = "bag_family";

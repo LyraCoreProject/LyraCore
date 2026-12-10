@@ -490,6 +490,32 @@ pub struct ItemWrapper {
 
 crate::outside_table_catalog!(game_item_wrapper);
 
+/// An item that belongs to an item set, as vmangos `item_template.set_id`.
+#[table(accessor = game_item_set_item)]
+pub struct ItemSetItem {
+    #[primary_key]
+    pub entry: u32,
+    pub set_id: u32,
+}
+
+/// An `ItemSet.dbc` bonus: `spell_id` holds while `item_count` Items of the set are worn.
+#[table(
+    accessor = game_item_set_bonus,
+    index(accessor = by_set, btree(columns = [set_id])),
+    index(accessor = by_spell, btree(columns = [spell_id]))
+)]
+pub struct ItemSetBonus {
+    #[primary_key]
+    pub id: u32,
+    pub set_id: u32,
+    pub spell_id: u32,
+    pub item_count: u8,
+    pub required_skill: u32,
+    pub required_skill_rank: u32,
+}
+
+crate::outside_table_catalog!(game_item_set_item, game_item_set_bonus);
+
 // DurabilityCosts.dbc: one repair price multiplier per item level and column.
 // Column 0..=20 is a weapon subclass and 21..=28 an armor subclass; id is item_level * 32 + column.
 #[table(accessor = game_durability_cost, index(accessor = by_level_multiplier, btree(columns = [item_level, multiplier_id])))]
