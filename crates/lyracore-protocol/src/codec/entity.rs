@@ -785,16 +785,15 @@ pub fn build_destroy_object(guid: u64) -> SMSG_DESTROY_OBJECT {
 // gtker writes a u16 faction slot, but build 5875 requires u32.
 const SMSG_SET_FACTION_STANDING_OPCODE: u16 = 0x0124;
 
-/// The client indexes a 64-slot array by reputation_index, not faction id.
-pub fn build_set_faction_standing_raw(
-    reputation_index: u32,
-    standing: i32,
-) -> Option<(u16, Vec<u8>)> {
-    let mut body = Vec::with_capacity(12);
-    body.extend_from_slice(&1u32.to_le_bytes());
-    body.extend_from_slice(&reputation_index.to_le_bytes());
-    body.extend_from_slice(&(standing as u32).to_le_bytes());
-    Some((SMSG_SET_FACTION_STANDING_OPCODE, body))
+/// Takes `(reputation_index, standing)`: the client's 64 slots go by index, not faction id.
+pub fn build_set_faction_standing_raw(standings: &[(u32, i32)]) -> (u16, Vec<u8>) {
+    let mut body = Vec::with_capacity(4 + standings.len() * 8);
+    body.extend_from_slice(&(standings.len() as u32).to_le_bytes());
+    for &(reputation_index, standing) in standings {
+        body.extend_from_slice(&reputation_index.to_le_bytes());
+        body.extend_from_slice(&standing.to_le_bytes());
+    }
+    (SMSG_SET_FACTION_STANDING_OPCODE, body)
 }
 
 pub fn set_create_damage_bonuses(create: &mut ObjectCreate, bonuses: &DamageBonusValues) {

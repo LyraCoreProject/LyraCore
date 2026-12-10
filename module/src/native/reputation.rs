@@ -2,27 +2,18 @@ use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
 use spacetimedb::ReducerContext;
 
 use super::Rollback;
-use crate::reputation::PlayerReputation;
 
-pub(crate) fn changed(
-    ctx: &ReducerContext,
-    previous: Option<&PlayerReputation>,
-    row: &PlayerReputation,
-) {
-    if !(0..64).contains(&row.reputation_index)
-        || previous.is_some_and(|old| {
-            (old.reputation_index, old.standing, old.at_war)
-                == (row.reputation_index, row.standing, row.at_war)
-        })
-    {
+pub(crate) fn standings_changed(ctx: &ReducerContext, guid: u64, standings: &[(i32, i32)]) {
+    let slots: Vec<(u32, i32)> = standings
+        .iter()
+        .filter(|(index, _)| (0..64).contains(index))
+        .map(|&(index, standing)| (index as u32, standing))
+        .collect();
+    if slots.is_empty() {
         return;
     }
-    if let Some((opcode, body)) = codec::build_set_faction_standing_raw(
-        row.reputation_index as u32,
-        crate::reputation::earned_standing(ctx, row),
-    ) {
-        super::send_raw_to_character(ctx, row.character_guid, opcode, body);
-    }
+    let (opcode, body) = codec::build_set_faction_standing_raw(&slots);
+    super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
 pub(crate) fn watched_faction(ctx: &ReducerContext, guid: u64, index: i32) {

@@ -873,12 +873,14 @@ fn quest_reputation_falls_with_the_level_above_the_quest_and_a_loss_does_not() {
 
 /// Factions 9301 and 9304 spill half of a change over to 9302 and 9305, and 9301 a quarter to 9303.
 fn stage_spillover(shard: &Standalone) {
-    for (slot, faction) in [9301, 9302, 9303, 9304, 9305].into_iter().enumerate() {
+    // 9303 comes before 9302 in the reputation list, and both before 9301.
+    for (faction, reputation_index) in [(9301, 32), (9302, 31), (9303, 30), (9304, 33), (9305, 34)]
+    {
         shard.insert_row(
             "game_faction",
             &[
                 ("faction_id", &faction),
-                ("reputation_index", &(30 + slot as i32)),
+                ("reputation_index", &reputation_index),
             ],
         );
     }
@@ -911,14 +913,49 @@ fn stage_spillover(shard: &Standalone) {
 fn quest_reputation_spills_over_to_the_related_factions() {
     let (shard, mut connection, guid, giver) = stage("quest-turn-in-spillover");
     stage_spillover(&shard);
+    // A faction at the cap does not move and is still listed.
+    shard.assert_call(
+        "debug_grant_reputation",
+        &[&guid.to_string(), "9303", "42999"],
+    );
     grant_quest(&shard, guid, QUEST);
 
-    choose_reward(&mut connection, giver);
+    let replies = choose_reward(&mut connection, giver);
 
     assert_eq!(
         fixture_standings(&shard, guid),
-        [(9301, 100), (9302, 50), (9303, 25), (9304, 80), (9305, 40)]
+        [
+            (9301, 100),
+            (9302, 50),
+            (9303, 42999),
+            (9304, 80),
+            (9305, 40)
+        ]
     );
+    assert_eq!(
+        standing_packets(&replies),
+        [
+            vec![(32, 100), (30, 42999), (31, 50)],
+            vec![(33, 80), (34, 40)],
+        ],
+        "one packet per reward: the faction itself, then its spillover in list order"
+    );
+}
+
+/// The `(reputation index, standing)` entries of each SMSG_SET_FACTION_STANDING, in send order.
+fn standing_packets(replies: &[(u16, Vec<u8>)]) -> Vec<Vec<(u32, i32)>> {
+    replies
+        .iter()
+        .filter(|(opcode, _)| *opcode == SMSG_SET_FACTION_STANDING)
+        .map(|(_, body)| {
+            let entries: Vec<_> = body[4..]
+                .chunks_exact(8)
+                .map(|entry| (word(entry, 0), word(entry, 4) as i32))
+                .collect();
+            assert_eq!(word(body, 0) as usize, entries.len());
+            entries
+        })
+        .collect()
 }
 
 #[test]
