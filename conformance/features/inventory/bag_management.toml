@@ -318,16 +318,16 @@ function = "item_set_bonuses_keep_each_spell_with_its_threshold_and_the_sets_ski
 rung = "unit"
 
 [[deliberate_deviations]]
-id = "shared_set_bonus_kept_while_another_set_grants_it"
-result = "A set bonus spell that two worn sets both grant stays while either set still grants it. The Reference Server removes it when either set drops below its threshold, though the other set still grants it."
-reason = "46 bonus spells are shared between sets (7597 by 12). The Reference Server keeps one Aura for both sets and RemoveItemsSetItem removes it for the first set that ends, so the bonus is lost while the other set still grants it."
-source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L94-L134"
-
-[[deliberate_deviations]]
 id = "set_skill_checked_at_each_recount"
-result = "A set that requires a skill counts all its worn Items whenever the set is recounted, once the wearer has the skill rank. The Reference Server checks the skill only as each Item is equipped, so Items worn before the rank was reached do not count until they are equipped again or the wearer logs in again."
+result = "A set that requires a skill counts all its worn Items whenever the set is recounted, once the wearer has the skill rank, and a skill lost while the set is worn ends its bonuses at the next recount. The Reference Server checks the skill only as each Item is equipped, so Items worn before the rank was reached do not count until they are equipped again or the wearer logs in again, and RemoveItemsSetItem never checks the skill, so a bonus stays after the skill is lost until the wearer logs in again."
 reason = "The result equals the Reference Server's after a relog, and it does not depend on the order the Items were equipped in."
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L32-L92"
+
+[[known_gaps]]
+description = "A bonus spell that two worn sets both give holds once here, and its effect does not stack. The Reference Server keeps one ItemSetEffect for each set and casts the spell once for each set that reaches its threshold, so the bonus holds once for each set and its effect stacks: Lawbringer (208) 5-piece and Blood Tiger Harness (442) 2-piece give +1% crit (7597) twice there and once here. 220 pairs of sets that one Character can wear together share a bonus spell (212 distinct pairs of sets)."
+path = "module/src/items/set_bonus.rs"
+symbol = "reconcile"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L50-L88 casts each set's spells; Unit.cpp#L3125-L3126 lets a passive Aura stack with itself; SpellMgr.cpp#L881 skips the same spell id in the no-stack check; Unit.cpp#L3688-L3700 RemoveSingleAuraDueToItemSet removes one holder. Read-only query on the pinned World Source: ItemSet.dbc set pairs that share a bonus spell, both thresholds met in disjoint equipment slots by the newest patch of at most 10 of their item_template rows, with a common allowable class: 220."
 
 [[known_gaps]]
 description = "Six set bonus spells are periodic triggers (aura 23) that import as trigger effects, so the set places no Aura and nothing fires: 21741, 21922, 21926, 21928, 26176, 28756."

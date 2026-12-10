@@ -39,8 +39,7 @@ pub(super) fn worn_changed(
     }
 }
 
-/// vmangos `AddItemsSetItem` and `RemoveItemsSetItem`: a set's bonus spell holds while the unit
-/// wears its count of the set's Items, broken ones included, and the Form allows the spell.
+/// vmangos `AddItemsSetItem`: a bonus holds while enough set Items, broken or not, are worn.
 pub(super) fn reconcile(ctx: &ReducerContext, guid: u64) {
     let Some(entity) = ctx.db.game_world_entity().guid().find(guid) else {
         return;
@@ -96,8 +95,7 @@ pub(super) fn gave(ctx: &ReducerContext, aura: &crate::Aura) -> bool {
         && aura.item_guid(ctx) == 0
 }
 
-// vmangos checks the set's skill as each Item is added, from client build 1.7 on; this checks it at
-// every recount, which matches vmangos after a relog.
+// vmangos checks the skill as each Item is added; this checks it at every recount.
 fn skilled(ctx: &ReducerContext, guid: u64, bonus: &ItemSetBonus) -> bool {
     bonus.required_skill == 0
         || crate::skill::skill_value(ctx, guid, bonus.required_skill, false)
