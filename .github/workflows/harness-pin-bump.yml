@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
-      propose: ${{ steps.pin.outputs.new == 'true' && steps.catalogue.outputs.missing == 'false' }}
+      propose: ${{ steps.pin.outputs.new == 'true' }}
       sha: ${{ steps.proposal.outputs.sha }}
       baseline: ${{ steps.proposal.outputs.baseline }}
     steps:
@@ -38,29 +38,25 @@ jobs:
         env:
           HARNESS_SHA: ${{ steps.pin.outputs.sha }}
         run: cargo update -p wire-client --precise "$HARNESS_SHA"
-      - name: Check for scenarios without core tests
-        if: steps.pin.outputs.new == 'true'
-        id: catalogue
-        run: python3 conformance/pin_bump.py catalogue --output "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        if: steps.pin.outputs.new == 'true' && steps.catalogue.outputs.missing == 'false'
+        if: steps.pin.outputs.new == 'true'
       - uses: ./.github/actions/setup-spacetime
-        if: steps.pin.outputs.new == 'true' && steps.catalogue.outputs.missing == 'false'
+        if: steps.pin.outputs.new == 'true'
       - name: Build the disposable Module
-        if: steps.pin.outputs.new == 'true' && steps.catalogue.outputs.missing == 'false'
+        if: steps.pin.outputs.new == 'true'
         run: cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
       - name: Collect every tier 1 comparison
-        if: steps.pin.outputs.new == 'true' && steps.catalogue.outputs.missing == 'false'
+        if: steps.pin.outputs.new == 'true'
         run: |
           mkdir -p "$LYRACORE_CONFORMANCE_SCRATCH"
           cargo test -p lyracore-module --test native_conformance tier1:: -- --ignored --test-threads=1 || test "$?" -eq 101
       - name: Regenerate and verify the Tier 1 baseline
-        if: steps.pin.outputs.new == 'true' && steps.catalogue.outputs.missing == 'false'
+        if: steps.pin.outputs.new == 'true'
         run: |
           ./conformance/baseline
           cargo test -p lyracore-module --test native_conformance tier1:: -- --ignored --test-threads=1
       - name: Save the pin proposal data
-        if: steps.pin.outputs.new == 'true' && steps.catalogue.outputs.missing == 'false'
+        if: steps.pin.outputs.new == 'true'
         id: proposal
         run: python3 conformance/pin_bump.py proposal --output "$GITHUB_OUTPUT"
 

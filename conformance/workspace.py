@@ -7,7 +7,8 @@ import tomllib
 
 TIER1_TESTS = "module/tests/conformance/tier1.rs"
 TIER1_TEST_SUFFIX = "_matches_its_golden_trace"
-TIER1_TEST = re.compile(rf"\bfn ([a-z0-9_]+){TIER1_TEST_SUFFIX}\(")
+# `lyracore_conformance::tier1_scenarios` reads the same lines: each starts with `fn `.
+TIER1_TEST = re.compile(rf"^\s*fn ([a-z0-9_]+){TIER1_TEST_SUFFIX}\(", re.MULTILINE)
 
 
 def harness_pin(root):

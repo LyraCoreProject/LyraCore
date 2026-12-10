@@ -623,7 +623,8 @@ macro_rules! golden_trace_tests {
     )*};
 }
 
-// `conformance/workspace.py` finds each scenario by its `fn <id>_matches_its_golden_trace(` line.
+// `conformance/workspace.py` and `lyracore_conformance::tier1_scenarios` find each tested scenario by
+// a line that starts with `fn <id>_matches_its_golden_trace(`. Keep that shape.
 golden_trace_tests! {
     fn connection_identity_matches_its_golden_trace() =
         run_scenario("connection_identity", |_, _| Ok(()), None);

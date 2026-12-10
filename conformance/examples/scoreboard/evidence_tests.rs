@@ -528,10 +528,20 @@ fn changed_harnesses_or_scenario_hashes_cannot_claim_fixes_or_regressions() {
 }
 
 fn replay_fixture(path: &Path) -> Result<(FeatureLedger, Report)> {
+    let (ledger, _) = audit_example();
+    replay_fixture_for(path, ledger)
+}
+
+// An audit of every scenario `ledger` lists, as `compare_run` writes it.
+fn replay_fixture_for(path: &Path, ledger: FeatureLedger) -> Result<(FeatureLedger, Report)> {
     std::fs::create_dir_all(path.with_extension("traces"))?;
-    let (ledger, mut value) = audit_example();
+    let (_, mut value) = audit_example();
     let mut scenarios = Vec::new();
-    for entry in wire_client::catalogue::ENTRIES {
+    let listed = ledger.scenario_ids();
+    for entry in wire_client::catalogue::ENTRIES
+        .iter()
+        .filter(|entry| listed.contains(entry.id))
+    {
         let golden = wire_client::catalogue::get(entry.id)?;
         let mut comparisons = Vec::new();
         let mut digests = Vec::new();
@@ -581,6 +591,28 @@ fn replay_fixture(path: &Path) -> Result<(FeatureLedger, Report)> {
         })
         .collect();
     Ok((ledger, report))
+}
+
+#[test]
+fn audit_of_listed_scenarios_passes_when_the_catalogue_holds_more() -> Result<()> {
+    let directory = scratch::Scratch::new("listed-replay-test")?;
+    let path = directory.join("current.json");
+    let ledger = FeatureLedger::from_sources([
+        (
+            "connection/connection_identity.toml",
+            include_str!("../../features/connection/connection_identity.toml"),
+        ),
+        (
+            "taxi/taxi_single_hop.toml",
+            include_str!("../../features/taxi/taxi_single_hop.toml"),
+        ),
+    ])?;
+    assert!(ledger.scenario_ids().len() < wire_client::catalogue::ENTRIES.len());
+    let (ledger, report) = replay_fixture_for(&path, ledger)?;
+    std::fs::write(&path, serde_json::to_vec(&report)?)?;
+    std::fs::write(path.with_extension("md"), markdown(&report, "current")?)?;
+    Report::load(&path, "conformance_audit", &ledger)?.verify_capture(&path)?;
+    Ok(())
 }
 
 #[test]
