@@ -74,9 +74,9 @@ fn usable_weapon(ctx: &ReducerContext, item: &ItemInstance) -> bool {
 }
 
 // Equipment slots and the four bag slots, whose Items carry equip spells.
-const LAST_EQUIPPED_SLOT: u8 = 22;
+pub(super) const LAST_EQUIPPED_SLOT: u8 = 22;
 
-fn equipped(item: &ItemInstance) -> bool {
+pub(super) fn equipped(item: &ItemInstance) -> bool {
     item.owner_guid != 0 && item.slot <= LAST_EQUIPPED_SLOT
 }
 
@@ -126,6 +126,7 @@ pub(super) fn changed(
                 cooldown(ctx, current);
             }
         }
+        super::set_bonus::worn_changed(ctx, previous, current);
         let stats_changed_for = match (previous, current) {
             (Some(old), None) if equipped(old) => Some(old.owner_guid),
             (Some(old), Some(new))
@@ -146,6 +147,7 @@ pub(super) fn changed(
 
 pub(crate) fn reconcile(ctx: &ReducerContext, guid: u64) {
     reconcile_item(ctx, guid, None, false);
+    super::set_bonus::reconcile(ctx, guid);
 }
 
 pub(crate) fn repair(ctx: &ReducerContext, guid: u64) {
@@ -162,6 +164,7 @@ pub(crate) fn repair(ctx: &ReducerContext, guid: u64) {
 
 pub(crate) fn restore(ctx: &ReducerContext, guid: u64) {
     reconcile_item(ctx, guid, None, true);
+    super::set_bonus::reconcile(ctx, guid);
 }
 
 fn reconcile_item(ctx: &ReducerContext, guid: u64, changed_item: Option<u64>, restoring: bool) {
@@ -235,7 +238,7 @@ pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
         .game_aura()
         .by_target()
         .filter(guid)
-        .filter(|aura| aura.item_guid(ctx) != 0)
+        .filter(|aura| aura.item_guid(ctx) != 0 || super::set_bonus::gave(ctx, aura))
         .collect();
     crate::spell::shed_auras(ctx, auras);
 }

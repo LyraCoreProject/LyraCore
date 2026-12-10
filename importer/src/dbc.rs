@@ -15,6 +15,7 @@ use wow_dbc::vanilla_tables::char_start_outfit::CharStartOutfit as DbcCharStartO
 use wow_dbc::vanilla_tables::chr_races::{ChrRaces, ChrRacesKey};
 use wow_dbc::vanilla_tables::creature_display_info::{CreatureDisplayInfo, CreatureDisplayInfoKey};
 use wow_dbc::vanilla_tables::creature_family::CreatureFamily as DbcCreatureFamily;
+use wow_dbc::vanilla_tables::item_set::ItemSet as DbcItemSet;
 use wow_dbc::vanilla_tables::lock::Lock as DbcLock;
 use wow_dbc::vanilla_tables::mail_template::MailTemplate as DbcMailTemplate;
 use wow_dbc::vanilla_tables::skill_line::SkillLine as DbcSkillLine;
@@ -200,6 +201,8 @@ pub(crate) fn catalogue_loads(
     let diet_family_count = families.rows().iter().filter(|r| r.category != 0).count();
 
     let (lock_load, lock_count, lock_unmapped) = locks(&read_table::<DbcLock>(&mut chain)?);
+    let item_sets: DbcItemSet = read_table(&mut chain)?;
+    let (item_set_load, item_set_bonus_count) = item_set_bonuses(&item_sets);
 
     let taxi_nodes: DbcTaxiNodes = source::taxi_nodes(mount_dump)?;
     let taxi_paths: DbcTaxiPath = read_table(&mut chain)?;
@@ -260,6 +263,10 @@ pub(crate) fn catalogue_loads(
     println!("AreaTrigger: {trigger_count} triggers");
     println!("WorldSafeLocs: {graveyard_count} graveyards");
     println!("CreatureFamily: {family_count} families ({diet_family_count} with a pet diet)");
+    println!(
+        "ItemSet: {} sets, {item_set_bonus_count} bonuses",
+        item_sets.rows().len()
+    );
     if lock_unmapped.is_empty() {
         println!("Lock: {lock_count} lock indices");
     } else {
@@ -297,6 +304,7 @@ pub(crate) fn catalogue_loads(
         graveyard_load,
         family_load,
         lock_load,
+        item_set_load,
     ]);
     loads.extend(taxi);
     loads.push(transports.load);
@@ -487,6 +495,30 @@ fn skill_availability(table: &DbcSkillRaceClassInfo) -> (TableLoad, usize) {
         .collect();
     let n = rows.len();
     (catalogue("game_skill_availability", rows), n)
+}
+
+// vmangos AddItemsSetItem reads the eight spell and threshold slots; a zero spell is an empty one.
+fn item_set_bonuses(table: &DbcItemSet) -> (TableLoad, usize) {
+    let mut rows = Vec::new();
+    for set in table.rows() {
+        let set_id = set.id.id as u32;
+        for (index, (spell, threshold)) in set.set_spell.iter().zip(set.set_threshold).enumerate() {
+            if *spell == 0 {
+                continue;
+            }
+            rows.push(
+                Row::new()
+                    .with("id", set_id * 8 + index as u32)
+                    .with("set_id", set_id)
+                    .with("spell_id", *spell)
+                    .with("item_count", threshold.min(u32::from(u8::MAX)) as u8)
+                    .with("required_skill", set.required_skill.id)
+                    .with("required_skill_rank", set.required_skill_rank),
+            );
+        }
+    }
+    let n = rows.len();
+    (catalogue("game_item_set_bonus", rows), n)
 }
 
 fn race_info(races: &ChrRaces) -> (TableLoad, usize) {
@@ -1027,6 +1059,7 @@ pub(crate) mod tests {
     use wow_dbc::vanilla_tables::chr_races::ChrRacesKey as SkillChrRacesKey;
     use wow_dbc::vanilla_tables::creature_family::{CreatureFamilyKey, CreatureFamilyRow};
 
+    use wow_dbc::vanilla_tables::item_set::{ItemSetKey, ItemSetRow};
     use wow_dbc::vanilla_tables::lock::{LockKey, LockRow};
     use wow_dbc::vanilla_tables::mail_template::{MailTemplateKey, MailTemplateRow};
     use wow_dbc::vanilla_tables::map::MapKey;
@@ -1984,6 +2017,57 @@ pub(crate) mod tests {
         );
     }
 
+    fn item_set_row(
+        id: i32,
+        spells: [u32; 8],
+        thresholds: [u32; 8],
+        skill: (u32, u32),
+    ) -> ItemSetRow {
+        ItemSetRow {
+            id: ItemSetKey::new(id),
+            name: LocalizedString::default(),
+            items: [0; 10],
+            bank_item: [0; 7],
+            set_spell: spells,
+            set_threshold: thresholds,
+            required_skill: SkillLineKey::new(skill.0),
+            required_skill_rank: skill.1,
+        }
+    }
+
+    #[test]
+    fn item_set_bonuses_keep_each_spell_with_its_threshold_and_the_sets_skill() {
+        let table = DbcItemSet {
+            rows: vec![
+                item_set_row(
+                    528,
+                    [28787, 28789, 28775, 28774, 0, 0, 0, 0],
+                    [8, 6, 2, 4, 0, 0, 0, 0],
+                    (0, 0),
+                ),
+                item_set_row(
+                    421,
+                    [23687, 0, 0, 0, 0, 0, 0, 0],
+                    [3, 0, 0, 0, 0, 0, 0, 0],
+                    (197, 300),
+                ),
+            ],
+        };
+        let (load, n) = item_set_bonuses(&table);
+        assert_eq!(n, 5);
+        assert_eq!((load.family, load.table), ("dbc", "game_item_set_bonus"));
+        assert_eq!(
+            load.text(),
+            [
+                "id=4224,set_id=528,spell_id=28787,item_count=8,required_skill=0,required_skill_rank=0",
+                "id=4225,set_id=528,spell_id=28789,item_count=6,required_skill=0,required_skill_rank=0",
+                "id=4226,set_id=528,spell_id=28775,item_count=2,required_skill=0,required_skill_rank=0",
+                "id=4227,set_id=528,spell_id=28774,item_count=4,required_skill=0,required_skill_rank=0",
+                "id=3368,set_id=421,spell_id=23687,item_count=3,required_skill=197,required_skill_rank=300",
+            ]
+        );
+    }
+
     fn race_row(
         id: u32,
         male: u32,
@@ -2140,6 +2224,15 @@ pub(crate) mod tests {
             .0,
             locks(&DbcLock {
                 rows: vec![lock_row(1, &[(LockType::ItemRequired, 12345, 0)])],
+            })
+            .0,
+            item_set_bonuses(&DbcItemSet {
+                rows: vec![item_set_row(
+                    528,
+                    [28775, 0, 0, 0, 0, 0, 0, 0],
+                    [2, 0, 0, 0, 0, 0, 0, 0],
+                    (0, 0),
+                )],
             })
             .0,
         ];

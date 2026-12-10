@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     /// Every (Import Family, table) `load_rows` takes.
-    const LOADED: [(&str, &str); 143] = [
+    const LOADED: [(&str, &str); 145] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1084,6 +1084,7 @@ mod tests {
         ("dbc", "game_graveyard"),
         ("dbc", "game_item_enchantment"),
         ("dbc", "game_item_random_property"),
+        ("dbc", "game_item_set_bonus"),
         ("dbc", "game_lock"),
         ("dbc", "game_mail_template"),
         ("dbc", "game_map"),
@@ -1143,6 +1144,7 @@ mod tests {
         ("gossip", "game_point_of_interest"),
         ("items", "game_creature_loot"),
         ("items", "game_item_property_weight"),
+        ("items", "game_item_set_item"),
         ("items", "game_item_template"),
         ("items", "game_item_wrapper"),
         ("items", "game_npc_vendor"),

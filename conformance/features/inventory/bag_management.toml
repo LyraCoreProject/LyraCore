@@ -286,3 +286,63 @@ id = "keyring_takes_only_keys_on_every_slot"
 result = "A move, split or purchase onto any keyring slot refuses an item that is not a key. The Reference Server refuses it only on the slots the Character's level has opened and takes any item on the keyring slots above them."
 reason = "No stock client shows the keyring slots above the opened ones, so an item stored there is out of its owner's reach."
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L8815-L8822"
+
+[[tests]]
+path = "module/tests/item_sets.rs"
+function = "a_set_bonus_holds_while_enough_of_the_sets_items_are_worn_broken_or_not"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/item_sets.rs"
+function = "a_set_bonus_returns_when_its_wearer_enters_the_world_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/item_sets.rs"
+function = "a_set_that_requires_a_skill_gives_nothing_below_its_rank"
+rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/item/tests.rs"
+function = "item_query_response_names_the_items_set_and_sends_an_unknown_set_as_none"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_items_tests.rs"
+function = "an_item_of_an_item_set_imports_its_set"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/dbc.rs"
+function = "item_set_bonuses_keep_each_spell_with_its_threshold_and_the_sets_skill"
+rung = "unit"
+
+[[deliberate_deviations]]
+id = "shared_set_bonus_kept_while_another_set_grants_it"
+result = "A set bonus spell that two worn sets both grant stays while either set still grants it. The Reference Server removes it when either set drops below its threshold, though the other set still grants it."
+reason = "46 bonus spells are shared between sets (7597 by 12). The Reference Server keeps one Aura for both sets and RemoveItemsSetItem removes it for the first set that ends, so the bonus is lost while the other set still grants it."
+source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L94-L134"
+
+[[deliberate_deviations]]
+id = "set_skill_checked_at_each_recount"
+result = "A set that requires a skill counts all its worn Items whenever the set is recounted, once the wearer has the skill rank. The Reference Server checks the skill only as each Item is equipped, so Items worn before the rank was reached do not count until they are equipped again or the wearer logs in again."
+reason = "The result equals the Reference Server's after a relog, and it does not depend on the order the Items were equipped in."
+source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Item.cpp#L32-L92"
+
+[[known_gaps]]
+description = "Six set bonus spells are periodic triggers (aura 23) that import as trigger effects, so the set places no Aura and nothing fires: 21741, 21922, 21926, 21928, 26176, 28756."
+path = "module/src/items/set_bonus.rs"
+symbol = "reconcile"
+evidence = "Read-only query on the pinned World Source: ItemSet.dbc bonus spells with an aura 23 effect in spell_template: 6. vmangos applies them through Player::ApplyEquipSpell as ordinary Auras."
+
+[[known_gaps]]
+description = "Thirteen set bonus spells have an aura type that imports as inert, so the set places an Aura that does nothing: AddTargetTrigger 109 (22010, 23591, 28787, 28814, 28821, 28831), OverrideClassScripts 112 outside retained rage (26127, 28716, 28744), ModParryPercent 47 (13665), ModBlockPercent 51 (13675), ModMechanicResistance 117 (27733), ModMeleeAttackPowerVersus 102 and ModRangedAttackPowerVersus 131 (20606)."
+path = "module/src/items/set_bonus.rs"
+symbol = "reconcile"
+evidence = "Read-only query on the pinned World Source against the aura mapping in importer/src/spell.rs: 13 of the 238 distinct ItemSet.dbc bonus spells have an effect imported as A_INERT."
+
+[[known_gaps]]
+description = "Nine set bonus spells are Dummy auras (aura 4) that vmangos scripts: 23582, 24746, 26169, 28719, 28764, 28775, 28789, 28809, 28823. LyraCore places the Aura and runs no script, so the bonus does nothing; the Judgement of Light heal of 28775 is its own gap in spells/cast_and_interrupt.toml."
+path = "module/src/items/set_bonus.rs"
+symbol = "reconcile"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789, 28809 and 28823; src/scripts/spells/spell_paladin.cpp handles 28775."

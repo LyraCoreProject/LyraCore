@@ -1298,6 +1298,7 @@ fn build_items_and_loot_with_spells(
 
     let mut item_rows: Vec<Row> = Vec::new();
     let mut wrapper_rows: Vec<Row> = Vec::new();
+    let mut set_item_rows: Vec<Row> = Vec::new();
     let mut emitted: HashSet<u64> = HashSet::new();
     let mut resist_nonzero_count: u64 = 0;
     let mut startquest_nonzero_count: u64 = 0;
@@ -1369,6 +1370,10 @@ fn build_items_and_loot_with_spells(
                     .with("entry", entry)
                     .with("gift_entry", gift_entry),
             );
+        }
+        let set_id: u32 = row.number(it::SET_ID)?;
+        if set_id != 0 {
+            set_item_rows.push(Row::new().with("entry", entry).with("set_id", set_id));
         }
         let start_quest: u32 = row.number(it::START_QUEST)?;
         if start_quest != 0 {
@@ -1504,6 +1509,7 @@ fn build_items_and_loot_with_spells(
         },
         templates: item_rows,
         wrappers: wrapper_rows,
+        set_items: set_item_rows,
         loot: loot_rows,
         vendors: vendor_rows,
     })
@@ -1513,6 +1519,7 @@ fn build_items_and_loot_with_spells(
 struct ItemRows {
     templates: Vec<Row>,
     wrappers: Vec<Row>,
+    set_items: Vec<Row>,
     loot: Vec<Row>,
     vendors: Vec<Row>,
     replacement: ItemReplacement,
@@ -2322,6 +2329,7 @@ fn item_loads(items: ItemRows) -> Vec<TableLoad> {
     vec![
         load("game_item_template", items.templates),
         load("game_item_wrapper", items.wrappers),
+        load("game_item_set_item", items.set_items),
         load("game_creature_loot", items.loot),
         load("game_npc_vendor", items.vendors),
     ]
@@ -2593,6 +2601,7 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
     let weights = item_property::pool_weights(dump, args.dbc.as_deref())?;
     let template_count = items.templates.len() as u64;
     let wrapper_count = items.wrappers.len() as u64;
+    let set_item_count = items.set_items.len() as u64;
     let replacement = items.replacement.clone();
     let mut loads = item_loads(items);
     let weight_count = weights.as_ref().map_or(0, |load| load.rows.len() as u64);
@@ -2604,7 +2613,7 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
         loads,
         stamps: vec![(
             lyracore_package_delta::ITEM_FAMILY,
-            template_count + wrapper_count + weight_count + page_count,
+            template_count + wrapper_count + set_item_count + weight_count + page_count,
         )],
         item_replacement: Some(replacement),
         world_source_manifest: Some(serde_json::to_string_pretty(&items_findings(

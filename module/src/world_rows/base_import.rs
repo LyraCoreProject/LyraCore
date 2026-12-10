@@ -42,8 +42,8 @@ use crate::gameobject::{
 };
 use crate::gossip::{game_gossip_option_detail, game_gossip_script, game_point_of_interest};
 use crate::items::tables::{
-    game_durability_cost, game_durability_quality, game_item_wrapper, game_page_text,
-    game_vendor_stock,
+    game_durability_cost, game_durability_quality, game_item_set_bonus, game_item_set_item,
+    game_item_wrapper, game_page_text, game_vendor_stock,
 };
 use crate::items::temporary_enchantment::game_spell_enchant_charges;
 use crate::meeting_stone::game_meeting_stone;
@@ -164,6 +164,10 @@ pub(super) fn load(
             |row| row.id,
             |id| db.game_item_property_weight().id().delete(id),
         ),
+        (ITEM_FAMILY, "game_item_set_item") => {
+            keyed!(db, mode, rows, game_item_set_item.entry, |row| row.entry
+                > 0)
+        }
         (ITEM_FAMILY, "game_item_wrapper") => {
             keyed!(db, mode, rows, game_item_wrapper.entry, |row| row.entry > 0)
         }
@@ -549,6 +553,7 @@ fn whole_dbc_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resu
         "game_faction" => keyed!(db, mode, rows, game_faction.faction_id, |_| true),
         "game_faction_template" => keyed!(db, mode, rows, game_faction_template.id, |_| true),
         "game_graveyard" => keyed!(db, mode, rows, game_graveyard.id, |_| true),
+        "game_item_set_bonus" => keyed!(db, mode, rows, game_item_set_bonus.id, |_| true),
         "game_lock" => keyed!(db, mode, rows, game_lock.id, |_| true),
         "game_mail_template" => keyed!(db, mode, rows, game_mail_template.id, |_| true),
         "game_map" => keyed!(db, mode, rows, game_map.id, |_| true),
