@@ -95,9 +95,8 @@ pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
         .game_item_template()
         .entry()
         .find(entry)
-        .map(|template| codec::ItemTemplateView {
-            item_set: crate::items::item_set_of(ctx, entry),
-            ..super::view::item_template(template)
+        .map(|template| {
+            super::view::item_template(template, crate::items::item_set_of(ctx, entry))
         });
     ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(Box::new(
         codec::build_item_query_response(entry, view.as_ref()),

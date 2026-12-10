@@ -273,9 +273,10 @@ pub(super) fn quest_slot(
     }
 }
 
-pub(super) fn item_template(t: crate::ItemTemplate) -> codec::ItemTemplateView {
+pub(super) fn item_template(t: crate::ItemTemplate, item_set: u32) -> codec::ItemTemplateView {
     codec::ItemTemplateView {
         entry: t.entry,
+        item_set,
         class: t.class,
         subclass: t.subclass,
         name: t.name,
