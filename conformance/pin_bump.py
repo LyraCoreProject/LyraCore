@@ -321,6 +321,7 @@ def main():
     parser.add_argument("--output")
     parser.add_argument("--body")
     parser.add_argument("--saved", type=Path)
+    parser.add_argument("--baseline", type=Path)
     args = parser.parse_args()
     if args.command != "checkout" and not args.output:
         parser.error(f"{args.command} requires --output")
@@ -333,9 +334,12 @@ def main():
             parser.error("checkout requires --saved")
         checkout_proposal(args.saved)
     else:
-        if not args.body:
-            parser.error("publish requires --body")
-        publish(os.environ["BASELINE_B64"], os.environ["PROPOSAL_SHA"], args.body, args.output)
+        if not args.body or not args.baseline:
+            parser.error("publish requires --body and --baseline")
+        # The encoded baseline arrives in a file: as an environment variable it can exceed the
+        # 128 KiB limit Linux sets on one variable, and then no process in the job can start.
+        publish(args.baseline.read_text().strip(), os.environ["PROPOSAL_SHA"], args.body,
+                args.output)
 
 
 if __name__ == "__main__":
