@@ -13,6 +13,7 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | [importing-the-world.md](./importing-the-world.md) | How-to | You replace the fixture with the imported world |
 | [development-reload.md](./development-reload.md) | How-to | You change Module code while a client stays connected |
 | [lan-play.md](./lan-play.md) | How-to | A client on another machine connects, or you weigh exposing a port |
+| [releasing.md](./releasing.md) | How-to | You build a Release, or make and check the Official Release |
 | [local-realm.md](./local-realm.md) | Reference | You run, update or check a local Realm, or need its files and Operator identity |
 | [troubleshooting.md](./troubleshooting.md) | Runbook | `doctor` fails, or the client does not connect or log in |
 | [windows.md](./windows.md) | How-to | You run the Realm in WSL2 on Windows |

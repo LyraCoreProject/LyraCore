@@ -6,6 +6,7 @@
 use lyracore_protocol::codec::ClientMovement;
 use lyracore_shared::constants::sheath_state;
 use lyracore_shared::movement_flags;
+use lyracore_shared::spell::taxonomy::A_FLAG;
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::character::{persist_entity, RUN_SPEED_BP_1X};
@@ -980,7 +981,7 @@ fn apply_movement(
     {
         let falling_ms =
             crate::spell::knock_back::falling_ms(ctx, mover.guid, movement.fall_time_ms());
-        fall_dmg = fall_damage(falling_ms, mover.max_health);
+        fall_dmg = landing_damage(ctx, mover.guid, falling_ms, mover.max_health);
         crate::native::environment::fall_damage(ctx, mover.guid, fall_dmg);
     }
     crossing.explore(ctx, &mut mover);
@@ -1148,12 +1149,32 @@ pub(crate) fn sweep_expired(ctx: &ReducerContext) {
 
 pub(crate) const GRAVITY_YD_PER_S2: f32 = 19.29;
 
+// vmangos AuraType SPELL_AURA_SAFE_FALL, kept in an A_FLAG effect's p1; the amount is in yards.
+const AURA_SAFE_FALL: i32 = 144;
+// vmangos `Player::HandleFall` hurts no shorter fall.
+const SHORTEST_HURTING_FALL_YD: f32 = 14.57;
+
+fn landing_damage(ctx: &ReducerContext, guid: u64, fall_time_ms: u32, max_health: u32) -> u32 {
+    if fall_damage(fall_time_ms, max_health, 0) == 0 {
+        return 0;
+    }
+    let mut safe_fall_yd = 0;
+    for aura in crate::spell::auras_on(ctx, guid).filter(|aura| aura.eff_kind == A_FLAG) {
+        match aura.eff_p1 {
+            plausibility::AURA_FEATHER_FALL | plausibility::AURA_HOVER => return 0,
+            AURA_SAFE_FALL => safe_fall_yd += aura.amount,
+            _ => {}
+        }
+    }
+    fall_damage(fall_time_ms, max_health, safe_fall_yd)
+}
+
 // Client fall_time_ms includes jump ascent.
-fn fall_damage(fall_time_ms: u32, max_health: u32) -> u32 {
+fn fall_damage(fall_time_ms: u32, max_health: u32, safe_fall_yd: i32) -> u32 {
     let t = fall_time_ms as f32 / 1000.0;
     let height_yd = 0.5 * GRAVITY_YD_PER_S2 * t * t;
-    let perc = 0.018 * height_yd - 0.2426;
-    if perc <= 0.0 {
+    let perc = 0.018 * (height_yd - safe_fall_yd as f32) - 0.2426;
+    if height_yd < SHORTEST_HURTING_FALL_YD || perc <= 0.0 {
         return 0;
     }
     (max_health as f32 * perc.min(1.0)) as u32
@@ -1167,12 +1188,17 @@ mod tests {
 
     #[test]
     fn fall_damage_curve() {
-        assert_eq!(fall_damage(0, 100), 0);
-        assert_eq!(fall_damage(800, 100), 0);
-        assert_eq!(fall_damage(1_180, 100), 0);
-        assert_eq!(fall_damage(1_500, 100), 14);
-        assert_eq!(fall_damage(1_500, 1_000), 148);
-        assert_eq!(fall_damage(10_000, 100), 100);
+        assert_eq!(fall_damage(0, 100, 0), 0);
+        assert_eq!(fall_damage(800, 100, 0), 0);
+        // 13.89 yd: the formula alone would take 7 of 1000 health.
+        assert_eq!(fall_damage(1_200, 1_000, 0), 0);
+        assert_eq!(fall_damage(1_500, 100, 0), 14);
+        assert_eq!(fall_damage(1_500, 1_000, 0), 148);
+        assert_eq!(fall_damage(10_000, 100, 0), 100);
+        // 21.70 yd and 38.58 yd, less the 17 yd of Safe Fall.
+        assert_eq!(fall_damage(1_500, 100, 17), 0);
+        assert_eq!(fall_damage(2_000, 100, 0), 45);
+        assert_eq!(fall_damage(2_000, 100, 17), 14);
     }
 
     #[test]

@@ -3,9 +3,10 @@ mod support;
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_INERT, A_MOD_DAMAGE_DONE_PCT, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT,
-    CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES, CAST_FLAG_JUDGEMENT_OF_COMMAND, E_DAMAGE,
-    E_JUDGEMENT, E_TRIGGER, M_POLY, M_STUN, P_MECHANIC, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
+    A_CONTROL, A_INERT, A_MOD_DAMAGE_DONE_PCT, A_MOD_DAMAGE_TAKEN_FLAT, A_PROC_TRIGGER,
+    CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT, CAST_FLAG_IGNORE_RESISTANCES,
+    CAST_FLAG_JUDGEMENT_OF_COMMAND, E_DAMAGE, E_JUDGEMENT, E_TRIGGER, M_POLY, M_STUN, P_MECHANIC,
+    P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
 use support::Standalone;
 
@@ -43,6 +44,10 @@ const CF_PALADIN_SEAL_OF_COMMAND: u64 = 0x0200_0000;
 const DAMAGE_CLASS_MELEE: u8 = 2;
 const SPELL_ATTR_NO_ACTIVE_DEFENSE: u32 = 0x0020_0000;
 const COMMAND_BASE_DAMAGE: i32 = 100;
+const PHYSICAL_AND_HOLY_BUFF: u32 = 5090413;
+const HOLY_DAMAGE_TAKEN: u32 = 5090414;
+const PHYSICAL_AND_HOLY: i32 = 1 | 2;
+const HOLY: i32 = 2;
 
 fn stage() -> (Standalone, u64) {
     let mut shard = Standalone::start("spell-damage-done");
@@ -367,6 +372,80 @@ fn holy_percent_damage_done_raises_a_judgement_of_command_as_a_magic_spell() {
         damage_from(&shard, wolf, JUDGEMENT),
         60,
         "vmangos PaladinJudgementOfCommandDamageScript applies SpellDamageBonusDone"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_judgement_of_command_takes_melee_damage_done_after_its_spell_damage_done() {
+    let (shard, wolf) = stage();
+    command_fixture(&shard);
+    self_aura(
+        &shard,
+        PHYSICAL_AND_HOLY_BUFF,
+        "Physical and holy damage done fixture",
+        A_MOD_DAMAGE_DONE_PCT,
+        20,
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_0 = {PHYSICAL_AND_HOLY} \
+         WHERE spell_id = {PHYSICAL_AND_HOLY_BUFF}"
+    ));
+    shard.assert_call(
+        "debug_cast_at",
+        &["1", &PHYSICAL_AND_HOLY_BUFF.to_string(), "1"],
+    );
+    shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
+
+    assert_eq!(
+        damage_from(&shard, wolf, JUDGEMENT),
+        72,
+        "half of 100, then 20 percent as a magic Spell and 20 percent as a melee Spell"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_judgement_of_command_counts_holy_damage_taken_as_a_magic_and_as_a_melee_spell() {
+    let (shard, wolf) = stage();
+    command_fixture(&shard);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &HOLY_DAMAGE_TAKEN),
+            ("name", &"Holy damage taken fixture"),
+            ("range_yd", &10),
+            ("duration_ms", &600_000),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(HOLY_DAMAGE_TAKEN, 0)),
+            ("spell_id", &HOLY_DAMAGE_TAKEN),
+            ("kind", &A_MOD_DAMAGE_TAKEN_FLAT),
+            ("base_points", &10),
+            ("target", &T_TARGET_ENEMY),
+            ("p_0", &HOLY),
+            ("p_0_kind", &P_SCHOOL_MASK),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET bonus_coefficient = 1.0 WHERE spell_id = {COMMAND_DAMAGE}"
+    ));
+    shard.assert_call(
+        "debug_cast_at",
+        &["1", &HOLY_DAMAGE_TAKEN.to_string(), &wolf.to_string()],
+    );
+    shard.assert_call("debug_cast_at", &["1", &COMMAND_SEAL.to_string(), "1"]);
+
+    assert_eq!(
+        damage_from(&shard, wolf, JUDGEMENT),
+        70,
+        "vmangos SpellDamageBonusTaken and MeleeDamageBonusTaken each add the 10"
     );
 }
 

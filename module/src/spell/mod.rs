@@ -45,13 +45,13 @@ pub(crate) use cast::blink_forward;
 pub(crate) use cast::{
     apply_direct_heal, apply_effect, apply_item_auras, apply_spell_auras,
     apply_spell_auras_with_amount, aura_apply, begin_cast, begin_loaded_cast, cast_aura_triggered,
-    cast_from_trap, cast_periodic_trigger, cast_triggered, cast_unseen_on_self, charge_spell_cost,
-    check_cast_start_gates, check_list_cast_gates, clear_dead_callback_cast_admission,
-    complete_cast, faction_target_violation, global_cooldown_end, helps_units, queued_strike_chain,
-    recipe_reagents, record_spell_cooldown, refund_avoided_cost, resolve_cast, revive_amount,
-    select_targets, start_creature_spell, start_list_spell, start_spell_cooldown, CastRequest,
-    CreatureSpellCasterAdmission, CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget,
-    ItemGrantOutcome, LoadedSpell,
+    cast_from_trap, cast_judgement_reward, cast_periodic_trigger, cast_triggered,
+    cast_unseen_on_self, charge_spell_cost, check_cast_start_gates, check_list_cast_gates,
+    clear_dead_callback_cast_admission, complete_cast, faction_target_violation,
+    global_cooldown_end, helps_units, queued_strike_chain, recipe_reagents, record_spell_cooldown,
+    refund_avoided_cost, resolve_cast, revive_amount, select_targets, start_creature_spell,
+    start_list_spell, start_spell_cooldown, CastRequest, CreatureSpellCasterAdmission,
+    CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget, ItemGrantOutcome, LoadedSpell,
 };
 #[cfg(test)]
 pub(crate) use control::cc_blocks;
@@ -65,8 +65,8 @@ pub(crate) use control::{
     is_casting_a_spell_movement_ends, is_disarmed, is_fleeing_or_confused, is_immune_to_effect,
     is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting, is_rooted,
     is_self_movement_suppressed, is_stunned, prevents_fleeing, prevents_fleeing_aura,
-    pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, spell_control,
-    spell_is_harmful,
+    prevents_fleeing_effect, pushback_on_damage, refuses_helpful_spell, remove_auras_on_death,
+    spell_control, spell_is_harmful,
 };
 pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, holds_stun_aura, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
