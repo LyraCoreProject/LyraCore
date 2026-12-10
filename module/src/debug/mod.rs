@@ -273,7 +273,7 @@ fn spawn_at_feet(
 }
 
 /// Spawns the world template of `gameobject_entry` closed at the Character's forward `offset`, with
-/// the Character's orientation and a guid of its own.
+/// the Character's orientation, at the template's standalone spawn guid.
 #[reducer]
 pub fn debug_spawn_gameobject_at_feet(
     ctx: &ReducerContext,
@@ -298,23 +298,13 @@ pub fn debug_spawn_gameobject_at_feet(
             "no gameobject template for entry {gameobject_entry}"
         ));
     }
-    // Above every unbanded gameobject low and every entry, so no row and no template's standalone
-    // spawn (`packed_gameobject_spawn_guid`) holds it.
-    let last = ctx
-        .db
-        .game_gameobject()
-        .iter()
-        .map(|go| lyracore_shared::guid::low(go.guid))
-        .filter(|low| *low < crate::gameobject::HUNTER_TRAP_BAND)
-        .chain(
-            ctx.db
-                .game_gameobject_template()
-                .iter()
-                .map(|template| u64::from(template.entry)),
-        )
-        .max()
-        .unwrap_or(0);
-    let guid = crate::gameobject::gameobject_guid(last + 1);
+    // The template's standalone spawn guid, as `spawn_standalone` uses: one fixture per template.
+    let guid = lyracore_package_delta::packed_gameobject_spawn_guid(gameobject_entry);
+    if ctx.db.game_gameobject().guid().find(guid).is_some() {
+        return Err(format!(
+            "gameobject {guid} of entry {gameobject_entry} already exists"
+        ));
+    }
     let orientation = player.orientation;
     let (sin_o, cos_o) = orientation.sin_cos();
     crate::GameObject {
