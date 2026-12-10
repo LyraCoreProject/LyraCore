@@ -1407,7 +1407,9 @@ A placed trap is stealthed, as every Hunter Trap template sets `data9`, which is
 object guid in `HUNTER_TRAP_BAND` marks it. An AOI viewer hostile to the owner holds no Grant for
 it unless an Aura of the viewer is aura 19 with misc value 3, Detect Traps, as vmangos
 `GameObject::IsVisibleForInState` hides it; a trap whose owner is gone hides from every viewer.
-Gaining or losing that Aura decides the placed traps again for that viewer alone. A stealthed or invisible unit still springs a trap, as vmangos `CanSeeInWorld` compares only
+Gaining or losing that Aura, a Duel's start or end, and a Character write that changes godmode,
+faction or FFA PvP decide the placed traps again for that Character as a viewer, and its own trap
+for every viewer, as vmangos decides at the next visibility update. A stealthed or invisible unit still springs a trap, as vmangos `CanSeeInWorld` compares only
 world masks.
 
 A trap and its owner are on the Shard that holds the map, so a split Realm needs no Peer Call.

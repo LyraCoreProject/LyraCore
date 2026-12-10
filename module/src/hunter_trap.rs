@@ -2,6 +2,7 @@
 //! docs/schema.md#hunter-traps.
 
 use lyracore_shared::constants::go_type;
+use lyracore_shared::constants::player_flags::FFA_PVP;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{A_FLAG, T_TARGET_ENEMY};
 use spacetimedb::{
@@ -275,7 +276,8 @@ fn springs_on(
     }
     // A Character's trap springs on a Character's unit only while the owner may fight it.
     if let (Some(by), Some(of)) = (owner_combatant, crate::pvp::affecting_character(ctx, unit)) {
-        if !by.flagged && !crate::duel::active_opponents(ctx, by.guid, of.guid) {
+        if !by.flagged && !by.both_ffa(of) && !crate::duel::active_opponents(ctx, by.guid, of.guid)
+        {
             return false;
         }
     }
@@ -348,14 +350,39 @@ fn detects_traps(aura: &Aura) -> bool {
 
 /// An AOI viewer that gains or loses Detect Traps sees each placed trap anew.
 pub(crate) fn aura_changed(ctx: &ReducerContext, aura: &Aura) {
-    if !detects_traps(aura) || !crate::aoi::is_viewer(ctx, aura.target_guid) {
+    if detects_traps(aura) {
+        reaction_changed(ctx, aura.target_guid);
+    }
+}
+
+/// A Character write that changes what [`shows_to`] reads of it: godmode, faction or FFA PvP.
+pub(crate) fn character_changed(ctx: &ReducerContext, old: &WorldEntity, new: &WorldEntity) {
+    if old.godmode != new.godmode
+        || old.faction_template != new.faction_template
+        || (old.player_flags ^ new.player_flags) & FFA_PVP != 0
+    {
+        reaction_changed(ctx, new.guid);
+    }
+}
+
+/// vmangos decides trap visibility again at each viewer's next visibility update: a Character
+/// whose reaction to others changed sees every placed trap anew, and every viewer sees its trap
+/// anew. Reads one count while no trap stands.
+pub(crate) fn reaction_changed(ctx: &ReducerContext, character_guid: u64) {
+    let traps = ctx.db.game_hunter_trap();
+    if traps.count() == 0 {
         return;
     }
-    let objects: Vec<GameObject> = ctx
-        .db
-        .game_hunter_trap()
-        .iter()
-        .filter_map(|trap| ctx.db.game_gameobject().guid().find(trap.go_guid))
-        .collect();
-    crate::aoi::objects_changed_for(ctx, aura.target_guid, &objects);
+    let mut others = Vec::new();
+    for trap in traps.iter() {
+        let Some(object) = ctx.db.game_gameobject().guid().find(trap.go_guid) else {
+            continue;
+        };
+        if trap.owner_guid == character_guid {
+            crate::aoi::gameobject_changed(ctx, &object, false);
+        } else {
+            others.push(object);
+        }
+    }
+    crate::aoi::objects_changed_for(ctx, character_guid, &others);
 }

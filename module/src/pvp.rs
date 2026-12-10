@@ -6,7 +6,8 @@ use crate::{game_area, game_realm, game_world_entity, Character, GameArea, World
 
 // vmangos Player::UpdatePvP restarts the countdown at 300 000 ms.
 const PVP_FLAG_MS: u64 = 300_000;
-// DBCEnums.h AREA_FLAG_CAPITAL and the AreaTable.dbc team values.
+// DBCEnums.h AREA_FLAG_ARENA, AREA_FLAG_CAPITAL and the AreaTable.dbc team values.
+const AREA_FLAG_ARENA: u32 = 0x0000_0080;
 pub(crate) const AREA_FLAG_CAPITAL: u32 = 0x0000_0100;
 const AREA_TEAM_NONE: u32 = 0;
 const AREA_TEAM_ALLIANCE: u32 = 2;
@@ -75,6 +76,10 @@ pub(crate) fn is_flagged(unit: &WorldEntity) -> bool {
     unit.unit_flags & unit_flags::PVP != 0
 }
 
+fn is_ffa(character: &WorldEntity) -> bool {
+    character.player_flags & player_flags::FFA_PVP != 0
+}
+
 /// vmangos `Unit::SetPvP`: sets or clears the flag on `character`, and on every unit it owns (Hunter
 /// pets, demons, guardians). The caller saves `character`.
 fn set_flag(ctx: &ReducerContext, character: &mut WorldEntity, flagged: bool) {
@@ -108,12 +113,21 @@ pub(crate) fn inherit_flag(owner: &WorldEntity, unit: &mut WorldEntity) {
 pub(crate) struct Combatant {
     pub(crate) guid: u64,
     pub(crate) flagged: bool,
+    pub(crate) ffa: bool,
+}
+
+impl Combatant {
+    /// vmangos `IsFFAPvP() && IsFFAPvP()`: both Characters stand in an arena area.
+    pub(crate) fn both_ffa(self, other: Self) -> bool {
+        self.ffa && other.ffa
+    }
 }
 
 pub(crate) fn affecting_character(ctx: &ReducerContext, unit: &WorldEntity) -> Option<Combatant> {
     let of = |character: &WorldEntity| Combatant {
         guid: character.guid,
         flagged: is_flagged(character),
+        ffa: is_ffa(character),
     };
     if unit.is_player() {
         return match crate::spell::charm::affecting_character(ctx, unit) {
@@ -136,6 +150,45 @@ pub(crate) fn affecting_character(ctx: &ReducerContext, unit: &WorldEntity) -> O
         .find(unit.owner_guid)
         .filter(WorldEntity::is_player)
         .map(|owner| of(&owner))
+}
+
+/// vmangos `WorldObject::GetReactionTo`: two FFA PvP Characters, and their units, are hostile
+/// unless one Character controls both or the two share a group.
+pub(crate) fn ffa_rivals(ctx: &ReducerContext, by: Combatant, of: Combatant) -> bool {
+    by.both_ffa(of) && by.guid != of.guid && !crate::group::same_group(ctx, by.guid, of.guid)
+}
+
+/// [`ffa_rivals`] for two units; a field compare unless both may act for an FFA PvP Character.
+pub(crate) fn ffa_rival_units(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    other: &WorldEntity,
+) -> bool {
+    let may_be_ffa = |unit: &WorldEntity| {
+        if unit.is_player() {
+            is_ffa(unit)
+        } else {
+            unit.owner_guid != 0
+        }
+    };
+    if !may_be_ffa(unit) || !may_be_ffa(other) {
+        return false;
+    }
+    let Some(by) = affecting_character(ctx, unit).filter(|by| by.ffa) else {
+        return false;
+    };
+    affecting_character(ctx, other).is_some_and(|of| ffa_rivals(ctx, by, of))
+}
+
+/// vmangos `Player::UpdateArea`: an arena area makes a Character outside godmode FFA PvP and any
+/// other area ends it. The caller saves `character`.
+pub(crate) fn update_area(character: &mut WorldEntity, area: Option<&GameArea>) {
+    let arena = area.is_some_and(|area| area.flags & AREA_FLAG_ARENA != 0);
+    if arena && !character.godmode {
+        character.player_flags |= player_flags::FFA_PVP;
+    } else {
+        character.player_flags &= !player_flags::FFA_PVP;
+    }
 }
 
 /// vmangos `WorldSession::HandleTogglePvP`: sets `PVP_DESIRED` to `desired`, or toggles it.
@@ -301,22 +354,31 @@ pub(crate) fn take_off(ctx: &ReducerContext, character: &mut WorldEntity) {
         .delete(character.guid);
 }
 
-/// Runs the zone check where a near teleport left the Character; movement's own check skips it.
+/// Runs the zone and area checks where a near teleport left the Character; movement's own check
+/// skips it.
 pub(crate) fn recheck_zone(ctx: &ReducerContext, character_guid: u64) {
     let Some(mut character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
     };
-    let unit_flags = character.unit_flags;
-    let zone = zone_at(ctx, &character);
+    let flags = (character.unit_flags, character.player_flags);
+    let area = area_at(ctx, &character);
+    let zone = area
+        .as_ref()
+        .and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(area)));
     update_zone(ctx, &mut character, zone.as_ref());
-    if character.unit_flags != unit_flags {
+    update_area(&mut character, area.as_ref());
+    if (character.unit_flags, character.player_flags) != flags {
         character.update(ctx);
     }
 }
 
-fn zone_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<GameArea> {
+fn area_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<GameArea> {
     let at = crate::world::position(ctx, character);
     crate::terrain::area_at(ctx, character.map_id, at.x, at.y)
+}
+
+fn zone_at(ctx: &ReducerContext, character: &WorldEntity) -> Option<GameArea> {
+    area_at(ctx, character)
         .and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(&area)))
 }
 
@@ -355,12 +417,15 @@ fn is_pvp_realm(ctx: &ReducerContext) -> bool {
 
 /// vmangos `Unit::TogglePlayerPvPFlagOnAttackVictim` and `Unit::SetInCombatWithAggressor`: harm
 /// to a flagged unit flags the attacker's Character, and harm from a flagged one keeps the victim's
-/// Character flagged. Neither counts between one Character's units or Duel opponents.
+/// Character flagged. Neither counts between one Character's units, Duel opponents or two FFA PvP
+/// Characters.
 pub(crate) fn harmed(ctx: &ReducerContext, attacker: &WorldEntity, victim: &WorldEntity) {
     let by = affecting_character(ctx, attacker);
     let of = affecting_character(ctx, victim);
     let rivals = |by: Combatant, of: Combatant| {
-        by.guid != of.guid && !crate::duel::active_opponents(ctx, by.guid, of.guid)
+        by.guid != of.guid
+            && !by.both_ffa(of)
+            && !crate::duel::active_opponents(ctx, by.guid, of.guid)
     };
     if let Some(by) = by {
         let victim_flagged = is_flagged(victim) || of.is_some_and(|of| of.flagged);

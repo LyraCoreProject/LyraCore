@@ -65,7 +65,8 @@ crate::character_owned!(delete, fn sweep_delete_game_rest_state_event(ctx, chara
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_rest_state_event());
 
-/// Settles a Character on the ground at `area`: a tavern or a rest city rests it.
+/// Settles a Character on the ground at `area`: a tavern or a rest city rests it, and an arena area
+/// makes it FFA PvP.
 pub(crate) fn check_rest_state(
     ctx: &ReducerContext,
     mover: &mut WorldEntity,
@@ -73,6 +74,7 @@ pub(crate) fn check_rest_state(
 ) {
     let zone = area.and_then(|area| ctx.db.game_area().id().find(crate::terrain::zone_of(area)));
     let pvp_enforced = crate::pvp::update_zone(ctx, mover, zone.as_ref());
+    crate::pvp::update_area(mover, area);
     let resting =
         in_tavern(ctx, mover) || zone.is_some_and(|zone| is_rest_city(&zone, pvp_enforced));
     set_resting(ctx, mover, resting);
@@ -88,6 +90,7 @@ pub(crate) fn check_flight_rest_state(
     let zone_id = crate::terrain::zone_of(area);
     let zone = ctx.db.game_area().id().find(zone_id);
     let pvp_enforced = crate::pvp::update_zone(ctx, mover, zone.as_ref());
+    crate::pvp::update_area(mover, Some(area));
     let in_city = zone.is_some_and(|zone| is_rest_city(&zone, pvp_enforced));
     let left_a_rest_city = || {
         zone_id != left_zone_id

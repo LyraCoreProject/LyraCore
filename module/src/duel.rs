@@ -631,6 +631,9 @@ fn complete_duel(
         return;
     };
     duels.id().delete(duel_id);
+    if duel.state == state::ACTIVE {
+        traps_seen_anew(ctx, &duel);
+    }
     crate::combat::stop_duel_combat(ctx, duel.initiator_guid, duel.challenged_guid);
     remove_duel_auras(ctx, &duel);
     crate::combo::forget_side(ctx, duel.initiator_guid, duel.challenged_guid);
@@ -653,6 +656,13 @@ fn complete_duel(
         winner_guid,
         loser_guid,
     );
+}
+
+/// A Duel that starts or ends changes how its duelists see each other's placed traps.
+fn traps_seen_anew(ctx: &ReducerContext, duel: &Duel) {
+    for guid in [duel.initiator_guid, duel.challenged_guid] {
+        crate::hunter_trap::reaction_changed(ctx, guid);
+    }
 }
 
 /// vmangos `DuelComplete`: removes the negative Auras each duelist cast on the other since the start.
@@ -760,6 +770,7 @@ pub fn tick_duels(ctx: &ReducerContext, _schedule: DuelSchedule) {
             duel.state = state::ACTIVE;
             duel = ctx.db.game_duel().id().update(duel);
             push_both(ctx, &duel, event_kind::ACTIVE);
+            traps_seen_anew(ctx, &duel);
         }
         if duel.state != state::ACTIVE {
             continue;

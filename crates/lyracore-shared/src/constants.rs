@@ -35,6 +35,7 @@ pub mod player_flags {
 
     pub const GHOST: u32 = 0x0010;
     pub const RESTING: u32 = 0x0020;
+    pub const FFA_PVP: u32 = 0x0080;
     pub const PVP_DESIRED: u32 = 0x0200;
     pub const HIDE_HELM: u32 = 0x0400;
     pub const HIDE_CLOAK: u32 = 0x0800;

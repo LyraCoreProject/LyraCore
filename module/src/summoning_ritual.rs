@@ -106,16 +106,6 @@ fn schedule(ctx: &ReducerContext, ritual_id: u64, due: Timestamp) {
     });
 }
 
-fn same_group(ctx: &ReducerContext, a: u64, b: u64) -> bool {
-    match (
-        crate::group::group_of(ctx, a),
-        crate::group::group_of(ctx, b),
-    ) {
-        (Some(a), Some(b)) => a.group_id == b.group_id,
-        _ => false,
-    }
-}
-
 fn summons_player(ctx: &ReducerContext, spell_id: u32) -> bool {
     ctx.db
         .game_spell_effect()
@@ -253,7 +243,7 @@ pub(crate) fn assist(
     if user_guid == ritual.owner_guid {
         return Err("the ritual's owner already channels it".into());
     }
-    if data.casters_grouped && !same_group(ctx, user_guid, ritual.owner_guid) {
+    if data.casters_grouped && !crate::group::same_group(ctx, user_guid, ritual.owner_guid) {
         return Err("only the owner's party or raid can join the ritual".into());
     }
     let participants = ctx.db.game_summoning_ritual_participant();
@@ -522,7 +512,7 @@ pub(crate) fn summon_refusal(
         .find(target_guid)
         .filter(|target| target.is_player() && target.guid != summoner.guid)
         .ok_or(CastRefusalReason::BadTargets)?;
-    if !same_group(ctx, summoner.guid, target.guid) {
+    if !crate::group::same_group(ctx, summoner.guid, target.guid) {
         return Err(CastRefusalReason::BadTargets);
     }
     if crate::instance::is_dungeon_map(summoner.map_id) {

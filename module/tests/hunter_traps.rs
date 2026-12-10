@@ -9,6 +9,8 @@ use lyracore_shared::spell::taxonomy::{
     CAST_FLAG_IGNORE_RESISTANCES, E_PLACE_TRAP, P_FLAG, P_GAMEOBJECT_ENTRY, SPELL_ATTR_PASSIVE,
     T_AREA_ENEMY, T_SELF, T_TARGET_ENEMY,
 };
+use lyracore_test_support::ReducerConnection;
+use serde_json::json;
 use support::{number, Field, Row, Standalone};
 
 const CHARACTER: u64 = 1;
@@ -51,6 +53,23 @@ const AREA_RADIUS_YD: f32 = 8.0;
 const WALL_YD: f32 = 3.0;
 const CHARACTER_FACTION: u32 = 9_201;
 const WOLF_FACTION: u32 = 9_202;
+// Beside the trap, beyond its 2.5 yd reach.
+const BESIDE_YD: f32 = 6.0;
+const OUTSIDE_ARENA_YD: f32 = 500.0;
+// Battle Ring (AreaTable.dbc 2177, in Stranglethorn Vale 33): flags 0xD0 hold AREA_FLAG_ARENA.
+const BATTLE_RING: u32 = 2177;
+const STRANGLETHORN_VALE: u32 = 33;
+const BATTLE_RING_FLAGS: u32 = 0xD0;
+const DUEL: u64 = 5_124_010;
+const DUEL_FLAG: u32 = 5_124_011;
+// `state::COUNTDOWN` in `module/src/duel.rs`.
+const DUEL_COUNTDOWN: u8 = 1;
+// 50 ms scheduler ticks: past one 250 ms Duel tick.
+const ONE_DUEL_TICK_TICKS: &str = "6";
+const CMSG_MESSAGECHAT: u32 = 0x95;
+// vmangos CHAT_MSG_SAY and LANG_COMMON.
+const CHAT_SAY: u32 = 0;
+const LANG_COMMON: u32 = 7;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -311,6 +330,91 @@ fn an_enemy_that_trains_detect_traps_sees_a_placed_trap() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_duel_that_starts_and_ends_beside_a_placed_trap_decides_its_visibility_again() {
+    let (shard, _) = stage("hunter-trap-duel");
+    place_trap(&shard, PLACE_TRAP);
+    let (trap, at) = placed_trap(&shard);
+    let duelist = character_at(
+        &shard,
+        "Duelist",
+        CHARACTER_FACTION,
+        (at.0 + BESIDE_YD, at.1),
+    );
+    assert!(sees(&shard, duelist, trap), "a friend sees the trap");
+
+    start_duel(&shard, duelist);
+    assert!(
+        !sees(&shard, duelist, trap),
+        "vmangos GetReactionTo: the started Duel makes the opponent hostile, which hides the trap"
+    );
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 40, max_health = 40 WHERE guid = {duelist}"
+    ));
+    shard.assert_call(
+        "debug_apply_damage",
+        &[&duelist.to_string(), "1000", &CHARACTER.to_string()],
+    );
+    assert!(
+        shard.query_rows("SELECT id FROM game_duel").is_empty(),
+        "the hit ends the Duel"
+    );
+    assert!(
+        sees(&shard, duelist, trap),
+        "the ended Duel shows the trap again"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn arena_entry_and_exit_beside_a_placed_trap_decide_its_visibility_again() {
+    let (shard, _) = stage("hunter-trap-arena");
+    place_trap(&shard, PLACE_TRAP);
+    let (trap, at) = placed_trap(&shard);
+    let rival_at = (at.0 + BESIDE_YD, at.1);
+    let rival = character_at(&shard, "Rival", CHARACTER_FACTION, rival_at);
+    let (x, y, z) = position(&shard, CHARACTER);
+    battle_ring(&shard, &[(x, y), rival_at], z);
+    assert!(
+        sees(&shard, rival, trap),
+        "a Character of the owner's faction sees the trap"
+    );
+
+    check_area_at(&shard, CHARACTER, (x, y));
+    check_area_at(&shard, rival, rival_at);
+    assert!(
+        !sees(&shard, rival, trap),
+        "vmangos Player::UpdateArea makes both FFA PvP, and GetReactionTo makes them hostile"
+    );
+
+    check_area_at(&shard, CHARACTER, (x + OUTSIDE_ARENA_YD, y));
+    assert!(
+        sees(&shard, rival, trap),
+        "the owner's FFA PvP ends outside the arena area, which shows the trap again"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn godmode_turned_on_and_off_beside_a_placed_trap_decides_its_visibility_again() {
+    let (shard, _) = stage("hunter-trap-godmode");
+    place_trap(&shard, PLACE_TRAP);
+    let (trap, at) = placed_trap(&shard);
+    let (enemy, mut wire) = gm_in_world(&shard, "Enemy", (at.0 + BESIDE_YD, at.1));
+    assert!(!sees(&shard, enemy, trap), "the trap hides from the enemy");
+
+    say(&mut wire, ".god on");
+    assert!(
+        sees(&shard, enemy, trap),
+        "vmangos IsVisibleForInState shows every object to a Game Master"
+    );
+
+    say(&mut wire, ".god off");
+    assert!(!sees(&shard, enemy, trap), "the trap hides again");
+}
+
 fn stage(name: &str) -> (Standalone, u64) {
     let mut shard = Standalone::start(name);
     shard.publish_module();
@@ -550,6 +654,139 @@ fn character_at(shard: &Standalone, name: &str, faction: u32, at: (f32, f32)) ->
     move_unit(shard, guid, at);
     shard.assert_call("debug_register_aoi_viewer", &[&guid.to_string()]);
     guid
+}
+
+/// A Character of `WOLF_FACTION` on a World Session at `at`, its Account a Game Master's.
+fn gm_in_world(shard: &Standalone, name: &str, at: (f32, f32)) -> (u64, ReducerConnection) {
+    let credentials = serde_json::to_string(&vec![0u8; 32]).unwrap();
+    shard.assert_call(
+        "provision_account",
+        &["\"TRAPS\"", &credentials, &credentials],
+    );
+    let account =
+        shard.query_rows("SELECT id FROM game_account WHERE username = 'TRAPS'")[0]["id"].clone();
+    shard.assert_sql("UPDATE game_account SET gm_level = 1 WHERE username = 'TRAPS'");
+    shard.assert_call(
+        "create_character",
+        &[
+            &account,
+            &format!("\"{name}\""),
+            "1",
+            "1",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let guid: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_character WHERE name = '{name}'"
+        ))[0],
+        "guid",
+    );
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([guid]))
+        .unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {WOLF_FACTION}, godmode = false \
+         WHERE guid = {guid}"
+    ));
+    move_unit(shard, guid, at);
+    shard.assert_call("debug_register_aoi_viewer", &[&guid.to_string()]);
+    (guid, wire)
+}
+
+/// CMSG_MESSAGECHAT: a /say line, which carries a GM command.
+fn say(wire: &mut ReducerConnection, text: &str) {
+    let mut body = CHAT_SAY.to_le_bytes().to_vec();
+    body.extend(LANG_COMMON.to_le_bytes());
+    body.extend(text.as_bytes());
+    body.push(0);
+    wire.call("native_world_receive", json!([CMSG_MESSAGECHAT, body]))
+        .unwrap();
+}
+
+/// A Duel between the Character and `opponent` whose countdown has run out; the next Duel tick
+/// starts it.
+fn start_duel(shard: &Standalone, opponent: u64) {
+    let at = shard
+        .query_rows(&format!(
+            "SELECT map_id, instance_id, x, y, z FROM game_world_entity WHERE guid = {opponent}"
+        ))
+        .remove(0);
+    shard.insert_row(
+        "game_duel",
+        &[
+            ("id", &DUEL),
+            ("flag_entry", &DUEL_FLAG),
+            ("initiator_guid", &CHARACTER),
+            ("challenged_guid", &opponent),
+            ("map_id", &at["map_id"]),
+            ("instance_id", &at["instance_id"]),
+            ("flag_x", &at["x"]),
+            ("flag_y", &at["y"]),
+            ("flag_z", &at["z"]),
+            ("state", &DUEL_COUNTDOWN),
+            ("countdown_deadline_micros", &0i64),
+            ("created_at_micros", &0i64),
+        ],
+    );
+    shard.assert_call("debug_advance_roll_batch", &[ONE_DUEL_TICK_TICKS]);
+    let started = shard.query_rows(&format!("SELECT state FROM game_duel WHERE id = {DUEL}"));
+    assert_eq!(
+        number::<u8>(&started[0], "state"),
+        DUEL_COUNTDOWN + 1,
+        "the Duel tick starts the Duel"
+    );
+}
+
+/// Battle Ring under each terrain cell holding one of `spots`.
+fn battle_ring(shard: &Standalone, spots: &[(f32, f32)], height: f32) {
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &BATTLE_RING),
+            ("parent_area_id", &STRANGLETHORN_VALE),
+            ("area_bit", &1),
+            ("flags", &BATTLE_RING_FLAGS),
+            ("name", &"Battle Ring"),
+        ],
+    );
+    let cell = |at: f32| lyracore_shared::terrain::cell_index(at).unwrap();
+    let mut cells: Vec<(u16, u16)> = spots.iter().map(|&(x, y)| (cell(x), cell(y))).collect();
+    cells.sort_unstable();
+    cells.dedup();
+    let rows: Vec<serde_json::Value> = cells
+        .into_iter()
+        .map(|(x, y)| support::flat_terrain_cell(x, y, height, BATTLE_RING))
+        .collect();
+    support::put_terrain_cells(shard, map_of(shard, CHARACTER), &rows);
+}
+
+/// vmangos `Player::UpdateArea` at `at` on the Character's map, as movement runs it.
+fn check_area_at(shard: &Standalone, guid: u64, (x, y): (f32, f32)) {
+    shard.assert_call(
+        "debug_check_rest_at",
+        &[
+            &guid.to_string(),
+            &map_of(shard, CHARACTER).to_string(),
+            &x.to_string(),
+            &y.to_string(),
+        ],
+    );
+}
+
+fn map_of(shard: &Standalone, guid: u64) -> u32 {
+    number(
+        &shard.query_rows(&format!(
+            "SELECT map_id FROM game_world_entity WHERE guid = {guid}"
+        ))[0],
+        "map_id",
+    )
 }
 
 fn sees(shard: &Standalone, viewer: u64, object: u64) -> bool {
