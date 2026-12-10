@@ -2,7 +2,7 @@
 
 LyraCore does not run on native Windows. Run the Realm in WSL2 with Ubuntu and keep the game
 client on Windows. This page covers what differs on WSL2. For everything else, follow the
-[quickstart](quickstart.md) inside Ubuntu.
+[quickstart](quickstart-source.md) inside Ubuntu.
 
 The maintainers do not test this route on every change. If a step fails, open an issue with the
 exact error and your `./lyracore doctor` output.
@@ -29,7 +29,7 @@ permissions do not work there. Microsoft
 this kind of project.
 
 Then start the Realm and create an Account as the quickstart shows, from
-[step 3](quickstart.md#3-start-the-realm).
+[step 3](quickstart-source.md#3-start-the-realm).
 
 ## 3. Connect the client on Windows
 

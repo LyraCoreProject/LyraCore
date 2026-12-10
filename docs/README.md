@@ -8,7 +8,9 @@ and publishing. [The Package API](./package-api.md) is the authority for the Pac
 | --- | --- | --- |
 | [CODING_STANDARDS.md](../CODING_STANDARDS.md) | Reference | You implement, refactor or review code, or run the comment review |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Reference | You file an issue or open a pull request (issue shape, what gets in) |
-| [quickstart.md](./quickstart.md) | How-to | You set up a local Realm and connect a client |
+| [quickstart.md](./quickstart.md) | How-to | You choose between the Official Release and the source |
+| [quickstart-release.md](./quickstart-release.md) | How-to | You run a Realm from the Official Release and connect a client |
+| [quickstart-source.md](./quickstart-source.md) | How-to | You set up a Source Checkout, run a local Realm and connect a client |
 | [requirements.md](./requirements.md) | Reference | The installer or `doctor` reports something missing, or you set up by hand |
 | [importing-the-world.md](./importing-the-world.md) | How-to | You replace the fixture with the imported world |
 | [development-reload.md](./development-reload.md) | How-to | You change Module code while a client stays connected |
