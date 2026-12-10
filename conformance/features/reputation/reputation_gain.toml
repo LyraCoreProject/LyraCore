@@ -54,6 +54,11 @@ function = "a_quest_mask_bit_keeps_that_reward_from_spilling_over"
 rung = "unit"
 
 [[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "set_faction_standing_raw_lists_every_faction_in_the_order_given"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/world_import_source_tests.rs"
 function = "a_reputation_spillover_template_naming_a_faction_faction_dbc_lacks_is_dropped_whole"
 rung = "unit"
@@ -122,12 +127,6 @@ rung = "durable_module"
 path = "module/tests/conformance/quest_turn_in.rs"
 function = "a_quest_spillover_mask_bit_keeps_that_reward_from_spilling_over"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "A spill sends a separate SMSG_SET_FACTION_STANDING for each faction it changes, the faction itself first and the related factions after it in reputation list order; vmangos ReputationMgr::SendState sends them in one packet."
-path = "module/src/native/reputation.rs"
-symbol = "changed"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ReputationMgr.cpp ReputationMgr::SendState and ReputationMgr::SetReputation; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 reputation_spillover_template"
 
 [[known_gaps]]
 description = "A Group member more than 74 yards from the death of a creature with CREATURE_STATIC_FLAG_CORPSE_RAID in a dungeon gets no kill reputation; vmangos pays every member in the instance. LyraCore does not import the flag. 13 of the 640 creatures with on-kill reputation carry it and spawn on a non-raid dungeon map."

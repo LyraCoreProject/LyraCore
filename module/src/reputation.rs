@@ -37,20 +37,23 @@ impl PlayerReputation {
                     clamped_standing(base_standing(ctx, row.character_guid, &faction))
                 });
             row.at_war = false;
-            crate::native::reputation::changed(ctx, None, &row);
+            row.announce(ctx);
             ctx.db.game_player_reputation().id().delete(id);
         }
     }
 
     pub(crate) fn insert(ctx: &ReducerContext, row: Self) {
-        crate::native::reputation::changed(ctx, None, &row);
         ctx.db.game_player_reputation().insert(row);
     }
 
     fn update(self, ctx: &ReducerContext) {
-        let previous = ctx.db.game_player_reputation().id().find(self.id);
-        crate::native::reputation::changed(ctx, previous.as_ref(), &self);
         ctx.db.game_player_reputation().id().update(self);
+    }
+
+    /// Sends this row's standing alone, for a change that is not a reputation gain or loss.
+    fn announce(&self, ctx: &ReducerContext) {
+        let standing = (self.reputation_index, earned_standing(ctx, self));
+        crate::native::reputation::standings_changed(ctx, self.character_guid, &[standing]);
     }
 }
 
@@ -220,7 +223,7 @@ pub(crate) fn initial_factions(ctx: &ReducerContext, character_guid: u64) -> Vec
 }
 
 /// vmangos `FactionState::Standing`, the standing relative to the base, which the client is sent.
-pub(crate) fn earned_standing(ctx: &ReducerContext, row: &PlayerReputation) -> i32 {
+fn earned_standing(ctx: &ReducerContext, row: &PlayerReputation) -> i32 {
     let base = ctx
         .db
         .game_faction()
@@ -306,6 +309,7 @@ pub(crate) fn repair_base_standing(ctx: &ReducerContext) {
         );
         if standing != row.standing {
             row.standing = standing;
+            row.announce(ctx);
             row.update(ctx);
             moved += 1;
         }
@@ -637,16 +641,17 @@ fn pay_kill(
         {
             change_standing(ctx, character_guid, faction_id, amount, true);
         }
-        // vmangos passes `noSpillover` for the team faction.
+        // vmangos passes `noSpillover` for the team faction, which sends its own packet.
         if team_faction != 0 {
             grant_reputation(ctx, character_guid, team_faction, amount / 2);
         }
     }
 }
 
-/// vmangos `ReputationMgr::ModifyReputation`: the faction changes, then its
-/// `reputation_spillover_template` gives each related faction its share, in reputation list order,
-/// if the Character's rank there allows it. vmangos sends the faction itself first.
+/// One entry of SMSG_SET_FACTION_STANDING: the reputation index and the earned standing.
+type SentStanding = (i32, i32);
+
+/// vmangos `SetReputation`: one packet with the faction first, then its spillover in list order.
 fn change_standing(
     ctx: &ReducerContext,
     character_guid: u64,
@@ -654,13 +659,22 @@ fn change_standing(
     amount: i32,
     spillover: bool,
 ) {
-    grant_reputation(ctx, character_guid, faction_id, amount);
+    let own = write_standing(ctx, character_guid, faction_id, amount);
+    let mut sent: Vec<_> = own.into_iter().collect();
     if spillover {
-        spill_over(ctx, character_guid, faction_id, amount);
+        spill_over(ctx, character_guid, faction_id, amount, &mut sent);
     }
+    crate::native::reputation::standings_changed(ctx, character_guid, &sent);
 }
 
-fn spill_over(ctx: &ReducerContext, character_guid: u64, faction_id: u32, amount: i32) {
+/// Gives each `reputation_spillover_template` faction its share if the rank there allows it.
+fn spill_over(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    faction_id: u32,
+    amount: i32,
+    sent: &mut Vec<SentStanding>,
+) {
     let Some(template) = ctx
         .db
         .game_reputation_spillover()
@@ -692,7 +706,8 @@ fn spill_over(ctx: &ReducerContext, character_guid: u64, faction_id: u32, amount
         if reputation(ctx, character_guid, related)
             .is_some_and(|standing| reputation_rank(standing) <= max_rank)
         {
-            grant_reputation(ctx, character_guid, related, spilled_amount(amount, rate));
+            let share = spilled_amount(amount, rate);
+            sent.extend(write_standing(ctx, character_guid, related, share));
         }
     }
 }
@@ -702,40 +717,48 @@ fn spilled_amount(amount: i32, rate: f32) -> i32 {
     (amount as f32 * rate) as i32
 }
 
-/// Changes one faction's standing alone: no spillover, as the debug reducer and the team faction
-/// of a kill ask.
+/// Changes one faction alone, as the debug reducer and the team faction of a kill ask.
 pub(crate) fn grant_reputation(
     ctx: &ReducerContext,
-    player_guid: u64,
+    character_guid: u64,
     faction_id: u32,
     amount: i32,
 ) {
-    let Some(faction) = ctx
+    change_standing(ctx, character_guid, faction_id, amount, false);
+}
+
+/// Stores one faction's new standing; `None` when the Character can hold none with it.
+fn write_standing(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    faction_id: u32,
+    amount: i32,
+) -> Option<SentStanding> {
+    let faction = ctx
         .db
         .game_faction()
         .faction_id()
         .find(faction_id)
-        .filter(|faction| faction.reputation_index >= 0)
-    else {
-        return;
-    };
-    let state = CharacterFaction::read(ctx, player_guid, &faction);
-    let (mut row, existing) = match stored_row(ctx, player_guid, faction_id) {
+        .filter(|faction| faction.reputation_index >= 0)?;
+    let state = CharacterFaction::read(ctx, character_guid, &faction);
+    let (mut row, existing) = match stored_row(ctx, character_guid, faction_id) {
         Some(row) => (row, true),
-        None => match new_row(ctx, player_guid, &faction, &state) {
-            Some(row) => (row, false),
-            None => return,
-        },
+        None => (new_row(ctx, character_guid, &faction, &state)?, false),
     };
     row.standing = clamped_standing(row.standing.saturating_add(amount));
     row.reputation_index = faction.reputation_index;
     // vmangos SetOneFactionReputation declares war at Hostile or below.
     row.at_war = state.flags(Some(&row)) & AT_WAR != 0;
+    let sent = (
+        row.reputation_index,
+        row.standing.saturating_sub(state.base),
+    );
     if existing {
         row.update(ctx);
     } else {
         PlayerReputation::insert(ctx, row);
     }
+    Some(sent)
 }
 
 fn new_row(
@@ -767,6 +790,7 @@ fn new_row(
     })
 }
 
+/// vmangos `HandleSetFactionAtWarOpcode`: the client shows the change itself, so nothing is sent.
 pub(crate) fn apply_set_faction_at_war(
     ctx: &ReducerContext,
     player: crate::WorldEntity,
