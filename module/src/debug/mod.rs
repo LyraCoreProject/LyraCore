@@ -267,13 +267,13 @@ fn spawn_at_feet(
     ctx.db.game_creature_spawn().insert(spawn);
     crate::creatures::insert_creature_entity(ctx, entity);
     log::info!(
-        "debug_spawn_at_feet: spawned entry {creature_entry} as guid {new_guid} for player {character_guid}"
+        "spawn_at_feet: spawned entry {creature_entry} as guid {new_guid} for player {character_guid}"
     );
     Ok(new_guid)
 }
 
 /// Spawns the world template of `gameobject_entry` closed at the Character's forward `offset`, with
-/// the Character's orientation and a guid of its own. It never respawns.
+/// the Character's orientation and a guid of its own.
 #[reducer]
 pub fn debug_spawn_gameobject_at_feet(
     ctx: &ReducerContext,

@@ -57,7 +57,7 @@ symbol = "receive"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/61"
 
 [[known_gaps]]
-description = "A door use sends LyraCore's whole gameobject value set (entry, scale, display, type, position and rotation) in more than one values update, and the first one still carries GAMEOBJECT_STATE 1; vmangos sends one update with the changed fields only: GAMEOBJECT_STATE 0 and GAMEOBJECT_FLAGS 33."
+description = "A door use sends LyraCore's whole gameobject value set (entry, scale, display, flags, position, facing and type) in more than one values update, and the first one still carries GAMEOBJECT_STATE 1; vmangos sends one update with GAMEOBJECT_FLAGS 33, GAMEOBJECT_STATE 0, GAMEOBJECT_DYN_FLAGS 0 and GAMEOBJECT_ANIMPROGRESS 100."
 path = "crates/lyracore-protocol/src/codec/gameobject.rs"
 symbol = "build_gameobject_values"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"

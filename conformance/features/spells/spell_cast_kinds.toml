@@ -1363,3 +1363,15 @@ description = "A slowed unit's run speed starts from 7.0 here, and a run slow do
 path = "module/src/native/aura.rs"
 symbol = "movement"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
+
+[[known_gaps]]
+description = "Mind Flay's UNIT_FLAG_IN_COMBAT changes do not line up with vmangos here. vmangos sets it on the target (UNIT_FIELD_FLAGS 0x80000) and on the caster (0x81008) in the one update that follows SMSG_SPELL_GO, together with the target's aura fields and the caster's channel fields."
+path = "module/src/combat/engage.rs"
+symbol = "enter_combat"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/traces/spell_cast_channel.json"
+
+[[known_gaps]]
+description = "The struck totem (13838, creature type 11) sends SMSG_MONSTER_MOVE while Mind Flay holds it; the vmangos totem sends no movement."
+path = "module/src/native/creature.rs"
+symbol = "spline_changed"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/traces/spell_cast_channel.json"

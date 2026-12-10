@@ -554,5 +554,7 @@ The seeds are smaller than an import, and each omission is inert for its scenari
 - The four cast spells carry the header columns the cast path reads, and no form rows, reagents
   or spell metadata.
 - The gossip trainers carry no trainer offers: LyraCore shows the training option without them.
+- The wrong-class trainers 925 and 198 carry none of their 6 offers each. `validate_trainer_interaction`
+  refuses a Character of another class before the list or a purchase reads any offer.
 
 These are approved tier 1 fixtures, not imported world data or gameplay changes.
