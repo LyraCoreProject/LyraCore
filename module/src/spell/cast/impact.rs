@@ -209,6 +209,14 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
         }
         None => {}
     }
+    if let Some(spell) = &spell {
+        crate::spell::reveal_on_spell_hit(
+            ctx,
+            &spell.header,
+            impact.caster_guid,
+            impact.target_guid,
+        );
+    }
     let mut landed = impact.carries_damage;
     let mut logs = UnitLogs::default();
     // vmangos DoSpellHitOnUnit applies the effects before DoAllEffectOnTarget deals the damage.

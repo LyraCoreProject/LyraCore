@@ -874,6 +874,8 @@ struct CastTargets<'a> {
     // Rolled targets in roll order, and those whose reacts and procs already ran.
     rolled: Vec<u64>,
     answered: std::collections::HashSet<u64>,
+    // Units whose stealth and invisibility this cast's hit already settled.
+    revealed: std::collections::HashSet<u64>,
     immunity: ImmuneRefusals,
     // Keyed by effect index and target; `None` when the target is immune to the whole spell.
     admitted: std::collections::HashMap<(u8, u64), Option<(AttackOutcome, bool)>>,
@@ -908,6 +910,7 @@ impl<'a> CastTargets<'a> {
             rolls: std::collections::HashMap::new(),
             rolled: Vec::new(),
             answered: std::collections::HashSet::new(),
+            revealed: std::collections::HashSet::new(),
             immunity: ImmuneRefusals::default(),
             admitted: std::collections::HashMap::new(),
             units: Vec::new(),
@@ -1063,6 +1066,13 @@ impl<'a> CastTargets<'a> {
                 }
             });
             answer_weapon_roll(self.ctx, self.caster_guid, t, roll, hit);
+        }
+    }
+
+    /// Ends the unit's stealth and invisibility once, when the cast first lands an effect on it.
+    fn reveal(&mut self, t: u64) {
+        if self.revealed.insert(t) {
+            crate::spell::reveal_on_spell_hit(self.ctx, &self.spell.header, self.caster_guid, t);
         }
     }
 
@@ -1233,6 +1243,7 @@ fn run_spell_effects(
                     if flights.defer(ctx, e, t, points, targets.weapon_crit(t)) {
                         EffectHit::default()
                     } else {
+                        targets.reveal(t);
                         apply_effect(
                             ctx,
                             e,

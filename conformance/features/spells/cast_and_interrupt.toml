@@ -1,7 +1,7 @@
 schema_version = 1
 id = "cast_and_interrupt"
 system = "spells"
-scope = "A Character can cast and interrupt spells and cancel active auras. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura."
+scope = "A Character can cast and interrupt spells and cancel active auras. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
 replies = ["0x0131", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
@@ -1321,6 +1321,41 @@ path = "module/src/spell/ground_area.rs"
 function = "a_row_from_before_the_repair_places_a_periodic_damage_area"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "a_hostile_spell_that_deals_no_damage_ends_the_stealth_of_the_unit_it_lands_on"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "a_spell_allowed_while_stealthed_or_not_an_action_leaves_its_unit_stealthed"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "a_hostile_spell_ends_invisibility_and_leaves_a_passive_invisibility"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "a_spell_allowed_while_invisible_ends_stealth_and_leaves_invisibility"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "a_friendly_units_spell_leaves_a_stealthed_unit_stealthed"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_hit_stealth.rs"
+function = "a_travelling_spell_ends_stealth_when_it_lands_not_at_launch"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/hunter_traps.rs"
+function = "a_traps_spell_ends_the_stealth_of_the_enemy_it_lands_on_before_its_first_tick"
+rung = "durable_module"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/SpellHandler.cpp"
@@ -1444,10 +1479,10 @@ symbol = "relation"
 evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::UpdateArea calls SetFFAPvP(true) for an AREA_FLAG_ARENA area (6568-6573), Object.cpp WorldObject::GetReactionTo returns REP_HOSTILE when both Characters are FFA PvP, and GameObject.cpp HunterTrapTargetSelectorCheck admits an FFA PvP pair. combat::relation reads only Duels and faction templates, and hunter_trap::springs_on only PvP flags and Duels. AreaTable.dbc of the extracted 5875 client: 4 rows with flag 0x80."
 
 [[known_gaps]]
-description = "A Hunter Trap's spell that deals no damage leaves a stealthed or invisible unit it lands on stealthed: Freezing Trap Effect (3355, 14308, 14309), and Immolation Trap Effect (13797, 14298 to 14301) until its first tick. vmangos ends the stealth and invisibility of a unit that a spell of an unfriendly unit hits, unless the spell is SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED or SPELL_ATTR_EX2_NOT_AN_ACTION; the same holds for any other such spell."
-path = "module/src/spell/control.rs"
-symbol = "react_to_damage"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoSpellHitOnUnit (1620-1634) calls RemoveSpellsCausingAura(SPELL_AURA_MOD_STEALTH) and RemoveNonPassiveSpellsCausingAura(SPELL_AURA_MOD_INVISIBILITY) for a caster that is not a GameObject. In the Module, break_stealth runs for a hit's target only from damage (combat/damage.rs and react_to_damage). gameobject_template data3 at 464179081673cfd240f7ffe7f0daf96bca0b5a70 names these spells; spell_template build <= 5875: 3355, 14308 and 14309 are one SPELL_AURA_MOD_STUN, the Immolation Trap Effect ranks one SPELL_AURA_PERIODIC_DAMAGE."
+description = "An Aura whose spell carries AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS (0x1) runs on when a spell of a unit not friendly to its holder hits it or misses it. vmangos ends it then; 117 spells carry the flag, and 16 of them lack AURA_INTERRUPT_DAMAGE_CANCELS (0x2), so no hit of theirs ends them now."
+path = "importer/src/spell.rs"
+symbol = "aura_interrupt_bits"
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::DoAllEffectOnTarget calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS) for a caster not friendly to the unit before it reads the miss, and Spell::DoSpellHitOnUnit again for a hit with damage. AURA_INTERRUPT_FLAGS keeps neither bit 0x1 in game_spell.aura_interrupt. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the latest build <= 5875 of each entry: 117 with auraInterruptFlags & 0x1, 16 of them without 0x2."
 
 [[known_gaps]]
 description = "Every Hunter Trap reaches 2.5 yd and finds units within 10 yd of its centre. vmangos gives 2.5 yd only to the 12 Hunter Trap templates and the template's radius to any other: of the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), only zzOLDFreezing Trap (TEST) (21750) places another, 178744 with radius 5. A unit whose bounding radius is above 7.1 yd stays out of reach; 15 of 10,534 creature displays are. Every placed trap hides from units hostile to its owner, where 178744 does not set stealthed (data9 0) and vmangos shows it to them."

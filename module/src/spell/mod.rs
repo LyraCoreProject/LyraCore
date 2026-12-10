@@ -65,8 +65,8 @@ pub(crate) use control::{
     is_casting_a_spell_movement_ends, is_disarmed, is_fleeing_or_confused, is_immune_to_effect,
     is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting, is_rooted,
     is_self_movement_suppressed, is_stunned, prevents_fleeing, prevents_fleeing_aura,
-    pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, spell_control,
-    spell_is_harmful,
+    pushback_on_damage, refuses_helpful_spell, remove_auras_on_death, reveal_on_spell_hit,
+    spell_control, spell_is_harmful,
 };
 pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, holds_stun_aura, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};

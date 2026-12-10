@@ -106,10 +106,10 @@ symbol = "ranged_impact"
 evidence = "Source reading, not measured. At d9173eca, Spell::CheckAtDelay (Spell.cpp:983-1007) marks a unit immune to a delayed spell before DoAllEffectOnTarget; ranged_impact lands the damage frozen at launch. land_spell_impact rechecks a travelling spell's immunity."
 
 [[known_gaps]]
-description = "A travelling spell lands on a unit that stealthed or turned invisible in flight. vmangos lets a delayed spell evade its explicit target when the caster can no longer see it."
+description = "A travelling spell lands on its explicit target when the caster can no longer see it. Its hit ends the stealth and non-passive invisibility the spell does not allow first, so this is a unit hidden by a passive invisibility, or by stealth from a spell that is allowed while stealthed or not an action. vmangos lets a delayed spell evade such a target."
 path = "module/src/spell/cast/impact.rs"
 symbol = "land_spell_impact"
-evidence = "Source reading, not measured. At d9173eca, Spell::DoSpellHitOnUnit (Spell.cpp:1636-1645) sends SPELL_MISS_EVADE when m_delayed and the explicit target is not IsVisibleForOrDetect; land_spell_impact has no visibility check."
+evidence = "Source reading, not measured. At d9173eca, Spell::DoSpellHitOnUnit (Spell.cpp:1626-1645) removes the stealth and invisibility, then sends SPELL_MISS_EVADE when m_delayed and the explicit target is not IsVisibleForOrDetect; land_spell_impact has no visibility check. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the latest build <= 5875 of each entry: 1 of 981 spells with a speed carries SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED or SPELL_ATTR_EX2_NOT_AN_ACTION, none SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE."
 
 [[known_gaps]]
 description = "A travelling spell adds its table threat, flags its caster for PvP and runs its weapon-roll reacts at launch. vmangos adds the threat when the spell first reaches a unit, flags for PvP when it hits, and runs the reacts and procs of an avoided hit at impact."
