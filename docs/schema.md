@@ -1051,6 +1051,13 @@ and a page the table lacks reads "Item page missing.".
 `game_item_wrapper` is `item_template.wrapped_gift`: the gift entry a wrapping paper makes. A paper
 also needs the template flag 0x200, which its gift entry carries too.
 
+`game_item_set_item` is `item_template.set_id`, and `game_item_set_bonus` holds each `ItemSet.dbc`
+bonus spell with its Item count and the set's required skill. A set bonus is an Aura its wearer
+casts with no source Item. `items/set_bonus.rs` recounts the worn Items, broken ones included, at
+each equip change, Form change, death, resurrection, world entry and repair, and the Aura ends when
+the unit leaves the world; no count is stored. A passive equal to a bonus spell that a GM or Package
+teaches is shed at the next recount. A Package or Operator item cannot join a set.
+
 ### Repair cost (`module/src/items/tables.rs`)
 
 `game_durability_cost` holds `DurabilityCosts.dbc` as one row per item level and multiplier column:

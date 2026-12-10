@@ -526,6 +526,29 @@ fn item_query_response_shield_carries_its_own_sheathe_byte() {
 }
 
 #[test]
+fn item_query_response_names_the_items_set_and_sends_an_unknown_set_as_none() {
+    let query = |item_set: u32| {
+        let t = ItemTemplateView {
+            item_set,
+            ..worn_shortsword()
+        };
+        let msg = build_item_query_response(t.entry, Some(&t));
+        let mut buf = Vec::new();
+        msg.write_unencrypted_server(&mut buf).unwrap();
+        match ServerOpcodeMessage::read_unencrypted(&mut buf.as_slice()).unwrap() {
+            ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(m) => {
+                m.found.expect("the item must be found").item_set
+            }
+            other => panic!("expected SMSG_ITEM_QUERY_SINGLE_RESPONSE, got {other}"),
+        }
+    };
+    use wow_world_messages::vanilla::ItemSet;
+    assert_eq!(query(528), ItemSet::RedemptionArmor);
+    assert_eq!(query(0), ItemSet::None);
+    assert_eq!(query(70_000), ItemSet::None);
+}
+
+#[test]
 fn item_query_response_default_bonding_is_no_bind() {
     let t = worn_shortsword();
     assert_eq!(t.bonding, 0);

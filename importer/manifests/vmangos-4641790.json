@@ -2262,6 +2262,7 @@
           "required_skill_rank",
           "required_spell",
           "sell_price",
+          "set_id",
           "shadow_res",
           "sheath",
           "spellcategory_1",

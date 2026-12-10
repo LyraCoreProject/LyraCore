@@ -1121,6 +1121,17 @@ Explosive and Immolation Trap place nothing until you reimport the `spell` famil
 cell (see §1 item 2). `debug_backfill_cell_ids` restamps DynamicObjects and reconciles their AOI
 Grants.
 
+### Item set migration
+
+`game_item_set_item` (Row Loader table of the `items` family) and `game_item_set_bonus` (of the
+DBC pass) are new tables. No column is added and no table removed, so World Sessions stay
+connected. Reimport the `items` family and run the DBC pass (`--dbc --taxi-mounts`, or a full
+import); `--family dbc` does not load it. Until then no Item belongs to a set, no set bonus holds
+and an item query names no set. A Character already wearing a set gets its bonuses at its next
+equip change, Form change or world entry, or at once from `debug_repair_after_publish`. A client
+that cached an Item before the reimport shows no set in that Item's tooltip until its item cache
+is cleared.
+
 ### Item spell charge migration
 
 `game_item_template` gains `spellcharges_1` to `spellcharges_5`, END-appended with default 0, and

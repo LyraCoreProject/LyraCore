@@ -6,7 +6,7 @@ use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
 pub use wow_world_messages::vanilla::SellItemResult;
 use wow_world_messages::vanilla::{
     AllowedClass, AllowedRace, BagFamily, Bonding, BuyBankSlotResult, BuyResult, Faction, Gold,
-    InventoryType, ItemClass, ItemClassAndSubClass, ItemDamageType, ItemFlag, ItemQuality,
+    InventoryType, ItemClass, ItemClassAndSubClass, ItemDamageType, ItemFlag, ItemQuality, ItemSet,
     ItemSpells, ItemStat, ItemStatType, Level, SMSG_ITEM_QUERY_SINGLE_RESPONSE_found, SheatheType,
     Skill, SpellSchool, SpellTriggerType, SMSG_BUY_BANK_SLOT_RESULT, SMSG_BUY_FAILED,
     SMSG_INVENTORY_CHANGE_FAILURE, SMSG_ITEM_ENCHANT_TIME_UPDATE, SMSG_ITEM_NAME_QUERY_RESPONSE,
@@ -83,6 +83,8 @@ pub struct ItemTemplateView {
     pub allowed_class: u32,
     pub allowed_race: u32,
     pub random_property: u32,
+    /// ItemSet.dbc id; one the client does not know is sent as no set.
+    pub item_set: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -328,6 +330,7 @@ pub fn build_item_query_response(
             // RangedModRange is percent of base range; zero makes every ranged target out of range.
             ranged_range_modification: 100.0,
             random_property: t.random_property,
+            item_set: ItemSet::try_from(t.item_set).unwrap_or_default(),
             ..Default::default()
         }),
     }
