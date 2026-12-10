@@ -220,6 +220,11 @@ function = "a_group_its_tagger_joins_after_a_lone_tag_shares_the_kill"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/loot_tag.rs"
+function = "a_dead_member_in_reach_gets_quest_credit_until_it_releases_its_spirit"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/honor.rs"
 function = "world_defense_takes_a_line_from_honor_rank_15_and_names_the_speakers_rank"
 rung = "durable_module"
@@ -542,6 +547,12 @@ symbol = "award_kill_xp"
 evidence = "At d9173eca, Formulas.h MaNGOS::XP::Gain multiplies by xp_multiplier. The importer carries only the 0 case, as creature_traits::ZERO_XP_MULTIPLIER; 222 templates of the pinned World Source have another value, 179 of them spawned."
 
 [[known_gaps]]
+description = "A dead tagger in loot reward reach takes no part in the Group's experience split. vmangos counts it in the member count and the level sum, and it can be the highest-level member and the highest-level member for whom the kill is not grey, which set the base experience and halve the shares; only the living are then paid. The Module splits among the living members only. Example: a dead level-30 tagger in reach and two living level-20 members. vmangos divides by three members and a level sum of 70, from the experience of a level-30 killer when the kill is not grey to it; the Module divides by two members and a level sum of 40, from that of a level-20 killer."
+path = "module/src/xp.rs"
+symbol = "award_kill_xp"
+evidence = "At d9173eca, Group.cpp Group::GetDataForXPAtKill skips a member that is not alive, except the tagger (the additional Player), which it counts when Player::IsAtGroupRewardDistance accepts it; Group::RewardGroupAtKill then computes the rate as group_rate * level / sum_level and RewardGroupAtKill_helper gives experience only to the living. award_kill_xp drops every dead recipient before party_kill counts levels, and death_entitlement lists a dead tagger in DeathEntitlement::fallen, which award_kill_xp does not read."
+
+[[known_gaps]]
 description = "A tagger with no entity on this World Shard gets nothing from its kill, honor included: one on another World Shard, and one logged out whose tag-time Group no longer exists. vmangos finds an online tagger on any map. When the tagger is offline and its tag-time Group no longer exists, vmangos pays the Character that lands the killing blow and that Character's Group instead, where the Module pays the logged-out tagger's current Group, or no one."
 path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
@@ -552,12 +563,6 @@ description = "A Character who joins the tagging Group after the tag, or leaves 
 path = "module/src/loot/tag.rs"
 symbol = "record_first_threat"
 evidence = "At d9173eca, Group.cpp Group::RewardGroupAtKill and Creature.cpp Creature::IsTappedBy read the Group's members when they run. record_first_threat writes game_creature_quest_tap_member for the Group's members at the tag, revoke_group_member deletes a leaver's row, and death_entitlement pays a living tag-time Group only through those rows."
-
-[[known_gaps]]
-description = "A dead member of the paid Group gets no quest credit and no place among the corpse's looters. vmangos counts a dead member whose body, or whose corpse, is within loot reward reach: it gets quest credit unless it has released its spirit, and a place among the corpse's looters. Experience and honor go only to the living."
-path = "module/src/loot/tag.rs"
-symbol = "death_entitlement"
-evidence = "At d9173eca, Player.cpp Player::IsAtGroupRewardDistance falls back to the corpse of a dead Character; Group.cpp RewardGroupAtKill_helper credits KilledMonster for a living member or one without PLAYER_FLAGS_GHOST, and LootMgr.cpp Loot::FillPlayerDependentLoot admits every member at that distance. death_entitlement lists such a member in DeathEntitlement::fallen, which only kill reputation reads."
 
 [[known_gaps]]
 description = "A creature that Players dealt 35% or less of the damage to still pays its Loot Tag: loot, experience, quest credit, honor and reputation. vmangos clears the loot recipient, so no one may loot the corpse, and rewards only the Character that lands the killing blow, if one does, as though it had no Group: honor, reputation and quest credit, and no experience. Above 35%, vmangos scales the experience by the Players' share of the damage. 354 of the 10,381 creature templates at patch 10 or lower carry CREATURE_STATIC_FLAG_CORPSE_RAID, which exempts them. The Module keeps no damage total by origin; threat rows are no substitute, since threat is scaled, includes heals and taunts, and leaves out creatures. The rule needs a row per creature in combat with two damage totals, written on every damaging hit and cleared when the creature leaves combat, which adds a write to every hit."

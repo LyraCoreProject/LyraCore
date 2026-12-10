@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use spacetimedb::{table, ReducerContext, Table};
 
 use super::LootRefusal;
+use lyracore_shared::constants::player_flags;
 use lyracore_shared::group::RAID_MAX_MEMBERS;
 
 use crate::game_world_entity;
@@ -55,8 +56,57 @@ pub(crate) struct DeathEntitlement {
     pub tagger_guid: u64,
     pub group_id: Option<u64>,
     pub recipients: Vec<u64>,
-    /// The paid Group's dead members whose body or Corpse is in loot reward reach.
-    pub fallen: Vec<u64>,
+    /// The paid Group's dead members whose body, released spirit or Corpse is in loot reward reach.
+    pub fallen: Vec<FallenMember>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FallenMember {
+    pub guid: u64,
+    pub reach: FallenReach,
+}
+
+/// What brings a dead member into loot reward reach (vmangos `Player::IsAtGroupRewardDistance`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FallenReach {
+    /// Its unreleased body.
+    Body,
+    /// Its released spirit, standing in reach.
+    Ghost,
+    /// Only its Corpse.
+    Corpse,
+}
+
+impl DeathEntitlement {
+    /// vmangos `Group::RewardGroupAtKill` pays nobody without a living member or the tagger in reach.
+    pub(crate) fn pays(&self) -> bool {
+        !self.recipients.is_empty() || self.fallen.iter().any(|f| f.guid == self.tagger_guid)
+    }
+
+    pub(crate) fn fallen_guids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.fallen.iter().map(|fallen| fallen.guid)
+    }
+
+    /// vmangos `RewardGroupAtKill_helper`: KilledMonster for the living and the unreleased dead.
+    pub(crate) fn quest_credited(&self) -> Vec<u64> {
+        if !self.pays() {
+            return Vec::new();
+        }
+        let unreleased = self
+            .fallen
+            .iter()
+            .filter(|fallen| fallen.reach == FallenReach::Body)
+            .map(|fallen| fallen.guid);
+        self.recipients.iter().copied().chain(unreleased).collect()
+    }
+
+    /// vmangos rolls and looter turns need the member itself in reach, not only its Corpse.
+    pub(crate) fn takes_turns(&self, guid: u64) -> bool {
+        !self
+            .fallen
+            .iter()
+            .any(|fallen| fallen.guid == guid && fallen.reach == FallenReach::Corpse)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,14 +259,26 @@ pub(crate) fn death_entitlement(
             .filter_map(|guid| entities.guid().find(guid))
             .filter(|character| character.is_player())
         {
-            // vmangos `IsAtGroupRewardDistance`: the dead also count at their Corpse.
-            let reached = reach.includes(ctx, &character)
-                || (character.dead && reach.includes_corpse_of(ctx, character.guid));
-            if reached && character.dead {
-                fallen.push(character.guid);
-            } else if reached {
-                recipients.push(character.guid);
+            let in_reach = reach.includes(ctx, &character);
+            if !character.dead {
+                if in_reach {
+                    recipients.push(character.guid);
+                }
+                continue;
             }
+            let released = character.player_flags & player_flags::GHOST != 0;
+            // vmangos `IsAtGroupRewardDistance`: the dead also count at their Corpse.
+            let fallen_reach = match (in_reach, released) {
+                (true, false) => Some(FallenReach::Body),
+                (true, true) => Some(FallenReach::Ghost),
+                (false, _) => reach
+                    .includes_corpse_of(ctx, character.guid)
+                    .then_some(FallenReach::Corpse),
+            };
+            fallen.extend(fallen_reach.map(|fallen_reach| FallenMember {
+                guid: character.guid,
+                reach: fallen_reach,
+            }));
         }
     }
     Some(DeathEntitlement {
@@ -348,11 +410,13 @@ pub(crate) fn revoke_group_member(ctx: &ReducerContext, group_id: u64, character
     super::rolls::drop_departed_votes(ctx, group_id, character_guid);
 }
 
+// vmangos `Loot::FillPlayerDependentLoot` admits the dead in reach too.
 fn loot_recipients(ctx: &ReducerContext, entitlement: &DeathEntitlement) -> Vec<u64> {
     entitlement
         .recipients
         .iter()
         .copied()
+        .chain(entitlement.fallen_guids())
         .filter(|guid| {
             has_loot_rights(
                 entitlement.tagger_guid,

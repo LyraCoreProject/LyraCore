@@ -1,11 +1,12 @@
 mod support;
 
-use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
+use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, TEST_WOLF_ENTRY};
 use support::{number, Standalone};
 
 const KILL_QUEST: u32 = 5_093_870;
 const GROUP: u64 = 5_093_871;
 const HUMAN: &str = "1";
+const GROUP_LOOT: u8 = 3;
 // vmangos Player::IsAtGroupRewardDistance reaches 74 yards.
 const OUT_OF_REWARD_RANGE: f32 = 500.0;
 
@@ -110,6 +111,138 @@ fn a_group_its_tagger_joins_after_a_lone_tag_shares_the_kill() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dead_member_in_reach_gets_quest_credit_until_it_releases_its_spirit() {
+    let (shard, account) = realm("loot-tag-dead-member-quest");
+    let tagger = character(&shard, &account, "Tagger");
+    let body = character(&shard, &account, "Body");
+    let ghost = character(&shard, &account, "Ghost");
+    spawn(&shard, tagger);
+    spawn_beside(&shard, body, tagger, 3.0);
+    spawn_beside(&shard, ghost, tagger, 4.0);
+    for guid in [tagger, body, ghost] {
+        kill_quest(&shard, guid);
+    }
+    let untouched = kills(&shard, ghost);
+    tagged_wolf(&shard, tagger);
+    shard.assert_call("debug_set_health", &[&body.to_string(), "0"]);
+    release_spirit(&shard, ghost);
+    move_beside(&shard, ghost, tagger, 4.0);
+    group(&shard, &[tagger, body, ghost]);
+
+    kill_wolf(&shard, tagger);
+
+    assert_eq!(kills(&shard, tagger), "1");
+    assert_eq!(
+        kills(&shard, body),
+        "1",
+        "vmangos RewardGroupAtKill_helper credits a dead member that has not released"
+    );
+    assert_eq!(
+        kills(&shard, ghost),
+        untouched,
+        "a member with PLAYER_FLAGS_GHOST gets no quest credit"
+    );
+    assert!(xp(&shard, tagger) > 0);
+    assert_eq!(xp(&shard, body), 0, "experience goes only to the living");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn dead_members_in_reach_may_loot_and_roll_unless_only_their_corpse_is_in_reach() {
+    let (shard, account) = realm("loot-tag-dead-member-loot");
+    let tagger = character(&shard, &account, "Tagger");
+    let body = character(&shard, &account, "Body");
+    let ghost = character(&shard, &account, "Ghost");
+    let wanderer = character(&shard, &account, "Wanderer");
+    let far = character(&shard, &account, "Far");
+    spawn(&shard, tagger);
+    spawn_beside(&shard, body, tagger, 3.0);
+    spawn_beside(&shard, ghost, tagger, 4.0);
+    spawn_beside(&shard, wanderer, tagger, 5.0);
+    spawn_beside(&shard, far, tagger, OUT_OF_REWARD_RANGE);
+    jerky_drop(&shard);
+    let wolf = tagged_wolf(&shard, tagger);
+    shard.assert_call("debug_set_health", &[&body.to_string(), "0"]);
+    release_spirit(&shard, ghost);
+    move_beside(&shard, ghost, tagger, 4.0);
+    release_spirit(&shard, wanderer);
+    move_beside(&shard, wanderer, tagger, OUT_OF_REWARD_RANGE);
+    group(&shard, &[tagger, body, ghost, wanderer, far]);
+    group_loot(&shard);
+
+    kill_wolf(&shard, tagger);
+
+    assert_eq!(
+        sorted(guids(
+            &shard,
+            &format!(
+                "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {wolf}"
+            ),
+            "eligible_guid",
+        )),
+        sorted(vec![tagger, body, ghost, wanderer]),
+        "vmangos Loot::FillPlayerDependentLoot admits a dead member at its body or its Corpse"
+    );
+    let rolls = guids(
+        &shard,
+        &format!("SELECT id FROM game_loot_roll WHERE corpse_guid = {wolf}"),
+        "id",
+    );
+    assert_eq!(rolls.len(), 1, "the jerky goes to a Loot Roll");
+    assert_eq!(
+        sorted(guids(
+            &shard,
+            &format!(
+                "SELECT voter_guid FROM game_loot_roll_vote WHERE roll_id = {}",
+                rolls[0]
+            ),
+            "voter_guid",
+        )),
+        sorted(vec![tagger, body, ghost]),
+        "vmangos Group::StartLootRoll asks for the member itself in reach"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_lone_looter_beside_a_member_reached_only_by_its_corpse_loots_without_a_roll() {
+    let (shard, account) = realm("loot-tag-corpse-only-member");
+    let tagger = character(&shard, &account, "Tagger");
+    let wanderer = character(&shard, &account, "Wanderer");
+    spawn(&shard, tagger);
+    spawn_beside(&shard, wanderer, tagger, 5.0);
+    jerky_drop(&shard);
+    let wolf = tagged_wolf(&shard, tagger);
+    release_spirit(&shard, wanderer);
+    move_beside(&shard, wanderer, tagger, OUT_OF_REWARD_RANGE);
+    group(&shard, &[tagger, wanderer]);
+    group_loot(&shard);
+
+    kill_wolf(&shard, tagger);
+
+    assert_eq!(
+        sorted(guids(
+            &shard,
+            &format!(
+                "SELECT eligible_guid FROM game_corpse_loot_eligible WHERE corpse_guid = {wolf}"
+            ),
+            "eligible_guid",
+        )),
+        sorted(vec![tagger, wanderer])
+    );
+    assert!(
+        guids(
+            &shard,
+            &format!("SELECT id FROM game_loot_roll WHERE corpse_guid = {wolf}"),
+            "id",
+        )
+        .is_empty(),
+        "vmangos Group::StartLootRoll gives a single roller the item at once"
+    );
+}
+
 fn realm(name: &str) -> (Standalone, String) {
     let mut shard = Standalone::start(name);
     shard.publish_module();
@@ -182,6 +315,56 @@ fn spawn_beside(shard: &Standalone, guid: u64, anchor: u64, offset: f32) {
         x + offset
     ));
     spawn(shard, guid);
+}
+
+/// Kills `guid` where it stands and releases its spirit, which leaves its Corpse there.
+fn release_spirit(shard: &Standalone, guid: u64) {
+    shard.assert_call("debug_set_health", &[&guid.to_string(), "0"]);
+    shard.assert_call("debug_repop", &[&guid.to_string()]);
+}
+
+fn move_beside(shard: &Standalone, guid: u64, anchor: u64, offset: f32) {
+    let (map_id, x, y, z) = position(shard, anchor);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = {map_id}, x = {}, y = {y}, z = {z} WHERE guid = {guid}",
+        x + offset
+    ));
+}
+
+fn guids(shard: &Standalone, sql: &str, column: &str) -> Vec<u64> {
+    shard
+        .query_rows(sql)
+        .iter()
+        .map(|row| number(row, column))
+        .collect()
+}
+
+fn sorted(mut guids: Vec<u64>) -> Vec<u64> {
+    guids.sort_unstable();
+    guids
+}
+
+fn jerky_drop(shard: &Standalone) {
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_loot WHERE creature_entry = {TEST_WOLF_ENTRY}"
+    ));
+    shard.insert_row(
+        "game_creature_loot",
+        &[
+            ("id", &5_093_872u64),
+            ("creature_entry", &TEST_WOLF_ENTRY),
+            ("item_entry", &FIXTURE_JERKY),
+            ("chance_bp", &10_000u32),
+            ("count", &1u32),
+        ],
+    );
+}
+
+/// The Group rolls for every item, whatever its quality.
+fn group_loot(shard: &Standalone) {
+    shard.assert_sql(&format!(
+        "UPDATE game_group SET loot_method = {GROUP_LOOT}, loot_threshold = 0 WHERE group_id = {GROUP}"
+    ));
 }
 
 fn group(shard: &Standalone, members: &[u64]) {

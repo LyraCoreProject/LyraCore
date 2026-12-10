@@ -140,11 +140,16 @@ fn kill_creature_with_attribution(
     if let Some(entitlement) = entitlement.as_ref() {
         crate::reputation::reward_kill(ctx, &target, entitlement);
     }
+    let quest_credited = entitlement
+        .as_ref()
+        .map(crate::loot::tag::DeathEntitlement::quest_credited)
+        .unwrap_or_default();
     award_tag_rewards(
         ctx,
         &target,
         target_guid,
         kill_recipients,
+        &quest_credited,
         in_party,
         reward_source,
     );
@@ -225,6 +230,7 @@ fn award_tag_rewards(
     target: &WorldEntity,
     target_guid: u64,
     recipients: &[u64],
+    quest_credited: &[u64],
     in_party: bool,
     reward_source: Option<u64>,
 ) {
@@ -244,7 +250,7 @@ fn award_tag_rewards(
             recipients,
         );
     }
-    for recipient in recipients {
+    for recipient in quest_credited {
         crate::quest::on_creature_killed(ctx, *recipient, target.entry);
     }
     crate::honor::creature_killed(ctx, target, template.as_ref(), recipients);
@@ -315,9 +321,7 @@ fn roll_corpse_loot(
         target.money = loot;
     }
     let dropped = crate::loot::roll_creature_loot(ctx, target);
-    if let Some(group_id) = entitlement.group_id {
-        crate::loot::apply_group_loot_rules(ctx, target_guid, group_id);
-    }
+    crate::loot::apply_group_loot_rules(ctx, target_guid, entitlement);
     if loot > 0 || dropped {
         target.dynamic_flags |= lyracore_shared::constants::unit_dynamic_flags::LOOTABLE;
     }

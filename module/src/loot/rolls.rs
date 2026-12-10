@@ -143,9 +143,20 @@ pub(crate) fn pick_roll_winner(rolls: &[u8]) -> Option<usize> {
     }
 }
 
-pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, group_id: u64) {
-    let recipients = super::tag::corpse_eligible_recipients(ctx, corpse_guid);
-    if recipients.len() < 2 {
+pub(crate) fn apply_group_loot_rules(
+    ctx: &ReducerContext,
+    corpse_guid: u64,
+    entitlement: &super::tag::DeathEntitlement,
+) {
+    let Some(group_id) = entitlement.group_id else {
+        return;
+    };
+    // Stable GUID order keeps the round-robin cursor meaningful across kills.
+    let members: Vec<u64> = super::tag::corpse_eligible_recipients(ctx, corpse_guid)
+        .into_iter()
+        .filter(|guid| entitlement.takes_turns(*guid))
+        .collect();
+    if members.len() < 2 {
         return;
     }
     let Some(mut group) = ctx.db.game_group().group_id().find(group_id) else {
@@ -156,9 +167,6 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
         return;
     }
 
-    // Stable GUID order keeps the round-robin cursor meaningful across kills.
-    let mut members = recipients.clone();
-    members.sort_unstable();
     let online: Vec<bool> = members
         .iter()
         .map(|g| ctx.db.game_world_entity().guid().find(g).is_some())
@@ -216,7 +224,7 @@ pub(crate) fn apply_group_loot_rules(ctx: &ReducerContext, corpse_guid: u64, gro
                 ctx.db.game_corpse_loot().id().update(row);
             }
             GroupLootDecision::Roll => {
-                let rollers: Vec<u64> = recipients.iter().copied().filter(allowed).collect();
+                let rollers: Vec<u64> = members.iter().copied().filter(allowed).collect();
                 if rollers.is_empty() {
                     continue;
                 }
