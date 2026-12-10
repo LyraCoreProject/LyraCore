@@ -100,8 +100,10 @@ fn a_spell_allowed_while_invisible_ends_stealth_and_leaves_invisibility() {
         "UPDATE game_spell SET attributes_ex_2 = {ALLOW_WHILE_INVISIBLE} \
          WHERE spell_id = {HOSTILE_MARK}"
     ));
-    cast_on_self(&shard, CHARACTER, STEALTH_LIKE);
+    // A cast that is not stealth safe ends its caster's stealth, so the invisibility goes first.
     cast_on_self(&shard, CHARACTER, INVISIBILITY_LIKE);
+    cast_on_self(&shard, CHARACTER, STEALTH_LIKE);
+    assert_eq!(auras(&shard, CHARACTER, INVISIBILITY_LIKE).len(), 1);
 
     cast(&shard, wolf, HOSTILE_MARK, CHARACTER);
 
@@ -165,6 +167,18 @@ fn a_travelling_spell_ends_stealth_when_it_lands_not_at_launch() {
 
     shard.assert_call("debug_advance_roll_batch", &[FLIGHT_TICKS]);
     assert_eq!(auras(&shard, wolf, HOSTILE_MARK).len(), 1);
+    let wolf_x_after: f32 = support::number(
+        &shard
+            .query_rows(&format!(
+                "SELECT x FROM game_world_entity WHERE guid = {wolf}"
+            ))
+            .remove(0),
+        "x",
+    );
+    assert!(
+        (wolf_x_after - wolf_x).abs() < 1.0,
+        "the wolf stays 15 yd away, so no swing of its own ends its stealth"
+    );
     assert!(
         auras(&shard, wolf, STEALTH_LIKE).is_empty(),
         "vmangos runs DoSpellHitOnUnit for a delayed spell when it reaches its unit"

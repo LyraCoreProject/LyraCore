@@ -2645,8 +2645,11 @@ to `eff_p1`. The Module reads these by that id:
 - 149 `SPELL_AURA_RESIST_PUSHBACK`: [Interrupt flags](#interrupt-flags).
 - 16 `MOD_STEALTH`, 18 `MOD_INVISIBILITY`, 66 `FEIGN_DEATH` and 93 `MOD_UNATTACKABLE`:
   [Aura interrupt bits](#aura-interrupt-bits). A spell hit from a unit not friendly to the holder
-  ends every spell that holds a 16 Aura, Prowl and Shadowmeld as well as an `A_STEALTH` Stealth,
-  and every non-passive spell that holds an 18 Aura.
+  ends every spell that holds a 16 Aura, Prowl, Shadowmeld and Vanish as well as an `A_STEALTH`
+  Stealth, and every non-passive spell that holds an 18 Aura. A spell with
+  `SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED` keeps the stealth, one with
+  `SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE` keeps the invisibility, and one with
+  `SPELL_ATTR_EX2_NOT_AN_ACTION` keeps both.
 - 19 `MOD_INVISIBILITY_DETECTION` with misc value 3 in `p0`, Detect Traps:
   [Hunter Traps](#hunter-traps).
 - 92 `PREVENTS_FLEEING`: a fear on the unit neither moves nor holds it nor closes its loot window,
