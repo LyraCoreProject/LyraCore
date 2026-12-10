@@ -6,4 +6,5 @@ source rows. Known gaps describe work; they do not change audit classification o
 
 The per-creature behavior gaps, kinds of behavior a creature had under classic-db EventAI and lacks
 after the port, are sorted by where vmangos keeps that behavior in the
-[creature behavior triage](creature-behavior-triage.md). Its classic-only list is not a conformance gap: the Reference Server does not do it either.
+[creature behavior triage](creature-behavior-triage.md). Its classic-only list is not a conformance
+gap: the Reference Server does not do it either.

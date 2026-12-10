@@ -18,6 +18,8 @@ triage.md`. The script reads its input from both, so a second run reproduces the
 """
 import argparse
 from collections import Counter, defaultdict
+import csv
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -27,6 +29,9 @@ import urllib.request
 VMANGOS_COMMIT = 'd9173eca3ea08dd985c52dabbcc826898d1d0b77'
 WORLD_SOURCE_COMMIT = '464179081673cfd240f7ffe7f0daf96bca0b5a70'
 PATCH = 10
+# classic-db ACID, the EventAI the Ledger's gaps were compared from (classic-db cd0c426a).
+CLASSIC_ACID_SHA256 = 'ef9102d714d720ed533c836474f75da113cc047f0effebb2dae64481d6263b1d'
+FLEE_TEXT = 1150  # CREATURE_FLEE_TEXT, "%s attempts to run away in fear!"
 ROOT = Path(__file__).resolve().parents[2]
 LEDGER = ROOT / 'conformance/features/creatures/creature_world_behavior.toml'
 TRIAGE = ROOT / 'conformance/creature-behavior-triage.md'
@@ -47,7 +52,9 @@ COMMAND_KINDS = {
     'flee or help': {47, 50, 72},
 }
 KIND_OF_COMMAND = {command: kind for kind, commands in COMMAND_KINDS.items() for command in commands}
-START_SCRIPT = 39
+START_SCRIPT, TEMP_SUMMON, CAST_SPELL, FLEE, START_SCRIPT_FOR_ALL = 39, 10, 15, 47, 68
+# vmangos SpellDefines.h effects that summon a creature; a cast of such a spell is also a summon.
+SUMMON_EFFECTS = {28, 41, 42, 56, 73, 74, 87, 88, 89, 90, 93, 97, 112}
 # Script commands the Relay compiler does not translate (Ledger gaps "Script command 24/55").
 UNTRANSLATED_COMMANDS = {24, 55}
 # EventAI event types that read health: HP, TARGET_HP, FRIENDLY_HP.
@@ -77,7 +84,8 @@ READ_SCRIPT_TABLES = {
 }
 # Bucket 0 sources the importer refuses: (table, script id) -> reason, from the Compatibility
 # Manifest of `--family creature-ai --world-profile full-world` at World Source 4641790 and importer
-# 75c37906. Only scripts this triage would otherwise put in bucket 0 are listed.
+# 75c37906. Only scripts this triage would otherwise put in bucket 0 are listed. A script that
+# nothing LyraCore imports starts (`no-...-starts-script`) never runs, so it counts as refused.
 REFUSED_SCRIPTS = {
     ('creature_movement_scripts', 1): 'target:10:search-from-target',
     ('creature_movement_scripts', 135501): 'command:82:parameters',
@@ -88,14 +96,42 @@ REFUSED_SCRIPTS = {
     ('creature_movement_scripts', 7981501): 'command:79:parameters',
     ('creature_movement_scripts', 7981530): 'command:79:parameters',
     ('event_scripts', 8608): 'command:86:parameters',
+    ('generic_scripts', 314): 'no-translated-event-starts-script',
+    ('generic_scripts', 5897): 'command:48:parameters',
+    ('generic_scripts', 6550): 'command:20:parameters',
     ('generic_scripts', 9467): 'command:3:coordinates-type',
+    ('generic_scripts', 17952): 'command:63:parameters',
+    ('generic_scripts', 20899): 'command:3:coordinates-type',
+    ('generic_scripts', 20900): 'no-translated-event-starts-script',
+    ('generic_scripts', 33821): 'command:63:parameters',
+    ('generic_scripts', 33824): 'command:63:parameters',
+    ('generic_scripts', 33827): 'command:63:parameters',
+    ('generic_scripts', 33830): 'command:63:parameters',
     ('generic_scripts', 44400): 'condition:4403',
     ('generic_scripts', 44401): 'condition:4405',
     ('generic_scripts', 48188): 'command:63:parameters',
     ('generic_scripts', 48190): 'command:63:parameters',
     ('generic_scripts', 49594): 'command:63:parameters',
     ('generic_scripts', 52005): 'command:63:parameters',
+    ('generic_scripts', 64803): 'target:22',
     ('generic_scripts', 132401): 'command:73:parameters',
+    ('generic_scripts', 276703): 'target:22',
+    ('generic_scripts', 336702): 'no-translated-event-starts-script',
+    ('generic_scripts', 407201): 'no-translated-event-starts-script',
+    ('generic_scripts', 442901): 'no-translated-event-starts-script',
+    ('generic_scripts', 443001): 'no-translated-event-starts-script',
+    ('generic_scripts', 567601): 'command:81:parameters',
+    ('generic_scripts', 567602): 'command:81:parameters',
+    ('generic_scripts', 567603): 'command:81:parameters',
+    ('generic_scripts', 567701): 'command:81:parameters',
+    ('generic_scripts', 567702): 'command:81:parameters',
+    ('generic_scripts', 567703): 'command:81:parameters',
+    ('generic_scripts', 1609301): 'command:4:flags',
+    ('generic_scripts', 1609302): 'command:4:flags',
+    ('generic_scripts', 1609303): 'command:4:flags',
+    ('generic_scripts', 1609304): 'command:4:flags',
+    ('generic_scripts', 1609305): 'command:4:flags',
+    ('generic_scripts', 1609306): 'command:4:flags',
     ('gossip_scripts', 5709): 'command:84:parameters',
     ('gossip_scripts', 56002): 'command:14:source-kind',
     ('gossip_scripts', 197000): 'command:37:parameters',
@@ -111,6 +147,20 @@ REFUSED_SCRIPTS = {
     ('quest_start_scripts', 74): 'target:10:search-from-target',
     ('quest_start_scripts', 96): 'command:60:parameters',
     ('quest_start_scripts', 5713): 'command:61:parameters',
+}
+# Creatures with an EventAI flee or cast the same manifest refuses (`eventai.command:47:parameters`,
+# `eventai.command:15:parameters`), so the side effect of their command is not proved compiled.
+EVENTAI_REFUSED_COMMANDS = {
+    'flee or help': {14718},
+    'casts': {
+        642, 760, 1808, 1852, 2667, 2686, 2755, 3296, 3835, 3855, 3928, 4057, 4380, 4531,
+        5271, 5450, 5451, 5452, 5453, 5454, 5471, 5717, 5846, 5953, 6213, 6218, 6329, 6559,
+        7047, 7048, 7049, 7273, 7728, 7915, 8035, 8524, 8539, 8605, 8895, 8906, 8982, 9456,
+        10078, 10182, 10200, 10318, 10319, 10373, 10381, 10495, 10498, 10664, 10948, 10949, 10950, 11357,
+        11370, 11455, 11458, 11473, 11477, 11484, 11666, 11882, 12138, 12178, 12179, 12221, 12918, 14122,
+        14304, 14306, 14434, 14502, 14697, 15195, 15230, 15277, 16101, 16102, 16141, 16150, 16286, 16298,
+        16299, 16360, 16379, 16380, 16385, 16420, 16606,
+    },
 }
 # Rest spells that hold no Aura in the Module (Ledger gap creatures.auras): unchanneled periodic
 # triggers the importer turns into one instant trigger. Derived with the importer's rule for the
@@ -152,20 +202,68 @@ def latest(connection, table, key):
     return chosen
 
 
-def latest_rows(connection, table, key):
-    return [row for _, row in sorted(latest(connection, table, key).items())]
+# ACID movement and combat control actions: auto-attack, combat movement, evade, ranged movement,
+# zone pulse, invincibility, movement type, react state, waypoint pause, attack start, ranged mode,
+# walk or run, immobilize and follow. A main ranged spell does what 21, 29 and 57 did.
+CLASSIC_MOVEMENT_ACTIONS = {'20', '21', '24', '29', '38', '42', '48', '50', '51', '55', '57', '58', '61', '64'}
+CLASSIC_RANGED_ACTIONS = {'21', '29', '57'}
+
+
+def classic_profile(path):
+    """Creatures whose classic-db EventAI a vmangos replacement fully covers.
+
+    Returns the creatures that say nothing but the flee text and start no relay (ACID actions 1 and
+    54 name text ids; 53 starts a relay whose text ACID does not hold), and the creatures whose only
+    movement or combat controls are combat movement and ranged mode.
+    """
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != CLASSIC_ACID_SHA256:
+        raise SystemExit(f'{path} is not the pinned classic-db ACID')
+    texts, relays, controls = defaultdict(set), set(), defaultdict(set)
+    for line in data.decode('utf-8', errors='replace').splitlines():
+        line = line.strip()
+        if not line.startswith("('"):
+            continue
+        fields = next(csv.reader([line[1:line.rindex(')')]], quotechar="'", escapechar='\\', skipinitialspace=True))
+        if len(fields) != 25:
+            continue
+        entry = int(fields[1])
+        for action in (12, 16, 20):
+            if fields[action] in ('1', '54'):
+                texts[entry] |= {int(value) for value in fields[action + 1:action + 4] if int(value)}
+            elif fields[action] == '53':
+                relays.add(entry)
+            elif fields[action] in CLASSIC_MOVEMENT_ACTIONS:
+                controls[entry].add(fields[action])
+    flee_text_only = {entry for entry, ids in texts.items() if ids <= {FLEE_TEXT} and entry not in relays}
+    ranged_only = {entry for entry, actions in controls.items() if actions <= CLASSIC_RANGED_ACTIONS}
+    return flee_text_only, ranged_only
+
+
+def latest_spells(connection):
+    """spell_template rows at the highest build up to 5875, per entry."""
+    chosen = {}
+    for row in connection.execute('SELECT entry, build, effect1, effect2, effect3 FROM spell_template WHERE build <= 5875'):
+        if row['entry'] not in chosen or chosen[row['entry']]['build'] < row['build']:
+            chosen[row['entry']] = row
+    return chosen
 
 
 class World:
-    def __init__(self, connection):
+    def __init__(self, connection, classic=(frozenset(), frozenset())):
+        self.flee_text_only, self.ranged_only = classic
         self.templates = latest(connection, 'creature_template', 'entry')
         self.quests = latest(connection, 'quest_template', 'entry')
-        self.spawns = defaultdict(set)
-        self.entry_of_guid = {}
+        # A spawn picks one of up to five entries, so its guid belongs to each of them.
+        self.entries_of_guid = defaultdict(set)
         for row in connection.execute('SELECT * FROM creature WHERE patch_min <= ? AND ? <= patch_max AND (spawn_flags & 2) = 0', (PATCH, PATCH)):
-            if row['id']:
-                self.spawns[row['id']].add(row['guid'])
-                self.entry_of_guid[row['guid']] = row['id']
+            for column in ('id', 'id2', 'id3', 'id4', 'id5'):
+                if row[column]:
+                    self.entries_of_guid[row['guid']].add(row[column])
+        self.summon_spells = set()
+        for spell in latest_spells(connection).values():
+            if {spell['effect1'], spell['effect2'], spell['effect3']} & SUMMON_EFFECTS:
+                self.summon_spells.add(spell['entry'])
         self.scripts = {table: defaultdict(list) for table in SCRIPT_TABLES}
         for table in SCRIPT_TABLES:
             for row in connection.execute(f'SELECT * FROM {table} ORDER BY id, delay, priority'):
@@ -176,8 +274,8 @@ class World:
         self.spell_lists = {row['entry']: row for row in connection.execute('SELECT * FROM creature_spells')}
         self.movement = defaultdict(set)
         for row in connection.execute('SELECT id, script_id FROM creature_movement WHERE script_id != 0'):
-            if row['id'] in self.entry_of_guid:
-                self.movement[self.entry_of_guid[row['id']]].add(row['script_id'])
+            for entry in self.entries_of_guid.get(row['id'], ()):
+                self.movement[entry].add(row['script_id'])
         for row in connection.execute('SELECT entry, script_id FROM creature_movement_template WHERE script_id != 0'):
             self.movement[row['entry']].add(row['script_id'])
         self.quest_relations = {}
@@ -193,27 +291,50 @@ class World:
             self.menus[row['menu_id']].append(('option', row))
         self.linking = defaultdict(list)
         for row in connection.execute('SELECT * FROM creature_linking'):
-            if row['guid'] in self.entry_of_guid:
-                self.linking[self.entry_of_guid[row['guid']]].append(('creature_linking', row['guid'], row['flag']))
+            for entry in self.entries_of_guid.get(row['guid'], ()):
+                self.linking[entry].append(('creature_linking', row['guid'], row['flag']))
         for row in connection.execute('SELECT * FROM creature_linking_template'):
             self.linking[row['entry']].append(('creature_linking_template', row['entry'], row['flag']))
         self.addons = defaultdict(list)
-        for row in latest_rows(connection, 'creature_addon', 'guid'):
-            if row['guid'] in self.entry_of_guid:
-                self.addons[self.entry_of_guid[row['guid']]].append(row)
+        for guid, row in sorted(latest(connection, 'creature_addon', 'guid').items()):
+            for entry in self.entries_of_guid.get(guid, ()):
+                self.addons[entry].append(row)
         self.groups = defaultdict(list)
         for row in connection.execute('SELECT * FROM creature_groups'):
             for guid in {row['leader_guid'], row['member_guid']}:
-                if guid in self.entry_of_guid:
-                    self.groups[self.entry_of_guid[guid]].append((row['leader_guid'], row['flags']))
+                for entry in self.entries_of_guid.get(guid, ()):
+                    self.groups[entry].append((row['leader_guid'], row['flags']))
         self.actions = self._actions()
 
     def buddy(self, row):
         if row['target_type'] in (BUDDY_BY_ENTRY, BUDDY_RANDOM_BY_ENTRY):
             return {row['target_param1']}
         if row['target_type'] == BUDDY_BY_GUID:
-            return {self.entry_of_guid[row['target_param1']]} if row['target_param1'] in self.entry_of_guid else set()
+            return set(self.entries_of_guid.get(row['target_param1'], ()))
         return set()
+
+    def kinds(self, row):
+        """kind -> the kind of the command that does it as a side effect, or None."""
+        result = {}
+        if row['command'] in KIND_OF_COMMAND:
+            result[KIND_OF_COMMAND[row['command']]] = None
+        # Creature::DoFlee sends CREATURE_FLEE_TEXT, and a summon spell summons.
+        if row['command'] == FLEE:
+            result.setdefault('speech', 'flee or help')
+        if row['command'] == CAST_SPELL and row['datalong'] in self.summon_spells:
+            result.setdefault('summons', 'casts')
+        return result
+
+    def children(self, row, actors):
+        """The generic scripts a command starts, each with the creatures it runs as."""
+        if row['command'] == START_SCRIPT:
+            for column in ('datalong', 'datalong2', 'datalong3', 'datalong4'):
+                if row[column]:
+                    yield row[column], actors
+        elif row['command'] == TEMP_SUMMON and row['dataint2'] > 0:
+            yield row['dataint2'], {row['datalong']}
+        elif row['command'] == START_SCRIPT_FOR_ALL and row['datalong3']:
+            yield row['datalong'], {row['datalong3']}
 
     def actors(self, row, sources):
         """The creatures a script command runs as, as Map::FindScriptFinalTargets picks them."""
@@ -227,7 +348,7 @@ class World:
         return source
 
     def _actions(self):
-        """(entry, kind) -> {(root table, table, script id, command)} for every command a creature runs."""
+        """(entry, kind) -> {(root table, table, script id, command, side effect of)} for every command a creature runs."""
         found = defaultdict(set)
         starts = defaultdict(set)  # (table, id) -> {(source entry or None, root table)}
         for entry, events in self.events.items():
@@ -275,20 +396,18 @@ class World:
             new = starts[key] - done[key]
             done[key] |= new
             for row in self.scripts[table].get(script, []):
-                for source, root in sorted(new, key=str):
+                for source, root in new:
                     actors = self.actors(row, {source} - {None})
-                    if row['command'] == START_SCRIPT:
-                        for column in ('datalong', 'datalong2', 'datalong3', 'datalong4'):
-                            child = ('generic_scripts', row[column])
-                            if row[column] and child[1] in self.scripts['generic_scripts']:
-                                for actor in actors or {None}:
-                                    if (actor, root) not in starts[child]:
-                                        starts[child].add((actor, root))
-                                        pending.append(child)
-                    kind = KIND_OF_COMMAND.get(row['command'])
-                    if kind is not None:
+                    for child_id, child_sources in self.children(row, actors):
+                        child = ('generic_scripts', child_id)
+                        if child_id in self.scripts['generic_scripts']:
+                            for actor in child_sources or {None}:
+                                if (actor, root) not in starts[child]:
+                                    starts[child].add((actor, root))
+                                    pending.append(child)
+                    for kind, via in self.kinds(row).items():
                         for actor in actors:
-                            found[(actor, kind)].add((root, table, script, row['command']))
+                            found[(actor, kind)].add((root, table, script, row['command'], via))
         return found
 
 
@@ -313,23 +432,26 @@ def script_registry(source):
 
 
 def entry_references(source):
-    """entry -> [(path, line, symbol)] for C++ enum constants such as `NPC_FOO = 1234`."""
+    """entry -> [(path, line, symbol)] for C++ constants such as `NPC_FOO = 1234` and `case 1234:`.
+
+    A bare case label can be a spell or a text id, so a match is a lead for the bucket 2 work.
+    """
     references = defaultdict(list)
-    pattern = re.compile(r'\b((?:NPC|MOB|CREATURE|BOSS)_\w+)\s*=\s*(\d+)\b')
+    pattern = re.compile(r'\b((?:NPC|MOB|CREATURE|BOSS|ENTRY)_\w+)\s*=\s*(\d+)\b|\b(case)\s+(\d+)\s*:')
     for path in sorted(source.rglob('*')):
         if path.suffix not in ('.cpp', '.h'):
             continue
         for number, line in enumerate(path.read_text(errors='replace').splitlines(), 1):
             for match in pattern.finditer(line):
-                references[int(match[2])].append((path.relative_to(source.parent.parent).as_posix(), number, match[1]))
+                symbol, value = (match[1], match[2]) if match[1] else (f'case {match[4]}', match[4])
+                references[int(value)].append((path.relative_to(source.parent.parent).as_posix(), number, symbol))
     return references
 
 
+# Engine AIs with behavior of their own; NullAI and BasicAI add none, so their data decides.
 ENGINE_AI = {
     'GuardAI': ('src/game/AI/GuardAI.cpp', 'GuardAI'),
     'TotemAI': ('src/game/AI/TotemAI.cpp', 'TotemAI'),
-    'BasicAI': ('src/game/AI/BasicAI.cpp', 'BasicAI'),
-    'NullAI': ('src/game/AI/NullCreatureAI.cpp', 'NullCreatureAI'),
     'CritterAI': ('src/game/AI/CritterAI.cpp', 'CritterAI'),
     'PetAI': ('src/game/AI/PetAI.cpp', 'PetAI'),
 }
@@ -376,7 +498,7 @@ def read_gaps():
         for line in TRIAGE.read_text().splitlines():
             match = TRIAGE_ROW.match(line)
             if match:
-                add(int(match[1]), match[2], match[3], match[4], match[5])
+                add(int(match[1]), *(field.replace('\\|', '|') for field in match.groups()[1:]))
     return gaps
 
 
@@ -384,12 +506,17 @@ def spells(auras):
     return {int(spell) for spell in (auras or '').split()}
 
 
-def references_for(world, entry, kind, cause):
+def references_for(world, entry, kind, cause, missing):
     """(bucket, mechanism, references) for one missing kind of a creature without C++ AI."""
     unread, read = [], []
-    for root, table, script, command in sorted(world.actions.get((entry, kind), ())):
+    for root, table, script, command, via in sorted(world.actions.get((entry, kind), ()), key=str):
         reference = f'{table} {script} command {command}'
-        if root == 'creature_ai_scripts':
+        if via == 'flee or help' and entry not in world.flee_text_only:
+            continue  # classic-db said more than the flee text, which vmangos does not say
+        if root == 'creature_ai_scripts' and via and via not in missing and entry not in EVENTAI_REFUSED_COMMANDS[via]:
+            # The command's own kind is in the compiled plan, so its side effect is too.
+            read.append((f'EventAI {via} command', reference))
+        elif root == 'creature_ai_scripts':
             unread.append(('EventAI rule LyraCore refuses', reference))
         elif root in UNREAD_SCRIPT_TABLES or table in UNREAD_SCRIPT_TABLES:
             unread.append((root, reference))
@@ -405,10 +532,12 @@ def references_for(world, entry, kind, cause):
                 unread.append(('EventAI rule LyraCore refuses', f'creature_ai_events {event["id"]}'))
     template = world.templates[entry]
     spell_list = world.spell_lists.get(template['spell_list_id'])
-    if kind == 'movement or combat controls' and spell_list:
-        for slot in range(1, 9):
-            if spell_list[f'spellId_{slot}'] and spell_list[f'castFlags_{slot}'] & CF_MAIN_RANGED_SPELL:
-                read.append(('creature_spells main ranged spell', f'creature_spells {spell_list["entry"]} slot {slot}'))
+    for slot in range(1, 9) if spell_list else ():
+        spell = spell_list[f'spellId_{slot}']
+        if kind == 'movement or combat controls' and entry in world.ranged_only and spell and spell_list[f'castFlags_{slot}'] & CF_MAIN_RANGED_SPELL:
+            read.append(('creature_spells main ranged spell', f'creature_spells {spell_list["entry"]} slot {slot}'))
+        if kind == 'summons' and spell in world.summon_spells:
+            read.append(('creature_spells summon spell', f'creature_spells {spell_list["entry"]} slot {slot} spell {spell}'))
     if kind == 'casts':
         if template['auras'] or template['spawn_spell_id']:
             reference = f'creature_template {entry} auras {template["auras"] or "-"} spawn_spell_id {template["spawn_spell_id"]}'
@@ -433,18 +562,15 @@ def references_for(world, entry, kind, cause):
         for addon in world.addons.get(entry, []):
             if addon['mount_display_id'] or addon['sheath_state'] != 1 or addon['auras']:
                 read.append(('creature_addon mount, sheath or auras', f'creature_addon {addon["guid"]}'))
-            if addon['display_id'] or addon['equipment_id']:
+            # Creature::LoadCreatureAddon: equipment_id -1 keeps the template's equipment.
+            if addon['display_id'] or addon['equipment_id'] >= 0:
                 unread.append(('creature_addon display or equipment', f'creature_addon {addon["guid"]} display_id {addon["display_id"]} equipment_id {addon["equipment_id"]}'))
-    for kind_name, mask in LINKING_KINDS.items():
-        if kind == kind_name:
-            for table, key, flag in world.linking.get(entry, []):
-                if flag & mask:
-                    unread.append((table, f'{table} {key} flag {flag:#x}'))
-    for kind_name, mask in GROUP_KINDS.items():
-        if kind == kind_name:
-            for leader, flags in world.groups.get(entry, []):
-                if flags & mask:
-                    unread.append(('creature_groups', f'creature_groups leader {leader} flags {flags:#x}'))
+    for table, key, flag in world.linking.get(entry, []):
+        if flag & LINKING_KINDS.get(kind, 0):
+            unread.append((table, f'{table} {key} flag {flag:#x}'))
+    for leader, flags in world.groups.get(entry, []):
+        if flags & GROUP_KINDS.get(kind, 0):
+            unread.append(('creature_groups', f'creature_groups leader {leader} flags {flags:#x}'))
     if kind == 'flee or help':
         if template['static_flags1'] & STATIC_FLAG_CALLS_GUARDS:
             unread.append(('static flag CALLS_GUARDS', f'creature_template {entry} static_flags1'))
@@ -470,22 +596,24 @@ def triage(world, registry, cpp_references, gaps):
         script_name = template['script_name']
         ai_name = template['ai_name']
         per_kind = {}
-        if script_name:
-            path, line, hooks = registry.get(script_name, (None, None, []))
-            if path is None:
-                reference = f'script_name `{script_name}` (no registration in src/scripts)'
-            else:
-                reference = f'{path}:{line} `{script_name}`' + (f' ({", ".join(hooks)})' if hooks else '')
+        path, line, hooks = registry.get(script_name, (None, None, [])) if script_name else (None, None, [])
+        script_reference = f'{path}:{line} `{script_name}`' + (f' ({", ".join(hooks)})' if hooks else '')
+        if path and any(hook.startswith('GetAI') for hook in hooks):
             for kind in gap['kinds']:
-                per_kind[kind] = (2, ['C++ script_name'], [reference])
-        elif ai_name and ai_name != 'EventAI':
-            path, symbol = ENGINE_AI.get(ai_name, (f'ai_name {ai_name}', ai_name))
+                per_kind[kind] = (2, ['C++ script_name'], [script_reference])
+        elif not script_name and ai_name in ENGINE_AI:
+            path, symbol = ENGINE_AI[ai_name]
             for kind in gap['kinds']:
                 per_kind[kind] = (2, ['C++ ai_name'], [f'{path} `{symbol}`'])
         else:
+            # EventAI, an AI that does nothing of its own, or a script without its own AI.
             for kind in gap['kinds']:
-                bucket, mechanisms, references = references_for(world, entry, kind, gap['cause'])
-                if bucket == 3 and entry in cpp_references:
+                bucket, mechanisms, references = references_for(world, entry, kind, gap['cause'], gap['kinds'])
+                if bucket == 3 and path:
+                    bucket, mechanisms, references = 2, ['C++ script_name hooks'], [script_reference]
+                elif bucket == 3 and script_name:
+                    bucket, mechanisms, references = 2, ['C++ script_name'], [f'script_name `{script_name}` (no registration in src/scripts)']
+                elif bucket == 3 and entry in cpp_references:
                     bucket, mechanisms = 2, ['C++ names the entry']
                     references = [f'{path}:{line} `{symbol}`' for path, line, symbol in cpp_references[entry][:3]]
                 per_kind[kind] = (bucket, mechanisms, references)
@@ -536,6 +664,8 @@ def write_ledger(rows):
                 position = len(kept)
             continue
         kept.append(block)
+    if position is None:
+        position = next((index for index, block in enumerate(kept) if block.startswith('[[tests]]')), len(kept))
     kept[position:position] = ledger_blocks(rows)
     LEDGER.write_text('\n\n'.join(kept))
 
@@ -576,18 +706,27 @@ def write_triage(rows):
         'because the Module already does the vmangos version, bucket 3 because the Reference Server does',
         'not do it, so it is not a conformance gap.',
         '',
-        'A creature with a `script_name` or a non-EventAI `ai_name` is bucket 2 for every kind. Otherwise',
-        'a kind is bucket 1 when vmangos EventAI does it but the compiled plan lacks it, or when a source',
-        'LyraCore does not read does it: `spell_scripts`, `areatrigger_scripts`,',
-        '`creature_spells_scripts`, `creature_linking`, `creature_linking_template`, `creature_groups`,',
-        'script commands 24 and 55, static flag CALLS_GUARDS or extra flag CAN_ASSIST. It is bucket 0',
-        'when only a script table LyraCore starts does it, or, for movement or combat controls, when the',
-        'creature\'s Spell List has a main ranged spell. A command counts for the creature it runs as,',
-        'after `Map::FindScriptFinalTargets` swaps and finds its buddy. A kind no data source gives is',
-        'bucket 2 when vmangos C++ names the entry in a constant such as `NPC_FOO = 1234`, and bucket 3',
-        'otherwise. A bucket 0 source that the importer refuses, by the Compatibility Manifest of a',
-        'full-world creature-ai dry run, or a rest spell that holds no Aura (`creatures.auras`) is',
-        'bucket 1 instead. Kinds compare coarse categories: a bucket 0 script may run at another moment',
+        'A creature whose `script_name` gives it a C++ AI (a `GetAI` hook), or whose `ai_name` is GuardAI,',
+        'TotemAI, CritterAI or PetAI, is bucket 2 for every kind. Otherwise a kind is bucket 1 when vmangos',
+        'EventAI does it but the compiled plan lacks it, or when a source LyraCore does not read does it:',
+        '`spell_scripts`, `areatrigger_scripts`, `creature_spells_scripts`, `creature_linking`,',
+        '`creature_linking_template`, `creature_groups`, script commands 24 and 55, a spawn\'s own display',
+        'or equipment, static flag CALLS_GUARDS or extra flag CAN_ASSIST. It is bucket 0 when only a',
+        'source LyraCore compiles does it: a script table LyraCore starts, the creature\'s Spell List (a',
+        'main ranged spell for movement or combat controls, a summon spell for summons), its rest state,',
+        'or an EventAI command whose own kind is in the compiled plan and does this kind as a side effect',
+        '(a flee sends its flee text, a cast of a summon spell summons). A main ranged spell counts only',
+        'when classic-db EventAI controlled nothing but combat movement and ranged mode, and the flee text',
+        'only when classic-db said nothing else, by classic-db ACID at `cd0c426a`. A bucket 0 source that the',
+        'importer refuses, by the Compatibility Manifest of a full-world creature-ai dry run, or a rest',
+        'spell that holds no Aura (`creatures.auras`) is bucket 1 instead.',
+        '',
+        'A command counts for the creature it runs as, after `Map::FindScriptFinalTargets` swaps and finds',
+        'its buddy. A script also starts from a summon (as the summoned creature) and from START_SCRIPT_FOR_ALL',
+        'with an entry (as that entry). A spawn counts for each of its up to five entries. A kind that no',
+        'data source gives is bucket 2 when the creature has a `script_name` with other hooks, or when',
+        'vmangos C++ names the entry in a constant such as `NPC_FOO = 1234` or a `case 1234:` label, and',
+        'bucket 3 otherwise. Kinds compare coarse categories: a bucket 0 source may act at another moment',
         'or say other text than classic-db did.',
         '',
         '## Counts',
@@ -626,6 +765,7 @@ def write_triage(rows):
 def main():
     parser = argparse.ArgumentParser(description='Sort the per-creature behavior gaps by their vmangos source.')
     parser.add_argument('sqlite', type=Path, help=f'World Source SQLite at {WORLD_SOURCE_COMMIT}')
+    parser.add_argument('acid', type=Path, help='classic-db ACID/acid_classic.sql at classic-db cd0c426a')
     parser.add_argument('--vmangos-cache', type=Path, default=Path.home() / '.cache/lyracore/vmangos-src' / VMANGOS_COMMIT)
     parser.add_argument('--check', action='store_true', help='fail when the files would change')
     args = parser.parse_args()
@@ -634,7 +774,7 @@ def main():
     cpp_references = entry_references(scripts)
     gaps = read_gaps()
     connection = connect(args.sqlite)
-    world = World(connection)
+    world = World(connection, classic_profile(args.acid))
     rows = triage(world, registry, cpp_references, gaps)
     before = (LEDGER.read_text(), TRIAGE.read_text() if TRIAGE.exists() else '')
     write_ledger(rows)
@@ -643,7 +783,10 @@ def main():
     print(f'{len(rows)} creatures; ' + '; '.join(f'bucket {b}: {by_bucket[b]} kinds, {len(creatures[b])} creatures' for b in BUCKETS))
     if args.check and before != after:
         LEDGER.write_text(before[0])
-        TRIAGE.write_text(before[1]) if before[1] else TRIAGE.unlink()
+        if before[1]:
+            TRIAGE.write_text(before[1])
+        else:
+            TRIAGE.unlink()
         raise SystemExit('the triage files are out of date')
 
 

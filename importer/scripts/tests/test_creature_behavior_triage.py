@@ -14,7 +14,8 @@ def command(**fields):
 class Actors(unittest.TestCase):
     def setUp(self):
         self.world = triage.World.__new__(triage.World)
-        self.world.entry_of_guid = {500: 7}
+        self.world.entries_of_guid = {500: {7, 8}}
+        self.world.summon_spells = {8853}
 
     def test_a_command_runs_as_its_source(self):
         self.assertEqual(self.world.actors(command(), {3}), {3})
@@ -24,9 +25,20 @@ class Actors(unittest.TestCase):
         self.assertEqual(self.world.actors(by_entry, {3}), {3})
         self.assertEqual(self.world.actors({**by_entry, 'data_flags': triage.SWAP_FINAL}, {3}), {9})
 
-    def test_a_guid_buddy_is_its_spawns_entry(self):
+    def test_a_guid_buddy_is_every_entry_its_spawn_can_take(self):
         by_guid = command(target_type=triage.BUDDY_BY_GUID, target_param1=500, data_flags=triage.SWAP_FINAL)
-        self.assertEqual(self.world.actors(by_guid, set()), {7})
+        self.assertEqual(self.world.actors(by_guid, set()), {7, 8})
+
+    def test_a_flee_also_speaks_and_a_summon_spell_also_summons(self):
+        self.assertEqual(self.world.kinds(command(command=triage.FLEE, datalong=0)), {'flee or help': None, 'speech': 'flee or help'})
+        self.assertEqual(self.world.kinds(command(command=triage.CAST_SPELL, datalong=8853)), {'casts': None, 'summons': 'casts'})
+        self.assertEqual(self.world.kinds(command(command=triage.CAST_SPELL, datalong=133)), {'casts': None})
+
+    def test_a_summon_starts_its_script_as_the_summoned_creature(self):
+        summon = command(command=triage.TEMP_SUMMON, datalong=1234, dataint2=55)
+        self.assertEqual(list(self.world.children(summon, {3})), [(55, {1234})])
+        for_all = command(command=triage.START_SCRIPT_FOR_ALL, datalong=66, datalong3=77)
+        self.assertEqual(list(self.world.children(for_all, {3})), [(66, {77})])
 
     def test_an_initial_swap_runs_the_command_as_the_unknown_target(self):
         self.assertEqual(self.world.actors(command(data_flags=triage.SWAP_INITIAL), {3}), set())
