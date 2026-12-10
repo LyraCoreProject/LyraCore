@@ -287,6 +287,32 @@ fn a_stealthed_enemy_springs_a_trap() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_traps_spell_ends_the_stealth_of_the_enemy_it_lands_on_before_its_first_tick() {
+    let (shard, wolf) = stage("hunter-trap-reveals");
+    shard.assert_call(
+        "debug_force_cast",
+        &[&wolf.to_string(), &STEALTH.to_string()],
+    );
+    place_trap(&shard, PLACE_TRAP);
+    let (_, at) = placed_trap(&shard);
+
+    move_unit(&shard, wolf, (at.0, at.1));
+    shard.assert_call("debug_advance_roll_batch", &[ONE_PASS_TICKS]);
+
+    assert_eq!(auras(&shard, wolf, TRAP_EFFECT).len(), 1);
+    assert_eq!(
+        health(&shard, wolf),
+        WOLF_HEALTH,
+        "the trap's first tick is 3 s away"
+    );
+    assert!(
+        auras(&shard, wolf, STEALTH).is_empty(),
+        "vmangos Spell::DoSpellHitOnUnit: the owner's trap spell ends the wolf's stealth at the hit"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_enemy_that_trains_detect_traps_sees_a_placed_trap() {
     let (shard, _) = stage("hunter-trap-trained-detection");
     insert_detect_traps(
@@ -874,4 +900,13 @@ fn position(shard: &Standalone, guid: u64) -> (f32, f32, f32) {
         ))
         .remove(0);
     (number(&row, "x"), number(&row, "y"), number(&row, "z"))
+}
+
+fn health(shard: &Standalone, guid: u64) -> u32 {
+    number(
+        &shard.query_rows(&format!(
+            "SELECT health FROM game_world_entity WHERE guid = {guid}"
+        ))[0],
+        "health",
+    )
 }

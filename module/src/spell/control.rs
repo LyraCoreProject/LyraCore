@@ -433,25 +433,91 @@ pub(crate) fn break_auras_on_aura_landed(
 
 /// vmangos take-off ends stealth, Feign Death and the Auras that mounting ends.
 pub(crate) fn break_auras_on_take_off(ctx: &ReducerContext, unit_guid: u64) {
-    let auras: Vec<Aura> = auras_on(ctx, unit_guid).collect();
-    let grounded: std::collections::BTreeSet<u32> = auras
-        .iter()
-        .filter(|aura| {
-            matches!(
-                source_aura(aura.eff_kind, aura.eff_p1),
-                Some(AURA_MOD_STEALTH | AURA_FEIGN_DEATH)
-            )
-        })
-        .map(|aura| aura.spell_id)
-        .collect();
-    let ended = auras
-        .into_iter()
-        .filter(|aura| grounded.contains(&aura.spell_id))
-        .collect();
-    shed_auras(ctx, ended);
+    let grounded = auras_of_spells_holding(ctx, unit_guid, |aura| {
+        matches!(
+            source_aura(aura.eff_kind, aura.eff_p1),
+            Some(AURA_MOD_STEALTH | AURA_FEIGN_DEATH)
+        )
+    });
+    shed_auras(ctx, grounded);
     break_flagged_auras(ctx, unit_guid, 0, |spell| {
         spell.aura_interrupt & BREAK_ON_MOUNT != 0
     });
+}
+
+/// Every Aura on the unit of each spell that holds an Aura `holds` picks, as vmangos
+/// `RemoveSpellsCausingAura` ends the whole holder.
+fn auras_of_spells_holding(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    holds: impl Fn(&Aura) -> bool,
+) -> Vec<Aura> {
+    let auras: Vec<Aura> = auras_on(ctx, unit_guid).collect();
+    let spells: std::collections::BTreeSet<u32> = auras
+        .iter()
+        .filter(|&aura| holds(aura))
+        .map(|aura| aura.spell_id)
+        .collect();
+    auras
+        .into_iter()
+        .filter(|aura| spells.contains(&aura.spell_id))
+        .collect()
+}
+
+// vmangos SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED, kept in `attributes_ex`.
+const SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED: u32 = 0x20;
+// vmangos SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE and NOT_AN_ACTION, kept in `attributes_ex_2`.
+const SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE: u32 = 0x4000;
+const SPELL_ATTR_EX2_NOT_AN_ACTION: u32 = 0x1000_0000;
+
+/// vmangos `Spell::DoSpellHitOnUnit`: a spell that lands on a unit its caster is not friendly to
+/// ends the unit's stealth and non-passive invisibility, unless the spell's attributes allow them.
+/// A Hunter Trap's spell counts as its owner's.
+pub(crate) fn reveal_on_spell_hit(
+    ctx: &ReducerContext,
+    spell: &crate::Spell,
+    caster_guid: u64,
+    unit_guid: u64,
+) {
+    if caster_guid == unit_guid || spell.attributes_ex_2 & SPELL_ATTR_EX2_NOT_AN_ACTION != 0 {
+        return;
+    }
+    let ends_stealth = spell.attributes_ex & SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED == 0;
+    let ends_invisibility = spell.attributes_ex_2 & SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE == 0;
+    let revealed = auras_of_spells_holding(ctx, unit_guid, |aura| {
+        match source_aura(aura.eff_kind, aura.eff_p1) {
+            Some(AURA_MOD_STEALTH) => ends_stealth,
+            Some(AURA_MOD_INVISIBILITY) => ends_invisibility && !is_passive(ctx, aura.spell_id),
+            _ => false,
+        }
+    });
+    if revealed.is_empty() || !is_unfriendly(ctx, caster_guid, unit_guid) {
+        return;
+    }
+    shed_auras(ctx, revealed);
+}
+
+fn is_passive(ctx: &ReducerContext, spell_id: u32) -> bool {
+    ctx.db
+        .game_spell()
+        .spell_id()
+        .find(spell_id)
+        .is_some_and(|spell| spell.attributes & SPELL_ATTR_PASSIVE != 0)
+}
+
+/// vmangos `!IsFriendlyTo`: the caster is neutral or hostile to the unit.
+fn is_unfriendly(ctx: &ReducerContext, caster_guid: u64, unit_guid: u64) -> bool {
+    let entities = ctx.db.game_world_entity();
+    let (Some(caster), Some(unit)) = (
+        entities.guid().find(caster_guid),
+        entities.guid().find(unit_guid),
+    ) else {
+        return false;
+    };
+    matches!(
+        crate::combat::relation(ctx, &caster, &unit),
+        crate::combat::Relation::Neutral | crate::combat::Relation::Hostile
+    )
 }
 
 /// vmangos `IsImmuneToSpell`: a flag carrier takes no school immunity that is aimed at an ally.
