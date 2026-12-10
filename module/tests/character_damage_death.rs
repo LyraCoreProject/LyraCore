@@ -4,8 +4,8 @@ use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, TEST_WOLF_ENTRY};
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_SPEED, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
-    T_GROUND_AREA_AT_CASTER, T_TARGET_ENEMY,
+    A_FLAG, A_MOD_SPEED, A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
+    SPELL_ATTR_PASSIVE, T_GROUND_AREA_AT_CASTER, T_SELF, T_TARGET_ENEMY,
 };
 use support::{actor, number, Field, Standalone};
 
@@ -17,6 +17,13 @@ const DIRECT_FIXTURE: u32 = 5_123_301;
 const PERIODIC_FIXTURE: u32 = 5_123_302;
 const GROUND_AREA_FIXTURE: u32 = 5_123_303;
 const STRIKE_AND_SLOW_FIXTURE: u32 = 5_123_304;
+const SAFE_FALL_FIXTURE: u32 = 5_123_305;
+const SLOW_FALL_FIXTURE: u32 = 5_123_306;
+// Spell.dbc EffectApplyAuraName 105 SPELL_AURA_FEATHER_FALL and 144 SPELL_AURA_SAFE_FALL.
+const AURA_FEATHER_FALL: i32 = 105;
+const AURA_SAFE_FALL: i32 = 144;
+// Safe Fall 1860's amount.
+const SAFE_FALL_YD: i32 = 17;
 const PERIOD_MS: u32 = 1_000;
 // 50 ms scheduler ticks that pass three periods.
 const THREE_PERIOD_TICKS: &str = "61";
@@ -236,10 +243,70 @@ fn a_fall_that_leaves_a_duelist_at_one_health_ends_the_duel() {
         FALL_DAMAGE + 1
     ));
 
-    land(&shard, FALL_MS);
+    land(&shard, FALL_MS, 10);
 
     assert!(duel_ended(&shard), "the fall must end the Duel");
     assert_duel_loser_at_one_health(&shard);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn safe_fall_takes_its_yards_off_the_height_of_a_fall() {
+    let (shard, _) = stage("safe-fall");
+    learn_flag_passive(&shard, SAFE_FALL_FIXTURE, AURA_SAFE_FALL, SAFE_FALL_YD);
+
+    // 21.7 yd, 4.7 yd past Safe Fall, takes nothing.
+    land(&shard, FALL_MS, 10);
+    assert_eq!(health(&shard, CHARACTER), CHARACTER_HEALTH);
+
+    // 38.6 yd takes what 21.6 yd would: 14 of 100 health, not 45.
+    land(&shard, 2_000, 20);
+    assert_eq!(health(&shard, CHARACTER), CHARACTER_HEALTH - 14);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_slow_falling_character_takes_no_fall_damage() {
+    let (shard, _) = stage("slow-fall");
+    learn_flag_passive(&shard, SLOW_FALL_FIXTURE, AURA_FEATHER_FALL, 0);
+
+    // A slow fall's long fall time would be a lethal height in free fall.
+    land(&shard, 10_000, 10);
+
+    assert_eq!(health(&shard, CHARACTER), CHARACTER_HEALTH);
+}
+
+/// Teaches a passive whose one effect is the flag aura `aura`, and restores the Character's health.
+fn learn_flag_passive(shard: &Standalone, spell_id: u32, aura: i32, amount: i32) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell_id),
+            ("name", &format!("Fall fixture {spell_id}")),
+            ("attributes", &SPELL_ATTR_PASSIVE),
+            ("duration_ms", &0),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell_id, 0)),
+            ("spell_id", &spell_id),
+            ("kind", &A_FLAG),
+            ("base_points", &amount),
+            ("target", &T_SELF),
+            ("p_1", &aura),
+        ],
+    );
+    shard.assert_call(
+        "debug_learn_spell",
+        &[&CHARACTER.to_string(), &spell_id.to_string()],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = {CHARACTER_HEALTH}, \
+         max_health = {CHARACTER_HEALTH} WHERE guid = {CHARACTER}"
+    ));
 }
 
 fn stage(name: &str) -> (Standalone, u64) {
@@ -352,7 +419,7 @@ fn hostile_factions(shard: &Standalone, wolf: u64) {
 }
 
 // A movement body with no transport, swimming or jumping tail: flags, timestamp, pose and fall time.
-fn land(shard: &Standalone, fall_time_ms: u32) {
+fn land(shard: &Standalone, fall_time_ms: u32, move_time_ms: u32) {
     let at = shard
         .query_rows(&format!(
             "SELECT x, y, z FROM game_world_entity WHERE guid = {CHARACTER}"
@@ -373,7 +440,7 @@ fn land(shard: &Standalone, fall_time_ms: u32) {
         y.to_string(),
         z.to_string(),
         "1.0".to_string(),
-        "10".to_string(),
+        move_time_ms.to_string(),
     ];
     shard.assert_call(
         "gw_movement_update",

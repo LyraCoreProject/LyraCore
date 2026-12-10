@@ -40,8 +40,8 @@ const LIQUID_SURFACE_REACH_YD: f32 = 3.0;
 const SERVER_LEG_GRACE_MICROS: u64 = 2_000_000;
 
 // vmangos AuraType SPELL_AURA_FEATHER_FALL and SPELL_AURA_HOVER, kept in an A_FLAG effect's p1.
-const AURA_FEATHER_FALL: i32 = 105;
-const AURA_HOVER: i32 = 106;
+pub(super) const AURA_FEATHER_FALL: i32 = 105;
+pub(super) const AURA_HOVER: i32 = 106;
 
 pub(crate) struct MovementDelta {
     pub opcode: u16,

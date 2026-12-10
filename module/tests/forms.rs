@@ -2670,3 +2670,59 @@ fn entering_a_stance_keeps_the_auras_that_shapeshifting_cancels() {
         "a stance is not shapeshifted"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn feline_grace_shortens_a_fall_only_in_cat_form() {
+    const FELINE_GRACE: u32 = 5090990;
+    let (shard, mut wire) = feral_druid("forms-feline-grace");
+    // Feline Grace 20719: 17 yd of SPELL_AURA_SAFE_FALL (144), in Cat Form (Form 1) only.
+    insert_spell(
+        &shard,
+        FELINE_GRACE,
+        "Feline Grace fixture",
+        (SPELL_ATTR_PASSIVE, 0, 0),
+        &[(A_FLAG, 17, 0, P_NONE)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = 144 WHERE spell_id = {FELINE_GRACE}"
+    ));
+    require_forms(&shard, FELINE_GRACE, &[1], &[]);
+    shard.assert_call(
+        "debug_learn_spell",
+        &[DRUID_GUID, &FELINE_GRACE.to_string()],
+    );
+
+    // A 1.5 s fall is 21.7 yd: 148 of 1000 health, and nothing once 17 yd come off.
+    assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 1_000), 148);
+    enter(&shard, CAT_FORM);
+    assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 2_000), 0);
+    leave(&shard, CAT_FORM);
+    assert_eq!(health_lost_in_a_fall(&shard, &mut wire, 3_000), 148);
+}
+
+/// Lands the Character where it stands after a 1.5 s fall, from 1000 of 1000 health.
+fn health_lost_in_a_fall(
+    shard: &Standalone,
+    wire: &mut ReducerConnection,
+    move_time_ms: u32,
+) -> u32 {
+    shard.assert_sql(
+        "UPDATE game_world_entity SET godmode = false, health = 1000, max_health = 1000 \
+         WHERE guid = 1",
+    );
+    let at = warrior(shard);
+    // A MovementInfo with no optional tail: flags, timestamp, pose and fall time.
+    let mut body = 0u32.to_le_bytes().to_vec();
+    body.extend_from_slice(&move_time_ms.to_le_bytes());
+    for column in ["x", "y", "z", "orientation"] {
+        body.extend_from_slice(&number::<f32>(&at, column).to_le_bytes());
+    }
+    body.extend_from_slice(&1_500u32.to_le_bytes());
+    wire.call(
+        "native_world_receive",
+        json!([lyracore_shared::opcodes::movement::MSG_MOVE_FALL_LAND, body]),
+    )
+    .unwrap();
+    1_000 - number::<u32>(&warrior(shard), "health")
+}
