@@ -12,6 +12,8 @@ fn stage(name: &str, forced: bool) -> (Standalone, String) {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
+    // The guardian's template, TEST_WOLF_ELDER_ENTRY, is a scenario fixture.
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
     shard.assert_call("install_guid_range", &["0"]);
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
