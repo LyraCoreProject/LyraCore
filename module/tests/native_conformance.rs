@@ -12,6 +12,8 @@ use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
 mod auction_offered_item;
 #[path = "../../conformance/support/barrens_quest_world.rs"]
 mod barrens_quest_world;
+#[path = "../../conformance/support/battleground_world.rs"]
+mod battleground_world;
 #[path = "conformance/buy_in_slot.rs"]
 mod buy_in_slot;
 #[path = "conformance/buyback.rs"]
