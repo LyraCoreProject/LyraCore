@@ -318,13 +318,16 @@ fn finish_near(
         );
     }
     // MSG_MOVE_TELEPORT has packed GUID and MovementInfo without an acknowledgement counter.
-    super::visibility::broadcast(
-        ctx,
-        entity.guid,
-        codec::MSG_MOVE_TELEPORT_OPCODE,
-        packet.body,
-        true,
-    );
+    // vmangos `ExecuteTeleportNear` sends it before and after it relocates the mover.
+    for _ in 0..2 {
+        super::visibility::broadcast(
+            ctx,
+            entity.guid,
+            codec::MSG_MOVE_TELEPORT_OPCODE,
+            packet.body.clone(),
+            true,
+        );
+    }
     ctx.db
         .game_native_player()
         .connection_id()
