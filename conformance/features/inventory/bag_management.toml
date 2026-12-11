@@ -10,6 +10,11 @@ scenarios = ["bag_management"]
 prerequisites = []
 
 [[tests]]
+path = "module/tests/inventory_protocol.rs"
+function = "armor_stays_on_in_combat_and_a_shield_comes_off"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/conformance/buy_in_slot.rs"
 function = "equipment_purchase_shares_ordinary_equip_auras_and_cooldowns"
 rung = "durable_module"
