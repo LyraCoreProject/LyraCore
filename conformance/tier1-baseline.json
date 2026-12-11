@@ -10,6 +10,14 @@
       "data": []
     },
     {
+      "scenario": "ammunition",
+      "behavior": "ammunition",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "edec3c2a60db26abc7153936bb60fd62b144ed18e0822c1a3f4abfe1b9ea8513",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "area_updates",
       "behavior": "area_updates",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
