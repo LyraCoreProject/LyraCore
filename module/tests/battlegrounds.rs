@@ -1372,7 +1372,7 @@ fn pet_summon(shard: &Standalone) {
 }
 
 fn pet_of(owner: u64) -> u64 {
-    guid::compose(guid::UNIT, owner)
+    guid::character_pet(owner)
 }
 
 fn assert_pet_beside(shard: &Standalone, owner: u64) {

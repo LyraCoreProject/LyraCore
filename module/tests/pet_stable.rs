@@ -214,7 +214,7 @@ impl Stable {
     }
 
     fn live_pet_level(&self) -> Option<u32> {
-        let pet = guid::compose(guid::UNIT, guid::low(self.hunter));
+        let pet = guid::character_pet(self.hunter);
         self.shard
             .query_rows(&format!(
                 "SELECT level FROM game_world_entity WHERE guid = {pet}"

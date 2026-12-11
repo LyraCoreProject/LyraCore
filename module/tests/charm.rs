@@ -369,10 +369,7 @@ impl Charmer {
     fn tame(&self) -> u64 {
         let wild = self.boar(5, CHARM_LEVEL_CAP);
         self.force_cast(self.guid, TEST_TAME_BEAST_SPELL, wild);
-        let pet = lyracore_shared::guid::compose(
-            lyracore_shared::guid::UNIT,
-            lyracore_shared::guid::low(self.guid),
-        );
+        let pet = lyracore_shared::guid::character_pet(self.guid);
         assert!(self.in_world(pet), "the tame builds the pet");
         pet
     }

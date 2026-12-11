@@ -1279,6 +1279,15 @@ that tick arms the wake. No reimport or repair is needed.
 The private `game_pet_autocast` table starts empty; a pet that is out gets its row at the next
 sense tick. No import or repair is needed.
 
+### Pet guid migration
+
+A Character's live pet now takes HIGHGUID_PET (`guid::character_pet`), as vmangos gives every pet;
+it had its owner's guid under the unit high part. No table changes, so the publish disconnects no
+client. Until `debug_repair_after_publish` runs, a pet that was out at the publish is not found as
+its owner's pet: it takes no command, and logout leaves it in the world. The repair removes each
+such pet as logout does and brings a Hunter pet out again at once under its new guid, with its
+health and Auras. A summoned pet stays away until its owner summons it again.
+
 ### Pet learn migration
 
 Spell effect 36 aimed at the caster's pet (implicit target 5: grimoires and the pet spells of Dash,
