@@ -289,7 +289,7 @@ fn finish_near(
         .ok_or("teleport mover is missing")?;
     // The teleport wrote its destination as the stored position.
     let landed = crate::world::Position::stored(&entity);
-    let destination = codec::build_teleport_ack(
+    let mut destination = codec::build_teleport_ack(
         entity.guid,
         counter,
         landed.x,
@@ -297,6 +297,8 @@ fn finish_near(
         landed.z,
         landed.orientation,
     );
+    // vmangos stamps the movement it sends with its own clock.
+    destination.info.timestamp = crate::time::now_ms_u32(ctx);
     let mut packet = lyracore_protocol::world::encode(&ServerOpcodeMessage::MSG_MOVE_TELEPORT_ACK(
         Box::new(destination),
     ))
