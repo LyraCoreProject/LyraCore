@@ -768,7 +768,14 @@ fn deliver_item(
             .map(|flags| flags.given_by(inst.owner_guid)),
         ..crate::items::ItemSnapshot::from(inst)
     };
-    crate::items::store_instance_state(ctx, recipient.guid, &tmpl, guid, &snapshot)?;
+    crate::items::store_instance_state(
+        ctx,
+        recipient.guid,
+        &tmpl,
+        guid,
+        &snapshot,
+        crate::items::ItemPush::LOOTED,
+    )?;
     crate::items::record_spent(ctx, guid, recipient.guid, leaving.spent_charges);
     crate::items::show_spent_charges(ctx, guid, 0);
     if let Some(paused) = &leaving.enchantment {

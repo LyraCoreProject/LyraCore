@@ -130,7 +130,7 @@ impl GuildMember {
     pub(crate) fn insert(self, ctx: &ReducerContext) -> Self {
         let row = ctx.db.game_guild_member().insert(self);
         crate::native::realm_guild::member_changed(ctx, row.character_guid);
-        crate::native::guild::membership_changed(ctx, row.character_guid);
+        crate::native::guild::membership_changed(ctx, row.character_guid, None);
         row
     }
 
@@ -138,16 +138,18 @@ impl GuildMember {
         let previous = member(ctx, self.character_guid);
         let row = ctx.db.game_guild_member().character_guid().update(self);
         crate::native::realm_guild::member_changed(ctx, row.character_guid);
-        if previous.is_none_or(|old| (old.guild_id, old.rank_id) != (row.guild_id, row.rank_id)) {
-            crate::native::guild::membership_changed(ctx, row.character_guid);
+        let previous = previous.map(|old| (old.guild_id, old.rank_id));
+        if previous != Some((row.guild_id, row.rank_id)) {
+            crate::native::guild::membership_changed(ctx, row.character_guid, previous);
         }
         row
     }
 
     pub(crate) fn delete(ctx: &ReducerContext, guid: u64) {
+        let previous = member(ctx, guid).map(|old| (old.guild_id, old.rank_id));
         if ctx.db.game_guild_member().character_guid().delete(guid) {
             crate::native::realm_guild::member_changed(ctx, guid);
-            crate::native::guild::membership_changed(ctx, guid);
+            crate::native::guild::membership_changed(ctx, guid, previous);
         }
     }
 }
@@ -378,11 +380,12 @@ pub(crate) fn create_guild(
         team,
         motd: DEFAULT_MOTD.to_string(),
         info: String::new(),
-        emblem_style: 0,
-        emblem_color: 0,
-        border_style: 0,
-        border_color: 0,
-        background_color: 0,
+        // vmangos `Guild::Guild` starts an emblem at -1 until a tabard is saved.
+        emblem_style: u32::MAX,
+        emblem_color: u32::MAX,
+        border_style: u32::MAX,
+        border_color: u32::MAX,
+        background_color: u32::MAX,
         created_micros: crate::time::now(ctx).to_micros_since_unix_epoch(),
     });
     for (rank_id, (rank_name, rights)) in (0u32..).zip(DEFAULT_RANKS) {
