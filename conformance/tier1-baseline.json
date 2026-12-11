@@ -195,6 +195,14 @@
       "data": []
     },
     {
+      "scenario": "faction_preferences",
+      "behavior": "faction_preferences",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "29b3382583841460ae7d6621a471c9623c5a4147d48763a6def90d91bc6a2003",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "gameobject_interaction",
       "behavior": "gameobject_interaction",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
