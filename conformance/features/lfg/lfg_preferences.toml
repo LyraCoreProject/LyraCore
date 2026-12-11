@@ -21,12 +21,6 @@ symbol = "BuildOpcodeList"
 status = "unverified"
 
 [[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_SET_LOOKING_FOR_GROUP."
-path = "module/src/native/unavailable.rs"
-symbol = "raw_responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses"
-
-[[known_gaps]]
 description = "Stock-client use of CMSG_SET_LOOKING_FOR_GROUP is unverified; vmangos marks it unhandled. Check whether the client sends it and what result to preserve."
 path = "module/src/native/mod.rs"
 symbol = "receive"

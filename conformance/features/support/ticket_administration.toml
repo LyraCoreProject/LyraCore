@@ -26,9 +26,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "LyraCore fails CMSG_GMTICKETSYSTEM_TOGGLE, CMSG_GM_UPDATE_TICKET_STATUS with a reducer error from its world decoder, where vmangos ignores them. `unavailable::intercept` does not list them and `ClientOpcodeMessage` has no variant for them, so on a live Realm the Native Host ends the World Session (`native-host/src/mod.rs` `serve`)."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/ticket_administration.toml steps gmticketsystem_toggle, gm_update_ticket_status; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:762 CMSG_GMTICKETSYSTEM_TOGGLE, 920 CMSG_GM_UPDATE_TICKET_STATUS (no handler); discarded at src/game/Server/WorldSession.cpp:344 WorldSession::QueueBinaryPacket"
