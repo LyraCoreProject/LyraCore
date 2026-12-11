@@ -590,6 +590,13 @@ fn seed_spell_cast_world(
     seed_statements(shard, super::spell_cast_world::STATEMENTS)
 }
 
+fn seed_inventory_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_transaction_world(shard, scenario)?;
+    seed_statements(shard, super::inventory_world::STATEMENTS)
+}
 fn seed_trainer_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     seed_statements(shard, super::trainer_world::STATEMENTS)
 }
@@ -689,4 +696,18 @@ golden_trace_tests! {
         run_scenario("trainer_offers", seed_trainer_world, None);
     fn trainer_purchases_matches_its_golden_trace() =
         run_scenario("trainer_purchases", seed_trainer_world, None);
+    fn ammunition_matches_its_golden_trace() =
+        run_scenario("ammunition", seed_inventory_world, None);
+    fn item_inspection_matches_its_golden_trace() =
+        run_multi_scenario("item_inspection", seed_inventory_world);
+    fn equipment_display_matches_its_golden_trace() =
+        run_scenario("equipment_display", seed_inventory_world, None);
+    fn item_use_matches_its_golden_trace() =
+        run_scenario("item_use", seed_inventory_world, None);
+    fn bag_management_matches_its_golden_trace() =
+        run_scenario("bag_management", seed_inventory_world, None);
+    fn direct_trade_matches_its_golden_trace() =
+        run_multi_scenario("direct_trade", seed_inventory_world);
+    fn auction_house_matches_its_golden_trace() =
+        run_multi_scenario("auction_house", seed_inventory_world);
 }
