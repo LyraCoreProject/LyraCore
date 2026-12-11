@@ -1267,8 +1267,11 @@ impl JoinPlan {
             crate::instance::hand_runs_to_leader(ctx, joined.group_id, None);
         }
         crate::instance::reconcile_instance_removal(ctx, joiner_guid);
+        // vmangos `GetReactionTo`: group members are friendly before FFA PvP counts.
+        crate::hunter_trap::reaction_changed(ctx, joiner_guid);
         if let JoinTarget::NewParty { leader_guid } = target {
             crate::instance::reconcile_instance_removal(ctx, leader_guid);
+            crate::hunter_trap::reaction_changed(ctx, leader_guid);
         }
         joined
     }
@@ -1544,6 +1547,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
     crate::loot::tag::revoke_group_member(ctx, group_id, character_guid);
     crate::quest::share::forget_quest_shares(ctx, character_guid);
     ctx.db.game_group_member().id().delete(m.id);
+    crate::hunter_trap::reaction_changed(ctx, character_guid);
     let remaining = members_of(ctx, group_id);
     if departure == Departure::Kicked && remaining.len() >= 2 {
         push_event(
@@ -1591,6 +1595,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
                 );
                 crate::quest::share::forget_quest_shares(ctx, r.character_guid);
                 ctx.db.game_group_member().id().delete(r.id);
+                crate::hunter_trap::reaction_changed(ctx, r.character_guid);
             }
             crate::meeting_stone::party_disbanded(ctx, group_id, &all_guids);
             clear_target_icons(ctx, group_id);

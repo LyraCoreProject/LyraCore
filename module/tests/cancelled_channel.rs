@@ -302,7 +302,8 @@ fn a_channel_that_runs_its_full_duration_sends_no_failure() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_channel_ends_with_no_failure_when_the_unit_it_aims_at_dies() {
+fn a_channel_whose_auras_sit_on_its_caster_runs_on_when_the_unit_it_aims_at_dies() {
+    // vmangos `Spell::HasValidUnitPresentInTargetList`: Arcane Missiles needs only a living caster.
     let mut staged = stage("cancelled-channel-target-dies", Aim::Wolf);
 
     staged.shard.assert_call(
@@ -313,10 +314,15 @@ fn a_channel_ends_with_no_failure_when_the_unit_it_aims_at_dies() {
         "debug_advance_roll_batch",
         &[&(TICKS_PER_SECOND + 2).to_string()],
     );
-
     assert!(
-        !channelling(&staged.shard),
-        "the channel must end with its target"
+        channelling(&staged.shard),
+        "the channel must outlive the unit it aims at"
     );
+
+    staged.shard.assert_call(
+        "debug_advance_roll_batch",
+        &[&((CHANNEL_MS / 1000) * TICKS_PER_SECOND).to_string()],
+    );
+    assert!(!channelling(&staged.shard), "the channel must run out");
     assert_eq!(caster_channel_packets(&mut staged), [channel_bar_closed()]);
 }

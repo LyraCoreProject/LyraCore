@@ -933,9 +933,9 @@ pub(crate) fn aura_apply_amount(
     let now_micros = now.to_micros_since_unix_epoch();
     let dr_category =
         crate::spell::stacking::dr_category_for_effect(ctx, e.kind, e.p0_kind, e.p0, target_guid);
-    let duration_ms = if let Some(category) = dr_category
-        .filter(|&category| crate::spell::stacking::shortens_for(ctx, category, caster_guid))
-    {
+    let duration_ms = if let Some(category) = dr_category.filter(|&category| {
+        crate::spell::stacking::shortens_for(ctx, category, caster_guid, target_guid)
+    }) {
         match crate::spell::stacking::resolve_dr_for_target(ctx, target_guid, category, now_micros)
         {
             crate::spell::stacking::ApplyDecision::Refuse { reason } => {
