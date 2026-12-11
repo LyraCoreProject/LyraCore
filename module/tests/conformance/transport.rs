@@ -50,6 +50,7 @@ impl OperatorTransport {
         )?;
         let fixtures = prepare_fixtures(shard, guid, &scenario.fixtures[1..], at)?;
         let mut transport = Self::connect(shard, guid, fixtures)?;
+        verify_pet_opening(shard, &transport.opening, guid, &scenario.fixtures)?;
         let items = verify_opening(&transport.opening, guid, &scenario.fixtures)?;
         transport.fixtures.extend(items);
         let character = &shard.query_rows(&format!(
@@ -493,6 +494,35 @@ fn spawn_fixture(
         );
     }
     Ok(object)
+}
+
+/// The final login shows the Character its pet fixture, as the adapters check: its pet bar.
+fn verify_pet_opening(
+    shard: &Standalone,
+    opening: &[Observation],
+    guid: u64,
+    fixtures: &[FixtureVerb],
+) -> Result<()> {
+    if !fixtures
+        .iter()
+        .any(|fixture| matches!(fixture, FixtureVerb::Pet { .. }))
+        || opening
+            .iter()
+            .any(|observation| observation.pet_bar().is_some())
+    {
+        return Ok(());
+    }
+    let durable = shard.query_rows(&format!(
+        "SELECT pet_id, presence, level FROM game_hunter_pet WHERE owner_guid = {guid}"
+    ));
+    let live = shard.query_rows(&format!(
+        "SELECT guid, entry, dead FROM game_world_entity WHERE owner_guid = {guid}"
+    ));
+    let opcodes: Vec<_> = opening
+        .iter()
+        .map(|observation| format!("{:#x}", observation.packet.opcode))
+        .collect();
+    bail!("pet fixture has no final login pet bar: pet {durable:?}, live {live:?}, opening {opcodes:?}")
 }
 
 fn verify_opening(
