@@ -136,6 +136,7 @@ include!(concat!(env!("OUT_DIR"), "/package_mods.rs"));
 
 include!(concat!(env!("OUT_DIR"), "/package_registries.rs"));
 
+mod account_data;
 mod account_ownership;
 mod action_bar;
 mod actor;
