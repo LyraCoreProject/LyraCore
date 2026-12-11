@@ -686,7 +686,14 @@ fn values(cases: &mut Vec<(String, Packet)>) {
         "self res spell",
         raw(build_self_res_spell_values(g, 20_608)),
     );
-    add("owner summon", raw(build_owner_summon_values(g, PET)));
+    add(
+        "owner summon",
+        raw(build_owner_summon_values(
+            g,
+            PET,
+            &PlayerFieldBytes::default(),
+        )),
+    );
     add(
         "skill",
         raw(build_skill_values(
@@ -789,7 +796,14 @@ fn values(cases: &mut Vec<(String, Packet)>) {
     );
     add(
         "combo points",
-        raw(build_combo_points_values(g, CREATURE, 3, 0, 0)),
+        raw(build_combo_points_values(
+            g,
+            CREATURE,
+            &PlayerFieldBytes {
+                combo_points: 3,
+                ..PlayerFieldBytes::default()
+            },
+        )),
     );
     add(
         "virtual items",

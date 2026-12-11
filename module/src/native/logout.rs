@@ -177,8 +177,16 @@ fn player_field_bytes(
     guid: u64,
     logging_out: bool,
 ) -> codec::PlayerFieldBytes {
+    use codec::player_field_flags::{CONTROLLING_PET, LOGGING_OUT};
+    let mut flags = 0;
+    if logging_out {
+        flags |= LOGGING_OUT;
+    }
+    if super::pet::controlling_pet(ctx, guid) {
+        flags |= CONTROLLING_PET;
+    }
     codec::PlayerFieldBytes {
-        logging_out,
+        flags,
         combo_points: crate::combo::held_points(ctx, guid).min(crate::combo::MAX_COMBO) as u8,
         action_bars: crate::client_state::action_bars(ctx, guid),
         highest_honor_rank: crate::honor::highest_rank(ctx, guid),
@@ -200,7 +208,7 @@ pub(super) fn held_player_field_bytes(ctx: &ReducerContext, guid: u64) -> codec:
 /// Sends the Character's own client PLAYER_FIELD_BYTES, which keeps the bit of a pending logout.
 pub(super) fn show_player_field_bytes(ctx: &ReducerContext, guid: u64) {
     let bytes = held_player_field_bytes(ctx, guid);
-    let (opcode, body) = codec::build_player_field_bytes_values(guid, bytes);
+    let (opcode, body) = codec::build_player_field_bytes_values(guid, &bytes);
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
 

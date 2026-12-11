@@ -259,7 +259,6 @@ impl CharacterHonor {
                 .saturating_add(self.week_dishonorable_kills),
             highest_rank: self.highest_rank,
             rank_progress: rank::progress_bar(self.rank_points),
-            action_bars: 0,
         }
     }
 }
@@ -330,10 +329,7 @@ pub(crate) fn highest_rank(ctx: &ReducerContext, character_guid: u64) -> u8 {
 
 /// The Honor tab of a Character as it reads today.
 pub(crate) fn view(ctx: &ReducerContext, character_guid: u64) -> HonorView {
-    HonorView {
-        action_bars: crate::client_state::action_bars(ctx, character_guid),
-        ..read(ctx, character_guid).view()
-    }
+    read(ctx, character_guid).view()
 }
 
 /// Whether `faction` is a capital or Alterac Valley faction, whose services take a rank discount.
