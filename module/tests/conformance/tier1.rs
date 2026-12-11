@@ -681,6 +681,8 @@ golden_trace_tests! {
         run_scenario("quest_completion", seed_quest_transaction_world, None);
     fn quest_reward_matches_its_golden_trace() =
         run_scenario("quest_reward", seed_quest_transaction_world, None);
+    fn bug_reports_matches_its_golden_trace() =
+        run_scenario("bug_reports", |_, _| Ok(()), None);
     fn cast_and_interrupt_matches_its_golden_trace() =
         run_scenario("cast_and_interrupt", seed_spell_world, None);
     fn white_melee_outcomes_matches_its_golden_trace() = super::rolls::public_seeds();

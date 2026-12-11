@@ -926,6 +926,9 @@ last member to leave deletes the channel with its password and bans.
 
 ### GM tickets (`module/src/native/ticket.rs`)
 
+`game_gm_survey` holds each post-support survey a Character submits. Nothing deletes a row. The
+Operator reads it with `spacetime sql`.
+
 `game_gm_ticket` is the one ticket of a Character, open or completed. A closed or abandoned ticket
 has no row. Transfer carries it and Character deletion removes it. `game_gm_ticket_system` is the
 queue of one World Shard: whether it takes tickets, from which level, and when it last changed. No
