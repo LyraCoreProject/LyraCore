@@ -99,7 +99,7 @@ pub struct EntityView {
     pub auras: Vec<update_mask::AuraSlot>,
     /// A creature's main hand, off hand and ranged virtual items; a Character's stay unwritten.
     pub virtual_items: [VirtualItemView; 3],
-    /// UNIT_NPC_EMOTESTATE; a Character's stays unwritten.
+    /// UNIT_NPC_EMOTESTATE; zero stays unwritten.
     pub emote_state: u32,
     /// The bounding radius and combat reach.
     pub model_extents: Option<ModelExtents>,

@@ -217,6 +217,20 @@ pub(crate) fn apply_send_emote(
         grid_x,
         grid_y,
     });
+    // A creature script names the animation itself; a Character's text emote picks it.
+    let animation = match text_emote {
+        0 => emote_anim,
+        _ => lyracore_shared::constants::emote::text_animation(text_emote),
+    };
+    // vmangos HandleEmote: a state emote is held in UNIT_NPC_EMOTESTATE, any other plays once.
+    if lyracore_shared::constants::emote::is_state(animation) {
+        if let Some(mut held) = ctx.db.game_world_entity().guid().find(sender.guid) {
+            held.emote_state = animation;
+            held.update(ctx);
+        }
+    } else if animation != 0 {
+        crate::native::chat::animation(ctx, sender.guid, animation);
+    }
     crate::native::chat::text_emote(ctx, &sender, &event);
     if sender.is_player() && target_guid != 0 {
         crate::creatures::eventai_on_receive_emote(ctx, target_guid, sender.guid, text_emote);

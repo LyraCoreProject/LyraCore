@@ -1010,6 +1010,8 @@ golden_trace_tests! {
         run_scenario("minigame_requests", |_, _| Ok(()), None);
     fn pet_debug_controls_matches_its_golden_trace() =
         run_scenario("pet_debug_controls", |_, _| Ok(()), None);
+    fn chat_emotes_matches_its_golden_trace() =
+        run_multi_scenario("chat_emotes", seed_social_world);
     fn spell_cast_channel_matches_its_golden_trace() =
         run_scenario("spell_cast_channel", seed_spell_cast_world, None);
     fn spell_cast_kinds_matches_its_golden_trace() =
