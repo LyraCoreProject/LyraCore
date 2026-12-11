@@ -249,12 +249,14 @@ fn select(
     npc: u64,
     index: u32,
 ) -> Result<(), String> {
-    let mut player = ctx
+    let player = ctx
         .db
         .game_native_player()
         .connection_id()
         .find(connection)
         .ok_or("gossip Character is unavailable")?;
+    // vmangos `HandleGossipSelectOptionOpcode` ends the interruptible auras before it reads the index.
+    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let clicked = player
         .gossip_menu
         .as_ref()
@@ -264,12 +266,10 @@ fn select(
                 .get(index as usize)
                 .map(|option| (option.row_id, option.action, menu.source_menu_id))
         });
+    // An index the shown menu does not hold gets no packet (vmangos `Player::OnGossipSelect`).
     let Some((row_id, action, source)) = clicked else {
-        player.gossip_menu = None;
-        ctx.db.game_native_player().connection_id().update(player);
-        return complete(ctx, connection);
+        return Ok(());
     };
-    crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let actor = super::actor(ctx, guid)?;
     let target_menu = crate::gossip::apply_gossip_select(
         ctx,
