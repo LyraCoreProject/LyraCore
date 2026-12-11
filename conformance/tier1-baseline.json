@@ -5706,28 +5706,7 @@
       "behavior": "trainer_offers",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "646b48e41e774fa3125c6019fc5bf1f51a3a9638852c705d15edb04e117e47ca",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "checkpoint": "wrong_class",
-          "stream": {
-            "kind": "reply",
-            "id": "wrong_class"
-          },
-          "opcode": 381,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "wrong_class_mage",
-          "stream": {
-            "kind": "reply",
-            "id": "wrong_class_mage"
-          },
-          "opcode": 381,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": [
         {
           "rule": "container_order_433_order",
