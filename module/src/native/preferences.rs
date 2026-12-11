@@ -48,7 +48,10 @@ pub(super) fn receive(
                 return Err("invalid action bar toggles".into());
             };
             super::available_character(ctx, guid)?;
-            crate::client_state::set_action_bars(ctx, guid, *action_bars);
+            if crate::client_state::action_bars(ctx, guid) != *action_bars {
+                crate::client_state::set_action_bars(ctx, guid, *action_bars);
+                super::logout::show_player_field_bytes(ctx, guid);
+            }
         }
         codec::CMSG_SET_AMMO_OPCODE => {
             let item = u32::from_le_bytes(body.try_into().map_err(|_| "invalid ammo choice")?);
