@@ -116,6 +116,8 @@ pub struct ItemInstanceView {
     pub wrapped: bool,
     /// Who wrapped the item; zero when it is no gift or the wrapper is unknown.
     pub gift_creator_guid: u64,
+    /// Who wrote a Plain Letter; zero for every other item.
+    pub creator_guid: u64,
     pub slot: u8,
     pub stack_count: u32,
     pub durability: u32,
@@ -692,6 +694,9 @@ pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
         .set_u32(idx::ITEM_SPELL_CHARGES, inst.spell_charges[0] as u32)
         .set_u32(idx::ITEM_TEXT_ID, inst.item_text_id)
         .set_u32(idx::ITEM_ENCHANTMENT, inst.enchantment);
+    if inst.creator_guid != 0 {
+        fields.set_u64(idx::ITEM_CREATOR, inst.creator_guid);
+    }
     if inst.gift_creator_guid != 0 {
         fields.set_u64(idx::ITEM_GIFTCREATOR, inst.gift_creator_guid);
     }

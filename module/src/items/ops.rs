@@ -387,7 +387,8 @@ pub(crate) fn grant_letter_item(
         .ok_or_else(|| format!("mail: no template for letter item {item_entry}"))?;
     let slot = free_slot_for(ctx, player_guid, &tmpl).ok_or(StoreRefusal::InventoryFull)?;
     let guid = next_item_guid(ctx)?;
-    crate::ItemInstance::insert(
+    // vmangos stores a Plain Letter without an item push.
+    crate::ItemInstance::insert_split(
         ctx,
         ItemInstance {
             guid,

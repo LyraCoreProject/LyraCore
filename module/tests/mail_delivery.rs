@@ -81,7 +81,7 @@ fn assert_take_refused(standalone: &Standalone, recipient: &str, mail_id: &str) 
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn only_an_item_sent_or_returned_to_another_account_waits_an_hour() {
+fn only_an_item_or_money_for_another_account_waits_an_hour() {
     let standalone = tester_with_purse("mail-delivery-send");
     let tester = actor(TESTER);
     let friend = actor(FRIEND);
@@ -121,11 +121,10 @@ fn only_an_item_sent_or_returned_to_another_account_waits_an_hour() {
     assert_take_refused(&standalone, &friend, &waits["id"]);
     let (_, _, alt) = send("delivery: alt", "0", &swords[1], "true");
     assert_eq!(deliver_micros(&alt), 0, "an item to an alt arrives at once");
-    let (_, _, copper) = send("delivery: copper", "100", "0", "false");
-    assert_eq!(
-        deliver_micros(&copper),
-        0,
-        "copper to another Account arrives at once"
+    let (from, by, copper) = send("delivery: copper", "100", "0", "false");
+    assert!(
+        (from + HOUR_MICROS..=by + HOUR_MICROS).contains(&deliver_micros(&copper)),
+        "copper to another Account waits an hour: {copper:?}"
     );
     let (_, _, kept) = send("delivery: kept", "0", &swords[2], "true");
 

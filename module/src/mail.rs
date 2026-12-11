@@ -352,8 +352,8 @@ impl Letter {
     }
 }
 pub(crate) const MAIL_DELIVERY_DELAY_SECS: u32 = 3_600;
-pub(crate) fn delivery_delay_secs(has_item: bool, same_account: bool) -> u32 {
-    if has_item && !same_account {
+pub(crate) fn delivery_delay_secs(has_value: bool, same_account: bool) -> u32 {
+    if has_value && !same_account {
         MAIL_DELIVERY_DELAY_SECS
     } else {
         0
@@ -596,7 +596,8 @@ fn send(
         lyracore_shared::mail::total_cost(mail.money),
         MailRefusal::NotEnoughMoney,
     )?;
-    let delay_secs = delivery_delay_secs(!item.is_empty(), same_account);
+    // vmangos delays money as it delays an item.
+    let delay_secs = delivery_delay_secs(!item.is_empty() || mail.money > 0, same_account);
     insert_letter(
         ctx,
         Letter::from_character(
@@ -1241,23 +1242,19 @@ mod tests {
     }
 
     #[test]
-    fn only_an_item_sent_to_another_account_waits_an_hour() {
+    fn only_an_item_or_money_for_another_account_waits_an_hour() {
         assert_eq!(
             delivery_delay_secs(true, false),
             3_600,
-            "an item to another Account (mangoszero MailHandler.cpp:306-318)"
+            "an item or money to another Account (vmangos HandleSendMailCallback)"
         );
         assert_eq!(delivery_delay_secs(true, true), 0, "an item to an alt");
         assert_eq!(
             delivery_delay_secs(false, false),
             0,
-            "copper or text to another Account"
+            "text to another Account"
         );
-        assert_eq!(
-            delivery_delay_secs(false, true),
-            0,
-            "copper or text to an alt"
-        );
+        assert_eq!(delivery_delay_secs(false, true), 0, "text to an alt");
     }
 
     #[test]

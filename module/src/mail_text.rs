@@ -17,6 +17,9 @@ pub struct ItemText {
     // Count before granting so missed grants retain text without undercounting letters.
     #[default(UNCOUNTED_LETTERS)]
     pub letters: u32,
+    // The Character whose Mail became a Plain Letter, which the Item names as its creator.
+    #[default(0u64)]
+    pub creator_guid: u64,
 }
 
 // Unknown legacy counts are never deleted because a surviving letter may still need this text.
@@ -55,9 +58,12 @@ pub(crate) fn drop_letter_text(ctx: &ReducerContext, item_text_id: u32) {
 
 pub(crate) fn import_text(ctx: &ReducerContext, text: String, letters: u32) -> Result<u32, String> {
     let id = crate::mail::reserve_text_id(ctx)?;
-    ctx.db
-        .game_item_text()
-        .insert(ItemText { id, text, letters });
+    ctx.db.game_item_text().insert(ItemText {
+        id,
+        text,
+        letters,
+        creator_guid: 0,
+    });
     Ok(id)
 }
 
@@ -108,6 +114,7 @@ pub(crate) fn apply_copy_text(
         Some(text) => {
             texts.id().update(ItemText {
                 letters: letters_after_copy(text.letters),
+                creator_guid: row.sender_guid,
                 ..text
             });
         }
@@ -116,6 +123,7 @@ pub(crate) fn apply_copy_text(
                 id: text_id,
                 text: row.body.clone(),
                 letters: letters_after_copy(0),
+                creator_guid: row.sender_guid,
             });
         }
     }
