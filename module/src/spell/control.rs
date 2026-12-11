@@ -378,9 +378,27 @@ const BREAK_ON_INVULNERABILITY: u16 = 0x40;
 const BREAK_ON_NPC_INTERACTION: u16 = 0x80;
 // `game_spell.aura_interrupt` bit 8, vmangos AURA_INTERRUPT_ACTION_CANCELS.
 const BREAK_ON_ACTION: u16 = 0x100;
+// `game_spell.aura_interrupt` bit 9, vmangos AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS.
+const BREAK_ON_HOSTILE_ACTION: u16 = 0x200;
 // Spell.dbc Dispel values.
 const DISPEL_STEALTH: u8 = 5;
 const DISPEL_INVISIBILITY: u8 = 6;
+
+/// vmangos `Spell::HandleDelayedSpellLaunch` and `Spell::DoSpellHitOnUnit`: a travelling spell
+/// launched at the unit, hit or miss, and a spell hit that deals damage end the unit's Auras that
+/// name AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS when the caster is not friendly to it.
+pub(crate) fn break_auras_on_hostile_action(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    unit_guid: u64,
+) {
+    if caster_guid == unit_guid || !is_unfriendly(ctx, caster_guid, unit_guid) {
+        return;
+    }
+    break_flagged_auras(ctx, unit_guid, 0, |held| {
+        held.aura_interrupt & BREAK_ON_HOSTILE_ACTION != 0
+    });
+}
 
 /// vmangos `Spell::prepare`: a cast that is not triggered ends the caster's Auras that name
 /// AURA_INTERRUPT_ACTION_CANCELS, but the cast spell's own. A stealth-safe spell spares stealth

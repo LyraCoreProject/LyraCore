@@ -1239,6 +1239,9 @@ fn run_spell_effects(
                 let Some((roll, immune)) = targets.admit(e, t) else {
                     continue;
                 };
+                if hdr.speed_yps > 0.0 {
+                    crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, t);
+                }
                 targets.answer(t);
                 if roll.refuses_spell() {
                     continue;
@@ -1282,6 +1285,9 @@ fn run_spell_effects(
                 };
                 if alive && !is_alive(ctx, t) {
                     slain.insert(t);
+                }
+                if hit.dealt > 0 || hit.absorbed > 0 || hit.blocked > 0 || hit.resisted > 0 {
+                    crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, t);
                 }
                 match hit.item {
                     ItemGrantOutcome::None => {}

@@ -32,9 +32,12 @@ const CHANNEL_TRIGGER: u32 = 5_153_514;
 const PROC_STRIKE_PROC: u32 = 5_153_515;
 const PROC_STRIKE: u32 = 5_153_516;
 const FOOD: u32 = 5_153_517;
+const HOSTILE_STRIKE: u32 = 5_153_518;
 const STRIKE_DAMAGE: i32 = 25;
 // AURA_INTERRUPT_DAMAGE_CANCELS, kept in `aura_interrupt` bit 0.
 const BREAKS_ON_DAMAGE: u16 = 0x1;
+// AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS, kept in `aura_interrupt` bit 9.
+const BREAKS_ON_HOSTILE_ACTION: u16 = 0x200;
 // Two ticks 1.25 s apart: the second falls due at the Aura's end, half a second before a pass.
 const DURATION_MS: u32 = 2_500;
 const PERIOD_MS: u32 = 1_250;
@@ -346,6 +349,51 @@ fn an_arcane_missiles_channel_casts_each_trigger_when_it_falls_due() {
     assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 1);
     shard.assert_call("debug_advance_roll_batch", &[TO_SHORT_END]);
     assert_eq!(stacks(&shard, CHARACTER, TRIGGERED_STACK), 2);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_damaging_spell_hit_ends_the_auras_a_hostile_action_cancels_and_a_tick_does_not() {
+    let (shard, wolf) = stage("hostile-action-cancels");
+    dot(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET aura_interrupt = {BREAKS_ON_HOSTILE_ACTION} WHERE spell_id = {DOT}"
+    ));
+    spell(
+        &shard,
+        HOSTILE_STRIKE,
+        &[
+            (
+                "cast_flags",
+                &(CAST_FLAG_ALWAYS_HIT | CAST_FLAG_IGNORE_RESISTANCES),
+            ),
+            ("is_negative", &true),
+        ],
+    );
+    effect(
+        &shard,
+        HOSTILE_STRIKE,
+        &[
+            ("kind", &E_DAMAGE),
+            ("target", &T_TARGET_ENEMY),
+            ("base_points", &STRIKE_DAMAGE),
+        ],
+    );
+
+    cast(&shard, CHARACTER, DOT, wolf);
+    shard.assert_call("debug_advance_roll_batch", &[PAST_FIRST_TICK]);
+    assert_eq!(
+        auras(&shard, wolf, DOT),
+        1,
+        "a periodic tick is no spell hit"
+    );
+
+    cast(&shard, CHARACTER, HOSTILE_STRIKE, wolf);
+    assert_eq!(
+        auras(&shard, wolf, DOT),
+        0,
+        "vmangos Spell::DoSpellHitOnUnit ends it at a hostile hit that deals damage"
+    );
 }
 
 #[test]

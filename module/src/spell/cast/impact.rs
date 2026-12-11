@@ -252,6 +252,11 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
     });
     if impact.carries_damage && !target.dead {
         deal_impact_damage(ctx, impact);
+        crate::spell::control::break_auras_on_hostile_action(
+            ctx,
+            impact.caster_guid,
+            impact.target_guid,
+        );
     }
     if let Some(spell) = spell.as_ref().filter(|_| landed) {
         let hdr = &spell.header;

@@ -1737,6 +1737,7 @@ applied in the same Durable Request survives.
 | 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character, or an unattackable Aura on any unit |
 | 7 | `INTERACTING_CANCELS` 0x400 | the Character uses an NPC |
 | 8 | `ACTION_CANCELS` 0x4 | the unit begins a cast that is not triggered, of another spell; a stealth-safe spell spares Auras of dispel type stealth, and one with `SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE` those of dispel type invisibility |
+| 9 | `HOSTILE_ACTION_RECEIVED_CANCELS` 0x1 | a unit not friendly to it launches a travelling spell at it, hit or miss, or lands a spell on it that deals damage |
 
 Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
 requests whose vmangos handler does it: gossip hello and option, quest giver hello, vendor list,
