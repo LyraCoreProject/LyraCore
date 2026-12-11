@@ -6,7 +6,7 @@ requests = ["0x0136", "0x0175", "0x026A", "0x027A"]
 replies = ["0x0159", "0x0179"]
 dependencies = ["pet_commands"]
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["charm"]
 deliberate_deviations = []
 prerequisites = ["The `spell` Import Family has been reimported, so charm and possess effects carry the M_CHARM control class; before it they hold their target in place.", "The `pets` Import Family has loaded game_creature_charm_spell; before it a charmed creature's bar holds no spell."]
 
@@ -101,6 +101,18 @@ description = "Eyes of the Beast measures the pet's distance from its Character 
 path = "module/src/spell/charm/mod.rs"
 symbol = "mover_returned"
 evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleSetActiveMoverOpcode; https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.h WorldObject::IsWithinDistInMap with SizeFactor::BoundingRadius."
+
+[[known_gaps]]
+description = "A charm channel sends no SMSG_SPELL_UPDATE_CHAIN_TARGETS."
+path = "module/src/native/aura.rs"
+symbol = "channel_started"
+evidence = "Scenario charm step control (broadcast 0x0330). vmangos d9173eca src/game/Spells/Spell.cpp:4889 Spell::SendChannelStart."
+
+[[known_gaps]]
+description = "A possessed creature's run mode is not sent: no SMSG_SPLINE_MOVE_SET_RUN_MODE."
+path = "module/src/native/charm.rs"
+symbol = "client_control"
+evidence = "Scenario charm step control (broadcast 0x030D). vmangos d9173eca src/game/Spells/SpellAuras.cpp:3064 Aura::HandleModPossess calls SetWalk."
 
 [[tests]]
 path = "module/tests/charm.rs"

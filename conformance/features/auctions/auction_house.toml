@@ -6,7 +6,7 @@ requests = ["0x0255", "0x0256", "0x0257", "0x0258", "0x0259", "0x025A", "0x0264"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["auction_house"]
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/auction_offered_item.rs", function = "a_soulbound_quest_bonded_item_cannot_be_listed", rung = "durable_module" },
@@ -21,6 +21,12 @@ symbol = "WorldSession::HandleAuctionHelloOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Not yet compared field by field with auction_house; the implementer measures it with tier 1."
+path = "module/src/native/auction.rs"
+symbol = "receive"
+evidence = "auction_house step sell; vmangos d9173eca src/game/Handlers/AuctionHouseHandler.cpp:230 HandleAuctionSellItem (Opcodes.cpp:690)"
 
 [[deliberate_deviations]]
 id = "idempotent_relisting"

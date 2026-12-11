@@ -6,7 +6,7 @@ requests = ["0x0116", "0x0117", "0x0118", "0x0119", "0x011A", "0x011B", "0x011C"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
@@ -51,6 +51,12 @@ description = "The trade window shows no item creator, spell charges or lock. Of
 path = "crates/lyracore-protocol/src/codec/trade.rs"
 symbol = "trade_offer_extended"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L71-L88"
+
+[[known_gaps]]
+description = "Not yet compared field by field with direct_trade; the implementer measures it with tier 1."
+path = "module/src/native/trade.rs"
+symbol = "receive"
+evidence = "direct_trade step initiate; vmangos d9173eca src/game/Handlers/TradeHandler.cpp:567 HandleInitiateTradeOpcode (Opcodes.cpp:359)"
 
 [[deliberate_deviations]]
 id = "offered_item_stays_in_the_trade"

@@ -18,3 +18,15 @@ symbol = "WorldSession::HandleWardenDataOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "No Warden exchange: CMSG_WARDEN_DATA has no handler and SMSG_WARDEN_DATA is never sent."
+path = "module/src/native/mod.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1177 HandleWardenDataOpcode (Opcodes.cpp:842)"
+
+[[known_gaps]]
+description = "No scenario: the Reference Server runs with Warden off (Warden.WinEnabled=0, so HandleWardenDataOpcode returns at once), and a recording needs a client that can run a real Warden module exchange."
+path = "module/src/native/mod.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1177 HandleWardenDataOpcode"

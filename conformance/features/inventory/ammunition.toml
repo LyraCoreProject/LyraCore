@@ -6,7 +6,7 @@ requests = ["0x0268"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["ammunition"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -36,3 +36,9 @@ description = "A spell with SPELL_ATTR_NEED_EXOTIC_AMMO (0x08) is not refused fo
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_ranged_weapon"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp (Spell::CheckCast, WEAPON_DAMAGE case); census: spell_template at each entry's highest build up to 5875, attributes & 8 != 0, 2 rows (1934, 1935; effect1 36, effect2 and effect3 0), the same 2 ids as client Spell.dbc; item_template WHERE class = 6 AND flags & 8 != 0 at patch 10, 0 rows."
+
+[[known_gaps]]
+description = "Not yet compared field by field with ammunition; the implementer measures it with tier 1."
+path = "module/src/native/preferences.rs"
+symbol = "receive"
+evidence = "ammunition steps clear, choose, not_carried, not_ammunition; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:708 HandleSetAmmoOpcode; src/game/Objects/Player.cpp:11533 Player::SendEquipError"

@@ -6,7 +6,7 @@ requests = ["0x026F", "0x0270", "0x0271", "0x0272", "0x0274", "0x0275"]
 replies = []
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["pet_stables"]
 prerequisites = ["The Character is a Hunter beside a Stable Master."]
 
 [vmangos]
@@ -16,6 +16,12 @@ symbol = "WorldSession::HandleListStabledPetsOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Not yet compared field by field with pet_stables; the implementer measures it with tier 1."
+path = "module/src/native/stable.rs"
+symbol = "receive"
+evidence = "Scenario pet_stables step stable. vmangos d9173eca src/game/Handlers/NPCHandler.cpp:609 WorldSession::HandleStablePet."
 
 [[tests]]
 path = "module/tests/pet_stable.rs"

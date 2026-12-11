@@ -6,7 +6,7 @@ requests = ["0x019D", "0x019B", "0x0276"]
 replies = ["0x019C", "0x0276", "0x0112", "0x017E", "0x018F", "0x0192", "0x0195"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["quest_sharing"]
 prerequisites = ["Quest templates and their QuestFlags are imported, or a Package claims `game_quest_flags` for a quest it adds."]
 tests = [
     { path = "crates/lyracore-shared/src/quest.rs", function = "share_result_priority_order", rung = "unit" },
@@ -91,3 +91,9 @@ description = "The take check lets a Character on a timed quest take another, fr
 path = "crates/lyracore-shared/src/quest.rs"
 symbol = "acceptance"
 evidence = "vmangos d9173eca Player::SatisfyQuestTimed, part of CanTakeQuest. Count: quest_template at patch 10 of World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70, LimitTime != 0."
+
+[[known_gaps]]
+description = "Not yet compared field by field with quest_sharing; the implementer measures it with tier 1."
+path = "module/src/quest/share.rs"
+symbol = "apply_push_quest_to_party"
+evidence = "quest_sharing steps push, decline, push_again, accept, already_have; vmangos d9173eca src/game/Handlers/QuestHandler.cpp:403 HandlePushQuestToParty, :461 HandleQuestPushResult"

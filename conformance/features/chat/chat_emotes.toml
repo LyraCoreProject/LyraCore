@@ -6,7 +6,7 @@ requests = ["0x0102", "0x0104"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["chat_emotes"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,27 @@ symbol = "WorldSession::HandleEmoteOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "CMSG_EMOTE sends nothing. vmangos broadcasts SMSG_EMOTE for the wave emote (and emote 0), and ignores every other id."
+path = "module/src/native/chat.rs"
+symbol = "receive"
+evidence = "Scenario chat_emotes, step wave. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:658-677."
+
+[[known_gaps]]
+description = "CMSG_TEXT_EMOTE uses its emoteNum field as the animation id of SMSG_EMOTE. vmangos takes the animation from the text emote's EmotesText.dbc row, so the stock requests animate wrongly or not at all."
+path = "module/src/native/chat.rs"
+symbol = "receive"
+evidence = "Scenario chat_emotes, steps wave_at (animation 3) and bow (animation 2), both sent with emoteNum 0. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:723-738."
+
+[[known_gaps]]
+description = "A text emote sends SMSG_TEXT_EMOTE before SMSG_EMOTE. vmangos sends the animation first."
+path = "module/src/native/chat.rs"
+symbol = "text_emote"
+evidence = "Scenario chat_emotes, step wave_at. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:738 (HandleEmote) comes before the text emote broadcast at 746-749."
+
+[[known_gaps]]
+description = "Text emotes reach 25 yards. The Reference Realm's configuration uses 40; the vmangos code default is 25. Same decision as the say range."
+path = "crates/lyracore-shared/src/chat.rs"
+symbol = "TEXT_EMOTE_RANGE_YD"
+evidence = "Not exercised. vmangos d9173eca src/game/World.cpp:558."

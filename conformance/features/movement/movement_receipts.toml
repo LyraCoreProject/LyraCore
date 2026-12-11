@@ -6,7 +6,7 @@ requests = ["0x00E3", "0x00E5", "0x00E7", "0x00E9", "0x00EB", "0x00F0", "0x00F6"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["movement_receipts"]
 deliberate_deviations = []
 prerequisites = []
 
@@ -24,6 +24,12 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "LyraCore accepts CMSG_FORCE_RUN_SPEED_CHANGE_ACK and does nothing. vmangos relays the new speed to observers when the mover acknowledges it, and ignores a repeated acknowledgement. LyraCore sends observers the spline speed packet when the speed changes."
+path = "module/src/native/unavailable.rs"
+symbol = "is_ignored"
+evidence = "movement_receipts steps sprint, acknowledge, repeat. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:415 HandleForceSpeedChangeAckOpcodes"
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/movement.rs"

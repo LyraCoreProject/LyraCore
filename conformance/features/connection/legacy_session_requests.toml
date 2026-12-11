@@ -7,7 +7,7 @@ replies = []
 scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["legacy_session_requests"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -33,3 +33,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "LyraCore fails MSG_NULL_ACTION, CMSG_AUTH_SRP6_BEGIN, CMSG_AUTH_SRP6_PROOF, CMSG_AUTH_SRP6_RECODE, CMSG_SAVE_PLAYER with a reducer error from its world decoder, where vmangos ignores them. `unavailable::intercept` does not list them and `ClientOpcodeMessage` has no variant for them, so on a live Realm the Native Host ends the World Session (`native-host/src/mod.rs` `serve`)."
+path = "module/src/native/mod.rs"
+symbol = "receive"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/legacy_session_requests.toml steps null_action, auth_srp6_begin, auth_srp6_proof, auth_srp6_recode, save_player; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:71 MSG_NULL_ACTION, 132 CMSG_AUTH_SRP6_BEGIN, 133 CMSG_AUTH_SRP6_PROOF, 134 CMSG_AUTH_SRP6_RECODE, 420 CMSG_SAVE_PLAYER (no handler); discarded at src/game/Server/WorldSession.cpp:344 WorldSession::QueueBinaryPacket"

@@ -6,7 +6,7 @@ requests = ["0x0036", "0x0037", "0x0038", "0x02C7"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -24,3 +24,9 @@ description = "The character list marks only a hidden helm, a hidden cloak and a
 path = "crates/lyracore-protocol/src/codec/char.rs"
 symbol = "build_char_enum"
 evidence = "At d9173eca, Player.cpp Player::BuildEnumData sends the stored character_flags, which Player::UpdateCharacterFlags fills with, among others, CHARACTER_FLAG_RESTING 0x2, CHARACTER_FLAG_PVP_ENABLED 0x40, CHARACTER_FLAG_GHOST 0x2000 and CHARACTER_FLAG_GM_MODE 0x20000."
+
+[[known_gaps]]
+description = "Not yet compared field by field with character_management; the implementer measures it with tier 1."
+path = "module/src/native/mod.rs"
+symbol = "select"
+evidence = "Scenario character_management steps list through list_created; vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:168 HandleCharEnumOpcode, :185 HandleCharCreateOpcode, :324 HandleCharDeleteOpcode, :763 HandleCharRenameOpcode."

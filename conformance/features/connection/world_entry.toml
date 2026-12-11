@@ -6,7 +6,7 @@ requests = ["0x01ED", "0x003D", "0x004A", "0x004B", "0x004E"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["world_entry"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,15 @@ symbol = "WorldSession::HandlePlayerLoginOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "LyraCore answers CMSG_LOGOUT_REQUEST with an instant logout. vmangos waits 20 seconds away from an inn, so CMSG_LOGOUT_CANCEL has nothing to cancel in LyraCore."
+path = "crates/lyracore-protocol/src/codec/char.rs"
+symbol = "logout_sequence"
+evidence = "Scenario world_entry steps logout, cancel and logout_again; vmangos d9173eca src/game/Handlers/MiscHandler.cpp:284 HandleLogoutRequestOpcode and :346 HandleLogoutCancelOpcode."
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_STANDSTATE_UPDATE, SMSG_SPLINE_MOVE_ROOT, SMSG_SPLINE_MOVE_UNROOT or SMSG_CANCEL_COMBAT for a logout; it sends SPLINE_MOVE packets nowhere."
+path = "module/src/native/world.rs"
+symbol = "receive"
+evidence = "Scenario world_entry steps logout, cancel and logout_again; vmangos d9173eca src/game/Handlers/MiscHandler.cpp:284 HandleLogoutRequestOpcode."

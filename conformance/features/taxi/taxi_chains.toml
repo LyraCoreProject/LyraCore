@@ -6,7 +6,7 @@ requests = ["0x0312"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["taxi_chains"]
 deliberate_deviations = []
 prerequisites = []
 
@@ -23,6 +23,12 @@ description = "LyraCore does not import vmangos's taxi_path_transitions, so ever
 path = "module/src/taxi.rs"
 symbol = "RoutePoints::join"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+
+[[known_gaps]]
+description = "Not yet compared field by field with taxi_chains; the implementer measures it with tier 1."
+path = "module/src/native/taxi.rs"
+symbol = "receive"
+evidence = "taxi_chains steps wrong_start, flight; vmangos d9173eca src/game/Handlers/TaxiHandler.cpp:153 HandleActivateTaxiExpressOpcode"
 
 [[tests]]
 path = "module/src/taxi.rs"

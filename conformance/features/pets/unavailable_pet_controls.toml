@@ -6,7 +6,7 @@ requests = ["0x0174"]
 replies = ["0x0179"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["unavailable_pet_controls"]
 deliberate_deviations = []
 prerequisites = []
 
@@ -23,6 +23,12 @@ description = "A Hunter pet that arrives by Character Migration leaves its spell
 path = "module/src/character_migration.rs"
 symbol = "hunter_pet"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::LoadPetFromDB; MigratedHunterPet carries no cooldown or Aura."
+
+[[known_gaps]]
+description = "Not yet compared field by field with unavailable_pet_controls; the implementer measures it with tier 1."
+path = "module/src/native/pet.rs"
+symbol = "set_action"
+evidence = "Scenario unavailable_pet_controls step swap_buttons. vmangos d9173eca src/game/Handlers/PetHandler.cpp:203 WorldSession::HandlePetSetAction."
 
 [[tests]]
 path = "module/tests/pet_spells.rs"

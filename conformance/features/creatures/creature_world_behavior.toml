@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["creature_world_behavior"]
 prerequisites = []
 
 [vmangos]
@@ -4005,6 +4005,18 @@ description = "creatures.unkillable-script full-world 62: a template with static
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_traits"
 evidence = "Compatibility Manifest creatures.unkillable-script; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template static_flags1 bit 0x8, script_name and creature_ai_events.creature_id with creature spawns, counted by query; the Module runs no script that clears the trait."
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_SPLINE_MOVE_SET_RUN_MODE when a creature starts to chase."
+path = "module/src/native/creature.rs"
+symbol = "spline_changed"
+evidence = "creature_world_behavior step step_into_sight; vmangos d9173eca src/game/Movement/MovementPacketSender.cpp"
+
+[[known_gaps]]
+description = "Only proximity aggro has a scenario: patrol and wander movement, casts, melee, leash and evade are not recorded."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "wander_at_waypoint"
+evidence = "creature_world_behavior covers step step_into_sight only; vmangos d9173eca src/game/Objects/Creature.cpp Creature::Update"
 
 [[tests]]
 path = "module/tests/creature_rest.rs"

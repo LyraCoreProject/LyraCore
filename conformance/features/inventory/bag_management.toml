@@ -6,7 +6,7 @@ requests = ["0x010A", "0x010B", "0x010C", "0x010D", "0x010E", "0x010F", "0x0111"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["bag_management"]
 prerequisites = []
 
 [[tests]]
@@ -346,3 +346,9 @@ description = "Eight set bonus spells are Dummy auras (aura 4) that vmangos scri
 path = "module/src/items/set_bonus.rs"
 symbol = "reconcile"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789, 28809 and 28823; src/scripts/spells/spell_paladin.cpp handles 28775, which module/src/spell/cast/judgement.rs follows."
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_OPEN_CONTAINER, which vmangos sends when a bag is equipped."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "bag_management step equip_bag; vmangos d9173eca src/game/Objects/Player.cpp:11552 Player::SendOpenContainer"

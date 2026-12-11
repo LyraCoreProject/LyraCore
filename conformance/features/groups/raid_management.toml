@@ -6,7 +6,7 @@ requests = ["0x028E", "0x027E", "0x0280", "0x028F", "0x0321", "0x0322", "0x02CD"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["raid_management"]
 deliberate_deviations = []
 prerequisites = []
 
@@ -17,6 +17,12 @@ symbol = "WorldSession::HandleGroupRaidConvertOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Not yet compared field by field with raid_management; the implementer measures it with tier 1."
+path = "module/src/native/party.rs"
+symbol = "receive"
+evidence = "raid_management step convert; vmangos d9173eca src/game/Handlers/GroupHandler.cpp:460 HandleGroupRaidConvertOpcode (Opcodes.cpp:750)"
 
 [[tests]]
 path = "module/tests/raid_lockout.rs"

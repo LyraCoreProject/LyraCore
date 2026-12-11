@@ -6,7 +6,7 @@ requests = ["0x0062"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["who_search"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -24,3 +24,9 @@ description = "A who reply that lists 49 Characters shows another total than vma
 path = "crates/lyracore-protocol/src/codec/social.rs"
 symbol = "build_who_response_counted"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MiscHandler.cpp#L218-L222"
+
+[[known_gaps]]
+description = "A CMSG_WHO sent within 1 second of the previous one is dropped. vmangos drops one only while the previous request is still pending."
+path = "module/src/native/social.rs"
+symbol = "receive"
+evidence = "Not exercised by scenario who_search. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:228-231 (ReceivedWhoRequest), reset at line 83."

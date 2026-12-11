@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/item_loot.rs", function = "a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later", rung = "durable_module" },
@@ -105,3 +105,21 @@ description = "A world trap whose template sets stealthed shows to every client.
 path = "module/src/aoi.rs"
 symbol = "sees_object"
 evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::IsVisibleForInState hides a GAMEOBJECT_TYPE_TRAP with trap.stealthed from a unit it IsHostileTo without bit 3 of m_detectInvisibilityMask, and GameObject::IsHostileTo is hostile to every unit for an ownerless object of faction 0. gameobject_template (highest patch) and gameobject (patch_min <= 10) at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 29 type 6 templates set data9, 12 of them the Hunter Traps, and 12 others have spawns, 615 in all."
+
+[[known_gaps]]
+description = "LyraCore does not close a door or button that a Character used after its auto-close time."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "gameobject_world step closes_itself; vmangos d9173eca src/game/Objects/GameObject.cpp:579 GameObject::Update"
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_GAMEOBJECT_DESPAWN_ANIM when a used button resets."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "gameobject_world step closes_itself; vmangos d9173eca src/game/Objects/GameObject.cpp:656 GameObject::Update"
+
+[[known_gaps]]
+description = "A use of an already used button toggles it back; vmangos ignores it."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "gameobject_world step pull_while_used; vmangos d9173eca src/game/Handlers/SpellHandler.cpp HandleGameObjectUseOpcode (Opcodes.cpp:258)"

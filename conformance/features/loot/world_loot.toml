@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["world_loot"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -66,3 +66,9 @@ description = "CONDITION_SPAWN_GUID (52) asks for the source's World Source guid
 path = "module/src/condition.rs"
 symbol = "gameobject_spawn_guid"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
+
+[[known_gaps]]
+description = "Not yet compared field by field with world_loot; the implementer measures it with tier 1."
+path = "module/src/native/loot.rs"
+symbol = "receive"
+evidence = "world_loot steps open_needed, take, release_needed, open_filled; vmangos d9173eca src/game/Handlers/LootHandler.cpp:341 HandleLootOpcode"

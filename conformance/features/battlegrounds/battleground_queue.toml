@@ -6,7 +6,7 @@ requests = ["0x02D3"]
 replies = ["0x02D4"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["battleground_queue"]
 prerequisites = ["The battlegrounds Import Family."]
 
 [vmangos]
@@ -16,6 +16,12 @@ symbol = "WorldSession::HandleBattlefieldStatusOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Not yet compared field by field with battleground_queue; the implementer measures it with tier 1."
+path = "module/src/native/battleground.rs"
+symbol = "receive"
+evidence = "Scenario battleground_queue steps status_idle, join, status_waiting, leave_queue and status_left; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:527 HandleBattlefieldStatusOpcode, :82 HandleBattlemasterJoinOpcode, :361 HandleBattleFieldPortOpcode."
 
 [[deliberate_deviations]]
 id = "invitation_shown_after_login"

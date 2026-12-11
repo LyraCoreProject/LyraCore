@@ -7,7 +7,7 @@ replies = []
 scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["item_controls"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -26,3 +26,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "LyraCore fails CMSG_CREATEITEM, CMSG_CHEAT_SETMONEY, CMSG_GM_CREATE_ITEM_TARGET, CMSG_SET_DURABILITY_CHEAT with a reducer error from its world decoder, where vmangos ignores them. `unavailable::intercept` does not list them and `ClientOpcodeMessage` has no variant for them, so on a live Realm the Native Host ends the World Session (`native-host/src/mod.rs` `serve`)."
+path = "module/src/native/mod.rs"
+symbol = "receive"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/item_controls.toml steps createitem, cheat_setmoney, gm_create_item_target, set_durability_cheat; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:90 CMSG_CREATEITEM, 115 CMSG_CHEAT_SETMONEY, 619 CMSG_GM_CREATE_ITEM_TARGET, 743 CMSG_SET_DURABILITY_CHEAT (no handler); discarded at src/game/Server/WorldSession.cpp:344 WorldSession::QueueBinaryPacket"

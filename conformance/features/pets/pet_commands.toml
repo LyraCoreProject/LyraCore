@@ -6,7 +6,7 @@ requests = ["0x0175", "0x01F0", "0x02EA", "0x02F0", "0x02F3", "0x026B", "0x0279"
 replies = ["0x0138", "0x0179", "0x01DE"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["pet_commands"]
 prerequisites = ["The `pets` Import Family has loaded game_pet_create_spell and game_pet_level_stats; before it a pet knows no spell and a summoned pet keeps its template's level and mana.", "Training points, family passives and what a pet may learn need a `dbc` reimport for the creature family skill lines and the SkillLineAbility training point costs; owner pet Auras, the Stats of each level row and what a Hunter learns from its pet need a `pets` reimport; Beast Training needs a `spell` reimport that imports SPELL_EFFECT_LEARN_PET_SPELL aimed at the caster's pet."]
 
 [vmangos]
@@ -81,7 +81,7 @@ evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc8268
 description = "No pet cast or command sends SMSG_AI_REACTION, SMSG_PET_ACTION_SOUND (a summoned pet's 10 percent chance) or SMSG_PET_ACTION_FEEDBACK. vmangos sends the reaction or sound when a pet casts or takes an attack order, and the feedback for an attack order with nothing to attack, a target that cannot be attacked or no path. FEEDBACK_PET_DEAD for CMSG_PET_CANCEL_AURA is never due, because the Module removes a pet at death."
 path = "module/src/native/pet.rs"
 symbol = "action"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::HandlePetCommand, Unit::SendPetAIReaction, Unit::SendPetTalk and Unit::SendPetActionFeedback"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::HandlePetCommand, Unit::SendPetAIReaction, Unit::SendPetTalk and Unit::SendPetActionFeedback; scenario pet_commands steps attack_owner (opcode 0x02C6) and attack (0x013C)"
 
 [[known_gaps]]
 description = "A pet's spell cooldowns stay on the Shard the pet left: a Transfer carries its owner's game_spell_cd rows only, so on a split Realm the pet arrives with every spell ready. A pet also loses its cooldowns once its owner has another pet out. vmangos saves them for each pet in pet_spell_cooldown and sends them in SMSG_SPELL_COOLDOWN after the pet's CREATE. SMSG_PET_SPELLS lists a running cooldown with no category cooldown."
@@ -101,6 +101,12 @@ description = "A pet's autocast at an enemy follows vmangos PetAI::CanAttack in 
 path = "module/src/creatures/pet_spell.rs"
 symbol = "can_attack"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PetAI.cpp PetAI::UpdateAI and PetAI::CanAttack"
+
+[[known_gaps]]
+description = "No SMSG_SPLINE_SET_WALK_SPEED is sent: ObservedSpeed has run, run back and swim only. vmangos sends run, swim and walk speed when a pet takes an attack order."
+path = "crates/lyracore-protocol/src/codec/movement.rs"
+symbol = "build_spline_speed"
+evidence = "Scenario pet_commands step attack (broadcasts 0x02FE, 0x0300, 0x0301). vmangos d9173eca src/game/Handlers/PetHandler.cpp:35 WorldSession::HandlePetAction."
 
 [[tests]]
 path = "module/tests/pet_spells.rs"

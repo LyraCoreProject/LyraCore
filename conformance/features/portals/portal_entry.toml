@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["portal_entry"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -32,4 +32,10 @@ description = "A portal checks no level: the import does not carry areatrigger_t
 path = "importer/src/world_import.rs"
 symbol = "build_areatrigger_teleport"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 MiscHandler.cpp WorldSession::HandleAreaTriggerOpcode, bLevelCheck."
+
+[[known_gaps]]
+description = "Not yet compared field by field with portal_entry; the implementer measures it with tier 1."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "portal_entry steps below_level, enter. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:622 HandleAreaTriggerOpcode"
 
