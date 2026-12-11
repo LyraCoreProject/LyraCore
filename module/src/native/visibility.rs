@@ -554,9 +554,12 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 super::send_raw_to_character(ctx, new.guid, packet.opcode, packet.body);
             }
         }
-        let sheet = super::view::sheet_stats(new);
-        if super::view::sheet_stats(old) != sheet {
-            let (opcode, body) = codec::build_sheet_stats_values(new.guid, &sheet);
+        if let Some((opcode, body)) = codec::build_sheet_change_values(
+            new.guid,
+            &super::view::sheet_stats(old),
+            &super::view::sheet_stats(new),
+            super::preferences::take_sheet_ammo(new.guid),
+        ) {
             super::send_raw_to_character(ctx, new.guid, opcode, body);
         }
     }

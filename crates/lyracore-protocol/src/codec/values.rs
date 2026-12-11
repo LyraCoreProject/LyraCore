@@ -407,6 +407,25 @@ pub fn build_sheet_stats_values(guid: u64, stats: &SheetStatsValues) -> (u16, Ve
     values(guid, |fields| set_sheet_stats(fields, stats))
 }
 
+/// The owner's sheet update from `old` to `new`, with PLAYER_AMMO_ID when the ammunition choice
+/// caused it. vmangos marks a field for update only when its value changes.
+pub fn build_sheet_change_values(
+    guid: u64,
+    old: &SheetStatsValues,
+    new: &SheetStatsValues,
+    ammo_entry: Option<u32>,
+) -> Option<(u16, Vec<u8>)> {
+    let mut before = UpdateMaskValues::new();
+    set_sheet_stats(&mut before, old);
+    let mut changed = UpdateMaskValues::new();
+    set_sheet_stats(&mut changed, new);
+    changed.retain_changes(&before);
+    if let Some(ammo_entry) = ammo_entry {
+        changed.set_u32(idx::PLAYER_AMMO_ID, ammo_entry);
+    }
+    (!changed.is_empty()).then(|| build_values_update_raw(guid, &changed))
+}
+
 pub fn build_coinage_values(guid: u64, money: u32) -> (u16, Vec<u8>) {
     values(guid, |fields| {
         fields.set_u32(idx::PLAYER_FIELD_COINAGE, money);

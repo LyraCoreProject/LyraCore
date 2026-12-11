@@ -30,6 +30,8 @@ mod gameobject_world;
 mod gossip_world;
 #[path = "conformance/group_loot.rs"]
 mod group_loot;
+#[path = "../../conformance/support/inventory_world.rs"]
+mod inventory_world;
 #[path = "conformance/item_equip.rs"]
 mod item_equip;
 #[path = "conformance/item_learn.rs"]
