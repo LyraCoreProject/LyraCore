@@ -1,5 +1,6 @@
 // Build 5875 opcodes the Module routes or answers by number rather than through a typed message.
 
+pub const CMSG_DISABLE_PVP_CHEAT_OPCODE: u32 = 0x0030;
 pub const CMSG_CHAR_CREATE_OPCODE: u32 = 0x0036;
 pub const CMSG_CHAR_ENUM_OPCODE: u32 = 0x0037;
 pub const CMSG_CHAR_DELETE_OPCODE: u32 = 0x0038;
@@ -28,6 +29,10 @@ pub const CMSG_SKILL_BUY_RANK_OPCODE: u32 = 0x0220;
 pub const CMSG_BATTLEFIELD_JOIN_OPCODE: u32 = 0x023E;
 pub const CMSG_SET_AMMO_OPCODE: u32 = 0x0268;
 pub const CMSG_RESET_FACTION_CHEAT_OPCODE: u32 = 0x0281;
+pub const CMSG_SET_PVP_RANK_CHEAT_OPCODE: u32 = 0x0288;
+pub const CMSG_ADD_PVP_MEDAL_CHEAT_OPCODE: u32 = 0x0289;
+pub const CMSG_DEL_PVP_MEDAL_CHEAT_OPCODE: u32 = 0x028A;
+pub const CMSG_SET_PVP_TITLE_OPCODE: u32 = 0x028B;
 pub const CMSG_MEETINGSTONE_JOIN_OPCODE: u32 = 0x0292;
 pub const CMSG_MEETINGSTONE_LEAVE_OPCODE: u32 = 0x0293;
 pub const CMSG_MEETINGSTONE_INFO_OPCODE: u32 = 0x0296;
