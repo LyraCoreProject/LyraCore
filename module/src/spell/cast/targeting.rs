@@ -3,8 +3,8 @@ use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
     E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_PLACE_TRAP,
-    E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT, E_THREAT, SPELL_FAMILY_POTION,
-    T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT, E_TELEPORT_UNITS, E_THREAT,
+    SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -14,8 +14,9 @@ use crate::game_item_instance;
 use crate::{game_character, game_creature_template, game_world_entity, WorldEntity};
 
 use crate::spell::tables::{
-    game_spell_cone, SPELL_ATTR_DO_NOT_DISPLAY, SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT,
-    SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS, SPELL_ATTR_EX3_ONLY_ON_PLAYER,
+    game_spell_cone, game_spell_target_position, SPELL_ATTR_DO_NOT_DISPLAY,
+    SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT, SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS,
+    SPELL_ATTR_EX3_ONLY_ON_PLAYER,
 };
 use crate::spell::*;
 
@@ -1672,6 +1673,7 @@ pub(crate) fn apply_effect(
         EffectKind::Charge
         | EffectKind::Blink
         | EffectKind::RecallHome
+        | EffectKind::TeleportUnits
         | EffectKind::Dismount
         | EffectKind::KnockBack => {
             apply_reposition_effect(ctx, e, caster_guid, target_guid, points)
@@ -2320,11 +2322,50 @@ fn apply_reposition_effect(
             }
             EffectHit::none()
         }
+        E_TELEPORT_UNITS => {
+            teleport_to_spell_position(ctx, e.spell_id, target_guid);
+            EffectHit::none()
+        }
         E_DISMOUNT => {
             crate::mount::dismount(ctx, target_guid);
             EffectHit::none()
         }
         _ => EffectHit::none(),
+    }
+}
+
+/// vmangos `Spell::EffectTeleportUnits` for TARGET_LOCATION_DATABASE: a Character not in flight
+/// goes to the spell's stored position, with a near teleport on its own map. The stored row has
+/// no facing, so the Character keeps its own, as `recall_to_home` does.
+fn teleport_to_spell_position(ctx: &ReducerContext, spell_id: u32, target_guid: u64) {
+    let Some(to) = ctx
+        .db
+        .game_spell_target_position()
+        .spell_id()
+        .find(spell_id)
+    else {
+        log::info!("spell {spell_id} E_TELEPORT_UNITS has no target position");
+        return;
+    };
+    let Some(unit) = ctx.db.game_world_entity().guid().find(target_guid) else {
+        return;
+    };
+    if !unit.is_player() || crate::taxi::is_in_flight(ctx, target_guid) {
+        return;
+    }
+    let pose = [
+        to.x,
+        to.y,
+        to.z,
+        crate::world::position(ctx, &unit).orientation,
+    ];
+    let moved = if to.map_id == unit.map_id {
+        crate::world::leap(ctx, target_guid, unit.map_id, unit.instance_id, pose)
+    } else {
+        crate::world::teleport(ctx, target_guid, to.map_id, 0, pose)
+    };
+    if let Err(refusal) = moved {
+        log::info!("spell {spell_id} teleport: {target_guid} stays put: {refusal}");
     }
 }
 

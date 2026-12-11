@@ -152,6 +152,11 @@ function = "a_logout_ends_the_casters_ground_areas"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_teleport_spell_moves_its_target_to_the_spells_position_and_keeps_its_facing"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/leave_world.rs"
 function = "a_character_that_logs_out_frees_the_unit_its_single_target_aura_holds"
 rung = "durable_module"
@@ -1502,10 +1507,10 @@ symbol = "fire_self_trigger"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::TriggerSpell casts with casterGUID as the original caster (1570)."
 
 [[known_gaps]]
-description = "SPELL_EFFECT_TELEPORT_UNITS aimed at TARGET_LOCATION_DATABASE (17) does not read the spell's spell_target_position row, because a teleport that is not a Hearthstone's imports as E_SCRIPTED. 137 effects in 137 spells name target 17 in A or B: 3 in A alone, such as Teleport to Blackwing Lair DND, and 134 in B alone, such as the Mage Teleport spells and Teleport: Moonglade. Only a Ground Area reads the position. vmangos teleports the unit there."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::SetTargetMap sets the destination of TARGET_LOCATION_DATABASE from sSpellMgr.GetSpellTargetPosition, and SpellEffects.cpp Spell::EffectTeleportUnits moves the unit to it. instant_effect_to_kind maps effect 5 to E_SCRIPTED; the rows load into game_spell_target_position, which only ground_area::place reads."
+description = "An E_TELEPORT_UNITS effect (Spell.dbc effect 5 with target B 17, 134 effects such as the Mage Teleports and Teleport: Moonglade) moves only a Character, and keeps its facing because game_spell_target_position stores no orientation. vmangos also near-teleports a creature on the position's map and turns the unit to the row's target_orientation. The 3 effects that name target 17 in A alone, such as Teleport to Blackwing Lair DND, still import as E_SCRIPTED and move no one."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "teleport_to_spell_position"
+evidence = "Source reading, not measured. At d9173eca, SpellEffects.cpp Spell::EffectTeleportUnits calls NearTeleportTo for any unit when spell_target_position names its map, and Player::TeleportTo otherwise, with the row's orientation. The Module's row lacks the orientation column; adding it changes a row struct and needs a paired Packages change."
 
 [[known_gaps]]
 description = "A Ground Area picks its units with no contested PvP and no forced reaction, measures its radius to the unit's centre, and takes no SPELLMOD_RADIUS modifier. Its Aura takes the amount that the cast rolled once, with the caster's bonus at the cast, and shows the area's remaining time. vmangos reads contested PvP and forced ranks in GetReactionTo, adds the unit's bounding radius, applies the caster's radius modifiers, rolls each unit's amount when the unit enters, and gives an Aura of an area that is not channelled the spell's full duration. A Character that hides with GM visibility off is not modelled; godmode stands for the Game Master state."

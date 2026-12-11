@@ -73,7 +73,7 @@ use lyracore_shared::spell::taxonomy::{
     T_AREA_ENEMY_AT_CASTER, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY,
     T_CONE_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION,
     T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
-    T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP, E_TELEPORT_UNITS,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -1445,6 +1445,8 @@ fn resolve_effect_kind(
             E_SUMMON_GUARDIANS
         } else if effect_id == 5 && (s.implicit_target_a[i] == 9 || s.implicit_target_b[i] == 9) {
             E_RECALL_HOME
+        } else if effect_id == 5 && s.implicit_target_b[i] == 17 {
+            E_TELEPORT_UNITS
         } else if teaches_caster_pet(effect_id, s.implicit_target_a[i]) {
             // `creatures::pet_training::teach` gives a grimoire's spell to the caster's pet.
             E_SCRIPTED
@@ -1780,6 +1782,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_CHARGE => "E_CHARGE",
         E_BLINK => "E_BLINK",
         E_RECALL_HOME => "E_RECALL_HOME",
+        E_TELEPORT_UNITS => "E_TELEPORT_UNITS",
         E_PERSISTENT_AREA => "E_PERSISTENT_AREA",
         E_OPEN_LOCK => "E_OPEN_LOCK",
         E_CONVERT_RESOURCE => "E_CONVERT_RESOURCE",
@@ -5136,6 +5139,22 @@ pub(crate) mod tests {
         dbc.spells[0].implicit_target_a[0] = 17;
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         assert_eq!(rows.effects[0].kind, E_SCRIPTED);
+    }
+
+    #[test]
+    fn a_teleport_to_a_database_location_imports_as_teleport_units() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 3561,
+            name: "Teleport: Stormwind".into(),
+            effect: [5, 0, 0],
+            implicit_target_a: [1, 0, 0],
+            implicit_target_b: [17, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!(rows.effects[0].kind, E_TELEPORT_UNITS);
+        assert_eq!(rows.effects[0].target, T_SELF);
     }
 
     #[test]

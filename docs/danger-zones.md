@@ -1888,7 +1888,8 @@ client. An area placed before the publish visits each unit inside at its first p
 Reimport the `spell` family. Until then food and drink Auras (Spell.dbc aura 20 and 21) keep their
 `A_MOD_HEALTH_POWER` rows and restore nothing, aura 62 stays inert, and `game_spell.aura_interrupt`
 lacks bits 8 and 9, so no cast ends Prowl, Shadowmeld, Vanish or Feign Death and no hostile spell
-ends an Aura that a hostile action cancels.
+ends an Aura that a hostile action cancels. Teleport spells such as the Mage Teleports keep their
+`E_SCRIPTED` effect and move no one until the reimport gives them `E_TELEPORT_UNITS`.
 
 ## 2. Tooling gotchas
 

@@ -7,9 +7,9 @@ use lyracore_shared::spatial::{grid_cell, grid_cell_id};
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_FLAG, A_IMMUNITY, A_INERT, A_MOD_SPEED, A_MOD_STAT, A_PERIODIC_DAMAGE,
     A_PERIODIC_SELF_TRIGGER, A_PROC_TRIGGER, A_STEALTH, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED,
-    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, P_FLAG, P_SCHOOL_MASK, P_SPEED_KIND, P_STAT_ID,
-    SPEED_MOVE, SPEED_SWING, STAT_STA, T_AREA_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
-    T_GROUND_AREA_AT_TARGET_POSITION, T_SELF, T_TARGET_ENEMY,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_TELEPORT_UNITS, P_FLAG, P_SCHOOL_MASK, P_SPEED_KIND,
+    P_STAT_ID, SPEED_MOVE, SPEED_SWING, STAT_STA, T_AREA_ENEMY, T_GROUND_AREA,
+    T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_SELF, T_TARGET_ENEMY,
 };
 use support::{
     actor, event_rows, fence_subscription, number, refused, subscribe_with_fence, Field, Row,
@@ -71,6 +71,7 @@ const EXPLOSIVE_TRAP_EFFECT_LIKE: u32 = 5_123_425;
 const TRAP_ACTIVATION_PROC: u32 = 5_123_426;
 const TRAP_ACTIVATED: u32 = 5_123_427;
 const BANISH_LIKE: u32 = 5_123_428;
+const TELEPORT_LIKE: u32 = 5_123_429;
 // The Module names Frost Trap Aura by its id, as vmangos's AuraScript does.
 const FROST_TRAP_AURA: u32 = 13_810;
 // vmangos PROC_FLAG_ON_TRAP_ACTIVATION.
@@ -1251,6 +1252,57 @@ fn an_area_at_its_target_position_lands_there_on_the_casters_map_only() {
         (area_x(&shard) - x).abs() < 0.01,
         "a position on another map is not used"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_teleport_spell_moves_its_target_to_the_spells_position_and_keeps_its_facing() {
+    let (shard, _) = stage("teleport-units");
+    let (x, y, z) = position(&shard, CHARACTER);
+    let pose = |shard: &Standalone| {
+        shard
+            .query_rows(&format!(
+                "SELECT map_id, x, orientation FROM game_world_entity WHERE guid = {CHARACTER}"
+            ))
+            .remove(0)
+    };
+    let before = pose(&shard);
+    let map_id: u32 = number(&before, "map_id");
+    insert_spell(
+        &shard,
+        TELEPORT_LIKE,
+        &[("is_negative", &false)],
+        &[("kind", &E_TELEPORT_UNITS), ("target", &T_SELF)],
+    );
+    let place = |map_id: u32| {
+        shard.assert_sql(&format!(
+            "DELETE FROM game_spell_target_position WHERE spell_id = {TELEPORT_LIKE}"
+        ));
+        shard.insert_row(
+            "game_spell_target_position",
+            &[
+                ("spell_id", &TELEPORT_LIKE),
+                ("map_id", &map_id),
+                ("x", &(x + 30.0)),
+                ("y", &y),
+                ("z", &z),
+            ],
+        );
+    };
+
+    place(map_id);
+    cast_area(&shard, TELEPORT_LIKE);
+    let after = pose(&shard);
+    assert!(
+        (number::<f32>(&after, "x") - (x + 30.0)).abs() < 0.01,
+        "vmangos EffectTeleportUnits moves the unit to spell_target_position: {after:?}"
+    );
+    assert_eq!(after["orientation"], before["orientation"]);
+
+    let other_map: u32 = OTHER_MAP.parse().unwrap();
+    place(other_map);
+    cast_area(&shard, TELEPORT_LIKE);
+    assert_eq!(number::<u32>(&pose(&shard), "map_id"), other_map);
 }
 
 #[test]

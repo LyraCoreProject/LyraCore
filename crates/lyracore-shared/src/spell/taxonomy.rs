@@ -159,6 +159,9 @@ effect_kinds! {
     E_PLACE_TRAP => PlaceTrap = 0x36,
     // Spell.dbc effect 103: p0 is the faction whose standing the points change on a Character.
     E_REPUTATION => Reputation = 0x37,
+    // Spell.dbc effect 5 with TARGET_LOCATION_DATABASE (17) as target B: the target goes to the
+    // spell's `game_spell_target_position` row.
+    E_TELEPORT_UNITS => TeleportUnits = 0x38,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -374,6 +377,7 @@ mod tests {
         assert_eq!(E_QUEST_COMPLETE, 0x35);
         assert_eq!(E_PLACE_TRAP, 0x36);
         assert_eq!(E_REPUTATION, 0x37);
+        assert_eq!(E_TELEPORT_UNITS, 0x38);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

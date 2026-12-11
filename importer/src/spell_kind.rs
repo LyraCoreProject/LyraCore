@@ -251,6 +251,8 @@ pub fn supported_effect(name: &str, slot: &EffectSlot) -> bool {
         aura_mod_to_kind(aura)
     } else if slot.effect == 5 && (slot.target_a == 9 || slot.target_b == 9) {
         E_RECALL_HOME
+    } else if slot.effect == 5 && slot.target_b == 17 {
+        E_TELEPORT_UNITS
     } else {
         instant_effect_to_kind(slot.effect)
     };

@@ -1235,7 +1235,9 @@ place of their `spell_cone` rows. It is private. The `spellmeta` dump family loa
 
 `game_spell_target_position` (`module/src/spell/tables.rs`) carries the vmangos
 `spell_target_position` row: the map and point of a spell aimed at TARGET_LOCATION_DATABASE (17).
-Only a [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` reads it. It is private.
+A [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` is placed there, and an
+`E_TELEPORT_UNITS` effect (Spell.dbc effect 5 with target B 17, such as a Mage Teleport) sends a
+Character target there. That Character keeps its facing, because the row has no orientation. It is private.
 The `spellmeta` dump family loads it, and packages cannot claim it.
 
 `game_spell_threat` (`module/src/spell/tables.rs`) carries the vmangos `spell_threat` row: a spell's flat
