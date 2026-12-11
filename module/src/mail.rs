@@ -93,6 +93,9 @@ pub struct Mail {
     pub deliver_micros: i64,
     #[default(0u32)]
     pub item_text_id: u32,
+    // When reading shortened the letter's life it ends here; 0 keeps the life from arrival.
+    #[default(0i64)]
+    pub read_expires_micros: i64,
 }
 /// The `game_item_dynflags` state of the Item a Mail carries; no row means none.
 #[table(accessor = game_mail_dynflags)]
@@ -376,6 +379,7 @@ pub(crate) fn insert_letter(ctx: &ReducerContext, letter: Letter) -> u64 {
             item_soulbound: letter.item.soulbound,
             random_property_id: letter.item.random_property_id,
             item_text_id: letter.item.item_text_id,
+            read_expires_micros: 0,
             money: letter.money,
             cod: letter.cod,
             was_read: false,
@@ -447,6 +451,7 @@ pub(crate) fn reserve_text_id(ctx: &ReducerContext) -> Result<u32, String> {
             mail_template_id: 0,
             deliver_micros: 0,
             item_text_id: 0,
+            read_expires_micros: 0,
         },
     );
     ctx.db.game_mail().id().delete(row.id);
@@ -711,11 +716,26 @@ pub(crate) fn apply_mark_read(
     let row = delivered_mail(ctx, mail_id)
         .filter(|m| m.recipient_guid == recipient_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_YOUR_MAIL.to_string())?;
-    if !row.was_read {
-        ctx.db.game_mail().id().update(Mail {
+    let read_secs = crate::time::now(ctx)
+        .to_micros_since_unix_epoch()
+        .div_euclid(1_000_000);
+    let shortened =
+        lyracore_shared::mail::read_expires_at_secs(read_secs).saturating_mul(1_000_000);
+    let shortens = shortened < crate::mail_timer::expires_at(&row).to_micros_since_unix_epoch();
+    if !row.was_read || shortens {
+        let row = Mail {
             was_read: true,
+            read_expires_micros: if shortens {
+                shortened
+            } else {
+                row.read_expires_micros
+            },
             ..row
-        });
+        };
+        ctx.db.game_mail().id().update(row.clone());
+        if shortens {
+            crate::mail_timer::arm_next(ctx, &row);
+        }
     }
     Ok(())
 }
@@ -854,6 +874,7 @@ pub(crate) fn returned(row: Mail, arrives: Timestamp) -> Mail {
         cod: 0,
         check_flags: CHECK_MASK_RETURNED,
         deliver_micros: arrives.to_micros_since_unix_epoch(),
+        read_expires_micros: 0,
         ..row
     }
 }
@@ -1014,6 +1035,7 @@ mod tests {
             mail_template_id: 0,
             deliver_micros: 0,
             item_text_id: 0,
+            read_expires_micros: 0,
         }
     }
 

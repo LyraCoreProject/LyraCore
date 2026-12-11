@@ -1070,6 +1070,7 @@ fn fixture_mail(
         mail_template_id: 0,
         deliver_micros: 0,
         item_text_id: 0,
+        read_expires_micros: 0,
     }
 }
 

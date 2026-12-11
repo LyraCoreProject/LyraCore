@@ -333,6 +333,7 @@ fn view(ctx: &ReducerContext, mail: core::Mail) -> codec::MailView {
             .deliver_micros
             .saturating_add(999_999)
             .div_euclid(1_000_000),
+        read_expires_secs: mail.read_expires_micros.div_euclid(1_000_000),
     }
 }
 

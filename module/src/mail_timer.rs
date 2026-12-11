@@ -28,7 +28,7 @@ pub struct MailArrival {
 }
 
 pub(crate) fn expires_at(mail: &Mail) -> Timestamp {
-    let secs = lyracore_shared::mail::expires_at_secs(
+    let secs = lyracore_shared::mail::remaining_expires_at_secs(
         mail.created_at
             .to_micros_since_unix_epoch()
             .div_euclid(MICROS_PER_SEC),
@@ -36,6 +36,7 @@ pub(crate) fn expires_at(mail: &Mail) -> Timestamp {
             .saturating_add(MICROS_PER_SEC - 1)
             .div_euclid(MICROS_PER_SEC),
         mail.cod,
+        mail.read_expires_micros.div_euclid(MICROS_PER_SEC),
     );
     Timestamp::from_micros_since_unix_epoch(secs.saturating_mul(MICROS_PER_SEC))
 }
@@ -250,6 +251,7 @@ mod tests {
             mail_template_id: 0,
             deliver_micros: 0,
             item_text_id: 0,
+            read_expires_micros: 0,
         }
     }
 
