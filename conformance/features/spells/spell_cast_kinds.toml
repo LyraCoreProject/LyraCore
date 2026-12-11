@@ -1375,3 +1375,99 @@ description = "The struck totem (13838, creature type 11) sends SMSG_MONSTER_MOV
 path = "module/src/native/creature.rs"
 symbol = "spline_changed"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/traces/spell_cast_channel.json"
+
+[[known_gaps]]
+description = "Spell effect 87 (SPELL_EFFECT_SUMMON_TOTEM_SLOT1) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Searing Totem, summons no totem."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:147 maps it to Spell::EffectSummonTotem (:4923)."
+
+[[known_gaps]]
+description = "Spell effect 88 (SPELL_EFFECT_SUMMON_TOTEM_SLOT2) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Stoneclaw Totem, summons no totem."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:148 maps it to Spell::EffectSummonTotem (:4923)."
+
+[[known_gaps]]
+description = "Spell effect 89 (SPELL_EFFECT_SUMMON_TOTEM_SLOT3) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Healing Stream Totem, summons no totem."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:149 maps it to Spell::EffectSummonTotem (:4923)."
+
+[[known_gaps]]
+description = "Spell effect 90 (SPELL_EFFECT_SUMMON_TOTEM_SLOT4) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Windfury Totem, summons no totem."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:150 maps it to Spell::EffectSummonTotem (:4923)."
+
+[[known_gaps]]
+description = "Spell effect 9 (SPELL_EFFECT_HEALTH_LEECH) has no Module kind: the importer keeps it E_SCRIPTED, so Death Coil neither damages nor heals its caster."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:69 maps it to Spell::EffectHealthLeech (:1852)."
+
+[[known_gaps]]
+description = "Spell effect 79 (SPELL_EFFECT_SANCTUARY) has no Module kind: the importer keeps it E_SCRIPTED, so Vanish and Divine Intervention neither interrupt the casts and attacks on their target nor drop it from combat."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:139 maps it to Spell::EffectSanctuary (:4574)."
+
+[[known_gaps]]
+description = "Spell effect 72 (SPELL_EFFECT_ADD_FARSIGHT) has no Module kind: the importer keeps it E_SCRIPTED, so Far Sight and Eagle Eye move no Character's view."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:132 maps it to Spell::EffectAddFarsight (:2663)."
+
+[[known_gaps]]
+description = "Spell effect 1 (SPELL_EFFECT_INSTAKILL) has no Module kind: the importer keeps it E_SCRIPTED, so Divine Intervention does not kill its caster."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:61 maps it to Spell::EffectInstaKill (:268)."
+
+[[known_gaps]]
+description = "Spell effect 73 (SPELL_EFFECT_SUMMON_POSSESSED) has no Module kind: the importer keeps it E_SCRIPTED, so Eye of Kilrogg summons no eye for its caster to possess."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:133 maps it to Spell::EffectSummonPossessed (:2916)."
+
+[[known_gaps]]
+description = "Aura type 74 (SPELL_AURA_REFLECT_SPELLS_SCHOOL) imports as A_INERT, so Fire Ward and Frost Ward never reflect a spell of their school."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:139 maps it to Aura::HandleReflectSpellsSchool (:5422); src/game/Objects/SpellCaster.cpp SpellCaster::SpellHitResult reads it."
+
+[[known_gaps]]
+description = "Aura type 118 (SPELL_AURA_MOD_HEALING_PCT) imports as A_INERT, so Hex of Weakness does not reduce the healing its target receives."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:183 (Aura::HandleNoImmediateEffect); src/game/Objects/Unit.cpp Unit::SpellHealingBonusTaken reads it."
+
+[[known_gaps]]
+description = "Aura type 113 (SPELL_AURA_MOD_RANGED_DAMAGE_TAKEN) imports as A_INERT, so Elune's Grace does not reduce the ranged damage its target takes."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:178 (Aura::HandleNoImmediateEffect); src/game/Objects/Unit.cpp Unit::MeleeDamageBonusTaken reads it."
+
+[[known_gaps]]
+description = "Aura type 153 (SPELL_AURA_SPLIT_DAMAGE_FLAT) imports as A_INERT, so Blessing of Sacrifice moves no damage from its target to the Paladin."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:218 (Aura::HandleNoImmediateEffect); src/game/Objects/Unit.cpp Unit::CalculateDamageAbsorbAndResist reads it."
+
+[[known_gaps]]
+description = "Aura type 117 (SPELL_AURA_MOD_MECHANIC_RESISTANCE) imports as A_INERT, so Concentration Aura gives no chance to resist interrupting mechanics."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:182 (Aura::HandleNoImmediateEffect); src/game/Objects/SpellCaster.cpp SpellCaster::RollMeleeOutcomeAgainst and src/game/Objects/Unit.cpp Unit::IsEffectResist read it."
+
+[[known_gaps]]
+description = "Aura type 121 (SPELL_AURA_EMPATHY) imports as A_INERT, so Beast Lore shows its caster nothing about the beast."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:186 maps it to Aura::HandleAuraEmpathy (:5599)."
+
+[[known_gaps]]
+description = "Implicit target 23 (TARGET_GAMEOBJECT) has no Module target: the importer resolves it to T_SCRIPTED, so Disarm Trap selects no trap."
+path = "importer/src/spell.rs"
+symbol = "resolve_target"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/Spell.cpp:2619, case TARGET_GAMEOBJECT in Spell::SetTargetMap."

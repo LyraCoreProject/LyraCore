@@ -117,12 +117,6 @@ symbol = "item_fields"
 evidence = "operator_content/items.rs keeps the spellcharges, required_spell and required_honor_rank columns and a create sets them to zero; the Package Delta item schema in crates/lyracore-package-delta/src/schema.rs has none of them."
 
 [[known_gaps]]
-description = "LyraCore refuses an item above the Character's level as ItemNotUsable, where vmangos sends SMSG_INVENTORY_CHANGE_FAILURE reason 1 with the required level. Seen by reading, not yet run."
-path = "module/src/items/ops.rs"
-symbol = "apply_item_use_on"
-evidence = "item_use step too_low; vmangos d9173eca src/game/Objects/Player.cpp:11533 Player::SendEquipError"
-
-[[known_gaps]]
 description = "Not yet compared field by field with item_use; the implementer measures it with tier 1."
 path = "module/src/native/inventory.rs"
 symbol = "receive"
