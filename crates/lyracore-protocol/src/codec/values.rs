@@ -88,7 +88,27 @@ pub fn build_combo_points_values(
 ) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     mask.set_u64(idx::PLAYER_FIELD_COMBO_TARGET, target_guid);
-    super::honor::set_player_field_bytes(&mut mask, points, action_bars, highest_honor_rank);
+    super::honor::set_player_field_bytes(&mut mask, 0, points, action_bars, highest_honor_rank);
+    build_values_update_raw(guid, &mask)
+}
+
+/// PLAYER_FIELD_BYTES with vmangos `PLAYER_FIELD_BYTE_LOGGING_OUT` set or cleared.
+pub fn build_logging_out_values(
+    guid: u64,
+    logging_out: bool,
+    combo_points: u8,
+    action_bars: u8,
+    highest_honor_rank: u8,
+) -> (u16, Vec<u8>) {
+    const LOGGING_OUT: u8 = 0x04;
+    let mut mask = UpdateMaskValues::new();
+    super::honor::set_player_field_bytes(
+        &mut mask,
+        if logging_out { LOGGING_OUT } else { 0 },
+        combo_points,
+        action_bars,
+        highest_honor_rank,
+    );
     build_values_update_raw(guid, &mask)
 }
 

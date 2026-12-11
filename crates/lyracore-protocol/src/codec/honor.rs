@@ -31,17 +31,18 @@ impl HonorView {
     }
 }
 
-/// PLAYER_FIELD_BYTES is one word: byte 1 the combo points, byte 2 the action bar toggles, byte 3
-/// the highest Honor Rank.
+/// PLAYER_FIELD_BYTES is one word: byte 0 the flags, byte 1 the combo points, byte 2 the action
+/// bar toggles, byte 3 the highest Honor Rank.
 pub(super) fn set_player_field_bytes(
     fields: &mut UpdateMaskValues,
+    flags: u8,
     combo_points: u8,
     action_bars: u8,
     highest_honor_rank: u8,
 ) {
     fields.set_bytes(
         idx::PLAYER_FIELD_BYTES,
-        0,
+        flags,
         combo_points,
         action_bars,
         highest_honor_rank,
@@ -49,7 +50,13 @@ pub(super) fn set_player_field_bytes(
 }
 
 fn set_honor(fields: &mut UpdateMaskValues, honor: &HonorView, combo_points: u8) {
-    set_player_field_bytes(fields, combo_points, honor.action_bars, honor.highest_rank);
+    set_player_field_bytes(
+        fields,
+        0,
+        combo_points,
+        honor.action_bars,
+        honor.highest_rank,
+    );
     fields
         .set_u32(idx::PLAYER_FIELD_SESSION_KILLS, honor.session_kills())
         .set_u32(

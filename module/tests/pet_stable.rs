@@ -339,8 +339,9 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
     assert_eq!(stable.results(CMSG_STABLE_PET, None), [SUCCESS_STABLE]);
 
     // A Character in combat cannot log out, and the tamed creature may have engaged the Hunter.
+    // Resting, the logout is instant.
     stable.shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET combat_until_ms = 0 WHERE guid = {}",
+        "UPDATE game_world_entity SET combat_until_ms = 0, player_flags = 32 WHERE guid = {}",
         stable.hunter
     ));
     let logout = send(&mut stable.wire, CMSG_LOGOUT_REQUEST, Vec::new());
