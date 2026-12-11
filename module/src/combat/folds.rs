@@ -676,7 +676,7 @@ pub(crate) fn ranged_values(
     unit: &WorldEntity,
     weapon: Option<(u32, u32, u32, u8)>,
 ) -> (i32, f32, f32) {
-    let (attack_power_base, min, max) = ranged_sheet_values(
+    ranged_sheet_values(
         unit.class(),
         crate::form::combat_profile(ctx, unit.guid),
         crate::modifiers::effective_stat(ctx, unit, crate::spell::STAT_AGI),
@@ -684,9 +684,8 @@ pub(crate) fn ranged_values(
         weapon,
         ranged_attack_power_bonus(ctx, unit),
         ranged_attack_power_multiplier(ctx, unit),
-    );
-    let ammunition = chosen_ammunition_damage(ctx, unit.guid, weapon);
-    (attack_power_base, min + ammunition, max + ammunition)
+        chosen_ammunition_damage(ctx, unit.guid, weapon),
+    )
 }
 
 // vmangos _ApplyAmmoBonuses reads the choice, not a stack, so a stack's last shot keeps it.
