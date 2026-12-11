@@ -34,6 +34,11 @@ fn is_obsolete(opcode: u32) -> bool {
         opcode,
         CMSG_WORLD_TELEPORT_OPCODE
             | CMSG_ZONE_MAP_OPCODE
+            | CMSG_TAXICLEARALLNODES_OPCODE
+            | CMSG_TAXIENABLEALLNODES_OPCODE
+            | CMSG_TAXISHOWNODES_OPCODE
+            | CMSG_TAXICLEARNODE_OPCODE
+            | CMSG_TAXIENABLENODE_OPCODE
             | CMSG_PETGODMODE_OPCODE
             | CMSG_UNDRESSPLAYER_OPCODE
             | CMSG_PET_LEVEL_CHEAT_OPCODE
