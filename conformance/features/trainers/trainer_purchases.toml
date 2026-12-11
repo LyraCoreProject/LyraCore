@@ -42,31 +42,7 @@ symbol = "WorldSession::HandleTrainerListOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "A trainer casts nothing at a purchase, so no client sees a cast. vmangos casts the offered spell from the trainer at the buyer, or from the buyer when its SpellVisual is 222: of the 1815 offered wrapper spells, 1806 have SpellVisual 107 and 9 have 222."
-path = "module/src/trainer.rs"
-symbol = "apply_trainer_buy"
-evidence = "vmangos WorldSession::HandleTrainerBuySpellOpcode at d9173eca3ea08dd985c52dabbcc826898d1d0b77; npc_trainer, npc_trainer_template and spell_template at build 5875 in the pinned World Source."
-
-[[known_gaps]]
-description = "A purchase casts no spell here: vmangos has the trainer cast the offered wrapper at the Character, which sends SMSG_SPELL_START and SMSG_SPELL_GO before the spell is learned."
-path = "module/src/trainer.rs"
-symbol = "apply_trainer_buy"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp"
-
-[[known_gaps]]
-description = "A buy from a class trainer of another class answers only SMSG_TRAINER_BUY_FAILED here; vmangos also sends the class refusal gossip menu (text 1635 for a Paladin trainer)."
-path = "module/src/trainer.rs"
-symbol = "validate_trainer_interaction"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/NPCHandler.cpp"
-
-[[known_gaps]]
 description = "A newly learned skill line takes LyraCore's next skill slot. vmangos puts Fury (256) in slot 13 after buy_exact; the slot is only the next free one, not a game rule, so the difference is in slot position, not in the skill."
 path = "crates/lyracore-protocol/src/codec/entity.rs"
 symbol = "skill_slot_layout"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"
-
-[[known_gaps]]
-description = "Every learned spell sends both SMSG_SET_PROFICIENCY packets here, so a trainer purchase of Rend or Battle Shout sends them; vmangos sends SMSG_SET_PROFICIENCY only when the learned spell is a weapon or armor proficiency."
-path = "module/src/native/book.rs"
-symbol = "proficiency"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/trainer_purchases.toml"
