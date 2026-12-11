@@ -38,6 +38,7 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_PETGODMODE_OPCODE
             | CMSG_UNDRESSPLAYER_OPCODE
             | CMSG_PET_LEVEL_CHEAT_OPCODE
+            | CMSG_MEETINGSTONE_CHEAT_OPCODE
             | CMSG_GAMETIME_SET_OPCODE
             | CMSG_GAMESPEED_SET_OPCODE
             | CMSG_SERVERTIME_OPCODE
