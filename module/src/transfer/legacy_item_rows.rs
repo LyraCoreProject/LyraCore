@@ -324,6 +324,7 @@ impl From<MailHeaderMail> for Mail {
             mail_template_id: row.mail_template_id,
             deliver_micros: row.deliver_micros,
             item_text_id: 0,
+            read_expires_micros: 0,
         }
     }
 }
