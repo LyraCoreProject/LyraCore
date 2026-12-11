@@ -138,6 +138,9 @@ pub(super) fn receive(
                 },
             )
             .map_err(|refusal| {
+                if true {
+                    panic!("diag sell refusal: {refusal:?}");
+                }
                 Rollback::reply(
                     command(
                         0,

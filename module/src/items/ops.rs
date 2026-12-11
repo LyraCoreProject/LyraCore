@@ -675,6 +675,9 @@ pub(crate) fn apply_item_use_on(
             R::BadTargets if item_target.is_some() => cast_result,
             _ => detail.item_refusal.unwrap_or(ItemRefusal::NotRightNow),
         };
+        if true {
+            panic!("diag use refusal: {detail} / {refusal:?}");
+        }
         refuse(refusal, detail)
     })
 }
