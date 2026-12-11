@@ -638,6 +638,45 @@ pub(crate) fn trainer_price_modifier(
     )
 }
 
+/// vmangos `HandleTrainerBuySpellOpcode`: the trainer casts the offered spell at the buyer, or the
+/// buyer casts it for the offers with this SpellVisual.
+fn cast_offer(ctx: &ReducerContext, trainer: u64, buyer: u64, spell: u32) {
+    const SELF_CAST_VISUAL: u32 = 222;
+    let self_cast = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(spell)
+        .is_some_and(|spell| spell.visual_id == SELF_CAST_VISUAL);
+    let caster = if self_cast { buyer } else { trainer };
+    crate::native::spell::instant_cast(ctx, caster, spell, buyer);
+}
+
+/// The npc_text a class or pet trainer shows, instead of serving, a Character it does not teach.
+pub(crate) fn turn_away_text(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    trainer_guid: u64,
+) -> Option<u32> {
+    let trainer = crate::npc_interaction::serving_npc(
+        ctx,
+        caster,
+        trainer_guid,
+        crate::npc_interaction::NpcService::Trainer,
+    )
+    .ok()?;
+    let template = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(trainer.entry)?;
+    lyracore_shared::trainer::turn_away_text(
+        caster.class(),
+        template.trainer_type,
+        template.trainer_class,
+    )
+}
+
 pub(crate) fn apply_trainer_buy(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -741,6 +780,7 @@ pub(crate) fn apply_trainer_buy(
     caster.update(ctx);
     // vmangos dismounts a buyer; after the money write, whose row snapshot is still mounted.
     crate::mount::dismount(ctx, caster_guid);
+    cast_offer(ctx, trainer.guid, caster_guid, spell_id);
     match grant {
         BuyGrant::Profession(line, cap) => {
             crate::skill::learn_profession(ctx, caster_guid, line, cap as u16);

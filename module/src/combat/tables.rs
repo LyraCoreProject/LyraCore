@@ -149,7 +149,9 @@ fn ranged_attack_power_for(class: u8, profile: CombatProfile, agility: u32, leve
     raw as i32 - 10
 }
 
-/// The signed ranged attack power base of any Character, and the ranged weapon's damage.
+/// The signed ranged attack power base of any Character, and the ranged weapon's damage with the
+/// attack power and `ammunition` damage over its delay.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn ranged_sheet_values(
     class: u8,
     profile: CombatProfile,
@@ -158,6 +160,7 @@ pub(crate) fn ranged_sheet_values(
     weapon: Option<(u32, u32, u32, u8)>,
     bonus: i32,
     multiplier: f32,
+    ammunition: f32,
 ) -> (i32, f32, f32) {
     use crate::items::weapon_subclass as ws;
 
@@ -168,7 +171,12 @@ pub(crate) fn ranged_sheet_values(
     if matches!(subclass, ws::BOW | ws::GUN | ws::CROSSBOW | ws::THROWN) {
         let attack_power = total_attack_power(base, bonus, multiplier);
         let bonus = attack_power / AP_PER_DPS as f32 * (delay_ms as f32 / 1000.0);
-        (base, dmg_min as f32 + bonus, dmg_max as f32 + bonus)
+        // vmangos adds the ammunition to the weapon's damage first; in f32 the order is visible.
+        (
+            base,
+            dmg_min as f32 + ammunition + bonus,
+            dmg_max as f32 + ammunition + bonus,
+        )
     } else {
         (base, dmg_min as f32, dmg_max as f32)
     }
@@ -651,6 +659,7 @@ mod tests {
                 10,
                 Some((8, 12, 2800, crate::items::weapon_subclass::BOW)),
                 0,
+                0.0,
                 0.0
             ),
             (50, 18.0, 22.0)
@@ -668,7 +677,8 @@ mod tests {
     #[test]
     fn a_character_without_a_launcher_still_has_a_ranged_attack_power_base() {
         // vmangos UpdateAttackPowerAndDamage(true) checks no weapon: a Mage's base is Agility - 10.
-        let none = |agility| ranged_sheet_values(CLASS_MAGE, WEAPON, agility, 10, None, 0, 0.0);
+        let none =
+            |agility| ranged_sheet_values(CLASS_MAGE, WEAPON, agility, 10, None, 0, 0.0, 0.0);
         assert_eq!(none(25), (15, 0.0, 0.0));
         assert_eq!(none(5), (-5, 0.0, 0.0));
     }
@@ -677,7 +687,7 @@ mod tests {
     fn the_ranged_multiplier_scales_launcher_damage() {
         // Hunter base 50 * 1.5 = 75 AP over the 2.8 s bow adds 15.
         let bow = Some((8, 12, 2800, crate::items::weapon_subclass::BOW));
-        let (ap, min, max) = ranged_sheet_values(3, WEAPON, 20, 10, bow, 0, 0.5);
+        let (ap, min, max) = ranged_sheet_values(3, WEAPON, 20, 10, bow, 0, 0.5, 0.0);
         assert_eq!(ap, 50);
         assert!((min - 23.0).abs() < 0.0001 && (max - 27.0).abs() < 0.0001);
     }
@@ -692,6 +702,7 @@ mod tests {
                 1,
                 Some((10, 10, 14000, crate::items::weapon_subclass::THROWN)),
                 16,
+                0.0,
                 0.0
             ),
             (-9, 17.0, 17.0),
@@ -709,6 +720,7 @@ mod tests {
                 60,
                 Some((23, 43, 1800, crate::items::weapon_subclass::THROWN)),
                 16,
+                0.0,
                 0.0,
             );
             let (expected_ap, expected_min, expected_max) = if class == 3 {
@@ -732,6 +744,7 @@ mod tests {
                 60,
                 Some((8, 12, 2800, crate::items::weapon_subclass::WAND)),
                 16,
+                0.0,
                 0.0
             ),
             (120, 8.0, 12.0)

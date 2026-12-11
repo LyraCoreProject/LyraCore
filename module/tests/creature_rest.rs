@@ -893,6 +893,7 @@ fn a_transformed_creature_takes_the_templates_equipment_and_extents_until_the_au
             ("display_id", &TRANSFORM_DISPLAY),
             ("combat_reach", &FORM_REACH_YD),
             ("display_scale", &1.0),
+            ("bounding_radius", &0.389),
         ],
     );
     shard.insert_row(

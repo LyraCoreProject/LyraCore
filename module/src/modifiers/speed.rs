@@ -1,7 +1,7 @@
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_MOD_SPEED, A_MOUNTED, M_POLY, M_ROOT, M_STUN, SPEED_EVERY_SWING, SPEED_MOUNTED,
-    SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING, SPEED_SWIM,
-    SPEED_SWING,
+    A_CONTROL, A_MOD_SPEED, A_MOUNTED, M_POLY, M_ROOT, M_STUN, SPEED_AMMO_SWING, SPEED_EVERY_SWING,
+    SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK, SPEED_RANGED_SWING,
+    SPEED_SWIM, SPEED_SWING,
 };
 use spacetimedb::ReducerContext;
 
@@ -17,10 +17,17 @@ pub(crate) fn swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) -> Vec<
 
 /// The percent of each ranged swing speed Aura, haste positive and slow negative.
 pub(crate) fn ranged_swing_speed_percents(ctx: &ReducerContext, unit_guid: u64) -> Vec<i32> {
-    speed_percents(
-        aura_amounts(ctx, unit_guid),
-        &[SPEED_RANGED_SWING, SPEED_EVERY_SWING],
-    )
+    // vmangos `Aura::HandleRangedAmmoHaste`: only a Character whose ranged weapon takes ammo.
+    let takes_ammo =
+        crate::combat::equipped_ranged_weapon(ctx, unit_guid).is_some_and(|(.., subclass)| {
+            use lyracore_shared::item::weapon_subclass::{BOW, CROSSBOW, GUN};
+            matches!(subclass, BOW | CROSSBOW | GUN)
+        });
+    let mut kinds = vec![SPEED_RANGED_SWING, SPEED_EVERY_SWING];
+    if takes_ammo {
+        kinds.push(SPEED_AMMO_SWING);
+    }
+    speed_percents(aura_amounts(ctx, unit_guid), &kinds)
 }
 
 fn speed_percents(auras: impl IntoIterator<Item = AuraAmount>, speed_kinds: &[u8]) -> Vec<i32> {
@@ -77,9 +84,14 @@ pub(crate) fn holds_in_place(kind: u8, parameter: i32) -> bool {
 
 pub(crate) fn moves_swing_speed(kind: u8, parameter: i32) -> bool {
     kind == A_MOD_SPEED
-        && [SPEED_SWING, SPEED_RANGED_SWING, SPEED_EVERY_SWING]
-            .into_iter()
-            .any(|speed| parameter == i32::from(speed))
+        && [
+            SPEED_SWING,
+            SPEED_RANGED_SWING,
+            SPEED_EVERY_SWING,
+            SPEED_AMMO_SWING,
+        ]
+        .into_iter()
+        .any(|speed| parameter == i32::from(speed))
 }
 
 pub(crate) fn moves_run_speed(kind: u8, parameter: i32) -> bool {

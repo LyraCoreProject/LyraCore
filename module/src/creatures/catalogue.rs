@@ -175,13 +175,16 @@ pub struct CreatureEquipment {
     pub ranged: u32,
 }
 
-/// A display's combat reach in yards, measured at `display_scale`, its CreatureDisplayInfo.dbc scale.
+/// A display's combat reach and bounding radius in yards, measured at `display_scale`, its
+/// CreatureDisplayInfo.dbc scale.
 #[table(accessor = game_display_combat_reach, public)]
 pub struct DisplayCombatReach {
     #[primary_key]
     pub display_id: u32,
     pub combat_reach: f32,
     pub display_scale: f32,
+    #[default(0.389f32)]
+    pub bounding_radius: f32,
 }
 
 crate::outside_table_catalog!(

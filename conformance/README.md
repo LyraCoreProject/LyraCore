@@ -581,6 +581,10 @@ conditions and NPC text as `world_import_gossip.rs` and `conditions.rs`, trainer
 spell headers and effects as `spell.rs`. Fixture rows that need a key of their own use ids from
 900000 (9000001 for the loot row).
 
+The Reference Server keeps vmangos's default `GameType = 1`, a PvP Realm, so GM Island, which no
+team controls, flags a Character. The corpse seed makes the Realm a PvP Realm and puts that area
+under the looter, so the compared unit flags carry the PvP flag.
+
 The corpse loot and spell cast scenarios compare the Character's own fields, so their Characters
 start with the vmangos start outfit, as an import gives them: the corpse looter from
 `support/character_world.rs`, and the priest and warlock from start item rows in
@@ -606,6 +610,17 @@ The seeds are smaller than an import, and each omission is inert for its scenari
   refuses a Character of another class before the list or a purchase reads any offer.
 
 These are approved tier 1 fixtures, not imported world data or gameplay changes.
+
+
+## Loot and quest scenario data
+
+Tier 1 seeds `quest_progress` and `quest_sharing` from `support/barrens_quest_world.rs`. Numeric
+values come from the read-only World Source snapshot at database commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70` and the 1.12 client DBCs (areas, faction templates,
+reputation index), converted as the importer converts them. All quest, area, creature and item names
+and text are fixture-authored. Creature combat values are inert placeholders. The terrain under The
+Forgotten Pools is one flat cell, so that the Character's login discovers the area as it does on the
+Reference Server.
 
 ## Inventory, trade and auction data
 

@@ -13,7 +13,7 @@ pub(crate) use outcome::{
     cast_readiness, pending_cast, request_cast, CastFinish, CastGateRefusal, CastHandle,
     CastRefusal, CastRefusalKind, CastRefusalReason, CastStart,
 };
-pub(crate) use presentation::recompute_display;
+pub(crate) use presentation::{native_character_scale, recompute_display};
 pub(crate) mod bonuses;
 mod control;
 mod effects;

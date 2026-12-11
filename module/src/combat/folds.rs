@@ -420,7 +420,14 @@ pub(crate) fn swing_range_ctx(ctx: &ReducerContext, attacker: &WorldEntity) -> (
 }
 
 fn melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -> (u32, u32) {
-    let (min, max) = base_melee_range(ctx, attacker, normalized);
+    with_main_hand_bonuses(ctx, attacker, base_melee_range(ctx, attacker, normalized))
+}
+
+fn with_main_hand_bonuses(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    (min, max): (u32, u32),
+) -> (u32, u32) {
     let apply = |base| {
         crate::spell::bonuses::weapon_damage(
             ctx,
@@ -432,44 +439,51 @@ fn melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -
     (apply(min), apply(max))
 }
 
-fn base_melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -> (u32, u32) {
+fn creature_range(
+    ctx: &ReducerContext,
+    attacker: &WorldEntity,
+    attack_power_multiplier: f32,
+) -> (u32, u32) {
     let disarmed = crate::spell::is_disarmed(ctx, attacker.guid);
-    if !attacker.is_player() {
-        if let Some((min, max)) = crate::creatures::pet_swing_range(ctx, attacker) {
-            let pct = if disarmed {
-                crate::spell::DISARM_SWING_RETAINED_PCT
-            } else {
-                100
-            };
-            return (min * pct / 100, max * pct / 100);
-        }
-        let tmpl = ctx.db.game_creature_template().entry().find(attacker.entry);
-        let (base_min, base_max) = match &tmpl {
-            Some(t) if t.damage_max > 0 => (t.damage_min, t.damage_max),
-            _ => (CREATURE_MELEE_MIN, CREATURE_MELEE_MAX),
+    if let Some((min, max)) = crate::creatures::pet_swing_range(ctx, attacker) {
+        let pct = if disarmed {
+            crate::spell::DISARM_SWING_RETAINED_PCT
+        } else {
+            100
         };
-        let stats = tmpl
-            .as_ref()
-            .and_then(|t| crate::creatures::catalogue::level_stats(ctx, t, attacker.level));
-        let derived = stats.is_some()
-            || tmpl.as_ref().is_some_and(|t| {
-                crate::creatures::catalogue::level_stats(ctx, t, t.level).is_some()
-            });
-        let (base_min, base_max) = stats.map_or((base_min, base_max), |stats| {
-            (stats.damage_min, stats.damage_max)
-        });
-        let rank = tmpl.filter(|_| !derived).map(|t| t.rank).unwrap_or(0);
-        let (min, max) = scale_swing_for_rank(base_min, base_max, rank);
-        let (min, max) = scale_swing_for_attack_power_multiplier(
-            (min, max),
-            melee_attack_power_multiplier(ctx, attacker.guid),
-        );
-        if disarmed {
-            let pct = crate::spell::DISARM_SWING_RETAINED_PCT;
-            return (min * pct / 100, max * pct / 100);
-        }
-        return (min, max);
+        return (min * pct / 100, max * pct / 100);
     }
+    let tmpl = ctx.db.game_creature_template().entry().find(attacker.entry);
+    let (base_min, base_max) = match &tmpl {
+        Some(t) if t.damage_max > 0 => (t.damage_min, t.damage_max),
+        _ => (CREATURE_MELEE_MIN, CREATURE_MELEE_MAX),
+    };
+    let stats = tmpl
+        .as_ref()
+        .and_then(|t| crate::creatures::catalogue::level_stats(ctx, t, attacker.level));
+    let derived = stats.is_some()
+        || tmpl
+            .as_ref()
+            .is_some_and(|t| crate::creatures::catalogue::level_stats(ctx, t, t.level).is_some());
+    let (base_min, base_max) = stats.map_or((base_min, base_max), |stats| {
+        (stats.damage_min, stats.damage_max)
+    });
+    let rank = tmpl.filter(|_| !derived).map(|t| t.rank).unwrap_or(0);
+    let (min, max) = scale_swing_for_rank(base_min, base_max, rank);
+    let (min, max) = scale_swing_for_attack_power_multiplier((min, max), attack_power_multiplier);
+    if disarmed {
+        let pct = crate::spell::DISARM_SWING_RETAINED_PCT;
+        return (min * pct / 100, max * pct / 100);
+    }
+    (min, max)
+}
+
+fn base_melee_range(ctx: &ReducerContext, attacker: &WorldEntity, normalized: bool) -> (u32, u32) {
+    if !attacker.is_player() {
+        let multiplier = melee_attack_power_multiplier(ctx, attacker.guid);
+        return creature_range(ctx, attacker, multiplier);
+    }
+    let disarmed = crate::spell::is_disarmed(ctx, attacker.guid);
     let profile = crate::form::combat_profile(ctx, attacker.guid);
     let ap = melee_attack_power_in(ctx, attacker, profile);
     if let Some(form_ms) = natural_attack_time(profile) {
@@ -662,7 +676,7 @@ pub(crate) fn ranged_values(
     unit: &WorldEntity,
     weapon: Option<(u32, u32, u32, u8)>,
 ) -> (i32, f32, f32) {
-    let (attack_power_base, min, max) = ranged_sheet_values(
+    ranged_sheet_values(
         unit.class(),
         crate::form::combat_profile(ctx, unit.guid),
         crate::modifiers::effective_stat(ctx, unit, crate::spell::STAT_AGI),
@@ -670,9 +684,8 @@ pub(crate) fn ranged_values(
         weapon,
         ranged_attack_power_bonus(ctx, unit),
         ranged_attack_power_multiplier(ctx, unit),
-    );
-    let ammunition = chosen_ammunition_damage(ctx, unit.guid, weapon);
-    (attack_power_base, min + ammunition, max + ammunition)
+        chosen_ammunition_damage(ctx, unit.guid, weapon),
+    )
 }
 
 // vmangos _ApplyAmmoBonuses reads the choice, not a stack, so a stack's last shot keeps it.
@@ -696,11 +709,20 @@ fn strike_weapon_range(
     strike: WeaponStrike,
 ) -> (u32, u32) {
     if !attacker.is_player() {
-        return crate::creatures::scale_hunter_pet_swing(
-            ctx,
-            attacker.guid,
-            swing_range_ctx(ctx, attacker),
-        );
+        let range = if strike.ranged {
+            // vmangos `Creature::UpdateDamagePhysical`: ranged damage follows the ranged percent
+            // Aura alone.
+            let multiplier = crate::modifiers::attack_power_multiplier(
+                ctx,
+                attacker.guid,
+                lyracore_shared::spell::taxonomy::COMBAT_RANGED_ATTACK_POWER_PCT,
+            );
+            let range = creature_range(ctx, attacker, multiplier);
+            with_main_hand_bonuses(ctx, attacker, range)
+        } else {
+            swing_range_ctx(ctx, attacker)
+        };
+        return crate::creatures::scale_hunter_pet_swing(ctx, attacker.guid, range);
     }
     if !strike.ranged {
         return melee_range(ctx, attacker, strike.normalized);

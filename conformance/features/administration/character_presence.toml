@@ -26,9 +26,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "LyraCore fails CMSG_GM_INVIS, MSG_GM_BIND_OTHER, MSG_GM_SUMMON, MSG_GM_SHOWLABEL, CMSG_GM_VISION, CMSG_GM_SILENCE, CMSG_GM_REVEALTO, CMSG_GM_FREEZE, CMSG_GM_UBERINVIS, MSG_GM_ACCOUNT_ONLINE with a reducer error from its world decoder, where vmangos ignores them. `unavailable::intercept` does not list them and `ClientOpcodeMessage` has no variant for them, so on a live Realm the Native Host ends the World Session (`native-host/src/mod.rs` `serve`)."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/character_presence.toml steps gm_invis, gm_bind_other, gm_summon, gm_showlabel, gm_vision, gm_silence, gm_revealto, gm_freeze, gm_uberinvis, gm_account_online; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:573 CMSG_GM_INVIS, 575 MSG_GM_BIND_OTHER, 576 MSG_GM_SUMMON, 582 MSG_GM_SHOWLABEL, 642 CMSG_GM_VISION, 644 CMSG_GM_SILENCE, 645 CMSG_GM_REVEALTO, 649 CMSG_GM_FREEZE, 650 CMSG_GM_UBERINVIS, 714 MSG_GM_ACCOUNT_ONLINE (no handler); discarded at src/game/Server/WorldSession.cpp:344 WorldSession::QueueBinaryPacket"

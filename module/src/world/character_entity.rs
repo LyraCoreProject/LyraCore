@@ -30,6 +30,7 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
         ),
         display_id: display,
         native_display_id: display,
+        scale_x: crate::spell::native_character_scale(ctx, display),
         unit_flags: constants::unit_flags::PLAYER_CONTROLLED,
         player_bytes: packing::player_bytes(
             character.skin,
