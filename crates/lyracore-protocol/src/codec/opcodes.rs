@@ -121,6 +121,12 @@ pub const CMSG_DEBUG_CHANGECELLZONE_OPCODE: u32 = 0x000C;
 pub const CMSG_WEATHER_SPEED_CHEAT_OPCODE: u32 = 0x001F;
 pub const CMSG_SEND_EVENT_OPCODE: u32 = 0x002D;
 pub const CMSG_ADVANCE_SPAWN_TIME_OPCODE: u32 = 0x0031;
+/// Legacy spell controls vmangos lists without a handler and discards on receipt.
+pub const CMSG_RECHARGE_OPCODE: u32 = 0x000F;
+pub const CMSG_LEARN_SPELL_OPCODE: u32 = 0x0010;
+pub const CMSG_NEW_SPELL_SLOT_OPCODE: u32 = 0x012D;
+pub const CMSG_UNLEARN_SPELL_OPCODE: u32 = 0x0201;
+pub const CMSG_DECHARGE_OPCODE: u32 = 0x0204;
 
 pub const SMSG_CHAR_CREATE_OPCODE: u16 = 0x003A;
 pub const SMSG_CHAR_ENUM_OPCODE: u16 = 0x003B;
