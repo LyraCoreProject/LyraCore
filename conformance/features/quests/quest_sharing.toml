@@ -85,15 +85,3 @@ description = "On a split Realm, a Quest Share ends when either Character transf
 path = "module/src/character.rs"
 symbol = "finish_logout"
 evidence = "vmangos d9173eca HandleQuestConfirmAccept finds the starter with ObjectAccessor::FindPlayer. Count: quest_template at patch 10 of World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70, QuestFlags & 2."
-
-[[known_gaps]]
-description = "The take check lets a Character on a timed quest take another, from a giver, a push or a party accept. The Reference Server refuses: a giver accept and a party accept say QUEST_ONLY_ONE_TIMED to the Character, and a push says CANT_TAKE_QUEST to the sharer and sends the member nothing. 31 quests are timed, 8 of them party-accept."
-path = "crates/lyracore-shared/src/quest.rs"
-symbol = "acceptance"
-evidence = "vmangos d9173eca Player::SatisfyQuestTimed, part of CanTakeQuest. Count: quest_template at patch 10 of World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70, LimitTime != 0."
-
-[[known_gaps]]
-description = "Not yet compared field by field with quest_sharing; the implementer measures it with tier 1."
-path = "module/src/quest/share.rs"
-symbol = "apply_push_quest_to_party"
-evidence = "quest_sharing steps push, decline, push_again, accept, already_have; vmangos d9173eca src/game/Handlers/QuestHandler.cpp:403 HandlePushQuestToParty, :461 HandleQuestPushResult"

@@ -271,6 +271,9 @@ impl Shown {
                 for packet in unit.auras.iter().chain(&unit.spline) {
                     super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
                 }
+                if unit.entity.is_player() {
+                    super::quest::show_party_log(ctx, unit.entity.guid, viewer);
+                }
             }
             Subject::Object { follow_up, .. } => {
                 if let Some((opcode, body)) = follow_up {

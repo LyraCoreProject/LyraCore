@@ -1,4 +1,5 @@
 use crate::actor::{ActionRefusal, ActionRefusalKind};
+use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
 use crate::npc_interaction::NpcService;
 use crate::quest::*;
 use crate::{game_creature_template, game_item_template};
@@ -799,7 +800,10 @@ pub(crate) fn changed(
     let Some(row) = new.or(old) else {
         return;
     };
-    if !super::has_world_session(ctx, row.character_guid) {
+    // A sessionless Group member's quest ids still reach the rest of the Group.
+    if !super::has_world_session(ctx, row.character_guid)
+        && crate::group::group_of(ctx, row.character_guid).is_none()
+    {
         return;
     }
     if let Some((old, row)) = old.zip(new) {
@@ -879,10 +883,7 @@ fn send_log_changes(
     before: &[codec::update_mask::QuestLogSlot],
     after: &[codec::update_mask::QuestLogSlot],
 ) {
-    use codec::update_mask::{full_quest_log_mask, idx, UpdateMaskValues};
-    if !super::has_world_session(ctx, guid) {
-        return;
-    }
+    use codec::update_mask::{full_quest_log_mask, idx, quest_log_field, UpdateMaskValues};
     let before = full_quest_log_mask(before);
     let after = full_quest_log_mask(after);
     let mut changes = UpdateMaskValues::new();
@@ -894,6 +895,80 @@ fn send_log_changes(
     if !changes.is_empty() {
         let (opcode, body) = codec::build_values_update_raw(guid, &changes);
         super::send_raw_to_character(ctx, guid, opcode, body);
+    }
+    let ids: Vec<_> = (0..idx::QUEST_LOG_SLOTS)
+        .filter_map(|slot| changes.get(quest_log_field(slot, 0)).map(|id| (slot, id)))
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    for mate in group_mates(ctx, guid) {
+        send_log_ids(ctx, guid, mate, &ids);
+    }
+}
+
+fn group_mates(ctx: &ReducerContext, guid: u64) -> Vec<u64> {
+    let Some(membership) = crate::group::group_of(ctx, guid) else {
+        return Vec::new();
+    };
+    crate::group::members_of(ctx, membership.group_id)
+        .into_iter()
+        .map(|member| member.character_guid)
+        .filter(|&mate| mate != guid)
+        .collect()
+}
+
+fn log_ids(ctx: &ReducerContext, guid: u64) -> Vec<(u16, u32)> {
+    (0..)
+        .zip(crate::quest::quest_log_entries(ctx, guid))
+        .filter(|&(_, entry)| entry != 0)
+        .collect()
+}
+
+/// Sends `viewer` quest ids of `owner`'s log, the only part of it vmangos shows the Group
+/// (`UF_FLAG_GROUP_ONLY`), while `viewer` has `owner` in view.
+fn send_log_ids(ctx: &ReducerContext, owner: u64, viewer: u64, ids: &[(u16, u32)]) {
+    use codec::update_mask::{quest_log_field, UpdateMaskValues};
+    let in_view = ctx
+        .db
+        .game_aoi_grant()
+        .by_viewer()
+        .filter((viewer, WORLD_ENTITY, owner))
+        .next()
+        .is_some();
+    if !in_view || super::is_world_porting(ctx, viewer) {
+        return;
+    }
+    let mut changes = UpdateMaskValues::new();
+    for &(slot, id) in ids {
+        changes.set_u32(quest_log_field(slot, 0), id);
+    }
+    let (opcode, body) = codec::build_values_update_raw(owner, &changes);
+    super::send_raw_to_character(ctx, viewer, opcode, body);
+}
+
+/// vmangos `Group::AddMember`: the joiner and each member see each other's quest ids.
+pub(crate) fn party_joined(ctx: &ReducerContext, joiner: u64) {
+    for mate in group_mates(ctx, joiner) {
+        for (owner, viewer) in [(mate, joiner), (joiner, mate)] {
+            let mut ids = log_ids(ctx, owner);
+            // The Reference Server sends the first slot of an empty log too.
+            if ids.is_empty() {
+                ids.push((0, 0));
+            }
+            send_log_ids(ctx, owner, viewer, &ids);
+        }
+    }
+}
+
+/// The quest ids that follow a CREATE of a Group member.
+pub(super) fn show_party_log(ctx: &ReducerContext, owner: u64, viewer: u64) {
+    if !group_mates(ctx, owner).contains(&viewer) {
+        return;
+    }
+    let ids = log_ids(ctx, owner);
+    if !ids.is_empty() {
+        send_log_ids(ctx, owner, viewer, &ids);
     }
 }
 

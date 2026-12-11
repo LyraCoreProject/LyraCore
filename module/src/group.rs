@@ -1256,6 +1256,7 @@ impl JoinPlan {
             raid_slot: slot.wire(),
         });
         push_list_to_all(ctx, joined.group_id);
+        crate::native::quest::party_joined(ctx, joiner_guid);
         crate::native::health::group_changed(
             ctx,
             members_of(ctx, joined.group_id)
