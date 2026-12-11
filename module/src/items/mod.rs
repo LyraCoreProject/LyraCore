@@ -71,9 +71,10 @@ pub(crate) use properties::{
 };
 pub(crate) use set_bonus::item_set_of;
 pub(crate) use spell_charges::{
-    cast_item_use_of, displayed_charges, has_spent_charges, item_charges_remain, record_spent,
-    show_spent_charges, spent_charges, sweep_delete_game_item_spell_charges,
-    sweep_transfer_game_item_spell_charges, take_cast_item, CastItemUse,
+    cast_item_use_of, charged_sale_value, displayed_charges, has_spent_charges,
+    item_charges_remain, record_spent, show_spent_charges, spent_charges,
+    sweep_delete_game_item_spell_charges, sweep_transfer_game_item_spell_charges, take_cast_item,
+    CastItemUse,
 };
 pub(crate) use tables::ItemPush;
 pub(crate) use wrapping::{unwrap_gift, wrap_item};
