@@ -645,6 +645,7 @@ item templates, elixir spells 2367 and 3593, and the night elf hunter's start po
 spells, action buttons and level stats. Names are fixture-authored, except Linen Cloth, which the
 Auction House search names. Auctioneers 8670 and 8719 carry fixture health and combat values,
 because no scenario fights them.
+
 ## Skill unlearning data
 
 Tier 1 seeds `skill_unlearning` from `support/skill_world.rs`: Mining's rank spell 2575 with its
