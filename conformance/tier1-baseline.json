@@ -598,17 +598,7 @@
       "behavior": "gossip_conditions",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "7537f3d92b5dcf40c4a363ce917fabe6e48cc1c0af705604a73c62d68ad8316b",
-      "rule": [
-        {
-          "rule": "unexpected_packet",
-          "checkpoint": "hidden_option",
-          "stream": {
-            "kind": "unexpected"
-          },
-          "opcode": 382,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
@@ -919,28 +909,7 @@
       "behavior": "pet_debug_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "4dcff47972d7891ab7832a3fedec740ac39c49b0c3b8ecbd4bc93b815e2247c1",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "checkpoint": "pet_god_mode",
-          "stream": {
-            "kind": "reply",
-            "id": "pet_god_mode"
-          },
-          "opcode": 81,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "pet_level",
-          "stream": {
-            "kind": "reply",
-            "id": "pet_level"
-          },
-          "opcode": 81,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
