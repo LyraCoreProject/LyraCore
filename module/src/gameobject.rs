@@ -57,6 +57,17 @@ pub struct GameObjectTrap {
     pub cooldown_secs: u32,
 }
 
+/// A template's 24 data words as the query sends them, little endian. An entry without a row sends
+/// the words `game_gameobject_template` and its side tables hold.
+#[table(accessor = game_gameobject_client_data)]
+pub struct GameObjectClientData {
+    #[primary_key]
+    pub entry: u32,
+    pub data: Vec<u8>,
+}
+
+crate::outside_table_catalog!(game_gameobject_client_data);
+
 // A type-18 template's vmangos summoningRitual data: data0, data1, data2, data3 and data6.
 #[table(accessor = game_gameobject_ritual)]
 pub struct GameObjectRitual {

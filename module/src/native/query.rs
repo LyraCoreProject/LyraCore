@@ -1,10 +1,12 @@
-use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
+use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage, world::Packet};
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::game_native_world_connection;
 use crate::game_hunter_pet_protocol;
 use crate::game_item_template;
-use crate::gameobject::{game_gameobject_ritual, game_gameobject_template};
+use crate::gameobject::{
+    game_gameobject_client_data, game_gameobject_ritual, game_gameobject_template,
+};
 use crate::items::tables::game_page_text;
 use crate::transport::game_transport;
 use crate::{
@@ -31,7 +33,7 @@ pub(super) fn creature(ctx: &ReducerContext, entry: u32) -> Option<ServerOpcodeM
     )))
 }
 
-pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
+pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> Result<Packet, String> {
     let transport =
         ctx.db
             .game_transport()
@@ -84,9 +86,24 @@ pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessag
                 }
             })
     });
-    ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(Box::new(
+    let response = ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(Box::new(
         codec::build_gameobject_query_response(entry, view.as_ref()),
-    ))
+    ));
+    let mut packet = lyracore_protocol::world::encode(&response)
+        .map_err(|reason| format!("gameobject {entry} query response: {reason}"))?;
+    let words = ctx
+        .db
+        .game_gameobject_client_data()
+        .entry()
+        .find(entry)
+        .filter(|_| view.is_some());
+    // The body ends in 24 data words. The first three follow the template and its side tables;
+    // the rest are the source's.
+    if let Some(source) = words.as_ref().and_then(|row| row.data.get(3 * 4..24 * 4)) {
+        let from = packet.body.len() - source.len();
+        packet.body[from..].copy_from_slice(source);
+    }
+    Ok(packet)
 }
 
 pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
@@ -95,9 +112,7 @@ pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
         .game_item_template()
         .entry()
         .find(entry)
-        .map(|template| {
-            super::view::item_template(template, crate::items::item_set_of(ctx, entry))
-        });
+        .map(|template| super::view::item_template(ctx, template));
     ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(Box::new(
         codec::build_item_query_response(entry, view.as_ref()),
     ))

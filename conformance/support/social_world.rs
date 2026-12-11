@@ -71,6 +71,12 @@ pub const QUERIES: &[&str] = &[
     "INSERT INTO game_display_combat_reach (display_id,combat_reach,display_scale) VALUES (1291,1.5,1.0)",
     "DELETE FROM game_gameobject_template WHERE entry = 1731",
     "INSERT INTO game_gameobject_template (entry,type_id,display_id,name,data0,data1,gather_skill_line,respawn_secs,gather_gray,lock_id,size,money_min,money_max) VALUES (1731,3,310,'Fixture gameobject 1731',38,1502,0,0,0,0,0.5,0,0)",
+    "DELETE FROM game_gameobject_client_data WHERE entry = 1731",
+    "INSERT INTO game_gameobject_client_data (entry,data) VALUES (1731,0x26000000de05000000000000010000000200000004000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000)",
+    "DELETE FROM game_item_client_info WHERE entry = 25",
+    "INSERT INTO game_item_client_info (entry,allowable_class,allowable_race,description,ammo_type,range_mod,required_city_rank,page_language,page_material,material,area_bound,map_bound,spell_cooldown_1,spell_category_1,spell_category_cooldown_1,spell_cooldown_2,spell_category_2,spell_category_cooldown_2,spell_cooldown_3,spell_category_3,spell_category_cooldown_3,spell_cooldown_4,spell_category_4,spell_category_cooldown_4,spell_cooldown_5,spell_category_5,spell_category_cooldown_5) VALUES (25,4294967295,4294967295,'',0,0.0,0,1,0,1,0,0,-1,0,-1,-1,0,-1,-1,0,-1,-1,0,-1,0,0,0)",
+    "DELETE FROM game_item_client_info WHERE entry = 6948",
+    "INSERT INTO game_item_client_info (entry,allowable_class,allowable_race,description,ammo_type,range_mod,required_city_rank,page_language,page_material,material,area_bound,map_bound,spell_cooldown_1,spell_category_1,spell_category_cooldown_1,spell_cooldown_2,spell_category_2,spell_category_cooldown_2,spell_cooldown_3,spell_category_3,spell_category_cooldown_3,spell_cooldown_4,spell_category_4,spell_category_cooldown_4,spell_cooldown_5,spell_category_5,spell_category_cooldown_5) VALUES (6948,4294967295,4294967295,'',0,0.0,0,0,0,0,0,0,0,89,3600000,-1,0,-1,-1,0,-1,-1,0,-1,0,0,0)",
 ];
 pub const ZONELESS_START: &[&str] = &[
     "DELETE FROM game_start_position WHERE race_class = 257",

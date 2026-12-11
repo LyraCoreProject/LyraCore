@@ -5,12 +5,13 @@ use lyracore_shared::item::{ItemRefusal, Proficiency};
 use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
 pub use wow_world_messages::vanilla::SellItemResult;
 use wow_world_messages::vanilla::{
-    AllowedClass, AllowedRace, BagFamily, Bonding, BuyBankSlotResult, BuyResult, Faction, Gold,
-    InventoryType, ItemClass, ItemClassAndSubClass, ItemDamageType, ItemFlag, ItemQuality, ItemSet,
-    ItemSpells, ItemStat, ItemStatType, Level, SMSG_ITEM_QUERY_SINGLE_RESPONSE_found, SheatheType,
-    Skill, SpellSchool, SpellTriggerType, SMSG_BUY_BANK_SLOT_RESULT, SMSG_BUY_FAILED,
-    SMSG_INVENTORY_CHANGE_FAILURE, SMSG_ITEM_ENCHANT_TIME_UPDATE, SMSG_ITEM_NAME_QUERY_RESPONSE,
-    SMSG_ITEM_QUERY_SINGLE_RESPONSE, SMSG_SELL_ITEM, SMSG_SET_PROFICIENCY, SMSG_SHOW_BANK,
+    AllowedClass, AllowedRace, Area, BagFamily, Bonding, BuyBankSlotResult, BuyResult, Faction,
+    Gold, InventoryType, ItemClass, ItemClassAndSubClass, ItemDamageType, ItemFlag, ItemQuality,
+    ItemSet, ItemSpells, ItemStat, ItemStatType, Language, Level, Map, PageTextMaterial,
+    SMSG_ITEM_QUERY_SINGLE_RESPONSE_found, SheatheType, Skill, SpellSchool, SpellTriggerType,
+    SMSG_BUY_BANK_SLOT_RESULT, SMSG_BUY_FAILED, SMSG_INVENTORY_CHANGE_FAILURE,
+    SMSG_ITEM_ENCHANT_TIME_UPDATE, SMSG_ITEM_NAME_QUERY_RESPONSE, SMSG_ITEM_QUERY_SINGLE_RESPONSE,
+    SMSG_SELL_ITEM, SMSG_SET_PROFICIENCY, SMSG_SHOW_BANK,
 };
 use wow_world_messages::Guid;
 
@@ -85,6 +86,23 @@ pub struct ItemTemplateView {
     pub random_property: u32,
     /// ItemSet.dbc id; one the client does not know is sent as no set.
     pub item_set: u32,
+    pub container_slots: u8,
+    pub required_spell: u32,
+    pub required_honor_rank: u32,
+    pub required_city_rank: u32,
+    pub lock_id: u32,
+    pub description: String,
+    pub ammo_type: u32,
+    /// vmangos `RangedModRange`, a percent of the base range.
+    pub ranged_range: f32,
+    pub page_language: u32,
+    pub page_material: u32,
+    pub material: u32,
+    pub area_bound: u32,
+    pub map_bound: u32,
+    /// Milliseconds per spell slot, -1 for none. A slot without a spell is sent as -1.
+    pub spell_cooldowns: [i32; 5],
+    pub spell_category_cooldowns: [i32; 5],
 }
 
 #[derive(Clone, Debug, Default)]
@@ -223,9 +241,11 @@ pub fn build_item_query_response(
             found: None,
         };
     };
+    // The client knows only consumable subclass 0, so vmangos sends that for every consumable.
+    let subclass = if t.class == 0 { 0 } else { t.subclass };
     // ItemClassAndSubClass packs subclass in the high u32 and class in the low u32.
     let class_and_sub_class =
-        ItemClassAndSubClass::try_from((u64::from(t.subclass) << 32) | u64::from(t.class))
+        ItemClassAndSubClass::try_from((u64::from(subclass) << 32) | u64::from(t.class))
             .unwrap_or_default();
     let stats: [ItemStat; 10] = {
         let pairs: [(ItemStatType, i32); 5] = [
@@ -262,11 +282,7 @@ pub fn build_item_query_response(
     spells[2] = spell_slot(t.spellid_3, t.spelltrigger_3);
     spells[3] = spell_slot(t.spellid_4, t.spelltrigger_4);
     spells[4] = spell_slot(t.spellid_5, t.spelltrigger_5);
-    for ((spell, category), charges) in spells
-        .iter_mut()
-        .zip(t.spell_categories)
-        .zip(t.spell_charges)
-    {
+    for (slot, spell) in spells.iter_mut().enumerate() {
         if spell.spell == 0 {
             // vmangos ItemHandler sends -1 cooldowns for a slot without a spell.
             *spell = ItemSpells {
@@ -275,8 +291,10 @@ pub fn build_item_query_response(
                 ..Default::default()
             };
         } else {
-            spell.spell_category = category;
-            spell.spell_charges = charges;
+            spell.spell_category = t.spell_categories[slot];
+            spell.spell_charges = t.spell_charges[slot];
+            spell.spell_cooldown = t.spell_cooldowns[slot];
+            spell.spell_category_cooldown = t.spell_category_cooldowns[slot];
         }
     }
     SMSG_ITEM_QUERY_SINGLE_RESPONSE {
@@ -297,8 +315,16 @@ pub fn build_item_query_response(
             allowed_race: AllowedRace::new(t.allowed_race),
             required_skill: Skill::try_from(t.required_skill).unwrap_or_default(),
             required_skill_rank: t.required_skill_rank,
+            required_spell: t.required_spell,
+            required_honor_rank: t.required_honor_rank,
+            required_city_rank: t.required_city_rank,
             required_faction: Faction::try_from(t.required_reputation_faction).unwrap_or_default(),
-            required_faction_rank: t.required_reputation_rank,
+            required_faction_rank: if t.required_reputation_faction > 0 {
+                t.required_reputation_rank
+            } else {
+                0
+            },
+            container_slots: u32::from(t.container_slots),
             stackable: t.max_stack.max(1),
             max_count: t.max_count,
             stats,
@@ -320,6 +346,17 @@ pub fn build_item_query_response(
             shadow_resistance: t.shadow_res,
             arcane_resistance: t.arcane_res,
             delay: t.delay_ms,
+            ammo_type: t.ammo_type,
+            description: t.description.clone(),
+            language: Language::try_from(t.page_language).unwrap_or_default(),
+            page_text_material: u8::try_from(t.page_material)
+                .ok()
+                .and_then(|value| PageTextMaterial::try_from(value).ok())
+                .unwrap_or_default(),
+            lock_id: t.lock_id,
+            material: t.material,
+            area: Area::try_from(t.area_bound).unwrap_or_default(),
+            map: Map::try_from(t.map_bound).unwrap_or_default(),
             sheathe_type: SheatheType::try_from(t.sheath).unwrap_or_default(),
             spells,
             bonding: Bonding::try_from(u32::from(t.bonding)).unwrap_or_default(),
@@ -327,8 +364,7 @@ pub fn build_item_query_response(
             start_quest: t.start_quest,
             max_durability: t.max_durability,
             bag_family: BagFamily::try_from(t.bag_family).unwrap_or_default(),
-            // RangedModRange is percent of base range; zero makes every ranged target out of range.
-            ranged_range_modification: 100.0,
+            ranged_range_modification: t.ranged_range,
             random_property: t.random_property,
             item_set: ItemSet::try_from(t.item_set).unwrap_or_default(),
             ..Default::default()
