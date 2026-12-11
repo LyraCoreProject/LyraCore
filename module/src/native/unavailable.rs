@@ -45,6 +45,9 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_GAMETIME_SET_OPCODE
             | CMSG_GAMESPEED_SET_OPCODE
             | CMSG_SERVERTIME_OPCODE
+            | CMSG_FLAG_QUEST_OPCODE
+            | CMSG_FLAG_QUEST_FINISH_OPCODE
+            | CMSG_CLEAR_QUEST_OPCODE
             | MSG_MOVE_TELEPORT_CHEAT_OPCODE
             | MSG_MOVE_TOGGLE_COLLISION_CHEAT_OPCODE
             | CMSG_MOVE_SET_RAW_POSITION_OPCODE
