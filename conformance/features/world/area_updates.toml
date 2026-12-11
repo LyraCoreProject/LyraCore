@@ -18,15 +18,3 @@ symbol = "WorldSession::HandleAreaTriggerOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "LyraCore does not handle CMSG_ZONEUPDATE; it discards the request."
-path = "module/src/native/unavailable.rs"
-symbol = "is_obsolete"
-evidence = "Scenario area_updates step same_zone (no reply expected, so tier 1 sees no difference there); vmangos d9173eca src/game/Handlers/MiscHandler.cpp:381 HandleZoneUpdateOpcode."
-
-[[known_gaps]]
-description = "Not yet compared field by field with area_updates; the implementer measures it with tier 1."
-path = "module/src/native/world.rs"
-symbol = "receive"
-evidence = "Scenario area_updates steps too_far and enter_inn; vmangos d9173eca src/game/Handlers/MiscHandler.cpp:622 HandleAreaTriggerOpcode."

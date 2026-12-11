@@ -403,6 +403,9 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
     if !dead {
         crate::quest::on_areatrigger_entered(ctx, player_guid, trigger_id);
     }
+    if crate::rest::enter_tavern(ctx, player_guid, trigger_id) {
+        return;
+    }
     let portal = match portal {
         Some(portal) if dead => dead_character_portal(ctx, player_guid, portal),
         portal => portal,

@@ -2,6 +2,14 @@
   "schema_version": 1,
   "scenarios": [
     {
+      "scenario": "area_updates",
+      "behavior": "area_updates",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "7007b6206af17555465948c3d5cef0bdd50d1cb55e9a69a586d86860c561bb2c",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "bank_slot_purchase",
       "behavior": "bank_slot_purchase",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
@@ -886,6 +894,14 @@
           "field_path": []
         }
       ],
+      "data": []
+    },
+    {
+      "scenario": "legacy_session_requests",
+      "behavior": "legacy_session_requests",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "a61e54b758a75553ee8cf2fe9d33df6ab0d51da11ab02bda5262f0a8124e01b2",
+      "rule": [],
       "data": []
     },
     {
@@ -5691,42 +5707,19 @@
       ]
     },
     {
+      "scenario": "time_and_played",
+      "behavior": "time_and_played",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "7f773c88484444db0aecab39d521bfb81a6d1498c201ddbb19257549fd23a88f",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "time_controls",
       "behavior": "time_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "b61479c12a6ae9155b265f854ab8df2530d0fecfec5b563f65506cf1e47edb7a",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "checkpoint": "game_speed_set",
-          "stream": {
-            "kind": "reply",
-            "id": "game_speed_set"
-          },
-          "opcode": 81,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "game_time_set",
-          "stream": {
-            "kind": "reply",
-            "id": "game_time_set"
-          },
-          "opcode": 81,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "server_time",
-          "stream": {
-            "kind": "reply",
-            "id": "server_time"
-          },
-          "opcode": 81,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {

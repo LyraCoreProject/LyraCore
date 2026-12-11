@@ -523,6 +523,23 @@ pub(crate) fn apply_zone_transition(
     }
 }
 
+/// vmangos `HandleZoneUpdateOpcode`: settles the Character in the zone at its position. Movement
+/// alone only does so as the Character enters a grid cell.
+pub(crate) fn refresh_zone(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    let mut entity = crate::helpers::live_entity(ctx, character_guid)?;
+    // A taxi flight tracks its own zones, and keeps a tavern's rest until it lands.
+    if entity.is_flying() {
+        return Ok(());
+    }
+    let at = position(ctx, &entity);
+    if let Some(area) = crate::terrain::area_at(ctx, entity.map_id, at.x, at.y) {
+        apply_zone_transition(ctx, &mut entity, Some(crate::terrain::zone_of(&area)));
+        crate::rest::check_rest_state(ctx, &mut entity, Some(&area));
+        entity.update(ctx);
+    }
+    Ok(())
+}
+
 /// Moves a Character to `pose` and casts Honorless Target on one that lands alive in a PvP-enforced
 /// area. A ghost bound for its corpse's map revives before the raid gate runs; any other
 /// `teleport_gate` refusal leaves everything unchanged.

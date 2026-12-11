@@ -9,7 +9,7 @@ pub(crate) const INTERACTION_RANGE_SQ: f32 = 100.0;
 // vmangos `CREATURE_TYPEFLAGS_VISIBLE_TO_GHOSTS`, from the VISIBLE_TO_GHOSTS static flag.
 const TYPE_FLAG_VISIBLE_TO_GHOSTS: u32 = 0x2;
 // The Aura of a creature the living cannot see; vmangos `Unit::IsInvisibleForAlive`.
-const CREATURE_GHOST_AURA: u32 = 9036;
+pub(crate) const CREATURE_GHOST_AURA: u32 = 9036;
 const SPIRIT_SERVICE: u32 = npc_flags::SPIRITHEALER | npc_flags::SPIRITGUIDE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,6 +257,10 @@ fn refusal(
     }
     if !alive(npc) {
         return Some(NpcGate::NpcDead);
+    }
+    // vmangos `CanInteractWithNPC`: the living find no creature that is hidden from them.
+    if alive(actor) && invisible_to_living(ctx, npc) {
+        return Some(NpcGate::NpcAbsent);
     }
     if npc.unit_flags & unit_flags::NOT_SELECTABLE != 0 {
         return Some(NpcGate::NotSelectable);

@@ -402,6 +402,10 @@ pub(super) fn receive(
         super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
         return Ok(());
     }
+    // The client names a zone; vmangos ignores it and uses the server's own position.
+    if opcode == codec::CMSG_ZONEUPDATE_OPCODE {
+        return Ok(crate::world::refresh_zone(ctx, guid)?);
+    }
     if opcode == codec::CMSG_PAGE_TEXT_QUERY_OPCODE {
         return Ok(super::query::page_text(
             ctx,
@@ -714,9 +718,8 @@ pub(super) fn receive(
             let character =
                 crate::helpers::character_by_guid(ctx, guid).ok_or("Character no longer exists")?;
             ServerOpcodeMessage::SMSG_PLAYED_TIME(codec::build_played_time(
-                character.played_total_secs,
-                character.session_start_micros,
-                crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64,
+                crate::character::played_total_now(ctx, &character),
+                character.level_played_start_secs,
             ))
         }
         ClientOpcodeMessage::CMSG_LOGOUT_CANCEL => ServerOpcodeMessage::SMSG_LOGOUT_CANCEL_ACK,

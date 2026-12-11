@@ -678,7 +678,7 @@ impl Aura {
             });
             aura.arm_item_expiry(ctx);
         }
-        if aura.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH {
+        if aura.changes_sight() {
             crate::aoi::refresh_entity(ctx, aura.target_guid);
         }
         crate::hunter_trap::aura_changed(ctx, &aura);
@@ -692,6 +692,12 @@ impl Aura {
             crate::native::loot::close_window(ctx, aura.target_guid);
         }
         aura
+    }
+
+    /// Stealth and the creature ghost Aura decide who sees the unit.
+    fn changes_sight(&self) -> bool {
+        self.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH
+            || self.spell_id == crate::npc_interaction::CREATURE_GHOST_AURA
     }
 
     /// vmangos releases loot on a stun, fear, confuse, charm or possess Aura and on spell 28410.
@@ -772,7 +778,7 @@ impl Aura {
         ctx.db.game_item_aura().aura_id().delete(id);
         ctx.db.game_item_aura_expiry().aura_id().delete(id);
         if let Some(aura) = &previous {
-            if aura.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH {
+            if aura.changes_sight() {
                 crate::aoi::refresh_entity(ctx, aura.target_guid);
             }
             crate::hunter_trap::aura_changed(ctx, aura);
@@ -879,7 +885,8 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end
     let now_micros = now.to_micros_since_unix_epoch();
     let mut touched = std::collections::BTreeMap::<u64, AuraProjections>::new();
     let mut exited = Vec::new();
-    let mut shed_spells = std::collections::BTreeMap::<(u64, u32), bool>::new();
+    let mut shed_spells =
+        std::collections::BTreeMap::<(u64, u32), super::control::ChannelAuraLoss>::new();
     for aura in auras {
         // Deliberate Deviation `an_area_aura_copy_never_ends_the_channel`.
         let copy = super::area_aura::is_copy(ctx, aura.id);
@@ -887,9 +894,14 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end
             continue;
         };
         if !copy && end_channels {
-            *shed_spells
+            let loss = shed_spells
                 .entry((aura.caster_guid, aura.spell_id))
-                .or_default() |= aura.expires_at > now;
+                .or_default();
+            if aura.expires_at > now {
+                loss.removed = true;
+            } else if super::control::expired_before_its_channel(ctx, &aura) {
+                loss.cut_short = true;
+            }
         }
         if let Some(category) = super::stacking::dr_category_for_effect(
             ctx,
@@ -917,8 +929,8 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end
         projections.form &= project_form;
         projections.refresh(ctx, unit_guid);
     }
-    for ((caster_guid, spell_id), before_expiry) in shed_spells {
-        super::control::end_channel_that_lost_an_aura(ctx, caster_guid, spell_id, before_expiry);
+    for ((caster_guid, spell_id), loss) in shed_spells {
+        super::control::end_channel_that_lost_an_aura(ctx, caster_guid, spell_id, loss);
     }
 }
 

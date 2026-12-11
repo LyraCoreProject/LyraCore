@@ -6,6 +6,7 @@ pub(crate) mod resolve;
 mod targeting;
 
 pub(crate) use impact::land_spell_impact;
+pub(crate) use judgement::refresh_on_melee_damage;
 pub(crate) use resolve::{
     apply_item_auras, apply_spell_auras, apply_spell_auras_with_amount, begin_cast,
     begin_loaded_cast, cast_aura_triggered, cast_from_trap, cast_judgement_reward,

@@ -195,6 +195,7 @@ fn migration(catalogue: &Catalogue, source_guid: u64, name: &str) -> Value {
         "position": {"some": position(0, 10.0)},
         "home": position(0, 50.0),
         "played_total_secs": 3600,
+        "played_level_secs": 600,
         "rested_xp": 500,
         "logout_resting": true,
         "last_logout_secs": 1_700_000_000u64,
@@ -355,6 +356,19 @@ fn a_migrated_character_arrives_with_its_source_state() {
             [0]["character_guid"],
         *guid
     );
+
+    // vmangos `Player::GiveLevel` restarts Level Played Time.
+    let played = |shard: &Standalone| {
+        let row = shard
+            .query_rows(&format!(
+                "SELECT level_played_start_secs FROM game_character WHERE guid = {guid}"
+            ))
+            .remove(0);
+        row["level_played_start_secs"].clone()
+    };
+    assert_eq!(played(&shard), "3000", "600 s at the source level");
+    shard.assert_call("debug_set_level", &[guid, "21"]);
+    assert_eq!(played(&shard), "3600", "the new level has no played time");
 }
 
 #[test]
