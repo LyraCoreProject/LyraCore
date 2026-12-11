@@ -632,3 +632,17 @@ item templates, elixir spells 2367 and 3593, and the night elf hunter's start po
 spells, action buttons and level stats. Names are fixture-authored, except Linen Cloth, which the
 Auction House search names. Auctioneers 8670 and 8719 carry fixture health and combat values,
 because no scenario fights them.
+
+## Pet data
+
+Tier 1 seeds the pet scenarios from `support/pet_world.rs` on top of `support/transaction_world.rs`
+and `support/character_world.rs`, from the same World Source snapshot and 1.12 client DBCs as the
+S1 data, converted as the importer converts it: the Young Wolf (299) as `world_import_creatures.rs`,
+its CreatureFamily row as `dbc.rs`, Hunter pet level stats (entry 1) as `world_import_pets.rs`,
+the wolf's and the dwarf's faction templates as `dbc_source.rs`, the dwarf Hunter's start position,
+CharStartOutfit.dbc items with `playercreateinfo_item` counts and level 1 and 60 stats as
+`world_import.rs`, and the item templates the transaction seed lacks. Names are fixture-authored.
+
+The `pet` Fixture Verb calls `debug_grant_pet`. It tames a creature of the entry three yards ahead
+of the Character through the tame effect, as the Reference Server adapter's instant tame (13481)
+does, deletes the tamed spawn and removes the live pet as logout does, so world entry brings it out.
