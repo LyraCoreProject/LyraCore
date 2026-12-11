@@ -7,6 +7,8 @@ use lyracore_conformance::{Behavior, FeatureLedger, RealClient, ScopeVerificatio
 use serde::Serialize;
 use serde_json::{json, Value};
 
+#[path = "scoreboard/breadth.rs"]
+mod breadth;
 #[path = "scoreboard/counts.rs"]
 mod counts;
 #[path = "scoreboard/data.rs"]
@@ -474,6 +476,7 @@ fn print_summary(data: &ScoreboardData<'_>) -> Result<()> {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    breadth::print(&breadth::committed()?, data.revision);
     println!(
         "\nData coverage: {} data-import gaps, {} behavior gaps.",
         summary.data_coverage.gaps.data_import, summary.data_coverage.gaps.behavior
