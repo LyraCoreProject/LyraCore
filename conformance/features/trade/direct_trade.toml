@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/tests/inventory_protocol.rs", function = "a_trade_tops_up_a_partial_stack_when_every_slot_is_taken", rung = "durable_module" },
     { path = "module/src/trade.rs", function = "initiate_verdict_names_each_refusal_and_holds_the_check_order", rung = "unit" },
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_quest_item_with_quest_bonding_is_soulbound_and_cannot_be_traded_or_mailed", rung = "durable_module" },
@@ -40,12 +41,6 @@ description = "A trade is never refused for a logout: LyraCore logs a Character 
 path = "module/src/trade.rs"
 symbol = "apply_initiate_trade"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L578-L632; module/src/native/world.rs CMSG_LOGOUT_REQUEST."
-
-[[known_gaps]]
-description = "A Trade Commit never merges an incoming stack into a partial stack, so every offered stack needs an empty slot. vmangos Player::CanStoreItems counts the room in a partial stack that takes the whole incoming stack, and WorldSession::MoveItems stores through CanStoreItem, which tops up partial stacks. With every slot full, a trade of 20 arrows to a Character whose partial stack has room for them succeeds in vmangos and ends with both sides told the inventory is full here."
-path = "module/src/items/inventory.rs"
-symbol = "can_receive"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9493-L9533"
 
 [[known_gaps]]
 description = "The trade window shows no item creator, spell charges or lock. Of 17707 item templates at patch 10 or below, 2911 have a spell charge and 24 a lock."
