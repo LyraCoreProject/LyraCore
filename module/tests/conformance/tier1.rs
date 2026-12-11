@@ -629,6 +629,7 @@ fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
         super::social_world::MEETING_STONES,
         super::social_world::PAGES,
         super::social_world::QUERIES,
+        super::social_world::ZONELESS_START,
     ] {
         seed_statements(shard, statements)?;
     }
