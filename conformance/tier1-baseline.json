@@ -896,6 +896,14 @@
       "data": []
     },
     {
+      "scenario": "pvp_debug_controls",
+      "behavior": "pvp_debug_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "c2129f3c50acae6a5698f8394e6085a75ca837f753866b58be356cc27d5bc699",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "quest_completion",
       "behavior": "quest_completion",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
