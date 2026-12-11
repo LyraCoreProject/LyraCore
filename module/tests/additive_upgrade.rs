@@ -484,6 +484,7 @@ fn upgraded_character(shard: &Standalone) -> Row {
     assert_eq!(row.remove("pvp_flagged").as_deref(), Some("false"));
     assert_eq!(row.remove("pvp_desired").as_deref(), Some("false"));
     assert_eq!(row.remove("form_power").as_deref(), Some("0"));
+    assert_eq!(row.remove("level_played_start_secs").as_deref(), Some("0"));
     row
 }
 

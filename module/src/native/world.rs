@@ -707,9 +707,8 @@ pub(super) fn receive(
             let character =
                 crate::helpers::character_by_guid(ctx, guid).ok_or("Character no longer exists")?;
             ServerOpcodeMessage::SMSG_PLAYED_TIME(codec::build_played_time(
-                character.played_total_secs,
-                character.session_start_micros,
-                crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64,
+                crate::character::played_total_now(ctx, &character),
+                character.level_played_start_secs,
             ))
         }
         ClientOpcodeMessage::CMSG_LOGOUT_CANCEL => ServerOpcodeMessage::SMSG_LOGOUT_CANCEL_ACK,

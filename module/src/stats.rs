@@ -230,6 +230,9 @@ pub(crate) fn set_character_level(
 
     let chars = ctx.db.game_character();
     if let Some(mut c) = chars.guid().find(character_guid) {
+        if u32::from(c.level) != level {
+            c.level_played_start_secs = crate::character::played_total_now(ctx, &c);
+        }
         c.level = level as u8;
         c.xp = 0;
         c.next_level_xp = crate::xp::xp_to_next_level(level);

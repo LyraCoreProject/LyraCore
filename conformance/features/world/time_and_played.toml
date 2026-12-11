@@ -18,9 +18,3 @@ symbol = "WorldSession::HandlePlayedTime"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with time_and_played; the implementer measures it with tier 1."
-path = "module/src/native/world.rs"
-symbol = "receive"
-evidence = "Scenario time_and_played steps played and played_again; vmangos d9173eca src/game/Handlers/MiscHandler.cpp:935 HandlePlayedTime."

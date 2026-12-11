@@ -208,6 +208,7 @@ pub struct CharacterMigration {
     pub position: Option<MigratedPosition>,
     pub home: MigratedPosition,
     pub played_total_secs: u32,
+    pub played_level_secs: u32,
     pub rested_xp: u32,
     pub logout_resting: bool,
     pub last_logout_secs: u64,
@@ -896,6 +897,9 @@ fn insert_character(
         pvp_flagged: migration.pvp_flagged,
         pvp_desired: migration.pvp_desired,
         form_power: 0,
+        level_played_start_secs: migration
+            .played_total_secs
+            .saturating_sub(migration.played_level_secs),
     });
     Ok(guid)
 }

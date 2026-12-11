@@ -370,20 +370,10 @@ pub fn build_player_bound(binder_guid: u64, area_id: u32) -> (u16, Vec<u8>) {
     (0x0158, body)
 }
 
-pub fn build_played_time(
-    played_total_secs: u32,
-    session_start_micros: u64,
-    now_micros: u64,
-) -> SMSG_PLAYED_TIME {
-    let live_secs = if session_start_micros == 0 {
-        0
-    } else {
-        now_micros.saturating_sub(session_start_micros) / 1_000_000
-    };
-    let total = played_total_secs.saturating_add(live_secs as u32);
+pub fn build_played_time(total_secs: u32, level_start_secs: u32) -> SMSG_PLAYED_TIME {
     SMSG_PLAYED_TIME {
-        total_played_time: total,
-        level_played_time: total,
+        total_played_time: total_secs,
+        level_played_time: total_secs.saturating_sub(level_start_secs),
     }
 }
 
@@ -565,23 +555,10 @@ mod tests {
     }
 
     #[test]
-    fn played_time_folds_the_live_session_span_into_the_durable_total() {
-        let offline = build_played_time(3600, 0, 999_999);
-        assert_eq!(offline.total_played_time, 3600);
-        assert_eq!(offline.level_played_time, 3600);
-        let now = 10_000_000_000u64;
-        let session_start = now - 5_000_000;
-        let online = build_played_time(3600, session_start, now);
-        assert_eq!(online.total_played_time, 3605);
-    }
-
-    #[test]
-    fn played_time_never_underflows_a_clock_that_moved_backward() {
-        let msg = build_played_time(100, 5_000_000, 1_000_000);
-        assert_eq!(
-            msg.total_played_time, 100,
-            "backward clock must not inflate the total"
-        );
+    fn level_played_time_counts_from_the_start_of_the_level() {
+        let msg = build_played_time(3600, 3000);
+        assert_eq!(msg.total_played_time, 3600);
+        assert_eq!(msg.level_played_time, 600);
     }
 
     #[test]
