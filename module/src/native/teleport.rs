@@ -289,7 +289,7 @@ fn finish_near(
         .ok_or("teleport mover is missing")?;
     // The teleport wrote its destination as the stored position.
     let landed = crate::world::Position::stored(&entity);
-    let destination = codec::build_teleport_ack(
+    let mut destination = codec::build_teleport_ack(
         entity.guid,
         counter,
         landed.x,
@@ -297,6 +297,8 @@ fn finish_near(
         landed.z,
         landed.orientation,
     );
+    // vmangos stamps the movement it sends with its own clock.
+    destination.info.timestamp = crate::time::now_ms_u32(ctx);
     let mut packet = lyracore_protocol::world::encode(&ServerOpcodeMessage::MSG_MOVE_TELEPORT_ACK(
         Box::new(destination),
     ))
@@ -318,13 +320,16 @@ fn finish_near(
         );
     }
     // MSG_MOVE_TELEPORT has packed GUID and MovementInfo without an acknowledgement counter.
-    super::visibility::broadcast(
-        ctx,
-        entity.guid,
-        codec::MSG_MOVE_TELEPORT_OPCODE,
-        packet.body,
-        true,
-    );
+    // vmangos `ExecuteTeleportNear` sends it before and after it relocates the mover.
+    for _ in 0..2 {
+        super::visibility::broadcast(
+            ctx,
+            entity.guid,
+            codec::MSG_MOVE_TELEPORT_OPCODE,
+            packet.body.clone(),
+            true,
+        );
+    }
     ctx.db
         .game_native_player()
         .connection_id()
