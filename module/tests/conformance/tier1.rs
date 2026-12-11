@@ -733,32 +733,6 @@ fn seed_trainer_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -
     seed_statements(shard, super::trainer_world::STATEMENTS)
 }
 
-/// Honorless Target as the spell import shapes it: a 30 s Aura whose p1 names NO_PVP_CREDIT.
-fn seed_honorless_target(shard: &Standalone) {
-    use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
-
-    shard.insert_row(
-        "game_spell",
-        &[
-            ("spell_id", &2479),
-            ("name", &"Honorless Target"),
-            ("duration_ms", &30_000),
-            ("spell_level", &1),
-            ("gcd_ms", &0),
-        ],
-    );
-    shard.insert_row(
-        "game_spell_effect",
-        &[
-            ("id", &9916),
-            ("spell_id", &2479),
-            ("kind", &A_FLAG),
-            ("target", &T_SELF),
-            ("p_1", &159),
-        ],
-    );
-}
-
 fn seed_taxi_chains_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     // The reference warrior is in Battle Stance, so Honorless Target takes the second Aura slot.
     shard.assert_call("debug_seed_warrior_forms", &[]);
