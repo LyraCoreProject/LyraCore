@@ -28,6 +28,23 @@ pub struct GmTicketText {
     pub message: String,
 }
 
+#[derive(Debug, PartialEq)]
+pub struct GmSurvey {
+    pub main_survey: u32,
+    pub answers: Vec<GmSurveyAnswer>,
+    pub comment: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct GmSurveyAnswer {
+    pub question_id: u32,
+    pub rank: u8,
+    pub comment: String,
+}
+
+// vmangos reads at most this many answers before the overall comment.
+const MAX_SURVEY_ANSWERS: usize = 10;
+
 /// The result of a create, text update or delete request.
 #[derive(Clone, Copy, Debug)]
 pub enum GmTicketResult {
@@ -104,6 +121,30 @@ pub fn parse_gm_ticket_text(mut body: &[u8]) -> Result<GmTicketText> {
     Ok(GmTicketText { category, message })
 }
 
+/// CMSG_GMSURVEY_SUBMIT. A zero question id ends the answers.
+pub fn parse_gm_survey(mut body: &[u8]) -> Result<GmSurvey> {
+    bounded(body)?;
+    let main_survey = u32::from_le_bytes(word(&mut body)?);
+    let mut answers = Vec::new();
+    for _ in 0..MAX_SURVEY_ANSWERS {
+        let question_id = u32::from_le_bytes(word(&mut body)?);
+        if question_id == 0 {
+            break;
+        }
+        answers.push(GmSurveyAnswer {
+            question_id,
+            rank: byte(&mut body)?,
+            comment: text(&mut body)?,
+        });
+    }
+    let comment = text(&mut body)?;
+    Ok(GmSurvey {
+        main_survey,
+        answers,
+        comment,
+    })
+}
+
 pub fn build_gm_ticket_result(result: GmTicketResult) -> (u16, Vec<u8>) {
     let (opcode, code) = match result {
         GmTicketResult::Created => (SMSG_GMTICKET_CREATE_OPCODE, 2u32),
@@ -166,6 +207,31 @@ mod tests {
 
         body.extend_from_slice(&[0xff; 12]);
         assert_eq!(parse_gm_ticket_create(&body).unwrap(), expected);
+    }
+
+    #[test]
+    fn a_survey_carries_its_answers_up_to_the_zero_question() {
+        let mut body = 7u32.to_le_bytes().to_vec();
+        body.extend_from_slice(&3u32.to_le_bytes());
+        body.extend_from_slice(b"\x04quick\0");
+        body.extend_from_slice(&0u32.to_le_bytes());
+        body.extend_from_slice(b"thanks\0");
+        let survey = parse_gm_survey(&body).unwrap();
+        assert_eq!(
+            survey,
+            GmSurvey {
+                main_survey: 7,
+                answers: vec![GmSurveyAnswer {
+                    question_id: 3,
+                    rank: 4,
+                    comment: "quick".into(),
+                }],
+                comment: "thanks".into(),
+            }
+        );
+        for length in 0..body.len() {
+            assert!(parse_gm_survey(&body[..length]).is_err(), "{length}");
+        }
     }
 
     #[test]

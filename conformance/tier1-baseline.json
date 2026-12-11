@@ -42,6 +42,14 @@
       "data": []
     },
     {
+      "scenario": "bug_reports",
+      "behavior": "bug_reports",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "cae70865d84546cca256527cbea55d1a048851b32666cc7531c57bc2777e6af3",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "cast_and_interrupt",
       "behavior": "cast_and_interrupt",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
