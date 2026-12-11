@@ -620,3 +620,14 @@ reputation index), converted as the importer converts them. All quest, area, cre
 and text are fixture-authored. Creature combat values are inert placeholders. The terrain under The
 Forgotten Pools is one flat cell, so that the Character's login discovers the area as it does on the
 Reference Server.
+
+## Inventory, trade and auction data
+
+Tier 1 seeds the ammunition, item_inspection, equipment_display, item_use, bag_management,
+direct_trade and auction_house scenarios from `support/inventory_world.rs`, on top of the
+transaction and spell data. The numbers come from the World Source snapshot at database commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70`, patch at or below 10 and build at or below 5875: the
+item templates, elixir spells 2367 and 3593, and the night elf hunter's start position, items,
+spells, action buttons and level stats. Names are fixture-authored, except Linen Cloth, which the
+Auction House search names. Auctioneers 8670 and 8719 carry fixture health and combat values,
+because no scenario fights them.
