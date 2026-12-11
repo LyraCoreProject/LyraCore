@@ -573,6 +573,7 @@ fn take_notice(refusal: AcceptanceRefusal) -> Option<ServerOpcodeMessage> {
         AcceptanceRefusal::AboveMaxLevel => return None,
         AcceptanceRefusal::Race => Reason::QuestFailedWrongRace,
         AcceptanceRefusal::AlreadyTaken => Reason::QuestAlreadyOn,
+        AcceptanceRefusal::Timed => Reason::QuestOnlyOneTimed,
         AcceptanceRefusal::Level
         | AcceptanceRefusal::Class
         | AcceptanceRefusal::Prerequisite
