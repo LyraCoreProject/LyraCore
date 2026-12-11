@@ -1104,8 +1104,8 @@ pub(crate) fn has_free_slot(ctx: &ReducerContext, owner_guid: u64) -> bool {
     !free_ordinary_slots(ctx, &owned_items(ctx, owner_guid)).is_empty()
 }
 
-/// Whether each of `arriving` finds an empty slot once `leaving` is gone. Unlike vmangos
-/// `Player::CanStoreItems`, it counts no room in partial stacks.
+/// vmangos `Player::CanStoreItems`: whether each of `arriving` fits once `leaving` is gone, into a
+/// partial stack that takes the whole of it or into an empty slot.
 pub(crate) fn can_receive(
     ctx: &ReducerContext,
     owner_guid: u64,
@@ -1119,6 +1119,22 @@ pub(crate) fn can_receive(
         let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {
             return true;
         };
+        if template.max_stack > 1 {
+            let property = Some(item.random_property_id);
+            let taking = placement_in(ctx, owner_guid, &held, &template, property)
+                .partial
+                .into_iter()
+                .find_map(|slot| {
+                    held.iter().position(|stack| {
+                        stack.slot == slot
+                            && stack.stack_count + item.stack_count <= template.max_stack
+                    })
+                });
+            if let Some(index) = taking {
+                held[index].stack_count += item.stack_count;
+                return true;
+            }
+        }
         let Some(slot) = free_slots_in(ctx, owner_guid, &held, &template)
             .first()
             .copied()
@@ -1131,6 +1147,37 @@ pub(crate) fn can_receive(
         });
         true
     })
+}
+
+/// vmangos `CanStoreItem`: an arriving stack tops up the partial stacks before it takes a slot of
+/// its own. Returns the count that still needs one.
+pub(crate) fn top_up_partial_stacks(
+    ctx: &ReducerContext,
+    owner_guid: u64,
+    template: &crate::ItemTemplate,
+    random_property_id: u32,
+    mut count: u32,
+) -> u32 {
+    if template.max_stack < 2 {
+        return count;
+    }
+    let owned = owned_items(ctx, owner_guid);
+    let partial = placement_in(ctx, owner_guid, &owned, template, Some(random_property_id)).partial;
+    for slot in partial {
+        let Some(mut stack) = owned.iter().find(|held| held.slot == slot).cloned() else {
+            continue;
+        };
+        let moved = merge_amount(count, stack.stack_count, template.max_stack);
+        if moved > 0 {
+            stack.stack_count += moved;
+            stack.update_merged(ctx);
+            count -= moved;
+        }
+        if count == 0 {
+            break;
+        }
+    }
+    count
 }
 
 pub(super) fn item_fits_bag(item: &crate::ItemTemplate, bag: &crate::ItemTemplate) -> bool {

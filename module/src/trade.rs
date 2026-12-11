@@ -778,7 +778,19 @@ fn deliver_item(
         .entry()
         .find(inst.entry)
         .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
+    let left = crate::items::top_up_partial_stacks(
+        ctx,
+        recipient.guid,
+        &tmpl,
+        inst.random_property_id,
+        inst.stack_count,
+    );
+    // Only a stack that cannot merge carries spent charges, flags or an enchantment.
+    if left == 0 {
+        return Ok(());
+    }
     let snapshot = crate::items::ItemSnapshot {
+        stack_count: left,
         dynflags: leaving
             .dynflags
             .map(|flags| flags.given_by(inst.owner_guid)),
