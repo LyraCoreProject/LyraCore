@@ -598,17 +598,7 @@
       "behavior": "gossip_conditions",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "7537f3d92b5dcf40c4a363ce917fabe6e48cc1c0af705604a73c62d68ad8316b",
-      "rule": [
-        {
-          "rule": "unexpected_packet",
-          "checkpoint": "hidden_option",
-          "stream": {
-            "kind": "unexpected"
-          },
-          "opcode": 382,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
