@@ -606,3 +606,14 @@ The seeds are smaller than an import, and each omission is inert for its scenari
   refuses a Character of another class before the list or a purchase reads any offer.
 
 These are approved tier 1 fixtures, not imported world data or gameplay changes.
+
+## Inventory, trade and auction data
+
+Tier 1 seeds the ammunition, item_inspection, equipment_display, item_use, bag_management,
+direct_trade and auction_house scenarios from `support/inventory_world.rs`, on top of the
+transaction and spell data. The numbers come from the World Source snapshot at database commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70`, patch at or below 10 and build at or below 5875: the
+item templates, elixir spells 2367 and 3593, and the night elf hunter's start position, items,
+spells, action buttons and level stats. Names are fixture-authored, except Linen Cloth, which the
+Auction House search names. Auctioneers 8670 and 8719 carry fixture health and combat values,
+because no scenario fights them.
