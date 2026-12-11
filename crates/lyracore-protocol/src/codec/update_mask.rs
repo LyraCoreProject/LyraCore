@@ -353,6 +353,12 @@ impl UpdateMaskValues {
         self.fields.get(&index).copied()
     }
 
+    /// Keeps only the fields `before` does not hold with the same value.
+    pub(crate) fn retain_changes(&mut self, before: &Self) {
+        self.fields
+            .retain(|index, value| before.get(*index) != Some(*value));
+    }
+
     /// The fields in ascending index order, the order a mask writes their values.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (u16, u32)> + Clone + '_ {
         self.fields.iter().map(|(&index, &value)| (index, value))
