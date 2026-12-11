@@ -296,6 +296,14 @@ fn whisper(
     message: String,
     target_name: String,
 ) -> Result<(), Rollback> {
+    // vmangos normalizePlayerName: the lookup and a not-found notice use these capitals.
+    let mut typed = target_name.chars();
+    let target_name: String = typed.next().map_or_else(String::new, |first| {
+        first
+            .to_uppercase()
+            .chain(typed.flat_map(char::to_lowercase))
+            .collect()
+    });
     // A whisper the Realm Shard would refuse never leaves this Shard.
     if let Err(refusal) = crate::realm_chat::whisper_text(&message, speaker.race, language) {
         return refused(

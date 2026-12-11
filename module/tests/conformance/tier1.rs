@@ -1002,6 +1002,8 @@ golden_trace_tests! {
         run_scenario("quest_completion", seed_quest_transaction_world, None);
     fn quest_reward_matches_its_golden_trace() =
         run_scenario("quest_reward", seed_quest_transaction_world, None);
+    fn chat_messages_matches_its_golden_trace() =
+        run_multi_scenario("chat_messages", seed_chat_world);
     fn bug_reports_matches_its_golden_trace() =
         run_scenario("bug_reports", |_, _| Ok(()), None);
     fn cast_and_interrupt_matches_its_golden_trace() =
