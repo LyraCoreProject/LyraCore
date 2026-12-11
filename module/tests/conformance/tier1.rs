@@ -372,6 +372,11 @@ fn seed_visibility_world(
         "debug_put_terrain_cells",
         &["0", &super::taxi_route::stormwind_terrain_cells()],
     );
+    seed_start_outfits(shard, &races)
+}
+
+/// The Reference Server's starting outfit for a human or orc warrior.
+fn seed_start_outfits(shard: &Standalone, races: &BTreeSet<u8>) -> Result<()> {
     let base = shard
         .query_rows("SELECT * FROM game_item_template WHERE entry = 51")
         .into_iter()
@@ -412,7 +417,7 @@ fn seed_visibility_world(
         shard.insert_row("game_item_template", &fields);
     }
     let mut id = 0;
-    for race in races {
+    for &race in races {
         let race_class = lyracore_package_delta::packed_race_class_id(race, 1);
         let items: &[u32] = match race {
             1 => &[25, 38, 39, 40, 2362],
@@ -452,60 +457,102 @@ fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenari
         "debug_put_terrain_cells",
         &["0", &super::taxi_route::terrain_cells()],
     );
+    seed_start_outfits(shard, &BTreeSet::from([1]))?;
+    seed_human_spirit(shard);
     Ok(())
 }
 
-fn seed_taxi_single_hop_world(
+/// The human racial passive The Human Spirit, which the debug seed links without its spell rows.
+fn seed_human_spirit(shard: &Standalone) {
+    use lyracore_shared::spell::taxonomy::{A_MOD_STAT_PCT, SPELL_ATTR_PASSIVE, STAT_SPI};
+
+    shard.assert_sql("DELETE FROM game_createinfo_spell WHERE spell_id = 20598");
+    shard.insert_row(
+        "game_createinfo_spell",
+        &[
+            ("id", &5090908),
+            ("race", &1),
+            ("class", &1),
+            ("spell_id", &20598),
+        ],
+    );
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &20598),
+            ("name", &"The Human Spirit"),
+            ("school_mask", &1),
+            ("max_stacks", &1),
+            ("attributes", &SPELL_ATTR_PASSIVE),
+            ("spell_level", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &82392),
+            ("spell_id", &20598),
+            ("kind", &A_MOD_STAT_PCT),
+            ("base_points", &5),
+            ("p_0", &STAT_SPI),
+        ],
+    );
+}
+
+/// The reconnecting passenger resumes beside a hostile Riverpaw Outrunner.
+fn seed_taxi_reconnect_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
     seed_taxi_world(shard, scenario)?;
-    shard.assert_sql("DELETE FROM game_faction_template WHERE id = 1 OR id = 14");
-    shard.insert_rows(
+    // FactionTemplate.dbc row 20: a monster that attacks players.
+    shard.assert_sql("DELETE FROM game_faction_template WHERE id = 20");
+    shard.insert_row(
         "game_faction_template",
         &[
-            &[
-                ("id", &1),
-                ("faction", &1),
-                ("faction_group", &3),
-                ("friend_group", &2),
-                ("enemy_group", &12),
-            ],
-            &[
-                ("id", &14),
-                ("faction", &14),
-                ("faction_group", &8),
-                ("enemy_group", &1),
-            ],
+            ("id", &20),
+            ("faction", &16),
+            ("faction_group", &8),
+            ("enemy_group", &1),
         ],
     );
+    seed_creature(shard, 478, 20, (-9824.3, 620.795, 41.6051), 18);
+    Ok(())
+}
+
+fn seed_creature(
+    shard: &Standalone,
+    entry: u32,
+    faction_template: u32,
+    (x, y, z): (f32, f32, f32),
+    aggro_range: u32,
+) {
     shard.insert_row(
         "game_creature_template",
         &[
-            ("entry", &990002),
-            ("name", &"Fixture creature 990002"),
+            ("entry", &entry),
+            ("name", &format!("Fixture creature {entry}")),
             ("display_id", &1),
             ("level", &1),
             ("health", &100),
-            ("faction_template", &14),
+            ("faction_template", &faction_template),
             ("creature_type", &1),
             ("scale", &1),
             ("base_attack_time_ms", &2000),
             ("max_level", &1),
             ("max_level_health", &100),
-            ("aggro_range", &80),
+            ("aggro_range", &aggro_range),
             ("damage_min", &1),
             ("damage_max", &1),
         ],
     );
-    let guid = lyracore_shared::guid::creature(990002, 1);
     let spawn = lyracore_module::CreatureSpawn {
-        guid,
-        entry: 990002,
+        guid: lyracore_shared::guid::creature(entry, 1),
+        entry,
         map_id: 0,
-        x: -9451.38,
-        y: 386.52017,
-        z: 56.92871,
+        x,
+        y,
+        z,
         orientation: 0.0,
         respawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
         despawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
@@ -534,6 +581,33 @@ fn seed_taxi_single_hop_world(
         "insert",
         &spacetimedb::sats::bsatn::to_vec(&vec![spawn]).unwrap(),
     );
+}
+
+fn seed_taxi_single_hop_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_taxi_world(shard, scenario)?;
+    shard.assert_sql("DELETE FROM game_faction_template WHERE id = 1 OR id = 14");
+    shard.insert_rows(
+        "game_faction_template",
+        &[
+            &[
+                ("id", &1),
+                ("faction", &1),
+                ("faction_group", &3),
+                ("friend_group", &2),
+                ("enemy_group", &12),
+            ],
+            &[
+                ("id", &14),
+                ("faction", &14),
+                ("faction_group", &8),
+                ("enemy_group", &1),
+            ],
+        ],
+    );
+    seed_creature(shard, 990002, 14, (-9451.38, 386.52017, 56.92871), 80);
     Ok(())
 }
 
@@ -724,7 +798,7 @@ golden_trace_tests! {
     fn taxi_single_hop__late_observer_matches_its_golden_trace() =
         run_multi_scenario("taxi_single_hop__late_observer", seed_taxi_world);
     fn taxi_single_hop__reconnect_matches_its_golden_trace() =
-        run_multi_scenario("taxi_single_hop__reconnect", seed_taxi_world);
+        run_multi_scenario("taxi_single_hop__reconnect", seed_taxi_reconnect_world);
     fn two_character_visibility__opposite_faction_matches_its_golden_trace() =
         run_multi_scenario("two_character_visibility__opposite_faction", seed_visibility_world);
     fn quest_offers_matches_its_golden_trace() =
