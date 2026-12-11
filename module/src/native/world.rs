@@ -596,8 +596,15 @@ pub(super) fn receive(
             response
         }
         ClientOpcodeMessage::CMSG_INSPECT(request) => {
-            let entity = crate::helpers::live_entity(ctx, guid)?;
-            crate::inspect::apply_inspect(ctx, entity, request.guid.guid())?;
+            // vmangos `HandleInspectOpcode` selects the unit before any check, so a refused
+            // request changes the selection too and answers nothing.
+            let mut entity = crate::helpers::live_entity(ctx, guid)?;
+            entity.target_guid = request.guid.guid();
+            let inspector = entity.clone();
+            entity.update(ctx);
+            if crate::inspect::apply_inspect(ctx, inspector, request.guid.guid()).is_err() {
+                return Ok(());
+            }
             ServerOpcodeMessage::SMSG_INSPECT(codec::build_inspect_response(request.guid.guid()))
         }
         ClientOpcodeMessage::CMSG_ATTACKSWING(request) => {
