@@ -4,8 +4,6 @@
 use lyracore_protocol::codec;
 use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
-use crate::game_character;
-
 #[derive(SpacetimeType, Clone)]
 pub struct AccountDataSection {
     pub data_type: u8,
