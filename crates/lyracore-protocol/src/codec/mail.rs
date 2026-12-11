@@ -32,6 +32,8 @@ pub struct MailView {
     pub mail_template_id: u32,
     /// Rounded up to seconds; zero means visible from creation.
     pub deliver_secs: i64,
+    /// The end of life reading set, or zero.
+    pub read_expires_secs: i64,
 }
 
 impl MailView {
@@ -82,9 +84,12 @@ pub fn build_mail_list(mails: &[MailView], now_secs: i64) -> SMSG_MAIL_LIST_RESU
                 cash_on_delivery_amount: m.cod,
                 checked_timestamp: check_mask(m),
                 expiration_time: mail_rules::expiration_days(
-                    m.created_at_secs,
-                    m.deliver_secs,
-                    m.cod,
+                    mail_rules::remaining_expires_at_secs(
+                        m.created_at_secs,
+                        m.deliver_secs,
+                        m.cod,
+                        m.read_expires_secs,
+                    ),
                     now_secs,
                 ),
                 mail_template_id: m.mail_template_id,
@@ -438,6 +443,18 @@ mod tests {
     fn the_expiry_stamp_counts_days_down_from_the_rows_age() {
         let list = build_mail_list(&[view(1, "x")], 1_000 + 86_400);
         assert_eq!(list.mails[0].expiration_time, 29.0);
+    }
+
+    #[test]
+    fn a_read_letter_counts_down_from_when_it_was_read() {
+        let read = MailView {
+            read_expires_secs: mail_rules::read_expires_at_secs(1_000),
+            ..view(1, "x")
+        };
+        assert_eq!(
+            build_mail_list(&[read], 1_000).mails[0].expiration_time,
+            3.0
+        );
     }
 
     #[test]

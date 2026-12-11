@@ -174,8 +174,26 @@ pub fn unread_mail_signal(has_unread: bool) -> f32 {
         NO_UNREAD_MAIL
     }
 }
-pub fn expiration_days(created_secs: i64, deliver_secs: i64, cod: u32, now_secs: i64) -> f32 {
-    let left_secs = expires_at_secs(created_secs, deliver_secs, cod).saturating_sub(now_secs);
+/// vmangos `HandleMailMarkAsRead` shortens a read letter's life to three days.
+pub fn read_expires_at_secs(read_secs: i64) -> i64 {
+    read_secs.saturating_add(3 * DAY_SECS)
+}
+/// `read_expires_secs` is the end of life reading set, or 0.
+pub fn remaining_expires_at_secs(
+    created_secs: i64,
+    deliver_secs: i64,
+    cod: u32,
+    read_expires_secs: i64,
+) -> i64 {
+    let lifetime = expires_at_secs(created_secs, deliver_secs, cod);
+    if read_expires_secs == 0 {
+        lifetime
+    } else {
+        lifetime.min(read_expires_secs)
+    }
+}
+pub fn expiration_days(expires_secs: i64, now_secs: i64) -> f32 {
+    let left_secs = expires_secs.saturating_sub(now_secs);
     (left_secs as f32 / DAY_SECS as f32).max(0.0)
 }
 pub fn item_text_id_for(mail_id: u64, body: &str) -> u32 {

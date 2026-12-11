@@ -390,6 +390,7 @@ pub fn migrate_letter(ctx: &ReducerContext, letter: LetterMigration) -> Result<(
             check_flags: letter.checked & lyracore_shared::mail::CLIENT_CHECK_MASK & !read_flag,
             mail_template_id: letter.mail_template_id,
             deliver_micros,
+            read_expires_micros: 0,
         },
         dynflags,
     );
