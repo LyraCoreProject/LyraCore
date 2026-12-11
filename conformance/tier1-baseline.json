@@ -2,6 +2,14 @@
   "schema_version": 1,
   "scenarios": [
     {
+      "scenario": "area_updates",
+      "behavior": "area_updates",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "7007b6206af17555465948c3d5cef0bdd50d1cb55e9a69a586d86860c561bb2c",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "bank_slot_purchase",
       "behavior": "bank_slot_purchase",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

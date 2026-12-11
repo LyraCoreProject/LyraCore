@@ -402,6 +402,10 @@ pub(super) fn receive(
         super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
         return Ok(());
     }
+    // The client names a zone; vmangos ignores it and uses the server's own position.
+    if opcode == codec::CMSG_ZONEUPDATE_OPCODE {
+        return Ok(crate::world::refresh_zone(ctx, guid)?);
+    }
     if opcode == codec::CMSG_PAGE_TEXT_QUERY_OPCODE {
         return Ok(super::query::page_text(
             ctx,
