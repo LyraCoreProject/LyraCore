@@ -5876,6 +5876,14 @@
       "scenario_sha256": "52c55709d94ea782d9d7c17122096b18fdbf81c74f9ac67ff8156ab7286a74b5",
       "rule": [],
       "data": []
+    },
+    {
+      "scenario": "world_controls",
+      "behavior": "world_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "e17de56833ba2e1bf09fbef271216722eafd6d9ebe9303f95c999ec15611ed07",
+      "rule": [],
+      "data": []
     }
   ]
 }

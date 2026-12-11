@@ -33,15 +33,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "LyraCore discards CMSG_TELEPORT_TO_UNIT and sends nothing. vmangos runs it as `.goname NAME` and answers an ordinary Account with the system message 'This command is not available to you.' (SMSG_MESSAGECHAT)."
-path = "module/src/native/unavailable.rs"
-symbol = "is_obsolete"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/world_controls.toml step teleport_to_unit; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:80 WorldSession::HandleTeleportToUnitOpcode; vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1038 HandleTeleportToUnitOpcode; reply: vmangos d9173eca src/game/Chat/Chat.cpp:1886 ChatHandler::ExecuteCommand"
-
-[[known_gaps]]
-description = "LyraCore fails CMSG_DEBUG_CHANGECELLZONE, CMSG_WEATHER_SPEED_CHEAT, CMSG_SEND_EVENT, CMSG_ADVANCE_SPAWN_TIME with a reducer error from its world decoder, where vmangos ignores them. `unavailable::intercept` does not list them and `ClientOpcodeMessage` has no variant for them, so on a live Realm the Native Host ends the World Session (`native-host/src/mod.rs` `serve`)."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/world_controls.toml steps debug_changecellzone, weather_speed_cheat, send_event, advance_spawn_time; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:83 CMSG_DEBUG_CHANGECELLZONE, 109 CMSG_WEATHER_SPEED_CHEAT, 126 CMSG_SEND_EVENT, 130 CMSG_ADVANCE_SPAWN_TIME (no handler); discarded at src/game/Server/WorldSession.cpp:344 WorldSession::QueueBinaryPacket"
