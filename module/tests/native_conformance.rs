@@ -20,6 +20,8 @@ mod buyback;
 mod character_world;
 #[path = "../../conformance/support/corpse_world.rs"]
 mod corpse_world;
+#[path = "../../conformance/support/faction_world.rs"]
+mod faction_world;
 #[path = "../../conformance/support/gameobject_world.rs"]
 mod gameobject_world;
 #[path = "../../conformance/support/gossip_world.rs"]
