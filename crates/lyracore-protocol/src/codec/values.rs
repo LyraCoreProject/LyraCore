@@ -92,18 +92,15 @@ pub fn build_explored_zones_values(guid: u64, word_idx: u16, word_value: u32) ->
     build_values_update_raw(guid, &mask)
 }
 
-/// Replaces all of PLAYER_FIELD_BYTES, so it also carries the action bar toggles in byte 2 and the
-/// highest Honor Rank in byte 3.
+/// The combo target and all of PLAYER_FIELD_BYTES, whose byte 1 holds the points.
 pub fn build_combo_points_values(
     guid: u64,
     target_guid: u64,
-    points: u8,
-    action_bars: u8,
-    highest_honor_rank: u8,
+    bytes: &PlayerFieldBytes,
 ) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     mask.set_u64(idx::PLAYER_FIELD_COMBO_TARGET, target_guid);
-    super::honor::set_player_field_bytes(&mut mask, 0, points, action_bars, highest_honor_rank);
+    super::honor::set_player_field_bytes(&mut mask, bytes);
     build_values_update_raw(guid, &mask)
 }
 
@@ -112,7 +109,7 @@ pub fn build_combo_points_values(
 pub fn build_logout_values(
     guid: u64,
     pose: Option<(u32, u32)>,
-    own: Option<PlayerFieldBytes>,
+    own: Option<&PlayerFieldBytes>,
 ) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     if let Some((unit_flags, unit_bytes_1)) = pose {
@@ -120,39 +117,37 @@ pub fn build_logout_values(
             .set_u32(idx::UNIT_BYTES_1, unit_bytes_1);
     }
     if let Some(own) = own {
-        set_player_field_bytes(&mut mask, own);
+        super::honor::set_player_field_bytes(&mut mask, own);
     }
     build_values_update_raw(guid, &mask)
 }
 
 /// Only the Character's own CREATE may include PLAYER_FIELD_BYTES.
 pub fn set_create_player_field_bytes(create: &mut ObjectCreate, bytes: PlayerFieldBytes) {
-    set_player_field_bytes(create.fields_mut(), bytes);
-}
-
-fn set_player_field_bytes(fields: &mut UpdateMaskValues, bytes: PlayerFieldBytes) {
-    // vmangos `PLAYER_FIELD_BYTE_LOGGING_OUT`.
-    const LOGGING_OUT: u8 = 0x04;
-    super::honor::set_player_field_bytes(
-        fields,
-        if bytes.logging_out { LOGGING_OUT } else { 0 },
-        bytes.combo_points,
-        bytes.action_bars,
-        bytes.highest_honor_rank,
-    );
+    super::honor::set_player_field_bytes(create.fields_mut(), &bytes);
 }
 
 /// PLAYER_FIELD_BYTES alone, for the Character's own client.
-pub fn build_player_field_bytes_values(guid: u64, bytes: PlayerFieldBytes) -> (u16, Vec<u8>) {
+pub fn build_player_field_bytes_values(guid: u64, bytes: &PlayerFieldBytes) -> (u16, Vec<u8>) {
     build_logout_values(guid, None, Some(bytes))
 }
 
-#[derive(Clone, Copy, Debug)]
+/// PLAYER_FIELD_BYTES, one word the Character's own client reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PlayerFieldBytes {
-    pub logging_out: bool,
+    /// vmangos `PlayerFieldByteFlags`: [`player_field_flags`].
+    pub flags: u8,
     pub combo_points: u8,
+    /// The action bar toggles the client chose.
     pub action_bars: u8,
     pub highest_honor_rank: u8,
+}
+
+/// The bits of PLAYER_FIELD_BYTES byte 0, as vmangos names them.
+pub mod player_field_flags {
+    /// vmangos `Unit::SetPet` sets it while the Character has a pet.
+    pub const CONTROLLING_PET: u8 = 0x01;
+    pub const LOGGING_OUT: u8 = 0x04;
 }
 
 pub fn write_packed_guid_u64(out: &mut Vec<u8>, guid: u64) {
@@ -494,9 +489,16 @@ pub fn build_self_res_spell_values(guid: u64, spell_id: u32) -> (u16, Vec<u8>) {
     })
 }
 
-pub fn build_owner_summon_values(owner_guid: u64, pet_guid: u64) -> (u16, Vec<u8>) {
+/// UNIT_FIELD_SUMMON of a pet's owner, with the PLAYER_FIELD_BYTES that vmangos `Unit::SetPet`
+/// changes beside it.
+pub fn build_owner_summon_values(
+    owner_guid: u64,
+    pet_guid: u64,
+    bytes: &PlayerFieldBytes,
+) -> (u16, Vec<u8>) {
     values(owner_guid, |fields| {
         fields.set_u64(idx::UNIT_SUMMON, pet_guid);
+        super::honor::set_player_field_bytes(fields, bytes);
     })
 }
 

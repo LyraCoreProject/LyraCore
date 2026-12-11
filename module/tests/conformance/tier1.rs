@@ -1019,6 +1019,8 @@ golden_trace_tests! {
         run_scenario("pet_debug_controls", |_, _| Ok(()), None);
     fn hunter_pet_rename_matches_its_golden_trace() =
         run_scenario("hunter_pet_rename", seed_pet_world, None);
+    fn pet_stables_matches_its_golden_trace() =
+        run_scenario("pet_stables", seed_pet_world, None);
     fn spell_cast_channel_matches_its_golden_trace() =
         run_scenario("spell_cast_channel", seed_spell_cast_world, None);
     fn spell_cast_kinds_matches_its_golden_trace() =

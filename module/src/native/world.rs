@@ -166,7 +166,11 @@ pub(super) fn enter_character(
         &mut self_create,
         &crate::spell::power_cost_fields(ctx, guid),
     );
-    codec::set_create_honor(&mut self_create, &crate::honor::view(ctx, guid));
+    codec::set_create_honor(
+        &mut self_create,
+        &crate::honor::view(ctx, guid),
+        &super::logout::held_player_field_bytes(ctx, guid),
+    );
     let ammo = crate::client_state::ammo(ctx, guid);
     if ammo != 0 {
         codec::set_create_ammo(&mut self_create, ammo);

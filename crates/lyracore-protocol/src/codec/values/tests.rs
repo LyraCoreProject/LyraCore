@@ -37,7 +37,14 @@ fn every_values_builder_serializes_without_the_object_type_bit() {
         ("ammo", build_player_ammo_id_values(g, 2512)),
         (
             "owner_summon",
-            build_owner_summon_values(g, 0xF130_0000_0000_0009),
+            build_owner_summon_values(
+                g,
+                0xF140_0000_0000_0009,
+                &PlayerFieldBytes {
+                    flags: player_field_flags::CONTROLLING_PET,
+                    ..PlayerFieldBytes::default()
+                },
+            ),
         ),
         (
             "skill",
@@ -210,8 +217,34 @@ fn bank_purchase_values_combine_coinage_and_bank_slots_without_object_type() {
 }
 
 #[test]
+fn an_owner_summon_update_carries_player_field_bytes_as_vmangos_set_pet_does() {
+    let bytes = PlayerFieldBytes {
+        flags: player_field_flags::CONTROLLING_PET,
+        action_bars: 5,
+        ..PlayerFieldBytes::default()
+    };
+    let update = sent_raw(&build_owner_summon_values(
+        0x10,
+        0xF140_0000_0000_0009,
+        &bytes,
+    ));
+    assert_eq!(update.field(idx::UNIT_SUMMON), Some(9));
+    assert_eq!(update.field(idx::UNIT_SUMMON + 1), Some(0xF140_0000));
+    assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0005_0001));
+}
+
+#[test]
 fn combo_points_values_set_the_combo_target_and_byte_1_of_player_field_bytes() {
-    let (opcode, body) = build_combo_points_values(0x10, 0xF130_0000_0000_0042, 3, 0, 0);
+    let (opcode, body) = build_combo_points_values(
+        0x10,
+        0xF130_0000_0000_0042,
+        &PlayerFieldBytes {
+            combo_points: 3,
+            action_bars: 0,
+            highest_honor_rank: 0,
+            ..PlayerFieldBytes::default()
+        },
+    );
     assert_eq!(opcode, SMSG_UPDATE_OBJECT_OPCODE);
     let mut expected = vec![1, 0, 0, 0, 0, 0, 0x01, 0x10, 39];
     let mut mask = [0u32; 39];
@@ -228,13 +261,31 @@ fn combo_points_values_set_the_combo_target_and_byte_1_of_player_field_bytes() {
 
 #[test]
 fn combo_points_values_keep_the_highest_honor_rank_in_byte_3() {
-    let update = sent_raw(&build_combo_points_values(0x10, 0x42, 2, 0, 9));
+    let update = sent_raw(&build_combo_points_values(
+        0x10,
+        0x42,
+        &PlayerFieldBytes {
+            combo_points: 2,
+            action_bars: 0,
+            highest_honor_rank: 9,
+            ..PlayerFieldBytes::default()
+        },
+    ));
     assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0900_0200));
 }
 
 #[test]
 fn combo_points_values_keep_the_action_bars_in_byte_2() {
-    let update = sent_raw(&build_combo_points_values(0x10, 0x42, 2, 5, 9));
+    let update = sent_raw(&build_combo_points_values(
+        0x10,
+        0x42,
+        &PlayerFieldBytes {
+            combo_points: 2,
+            action_bars: 5,
+            highest_honor_rank: 9,
+            ..PlayerFieldBytes::default()
+        },
+    ));
     assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0905_0200));
 }
 

@@ -334,16 +334,11 @@ fn send_combo_points(
     target_guid: u64,
     points: u32,
 ) {
-    let points = points.min(crate::combo::MAX_COMBO) as u8;
-    let highest_honor_rank = crate::honor::highest_rank(ctx, guid);
-    let action_bars = crate::client_state::action_bars(ctx, guid);
-    let (opcode, body) = codec::build_combo_points_values(
-        guid,
-        target_guid,
-        points,
-        action_bars,
-        highest_honor_rank,
-    );
+    let bytes = codec::PlayerFieldBytes {
+        combo_points: points.min(crate::combo::MAX_COMBO) as u8,
+        ..super::logout::held_player_field_bytes(ctx, guid)
+    };
+    let (opcode, body) = codec::build_combo_points_values(guid, target_guid, &bytes);
     super::send_raw(ctx, connection, opcode, body, false);
 }
 

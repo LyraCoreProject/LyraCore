@@ -70,7 +70,7 @@ fn killing_an_enemy_character_is_an_honorable_kill_with_pvp_credit() {
             lifetime_honorable_kills: 1,
             ..HonorView::default()
         },
-        0,
+        &codec::PlayerFieldBytes::default(),
     );
     let sent = packets_until(&mut wire, &fields);
     assert!(sent.contains(&credit), "SMSG_PVP_CREDIT reaches the killer");

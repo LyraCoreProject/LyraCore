@@ -555,7 +555,7 @@ impl PetReplay {
             let (opcode, body) = values(pet, true);
             super::send_raw(ctx, connection, opcode, body, false);
         }
-        let (opcode, body) = self.owner_values();
+        let (opcode, body) = self.owner_values(ctx);
         super::send_raw(ctx, connection, opcode, body, false);
         let Some(pet) = ctx.db.game_world_entity().guid().find(self.guid) else {
             return Ok(());
@@ -596,11 +596,16 @@ impl PetReplay {
     }
 
     /// The owner's link to the unit, which `send` sets on the owner.
-    pub(super) fn owner_values(&self) -> (u16, Vec<u8>) {
+    pub(super) fn owner_values(&self, ctx: &ReducerContext) -> (u16, Vec<u8>) {
         if self.charmed {
             codec::build_charm_values(self.owner, self.guid)
         } else {
-            codec::build_owner_summon_values(self.owner, self.guid)
+            let bytes = super::logout::held_player_field_bytes(ctx, self.owner);
+            let bytes = codec::PlayerFieldBytes {
+                flags: bytes.flags | codec::player_field_flags::CONTROLLING_PET,
+                ..bytes
+            };
+            codec::build_owner_summon_values(self.owner, self.guid, &bytes)
         }
     }
 }
@@ -609,19 +614,33 @@ impl PetReplay {
 pub(super) fn owner_link(ctx: &ReducerContext, owner: u64) -> Option<(u16, Vec<u8>)> {
     let unit = crate::creatures::pet::controlled(ctx, owner)?;
     let replay = replay_of(ctx, &unit).filter(|replay| replay.owner == owner)?;
+    in_view(ctx, owner, unit.guid).then(|| replay.owner_values(ctx))
+}
+
+/// Whether `owner`'s client holds its pet, so vmangos `Unit::SetPet` has set CONTROLLING_PET.
+pub(super) fn controlling_pet(ctx: &ReducerContext, owner: u64) -> bool {
+    crate::creatures::pet::pet_of(ctx, owner).is_some_and(|pet| in_view(ctx, owner, pet.guid))
+}
+
+fn in_view(ctx: &ReducerContext, viewer: u64, guid: u64) -> bool {
     ctx.db
         .game_aoi_grant()
         .by_viewer()
-        .filter(owner)
-        .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == unit.guid)
-        .then(|| replay.owner_values())
+        .filter((viewer, WORLD_ENTITY, guid))
+        .next()
+        .is_some()
 }
 
 pub(super) fn removed(ctx: &ReducerContext, connection: ConnectionId, viewer: u64, guid: u64) {
     if guid != pet_guid_for(viewer) {
         return;
     }
-    let (opcode, body) = codec::build_owner_summon_values(viewer, 0);
+    let bytes = super::logout::held_player_field_bytes(ctx, viewer);
+    let bytes = codec::PlayerFieldBytes {
+        flags: bytes.flags & !codec::player_field_flags::CONTROLLING_PET,
+        ..bytes
+    };
+    let (opcode, body) = codec::build_owner_summon_values(viewer, 0, &bytes);
     super::send_raw(ctx, connection, opcode, body, false);
     let packet = super::bounded(ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(
         codec::build_pet_spells_clear(),

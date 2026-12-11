@@ -1366,15 +1366,16 @@ fn a_pending_logout_preserves_the_other_three_bytes_in_create_and_values() {
         build_self_create_object(&warrior_entity(), &DefenceView::default(), &[], &[], &[])
             .unwrap();
     let bytes = crate::codec::PlayerFieldBytes {
-        logging_out: true,
+        flags: crate::codec::player_field_flags::LOGGING_OUT
+            | crate::codec::player_field_flags::CONTROLLING_PET,
         combo_points: 2,
         action_bars: 3,
         highest_honor_rank: 9,
     };
     crate::codec::set_create_player_field_bytes(&mut create, bytes);
-    let values = crate::codec::build_logout_values(create.guid(), None, Some(bytes));
+    let values = crate::codec::build_logout_values(create.guid(), None, Some(&bytes));
     for update in [sent(&create.packet()), sent_raw(&values)] {
-        assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0903_0204));
+        assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0903_0205));
     }
 }
 
