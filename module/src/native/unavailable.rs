@@ -90,9 +90,12 @@ fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
             std::str::from_utf8(&body[12..body.len() - 1])?;
             Ok(Some(vec![unavailable("Looking-for-group preferences")]))
         }
-        // Unhandled in vmangos and cmangos: ground-item and loot-slot stores, skill-point purchases, lottery.
+        // Unhandled in vmangos and cmangos: ground-item and loot-slot stores, faction cheats,
+        // skill-point purchases, lottery.
         CMSG_AUTOSTORE_GROUND_ITEM_OPCODE
         | CMSG_STORE_LOOT_IN_SLOT_OPCODE
+        | CMSG_SET_FACTION_CHEAT_OPCODE
+        | CMSG_RESET_FACTION_CHEAT_OPCODE
         | CMSG_SKILL_BUY_STEP_OPCODE
         | CMSG_SKILL_BUY_RANK_OPCODE
         | CMSG_BUY_LOTTERY_TICKET_OBSOLETE_OPCODE => Ok(Some(vec![])),
