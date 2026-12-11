@@ -394,7 +394,9 @@ selected trigger; a missing geometry row cannot grant rest.
 ### Taxi catalogue (`module/src/taxi/catalogue.rs`)
 
 `game_taxi_node` comes from vmangos `taxi_nodes`. `game_taxi_path` and `game_taxi_path_node` come
-from the Operator's `TaxiPath.dbc` and `TaxiPathNode.dbc`. A node's `id` is its storage key and
+from the Operator's `TaxiPath.dbc` and `TaxiPathNode.dbc`. `game_taxi_path_transition` comes from
+vmangos `taxi_path_transitions` and moves the point where a multi-leg flight leaves one path for the
+next. A node's `id` is its storage key and
 `client_node_id` is its unique wire id in the client's fixed 256-bit taxi mask. Imported nodes use
 their source id for both; reserved fixtures keep 509xxxx storage ids with bounded synthetic wire
 ids. Paths are directed edges with their fare in copper; the reverse direction exists only when the

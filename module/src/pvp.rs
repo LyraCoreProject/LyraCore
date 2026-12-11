@@ -317,7 +317,8 @@ pub(crate) fn pause_countdown(ctx: &ReducerContext, character_guid: u64) {
 }
 
 /// vmangos `DELAYED_CAST_HONORLESS_TARGET` and `FlightPathMovementGenerator::Finalize`: an arrival
-/// by teleport, WorldPort or taxi of a living Character in a PvP-enforced area casts 2479.
+/// by teleport, WorldPort or taxi of a living Character in a PvP-enforced area casts 2479. The spell
+/// has no visual, so vmangos `Spell::IsNeedSendToClient` sends no cast packets for it.
 pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
     let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
@@ -328,9 +329,7 @@ pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
     }
     let level = character.level.min(u32::from(u8::MAX)) as u8;
     let spell = crate::honor::HONORLESS_TARGET_SPELL;
-    if let Err(cause) =
-        crate::spell::cast_triggered(ctx, character_guid, spell, level, character_guid)
-    {
+    if let Err(cause) = crate::spell::cast_unseen_on_self(ctx, character_guid, spell, level) {
         spacetimedb::log::info!("Honorless Target on {character_guid} refused: {cause}");
     }
 }
