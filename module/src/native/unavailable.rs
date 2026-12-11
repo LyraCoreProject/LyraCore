@@ -52,6 +52,8 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_CLEAR_EXPLORATION_OPCODE
             | CMSG_SET_EXPLORATION_OPCODE
             | CMSG_SET_EXPLORATION_ALL_OPCODE
+            | CMSG_TRIGGER_CINEMATIC_CHEAT_OPCODE
+            | CMSG_OPENING_CINEMATIC_OPCODE
             | MSG_MOVE_TELEPORT_CHEAT_OPCODE
             | MSG_MOVE_SET_RUN_SPEED_REQUEST_OPCODE
             | MSG_MOVE_SET_RUN_BACK_SPEED_REQUEST_OPCODE
@@ -154,10 +156,6 @@ fn unavailable(service: &str) -> Packet {
 
 fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
     match opcode {
-        CMSG_OPENING_CINEMATIC_OPCODE => {
-            anyhow::ensure!(body.is_empty(), "invalid CMSG_OPENING_CINEMATIC body");
-            Ok(Some(vec![unavailable("Opening cinematics")]))
-        }
         // vmangos runs it as `.goname NAME`, which an ordinary Account may not use, and drops a
         // name longer than MAX_PLAYER_NAME.
         CMSG_TELEPORT_TO_UNIT_OPCODE => {
@@ -219,7 +217,6 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
             // The far sight view follows PLAYER_FARSIGHT; remote_camera.toml has what is left.
             | ClientOpcodeMessage::CMSG_FAR_SIGHT(_)
             | ClientOpcodeMessage::CMSG_NEXT_CINEMATIC_CAMERA
-            | ClientOpcodeMessage::CMSG_COMPLETE_CINEMATIC
             | ClientOpcodeMessage::CMSG_CANCEL_GROWTH_AURA
     )
 }
