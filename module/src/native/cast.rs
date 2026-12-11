@@ -250,7 +250,6 @@ pub(super) fn receive(
         .iter()
         .any(|row| row.kind == E_ENCHANT_ITEM_TEMPORARY || (names_item && row.kind == E_OPEN_LOCK));
     let targets_item = !casts_on_item && names_item;
-    let mut prelude = Vec::new();
     let mut timed_opening = false;
     if matches!(route, Route::Ordinary)
         && header.as_ref().is_none_or(|row| row.cast_time_ms == 0)
@@ -261,7 +260,7 @@ pub(super) fn receive(
             || codec::build_spell_start(guid, spell, 0, target, None),
             |dest| codec::build_spell_start_dest(guid, spell, dest),
         );
-        prelude = vec![
+        let mut prelude = vec![
             packet(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start)))?,
             Packet {
                 opcode: codec::SMSG_CAST_RESULT_OPCODE,
