@@ -80,6 +80,8 @@ mod strike_rolls;
 mod swing_times;
 #[path = "conformance/taxi.rs"]
 mod taxi;
+#[path = "../../conformance/support/taxi_chain_route.rs"]
+mod taxi_chain_route;
 #[path = "../../conformance/support/taxi_route.rs"]
 mod taxi_route;
 #[path = "conformance/tier1.rs"]
