@@ -158,7 +158,8 @@ fn show_logging_out(
             }
         }
         let entity = entity.update_unshown(ctx);
-        pose = Some((entity.unit_flags, entity.unit_bytes_1));
+        let bytes_1 = codec::client_unit_bytes_1(entity.unit_bytes_1, entity.unit_bytes_0);
+        pose = Some((entity.unit_flags, bytes_1));
     }
 
     let own = codec::OwnLogoutBytes {

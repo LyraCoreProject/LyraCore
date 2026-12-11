@@ -790,7 +790,8 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         let m = codec::build_player_flags_values(
             new.guid,
             (old.player_flags != new.player_flags).then_some(new.player_flags),
-            (old.unit_bytes_1 != new.unit_bytes_1).then_some(new.unit_bytes_1),
+            (old.unit_bytes_1 != new.unit_bytes_1)
+                .then(|| codec::client_unit_bytes_1(new.unit_bytes_1, new.unit_bytes_0)),
         );
         out.push(values(m));
     }
