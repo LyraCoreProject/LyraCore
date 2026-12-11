@@ -769,19 +769,24 @@ impl Transport for OperatorTransport {
             if let Some(packet) = self.pending.pop_front() {
                 return Ok(Some(packet));
             }
-            let Some(remaining) = deadline.checked_sub(self.now()) else {
+            let remaining = deadline.saturating_sub(self.now());
+            let Some(delta) = clock_step(remaining, self.virtual_micros) else {
                 return Ok(None);
             };
-            if remaining.is_zero() {
-                return Ok(None);
-            }
-            let to_boundary = 50_000 - self.virtual_micros % 50_000;
-            let delta = remaining.as_micros().min(u128::from(to_boundary));
-            let delta: u64 = delta.try_into()?;
             self.capture_after(delta)?;
             self.virtual_micros += delta;
         }
     }
+}
+
+/// The microseconds to advance the virtual clock toward a receive deadline: to the next 50 ms
+/// boundary at most. `None` when less than one microsecond is left, which the clock cannot step: the
+/// harness divides a checkpoint window by the number of Characters, which leaves such a remainder.
+fn clock_step(remaining: Duration, now_micros: u64) -> Option<u64> {
+    let to_boundary = 50_000 - now_micros % 50_000;
+    let step =
+        u64::try_from(remaining.as_micros()).map_or(to_boundary, |left| left.min(to_boundary));
+    (step > 0).then_some(step)
 }
 
 struct MultiCharacter {
@@ -995,17 +1000,10 @@ impl MultiTransport for MultiOperatorTransport<'_> {
             if let Some(packet) = self.transport(character)?.pending.pop_front() {
                 return Ok(Some(packet));
             }
-            let Some(remaining) = deadline.checked_sub(self.now()) else {
+            let remaining = deadline.saturating_sub(self.now());
+            let Some(delta) = clock_step(remaining, self.virtual_micros) else {
                 return Ok(None);
             };
-            if remaining.is_zero() {
-                return Ok(None);
-            }
-            let to_boundary = 50_000 - self.virtual_micros % 50_000;
-            let delta: u64 = remaining
-                .as_micros()
-                .min(u128::from(to_boundary))
-                .try_into()?;
             self.transport(character)?.capture_after(delta)?;
             self.virtual_micros += delta;
             self.capture_except(Some(character))?;
@@ -1101,6 +1099,15 @@ pub(super) fn roll_packets(
         }
     }
     Ok(packets)
+}
+
+#[test]
+fn a_receive_deadline_under_one_microsecond_away_ends_the_wait() {
+    assert_eq!(clock_step(Duration::from_nanos(666), 3_006_666), None);
+    assert_eq!(
+        clock_step(Duration::from_millis(20), 3_040_000),
+        Some(10_000)
+    );
 }
 
 #[test]
