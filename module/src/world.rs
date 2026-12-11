@@ -1043,12 +1043,18 @@ fn apply_movement(
         fall_time_ms: movement.fall_time_ms(),
     };
     let moved = delta.moved();
+    // vmangos HandleInterruptsOnMovement drops a held emote.
+    let ends_emote = moved && mover.emote_state != 0;
+    if ends_emote {
+        mover.emote_state = 0;
+    }
 
     let mover = if snapshot_needs_persist(
         opcode,
         grid_x != old_gx || grid_y != old_gy,
         mover.movement_flags != old_flags,
-        rose || mover.resting != old_resting
+        rose || ends_emote
+            || mover.resting != old_resting
             || mover.health != old_health
             || (mover.unit_flags, mover.player_flags) != old_pvp_state,
         drift_sq,

@@ -127,6 +127,14 @@
       "data": []
     },
     {
+      "scenario": "chat_emotes",
+      "behavior": "chat_emotes",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "d9b9de803fc4f2260216bfaa881a465c7fe67bff67cf18135d42c79e5f3e917b",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "cinematics",
       "behavior": "cinematics",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
