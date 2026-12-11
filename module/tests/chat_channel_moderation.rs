@@ -308,7 +308,6 @@ fn moderator_rights_gate_ownership_and_moderator_changes() {
     assert_eq!(
         handed,
         [
-            (MODE_CHANGE, 1, vec![1, 2, 3]),
             (MODE_CHANGE, 2, vec![1, 2, 3]),
             (OWNER_CHANGED, 2, vec![1, 2, 3]),
         ]
@@ -496,7 +495,7 @@ fn mute_kick_and_ban_remove_or_silence_members() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn kick_or_ban_of_the_owner_sends_owner_changed_only_past_one_remaining_member() {
+fn kick_or_ban_of_the_owner_sends_owner_changed_even_to_one_remaining_member() {
     let realm = start("chat-channel-moderation-owner-changed");
     join(&realm, &actor("1"), "Pair", HUMAN);
     join(&realm, &actor("2"), "Pair", HUMAN);
@@ -513,12 +512,20 @@ fn kick_or_ban_of_the_owner_sends_owner_changed_only_past_one_remaining_member()
     });
     assert_eq!(
         departed,
-        [(PLAYER_BANNED, 1, vec![1, 2]), (MODE_CHANGE, 2, vec![2])]
+        [
+            (PLAYER_BANNED, 1, vec![1, 2]),
+            (MODE_CHANGE, 2, vec![2]),
+            (OWNER_CHANGED, 2, vec![2]),
+        ]
     );
     assert_eq!(owner_guid(&realm, "Pair"), "2");
 
     join(&realm, &actor("3"), "Pair", HUMAN);
     join(&realm, &actor("4"), "Pair", HUMAN);
+    // A successor is not a moderator.
+    realm.assert_sql(
+        "UPDATE game_chat_channel_member SET member_flags = 3 WHERE character_guid = 2",
+    );
     let departed = notices_of(&realm, || {
         op(
             &realm,

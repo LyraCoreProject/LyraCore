@@ -238,8 +238,12 @@ fn join(
         vec![joiner],
     );
     if takes_ownership {
-        let exclaim = !others.is_empty();
-        hand_ownership(ctx, channel, joiner, exclaim);
+        let channel_id = channel.channel_id;
+        hand_ownership(ctx, channel, joiner, !others.is_empty());
+        // vmangos Channel::Join makes the first owner moderator without a notice.
+        set_member_flags(ctx, channel_id, joiner, |flags| {
+            flags | member_flag::MODERATOR
+        });
     }
     Ok(())
 }
@@ -301,8 +305,11 @@ fn set_owner(
     if member_of(ctx, channel.channel_id, request.target_guid).is_none() {
         return Err(ChannelRefusal::PlayerNotFound);
     }
-    let exclaim = members_in_join_order(ctx, channel.channel_id).len() > 1;
-    hand_ownership(ctx, channel, request.target_guid, exclaim);
+    // vmangos makes the member moderator without a notice before it makes them owner.
+    set_member_flags(ctx, channel.channel_id, request.target_guid, |flags| {
+        flags | member_flag::MODERATOR
+    });
+    hand_ownership(ctx, channel, request.target_guid, true);
     Ok(())
 }
 
@@ -565,37 +572,27 @@ fn depart(
         );
     }
     if hands_over {
-        let successor = successor(&rest);
-        hand_ownership(ctx, channel, successor, rest.len() > 1);
+        // vmangos takes the first of its members, which are in GUID order.
+        let successor = rest.iter().map(|member| member.character_guid).min();
+        hand_ownership(ctx, channel, successor.unwrap_or_default(), true);
     }
 }
 
-pub(crate) fn successor(members: &[ChatChannelMember]) -> u64 {
-    members
-        .iter()
-        .find(|member| member.member_flags & member_flag::MODERATOR != 0)
-        .or(members.first())
-        .map_or(0, |member| member.character_guid)
-}
-
+/// vmangos `Channel::SetOwner`: the previous owner loses the flag without a notice.
 pub(crate) fn hand_ownership(
     ctx: &ReducerContext,
     mut channel: ChatChannel,
     new_owner: u64,
     exclaim: bool,
 ) {
-    let previous = channel.owner_guid;
-    if previous != 0 && previous != new_owner {
-        change_member_flags(ctx, &channel, previous, |flags| flags & !member_flag::OWNER);
+    if channel.owner_guid != 0 {
+        set_member_flags(ctx, channel.channel_id, channel.owner_guid, |flags| {
+            flags & !member_flag::OWNER
+        });
     }
     channel.owner_guid = new_owner;
     let channel = ctx.db.game_chat_channel().channel_id().update(channel);
     change_member_flags(ctx, &channel, new_owner, |flags| flags | member_flag::OWNER);
-    // vmangos Channel::Join makes the owner moderator without a notice.
-    if let Some(mut member) = member_of(ctx, channel.channel_id, new_owner) {
-        member.member_flags |= member_flag::MODERATOR;
-        ctx.db.game_chat_channel_member().id().update(member);
-    }
     if exclaim {
         notify(
             ctx,
@@ -603,6 +600,19 @@ pub(crate) fn hand_ownership(
             Notice::about(notice::OWNER_CHANGED, new_owner),
             guids(&members_in_join_order(ctx, channel.channel_id)),
         );
+    }
+}
+
+/// Changes a member's flags without a notice.
+fn set_member_flags(
+    ctx: &ReducerContext,
+    channel_id: u64,
+    character_guid: u64,
+    change: impl FnOnce(u8) -> u8,
+) {
+    if let Some(mut member) = member_of(ctx, channel_id, character_guid) {
+        member.member_flags = change(member.member_flags);
+        ctx.db.game_chat_channel_member().id().update(member);
     }
 }
 
@@ -806,32 +816,4 @@ pub(crate) fn notify(
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
     crate::gc::reap_expired!(ctx, game_chat_channel_notice_event, crate::EVENT_TTL_MICROS);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn member(id: u64, character_guid: u64, member_flags: u8) -> ChatChannelMember {
-        ChatChannelMember {
-            id,
-            channel_id: 1,
-            character_guid,
-            member_flags,
-            account_id: 0,
-            claim_generation: 0,
-        }
-    }
-
-    #[test]
-    fn the_earliest_moderator_succeeds_before_an_earlier_joiner() {
-        let members = [member(3, 30, 0), member(5, 50, 0x02), member(7, 70, 0x02)];
-        assert_eq!(successor(&members), 50);
-    }
-
-    #[test]
-    fn without_a_moderator_the_earliest_joiner_succeeds() {
-        let members = [member(3, 30, 0x08), member(5, 50, 0)];
-        assert_eq!(successor(&members), 30);
-    }
 }
