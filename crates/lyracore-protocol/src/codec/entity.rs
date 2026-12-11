@@ -340,13 +340,19 @@ pub(crate) fn client_player_bytes_2(bytes: u32) -> u32 {
     }
 }
 
-fn create_packed_bytes(entity: &EntityView, power: u8) -> (u32, u32, u32) {
-    let player_bytes_2 = client_player_bytes_2(entity.player_bytes_2);
-    let unit_bytes_1 = if matches!(power, 0 | 1) && entity.unit_bytes_1 & 0x0000_ff00 == 0 {
-        entity.unit_bytes_1 | 0x0000_ee00
+/// A Character's UNIT_FIELD_BYTES_1 as its client reads it: with a mana or rage bar, byte 1 reads
+/// 0xEE where none is stored.
+pub fn client_unit_bytes_1(unit_bytes_1: u32, unit_bytes_0: u32) -> u32 {
+    if matches!(unit_bytes_0 >> 24, 0 | 1) && unit_bytes_1 & 0x0000_ff00 == 0 {
+        unit_bytes_1 | 0x0000_ee00
     } else {
-        entity.unit_bytes_1
-    };
+        unit_bytes_1
+    }
+}
+
+fn create_packed_bytes(entity: &EntityView) -> (u32, u32, u32) {
+    let player_bytes_2 = client_player_bytes_2(entity.player_bytes_2);
+    let unit_bytes_1 = client_unit_bytes_1(entity.unit_bytes_1, entity.unit_bytes_0);
     let unit_bytes_2 = if entity.unit_bytes_2 & 0x0000_ff00 == 0 {
         entity.unit_bytes_2 | 0x0000_2800
     } else {
@@ -505,7 +511,7 @@ fn set_character_fields(
     learned_skills: &[SkillView],
 ) {
     let power = (entity.unit_bytes_0 >> 24) as u8;
-    let (player_bytes_2, unit_bytes_1, unit_bytes_2) = create_packed_bytes(entity, power);
+    let (player_bytes_2, unit_bytes_1, unit_bytes_2) = create_packed_bytes(entity);
     fields
         .set_u32(idx::UNIT_BYTES_1, unit_bytes_1)
         .set_u32(idx::UNIT_BYTES_2, unit_bytes_2)

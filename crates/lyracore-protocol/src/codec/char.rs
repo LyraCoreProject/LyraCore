@@ -154,20 +154,38 @@ pub fn build_inspect_response(target_guid: u64) -> SMSG_INSPECT {
     }
 }
 
+/// What vmangos `Player::CombatStop` and `LogoutPlayer` send as a Character leaves the world.
 pub fn logout_sequence() -> Vec<ServerOpcodeMessage> {
     vec![
-        ServerOpcodeMessage::SMSG_LOGOUT_RESPONSE(SMSG_LOGOUT_RESPONSE {
-            result: LogoutResult::Success,
-            speed: LogoutSpeed::Instant,
-        }),
+        ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
+        ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
         ServerOpcodeMessage::SMSG_LOGOUT_COMPLETE,
     ]
+}
+
+/// A logout that starts: `instant` leaves at once, otherwise after the countdown.
+pub fn logout_accepted(instant: bool) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_LOGOUT_RESPONSE(SMSG_LOGOUT_RESPONSE {
+        result: LogoutResult::Success,
+        speed: if instant {
+            LogoutSpeed::Instant
+        } else {
+            LogoutSpeed::Delayed
+        },
+    })
+}
+
+pub fn logout_denied_airborne() -> SMSG_LOGOUT_RESPONSE {
+    SMSG_LOGOUT_RESPONSE {
+        result: LogoutResult::FailureJumpingOrFalling,
+        speed: LogoutSpeed::Delayed,
+    }
 }
 
 pub fn logout_denied_in_combat() -> SMSG_LOGOUT_RESPONSE {
     SMSG_LOGOUT_RESPONSE {
         result: LogoutResult::FailureInCombat,
-        speed: LogoutSpeed::Instant,
+        speed: LogoutSpeed::Delayed,
     }
 }
 
@@ -535,17 +553,15 @@ mod tests {
     }
 
     #[test]
-    fn logout_sequence_acks_then_completes_instantly() {
-        let seq = logout_sequence();
-        assert_eq!(seq.len(), 2);
-        match &seq[0] {
-            ServerOpcodeMessage::SMSG_LOGOUT_RESPONSE(r) => {
-                assert_eq!(r.result, LogoutResult::Success);
-                assert_eq!(r.speed, LogoutSpeed::Instant);
-            }
-            other => panic!("expected SMSG_LOGOUT_RESPONSE, got {other}"),
-        }
-        assert!(matches!(seq[1], ServerOpcodeMessage::SMSG_LOGOUT_COMPLETE));
+    fn logout_sequence_stops_combat_then_completes() {
+        assert!(matches!(
+            logout_sequence()[..],
+            [
+                ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
+                ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
+                ServerOpcodeMessage::SMSG_LOGOUT_COMPLETE,
+            ]
+        ));
     }
 
     #[test]

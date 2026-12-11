@@ -412,6 +412,15 @@ impl Realm {
         body.extend(charter.to_le_bytes());
         body.push(0);
         send(wire, CMSG_SELL_ITEM, body);
+        self.log_out(wire);
+    }
+
+    fn log_out(&self, wire: &mut ReducerConnection) {
+        // Resting, the logout is instant.
+        self.world.shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {}",
+            self.world.character
+        ));
         send(wire, CMSG_LOGOUT_REQUEST, Vec::new());
     }
 
@@ -707,7 +716,7 @@ fn logging_out_after_selling_a_charter_closes_its_petition() {
     body.extend(charter.to_le_bytes());
     body.push(0);
     send(&mut wire, CMSG_SELL_ITEM, body);
-    send(&mut wire, CMSG_LOGOUT_REQUEST, Vec::new());
+    realm.log_out(&mut wire);
     realm.settle();
     assert_eq!(realm.petition_charter(), None);
     drop(wire);

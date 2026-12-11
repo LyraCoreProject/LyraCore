@@ -6078,6 +6078,14 @@
       "scenario_sha256": "e17de56833ba2e1bf09fbef271216722eafd6d9ebe9303f95c999ec15611ed07",
       "rule": [],
       "data": []
+    },
+    {
+      "scenario": "world_entry",
+      "behavior": "world_entry",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "fbcd920dcbad2e76485f15b7c068f4741c709dec509a6866d5ee6f67197b7f21",
+      "rule": [],
+      "data": []
     }
   ]
 }

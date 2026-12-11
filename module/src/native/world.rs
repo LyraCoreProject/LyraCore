@@ -322,6 +322,7 @@ pub(super) fn leave(
     }
     super::clear_audience(ctx, connection_id);
     super::member_stats::stop(ctx, connection_id);
+    super::logout::stop(ctx, connection_id);
     super::teleport::restore_origin(ctx, guid, player.teleport_origin);
     players.connection_id().delete(connection_id);
     super::motion_permit::session_ended(ctx, connection_id);
@@ -366,6 +367,7 @@ pub(super) fn receive(
             codec::CMSG_PING_OPCODE
                 | codec::CMSG_PLAYER_LOGOUT_OPCODE
                 | codec::CMSG_LOGOUT_REQUEST_OPCODE
+                | codec::CMSG_LOGOUT_CANCEL_OPCODE
         )
     {
         return Ok(());
@@ -663,39 +665,11 @@ pub(super) fn receive(
                 sequence_id: ping.sequence_id,
             })
         }
-        ClientOpcodeMessage::CMSG_LOGOUT_REQUEST | ClientOpcodeMessage::CMSG_PLAYER_LOGOUT => {
-            let entity = ctx.db.game_world_entity().guid().find(guid);
-            if entity.is_some_and(|entity| entity.combat_until_ms > crate::time::now_ms(ctx)) {
-                ServerOpcodeMessage::SMSG_LOGOUT_RESPONSE(codec::logout_denied_in_combat())
-            } else {
-                leave(ctx, connection.connection_id, CharacterDeparture::Logout);
-                let (connection_id, server_seed) =
-                    (connection.connection_id, connection.server_seed);
-                let NativeWorldState::InWorld(NativeActive { account_id, .. }) = connection.state
-                else {
-                    return Err("invalid world state".into());
-                };
-                ctx.db
-                    .game_native_world_connection()
-                    .connection_id()
-                    .update(NativeWorldConnection {
-                        state: NativeWorldState::CharacterSelection { account_id },
-                        ..connection
-                    });
-                if crate::peer::realm_shard(ctx).is_none() {
-                    for message in codec::logout_sequence() {
-                        super::send(ctx, connection.connection_id, message, false)?;
-                    }
-                }
-                super::realm_shard::return_to_selection(
-                    ctx,
-                    connection_id,
-                    server_seed,
-                    account_id,
-                )?;
-                return Ok(());
-            }
+        ClientOpcodeMessage::CMSG_LOGOUT_REQUEST => {
+            return Ok(super::logout::request(ctx, connection, guid)?);
         }
+        // vmangos `HandlePlayerLogoutOpcode` does nothing: the countdown logs the Character out.
+        ClientOpcodeMessage::CMSG_PLAYER_LOGOUT => return Ok(()),
         ClientOpcodeMessage::CMSG_NAME_QUERY(query) => {
             let Some(response) = super::social::name_query(ctx, query.guid.guid())? else {
                 return Ok(());
@@ -715,7 +689,9 @@ pub(super) fn receive(
                 character.level_played_start_secs,
             ))
         }
-        ClientOpcodeMessage::CMSG_LOGOUT_CANCEL => ServerOpcodeMessage::SMSG_LOGOUT_CANCEL_ACK,
+        ClientOpcodeMessage::CMSG_LOGOUT_CANCEL => {
+            return Ok(super::logout::cancel(ctx, connection.connection_id, guid)?);
+        }
         ClientOpcodeMessage::CMSG_STANDSTATECHANGE(request) => {
             let entity = crate::helpers::live_entity(ctx, guid)?;
             let previous = (entity.unit_bytes_1 & 0xff) as u8;
