@@ -18,9 +18,3 @@ symbol = "WorldSession::HandleGetMailList"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with mailbox; the implementer measures it with tier 1."
-path = "module/src/native/mail.rs"
-symbol = "receive"
-evidence = "mailbox step list_letter; vmangos d9173eca src/game/Handlers/MailHandler.cpp:720 HandleGetMailList (Opcodes.cpp:662)"
