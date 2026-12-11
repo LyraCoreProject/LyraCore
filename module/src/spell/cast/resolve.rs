@@ -1746,7 +1746,8 @@ pub(crate) fn cast_from_trap(ctx: &ReducerContext, request: &CastRequest) -> Res
     cast_triggered_with_origin(ctx, request, &spell, CastOrigin::Trap).map_err(String::from)
 }
 
-/// A creature's addon Aura: its Triggered Cast on itself, shown by the Aura update alone.
+/// A unit's Triggered Cast on itself that the Aura update alone shows, such as a creature's addon
+/// Aura or Honorless Target.
 pub(crate) fn cast_unseen_on_self(
     ctx: &ReducerContext,
     unit_guid: u64,
