@@ -1317,64 +1317,16 @@ function = "a_taunt_aura_leaves_a_characters_pet_on_its_own_target"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "A spell whose only effect is A_FLAG casts on a hostile unit here: check_target_faction skips A_FLAG effects, so Unending Breath (5697) on a hostile creature starts and lands. vmangos refuses it with SPELL_FAILED_BAD_TARGETS. In spell_cast_kinds the global cooldown it starts then refuses the next step's Corruption with SPELL_FAILED_NOT_READY, so that step measures nothing of the periodic cast yet."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_target_faction"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_kinds.toml"
-
-[[known_gaps]]
-description = "Every Aura change writes all 48 aura slots with their flags, levels and applications here; vmangos writes only the fields of the slot that changed."
-path = "crates/lyracore-protocol/src/codec/update_mask.rs"
-symbol = "full_aura_mask"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_kinds.toml"
-
-[[known_gaps]]
-description = "An Aura slot's flags come from its first effect row and always carry AFLAG_CANCELABLE here, so Demon Skin shows 9 and Mind Flay 9. vmangos SpellAuraHolder::SetAuraFlag sets AFLAG_EFF_INDEX_n for each effect the Aura has and AFLAG_CANCELABLE only on a positive Aura: 13 and 12."
-path = "module/src/native/aura.rs"
-symbol = "client_slots"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
-[[known_gaps]]
-description = "A resistance change writes UNIT_FIELD_RESISTANCES and both buff-mod fields for all seven schools, and writes PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE as a float; vmangos writes only the changed school, and the buff mod as the integer 40 for Demon Skin's armor."
-path = "crates/lyracore-protocol/src/codec/values.rs"
-symbol = "build_player_resistance_values"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_kinds.toml"
-
-[[known_gaps]]
-description = "Mind Flay at a unit behind the Character starts here (SMSG_SPELL_START) and fails after; vmangos refuses it before the start with SPELL_FAILED_UNIT_NOT_INFRONT."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_facing"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
-
-[[known_gaps]]
-description = "A client cast's SMSG_SPELL_START names no unit target (target flags 0) unless the spell is ranged; vmangos sends TARGET_FLAG_UNIT and the target guid."
-path = "module/src/native/cast.rs"
-symbol = "receive"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
-
-[[known_gaps]]
-description = "A channel at a unit does not set UNIT_FIELD_CHANNEL_OBJECT and UNIT_CHANNEL_SPELL on the caster and sends no SMSG_SPELL_UPDATE_CHAIN_TARGETS; vmangos sends all three, and the client draws the channel beam from them."
+description = "A channel at a unit sends no SMSG_SPELL_UPDATE_CHAIN_TARGETS. vmangos Spell::SendChannelStart sends it for a spell whose SpellVisual has a channel kit, which the importer does not read from SpellVisual.dbc, and the client draws the channel beam from it."
 path = "module/src/native/aura.rs"
 symbol = "channel"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
 
 [[known_gaps]]
-description = "A slowed unit's run speed starts from 7.0 here, and a run slow does not change swim speed. vmangos starts from the creature template's speed_run (8.00002 for the Mind Flay target, slowed to 4.00001), which the importer does not load, and its decrease-speed Aura also sends the swim speed."
+description = "A creature's run speed starts from 7.0 here. vmangos starts from the creature template's speed_run (8.00002 for the Mind Flay target, slowed to 4.00001), which the importer does not load."
 path = "module/src/native/aura.rs"
 symbol = "movement"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
-
-[[known_gaps]]
-description = "Mind Flay's UNIT_FLAG_IN_COMBAT changes do not line up with vmangos here. vmangos sets it on the target (UNIT_FIELD_FLAGS 0x80000) and on the caster (0x81008) in the one update that follows SMSG_SPELL_GO, together with the target's aura fields and the caster's channel fields."
-path = "module/src/combat/engage.rs"
-symbol = "enter_combat"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/traces/spell_cast_channel.json"
-
-[[known_gaps]]
-description = "The struck totem (13838, creature type 11) sends SMSG_MONSTER_MOVE while Mind Flay holds it; the vmangos totem sends no movement."
-path = "module/src/native/creature.rs"
-symbol = "spline_changed"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/traces/spell_cast_channel.json"
 
 [[known_gaps]]
 description = "Spell effect 87 (SPELL_EFFECT_SUMMON_TOTEM_SLOT1) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Searing Totem, summons no totem."
@@ -1465,3 +1417,9 @@ description = "Implicit target 23 (TARGET_GAMEOBJECT) has no Module target: the 
 path = "importer/src/spell.rs"
 symbol = "resolve_target"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/Spell.cpp:2619, case TARGET_GAMEOBJECT in Spell::SetTargetMap."
+
+[[known_gaps]]
+description = "When Corruption or Mind Flay puts the Character in combat, its UNIT_FIELD_FLAGS is 0x80008 here and 0x81008 in the Golden Trace: the Character is not flagged for PvP (UNIT_FLAG_PVP 0x1000). The Reference Server runs with vmangos's default GameType = 1, a PvP Realm, so Player::UpdateZone flags every Character; tier 1 runs the Module with realm_type 0. A fixture difference: the tier 1 Realm type is for a maintainer to decide."
+path = "module/src/pvp.rs"
+symbol = "is_pvp_realm"
+evidence = "Tier 1 signature exact_field objects.0.values.field_46 at cast_time_periodic (spell_cast_kinds) and channel (spell_cast_channel). vmangos d9173eca src/mangosd/mangosd.conf.dist.in GameType = 1; wire-harness 050b2854 adapters/vmangos/setup.py keeps it."

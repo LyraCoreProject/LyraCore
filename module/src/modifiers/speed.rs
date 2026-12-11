@@ -101,16 +101,22 @@ pub(crate) fn moves_run_speed(kind: u8, parameter: i32) -> bool {
             .any(|speed| parameter == i32::from(speed))
 }
 
+/// vmangos `Unit::UpdateSpeed(MOVE_SWIM)`: a run slow (SPELL_AURA_MOD_DECREASE_SPEED) slows swimming
+/// too.
 pub(crate) fn swim_speed(base: f32, auras: impl IntoIterator<Item = AuraAmount>) -> f32 {
     let (mut bonus, mut slow) = (0, 0);
     for aura in auras {
-        if aura.kind != A_MOD_SPEED || aura.parameter != i32::from(SPEED_SWIM) {
+        if aura.kind != A_MOD_SPEED {
             continue;
         }
         let amount = aura.total();
-        if amount > 0 {
-            bonus = bonus.max(amount);
-        } else {
+        if aura.parameter == i32::from(SPEED_SWIM) {
+            if amount > 0 {
+                bonus = bonus.max(amount);
+            } else {
+                slow += amount;
+            }
+        } else if aura.parameter == i32::from(SPEED_MOVE) && amount < 0 {
             slow += amount;
         }
     }
@@ -125,6 +131,18 @@ fn mounted_move_pct(movement: i32, mount: i32, mounted: bool) -> i32 {
 mod tests {
     use super::*;
     use lyracore_shared::spell::taxonomy::SPEED_CAST;
+
+    #[test]
+    fn a_run_slow_slows_swimming_too() {
+        let mind_flay = AuraAmount {
+            kind: A_MOD_SPEED,
+            parameter: i32::from(SPEED_MOVE),
+            amount: -50,
+            stacks: 1,
+            p1: 0,
+        };
+        assert_eq!(swim_speed(4.722_222, [mind_flay]), 4.722_222 * 0.5);
+    }
 
     #[test]
     fn stacked_snare_reaches_the_movement_floor() {

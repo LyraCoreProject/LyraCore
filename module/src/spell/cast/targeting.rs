@@ -843,6 +843,21 @@ pub(crate) fn aura_has_visible_slot(
         .is_some_and(|template| template.creature_type == TOTEM_TYPE)
 }
 
+/// vmangos `SpellAuraHolder::SetAuraFlag`: the bit of this row's effect index, and cancelable on a
+/// positive Aura without `SPELL_ATTR_NO_AURA_CANCEL`. The client slot joins the bits of its rows.
+fn aura_flags(hdr: &Spell, effect_index: u8) -> u8 {
+    const CANCELABLE: u8 = 0x01;
+    const NO_AURA_CANCEL: u32 = 0x8000_0000;
+    let effect = match effect_index {
+        0 => 0x08,
+        1 => 0x04,
+        2 => 0x02,
+        _ => 0,
+    };
+    let cancelable = !hdr.negative() && hdr.attributes & NO_AURA_CANCEL == 0;
+    effect | if cancelable { CANCELABLE } else { 0 }
+}
+
 // The 1.12 client chooses buff or debuff frames by slot index rather than aura flags.
 fn pick_aura_slot(
     existing: &[(u8, u32)],
@@ -1310,7 +1325,7 @@ pub(crate) fn place_aura(
             spell_id: hdr.spell_id,
             slot,
             level,
-            flags: tracer_spell::AURA_FLAGS,
+            flags: aura_flags(hdr, e.effect_index),
             applied_at: now,
             expires_at: expires,
             effect_id: e.id,

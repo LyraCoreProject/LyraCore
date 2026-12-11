@@ -251,13 +251,7 @@ fn entity_projection(
                 let mut sheet = codec::update_mask::UpdateMaskValues::new();
                 codec::set_sheet_stats(&mut sheet, stats);
                 if let Some(values) = &resistances {
-                    for (offset, (&buff, &malus)) in
-                        (0u16..).zip(values.buff.iter().zip(&values.malus))
-                    {
-                        sheet
-                            .set_f32(idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE + offset, buff)
-                            .set_f32(idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE + offset, malus);
-                    }
+                    codec::set_resistance_buff_mods(&mut sheet, values);
                 }
                 let mut buyback_fields = codec::update_mask::UpdateMaskValues::new();
                 for index in 0..12u16 {

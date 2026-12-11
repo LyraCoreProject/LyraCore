@@ -45,6 +45,7 @@ pub(super) fn client_slots<'a>(
         slots
             .entry(aura.slot)
             .and_modify(|slot: &mut codec::update_mask::AuraSlot| {
+                slot.flags |= aura.flags;
                 slot.stacks = slot.stacks.max(aura.stacks);
                 slot.charges = slot.charges.max(aura.proc_charges);
             })
@@ -60,12 +61,14 @@ pub(super) fn client_slots<'a>(
     slots.into_values().collect()
 }
 
-fn sync(guid: u64, auras: &[Aura]) -> Packet {
-    let (opcode, body) = codec::build_values_update_raw(
-        guid,
-        &codec::update_mask::full_aura_mask(&client_slots(auras)),
-    );
-    Packet { opcode, body }
+/// The Aura fields that changed from `before` to `now`, or `None` when none did.
+fn sync(guid: u64, before: &[Aura], now: &[Aura]) -> Option<Packet> {
+    let mask = |auras: &[Aura]| codec::update_mask::full_aura_mask(&client_slots(auras));
+    let changed = mask(now).changed_from(&mask(before));
+    (!changed.is_empty()).then(|| {
+        let (opcode, body) = codec::build_values_update_raw(guid, &changed);
+        Packet { opcode, body }
+    })
 }
 
 fn duration(ctx: &ReducerContext, aura: &Aura) -> Option<Packet> {
@@ -109,8 +112,12 @@ fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
     let holds_area =
         crate::spell::ground_area::holds_channelled_area(ctx, aura.caster_guid, aura.spell_id);
     let change = channel_bar_change(removed, active.map(|row| row.id), aura.id, holds_area);
+    // vmangos `Spell::GetChannelTarget`: the channel's unit other than the caster.
+    let object =
+        Some(aura.channel_target).filter(|&target| target != 0 && target != aura.caster_guid);
     if change == Some(ChannelBar::End) {
         channel_ended(ctx, aura.caster_guid);
+        channel_values(ctx, aura.caster_guid, object.map(|_| 0), 0);
     } else if change == Some(ChannelBar::Start) {
         let duration = aura
             .expires_at
@@ -123,7 +130,15 @@ fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
             aura.spell_id,
             duration.clamp(0, u32::MAX as i64) as u32,
         );
+        channel_values(ctx, aura.caster_guid, object, aura.spell_id);
     }
+}
+
+/// The caster's UNIT_FIELD_CHANNEL_OBJECT and UNIT_CHANNEL_SPELL, which every viewer draws the
+/// channel from.
+fn channel_values(ctx: &ReducerContext, caster_guid: u64, object: Option<u64>, spell_id: u32) {
+    let (opcode, body) = codec::build_channel_values(caster_guid, object, spell_id);
+    super::visibility::broadcast(ctx, caster_guid, opcode, body, false);
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -252,7 +267,9 @@ fn movement(
             codec::build_spline_speed(guid, codec::ObservedSpeed::RunBack, speed)
         }));
     }
-    if touched(|aura| aura.eff_kind == A_MOD_SPEED && aura.eff_p0 == i32::from(SPEED_SWIM)) {
+    if touched(slows)
+        || touched(|aura| aura.eff_kind == A_MOD_SPEED && aura.eff_p0 == i32::from(SPEED_SWIM))
+    {
         let speed = crate::modifiers::swim_speed(
             lyracore_shared::constants::speeds::SWIM,
             current.iter().map(crate::modifiers::AuraAmount::from),
@@ -305,6 +322,19 @@ pub(super) fn armor(ctx: &ReducerContext, guid: u64, current: &[Aura]) -> Option
     let values = crate::modifiers::resistance_values(ctx, &entity, current);
     let (opcode, body) = codec::build_player_resistance_values(guid, &values);
     Some(Packet { opcode, body })
+}
+
+/// The resistance fields that changed from `before` to `now`, or `None` when none did.
+fn armor_change(ctx: &ReducerContext, guid: u64, before: &[Aura], now: &[Aura]) -> Option<Packet> {
+    let entity = ctx.db.game_world_entity().guid().find(guid)?;
+    let fields = |auras: &[Aura]| {
+        codec::resistance_fields(&crate::modifiers::resistance_values(ctx, &entity, auras))
+    };
+    let changed = fields(now).changed_from(&fields(before));
+    (!changed.is_empty()).then(|| {
+        let (opcode, body) = codec::build_values_update_raw(guid, &changed);
+        Packet { opcode, body }
+    })
 }
 
 /// What one unit's Aura changes leave for the Aura Relay to send.
@@ -441,8 +471,9 @@ pub(crate) fn changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Op
 fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
     let auras: Vec<_> = ctx.db.game_aura().by_target().filter(unit_guid).collect();
     if change.visible {
-        let packet = sync(unit_guid, &auras);
-        super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, false);
+        if let Some(packet) = sync(unit_guid, &change.before(&auras), &auras) {
+            super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, false);
+        }
     }
     let changed: Vec<&Aura> = change.rows.iter().collect();
     crate::spell::charm::control_auras_changed(ctx, unit_guid, &auras, &changed, || {
@@ -500,7 +531,7 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
         .iter()
         .any(|aura| crate::modifiers::moves_armor(aura, &auras))
     {
-        packets.extend(armor(ctx, unit_guid, &auras));
+        packets.extend(armor_change(ctx, unit_guid, &change.before(&auras), &auras));
     }
     super::send_packets_to_character(ctx, unit_guid, packets);
 }
@@ -596,6 +627,16 @@ mod tests {
             .map(|slot| (slot.slot, slot.spell_id, slot.stacks, slot.charges))
             .collect();
         assert_eq!(slots, [(3, 7386, 2, 3)]);
+    }
+
+    #[test]
+    fn a_slot_flags_each_effect_index_its_rows_hold() {
+        // Demon Skin: a cancelable armor row at index 0 and a regeneration row at index 1.
+        let second = Aura {
+            flags: 0x05,
+            ..row(2, 1, 0)
+        };
+        assert_eq!(client_slots(&[row(1, 1, 0), second])[0].flags, 0x0D);
     }
 
     #[test]
