@@ -6,7 +6,7 @@ requests = ["0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
 replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["battleground_state"]
 prerequisites = ["The battlegrounds Import Family, and the spell family for the flag, buff, Deserter, Waiting to Resurrect and Mark of Honor spells."]
 
 [vmangos]
@@ -266,3 +266,15 @@ description = "A buff is taken when a position sample of a Character lies within
 path = "module/src/battleground/battle.rs"
 symbol = "take_buffs"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp GameObject::Update"
+
+[[known_gaps]]
+description = "Not yet compared field by field with battleground_state; the implementer measures it with tier 1."
+path = "module/src/native/battleground.rs"
+symbol = "scoreboard"
+evidence = "Scenario battleground_state steps arrive_a1, arrive_h1, scoreboard, positions and scoreboard_outside; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:328 HandlePVPLogDataOpcode and :266 HandleBattleGroundPlayerPositionsOpcode."
+
+[[known_gaps]]
+description = "The battleground_state scenario does not cover the gates opening, flag pickup and capture, spirit healer requests or Arathi Basin: the two-minute preparation outlasts the 80 s invitations of the Characters left outside, no Fixture Verb can name a world gameobject or creature, and Arathi Basin needs six Characters per side."
+path = "module/src/native/battleground.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:328 HandlePVPLogDataOpcode"

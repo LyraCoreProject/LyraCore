@@ -6,7 +6,7 @@ requests = ["0x0125", "0x0317", "0x0318"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["faction_preferences"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -24,3 +24,8 @@ symbol = "WorldSession::HandleSetFactionAtWarOpcode"
 [real_client]
 status = "unverified"
 
+[[known_gaps]]
+description = "Not yet compared field by field with faction_preferences; the implementer measures it with tier 1."
+path = "module/src/native/reputation.rs"
+symbol = "receive"
+evidence = "Scenario faction_preferences steps declare_war through relog; vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:706 HandleSetFactionAtWarOpcode."

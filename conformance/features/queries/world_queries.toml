@@ -6,7 +6,7 @@ requests = ["0x0056", "0x0057", "0x02C4", "0x005E", "0x0060", "0x017F", "0x01CE"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -25,3 +25,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "Not yet compared field by field with world_queries; the implementer measures it with tier 1."
+path = "module/src/native/world.rs"
+symbol = "receive"
+evidence = "world_queries all steps; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269 HandleItemQuerySingleOpcode, :1022 HandleItemNameQueryOpcode; src/game/Handlers/QueryHandler.cpp:113 HandleCreatureQueryOpcode, :134 HandleGameObjectQueryOpcode, :301 SendQueryTimeResponse"

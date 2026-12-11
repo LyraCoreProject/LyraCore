@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["creature_script_behavior"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -162,3 +162,9 @@ description = "Four active EventAI display commands are refused; they do not emi
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_command"
 evidence = "conformance/vmangos-port-census/creature-ai.md: source display commands."
+
+[[known_gaps]]
+description = "Not yet compared field by field with creature_script_behavior; the implementer measures it with tier 1. Only the receive-emote talk event is recorded, not the other events, conditions and commands."
+path = "module/src/creatures/eventai/edges.rs"
+symbol = "eventai_on_receive_emote"
+evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"

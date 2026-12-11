@@ -6,7 +6,7 @@ requests = ["0x0114"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["item_inspection"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,15 @@ symbol = "WorldSession::HandleInspectOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "CMSG_INSPECT does not set the inspector's target. vmangos sets it before any check, so every viewer sees UNIT_FIELD_TARGET change even on a refused inspect. A stock client also sends CMSG_SET_SELECTION, so the visible effect is small."
+path = "module/src/inspect.rs"
+symbol = "apply_inspect"
+evidence = "Scenario item_inspection, steps inspect and too_far. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:945."
+
+[[known_gaps]]
+description = "Inspect requires a friendly target. vmangos refuses only a target the inspector may attack, so an unflagged member of the other faction can be inspected and a duel opponent cannot."
+path = "module/src/inspect.rs"
+symbol = "can_inspect"
+evidence = "Not exercised. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:954."

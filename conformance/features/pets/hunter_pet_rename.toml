@@ -6,7 +6,7 @@ requests = ["0x0177", "0x0052"]
 replies = ["0x0178", "0x0053", "0x00A9"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["hunter_pet_rename"]
 deliberate_deviations = []
 prerequisites = ["The Character owns a live Hunter pet with its rename still available."]
 
@@ -17,6 +17,12 @@ symbol = "WorldSession::HandlePetRename"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Not yet compared field by field with hunter_pet_rename; the implementer measures it with tier 1."
+path = "module/src/native/world.rs"
+symbol = "receive"
+evidence = "Scenario hunter_pet_rename step rename. vmangos d9173eca src/game/Handlers/PetHandler.cpp:302 WorldSession::HandlePetRename."
 
 [[tests]]
 path = "module/tests/hunter_pet.rs"
