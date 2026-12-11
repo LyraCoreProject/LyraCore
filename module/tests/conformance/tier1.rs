@@ -860,6 +860,11 @@ fn seed_battleground_world(
     seed_statements(shard, super::battleground_world::STATEMENTS)
 }
 
+fn seed_pet_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_transaction_world(shard, scenario)?;
+    seed_statements(shard, super::pet_world::STATEMENTS)
+}
+
 fn seed_spell_cast_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -1012,6 +1017,8 @@ golden_trace_tests! {
         run_scenario("minigame_requests", |_, _| Ok(()), None);
     fn pet_debug_controls_matches_its_golden_trace() =
         run_scenario("pet_debug_controls", |_, _| Ok(()), None);
+    fn hunter_pet_rename_matches_its_golden_trace() =
+        run_scenario("hunter_pet_rename", seed_pet_world, None);
     fn spell_cast_channel_matches_its_golden_trace() =
         run_scenario("spell_cast_channel", seed_spell_cast_world, None);
     fn spell_cast_kinds_matches_its_golden_trace() =

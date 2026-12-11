@@ -393,8 +393,18 @@ fn prepare_fixtures(
                 );
                 fixtures.insert(id.clone(), gameobject["guid"].parse()?);
             }
-            // The harness adds Fixture Verbs before tier 1 can apply them (pets need
-            // debug_grant_pet). A scenario that uses one stays unmeasured until a test wires it.
+            FixtureVerb::Pet { entry } => {
+                shard.assert_call("debug_grant_pet", &[&guid.to_string(), &entry.to_string()]);
+                let rows = shard.query_rows(&format!(
+                    "SELECT creature_entry FROM game_hunter_pet WHERE owner_guid = {guid}"
+                ));
+                ensure!(
+                    rows.len() == 1 && rows[0]["creature_entry"] == entry.to_string(),
+                    "pet fixture did not apply"
+                );
+            }
+            // The harness adds Fixture Verbs before tier 1 can apply them. A scenario that uses
+            // one stays unmeasured until a test wires it.
             #[allow(unreachable_patterns)]
             other => bail!("tier 1 cannot apply fixture {other:?} yet"),
         }

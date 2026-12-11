@@ -425,7 +425,7 @@ pub(crate) fn tame_effect(ctx: &ReducerContext, caster_guid: u64, target_guid: u
 /// vmangos `Pet::CreateBaseAtCreature`: `m_loyaltyPoints = 1000` under loyalty level 1.
 const INITIAL_LOYALTY_POINTS: u32 = 1_000;
 
-fn tame_creature(
+pub(crate) fn tame_creature(
     ctx: &ReducerContext,
     caster_guid: u64,
     target_guid: u64,

@@ -42,6 +42,8 @@ mod item_loot;
 mod loot_refusals;
 #[path = "conformance/passives.rs"]
 mod passives;
+#[path = "../../conformance/support/pet_world.rs"]
+mod pet_world;
 #[path = "../../conformance/support/properties/mod.rs"]
 mod properties;
 #[path = "conformance/quest_availability.rs"]

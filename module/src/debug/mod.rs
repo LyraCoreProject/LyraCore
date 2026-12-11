@@ -216,6 +216,27 @@ pub fn debug_spawn_corpse_at_feet(
     Ok(())
 }
 
+/// Where the beast of a pet fixture stands to be tamed, in yards ahead of the Character, as the
+/// vmangos adapter places it.
+const PET_BEAST_OFFSET: f32 = 3.0;
+
+/// The pet Fixture Verb: the Character tames a creature of the entry at once, as vmangos's instant
+/// tame (13481) does, and the pet stays out for the next world entry, as after a relog.
+#[reducer]
+pub fn debug_grant_pet(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    creature_entry: u32,
+) -> Result<(), String> {
+    let beast = spawn_at_feet(ctx, character_guid, creature_entry, PET_BEAST_OFFSET)?;
+    crate::creatures::hunter_pet::tame_creature(ctx, character_guid, beast)
+        .map_err(|refusal| refusal.to_string())?;
+    // Taming arms the beast's spawn to return; the fixture beast never does.
+    ctx.db.game_creature_spawn().guid().delete(beast);
+    crate::creatures::despawn_pets_on_departure(ctx, character_guid);
+    Ok(())
+}
+
 fn spawn_at_feet(
     ctx: &ReducerContext,
     character_guid: u64,
