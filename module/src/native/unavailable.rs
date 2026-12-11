@@ -49,6 +49,12 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_MINIGAME_MOVE_OPCODE
             | CMSG_CHAT_FILTERED_OPCODE
             | CMSG_LOTTERY_QUERY_OBSOLETE_OPCODE
+            | MSG_NULL_ACTION_OPCODE
+            | CMSG_BOOTME_OPCODE
+            | CMSG_AUTH_SRP6_BEGIN_OPCODE
+            | CMSG_AUTH_SRP6_PROOF_OPCODE
+            | CMSG_AUTH_SRP6_RECODE_OPCODE
+            | CMSG_SAVE_PLAYER_OPCODE
     )
 }
 

@@ -889,6 +889,14 @@
       "data": []
     },
     {
+      "scenario": "legacy_session_requests",
+      "behavior": "legacy_session_requests",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "a61e54b758a75553ee8cf2fe9d33df6ab0d51da11ab02bda5262f0a8124e01b2",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "lottery_requests",
       "behavior": "lottery_requests",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
