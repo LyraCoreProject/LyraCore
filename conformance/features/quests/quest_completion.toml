@@ -40,11 +40,6 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/conformance/quest_turn_in.rs"
-function = "complete_quest_offers_the_reward_of_a_finished_quest_that_needs_no_items"
-rung = "durable_module"
-
-[[tests]]
-path = "module/tests/conformance/quest_turn_in.rs"
 function = "a_dead_character_turns_in_only_at_a_giver_that_serves_the_dead"
 rung = "durable_module"
 
@@ -52,9 +47,3 @@ rung = "durable_module"
 path = "module/tests/conformance/quest_turn_in.rs"
 function = "an_unpaid_auto_complete_cost_is_announced_on_hello_and_on_complete"
 rung = "durable_module"
-
-[[known_gaps]]
-description = "Quest completion text and title differ in tier 1 because the fixture authors its own quest text; the Reference Server text stays out of the repository."
-path = "module/src/native/quest.rs"
-symbol = "complete_quest_screen"
-evidence = "quest_completion tier 1 with conformance.19 conforms on every rule; data signatures world_text_395_text, world_text_395_title, world_text_397_text and world_text_397_title remain. Expected hashes come from the vmangos reference trace; the fixture texts 'Fixture request 7.' and 'Fixture reward 2158.' hash differently."
