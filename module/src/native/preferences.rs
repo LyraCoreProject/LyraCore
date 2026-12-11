@@ -1,10 +1,26 @@
 //! What the client keeps for its Account and Character between logins: its saved account data,
 //! dismissed tutorial hints, the extra action bars it shows, and the ammunition it chose.
 
+use std::cell::Cell;
+
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
 use spacetimedb::ReducerContext;
 
 use super::Rollback;
+
+thread_local! {
+    /// An ammunition choice waiting for the sheet update it causes: vmangos sends PLAYER_AMMO_ID
+    /// and the ranged damage it changes in one update.
+    static SHEET_AMMO: Cell<Option<(u64, u32)>> = const { Cell::new(None) };
+}
+
+pub(super) fn take_sheet_ammo(guid: u64) -> Option<u32> {
+    let (owner, ammo) = SHEET_AMMO.get()?;
+    (owner == guid).then(|| {
+        SHEET_AMMO.set(None);
+        ammo
+    })
+}
 
 /// The opcodes `receive` answers.
 pub(super) fn handles(opcode: u32) -> bool {
@@ -56,12 +72,15 @@ pub(super) fn receive(
         codec::CMSG_SET_AMMO_OPCODE => {
             let item = u32::from_le_bytes(body.try_into().map_err(|_| "invalid ammo choice")?);
             let user = super::available_entity(ctx, guid)?;
-            match crate::client_state::choose_ammo(ctx, &user, item) {
-                Ok(true) => {
+            SHEET_AMMO.set(Some((guid, item)));
+            let choice = crate::client_state::choose_ammo(ctx, &user, item);
+            let unsent = take_sheet_ammo(guid).is_some();
+            match choice {
+                Ok(true) if unsent => {
                     let (opcode, body) = codec::build_player_ammo_id_values(guid, item);
                     super::send_raw_to_character(ctx, guid, opcode, body);
                 }
-                Ok(false) => {}
+                Ok(_) => {}
                 Err(refusal) => {
                     return Err(Rollback::reply(
                         ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
