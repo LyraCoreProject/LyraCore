@@ -621,6 +621,38 @@ fn seed_transaction_world(shard: &Standalone, _: &wire_client::scenario::Scenari
     Ok(())
 }
 
+fn seed_character_management_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    // The reference list shows the whole starting outfit.
+    seed_transaction_world(shard, scenario)?;
+    // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    // The Character logs out in Champions' Hall, and the list names its zone.
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &2918),
+            ("map_id", &449),
+            ("area_bit", &-1),
+            ("name", &"Champions Hall"),
+        ],
+    );
+    let cell = (
+        lyracore_shared::terrain::cell_index(16500.0).context("the hall's cell column")?,
+        lyracore_shared::terrain::cell_index(13500.0).context("the hall's cell row")?,
+    );
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "449",
+            &format!("[{}]", super::taxi_route::terrain_cell(2918, cell)),
+        ],
+    );
+    Ok(())
+}
+
 fn seed_quest_transaction_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -828,6 +860,8 @@ golden_trace_tests! {
         run_scenario("operator_commands", |_, _| Ok(()), None);
     fn world_controls_matches_its_golden_trace() =
         run_scenario("world_controls", |_, _| Ok(()), None);
+    fn character_management_matches_its_golden_trace() =
+        run_scenario("character_management", seed_character_management_world, None);
     fn world_entry_matches_its_golden_trace() =
         run_multi_scenario("world_entry", |shard, _| {
             // The reference warrior enters the world in Battle Stance, which needs the stance Forms.

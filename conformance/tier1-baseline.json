@@ -58,6 +58,14 @@
       "data": []
     },
     {
+      "scenario": "character_management",
+      "behavior": "character_management",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "3344cdfcf544887b1b3772d1038478bd884e7a810176f18c0cbf5b2efb52e51d",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "character_presence",
       "behavior": "character_presence",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

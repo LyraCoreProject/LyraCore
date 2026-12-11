@@ -38,10 +38,36 @@ pub struct CharacterView {
     pub hide_equipment_flags: u32,
     /// Whether the Character has held an Honor Rank.
     pub has_honor_rank: bool,
+    /// Saved at logout, as vmangos `Player::UpdateCharacterFlags` reads them.
+    pub resting: bool,
+    pub ghost: bool,
+    pub pvp_flagged: bool,
+    pub pvp_desired: bool,
 }
 
-// vmangos CHARACTER_FLAG_HAS_PVP_RANK, which gtker's CharacterFlags does not name.
+// vmangos `CharacterFlags`; gtker's type does not name them all.
+const CHARACTER_FLAG_RESTING: u32 = 0x2;
+const CHARACTER_FLAG_PVP_ENABLED: u32 = 0x40;
 const CHARACTER_FLAG_HAS_PVP_RANK: u32 = 0x200;
+const CHARACTER_FLAG_GHOST: u32 = 0x2000;
+const CHARACTER_FLAG_PVP_DESIRED: u32 = 0x1_0000;
+
+fn character_flags(c: &CharacterView) -> CharacterFlags {
+    let marks = [
+        (c.resting, CHARACTER_FLAG_RESTING),
+        (c.pvp_flagged, CHARACTER_FLAG_PVP_ENABLED),
+        (c.has_honor_rank, CHARACTER_FLAG_HAS_PVP_RANK),
+        (c.ghost, CHARACTER_FLAG_GHOST),
+        (c.pvp_desired, CHARACTER_FLAG_PVP_DESIRED),
+    ];
+    let hidden = c.hide_equipment_flags & (CharacterFlags::HIDE_HELM | CharacterFlags::HIDE_CLOAK);
+    CharacterFlags::new(
+        marks
+            .into_iter()
+            .filter(|(set, _)| *set)
+            .fold(hidden, |flags, (_, flag)| flags | flag),
+    )
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Appearance {
@@ -112,14 +138,7 @@ pub fn build_char_enum(chars: &[CharacterView]) -> Result<SMSG_CHAR_ENUM> {
                 z: c.z,
             },
             guild_id: c.guild_id,
-            flags: CharacterFlags::new(
-                (c.hide_equipment_flags & (CharacterFlags::HIDE_HELM | CharacterFlags::HIDE_CLOAK))
-                    | if c.has_honor_rank {
-                        CHARACTER_FLAG_HAS_PVP_RANK
-                    } else {
-                        0
-                    },
-            ),
+            flags: character_flags(c),
             first_login: c.first_login,
             pet_display_id: 0,
             pet_level: Level::new(0),
@@ -655,6 +674,24 @@ mod tests {
         };
         let flags = build_char_enum(&[view]).unwrap().characters[0].flags;
         assert_eq!(flags.as_int(), 0x200);
+    }
+
+    #[test]
+    fn char_enum_marks_a_resting_ghost_with_its_pvp_state() {
+        let view = CharacterView {
+            guid: 1,
+            name: "Tester".into(),
+            race: 1,
+            class: 1,
+            level: 1,
+            resting: true,
+            ghost: true,
+            pvp_flagged: true,
+            pvp_desired: true,
+            ..Default::default()
+        };
+        let flags = build_char_enum(&[view]).unwrap().characters[0].flags;
+        assert_eq!(flags.as_int(), 0x1_2042);
     }
 
     #[test]

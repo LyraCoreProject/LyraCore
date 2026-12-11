@@ -38,7 +38,12 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
         facial_hair: character.facial_hair,
         level: character.level,
         map_id: character.map_id,
-        zone_id: character.zone_id,
+        // vmangos stores a Character's zone only once it has been in the world.
+        zone_id: if character.first_login {
+            0
+        } else {
+            character.zone_id
+        },
         x: character.x,
         y: character.y,
         z: character.z,
@@ -49,6 +54,10 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
         guild_id,
         hide_equipment_flags: character.hide_equipment_flags,
         has_honor_rank: crate::honor::highest_rank(ctx, character.guid) != 0,
+        resting: character.resting,
+        ghost: character.pending_ghost,
+        pvp_flagged: character.pvp_flagged,
+        pvp_desired: character.pvp_desired,
     }
 }
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {
