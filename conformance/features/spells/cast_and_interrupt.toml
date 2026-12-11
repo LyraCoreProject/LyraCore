@@ -1514,18 +1514,6 @@ symbol = "admits"
 evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper calls IsWithinDistInMap, which adds bounding radii in Object.cpp WorldObject::_IsWithinDist, skips a Player with IsGameMaster or VISIBILITY_OFF, and calls IsValidAttackTarget. SpellEffects.cpp Spell::EffectPersistentAA applies SPELLMOD_RADIUS. SpellAuras.cpp Aura::Aura calls CalculateSpellEffectValue for each new PersistentAreaAura, and SpellAuraHolder::SpellAuraHolder takes CalculateDuration."
 
 [[known_gaps]]
-description = "When the first of two overlapping Ground Areas of one caster and effect ends, the unit gets a new Aura from the second at the next 100 ms pass; vmangos adds it at the second object's next 2 s refresh of that unit."
-path = "module/src/spell/ground_area.rs"
-symbol = "give"
-evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper calls SetAuraDuration(i_dynobject.GetDuration()) on an existing holder of an object that is not channelled, and DynamicObject.cpp DynamicObject::NeedsRefresh lets a unit in m_affected through only after 2000 ms."
-
-[[known_gaps]]
-description = "A Ground Area's 2 s combat refresh runs for every unit inside on one shared 2 s boundary of the Realm Clock. vmangos counts 2000 ms for each unit from the update that last reached it."
-path = "module/src/spell/ground_area.rs"
-symbol = "crosses_refresh"
-evidence = "Source reading, not measured. At d9173eca, DynamicObject.cpp keeps m_affected per unit, DynamicObject::AddAffected resets a unit's time to 0 and NeedsRefresh lets it through after 2000 ms."
-
-[[known_gaps]]
 description = "An instant area spell reads no contested PvP or forced reaction. Its radius does not grow by a creature's combat reach, and a caster-centred area adds no leeway for a moving caster. An enemy area around the caster (target 36) hits every unit the caster may attack, where vmangos SPELL_TARGETS_HOSTILE hits only units hostile to it; its 5 effects at build 5875, in Biletoad Infection, Walking Bomb Effect, Exploding Cadaver, Summon Nightmare Ectoplasm and Sand Storms, are dummy and summon effects that import as E_SCRIPTED. A script area (targets 7 and 8) ignores spell_script_target: a harmful one hits by the attack-target rule and a helpful one every unit not hostile to the caster, where vmangos hits only the spell's script targets, or every unit when it has none. Target 30 (FRIEND_AOE_AT_SRC_LOC) helps every unit not hostile to the caster where vmangos helps only friendly ones, because the caster of its world buffs cannot be told from the data (Spirit of Zandalar 24425 comes from a gameobject). A friendly area (targets 29 and 31) reads no forced reaction, contested PvP or Game Master state and treats a Character's cross-faction Group member by faction. An enemy chain (T_CHAIN_ENEMY) gathers around its selected unit, where vmangos gathers around the caster for a spell with SPELL_ATTR_EX2_CHAIN_FROM_CASTER, and reads no stealth or invisibility visibility check on a jump candidate. A friendly or party area does not check the unit flags that IsTargetableBy refuses help on."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "select_targets"

@@ -458,10 +458,11 @@ fn a_creatures_party_aura_reaches_the_units_of_its_faction_template() {
             ("friend_group", &2),
         ],
     );
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET faction_template = {PACK_FACTION} \
-         WHERE guid = {wolf} OR guid = {packmate}"
-    ));
+    for unit in [wolf, packmate] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {PACK_FACTION} WHERE guid = {unit}"
+        ));
+    }
     shard.assert_call("debug_advance_roll_batch", &["20"]);
 
     assert_eq!(

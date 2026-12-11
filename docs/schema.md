@@ -1352,11 +1352,14 @@ inside the vmap query cache and the nav cell cache, as the melee pass does:
 
 - The area gives its Aura to each living unit inside its radius that the target rules admit and
   that holds no Aura of this effect from this caster. Two areas of one caster and effect share
-  that Aura, and it goes with the area that gave it. The radius is measured between the area's
-  centre and the unit's centre. A harmful area never reaches its own caster.
-- A pass applies the target rules to a unit that lacks the Aura. It visits a unit that holds the
-  Aura again only on the 2 s refresh, the first pass after each 2 s boundary of the Realm Clock,
-  as vmangos `DynamicObject::NeedsRefresh` does for each unit.
+  that Aura, and it goes with the area that gave it. A visit of an area that did not give it, of a
+  spell that is not channelled, raises its end to that area's when that is later. The radius is
+  measured between the area's centre and the unit's centre. A harmful area never reaches its own
+  caster.
+- `game_ground_area_visit` records when each area last visited each unit that it did not find
+  immune. An area visits a unit again only more than 2 s after that, as vmangos
+  `DynamicObject::NeedsRefresh` does, and forgets the unit when the unit loses the Aura the area
+  gave.
 - Target rules: a harmful area, one whose spell is negative, reaches the units `area_may_harm`
   admits. A helpful area reaches the units `area_may_help` admits, which include its caster. No
   area reaches a creature that is immune to area spells (a totem, or

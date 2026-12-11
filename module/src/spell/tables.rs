@@ -788,7 +788,7 @@ impl Aura {
             crate::threat::taunt_aura_changed(ctx, Some(aura), None);
             crate::creatures::owner_aura_changed(ctx, aura, false);
             super::area_aura::deleted(ctx, aura);
-            super::ground_area::aura_deleted(ctx, aura.id);
+            super::ground_area::aura_deleted(ctx, aura);
             crate::battleground::aura_removed(ctx, aura.target_guid, aura.spell_id);
             // vmangos Aura::HandlePreventFleeing gives a held fear back, which releases loot.
             if super::prevents_fleeing_aura(aura)
