@@ -824,6 +824,14 @@
       "data": []
     },
     {
+      "scenario": "legacy_motion_controls",
+      "behavior": "legacy_motion_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "589d8c3abc58c089ec090d949145ec3029b09d242cdf81071f2dda60d731e7a0",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "legacy_session_requests",
       "behavior": "legacy_session_requests",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
