@@ -700,7 +700,7 @@ pub(crate) fn deal_damage(
         return (0, 0);
     }
     if !is_periodic(ctx, hit) {
-        crate::spell::break_stealth(ctx, attacker_guid);
+        crate::spell::end_stealth_of_attacker(ctx, attacker_guid);
     }
     // Enter combat before a lethal hit, which removes the target.
     if spell_hit_enters_combat(ctx, attacker_guid, target_guid, hit) {

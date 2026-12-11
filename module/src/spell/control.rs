@@ -484,6 +484,18 @@ fn auras_of_spells_holding(
         .collect()
 }
 
+/// vmangos `Unit::DealDamage` ends, at an attacker's damage that is not periodic, a miss or a 0
+/// included, every spell that holds a `SPELL_AURA_MOD_STEALTH` Aura on it: Stealth, Prowl,
+/// Shadowmeld and Vanish alike.
+pub(crate) fn end_stealth_of_attacker(ctx: &ReducerContext, attacker_guid: u64) {
+    shed_auras(
+        ctx,
+        auras_of_spells_holding(ctx, attacker_guid, |aura| {
+            source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_MOD_STEALTH)
+        }),
+    );
+}
+
 // vmangos SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED, kept in `attributes_ex`.
 const SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED: u32 = 0x20;
 // vmangos SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE and NOT_AN_ACTION, kept in `attributes_ex_2`.
