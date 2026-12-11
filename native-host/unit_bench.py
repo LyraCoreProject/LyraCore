@@ -531,6 +531,7 @@ async def log_in(host, index, place):
     client.task = asyncio.create_task(client.drain())
     client.send(0x3d, struct.pack('<Q', guid))
     await client.fence()
+    client.send(0x26a, struct.pack('<Q', guid))
     host.sql(f'UPDATE game_world_entity SET health = {HEALTH}, max_health = {HEALTH} WHERE guid = {guid}')
     return client
 

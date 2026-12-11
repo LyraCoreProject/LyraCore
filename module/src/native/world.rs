@@ -223,6 +223,10 @@ pub(super) fn enter_character(
         teleport_origin: None,
     });
 
+    if entry == crate::character::WorldEntry::Login {
+        super::motion_permit::login(ctx, connection.connection_id);
+    }
+
     // Relays find the Character through its `game_native_player` row, so they follow its insert.
     for grant in grants {
         super::visibility::create(ctx, connection.connection_id, &grant, false)?;
@@ -416,6 +420,9 @@ pub(super) fn receive(
     // The client names a zone; vmangos ignores it and uses the server's own position.
     if opcode == codec::CMSG_ZONEUPDATE_OPCODE {
         return Ok(crate::world::refresh_zone(ctx, guid)?);
+    }
+    if opcode == codec::CMSG_MOVE_NOT_ACTIVE_MOVER_OPCODE {
+        return Ok(release_mover(ctx, &player, body)?);
     }
     if opcode == codec::CMSG_PAGE_TEXT_QUERY_OPCODE {
         return Ok(super::query::page_text(
@@ -721,6 +728,35 @@ pub(super) fn receive(
     };
     Ok(super::send(ctx, connection.connection_id, response, false)?)
 }
+
+/// CMSG_MOVE_NOT_ACTIVE_MOVER carries an unpacked guid followed by MovementInfo.
+fn release_mover(ctx: &ReducerContext, player: &NativePlayer, body: &[u8]) -> Result<(), String> {
+    let (guid, body) = body
+        .split_first_chunk::<8>()
+        .ok_or("CMSG_MOVE_NOT_ACTIVE_MOVER is too short")?;
+    let old_guid = u64::from_le_bytes(*guid);
+    let movement = codec::ClientMovement::decode(body).map_err(|error| error.to_string())?;
+    if !super::motion_permit::client_released_mover(ctx, player, old_guid)
+        || player.teleport.is_some()
+    {
+        return Ok(());
+    }
+    let Some(entity) = ctx.db.game_world_entity().guid().find(old_guid) else {
+        return Ok(());
+    };
+    use lyracore_shared::opcodes::movement::{MSG_MOVE_HEARTBEAT, MSG_MOVE_STOP};
+    let opcode = if movement.carries(lyracore_shared::movement_flags::MASK_MOVING) {
+        MSG_MOVE_HEARTBEAT
+    } else {
+        MSG_MOVE_STOP
+    };
+    let relay = crate::world::RelayedMotion {
+        body,
+        sender_guid: player.character_guid,
+    };
+    crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, Some(relay))
+}
+
 fn movement_receipt(
     ctx: &ReducerContext,
     guid: u64,

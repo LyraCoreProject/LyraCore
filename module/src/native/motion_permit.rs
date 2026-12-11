@@ -16,7 +16,7 @@ pub struct NativeMotionPermit {
     pub character_guid: u64,
 }
 
-/// vmangos `WorldSession::m_clientMoverGuid`, kept only while it is not the client's Character.
+/// A missing row means the Character is the mover. Zero means no mover.
 #[table(accessor = game_native_client_mover)]
 pub struct NativeClientMover {
     #[primary_key]
@@ -70,31 +70,13 @@ pub(super) fn moved(ctx: &ReducerContext, guid: u64, permitted: bool, boarding_m
     refresh_character(ctx, guid);
 }
 
-/// CMSG_SET_ACTIVE_MOVER. A guid other than the Character or the unit it possesses changes nothing;
-/// the `charm` Ledger gap "A mover guid the client does not control" gives vmangos's answer.
-pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, mover_guid: u64) {
-    let (connection_id, guid) = (player.connection_id, player.character_guid);
+/// A fresh login has named no mover, so its movement is dropped until CMSG_SET_ACTIVE_MOVER.
+pub(super) fn login(ctx: &ReducerContext, connection_id: ConnectionId) {
+    set_client_mover(ctx, connection_id, 0);
+}
+
+fn set_client_mover(ctx: &ReducerContext, connection_id: ConnectionId, mover_guid: u64) {
     let movers = ctx.db.game_native_client_mover();
-    if mover_guid == guid {
-        // vmangos refuses "Incorrect mover guid" while the Character moves another unit, and a
-        // client that names its own Character and named no other unit changes nothing.
-        if crate::spell::charm::mover_of(ctx, guid) != Mover::Itself {
-            return;
-        }
-        let Some(previous) = (movers.count() != 0)
-            .then(|| movers.connection_id().find(connection_id))
-            .flatten()
-        else {
-            return;
-        };
-        movers.connection_id().delete(connection_id);
-        refresh_character(ctx, guid);
-        crate::spell::charm::mover_returned(ctx, guid, previous.mover_guid);
-        return;
-    }
-    if crate::spell::charm::mover_of(ctx, guid) != Mover::Unit(mover_guid) {
-        return;
-    }
     let row = NativeClientMover {
         connection_id,
         mover_guid,
@@ -104,13 +86,63 @@ pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, mov
     } else {
         movers.insert(row);
     }
+}
+
+/// vmangos falls back to the server mover on a wrong nonzero guid.
+pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, named_guid: u64) {
+    let (connection_id, guid) = (player.connection_id, player.character_guid);
+    if named_guid == 0 {
+        set_client_mover(ctx, connection_id, 0);
+        refresh_character(ctx, guid);
+        return;
+    }
+    let mover_guid = match crate::spell::charm::mover_of(ctx, guid) {
+        Mover::Itself => guid,
+        Mover::Unit(unit_guid) => unit_guid,
+        Mover::Nothing => return,
+    };
+    if mover_guid == guid {
+        let movers = ctx.db.game_native_client_mover();
+        let Some(previous) = (movers.count() != 0)
+            .then(|| movers.connection_id().find(connection_id))
+            .flatten()
+        else {
+            return;
+        };
+        movers.connection_id().delete(connection_id);
+        refresh_character(ctx, guid);
+        // Only a client that names its own Character gives a possessed pet back.
+        if named_guid == guid && previous.mover_guid != 0 {
+            crate::spell::charm::mover_returned(ctx, guid, previous.mover_guid);
+        }
+        return;
+    }
+    set_client_mover(ctx, connection_id, mover_guid);
     refresh_character(ctx, guid);
     // vmangos roots a creature its client takes while the creature is held in place.
-    if lyracore_shared::guid::is_unit(mover_guid)
+    if named_guid == mover_guid
+        && lyracore_shared::guid::is_unit(mover_guid)
         && crate::spell::is_movement_blocked(ctx, mover_guid)
     {
         super::charm::rooted(ctx, guid, mover_guid, true);
     }
+}
+
+/// The client cannot release a unit the Character still possesses.
+pub(super) fn client_released_mover(
+    ctx: &ReducerContext,
+    player: &NativePlayer,
+    old_guid: u64,
+) -> bool {
+    let (connection_id, guid) = (player.connection_id, player.character_guid);
+    if client_mover(ctx, connection_id, guid) != old_guid
+        || (old_guid != guid && crate::spell::charm::mover_of(ctx, guid) == Mover::Unit(old_guid))
+    {
+        return false;
+    }
+    set_client_mover(ctx, connection_id, 0);
+    refresh_character(ctx, guid);
+    true
 }
 
 fn client_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> u64 {
@@ -131,8 +163,7 @@ pub(super) fn is_confirmed_mover(ctx: &ReducerContext, guid: u64, mover_guid: u6
         == Some(mover_guid)
 }
 
-/// vmangos `Player::GetConfirmedMover`: the Module's mover once the client has taken it, else the
-/// Character itself while the client still moves it and nothing charms it.
+/// The client can still move its own Character until it confirms a possessed unit.
 fn confirmed_mover(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) -> Option<u64> {
     let mover_guid = match crate::spell::charm::mover_of(ctx, guid) {
         Mover::Itself => guid,
