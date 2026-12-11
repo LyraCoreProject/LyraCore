@@ -162,28 +162,7 @@
       "behavior": "faction_debug_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "edfbdab34b1411582943ba91bf6484bbca74cb8767cc16b690c070c75c76aa19",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "checkpoint": "reset_faction",
-          "stream": {
-            "kind": "reply",
-            "id": "reset_faction"
-          },
-          "opcode": 81,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "set_faction",
-          "stream": {
-            "kind": "reply",
-            "id": "set_faction"
-          },
-          "opcode": 81,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
