@@ -885,7 +885,8 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end
     let now_micros = now.to_micros_since_unix_epoch();
     let mut touched = std::collections::BTreeMap::<u64, AuraProjections>::new();
     let mut exited = Vec::new();
-    let mut shed_spells = std::collections::BTreeMap::<(u64, u32), bool>::new();
+    let mut shed_spells =
+        std::collections::BTreeMap::<(u64, u32), super::control::ChannelAuraLoss>::new();
     for aura in auras {
         // Deliberate Deviation `an_area_aura_copy_never_ends_the_channel`.
         let copy = super::area_aura::is_copy(ctx, aura.id);
@@ -893,9 +894,14 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end
             continue;
         };
         if !copy && end_channels {
-            *shed_spells
+            let loss = shed_spells
                 .entry((aura.caster_guid, aura.spell_id))
-                .or_default() |= aura.expires_at > now;
+                .or_default();
+            if aura.expires_at > now {
+                loss.removed = true;
+            } else if super::control::expired_before_its_channel(ctx, &aura) {
+                loss.cut_short = true;
+            }
         }
         if let Some(category) = super::stacking::dr_category_for_effect(
             ctx,
@@ -923,8 +929,8 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, project_form: bool, end
         projections.form &= project_form;
         projections.refresh(ctx, unit_guid);
     }
-    for ((caster_guid, spell_id), before_expiry) in shed_spells {
-        super::control::end_channel_that_lost_an_aura(ctx, caster_guid, spell_id, before_expiry);
+    for ((caster_guid, spell_id), loss) in shed_spells {
+        super::control::end_channel_that_lost_an_aura(ctx, caster_guid, spell_id, loss);
     }
 }
 
