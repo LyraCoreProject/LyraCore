@@ -42,7 +42,7 @@ symbol = "WorldSession::HandleTrainerListOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "A newly learned skill line takes LyraCore's next skill slot. vmangos puts Fury (256) in slot 13 after buy_exact; the slot is only the next free one, not a game rule, so the difference is in slot position, not in the skill."
+description = "A new warrior has the Fury (256) and Protection (257) skill lines from creation here, so learning the first Fury spell changes no skill field. vmangos adds a class tab line when the Character learns the first spell in it: buying Battle Shout fills skill slot 13 with Fury."
 path = "crates/lyracore-protocol/src/codec/entity.rs"
-symbol = "skill_slot_layout"
+symbol = "class_static_skills"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/60"
