@@ -528,8 +528,9 @@ pub(super) fn view(ctx: &ReducerContext, id: u32) -> Option<codec::GuildView> {
 fn roster_lines(ctx: &ReducerContext, id: u32) -> Vec<codec::GuildRosterLine> {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64;
     let mut members: Vec<_> = ctx.db.game_guild_member().by_guild().filter(id).collect();
-    // vmangos keeps `Guild::members` in a map by Character guid.
-    members.sort_unstable_by_key(|member| member.character_guid);
+    // vmangos keeps `Guild::members` in an `std::unordered_map` by guid, which its Reference
+    // build walks newest first while a Guild is small.
+    members.sort_unstable_by_key(|member| std::cmp::Reverse(member.character_guid));
     members
         .into_iter()
         .map(|member| {
