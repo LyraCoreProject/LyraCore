@@ -24,6 +24,7 @@ tests = [
     { path = "module/tests/melee_reach.rs", function = "a_walking_creature_gets_no_leeway", rung = "durable_module" },
     { path = "module/src/combat/reach.rs", function = "a_stored_leg_moves_its_creature_and_a_walking_one_walks_it", rung = "unit" },
     { path = "module/tests/swing_clock.rs", function = "resending_the_attack_request_keeps_the_swing_clock", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "the_attack_request_answers_as_vmangos_handle_attack_swing_does", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "stopping_and_starting_the_attack_keeps_the_swing_clock", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "switching_to_another_target_keeps_the_main_hand_swing_clock", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "switching_between_two_targets_every_step_keeps_the_main_hand_swing_clock", rung = "durable_module" },
@@ -79,13 +80,6 @@ description = "Other white melee contexts retain the legacy Character dodge form
 path = "module/src/combat/attack_table.rs"
 symbol = "attack_table_for"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp"
-
-[[known_gaps]]
-description = "CMSG_ATTACKSWING at the victim a Character already attacks answers SMSG_ATTACKSTART to that Character. vmangos Unit::Attack returns false for the current victim and HandleAttackSwingOpcode then sends nothing. Check whether the stock client needs the reply before removing it."
-path = "module/src/native/combat.rs"
-symbol = "attack"
-evidence = "Source reading at vmangos development: Unit.cpp Unit::Attack returns false when m_attacking is the victim and the melee state is already set; CombatHandler.cpp HandleAttackSwingOpcode sends SMSG_ATTACKSTOP only when Attack fails with no victim. LyraCore: native::combat::attack emits SMSG_ATTACKSTART to the source for AttackStart::AlreadyArmed."
-needs_real_client = true
 
 [[known_gaps]]
 description = "A Disarm that lands on a Character in Travel Form or Aquatic Form restarts its main hand, and the last one to end restarts each hand that holds a weapon. vmangos skips both in every Form whose SpellShapeshiftForm.dbc flags carry SHAPESHIFT_FLAG_DONT_USE_WEAPON 0x10. LyraCore skips only the Forms with natural attacks: Cat, Bear and Dire Bear. Of the 13 Forms LyraCore declares, 5 carry the flag and 2, Travel and Aquatic, are not skipped; 22 spells carry a Disarm Aura at build 5875 or below."

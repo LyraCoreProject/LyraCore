@@ -5,6 +5,7 @@ use lyracore_protocol::{
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{game_native_player, Rollback};
+use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::combat::AttackRefusal;
 use crate::{game_melee_attack, game_world_entity, CombatEvent, MeleeAttack};
 
@@ -16,37 +17,49 @@ pub(super) fn attack(ctx: &ReducerContext, guid: u64, target: u64) -> Result<(),
         .attacker_guid()
         .find(guid)
         .is_some();
-    let start = crate::combat::start_melee_attack(ctx, guid, target)
-        .map_err(|refusal| attack_rollback(refusal, guid, target, has_victim))?;
-    if start == crate::combat::AttackStart::AlreadyArmed {
-        emit(
-            ctx,
-            guid,
-            ServerOpcodeMessage::SMSG_ATTACKSTART(Box::new(codec::build_attack_start(
-                guid, target,
-            ))),
-            true,
-        );
-    }
+    // vmangos Unit::Attack returns false for the current melee victim, and
+    // HandleAttackSwingOpcode then sends nothing.
+    crate::combat::start_melee_attack(ctx, guid, target)
+        .map_err(|refusal| attack_rollback(ctx, refusal, guid, target, has_victim))?;
     Ok(())
 }
 
-fn attack_rollback(refusal: AttackRefusal, guid: u64, target: u64, has_victim: bool) -> Rollback {
+/// vmangos HandleAttackSwingOpcode stops the client's attack with SMSG_ATTACKSTOP for a missing,
+/// friendly or dead target. SMSG_ATTACKSWING_DEADTARGET and _CANT_ATTACK come only from a swing.
+fn attack_rollback(
+    ctx: &ReducerContext,
+    refusal: AttackRefusal,
+    guid: u64,
+    target: u64,
+    has_victim: bool,
+) -> Rollback {
+    let stop = |victim: u64, dead: bool, reason: &'static str| {
+        let mut message = codec::build_attack_stop(guid, victim);
+        message.unknown1 = u32::from(dead);
+        Rollback::reply(
+            ServerOpcodeMessage::SMSG_ATTACKSTOP(Box::new(message)),
+            reason,
+        )
+    };
     match refusal {
-        AttackRefusal::DeadTarget => Rollback::reply(
-            ServerOpcodeMessage::SMSG_ATTACKSWING_DEADTARGET,
-            "target is dead",
-        ),
-        AttackRefusal::FriendlyTarget => Rollback::reply(
-            ServerOpcodeMessage::SMSG_ATTACKSWING_CANT_ATTACK,
-            "target is friendly",
-        ),
+        AttackRefusal::DeadTarget => stop(target, true, "target is dead"),
+        AttackRefusal::FriendlyTarget => {
+            let dead = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target)
+                .is_some_and(|entity| entity.dead);
+            stop(target, dead, "target is friendly")
+        }
         // vmangos HandleAttackSwingOpcode stops the client's attack only when there is no victim.
         AttackRefusal::Evading if has_victim => Rollback::silent("target is evading"),
-        AttackRefusal::Evading => Rollback::reply(
-            ServerOpcodeMessage::SMSG_ATTACKSTOP(Box::new(codec::build_attack_stop(guid, target))),
-            "target is evading",
-        ),
+        AttackRefusal::Evading => stop(target, false, "target is evading"),
+        // vmangos finds no unit on the Character's map and stops the attack with no victim.
+        AttackRefusal::Refused(ActionRefusal {
+            kind: ActionRefusalKind::MissingTarget | ActionRefusalKind::OtherPartition,
+            ..
+        }) => stop(0, false, "no such target"),
         AttackRefusal::Refused(refusal) => Rollback::silent(refusal),
     }
 }
