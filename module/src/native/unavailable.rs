@@ -33,7 +33,6 @@ fn is_obsolete(opcode: u32) -> bool {
     matches!(
         opcode,
         CMSG_WORLD_TELEPORT_OPCODE
-            | CMSG_TELEPORT_TO_UNIT_OPCODE
             | CMSG_ZONE_MAP_OPCODE
             | CMSG_PETGODMODE_OPCODE
             | CMSG_UNDRESSPLAYER_OPCODE
@@ -103,6 +102,10 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_SERVER_COMMAND_OPCODE
             | CMSG_SERVER_BROADCAST_OPCODE
             | CMSG_RUN_SCRIPT_OPCODE
+            | CMSG_DEBUG_CHANGECELLZONE_OPCODE
+            | CMSG_WEATHER_SPEED_CHEAT_OPCODE
+            | CMSG_SEND_EVENT_OPCODE
+            | CMSG_ADVANCE_SPAWN_TIME_OPCODE
     )
 }
 
@@ -125,6 +128,20 @@ fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
         CMSG_OPENING_CINEMATIC_OPCODE => {
             anyhow::ensure!(body.is_empty(), "invalid CMSG_OPENING_CINEMATIC body");
             Ok(Some(vec![unavailable("Opening cinematics")]))
+        }
+        // vmangos runs it as `.goname NAME`, which an ordinary Account may not use, and drops a
+        // name longer than MAX_PLAYER_NAME.
+        CMSG_TELEPORT_TO_UNIT_OPCODE => {
+            let name = body.split(|byte| *byte == 0).next().unwrap_or_default();
+            Ok(Some(if name.len() <= 12 {
+                vec![message(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
+                    codec::build_gm_system_message(
+                        "This command is not available to you.".to_owned(),
+                    ),
+                )))]
+            } else {
+                vec![]
+            }))
         }
         CMSG_SET_LOOKING_FOR_GROUP_OPCODE => {
             anyhow::ensure!(
