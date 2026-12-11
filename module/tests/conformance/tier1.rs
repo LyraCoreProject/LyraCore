@@ -684,6 +684,8 @@ golden_trace_tests! {
         run_multi_scenario("two_character_visibility__opposite_faction", seed_visibility_world);
     fn quest_offers_matches_its_golden_trace() =
         run_scenario("quest_offers", seed_quest_world, None);
+    fn quest_sharing_matches_its_golden_trace() =
+        run_multi_scenario("quest_sharing", seed_barrens_quest_world);
     fn quest_log_matches_its_golden_trace() =
         run_scenario("quest_log", seed_quest_world, None);
     fn vendor_transactions_matches_its_golden_trace() =
@@ -731,6 +733,4 @@ golden_trace_tests! {
         run_scenario("trainer_purchases", seed_trainer_world, None);
     fn legacy_session_requests_matches_its_golden_trace() =
         run_scenario("legacy_session_requests", |_, _| Ok(()), None);
-    fn quest_sharing_matches_its_golden_trace() =
-        run_multi_scenario("quest_sharing", seed_barrens_quest_world);
 }
