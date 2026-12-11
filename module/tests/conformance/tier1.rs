@@ -756,6 +756,8 @@ golden_trace_tests! {
         run_scenario("gossip_menu", seed_gossip_world, None);
     fn legacy_macro_request_matches_its_golden_trace() =
         run_scenario("legacy_macro_request", |_, _| Ok(()), None);
+    fn legacy_spell_controls_matches_its_golden_trace() =
+        run_scenario("legacy_spell_controls", |_, _| Ok(()), None);
     fn lottery_requests_matches_its_golden_trace() =
         run_scenario("lottery_requests", |_, _| Ok(()), None);
     fn minigame_requests_matches_its_golden_trace() =

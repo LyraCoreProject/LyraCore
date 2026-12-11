@@ -106,6 +106,11 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_WEATHER_SPEED_CHEAT_OPCODE
             | CMSG_SEND_EVENT_OPCODE
             | CMSG_ADVANCE_SPAWN_TIME_OPCODE
+            | CMSG_RECHARGE_OPCODE
+            | CMSG_LEARN_SPELL_OPCODE
+            | CMSG_NEW_SPELL_SLOT_OPCODE
+            | CMSG_UNLEARN_SPELL_OPCODE
+            | CMSG_DECHARGE_OPCODE
     )
 }
 
