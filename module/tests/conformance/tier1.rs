@@ -786,4 +786,6 @@ golden_trace_tests! {
         run_scenario("corpse_controls", |_, _| Ok(()), None);
     fn creature_controls_matches_its_golden_trace() =
         run_scenario("creature_controls", |_, _| Ok(()), None);
+    fn item_controls_matches_its_golden_trace() =
+        run_scenario("item_controls", |_, _| Ok(()), None);
 }

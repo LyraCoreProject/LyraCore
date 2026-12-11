@@ -96,6 +96,10 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_DEBUG_AISTATE_OPCODE
             | CMSG_GM_SUMMONMOB_OPCODE
             | CMSG_PLAYER_AI_CHEAT_OPCODE
+            | CMSG_CREATEITEM_OPCODE
+            | CMSG_CHEAT_SETMONEY_OPCODE
+            | CMSG_GM_CREATE_ITEM_TARGET_OPCODE
+            | CMSG_SET_DURABILITY_CHEAT_OPCODE
     )
 }
 

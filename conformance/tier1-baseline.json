@@ -897,6 +897,14 @@
       ]
     },
     {
+      "scenario": "item_controls",
+      "behavior": "item_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "35c1c955998b74dc7120f692733a7d58bbfc3a72817bdd4cd9bb6ef89e430426",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "legacy_macro_request",
       "behavior": "legacy_macro_request",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
