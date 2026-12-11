@@ -224,9 +224,10 @@ pub(crate) fn apply_send_emote(
     };
     // vmangos HandleEmote: a state emote is held in UNIT_NPC_EMOTESTATE, any other plays once.
     if lyracore_shared::constants::emote::is_state(animation) {
-        let mut held = sender.clone();
-        held.emote_state = animation;
-        held.update(ctx);
+        if let Some(mut held) = ctx.db.game_world_entity().guid().find(sender.guid) {
+            held.emote_state = animation;
+            held.update(ctx);
+        }
     } else if animation != 0 {
         crate::native::chat::animation(ctx, sender.guid, animation);
     }
