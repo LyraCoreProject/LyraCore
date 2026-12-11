@@ -601,12 +601,6 @@ symbol = "apply_player_login"
 evidence = "At d9173eca, Map.cpp DungeonMap::CanEnter refuses both, CharacterHandler.cpp WorldSession::HandlePlayerLogin then calls Player::TeleportTo to the go-back AreaTrigger or the homebind, and Player::ExecuteTeleportFar schedules DELAYED_CAST_HONORLESS_TARGET. apply_player_login checks neither the player limit nor an encounter. A reset Instance is not this case: Player::LoadFromDB relocates that Player without a teleport. The pinned World Source has 22 dungeon and 8 raid maps."
 
 [[known_gaps]]
-description = "Not yet compared field by field with pvp_flags_and_honor; the implementer measures it with tier 1."
-path = "module/src/native/pvp.rs"
-symbol = "receive"
-evidence = "Scenario pvp_flags_and_honor steps toggle_on, inspect_peer, inspect_distant and toggle_off; vmangos d9173eca src/game/Handlers/MiscHandler.cpp:369 HandleTogglePvP and :962 HandleInspectHonorStatsOpcode."
-
-[[known_gaps]]
 description = "The pvp_flags_and_honor scenario does not cover the honorable kill and SMSG_PVP_CREDIT (no kill Fixture Verb, and a melee fight to death has random swings), or Honor Rank and honor statistics with standing (no `honor` Fixture Verb)."
 path = "module/src/native/pvp.rs"
 symbol = "receive"

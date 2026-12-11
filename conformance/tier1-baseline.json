@@ -954,6 +954,14 @@
       "data": []
     },
     {
+      "scenario": "pvp_flags_and_honor",
+      "behavior": "pvp_flags_and_honor",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "be6d9584fdf64ce5e2e4ae7d70a94de890b8e28f73e88c6641e03f6e65398677",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "quest_completion",
       "behavior": "quest_completion",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
