@@ -1292,11 +1292,20 @@ pub(crate) struct ResetBinding {
     pub world: Option<spacetimedb::Identity>,
 }
 
+/// The Instances a solo reset asks about. vmangos `Player::ResetInstances` passes over the map the
+/// Character is on.
 pub(crate) fn reset_bindings(ctx: &ReducerContext, guid: u64) -> Vec<ResetBinding> {
+    let here = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .map(|entity| entity.map_id);
     ctx.db
         .game_instance_binding()
         .by_character()
         .filter(guid)
+        .filter(|binding| Some(binding.map_id) != here)
         .map(|binding| ResetBinding {
             map: binding.map_id,
             instance: binding.instance_id,
