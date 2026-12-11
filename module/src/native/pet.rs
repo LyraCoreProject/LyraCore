@@ -237,7 +237,7 @@ pub(super) fn info(
 ) -> Result<(), Rollback> {
     super::actor(ctx, owner)?;
     if let Some(pet) = crate::creatures::pet::controlled(ctx, owner) {
-        super::send(ctx, connection, pet_spells(ctx, &pet), false)?;
+        send_bar(ctx, connection, pet_spells(ctx, &pet));
         if let Some(mode) = disabled_mode(ctx, &pet) {
             super::send(ctx, connection, mode, false)?;
         }
@@ -267,12 +267,8 @@ pub(crate) fn bar_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
     if !owner_sees(ctx, pet) {
         return;
     }
-    super::send_to_character(
-        ctx,
-        pet.owner_guid,
-        pet_spells(ctx, pet),
-        super::EncodeFailure::Log,
-    );
+    let bar = pet_spells(ctx, pet);
+    super::send_raw_to_character(ctx, pet.owner_guid, bar.opcode, bar.body);
     if let Some(mode) = disabled_mode(ctx, pet) {
         super::send_to_character(ctx, pet.owner_guid, mode, super::EncodeFailure::Log);
     }
@@ -361,7 +357,11 @@ fn charm_lists_spells(ctx: &ReducerContext, charm: &Charm, unit: &crate::WorldEn
             .is_some_and(|template| template.creature_type == CREATURE_TYPE_DEMON)
 }
 
-fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMessage {
+fn send_bar(ctx: &ReducerContext, connection: ConnectionId, bar: Packet) {
+    super::send_raw(ctx, connection, bar.opcode, bar.body, false);
+}
+
+fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Packet {
     use crate::creatures::pet::{pet_command_state, CMD_FOLLOW, CMD_STAY};
     let (command, react, _) = pet_command_state(ctx, pet.owner_guid);
     let bar = pet_spell::bar_of(ctx, pet).unwrap_or_default();
@@ -371,7 +371,7 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMes
     let lists_spells = charm
         .as_ref()
         .is_none_or(|charm| charm_lists_spells(ctx, charm, pet));
-    ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(&codec::PetSpellsView {
+    let (opcode, body) = codec::build_pet_spells(&codec::PetSpellsView {
         pet_guid: pet.guid,
         duration_ms: charm.map_or(0, |charm| charm.time_left_ms(ctx)),
         react,
@@ -384,34 +384,34 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMes
         buttons: bar.buttons,
         spells: if lists_spells { bar.spells } else { Vec::new() },
         cooldowns: pet_spell::cooldowns_left(ctx, pet.guid),
-    })))
+    });
+    Packet { opcode, body }
 }
 
 /// Sends the bar of the unit a Character just charmed or possessed; a Character offers no spell.
 pub(super) fn charm_bar(ctx: &ReducerContext, charm: &Charm, unit: &crate::WorldEntity) {
     use crate::creatures::pet::{CMD_FOLLOW, CMD_STAY, REACT_DEFENSIVE, REACT_PASSIVE};
-    let message = if unit.is_player() {
+    let bar = if unit.is_player() {
         let possessed = charm.moves_the_unit();
         let (command, react) = if possessed {
             (CMD_STAY, REACT_PASSIVE)
         } else {
             (CMD_FOLLOW, REACT_DEFENSIVE)
         };
-        ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(
-            &codec::PetSpellsView {
-                pet_guid: unit.guid,
-                duration_ms: charm.time_left_ms(ctx),
-                react,
-                command,
-                buttons: pet_spell::character_bar(possessed),
-                spells: Vec::new(),
-                cooldowns: Vec::new(),
-            },
-        )))
+        let (opcode, body) = codec::build_pet_spells(&codec::PetSpellsView {
+            pet_guid: unit.guid,
+            duration_ms: charm.time_left_ms(ctx),
+            react,
+            command,
+            buttons: pet_spell::character_bar(possessed),
+            spells: Vec::new(),
+            cooldowns: Vec::new(),
+        });
+        Packet { opcode, body }
     } else {
         pet_spells(ctx, unit)
     };
-    super::send_to_character(ctx, charm.charmer_guid, message, super::EncodeFailure::Log);
+    super::send_raw_to_character(ctx, charm.charmer_guid, bar.opcode, bar.body);
 }
 
 fn tame_failure(refusal: PetSummonRefusal) -> ServerOpcodeMessage {
@@ -548,11 +548,12 @@ impl PetReplay {
         }
         // A charmed creature has no Hunter pet sheet and no mounted-owner mode.
         if crate::spell::charm::is_character_charm(&pet) {
-            return super::send(ctx, connection, pet_spells(ctx, &pet), false);
+            send_bar(ctx, connection, pet_spells(ctx, &pet));
+            return Ok(());
         }
         let (opcode, body) = sheet(ctx, &pet);
         super::send_raw(ctx, connection, opcode, body, false);
-        super::send(ctx, connection, pet_spells(ctx, &pet), false)?;
+        send_bar(ctx, connection, pet_spells(ctx, &pet));
         match disabled_mode(ctx, &pet) {
             Some(mode) => super::send(ctx, connection, mode, false),
             None => Ok(()),
