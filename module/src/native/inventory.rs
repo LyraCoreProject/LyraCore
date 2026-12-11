@@ -3,7 +3,9 @@ use lyracore_protocol::{
     messages::vanilla::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
         SpellCastTargets_SpellCastTargetFlags_Item as ItemTarget, CMSG_WRAP_ITEM,
+        SMSG_OPEN_CONTAINER,
     },
+    messages::Guid,
     world::Packet,
 };
 use lyracore_shared::item::ItemRefusal;
@@ -501,7 +503,30 @@ pub(super) fn receive(
                 slots[1].ok_or(ItemRefusal::WrongSlot)?,
             ),
             ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(_) => {
-                crate::items::apply_equip_item(ctx, guid, source)
+                crate::items::apply_equip_item(ctx, guid, source)?;
+                // vmangos `HandleAutoEquipItemOpcode` opens the bag it has just equipped.
+                if let Some(slot) = ctx
+                    .db
+                    .game_item_instance()
+                    .guid()
+                    .find(item_guids[0])
+                    .map(|item| item.slot)
+                {
+                    if crate::items::is_equipped_bag_slot(slot) {
+                        super::send(
+                            ctx,
+                            connection,
+                            ServerOpcodeMessage::SMSG_OPEN_CONTAINER(Box::new(
+                                SMSG_OPEN_CONTAINER {
+                                    guid: Guid::new(item_guids[0]),
+                                },
+                            )),
+                            false,
+                        )
+                        .map_err(|_| ItemRefusal::Internal)?;
+                    }
+                }
+                Ok(())
             }
             ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => {
                 if !crate::items::apply_autostore_item(ctx, guid, source, c.destination_bag)? {

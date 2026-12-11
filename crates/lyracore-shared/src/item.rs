@@ -133,6 +133,7 @@ pub enum ItemRefusal {
     CanEquipOnlyOneQuiver,
     CanEquipOnlyOneAmmoPouch,
     YouAreStunned,
+    NotWhileDisarmed,
 }
 
 impl ItemRefusal {
@@ -173,6 +174,7 @@ impl ItemRefusal {
             Self::CanEquipOnlyOneQuiver => "item:can_equip_only_one_quiver",
             Self::CanEquipOnlyOneAmmoPouch => "item:can_equip_only_one_ammo_pouch",
             Self::YouAreStunned => "item:you_are_stunned",
+            Self::NotWhileDisarmed => "item:not_while_disarmed",
         }
     }
 }
