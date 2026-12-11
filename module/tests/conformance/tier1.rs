@@ -956,6 +956,8 @@ golden_trace_tests! {
     fn white_melee_outcomes_matches_its_golden_trace() = super::rolls::public_seeds();
     fn spell_direct_damage_outcomes_matches_its_golden_trace() =
         super::spell_rolls::public_seeds();
+    fn channel_settings_matches_its_golden_trace() =
+        run_multi_scenario("channel_settings", seed_social_world);
     fn channel_membership_matches_its_golden_trace() =
         run_multi_scenario("channel_membership", seed_social_world);
     fn corpse_loot_matches_its_golden_trace() =
