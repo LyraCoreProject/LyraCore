@@ -1474,6 +1474,7 @@ dependencies = [
  "lyracore-conformance",
  "lyracore-shared",
  "lyracore-test-support",
+ "md-5",
  "num-bigint",
  "serde_json",
  "sha1",
