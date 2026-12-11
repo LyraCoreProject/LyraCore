@@ -317,6 +317,30 @@ fn channel_target_gone(ctx: &ReducerContext, aura: &Aura) -> bool {
             .is_none_or(|unit| unit.dead)
 }
 
+/// vmangos `Aura::Update`: the next tick is a period after the one dealt, unless the tick dealt
+/// was more than a period late; then the timer restarts at zero and the backlog is dropped, so the
+/// next tick falls on the next map update.
+fn next_tick_after(dealt_micros: i64, period_ms: u32, now_micros: i64) -> i64 {
+    let period = i64::from(period_ms) * 1000;
+    if now_micros - dealt_micros > period {
+        now_micros + 1
+    } else {
+        dealt_micros + period
+    }
+}
+
+/// Whether the spell applies an Aura to a unit other than its caster.
+fn channel_aims_an_aura_away(ctx: &ReducerContext, spell_id: u32) -> bool {
+    ctx.db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&spell_id)
+        .any(|effect| {
+            effect.kind & lyracore_shared::spell::taxonomy::KIND_AURA_BIT != 0
+                && effect.target != lyracore_shared::spell::taxonomy::T_SELF
+        })
+}
+
 pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timestamp) -> bool {
     expires_at <= now && eff_kind != A_STEALTH
 }
@@ -428,7 +452,11 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 continue;
             }
             if channel_target_gone(ctx, a) {
-                targets_gone.push((a.caster_guid, a.spell_id));
+                // vmangos `Spell::HasValidUnitPresentInTargetList`: a channel that puts all its
+                // Auras on its caster, such as Arcane Missiles, needs only a living caster.
+                if channel_aims_an_aura_away(ctx, a.spell_id) {
+                    targets_gone.push((a.caster_guid, a.spell_id));
+                }
             } else {
                 break_channel(ctx, a.caster_guid);
                 channel_end.push(a.id);
@@ -791,11 +819,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         }
     }
     // Death handling may delete or change due auras; advance only surviving rows.
+    let now_micros = now.to_micros_since_unix_epoch();
     for a in due {
         let Some(mut a2) = auras.id().find(a.id) else {
             continue;
         };
-        a2.next_tick_micros += (a2.period_ms as i64) * 1000;
+        a2.next_tick_micros = next_tick_after(a2.next_tick_micros, a2.period_ms, now_micros);
         a2.update(ctx);
     }
     periodic_hits.fire(ctx, |guid| dying.contains_key(&guid));
@@ -1115,5 +1144,14 @@ mod expiry_tests {
         for aura in [periodic(A_CONTROL, 20_000_000), range_check, unplaced] {
             assert!(!is_periodic_effect(&aura));
         }
+    }
+
+    #[test]
+    fn a_tick_more_than_a_period_late_drops_the_backlog() {
+        // Corruption's 3 s period: a tick dealt on time or up to a period late keeps the cadence.
+        assert_eq!(next_tick_after(3_000_000, 3000, 3_000_000), 6_000_000);
+        assert_eq!(next_tick_after(3_000_000, 3000, 6_000_000), 6_000_000);
+        // After a stall the next tick waits for the next map update, not the missed ones.
+        assert_eq!(next_tick_after(3_000_000, 3000, 30_000_000), 30_000_001);
     }
 }
