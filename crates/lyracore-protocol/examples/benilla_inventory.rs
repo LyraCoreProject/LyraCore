@@ -289,8 +289,7 @@ fn row(
         // Numeric requests are dropped before decoding in module/src/native/mod.rs.
         || matches!(
             opcode,
-            0x0008 | 0x0009 | 0x000a | 0x0020 | 0x00c6 | 0x00d9 | 0x00e1 | 0x01f4
-                | 0x020b | 0x022f | 0x02ad | 0x02ca | 0x02f8 | 0x0331 | 0x0334
+            0x0008 | 0x0009 | 0x000a | 0x0020 | 0x00c6 | 0x00d9 | 0x00e1 | 0x020b | 0x022f | 0x02ad | 0x02ca | 0x02f8 | 0x0331 | 0x0334
         )
     {
         "explicitly_ignored"
@@ -312,6 +311,7 @@ fn row(
                 | 0x0336
                 | 0x0125
                 | 0x01ed
+                | 0x01f4
                 | 0x0200
                 | 0x0205
                 | 0x0207
@@ -492,7 +492,7 @@ mod tests {
     #[test]
     fn requests_dropped_by_number_are_explicitly_ignored() {
         let none = SourceScan::default();
-        for opcode in [0x0008, 0x02ca, 0x02f8, 0x01f4, 0x020b] {
+        for opcode in [0x0008, 0x02ca, 0x02f8, 0x020b] {
             let row = row("client_to_module", opcode, &[], &none, &none);
             assert_eq!(row["handling"], "explicitly_ignored", "0x{opcode:04X}");
         }

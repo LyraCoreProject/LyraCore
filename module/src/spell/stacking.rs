@@ -345,18 +345,34 @@ pub(crate) fn dr_category_for_effect(
     dr_category_for_mechanic(eff_p0)
 }
 
-/// vmangos `Unit::ApplyDiminishingToDuration` for charm, a `DRTYPE_PLAYER` group: only a
-/// player-controlled caster shortens it. Its level counts up for every caster.
-pub(crate) fn shortens_for(ctx: &ReducerContext, category: u8, caster_guid: u64) -> bool {
-    category != DR_CAT_CHARM
-        || ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(caster_guid)
-            .is_some_and(|caster| {
-                caster.unit_flags & lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED != 0
-            })
+/// vmangos `Unit::ApplyDiminishingToDuration`: a caster friendly to the target never shortens;
+/// stuns, a `DRTYPE_ALL` group, shorten for any other caster, and the `DRTYPE_PLAYER` groups only
+/// for a Character or its pet. The level counts up for every caster.
+pub(crate) fn shortens_for(
+    ctx: &ReducerContext,
+    category: u8,
+    caster_guid: u64,
+    target_guid: u64,
+) -> bool {
+    let entities = ctx.db.game_world_entity();
+    let (Some(caster), Some(target)) = (
+        entities.guid().find(caster_guid),
+        entities.guid().find(target_guid),
+    ) else {
+        return false;
+    };
+    if matches!(
+        crate::combat::relation(ctx, &caster, &target),
+        crate::combat::Relation::Friendly | crate::combat::Relation::SelfUnit
+    ) {
+        return false;
+    }
+    category == DR_CAT_STUN || like_a_character(&caster)
+}
+
+/// vmangos `WorldObject::IsLikePlayer`: a Character, or a Character's pet.
+fn like_a_character(unit: &crate::WorldEntity) -> bool {
+    unit.is_player() || crate::creatures::pet_power::is_character_pet(unit)
 }
 
 const fn dr_category_for_mechanic(mechanic: i32) -> Option<u8> {

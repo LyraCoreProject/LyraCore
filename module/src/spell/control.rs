@@ -457,6 +457,14 @@ pub(crate) fn break_auras_on_take_off(ctx: &ReducerContext, unit_guid: u64) {
     });
 }
 
+/// vmangos `HandleQuestgiverHelloOpcode` ends every Feign Death, whatever its interrupt flags.
+pub(crate) fn end_feign_death(ctx: &ReducerContext, unit_guid: u64) {
+    let feigned = auras_of_spells_holding(ctx, unit_guid, |aura| {
+        source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH)
+    });
+    shed_auras(ctx, feigned);
+}
+
 /// Every Aura on the unit of each spell that holds an Aura `holds` picks, as vmangos
 /// `RemoveSpellsCausingAura` ends the whole holder.
 fn auras_of_spells_holding(
@@ -1390,12 +1398,23 @@ pub(crate) fn channel_cancelled(
     );
 }
 
-/// vmangos `RemoveSpellAuraHolder`: cancels a single-target channel that lost an Aura early.
+/// How a channel lost the Auras one shed took from it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct ChannelAuraLoss {
+    /// An Aura went before its own end: dispelled, cancelled, broken or its unit died.
+    pub removed: bool,
+    /// An Aura reached its own end before the channel's, as diminishing returns shorten one.
+    pub cut_short: bool,
+}
+
+/// vmangos `RemoveSpellAuraHolder`: cancels a single-target channel that lost an Aura early. An
+/// Aura that expires ends the channel only of a caster a Character controls; a creature's channel
+/// drops that Aura and runs on.
 pub(super) fn end_channel_that_lost_an_aura(
     ctx: &ReducerContext,
     caster_guid: u64,
     spell_id: u32,
-    before_expiry: bool,
+    loss: ChannelAuraLoss,
 ) {
     if !ctx
         .db
@@ -1404,14 +1423,46 @@ pub(super) fn end_channel_that_lost_an_aura(
         .find(spell_id)
         .is_some_and(|spell| spell.channelled())
         || super::cast::is_area_spell(ctx, spell_id)
+        || (!loss.removed && !controlled_by_a_character(ctx, caster_guid))
     {
         return;
     }
     if channel_auras(ctx, caster_guid).any(|aura| aura.spell_id == spell_id) {
         end_channel(ctx, caster_guid, spell_id);
-    } else if before_expiry {
+    } else if loss.removed || loss.cut_short {
         channel_cancelled(ctx, caster_guid, spell_id, None);
     }
+}
+
+/// Whether a channel Aura that reached its end did so before its channel's: its spell's full
+/// duration from when it landed, unless damage delayed the channel, which moves every end.
+pub(super) fn expired_before_its_channel(ctx: &ReducerContext, aura: &Aura) -> bool {
+    let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+        return false;
+    };
+    // DBC duration -1 imports as u32::MAX: a channel with no end.
+    if !spell.channelled() || spell.duration_ms == u32::MAX {
+        return false;
+    }
+    let delayed = ctx
+        .db
+        .game_channel_delay()
+        .caster_guid()
+        .find(aura.caster_guid)
+        .is_some_and(|row| row.spell_id == aura.spell_id);
+    let channel_end =
+        aura.applied_at.to_micros_since_unix_epoch() + i64::from(spell.duration_ms) * 1000;
+    !delayed && aura.expires_at.to_micros_since_unix_epoch() < channel_end
+}
+
+/// vmangos `IsCharmerOrOwnerPlayerOrPlayerItself`: a Character, or a unit a Character owns or
+/// charms.
+fn controlled_by_a_character(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(unit_guid)
+        .is_some_and(|unit| unit.is_player() || unit.has_character_owner())
 }
 
 /// Spell ids of a unit's channel Auras, channelled ground areas and Summoning Ritual channel.

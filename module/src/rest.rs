@@ -108,6 +108,20 @@ pub(crate) fn check_flight_rest_state(
     set_resting(ctx, mover, resting);
 }
 
+/// vmangos `HandleAreaTriggerOpcode`: a tavern's AreaTrigger rests the Character at once and does
+/// nothing else. Returns whether `trigger_id` is one.
+pub(crate) fn enter_tavern(ctx: &ReducerContext, character_guid: u64, trigger_id: u32) -> bool {
+    let taverns = ctx.db.game_tavern_area_trigger();
+    if taverns.trigger_id().find(trigger_id).is_none() {
+        return false;
+    }
+    if let Some(mut entity) = ctx.db.game_world_entity().guid().find(character_guid) {
+        set_resting(ctx, &mut entity, true);
+        entity.update(ctx);
+    }
+    true
+}
+
 fn set_resting(ctx: &ReducerContext, mover: &mut WorldEntity, now_resting: bool) {
     if now_resting {
         mover.player_flags |= player_flags::RESTING;

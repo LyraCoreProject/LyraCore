@@ -50,6 +50,41 @@ pub(super) fn cast_seal_judgement(ctx: &ReducerContext, caster_guid: u64, target
     }
 }
 
+// vmangos SPELL_ATTR_EX3_ALWAYS_HIT, which every Paladin Judgement Aura spell carries.
+const SPELL_ATTR_EX3_ALWAYS_HIT: u32 = 0x0004_0000;
+
+/// vmangos `Unit::DealMeleeDamage`: a melee swing that deals damage gives each Judgement the
+/// attacker holds on the victim its full duration again.
+pub(crate) fn refresh_on_melee_damage(ctx: &ReducerContext, attacker_guid: u64, victim_guid: u64) {
+    let now = crate::time::now(ctx);
+    let refreshed: Vec<crate::Aura> = crate::spell::auras_on(ctx, victim_guid)
+        .filter(|aura| aura.caster_guid == attacker_guid)
+        .filter_map(|mut aura| {
+            let spell = ctx.db.game_spell().spell_id().find(aura.spell_id)?;
+            let judgement = spell.family_name == SPELL_FAMILY_PALADIN
+                && spell.attributes_ex_3 & SPELL_ATTR_EX3_ALWAYS_HIT != 0
+                // DBC duration -1 imports as u32::MAX: an Aura with no end.
+                && spell.duration_ms != u32::MAX;
+            judgement.then(|| {
+                aura.expires_at = now
+                    .checked_add(spacetimedb::TimeDuration::from_micros(
+                        i64::from(spell.duration_ms) * 1000,
+                    ))
+                    .unwrap_or(now);
+                aura
+            })
+        })
+        .collect();
+    if refreshed.is_empty() {
+        return;
+    }
+    crate::native::aura::relay_scope(ctx, || {
+        for aura in refreshed {
+            aura.update(ctx);
+        }
+    });
+}
+
 /// vmangos `SPELL_SEAL`: a caster holds one Seal at a time.
 pub(super) fn is_seal(hdr: &Spell) -> bool {
     hdr.family_name == SPELL_FAMILY_PALADIN && hdr.family_flags & SEAL_FAMILY_FLAGS != 0

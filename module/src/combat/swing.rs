@@ -223,6 +223,9 @@ fn resolve_offhand_swing(
     let combat_ended = damage
         .land(ctx, attacker_guid, target_guid, hit)
         .combat_ended();
+    if dealt > 0 {
+        crate::spell::cast::refresh_on_melee_damage(ctx, attacker_guid, target_guid);
+    }
     crate::spell::proc::run_unlanded_proc_pass(
         ctx,
         attacker_guid,
@@ -1153,6 +1156,10 @@ fn land_main_hand(
     let combat_ended = damage
         .land(ctx, attacker_guid, target_guid, hit)
         .combat_ended();
+    // vmangos `Unit::DealMeleeDamage` refreshes Judgements; a queued strike is a Spell.
+    if strike.is_none() && dealt > 0 {
+        crate::spell::cast::refresh_on_melee_damage(ctx, attacker_guid, target_guid);
+    }
     crate::spell::proc::run_unlanded_proc_pass(
         ctx,
         attacker_guid,

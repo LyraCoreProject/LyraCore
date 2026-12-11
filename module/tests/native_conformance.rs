@@ -2609,6 +2609,48 @@ fn neutral_capital_does_not_rest_on_ffa_pvp_realm() {
     assert_eq!(row["player_flags"], "0");
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_zone_update_settles_the_character_in_the_zone_at_its_position() {
+    let (shard, character, _) = fixture("zone-update");
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &5090901),
+            ("area_bit", &1),
+            ("name", &"Zone update fixture"),
+        ],
+    );
+    let cell = lyracore_shared::terrain::cell_index(0.0).unwrap();
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "0",
+            &format!("[{}]", taxi_route::terrain_cell(5090901, (cell, cell))),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET map_id = 0, x = 0, y = 0, z = 0 WHERE guid = {character}"
+    ));
+    let mut connection = enter(&shard, character);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET zone_id = 0 WHERE guid = {character}"
+    ));
+
+    // The client names zone 7; vmangos takes the zone at the Character's position.
+    connection
+        .call(
+            "native_world_receive",
+            json!([0x1f4u32, 7u32.to_le_bytes()]),
+        )
+        .unwrap();
+
+    let entity = &shard.query_rows(&format!(
+        "SELECT zone_id FROM game_world_entity WHERE guid = {character}"
+    ))[0];
+    assert_eq!(entity["zone_id"], "5090901");
+}
+
 fn start_taxi_flight(shard: &Standalone, passenger: u64, destination_x: u32) {
     start_taxi_flight_on_route(
         shard,

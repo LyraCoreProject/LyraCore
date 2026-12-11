@@ -670,6 +670,7 @@ pub(super) fn receive(
                 return Ok(());
             }
             if lyracore_shared::guid::is_creature(giver) {
+                crate::spell::end_feign_death(ctx, guid);
                 crate::spell::interrupt_on_npc_interaction(ctx, guid);
             }
             menu(ctx, giver, guid)?
