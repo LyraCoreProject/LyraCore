@@ -1815,6 +1815,7 @@ fn use_resolved_gameobject(
             if locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
             }
+            crate::native::query::goober_page(ctx, caster_guid, go.guid, go.template_entry);
             crate::quest::on_gameobject_used(ctx, caster_guid, go.template_entry);
         }
         go_type::GATHER => {

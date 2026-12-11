@@ -12,6 +12,8 @@ const SMSG_PAGE_TEXT_QUERY_RESPONSE: u16 = 0x005B;
 const SMSG_READ_ITEM_OK: u16 = 0x00AE;
 const SMSG_READ_ITEM_FAILED: u16 = 0x00AF;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x0112;
+const SMSG_GAMEOBJECT_PAGETEXT: u16 = 0x01DF;
+const PLAQUE: u32 = 900_703;
 const BACKPACK: u8 = 255;
 const BOOK: u32 = 900_701;
 const HIGH_LEVEL_BOOK: u32 = 900_702;
@@ -211,4 +213,59 @@ fn reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused() {
         opcodes,
         [SMSG_READ_ITEM_FAILED, SMSG_INVENTORY_CHANGE_FAILURE]
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn using_a_goober_that_names_a_page_opens_it() {
+    let shard = realm("page-text-goober");
+    let (guid, mut connection) = enter(&shard, "Reader");
+    let at = shard.query_rows(&format!(
+        "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
+    ))[0]
+        .clone();
+    let plaque = PLAQUE.to_string();
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            plaque.as_str(),
+            "10",
+            "0",
+            "0",
+            at["map_id"].as_str(),
+            at["x"].as_str(),
+            at["y"].as_str(),
+            at["z"].as_str(),
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    // The goober's 24 data words, with the page in `data7`.
+    let mut data = [0u8; 96];
+    data[28..32].copy_from_slice(&300u32.to_le_bytes());
+    let hex: String = data.iter().map(|byte| format!("{byte:02x}")).collect();
+    shard.assert_sql(&format!(
+        "INSERT INTO game_gameobject_client_data (entry, data) VALUES ({PLAQUE}, 0x{hex})"
+    ));
+    let object: u64 = number(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_gameobject WHERE template_entry = {PLAQUE}"
+        ))[0],
+        "guid",
+    );
+    connection.drain_packets();
+
+    connection
+        .call("debug_use_gameobject_entry", json!([guid, PLAQUE]))
+        .unwrap();
+
+    let opened: Vec<Vec<u8>> = connection
+        .drain_packets()
+        .into_iter()
+        .filter(|packet| packet.opcode == Some(SMSG_GAMEOBJECT_PAGETEXT))
+        .map(|packet| packet.body)
+        .collect();
+    assert_eq!(opened, [object.to_le_bytes().to_vec()]);
 }
