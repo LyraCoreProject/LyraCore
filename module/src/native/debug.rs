@@ -43,15 +43,16 @@ pub(crate) fn record_birth(
     cell: i64,
 ) {
     let entity = ctx.db.game_world_entity().guid().find(guid);
-    let stealthed = entity
+    let concealment = entity
         .as_ref()
-        .is_some_and(|_| crate::spell::is_stealthed(ctx, guid));
+        .map(|entity| crate::aoi::Concealment::of(ctx, entity))
+        .unwrap_or_default();
     let viewers = crate::aoi::nearby_viewers(ctx, map_id, instance_id, cell)
         .filter(|viewer| {
             super::world_session(ctx, viewer.guid).is_some()
                 && entity
                     .as_ref()
-                    .is_none_or(|entity| viewer.sees_entity(entity, stealthed))
+                    .is_none_or(|entity| viewer.sees_entity(entity, concealment))
         })
         .map(|viewer| viewer.guid)
         .collect();

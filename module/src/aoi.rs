@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lyracore_shared::constants::{npc_flags::SPIRITHEALER, player_flags::GHOST};
+use lyracore_shared::constants::player_flags::GHOST;
 use lyracore_shared::spatial::{
     grid_cell_id, grid_cell_of_id, near_cell, AOI_HYSTERESIS_YD, BOX_HALF_SPAN,
 };
@@ -64,6 +64,23 @@ crate::character_owned!(delete, fn sweep_delete_game_aoi_viewer(ctx, character_g
 crate::character_owned!(not_transported, fn sweep_transfer_game_aoi_grant());
 crate::character_owned!(not_transported, fn sweep_transfer_game_aoi_viewer());
 
+/// What keeps a unit out of a viewer's sight.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Concealment {
+    stealthed: bool,
+    from_living: bool,
+}
+
+impl Concealment {
+    pub(crate) fn of(ctx: &ReducerContext, entity: &WorldEntity) -> Self {
+        Self {
+            stealthed: crate::spell::is_stealthed(ctx, entity.guid),
+            // vmangos `Unit::IsVisibleForOrDetect`: a dead unit is hidden from nobody this way.
+            from_living: !entity.dead && crate::npc_interaction::invisible_to_living(ctx, entity),
+        }
+    }
+}
+
 impl AoiViewer {
     fn of(entity: &WorldEntity) -> Self {
         Self {
@@ -75,10 +92,10 @@ impl AoiViewer {
         }
     }
 
-    pub(crate) fn sees_entity(&self, entity: &WorldEntity, stealthed: bool) -> bool {
+    pub(crate) fn sees_entity(&self, entity: &WorldEntity, concealment: Concealment) -> bool {
         self.contains(entity.map_id, entity.instance_id, entity.cell)
             && (self.guid == entity.guid
-                || (!stealthed && (self.is_ghost || entity.npc_flags & SPIRITHEALER == 0)))
+                || (!concealment.stealthed && (self.is_ghost || !concealment.from_living)))
     }
 
     fn contains(&self, map_id: u32, instance_id: u64, cell: i64) -> bool {
@@ -188,7 +205,7 @@ fn shift_subject(ctx: &ReducerContext, from: i64, entity: &WorldEntity) {
             }
         }
     }
-    let stealthed = crate::spell::is_stealthed(ctx, entity.guid);
+    let concealment = Concealment::of(ctx, entity);
     crate::native::visibility::with_shared_creates(|| {
         for cell in cells(entity.cell).filter(|&cell| !before.contains(map_id, instance_id, cell)) {
             for viewer in ctx
@@ -197,7 +214,7 @@ fn shift_subject(ctx: &ReducerContext, from: i64, entity: &WorldEntity) {
                 .by_cell()
                 .filter((map_id, instance_id, cell))
             {
-                if viewer.sees_entity(entity, stealthed)
+                if viewer.sees_entity(entity, concealment)
                     && find(viewer.guid).is_none()
                     && !grant(ctx, viewer.guid, WORLD_ENTITY, entity.guid, false)
                     && !subject_exists(ctx, WORLD_ENTITY, entity.guid)
@@ -240,9 +257,9 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
         remove_subject(ctx, WORLD_ENTITY, guid);
         return;
     };
-    let stealthed = crate::spell::is_stealthed(ctx, guid);
+    let concealment = Concealment::of(ctx, &entity);
     let wanted = nearby_viewers(ctx, entity.map_id, entity.instance_id, entity.cell)
-        .filter(|viewer| viewer.sees_entity(&entity, stealthed))
+        .filter(|viewer| viewer.sees_entity(&entity, concealment))
         .map(|viewer| viewer.guid)
         .collect();
     replace_subject(ctx, WORLD_ENTITY, guid, wanted, newly_added);
@@ -325,9 +342,7 @@ fn subjects_in(ctx: &ReducerContext, viewer: &AoiViewer, cell: i64, all: bool) -
     let key = (viewer.map_id, viewer.instance_id, cell);
     let entities = ctx.db.game_world_entity().by_cell().filter(key);
     let entities = entities
-        .filter(|entity| {
-            all || viewer.sees_entity(entity, crate::spell::is_stealthed(ctx, entity.guid))
-        })
+        .filter(|entity| all || viewer.sees_entity(entity, Concealment::of(ctx, entity)))
         .map(|entity| (WORLD_ENTITY, entity.guid));
     let objects = ctx
         .db
@@ -518,17 +533,24 @@ mod tests {
     }
 
     #[test]
-    fn spirit_healers_require_a_ghost_and_stealth_hides_peers() {
+    fn a_unit_hidden_from_the_living_requires_a_ghost_and_stealth_hides_peers() {
         let mut viewer = viewer();
         let mut entity = crate::helpers::tests::entity(2, 0, 0, 0, 0);
         entity.instance_id = 7;
-        entity.npc_flags = SPIRITHEALER;
-        assert!(!viewer.sees_entity(&entity, false));
+        let hidden = Concealment {
+            from_living: true,
+            ..Default::default()
+        };
+        let stealthed = Concealment {
+            stealthed: true,
+            ..Default::default()
+        };
+        assert!(!viewer.sees_entity(&entity, hidden));
         viewer.is_ghost = true;
-        assert!(viewer.sees_entity(&entity, false));
-        assert!(!viewer.sees_entity(&entity, true));
+        assert!(viewer.sees_entity(&entity, hidden));
+        assert!(!viewer.sees_entity(&entity, stealthed));
         entity.guid = viewer.guid;
-        assert!(viewer.sees_entity(&entity, true));
+        assert!(viewer.sees_entity(&entity, stealthed));
     }
 
     #[test]
