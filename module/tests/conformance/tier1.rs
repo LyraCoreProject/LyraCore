@@ -6,6 +6,8 @@ use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{ensure, Context, Result};
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
 use lyracore_test_support::{core_root, Field, Standalone};
 use wire_client::runner::Transport;
 use wire_client::scenario::FixtureVerb;
@@ -277,6 +279,59 @@ fn run_multi_scenario(
     record_and_check(id, &path, &golden, recorded_at, &comparison, &violations)
 }
 
+/// ChrRaces displays and faction templates for humans and orcs, and the male displays' extents
+/// from vmangos `creature_display_info_addon`.
+fn seed_race_displays(shard: &Standalone) {
+    for (race, male, female, faction, radius) in
+        [(1u8, 49u32, 50u32, 1u32, 0.306f32), (2, 51, 52, 2, 0.372)]
+    {
+        shard.insert_row(
+            "game_race_info",
+            &[
+                ("race", &race),
+                ("male_display", &male),
+                ("female_display", &female),
+                ("faction_template", &faction),
+            ],
+        );
+        shard.insert_row(
+            "game_display_combat_reach",
+            &[
+                ("display_id", &male),
+                ("combat_reach", &1.5),
+                ("display_scale", &1.0),
+                ("bounding_radius", &radius),
+            ],
+        );
+    }
+}
+
+/// Honorless Target, which the Reference Server's GM teleport casts on a Character it places in
+/// enemy territory. 159 is vmangos `SPELL_AURA_NO_PVP_CREDIT`.
+fn seed_honorless_target(shard: &Standalone) {
+    const HONORLESS_TARGET: u32 = 2479;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &HONORLESS_TARGET),
+            ("name", &"Honorless Target"),
+            ("duration_ms", &30_000),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(HONORLESS_TARGET, 0)),
+            ("spell_id", &HONORLESS_TARGET),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_1", &159),
+        ],
+    );
+}
+
 fn seed_visibility_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -308,6 +363,8 @@ fn seed_visibility_world(
         );
     }
 
+    seed_race_displays(shard);
+    seed_honorless_target(shard);
     // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
     shard.assert_call("debug_seed_warrior_forms", &[]);
     shard.assert_sql(super::taxi_route::stormwind_area_statement());
@@ -378,6 +435,7 @@ fn seed_visibility_world(
 }
 
 fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_race_displays(shard);
     // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
     shard.assert_call("debug_seed_warrior_forms", &[]);
     let mut route = scenario.clone();

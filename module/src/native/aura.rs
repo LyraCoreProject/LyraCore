@@ -451,6 +451,21 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
     for packet in movement(ctx, unit_guid, &auras, &changed, false) {
         super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
     }
+    if changed.iter().any(|aura| super::health::is_empathy(aura)) {
+        if let Some(unit) = ctx.db.game_world_entity().guid().find(unit_guid) {
+            super::health::send(ctx, &unit);
+        }
+    }
+    // A pet has no World Session: its owner's pet tab shows its armor.
+    if changed
+        .iter()
+        .any(|aura| crate::modifiers::moves_armor(aura, &auras))
+    {
+        let pet = ctx.db.game_world_entity().guid().find(unit_guid);
+        if let Some(pet) = pet.filter(crate::creatures::pet_power::is_character_pet) {
+            super::pet::sheet_changed(ctx, &pet);
+        }
+    }
     // The self CREATE after a world port replays these; sent now, they would precede it.
     if !super::has_world_session(ctx, unit_guid) || super::is_world_porting(ctx, unit_guid) {
         return;

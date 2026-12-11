@@ -1173,22 +1173,32 @@ fn nearby_group_members(ctx: &ReducerContext, looter: &WorldEntity) -> Vec<u64> 
                 .guid()
                 .find(member.character_guid)
                 .is_some_and(|e| {
-                    shares_loot_money(looter, &looter_at, &e, &crate::world::position(ctx, &e))
+                    let radius = |unit: &WorldEntity| {
+                        crate::creatures::presentation::model_extents(ctx, unit).bounding_radius
+                    };
+                    shares_loot_money(
+                        looter,
+                        &looter_at,
+                        &e,
+                        &crate::world::position(ctx, &e),
+                        radius(looter) + radius(&e),
+                    )
                 })
         })
         .map(|member| member.character_guid)
         .collect()
 }
 
-const PLAYER_BOUNDING_RADIUS: f32 = 0.389;
+const CORPSE_BOUNDING_RADIUS: f32 = 0.389;
 
 // The looter's map instance: any distance on a raid map, elsewhere 74 yards in 2D beyond both
-// players' bounding radii. vmangos takes each model's radius; this takes the default 0.389.
+// players' bounding radii.
 fn shares_loot_money(
     looter: &WorldEntity,
     looter_at: &crate::world::Position,
     member: &WorldEntity,
     member_at: &crate::world::Position,
+    radii: f32,
 ) -> bool {
     if (member.map_id, member.instance_id) != (looter.map_id, looter.instance_id) {
         return false;
@@ -1196,7 +1206,7 @@ fn shares_loot_money(
     reaches_loot_reward(
         raid_map(looter.map_id),
         false,
-        PLAYER_BOUNDING_RADIUS * (looter.scale_x + member.scale_x),
+        radii,
         looter_at.dist_2d_sq(member_at),
     )
 }
@@ -1257,7 +1267,7 @@ impl LootRewardReach {
     fn includes(&self, ctx: &ReducerContext, member: &WorldEntity) -> bool {
         self.includes_at(
             (member.map_id, member.instance_id),
-            PLAYER_BOUNDING_RADIUS * member.scale_x,
+            crate::creatures::presentation::model_extents(ctx, member).bounding_radius,
             &crate::world::position(ctx, member),
         )
     }
@@ -1277,7 +1287,7 @@ impl LootRewardReach {
                 };
                 self.includes_at(
                     (corpse.map_id, corpse.instance_id),
-                    PLAYER_BOUNDING_RADIUS,
+                    CORPSE_BOUNDING_RADIUS,
                     &at,
                 )
             })
@@ -1621,7 +1631,8 @@ mod tests {
     }
 
     fn shares(looter: &(WorldEntity, Position), member: &(WorldEntity, Position)) -> bool {
-        shares_loot_money(&looter.0, &looter.1, &member.0, &member.1)
+        // Two default bounding radii.
+        shares_loot_money(&looter.0, &looter.1, &member.0, &member.1, 0.778)
     }
 
     // vmangos WorldObject::IsWithinLootXPDist between two players of scale 1 and the default

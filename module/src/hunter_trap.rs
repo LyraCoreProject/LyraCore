@@ -255,11 +255,7 @@ fn nearest_enemy(
 fn gap_to(ctx: &ReducerContext, object: &GameObject, unit: &WorldEntity) -> f32 {
     let at = crate::world::position(ctx, unit);
     let (dx, dy, dz) = (at.x - object.x, at.y - object.y, at.z - object.z);
-    let unit_radius = if unit.is_player() {
-        OBJECT_SIZE_YD * unit.scale_x
-    } else {
-        crate::creatures::presentation::model_extents(ctx, unit).bounding_radius
-    };
+    let unit_radius = crate::creatures::presentation::model_extents(ctx, unit).bounding_radius;
     (dx * dx + dy * dy + dz * dz).sqrt() - OBJECT_SIZE_YD - unit_radius
 }
 

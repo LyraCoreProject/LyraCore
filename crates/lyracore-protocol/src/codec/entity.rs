@@ -101,7 +101,7 @@ pub struct EntityView {
     pub virtual_items: [VirtualItemView; 3],
     /// UNIT_NPC_EMOTESTATE; a Character's stays unwritten.
     pub emote_state: u32,
-    /// A creature's bounding radius and combat reach; a Character's stay unwritten.
+    /// The bounding radius and combat reach.
     pub model_extents: Option<ModelExtents>,
 }
 
@@ -407,6 +407,11 @@ fn build_unit_create_object(
         .set_u32(idx::UNIT_FLAGS, entity.unit_flags)
         .set_u32(idx::UNIT_BASEATTACKTIME, entity.base_attack_time_ms)
         .set_f32(idx::UNIT_MOD_CAST_SPEED, 1.0);
+    if let Some(extents) = entity.model_extents {
+        fields
+            .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
+            .set_f32(idx::UNIT_COMBATREACH, extents.combat_reach);
+    }
     if entity.charm_guid != 0 {
         fields.set_u64(idx::UNIT_CHARM, entity.charm_guid);
     }
@@ -430,11 +435,6 @@ fn build_unit_create_object(
         }
         if entity.emote_state != 0 {
             fields.set_u32(idx::UNIT_NPC_EMOTESTATE, entity.emote_state);
-        }
-        if let Some(extents) = entity.model_extents {
-            fields
-                .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
-                .set_f32(idx::UNIT_COMBATREACH, extents.combat_reach);
         }
         if entity.owner_guid != 0 {
             fields

@@ -31,7 +31,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Dimension | Kinds covered | Weighted covered | Unhandled kinds | Blocked kinds | At 95% |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Spell effects | 7 / 44 | 52.7% (839 / 1590) | 10 | 0 | no |
-| Aura types | 12 / 82 | 50.4% (490 / 971) | 8 | 0 | no |
+| Aura types | 12 / 82 | 50.4% (490 / 971) | 7 | 0 | no |
 | Implicit targets | 5 / 27 | 67.4% (931 / 1381) | 1 | 0 | no |
 
 ## Spell effects: uncovered kinds
@@ -161,7 +161,7 @@ Ranked by weight. Examples are the lowest trainable spell ids that use the kind.
 | 63 | 107 | SPELL_AURA_ADD_FLAT_MODIFIER | 1 | yes | 22812 Barkskin |
 | 64 | 117 | SPELL_AURA_MOD_MECHANIC_RESISTANCE | 1 | no | 19746 Concentration Aura |
 | 65 | 120 | SPELL_AURA_UNTRACKABLE | 1 | yes | 13161 Aspect of the Beast |
-| 66 | 121 | SPELL_AURA_EMPATHY | 1 | no | 1462 Beast Lore |
+| 66 | 121 | SPELL_AURA_EMPATHY | 1 | yes | 1462 Beast Lore |
 | 67 | 128 | SPELL_AURA_MOD_POSSESS_PET | 1 | yes | 1002 Eyes of the Beast |
 | 68 | 137 | SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE | 1 | yes | 25898 Greater Blessing of Kings |
 | 69 | 140 | SPELL_AURA_MOD_RANGED_HASTE | 1 | yes | 3045 Rapid Fire |

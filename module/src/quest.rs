@@ -2137,7 +2137,7 @@ fn apply_script_event(
 fn script_credit_radius(ctx: &ReducerContext, entity: &crate::WorldEntity) -> f32 {
     use crate::creatures::catalogue::game_creature_display;
     if entity.is_player() {
-        return 0.389 * entity.scale_x;
+        return crate::creatures::presentation::model_extents(ctx, entity).bounding_radius;
     }
     ctx.db
         .game_creature_display()
