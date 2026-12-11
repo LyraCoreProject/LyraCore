@@ -174,6 +174,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | TrackStealthed
         | ModWaterBreathing
         | NoPvpCredit
+        | Empathy
         | ModAoeAvoidance
         | FeignDeath
         | ModSilence

@@ -60,7 +60,7 @@ when its endpoint values no longer match the imported endpoints. The presence of
 entry preserves the imported stat convention even after an edit changes the template endpoints;
 edited values never acquire classic rank multipliers. An authored display or scale change likewise
 takes precedence over the imported display choices. vmangos imports replace the level rows with
-selected source class-level stats. `game_display_combat_reach` holds combat reach by display id,
+selected source class-level stats. `game_display_combat_reach` holds combat reach and bounding radius by display id,
 filled by the creatures import. `game_creature_equipment` holds a template's weighted virtual
 equipment choices, as main hand, off hand and ranged item entries, from vmangos
 `creature_equip_template` through `creature_template.equipment_id`. The creatures import makes an
@@ -663,7 +663,8 @@ leaves it, its passives and its Form Set rows in place.
   the Horde model, every other unit the Alliance one, and a model of 0 keeps the unit's own. A
   transform Aura wins over the Form's model and shows at its creature's scale, and the Form's model
   and scale return when it ends; leaving the Form restores the unit's native model and scale. A
-  Character's base scale is 1 and a creature's is its template's, and a model's scale multiplies it.
+  Character's base scale is its native display's and a creature's is its template's, and a model's
+  scale multiplies it.
   Combat reach follows the shown scale, as vmangos `Unit::UpdateModelData` does. The stances, Shadowform and Stealth have no model.
 - **1.12 client presentation.** `client_form` is the form byte the 1.12 client reads from
   `UNIT_FIELD_BYTES_1`. It is a projection, never the Form's identity, so a Form a client does not
@@ -2016,8 +2017,9 @@ so a haste, slow or Form change waits for the next swing, as a vmangos attack ti
 length it was reset to (`ApplyAttackTimePercentMod` and `SetAttackTime` with `resetAttTime` false
 for a Form). A restart stores the interval it begins in `game_swing_clock`, and a kept stamp keeps
 its row's interval there; a 0 interval, as on a row from before the column, waits the current
-one. Melee haste is `SPEED_SWING`, ranged haste `SPEED_RANGED_SWING`, and an Aura of both
-`SPEED_EVERY_SWING`, as vmangos aura 138, 140 and 141, and 9 split them. A friendly or unharmable victim ends the attack at that check, as vmangos
+one. Melee haste is `SPEED_SWING`, ranged haste `SPEED_RANGED_SWING`, ammo haste
+`SPEED_AMMO_SWING` (only while the ranged weapon takes ammo) and an Aura of both
+`SPEED_EVERY_SWING`, as vmangos aura 138, 140, 141 and 9 split them. A friendly or unharmable victim ends the attack at that check, as vmangos
 `UpdateMeleeAttackingState` tests the victim only when an attack is ready.
 
 A Disarm that lands on a Character outside a natural Form restarts its main hand, as vmangos
@@ -2546,7 +2548,7 @@ feature ledger records this remaining item-enchantment representation and delive
 | 138 ModMeleeHaste | 3 | `SPEED_SWING` consumer exists; equip use not certified | Inert | 18065 |
 | 139 ForceReaction | 1 | faction reaction needs mechanics | Inert | 28282 |
 | 140 ModRangedHaste | 1 | `SPEED_RANGED_SWING` consumer exists; equip use not certified | Inert | 23674 |
-| 141 ModRangedAmmoHaste | 21 | ammo haste ignores whether the launcher takes ammo | Inert | 14824 |
+| 141 ModRangedAmmoHaste | 21 | `SPEED_AMMO_SWING` consumer exists; equip use not certified | Inert | 14824 |
 | 144 SafeFall | 2 | fall damage reads the Aura; equip use not certified | Inert | 23409 |
 | 154 ModStealthLevel | 5 | stealth level needs mechanics | Inert | 17746 |
 | 158 ModShieldBlockvalue | 21 | block value needs mechanics | Inert | 22852 |

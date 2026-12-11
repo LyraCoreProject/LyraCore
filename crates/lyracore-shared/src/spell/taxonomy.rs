@@ -289,6 +289,8 @@ pub const SPEED_MOVE_NOT_STACK: u8 = 6;
 // SPEED_SWING is melee haste, aura 138. Ranged haste is aura 140 and 141; aura 9 is both.
 pub const SPEED_RANGED_SWING: u8 = 7;
 pub const SPEED_EVERY_SWING: u8 = 8;
+// Aura 141: ranged haste only while the ranged weapon takes ammo.
+pub const SPEED_AMMO_SWING: u8 = 9;
 pub const STAT_STR: u8 = 0;
 pub const STAT_AGI: u8 = 1;
 pub const STAT_STA: u8 = 2;

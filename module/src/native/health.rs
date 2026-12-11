@@ -3,7 +3,7 @@ use spacetimedb::{ReducerContext, Table};
 
 use super::game_native_player;
 use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
-use crate::{game_world_entity, WorldEntity};
+use crate::{game_aura, game_world_entity, WorldEntity};
 
 /// A unit's health as each viewer sees it, read once for any number of viewers.
 pub(super) struct VisibleHealth {
@@ -17,12 +17,12 @@ impl VisibleHealth {
         Self {
             health: unit.health,
             max_health: unit.max_health,
-            raw_viewers: health_owner(ctx, unit)
-                .map_or_else(Vec::new, |o| raw_viewers(ctx, o, unit)),
+            raw_viewers: raw_viewers(ctx, health_owner(ctx, unit), unit),
         }
     }
 
-    /// A viewer outside the unit's raid sees health as a percent of a maximum of 100.
+    /// A viewer outside the unit's raid sees health as a percent of a maximum of 100, unless it
+    /// holds an Empathy Aura on the unit.
     /// This follows vmangos Object::BuildValuesUpdate and Player::CanSeeHealthOf.
     pub(super) fn to(&self, viewer: u64) -> (u32, u32) {
         if self.raw_viewers.contains(&viewer) {
@@ -54,12 +54,13 @@ pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
         opcode,
         body,
     );
-    let Some(owner) = owner else {
+    let viewers = raw_viewers(ctx, owner, unit);
+    if viewers.is_empty() {
         return;
-    };
+    }
     let (opcode, body) = codec::build_health_values(unit.guid, unit.health, unit.max_health);
     // The raw packet follows the AOI percent, so a group member keeps the raw value.
-    for viewer in raw_viewers(ctx, owner, unit) {
+    for viewer in viewers {
         let sees_unit = ctx
             .db
             .game_aoi_grant()
@@ -105,19 +106,39 @@ fn health_owner(ctx: &ReducerContext, unit: &WorldEntity) -> Option<u64> {
         .map(|owner| owner.guid)
 }
 
-/// The owner's group, and a charmed Character, which still sees its own health.
-fn raw_viewers(ctx: &ReducerContext, owner: u64, unit: &WorldEntity) -> Vec<u64> {
-    let mut viewers = match crate::group::group_of(ctx, owner) {
-        Some(member) => crate::group::members_of(ctx, member.group_id)
+/// The owner's group, a charmed Character, which still sees its own health, and every caster of an
+/// Empathy Aura on the unit (vmangos `Player::CanSeeSpecialInfoOf`).
+fn raw_viewers(ctx: &ReducerContext, owner: Option<u64>, unit: &WorldEntity) -> Vec<u64> {
+    let mut viewers = match owner.map(|owner| (owner, crate::group::group_of(ctx, owner))) {
+        Some((_, Some(member))) => crate::group::members_of(ctx, member.group_id)
             .into_iter()
             .map(|member| member.character_guid)
             .collect(),
-        None => vec![owner],
+        Some((owner, None)) => vec![owner],
+        None => Vec::new(),
     };
-    if unit.is_player() && !viewers.contains(&unit.guid) {
-        viewers.push(unit.guid);
+    let own = (owner.is_some() && unit.is_player()).then_some(unit.guid);
+    let empaths = ctx
+        .db
+        .game_aura()
+        .by_target()
+        .filter(unit.guid)
+        .filter(is_empathy)
+        .map(|aura| aura.caster_guid);
+    for viewer in own.into_iter().chain(empaths) {
+        if !viewers.contains(&viewer) {
+            viewers.push(viewer);
+        }
     }
     viewers
+}
+
+// vmangos SPELL_AURA_EMPATHY, kept in an A_FLAG effect's p1.
+const AURA_EMPATHY: i32 = 121;
+
+/// Whether the Aura lets its caster read the unit's real health, as Beast Lore does.
+pub(super) fn is_empathy(aura: &crate::Aura) -> bool {
+    aura.eff_kind == crate::spell::A_FLAG && aura.eff_p1 == AURA_EMPATHY
 }
 
 fn hidden_health(health: u32, max_health: u32) -> (u32, u32) {
