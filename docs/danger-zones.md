@@ -1869,6 +1869,11 @@ release, so apply them with this Module.
 existing Character's level time as its total until its next level up. `migrate_character` gains
 `played_level_secs`, so use the Migrator of the same release.
 
+### GM survey migration
+
+The private `game_gm_survey` table is new and starts empty, so World Sessions stay connected. No
+import or repair is needed.
+
 ## 2. Tooling gotchas
 
 - **`spacetime sql`:** no `ORDER BY`, no `IN` or subqueries, no `Timestamp` or `Identity`

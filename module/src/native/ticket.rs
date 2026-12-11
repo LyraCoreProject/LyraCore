@@ -8,7 +8,7 @@ use lyracore_protocol::{
         SMSG_QUERY_TIME_RESPONSE,
     },
 };
-use spacetimedb::{log, reducer, table, ConnectionId, ReducerContext, Table};
+use spacetimedb::{log, reducer, table, ConnectionId, ReducerContext, SpacetimeType, Table};
 
 use super::{EncodeFailure, Rollback, Unhandled};
 use crate::helpers::require_operator;
@@ -53,7 +53,28 @@ pub struct GmTicketSystem {
     pub last_change_micros: u64,
 }
 
-crate::outside_table_catalog!(game_gm_ticket, game_gm_ticket_system);
+/// One post-support survey a Character submitted, vmangos `gm_surveys` and `gm_subsurveys`. It
+/// stays after the Character is deleted.
+#[table(accessor = game_gm_survey)]
+pub struct GmSurvey {
+    #[primary_key]
+    #[auto_inc]
+    pub survey_id: u64,
+    pub character_guid: u64,
+    pub main_survey: u32,
+    pub answers: Vec<GmSurveyAnswer>,
+    pub comment: String,
+    pub created_at_micros: u64,
+}
+
+#[derive(SpacetimeType)]
+pub struct GmSurveyAnswer {
+    pub question_id: u32,
+    pub rank: u8,
+    pub comment: String,
+}
+
+crate::outside_table_catalog!(game_gm_ticket, game_gm_ticket_system, game_gm_survey);
 
 crate::character_owned!(delete, fn sweep_delete_game_gm_ticket(ctx, character_guid) {
     ctx.db.game_gm_ticket().character_guid().delete(character_guid);
@@ -67,7 +88,9 @@ crate::character_owned!(transfer, fn sweep_transfer_game_gm_ticket(ctx, characte
 pub(super) fn handles(opcode: u32) -> bool {
     matches!(
         opcode,
-        codec::CMSG_GMTICKET_CREATE_OPCODE | codec::CMSG_GMTICKET_UPDATETEXT_OPCODE
+        codec::CMSG_GMTICKET_CREATE_OPCODE
+            | codec::CMSG_GMTICKET_UPDATETEXT_OPCODE
+            | codec::CMSG_GMSURVEY_SUBMIT_OPCODE
     )
 }
 
@@ -81,10 +104,44 @@ pub(super) fn receive_text(
     if opcode == codec::CMSG_GMTICKET_CREATE_OPCODE {
         let request = codec::parse_gm_ticket_create(body).map_err(|error| error.to_string())?;
         create(ctx, connection_id, guid, request)
+    } else if opcode == codec::CMSG_GMSURVEY_SUBMIT_OPCODE {
+        let request = codec::parse_gm_survey(body).map_err(|error| error.to_string())?;
+        submit_survey(ctx, guid, request)
     } else {
         let request = codec::parse_gm_ticket_text(body).map_err(|error| error.to_string())?;
         update_text(ctx, connection_id, guid, request)
     }
+}
+
+/// vmangos `HandleGMSurveySubmitOpcode`: keeps the first answer to each question and sends no reply.
+fn submit_survey(
+    ctx: &ReducerContext,
+    guid: u64,
+    request: codec::GmSurvey,
+) -> Result<(), Rollback> {
+    super::available_character(ctx, guid)?;
+    let mut answers: Vec<GmSurveyAnswer> = Vec::new();
+    for answer in request.answers {
+        if answers
+            .iter()
+            .all(|kept| kept.question_id != answer.question_id)
+        {
+            answers.push(GmSurveyAnswer {
+                question_id: answer.question_id,
+                rank: answer.rank,
+                comment: answer.comment,
+            });
+        }
+    }
+    ctx.db.game_gm_survey().insert(GmSurvey {
+        survey_id: 0,
+        character_guid: guid,
+        main_survey: request.main_survey,
+        answers,
+        comment: request.comment,
+        created_at_micros: crate::time::now(ctx).to_micros_since_unix_epoch() as u64,
+    });
+    Ok(())
 }
 
 pub(super) fn receive(

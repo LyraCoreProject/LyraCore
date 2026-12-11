@@ -18,15 +18,3 @@ symbol = "WorldSession::HandleGMSurveySubmitOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "CMSG_GMSURVEY_SUBMIT has no handler, so a post-support survey is not stored."
-path = "module/src/native/ticket.rs"
-symbol = "receive"
-evidence = "No bug_reports scenario step: the request has no reply and vmangos handles it on the world queue, so a silent checkpoint cannot order it against the barrier; vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:143 HandleGMSurveySubmitOpcode (Opcodes.cpp:923)"
-
-[[known_gaps]]
-description = "Not yet compared field by field with bug_reports; the implementer measures it with tier 1."
-path = "module/src/native/world.rs"
-symbol = "receive"
-evidence = "bug_reports step bug; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:543 CMSG_BUG (STATUS_NEVER: vmangos drops it, so the scenario expects silence)"
