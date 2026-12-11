@@ -65,13 +65,13 @@ def main():
                 ["cargo", "test", "--quiet", "--locked", "-p", "lyracore-module",
                  "--test", "native_conformance",
                  tier1_test(args.scenario), "--",
-                 "--ignored", "--exact", "--test-threads=1"],
-                cwd=root, env=environment, capture_output=True, text=True, check=False,
+                 "--ignored", "--exact", "--test-threads=1", "--nocapture"],
+                cwd=root, env=environment, check=False, timeout=480,
             )
-        except OSError as error:
+        except (OSError, subprocess.TimeoutExpired) as error:
             return setup_failure(args.scenario, args.json, f"could not start cargo: {error}")
         if not has_completed_comparison(result, args.scenario):
-            diagnostic = (test.stdout + test.stderr).strip()
+            diagnostic = "see the log above"
             diagnostic = f"{diagnostic}\nno completed tier 1 comparison for {args.scenario}".strip()
             return setup_failure(args.scenario, args.json, diagnostic)
         if args.result is not None:

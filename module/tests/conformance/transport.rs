@@ -124,6 +124,12 @@ impl OperatorTransport {
     }
 
     fn capture_after(&mut self, advance_micros: u64) -> Result<()> {
+        eprintln!(
+            "diag capture guid={} at={} advance={advance_micros} pending={}",
+            self.guid,
+            self.virtual_micros,
+            self.pending.len()
+        );
         // The call is a barrier for earlier packet transactions on this recipient's socket.
         let projected = self
             .connection
@@ -810,6 +816,7 @@ impl<'a> MultiOperatorTransport<'a> {
             virtual_micros: 0,
         };
         for character in &scenario.characters {
+            eprintln!("diag prepare {}", character.id);
             let FixtureVerb::Character { at, .. } = &character.fixtures[0] else {
                 bail!("first fixture must be a Character");
             };
@@ -975,6 +982,7 @@ impl MultiTransport for MultiOperatorTransport<'_> {
     }
 
     fn send(&mut self, character: &str, opcode: u32, body: &[u8]) -> Result<()> {
+        eprintln!("diag send {character} 0x{opcode:04x}");
         self.transport(character)?.send(opcode, body)?;
         self.capture_except(Some(character))
     }
