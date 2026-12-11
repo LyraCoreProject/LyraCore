@@ -790,4 +790,6 @@ golden_trace_tests! {
         run_scenario("item_controls", |_, _| Ok(()), None);
     fn operator_commands_matches_its_golden_trace() =
         run_scenario("operator_commands", |_, _| Ok(()), None);
+    fn world_controls_matches_its_golden_trace() =
+        run_scenario("world_controls", |_, _| Ok(()), None);
 }
