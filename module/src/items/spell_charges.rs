@@ -80,6 +80,19 @@ pub(crate) fn displayed_charges(template: &ItemTemplate, spent: u32) -> [i32; 5]
     shown
 }
 
+/// vmangos `HandleSellItemOpcode`: the first spell that uses its item up, with negative charges,
+/// scales the sale value by the charges the item has left.
+pub(crate) fn charged_sale_value(template: &ItemTemplate, spent: u32, value: u32) -> u32 {
+    super::equip::spells(template)
+        .into_iter()
+        .zip(template_charges(template))
+        .zip(displayed_charges(template, spent))
+        .find(|(((spell, _), charges), _)| *spell != 0 && *charges < 0)
+        .map_or(value, |((_, charges), left)| {
+            (value as f32 * (left as f32 / charges as f32)) as u32
+        })
+}
+
 /// vmangos `Spell::CheckItems`: false when a spell slot with charges has none left.
 pub(crate) fn charges_remain(template: &ItemTemplate, spent: u32) -> bool {
     limited_charges(template).all(|charges| remaining(charges, spent) > 0)
@@ -207,6 +220,16 @@ mod tests {
             spellcharges_2: slots[1].1,
             ..ItemTemplate::blank(1, "Fixture")
         }
+    }
+
+    #[test]
+    fn a_used_up_item_is_sold_for_the_charges_it_has_left() {
+        let wand = template(1, [(100, -4), (0, 0)]);
+        assert_eq!(charged_sale_value(&wand, 0, 100), 100);
+        assert_eq!(charged_sale_value(&wand, 1, 100), 75);
+        // A spell that keeps its item, with positive charges, is sold at full value.
+        let trinket = template(1, [(100, 4), (0, 0)]);
+        assert_eq!(charged_sale_value(&trinket, 1, 100), 100);
     }
 
     #[test]
