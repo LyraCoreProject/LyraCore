@@ -937,7 +937,7 @@ pub(super) fn answered(
     super::peer_call::Answer::Settled
 }
 
-// Accepted sends the Success packet of an Invite or a Raid Convert; anything else replays the
+// Accepted sends the Success packet of an Invite, a Raid Convert or a leave; anything else replays the
 // Refusal, or the kind's unavailable notice, to the connection that still holds the Character.
 fn settled(ctx: &ReducerContext, message: Message, result: Result<(), String>) {
     if let Message::Package(call) = &message {
@@ -966,6 +966,9 @@ fn settled(ctx: &ReducerContext, message: Message, result: Result<(), String>) {
                 }
                 Ok(ClientOpcodeMessage::CMSG_GROUP_RAID_CONVERT) => {
                     super::party::CommandReply::Convert
+                }
+                Ok(ClientOpcodeMessage::CMSG_GROUP_DISBAND) => {
+                    super::party::CommandReply::Quit(actor.name.clone())
                 }
                 _ => super::party::CommandReply::Silent,
             };
