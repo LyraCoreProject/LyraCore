@@ -445,6 +445,14 @@ pub(crate) fn break_auras_on_take_off(ctx: &ReducerContext, unit_guid: u64) {
     });
 }
 
+/// vmangos `HandleQuestgiverHelloOpcode` ends every Feign Death, whatever its interrupt flags.
+pub(crate) fn end_feign_death(ctx: &ReducerContext, unit_guid: u64) {
+    let feigned = auras_of_spells_holding(ctx, unit_guid, |aura| {
+        source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH)
+    });
+    shed_auras(ctx, feigned);
+}
+
 /// Every Aura on the unit of each spell that holds an Aura `holds` picks, as vmangos
 /// `RemoveSpellsCausingAura` ends the whole holder.
 fn auras_of_spells_holding(

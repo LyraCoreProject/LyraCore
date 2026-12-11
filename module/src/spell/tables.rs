@@ -678,7 +678,7 @@ impl Aura {
             });
             aura.arm_item_expiry(ctx);
         }
-        if aura.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH {
+        if aura.changes_sight() {
             crate::aoi::refresh_entity(ctx, aura.target_guid);
         }
         crate::hunter_trap::aura_changed(ctx, &aura);
@@ -692,6 +692,12 @@ impl Aura {
             crate::native::loot::close_window(ctx, aura.target_guid);
         }
         aura
+    }
+
+    /// Stealth and the creature ghost Aura decide who sees the unit.
+    fn changes_sight(&self) -> bool {
+        self.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH
+            || self.spell_id == crate::npc_interaction::CREATURE_GHOST_AURA
     }
 
     /// vmangos releases loot on a stun, fear, confuse, charm or possess Aura and on spell 28410.
@@ -772,7 +778,7 @@ impl Aura {
         ctx.db.game_item_aura().aura_id().delete(id);
         ctx.db.game_item_aura_expiry().aura_id().delete(id);
         if let Some(aura) = &previous {
-            if aura.eff_kind == lyracore_shared::spell::taxonomy::A_STEALTH {
+            if aura.changes_sight() {
                 crate::aoi::refresh_entity(ctx, aura.target_guid);
             }
             crate::hunter_trap::aura_changed(ctx, aura);

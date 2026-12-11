@@ -4,7 +4,7 @@ use lyracore_package_delta::fixture_ids::{
     FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS, SCENARIO_QUESTGIVER_ENTRY, TEST_WOLF_ENTRY,
 };
 use lyracore_shared::constants::npc_flags;
-use lyracore_shared::spell::taxonomy::T_SELF;
+use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
 use lyracore_test_support::{ReducerConnection, Standalone};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -24,6 +24,9 @@ const KILL_QUEST: u32 = 5_091_207;
 // The Aura of a creature the living cannot see.
 const CREATURE_GHOST_AURA: u32 = 9036;
 const WORN_ITEM_STAMINA: u32 = 20;
+// Spell.dbc SPELL_AURA_FEIGN_DEATH.
+const AURA_FEIGN_DEATH: i32 = 66;
+const FEIGN_SPELL: u32 = 5_091_250;
 const REQUIRED_COUNT: u32 = 5;
 const CHOICE_COUNT: u32 = 2;
 
@@ -1477,4 +1480,74 @@ fn a_dead_character_turns_in_only_at_a_giver_that_serves_the_dead() {
     assert!(!opcodes(&replies).contains(&SMSG_LOG_XPGAIN));
     assert_eq!(xp(&shard, guid), xp_before);
     assert_eq!(rewarded(&shard), "true");
+}
+
+// vmangos `CanInteractWithNPC` and `HandleQuestgiverHelloOpcode`.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death() {
+    let (shard, mut connection, guid, giver) = stage("quest-hello-ghost-feign");
+    only_ends(&shard, QUEST);
+    grant_quest(&shard, guid, QUEST);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &FEIGN_SPELL),
+            ("name", &"Feign Death without an interrupt flag"),
+            ("school_mask", &1),
+            ("duration_ms", &60_000),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &(u64::from(FEIGN_SPELL) << 2)),
+            ("spell_id", &FEIGN_SPELL),
+            ("effect_index", &0),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_1", &AURA_FEIGN_DEATH),
+        ],
+    );
+    let feigning = |shard: &Standalone| {
+        !shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aura WHERE target_guid = {guid} AND spell_id = {FEIGN_SPELL}"
+            ))
+            .is_empty()
+    };
+    shard.assert_call(
+        "debug_cast_at",
+        &[
+            &guid.to_string(),
+            &FEIGN_SPELL.to_string(),
+            &guid.to_string(),
+        ],
+    );
+    assert!(feigning(&shard));
+
+    assert!(!hello(&mut connection, giver).is_empty());
+    assert!(!feigning(&shard));
+
+    let seen = |shard: &Standalone| {
+        !shard
+            .query_rows(&format!(
+                "SELECT id FROM game_aoi_grant WHERE viewer_guid = {guid} AND entity_guid = {giver}"
+            ))
+            .is_empty()
+    };
+    assert!(seen(&shard));
+    buff(&shard, CREATURE_GHOST_AURA, T_SELF);
+    shard.assert_call(
+        "debug_cast_at",
+        &[
+            &giver.to_string(),
+            &CREATURE_GHOST_AURA.to_string(),
+            &giver.to_string(),
+        ],
+    );
+    connection.drain_packets();
+
+    assert!(!seen(&shard));
+    assert!(hello(&mut connection, giver).is_empty());
 }
