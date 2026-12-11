@@ -918,6 +918,10 @@ fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
     Ok(())
 }
 
+fn seed_skill_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::skill_world::STATEMENTS)
+}
+
 #[test]
 #[ignore = "runs once on main with the merge commit seed"]
 fn white_melee_outcomes_merge_seed() -> Result<()> {
@@ -1045,6 +1049,8 @@ golden_trace_tests! {
         run_scenario("trainer_offers", seed_trainer_world, None);
     fn trainer_purchases_matches_its_golden_trace() =
         run_scenario("trainer_purchases", seed_trainer_world, None);
+    fn skill_unlearning_matches_its_golden_trace() =
+        run_scenario("skill_unlearning", seed_skill_world, None);
     fn legacy_session_requests_matches_its_golden_trace() =
         run_scenario("legacy_session_requests", |_, _| Ok(()), None);
     fn account_controls_matches_its_golden_trace() =
