@@ -2231,8 +2231,9 @@ While the row stands, `game_world_entity` of the held unit carries the charm:
   Cap's, changes none of its flags, so no flag can stand in for that read. A creature's charm
   always names its charmer in `owner_guid`, so a creature with no owner reads nothing.
 - `unit_flags` has `PLAYER_CONTROLLED` when the charmer is a Character, and lacks it on a Character
-  a creature charmed. A creature with that flag and an owner that is no Hunter pet or summoned pet
-  is a Character's charm; no row is read to tell.
+  a creature charmed. A Character's Hunter pet or summoned pet has the flag too, but its guid is
+  its owner's `guid::character_pet`. Any other creature with that flag and an owner is a
+  Character's charm; no row is read to tell.
 - `unit_flags` has `POSSESSED` under a possession.
 
 A viewer's CREATE reads `game_charm` for `UNIT_FIELD_CHARM` and `UNIT_FIELD_CHARMEDBY`. A charmed

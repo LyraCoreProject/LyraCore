@@ -13,6 +13,7 @@ const INITIAL_HAPPINESS: u32 = 166_500;
 const REVIVE_PET_SPELL: u32 = 982;
 // In 1.12, Rename Pet eligibility uses UNIT_FIELD_FLAGS rather than UNIT_FIELD_BYTES_2.
 const UNIT_FLAG_PET_RENAME: u32 = 0x0000_0010;
+const UNIT_FLAG_PET_ABANDON: u32 = 0x0000_0020;
 
 // Unicode scalar limits: CMaNGOS defaults to 2; the 1.12 client caps names at 12.
 const MIN_PET_NAME: usize = 2;
@@ -827,6 +828,12 @@ fn materialize(
     revive_percent: Option<u32>,
 ) {
     let mut live = super::pet::build_pet_entity(ctx, owner, template, at);
+    // vmangos `Pet::InitStatsForLevel` and `Pet::LoadPetFromDB`: the owner may abandon the pet, and
+    // rename it until it has once.
+    live.unit_flags |= UNIT_FLAG_PET_ABANDON;
+    if pet.rename_allowed {
+        live.unit_flags |= UNIT_FLAG_PET_RENAME;
+    }
     live.level = pet.level;
     let kind = PetKind::Hunter { pet_id: pet.pet_id };
     // A Shard that has not imported the Hunter pet level rows scales the template's health.
