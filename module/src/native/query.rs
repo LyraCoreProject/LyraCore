@@ -216,7 +216,8 @@ pub(super) fn pet_name(
 // vmangos `HandlePageTextQueryOpcode` words the answer for a page the World Source lacks.
 const MISSING_PAGE_TEXT: &str = "Item page missing.";
 
-/// CMSG_PAGE_TEXT_QUERY: the page id, then the guid of the object that holds the page. Each page
+/// CMSG_PAGE_TEXT_QUERY: the page id, then optionally the guid of the object that holds the page,
+/// which vmangos skips. Each page
 /// of the chain from that page gets its own response, as vmangos sends them, so the client reads
 /// the whole book at once. A page that repeats ends the chain, which vmangos never reaches because
 /// its loader cuts a loop.
@@ -225,7 +226,7 @@ pub(super) fn page_text(
     connection: ConnectionId,
     body: &[u8],
 ) -> Result<(), String> {
-    if body.len() != 12 {
+    if body.len() != 4 && body.len() != 12 {
         return Err("invalid CMSG_PAGE_TEXT_QUERY body".into());
     }
     let mut next_page = u32::from_le_bytes(body[..4].try_into().map_err(|_| "short body")?);
