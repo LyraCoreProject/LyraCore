@@ -1,3 +1,6 @@
+/// vmangos `ChannelInvite.MinLevel`: an invite from a lower level is ignored.
+pub const INVITE_MIN_LEVEL: u32 = 10;
+
 pub mod notice {
     pub const JOINED: u8 = 0x00;
     pub const LEFT: u8 = 0x01;

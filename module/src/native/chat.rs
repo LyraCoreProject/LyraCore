@@ -181,8 +181,15 @@ pub(super) fn receive(
                 );
             }
         }
-        ClientOpcodeMessage::CMSG_EMOTE(_) => {
-            admit(ctx, connection, guid, &message)?;
+        ClientOpcodeMessage::CMSG_EMOTE(request) => {
+            let Some((actor, _)) = admit(ctx, connection, guid, &message)? else {
+                return Ok(());
+            };
+            // vmangos accepts only the animations the client sends by number: none and wave.
+            let emote = request.emote.as_int();
+            if !actor.dead && matches!(emote, 0 | 3) {
+                animation(ctx, guid, emote);
+            }
         }
         _ => return Err(Unhandled::Declined(message)),
     }
@@ -296,6 +303,14 @@ fn whisper(
     message: String,
     target_name: String,
 ) -> Result<(), Rollback> {
+    // vmangos normalizePlayerName: the lookup and a not-found notice use these capitals.
+    let mut typed = target_name.chars();
+    let target_name: String = typed.next().map_or_else(String::new, |first| {
+        first
+            .to_uppercase()
+            .chain(typed.flat_map(char::to_lowercase))
+            .collect()
+    });
     // A whisper the Realm Shard would refuse never leaves this Shard.
     if let Err(refusal) = crate::realm_chat::whisper_text(&message, speaker.race, language) {
         return refused(
@@ -344,7 +359,6 @@ fn whisper(
             guid: target.guid,
             race: target.race,
             name: target.name,
-            ignores_speaker: ignores(ctx, target.guid, guid),
             away_kind: away.as_ref().map_or(0, |away| away.kind),
             away_message: away.map_or_else(String::new, |away| away.message),
         },
@@ -541,6 +555,14 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
     }
 }
 
+/// vmangos `HandleEmoteCommand`: a one-time animation, to the unit and everyone who sees it.
+pub(crate) fn animation(ctx: &ReducerContext, unit_guid: u64, emote: u32) {
+    if let Some(message) = codec::build_emote_anim(unit_guid, emote) {
+        let message = packet(ServerOpcodeMessage::SMSG_EMOTE(Box::new(message)));
+        super::visibility::broadcast(ctx, unit_guid, message.opcode, message.body, false);
+    }
+}
+
 pub(crate) fn text_emote(ctx: &ReducerContext, speaker: &WorldEntity, event: &EmoteEvent) {
     let target_name = crate::helpers::character_by_guid(ctx, event.target_guid)
         .map(|c| c.name)
@@ -552,27 +574,17 @@ pub(crate) fn text_emote(ctx: &ReducerContext, speaker: &WorldEntity, event: &Em
                 .and_then(|e| ctx.db.game_creature_template().entry().find(e.entry))
                 .map(|c| c.name)
         });
-    let text = codec::build_text_emote(
+    let Some(text) = codec::build_text_emote(
         speaker.guid,
         event.text_emote,
         event.emote_anim,
         target_name,
-    )
-    .map(|message| packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(message))));
-    let animation = codec::build_emote_anim(speaker.guid, event.emote_anim)
-        .map(|message| packet(ServerOpcodeMessage::SMSG_EMOTE(Box::new(message))));
+    ) else {
+        return;
+    };
+    let text = packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(text)));
     for listener in nearby(ctx, speaker, broadcast_chat::TEXT_EMOTE_RANGE_YD) {
-        if let Some(text) = &text {
-            super::send_raw_to_character(ctx, listener.guid, text.opcode, text.body.clone());
-        }
-        if let Some(animation) = &animation {
-            super::send_raw_to_character(
-                ctx,
-                listener.guid,
-                animation.opcode,
-                animation.body.clone(),
-            );
-        }
+        super::send_raw_to_character(ctx, listener.guid, text.opcode, text.body.clone());
     }
 }
 

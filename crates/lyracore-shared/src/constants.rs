@@ -160,6 +160,95 @@ pub mod emote {
     pub fn is_state(emote_id: u32) -> bool {
         STATES.contains(&emote_id)
     }
+
+    // EmotesText.dbc of build 5875: (text emote, animation) for each row with one. The sit, sleep
+    // and kneel rows are left out: vmangos plays nothing for them.
+    const TEXT_ANIMATIONS: [(u32, u32); 77] = [
+        (3, 14),
+        (5, 21),
+        (6, 24),
+        (8, 20),
+        (12, 24),
+        (17, 2),
+        (19, 3),
+        (20, 11),
+        (21, 4),
+        (22, 19),
+        (23, 11),
+        (24, 21),
+        (25, 6),
+        (26, 5),
+        (31, 18),
+        (32, 6),
+        (33, 2),
+        (34, 10),
+        (35, 7),
+        (37, 7),
+        (41, 23),
+        (43, 5),
+        (45, 11),
+        (47, 11),
+        (48, 3),
+        (51, 20),
+        (52, 11),
+        (53, 3),
+        (55, 3),
+        (58, 17),
+        (60, 11),
+        (65, 18),
+        (66, 274),
+        (67, 273),
+        (71, 20),
+        (72, 25),
+        (74, 16),
+        (75, 15),
+        (76, 11),
+        (77, 14),
+        (78, 66),
+        (82, 22),
+        (83, 6),
+        (84, 24),
+        (92, 20),
+        (93, 1),
+        (94, 5),
+        (95, 6),
+        (97, 1),
+        (100, 4),
+        (101, 3),
+        (102, 1),
+        (107, 6),
+        (113, 14),
+        (118, 6),
+        (120, 6),
+        (124, 6),
+        (136, 19),
+        (141, 26),
+        (143, 18),
+        (183, 14),
+        (204, 15),
+        (243, 21),
+        (264, 275),
+        (303, 22),
+        (304, 22),
+        (305, 25),
+        (306, 22),
+        (307, 15),
+        (323, 1),
+        (324, 1),
+        (325, 1),
+        (326, 1),
+        (327, 25),
+        (328, 24),
+        (329, 1),
+        (343, 21),
+    ];
+
+    /// The animation vmangos `HandleTextEmoteOpcode` plays for a text emote; 0 is none.
+    pub fn text_animation(text_emote: u32) -> u32 {
+        TEXT_ANIMATIONS
+            .binary_search_by_key(&text_emote, |row| row.0)
+            .map_or(0, |found| TEXT_ANIMATIONS[found].1)
+    }
 }
 
 pub mod unit_flags {
