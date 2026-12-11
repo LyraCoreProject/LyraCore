@@ -53,10 +53,16 @@ symbol = "bounces_from_deleted"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4362-L4476"
 
 [[known_gaps]]
-description = "Not yet compared field by field with mail_delivery; the implementer measures it with tier 1."
-path = "module/src/native/mail.rs"
-symbol = "send_letter"
-evidence = "mail_delivery step send_letter; vmangos d9173eca src/game/Handlers/MailHandler.cpp:129 HandleSendMail (Opcodes.cpp:660)"
+description = "Mail with money or an item to a Character of the sender's Account arrives at once. vmangos delays it an hour like any other."
+path = "module/src/mail.rs"
+symbol = "delivery_delay_secs"
+evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:406 HandleSendMailCallback"
+
+[[known_gaps]]
+description = "A Plain Letter that moves to another Shard no longer names its writer, because the transferred text carries no creator."
+path = "module/src/mail_text.rs"
+symbol = "import_text"
+evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:853 HandleMailCreateTextItem sets ITEM_FIELD_CREATOR"
 
 [[known_gaps]]
 description = "The mail_delivery scenario does not cover collecting money or an item from a letter, or cash on delivery: vmangos holds that Mail back for one hour (MailDelivery.Delay). A scenario needs a Fixture Verb that creates an already delivered Mail on both adapters, or a Reference Server with the delay at 0."
