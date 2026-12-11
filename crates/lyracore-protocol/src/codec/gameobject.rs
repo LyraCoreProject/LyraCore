@@ -167,6 +167,15 @@ pub fn build_gameobject_state_values(go: &GameObjectView, flags_changed: bool) -
     build_values_update_raw(go.guid, &fields)
 }
 
+/// SMSG_GAMEOBJECT_DESPAWN_ANIM: the client plays a gameobject's despawn animation, as vmangos
+/// `GameObject::SendObjectDeSpawnAnim` sends when a used door or button resets.
+pub fn build_gameobject_despawn_anim(guid: u64) -> (u16, Vec<u8>) {
+    (
+        super::opcodes::SMSG_GAMEOBJECT_DESPAWN_ANIM_OPCODE,
+        guid.to_le_bytes().to_vec(),
+    )
+}
+
 pub fn build_gameobject_rotation_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     let (rot0, rot1, rot2, rot3) = if go.rotation_0 == 0.0
         && go.rotation_1 == 0.0

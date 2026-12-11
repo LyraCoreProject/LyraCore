@@ -1353,7 +1353,8 @@ fn use_door_or_button(ctx: &ReducerContext, mut object: GameObject, secs: u32) -
     true
 }
 
-/// vmangos `ResetDoorOrButton`: the activated object switches back and is at rest again.
+/// vmangos `ResetDoorOrButton`: the activated object switches back and is at rest again. The next
+/// `GameObject::Update`, in `GO_JUST_DEACTIVATED`, plays its despawn animation.
 fn reset_door_or_button(ctx: &ReducerContext, mut object: GameObject) {
     ctx.db
         .game_gameobject_in_use()
@@ -1361,7 +1362,9 @@ fn reset_door_or_button(ctx: &ReducerContext, mut object: GameObject) {
         .delete(object.guid);
     object.state = switched_state(object.state);
     object.respawn_at_micros = 0;
+    let guid = object.guid;
     object.update(ctx);
+    crate::native::object::despawn_anim(ctx, guid);
 }
 
 /// vmangos `SwitchDoorOrButton`: a closed (READY) object opens, any other closes.
