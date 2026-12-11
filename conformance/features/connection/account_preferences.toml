@@ -6,7 +6,7 @@ requests = ["0x020A", "0x020B", "0x00FE", "0x00FF", "0x0100", "0x02BF"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["account_preferences"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -37,3 +37,9 @@ description = "A split Realm keeps the tutorial words on each World Shard, not o
 path = "module/src/tutorial.rs"
 symbol = "AccountTutorial"
 evidence = "Design: game_account_tutorial is a World Shard table keyed by the Realm's Account id; nothing replicates it over IDC."
+
+[[known_gaps]]
+description = "LyraCore does not handle CMSG_UPDATE_ACCOUNT_DATA; it discards the data, and CMSG_REQUEST_ACCOUNT_DATA always returns an empty section."
+path = "module/src/native/unavailable.rs"
+symbol = "is_obsolete"
+evidence = "Scenario account_preferences steps save, read_back and read_after_relog; vmangos d9173eca src/game/Handlers/MiscHandler.cpp:798 HandleUpdateAccountData and :842 HandleRequestAccountData."

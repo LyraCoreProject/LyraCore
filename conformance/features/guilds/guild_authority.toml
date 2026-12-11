@@ -6,7 +6,7 @@ requests = ["0x008B", "0x008C", "0x0090", "0x0231", "0x0232", "0x0233"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["guild_authority"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,9 @@ symbol = "WorldSession::HandleGuildPromoteOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Not yet compared field by field with guild_authority; the implementer measures it with tier 1."
+path = "module/src/native/guild.rs"
+symbol = "request"
+evidence = "guild_authority step promote_one; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:267 WorldSession::HandleGuildPromoteOpcode"

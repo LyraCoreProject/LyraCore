@@ -6,7 +6,7 @@ requests = ["0x0238", "0x0248", "0x0245", "0x0246", "0x024A", "0x0243"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["mail_delivery"]
 deliberate_deviations = [
     { id = "deletion_return_delay_follows_the_accounts", result = "An item returned because its recipient was deleted waits the Delivery Delay only when its sender is on another Account. vmangos drops the deleted Character from its cache before it reads that Character's Account, so the item waits an hour for an offline sender, an alt included, and arrives at once for an online one.", reason = "The wait would depend on whether the sender is online, which is an accident of the order in Player::DeleteFromDB. Every other return in both servers compares the two Accounts. The Account lookup finds nothing once the cache entry is gone (https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ObjectMgr.cpp#L820-L829), and SendReturnToSender looks up the receiver's Account only when the receiver is offline (https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Mail/Mail.cpp#L252-L272).", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4355-L4435" },
 ]
@@ -51,3 +51,15 @@ description = "On a split Realm, a Mail still on its way when its recipient was 
 path = "module/src/mail.rs"
 symbol = "bounces_from_deleted"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4362-L4476"
+
+[[known_gaps]]
+description = "Not yet compared field by field with mail_delivery; the implementer measures it with tier 1."
+path = "module/src/native/mail.rs"
+symbol = "send_letter"
+evidence = "mail_delivery step send_letter; vmangos d9173eca src/game/Handlers/MailHandler.cpp:129 HandleSendMail (Opcodes.cpp:660)"
+
+[[known_gaps]]
+description = "The mail_delivery scenario does not cover collecting money or an item from a letter, or cash on delivery: vmangos holds that Mail back for one hour (MailDelivery.Delay). A scenario needs a Fixture Verb that creates an already delivered Mail on both adapters, or a Reference Server with the delay at 0."
+path = "module/src/native/mail.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:553 HandleMailTakeItem and :679 HandleMailTakeMoney"

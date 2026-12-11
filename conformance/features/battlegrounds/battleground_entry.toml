@@ -6,7 +6,7 @@ requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"
 replies = ["0x023D", "0x02D4", "0x02E8"]
 dependencies = ["battleground_queue"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["battleground_entry"]
 prerequisites = ["The battlegrounds Import Family, with the creatures, gameobjects and dbc families it refers to."]
 
 [vmangos]
@@ -171,3 +171,15 @@ description = "Accepting an invitation ends a taxi flight before the teleport Ga
 path = "module/src/battleground/battle.rs"
 symbol = "admit"
 evidence = "module/src/world.rs teleport_gate; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/BattleGroundHandler.cpp WorldSession::HandleBattleFieldPortOpcode"
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_UPDATE_INSTANCE_OWNERSHIP, which vmangos sends with the world port into and out of a battleground."
+path = "module/src/native/instance.rs"
+symbol = "replay"
+evidence = "Scenario battleground_entry steps accept and leave (opcode 811); vmangos d9173eca src/game/Objects/Player.cpp:16002 Player::SendSavedInstances."
+
+[[known_gaps]]
+description = "Not yet compared field by field with battleground_entry; the implementer measures it with tier 1."
+path = "module/src/native/battleground.rs"
+symbol = "receive"
+evidence = "Scenario battleground_entry steps below_level, list, join_a1 to join_h4, accept, arrive, leave and back; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:40 HandleBattlemasterHelloOpcode, :82 HandleBattlemasterJoinOpcode, :361 HandleBattleFieldPortOpcode, :510 HandleLeaveBattlefieldOpcode."

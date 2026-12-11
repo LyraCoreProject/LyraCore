@@ -6,7 +6,7 @@ requests = ["0x01C2", "0x02C1", "0x02C0", "0x01BB", "0x01BD", "0x01BE", "0x01C0"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["guild_petitions"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -25,3 +25,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "Not yet compared field by field with guild_petitions; the implementer measures it with tier 1."
+path = "module/src/native/petition.rs"
+symbol = "receive"
+evidence = "guild_petitions step turn_in; vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:400 WorldSession::HandleTurnInPetitionOpcode"

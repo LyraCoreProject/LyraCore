@@ -6,7 +6,7 @@ requests = ["0x01B5", "0x0154", "0x0156"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["home_binding"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -25,3 +25,15 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_BINDPOINTUPDATE when an innkeeper binds the Character; it sends it only at login."
+path = "module/src/character.rs"
+symbol = "set_home"
+evidence = "Scenario home_binding step bind; vmangos d9173eca src/game/Handlers/NPCHandler.cpp:479 HandleBinderActivateOpcode and :496 SendBindPoint."
+
+[[known_gaps]]
+description = "LyraCore does not cast the bind spell 3286, so the bind sends no SMSG_SPELL_GO and no SMSG_SPELLLOGEXECUTE."
+path = "module/src/native/gossip.rs"
+symbol = "receive"
+evidence = "Scenario home_binding step bind; vmangos d9173eca src/game/Handlers/NPCHandler.cpp:496 SendBindPoint."

@@ -7,7 +7,7 @@ replies = []
 scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["character_progression"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -26,3 +26,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "LyraCore fails CMSG_LEVEL_CHEAT, CMSG_COOLDOWN_CHEAT, CMSG_USE_SKILL_CHEAT, CMSG_SET_SKILL_CHEAT, CMSG_GM_TEACH, CMSG_SET_STAT_CHEAT, CMSG_XP_CHEAT, CMSG_CHARACTER_POINT_CHEAT, CMSG_GM_UNTEACH with a reducer error from its world decoder, where vmangos ignores them. `unavailable::intercept` does not list them and `ClientOpcodeMessage` has no variant for them, so on a live Realm the Native Host ends the World Session (`native-host/src/mod.rs` `serve`)."
+path = "module/src/native/mod.rs"
+symbol = "receive"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/character_progression.toml steps level_cheat, cooldown_cheat, use_skill_cheat, set_skill_cheat, gm_teach, set_stat_cheat, xp_cheat, character_point_cheat, gm_unteach; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:116 CMSG_LEVEL_CHEAT, 121 CMSG_COOLDOWN_CHEAT, 122 CMSG_USE_SKILL_CHEAT, 559 CMSG_SET_SKILL_CHEAT, 618 CMSG_GM_TEACH, 633 CMSG_SET_STAT_CHEAT, 637 CMSG_XP_CHEAT, 639 CMSG_CHARACTER_POINT_CHEAT, 838 CMSG_GM_UNTEACH (no handler); discarded at src/game/Server/WorldSession.cpp:344 WorldSession::QueueBinaryPacket"

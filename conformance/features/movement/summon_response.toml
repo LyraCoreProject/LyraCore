@@ -21,3 +21,9 @@ symbol = "WorldSession::HandleSummonResponseOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "No scenario: it needs a pending summon, from a Ritual of Summoning with two helpers or a GM summon in the middle of a scenario. A response with no pending summon is silent."
+path = "module/src/native/summon.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp HandleSummonResponseOpcode"

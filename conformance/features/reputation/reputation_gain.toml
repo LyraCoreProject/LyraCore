@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["reputation_gain"]
 deliberate_deviations = []
 prerequisites = ["The `globals` Import Family has loaded game_creature_onkill_reputation; before it a kill changes no reputation.", "The `spell` Import Family has been reimported, so reputation effects have a handler; before it they do nothing and Cenarion Favor raises nothing.", "The `globals` Import Family has loaded game_reputation_spillover and the `quests` family game_quest_no_spillover; before them nothing spills over."]
 
@@ -151,3 +151,9 @@ description = "LyraCore never sends SMSG_SET_FACTION_VISIBLE (0x0123). vmangos s
 path = "module/src/reputation.rs"
 symbol = "write_standing"
 evidence = "At d9173eca, ReputationMgr.cpp ReputationMgr::SetVisible and ReputationMgr::SendVisible, reached from ReputationMgr::SetOneFactionReputation, MiscHandler.cpp WorldSession::HandleSetSelectionOpcode and Player.cpp Player::AddQuest. Client DBC Faction.dbc; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 quest_template at patch 10."
+
+[[known_gaps]]
+description = "Not yet compared field by field with reputation_gain; the implementer measures it with tier 1."
+path = "module/src/reputation.rs"
+symbol = "gain_reputation"
+evidence = "reputation_gain steps below_level, at_level; vmangos d9173eca src/game/Objects/Player.cpp:6424 Player::RewardReputation. The scenario uses a dwarf so both gains are whole: vmangos rounds a fraction at random (Player::CalculateReputationGain, rand_dither)."

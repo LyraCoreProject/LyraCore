@@ -6,7 +6,7 @@ requests = ["0x0292", "0x0293", "0x0296", "0x01FF", "0x0294"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["meeting_stone"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -25,3 +25,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "Not yet compared field by field with meeting_stone; the implementer measures it with tier 1."
+path = "module/src/native/meeting_stone.rs"
+symbol = "receive"
+evidence = "meeting_stone step join_alone; vmangos d9173eca src/game/LFG/LFGHandler.cpp:31 HandleMeetingStoneJoinOpcode (Opcodes.cpp:754)"

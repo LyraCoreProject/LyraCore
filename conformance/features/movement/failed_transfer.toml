@@ -18,6 +18,18 @@ symbol = "Player::SendTransferAborted"
 [real_client]
 status = "unverified"
 
+[[known_gaps]]
+description = "LyraCore has no per-hour instance limit. vmangos aborts a transfer with TOO_MANY_INSTANCES after five instance entries in an hour on one Account; LyraCore's only abort reasons are IsFull and NotFound."
+path = "module/src/instance.rs"
+symbol = "instance_full"
+evidence = "vmangos d9173eca src/game/Maps/MapManager.cpp:180 CanPlayerEnter (TOO_MANY_INSTANCES at 212)"
+
+[[known_gaps]]
+description = "No scenario: it needs either a rule that lets one Account enter five instances in an hour before each recording sample without carrying into the next sample, or a full five-player Group inside a dungeon."
+path = "module/src/instance.rs"
+symbol = "instance_full"
+evidence = "vmangos d9173eca src/game/Maps/MapManager.cpp:180 CanPlayerEnter"
+
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/movement.rs"
 function = "vanilla_transfer_abort_contains_only_the_reason"

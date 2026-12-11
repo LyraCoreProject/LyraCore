@@ -7,7 +7,7 @@ replies = []
 scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["client_telemetry"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -26,3 +26,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "LyraCore fails CMSG_BOT_DETECTED2, CMSG_ENABLE_DAMAGE_LOG, CMSG_DEBUG_ACTIONS_START, CMSG_DEBUG_ACTIONS_STOP, CMSG_LUA_USAGE with a reducer error from its world decoder, where vmangos ignores them. `unavailable::intercept` does not list them and `ClientOpcodeMessage` has no variant for them, so on a live Realm the Native Host ends the World Session (`native-host/src/mod.rs` `serve`)."
+path = "module/src/native/mod.rs"
+symbol = "receive"
+evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/client_telemetry.toml steps bot_detected2, enable_damage_log, debug_actions_start, debug_actions_stop, lua_usage; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:97 CMSG_BOT_DETECTED2, 729 CMSG_ENABLE_DAMAGE_LOG, 900 CMSG_DEBUG_ACTIONS_START, 901 CMSG_DEBUG_ACTIONS_STOP, 916 CMSG_LUA_USAGE (no handler); discarded at src/game/Server/WorldSession.cpp:344 WorldSession::QueueBinaryPacket"
