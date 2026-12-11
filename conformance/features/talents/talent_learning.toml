@@ -27,18 +27,6 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "With no talent points spent, vmangos answers the client's MSG_TALENT_WIPE_CONFIRM with an empty MSG_TALENT_WIPE_CONFIRM (\"You have not spent any talent points\") and resets nothing. LyraCore never answers the request with one: it sends MSG_TALENT_WIPE_CONFIRM only from the gossip option."
-path = "module/src/native/gossip.rs"
-symbol = "receive"
-evidence = "Scenario talent_learning step reset_nothing_spent; vmangos d9173eca src/game/Handlers/SkillHandler.cpp:37 HandleTalentWipeConfirmOpcode."
-
-[[known_gaps]]
-description = "LyraCore never casts spell 14867 at a talent reset, so it sends no SMSG_SPELL_GO for it."
-path = "module/src/talent.rs"
-symbol = "do_reset_talents"
-evidence = "Scenario talent_learning step reset; vmangos d9173eca src/game/Handlers/SkillHandler.cpp:37 HandleTalentWipeConfirmOpcode."
-
-[[known_gaps]]
 description = "Not yet compared field by field with talent_learning; the implementer measures it with tier 1."
 path = "module/src/native/trainer.rs"
 symbol = "receive"

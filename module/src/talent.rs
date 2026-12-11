@@ -481,11 +481,33 @@ pub(crate) fn apply_learned_talents(ctx: &ReducerContext, guid: u64, level: u32)
 
 pub(crate) use lyracore_shared::talent::respec_cost_copper;
 
+/// What a talent reset at a trainer did: vmangos `Player::ResetTalents`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TalentReset {
+    /// The talents went for this many copper.
+    Reset(u32),
+    /// The Character spent no talent point, so nothing changed and nothing was charged.
+    NothingSpent,
+    /// The Character cannot pay this many copper, so nothing changed.
+    NotEnoughMoney(u32),
+}
+
+impl TalentReset {
+    /// The reducer result of a reset that is not a client request.
+    pub(crate) fn into_result(self) -> Result<(), String> {
+        match self {
+            Self::Reset(_) => Ok(()),
+            Self::NothingSpent => Err("no talent points spent".to_string()),
+            Self::NotEnoughMoney(cost) => Err(format!("not enough money (need {cost})")),
+        }
+    }
+}
+
 pub(crate) fn do_reset_talents(
     ctx: &ReducerContext,
     character_guid: u64,
     trainer_guid: u64,
-) -> Result<u32, String> {
+) -> Result<TalentReset, String> {
     let entities = ctx.db.game_world_entity();
     let entity = entities
         .guid()
@@ -498,13 +520,21 @@ pub(crate) fn do_reset_talents(
         .guid()
         .find(character_guid)
         .ok_or_else(|| format!("no character {character_guid}"))?;
-    let cost = respec_cost_copper(character.respec_count);
-    if entity.money < cost {
-        return Err(format!("not enough money (need {cost})"));
-    }
-
     let talents = ctx.db.game_talent();
     let learned = ctx.db.game_character_talent();
+    if learned
+        .by_character()
+        .filter(&character_guid)
+        .next()
+        .is_none()
+    {
+        return Ok(TalentReset::NothingSpent);
+    }
+    let cost = respec_cost_copper(character.respec_count);
+    if entity.money < cost {
+        return Ok(TalentReset::NotEnoughMoney(cost));
+    }
+
     let mut passives: Vec<u32> = Vec::new();
     let mut granted: Vec<u32> = Vec::new();
     for t in learned.by_character().filter(&character_guid) {
@@ -545,7 +575,7 @@ pub(crate) fn do_reset_talents(
     }
     character.respec_count = character.respec_count.saturating_add(1);
     chars.guid().update(character);
-    Ok(cost)
+    Ok(TalentReset::Reset(cost))
 }
 
 pub(crate) fn seed_talents(ctx: &ReducerContext) {

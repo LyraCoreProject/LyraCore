@@ -918,6 +918,11 @@ fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
     Ok(())
 }
 
+fn seed_talent_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_trainer_world(shard, scenario)?;
+    seed_statements(shard, super::talent_world::STATEMENTS)
+}
+
 #[test]
 #[ignore = "runs once on main with the merge commit seed"]
 fn white_melee_outcomes_merge_seed() -> Result<()> {
@@ -1083,4 +1088,6 @@ golden_trace_tests! {
         run_scenario("battleground_queue", seed_battleground_world, None);
     fn ammunition_matches_its_golden_trace() =
         run_scenario("ammunition", seed_inventory_world, None);
+    fn talent_learning_matches_its_golden_trace() =
+        run_scenario("talent_learning", seed_talent_world, None);
 }
