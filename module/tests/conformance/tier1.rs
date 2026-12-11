@@ -780,4 +780,6 @@ golden_trace_tests! {
         run_scenario("account_controls", |_, _| Ok(()), None);
     fn character_presence_matches_its_golden_trace() =
         run_scenario("character_presence", |_, _| Ok(()), None);
+    fn character_progression_matches_its_golden_trace() =
+        run_scenario("character_progression", |_, _| Ok(()), None);
 }

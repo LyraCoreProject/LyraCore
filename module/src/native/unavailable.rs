@@ -71,6 +71,15 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_GM_FREEZE_OPCODE
             | CMSG_GM_UBERINVIS_OPCODE
             | MSG_GM_ACCOUNT_ONLINE_OPCODE
+            | CMSG_LEVEL_CHEAT_OPCODE
+            | CMSG_COOLDOWN_CHEAT_OPCODE
+            | CMSG_USE_SKILL_CHEAT_OPCODE
+            | CMSG_SET_SKILL_CHEAT_OPCODE
+            | CMSG_GM_TEACH_OPCODE
+            | CMSG_SET_STAT_CHEAT_OPCODE
+            | CMSG_XP_CHEAT_OPCODE
+            | CMSG_CHARACTER_POINT_CHEAT_OPCODE
+            | CMSG_GM_UNTEACH_OPCODE
     )
 }
 
