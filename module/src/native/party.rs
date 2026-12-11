@@ -207,6 +207,10 @@ pub(super) fn receive(
         A::ReadyCheckStart | A::MinimapPing { .. } | A::RandomRoll { .. }
     );
     let id = connection.connection_id;
+    // vmangos answers a command before the Group updates it causes. A refusal rolls this back.
+    if let Some(packet) = reply.packet(PartyResult::Success) {
+        super::send(ctx, id, packet, false)?;
+    }
     if let Err(error) = crate::group::apply_action(ctx, Plane::Shard, guid, action) {
         if limited && matches!(error, GroupOpError::Refused(_)) {
             return Ok(());
@@ -216,9 +220,6 @@ pub(super) fn receive(
     if let A::Invite(target) = action {
         crate::group::answer_sessionless_invite(ctx, target)
             .map_err(|error| reply.refused(error))?;
-    }
-    if let Some(packet) = reply.packet(PartyResult::Success) {
-        super::send(ctx, id, packet, false)?;
     }
     Ok(())
 }
