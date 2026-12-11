@@ -554,6 +554,20 @@ fn seed_quest_transaction_world(
     Ok(())
 }
 
+fn seed_reputation_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_quest_transaction_world(shard, scenario)?;
+    seed_statements(shard, super::reputation_world::STATEMENTS)
+}
+
+// The reference warriors enter the world in Battle Stance, which needs the stance Forms.
+fn seed_social_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    Ok(())
+}
+
 fn seed_spell_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_transaction_world(shard, scenario)?;
     for statement in super::spell_world::STATEMENTS {
@@ -626,6 +640,20 @@ macro_rules! golden_trace_tests {
 // `conformance/workspace.py` and `lyracore_conformance::tier1_scenarios` find each tested scenario by
 // a line that starts with `fn <id>_matches_its_golden_trace(`. Keep that shape.
 golden_trace_tests! {
+    fn chat_messages_matches_its_golden_trace() =
+        run_multi_scenario("chat_messages", seed_social_world);
+    fn chat_emotes_matches_its_golden_trace() =
+        run_multi_scenario("chat_emotes", seed_social_world);
+    fn channel_membership_matches_its_golden_trace() =
+        run_multi_scenario("channel_membership", seed_social_world);
+    fn channel_settings_matches_its_golden_trace() =
+        run_multi_scenario("channel_settings", seed_social_world);
+    fn friends_and_ignores_matches_its_golden_trace() =
+        run_multi_scenario("friends_and_ignores", seed_social_world);
+    fn who_search_matches_its_golden_trace() =
+        run_multi_scenario("who_search", seed_social_world);
+    fn reputation_gain_matches_its_golden_trace() =
+        run_scenario("reputation_gain", seed_reputation_world, None);
     fn connection_identity_matches_its_golden_trace() =
         run_scenario("connection_identity", |_, _| Ok(()), None);
     fn taxi_single_hop_matches_its_golden_trace() =
