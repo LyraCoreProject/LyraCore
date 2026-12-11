@@ -752,10 +752,9 @@ pub(crate) fn persisted_gm_playtest(
 
 /// vmangos `Player::GiveLevel` restarts Level Played Time.
 pub(crate) fn restart_level_played_time(ctx: &ReducerContext, character_guid: u64) {
-    let chars = ctx.db.game_character();
-    if let Some(mut character) = chars.guid().find(character_guid) {
+    if let Some(mut character) = crate::helpers::character_by_guid(ctx, character_guid) {
         character.level_played_start_secs = played_total_now(ctx, &character);
-        chars.guid().update(character);
+        ctx.db.game_character().guid().update(character);
     }
 }
 
