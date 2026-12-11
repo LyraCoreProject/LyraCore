@@ -93,3 +93,22 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
         );
     }
 }
+
+/// vmangos `GameObject::SendObjectDeSpawnAnim` to the Characters that see `guid`.
+pub(crate) fn despawn_anim(ctx: &ReducerContext, guid: u64) {
+    use super::game_native_player;
+    if ctx.db.game_native_player().count() == 0 {
+        return;
+    }
+    let (opcode, body) = codec::build_gameobject_despawn_anim(guid);
+    super::visibility::broadcast_aoi(
+        ctx,
+        super::NativeAoi {
+            layer: crate::aoi::GAME_OBJECT,
+            entity_guid: guid,
+            exclude_connection: None,
+        },
+        opcode,
+        body,
+    );
+}

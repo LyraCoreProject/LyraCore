@@ -958,6 +958,8 @@ golden_trace_tests! {
         run_multi_scenario("faction_preferences", seed_faction_world);
     fn gameobject_interaction_matches_its_golden_trace() =
         run_scenario("gameobject_interaction", seed_gameobject_world, None);
+    fn gameobject_world_matches_its_golden_trace() =
+        run_scenario("gameobject_world", seed_gameobject_world, None);
     fn gossip_conditions_matches_its_golden_trace() =
         run_scenario("gossip_conditions", seed_gossip_world, None);
     fn gossip_menu_matches_its_golden_trace() =

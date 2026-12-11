@@ -12,4 +12,10 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_gameobject_use (entry,flags,auto_close_secs) VALUES (175612,32,0)",
     "DELETE FROM game_gameobject_use WHERE entry = 175613",
     "INSERT INTO game_gameobject_use (entry,flags,auto_close_secs) VALUES (175613,32,0)",
+    "DELETE FROM game_gameobject_template WHERE entry = 17156",
+    "INSERT INTO game_gameobject_template (entry,type_id,display_id,name,data0,data1,gather_skill_line,respawn_secs,gather_gray,lock_id,size,money_min,money_max) VALUES (17156,1,295,'Fixture lever 17156',0,0,0,0,0,0,1,0,0)",
+    "DELETE FROM game_gameobject_use WHERE entry = 17156",
+    "INSERT INTO game_gameobject_use (entry,flags,auto_close_secs) VALUES (17156,0,3)",
+    "DELETE FROM game_gameobject_display_bounds WHERE display_id = 295",
+    "INSERT INTO game_gameobject_display_bounds (display_id,min_x,min_y,min_z,max_x,max_y,max_z) VALUES (295,-0.251312,-0.142459,-0.00118711,0.584569,0.158496,1.17175)",
 ];
