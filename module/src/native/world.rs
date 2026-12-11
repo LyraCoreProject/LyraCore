@@ -600,8 +600,7 @@ pub(super) fn receive(
             // request changes the selection too and answers nothing.
             let mut entity = crate::helpers::live_entity(ctx, guid)?;
             entity.target_guid = request.guid.guid();
-            let inspector = entity.clone();
-            entity.update(ctx);
+            let inspector = entity.update(ctx);
             if crate::inspect::apply_inspect(ctx, inspector, request.guid.guid()).is_err() {
                 return Ok(());
             }
