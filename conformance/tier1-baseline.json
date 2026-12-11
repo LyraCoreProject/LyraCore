@@ -3888,6 +3888,14 @@
       "scenario_sha256": "fbcd920dcbad2e76485f15b7c068f4741c709dec509a6866d5ee6f67197b7f21",
       "rule": [],
       "data": []
+    },
+    {
+      "scenario": "world_state_controls",
+      "behavior": "world_state_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "a3b0eef973a21fbb7857d143b89bf03f4c2da0d90a4a45aebe465070e28df9fe",
+      "rule": [],
+      "data": []
     }
   ]
 }

@@ -26,9 +26,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "LyraCore fails CMSG_SET_WORLDSTATE, CMSG_CLEAR_EXPLORATION, CMSG_SET_EXPLORATION, CMSG_SET_EXPLORATION_ALL with a reducer error from its world decoder, where vmangos ignores them. `unavailable::intercept` does not list them and `ClientOpcodeMessage` has no variant for them, so on a live Realm the Native Host ends the World Session (`native-host/src/mod.rs` `serve`)."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/world_state_controls.toml steps set_worldstate, clear_exploration, set_exploration, set_exploration_all; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:119 CMSG_SET_WORLDSTATE, 659 CMSG_CLEAR_EXPLORATION, 798 CMSG_SET_EXPLORATION, 906 CMSG_SET_EXPLORATION_ALL (no handler); discarded at src/game/Server/WorldSession.cpp:344 WorldSession::QueueBinaryPacket"
