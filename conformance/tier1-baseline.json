@@ -74,6 +74,14 @@
       "data": []
     },
     {
+      "scenario": "corpse_controls",
+      "behavior": "corpse_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "f81fa5c4dfd5c39bf6626a6a1a04cf9b2bc5da48b910c8ca400c5c9733b61eae",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "corpse_loot",
       "behavior": "corpse_loot",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

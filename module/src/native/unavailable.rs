@@ -80,6 +80,10 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_XP_CHEAT_OPCODE
             | CMSG_CHARACTER_POINT_CHEAT_OPCODE
             | CMSG_GM_UNTEACH_OPCODE
+            | CMSG_GM_RESURRECT_OPCODE
+            | CMSG_GM_MOVECORPSE_OPCODE
+            | MSG_GM_DESTROY_CORPSE_OPCODE
+            | CMSG_GM_DESTROY_ONLINE_CORPSE_OPCODE
     )
 }
 
