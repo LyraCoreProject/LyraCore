@@ -1,4 +1,7 @@
-use lyracore_protocol::codec;
+use lyracore_protocol::codec::{
+    self,
+    update_mask::{idx, UpdateMaskValues},
+};
 use spacetimedb::{ReducerContext, Table};
 
 use super::game_native_player;
@@ -73,8 +76,9 @@ pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
-/// Resends the health of `characters` and their pets after their group changed.
-/// vmangos Group::BroadcastGroupUpdate does this for every member and controlled unit.
+/// Resends what a Group change alters for `characters` and their pets: health, maximum health,
+/// faction template and Player Flags, in one update per unit. vmangos
+/// `Group::BroadcastGroupUpdate`.
 pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<Item = u64>) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -82,12 +86,62 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
     let entities = ctx.db.game_world_entity();
     for guid in characters {
         if let Some(character) = entities.guid().find(guid) {
-            send(ctx, &character);
+            send_group_values(ctx, &character);
         }
         for pet in entities.by_owner_guid().filter(guid) {
-            send(ctx, &pet);
+            send_group_values(ctx, &pet);
         }
     }
+}
+
+fn send_group_values(ctx: &ReducerContext, unit: &WorldEntity) {
+    let health = VisibleHealth::of(ctx, unit);
+    let flags = unit
+        .is_player()
+        .then(|| unit.player_flags | crate::group::leader_flag(ctx, unit.guid));
+    for viewer in viewers(ctx, unit) {
+        let (shown, shown_max) = health.to(viewer);
+        let mut mask = UpdateMaskValues::new();
+        mask.set_u32(idx::UNIT_HEALTH, shown)
+            .set_u32(idx::UNIT_MAXHEALTH, shown_max)
+            .set_u32(idx::UNIT_FACTIONTEMPLATE, unit.faction_template);
+        if let Some(flags) = flags {
+            mask.set_u32(idx::PLAYER_FLAGS, flags);
+        }
+        let (opcode, body) = codec::build_values_update_raw(unit.guid, &mask);
+        super::send_raw_to_character(ctx, viewer, opcode, body);
+    }
+}
+
+/// Sends the Player Flags of a Character that gained or lost its Group's leadership.
+pub(crate) fn leader_flag_changed(ctx: &ReducerContext, character_guid: u64) {
+    if ctx.db.game_native_player().count() == 0 {
+        return;
+    }
+    let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
+        return;
+    };
+    let flags = character.player_flags | crate::group::leader_flag(ctx, character_guid);
+    let (opcode, body) = codec::build_player_flags_values(character_guid, Some(flags), None);
+    for viewer in viewers(ctx, &character) {
+        super::send_raw_to_character(ctx, viewer, opcode, body.clone());
+    }
+}
+
+/// Every Character in the World that holds `unit`: a Character itself, and its observers.
+fn viewers(ctx: &ReducerContext, unit: &WorldEntity) -> Vec<u64> {
+    let mut viewers: Vec<u64> = ctx
+        .db
+        .game_aoi_grant()
+        .by_subject()
+        .filter((WORLD_ENTITY, unit.guid))
+        .map(|grant| grant.viewer_guid)
+        .collect();
+    if unit.is_player() && !viewers.contains(&unit.guid) {
+        viewers.push(unit.guid);
+    }
+    viewers.retain(|viewer| !super::is_world_porting(ctx, *viewer));
+    viewers
 }
 
 /// The Character that answers for `unit`'s health, vmangos

@@ -168,6 +168,7 @@ pub fn sync_group_mirror(
             .first()
             .ok_or_else(|| "group mirror has no effective leader".to_string())?
     };
+    let previous_leader = groups.group_id().find(group_id).map(|g| g.leader_guid);
     match groups.group_id().find(group_id) {
         Some(mut g) => {
             g.leader_guid = effective_leader;
@@ -203,6 +204,10 @@ pub fn sync_group_mirror(
     store_group_revision(ctx, group_id, roster_revision, true);
     let members: Vec<u64> = effective_members.into_iter().chain(left_behind).collect();
     roster_changed(ctx, membership_changed, &members);
+    if let Some(previous) = previous_leader.filter(|previous| *previous != effective_leader) {
+        crate::native::health::leader_flag_changed(ctx, previous);
+        crate::native::health::leader_flag_changed(ctx, effective_leader);
+    }
     Ok(())
 }
 
