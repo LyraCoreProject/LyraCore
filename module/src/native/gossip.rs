@@ -411,7 +411,7 @@ fn wipe_talents(
         .map_err(interaction_refusal)?;
     crate::spell::end_feign_death(ctx, guid);
     match crate::talent::do_reset_talents(ctx, guid, trainer_guid).map_err(interaction_refusal)? {
-        TalentReset::Reset(_) => {
+        TalentReset::Reset => {
             if let Err(reason) = crate::spell::cast_triggered(
                 ctx,
                 trainer_guid,

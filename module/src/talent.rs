@@ -484,8 +484,8 @@ pub(crate) use lyracore_shared::talent::respec_cost_copper;
 /// What a talent reset at a trainer did: vmangos `Player::ResetTalents`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TalentReset {
-    /// The talents went for this many copper.
-    Reset(u32),
+    /// The talents went, and the Character paid for the reset.
+    Reset,
     /// The Character spent no talent point, so nothing changed and nothing was charged.
     NothingSpent,
     /// The Character cannot pay this many copper, so nothing changed.
@@ -496,7 +496,7 @@ impl TalentReset {
     /// The reducer result of a reset that is not a client request.
     pub(crate) fn into_result(self) -> Result<(), String> {
         match self {
-            Self::Reset(_) => Ok(()),
+            Self::Reset => Ok(()),
             Self::NothingSpent => Err("no talent points spent".to_string()),
             Self::NotEnoughMoney(cost) => Err(format!("not enough money (need {cost})")),
         }
@@ -575,7 +575,7 @@ pub(crate) fn do_reset_talents(
     }
     character.respec_count = character.respec_count.saturating_add(1);
     chars.guid().update(character);
-    Ok(TalentReset::Reset(cost))
+    Ok(TalentReset::Reset)
 }
 
 pub(crate) fn seed_talents(ctx: &ReducerContext) {
