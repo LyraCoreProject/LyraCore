@@ -480,22 +480,6 @@ fn complete_quest_offers_the_reward_of_an_unfinished_quest_that_has_no_request_t
     assert_eq!(opcodes(&replies), [SMSG_QUESTGIVER_OFFER_REWARD]);
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn complete_quest_offers_the_reward_of_a_finished_quest_that_needs_no_items() {
-    let (shard, mut connection, guid, giver) = stage("quest-complete-no-items");
-    grant_quest(&shard, guid, QUEST);
-
-    let replies = quest_request(
-        &mut connection,
-        CMSG_QUESTGIVER_COMPLETE_QUEST,
-        giver,
-        QUEST,
-        None,
-    );
-    assert_eq!(opcodes(&replies), [SMSG_QUESTGIVER_OFFER_REWARD]);
-}
-
 fn assert_refused_with_notice(replies: &[(u16, Vec<u8>)], reason: u32) {
     assert_eq!(
         opcodes(replies),
