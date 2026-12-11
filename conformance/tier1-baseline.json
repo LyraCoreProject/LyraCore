@@ -1683,6 +1683,40 @@
       "data": []
     },
     {
+      "scenario": "talent_learning",
+      "behavior": "talent_learning",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "3e1bb4993a6583282e53cd168f55724ec1d11d9c8aefe0937fae29a812abf3d1",
+      "rule": [
+        {
+          "rule": "extra_packet",
+          "checkpoint": "reset",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": []
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "reset",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_1176"
+          ]
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "taxi_chains",
       "behavior": "taxi_chains",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
