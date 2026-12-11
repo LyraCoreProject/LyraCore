@@ -4594,7 +4594,7 @@
             "objects",
             "0",
             "values",
-            "field_296"
+            "field_129"
           ]
         },
         {
@@ -4610,39 +4610,7 @@
             "objects",
             "0",
             "values",
-            "field_332"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_344"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_452"
+            "field_130"
           ]
         },
         {
@@ -4658,7 +4626,7 @@
             "objects",
             "0",
             "values",
-            "field_296"
+            "field_129"
           ]
         },
         {
@@ -4674,62 +4642,8 @@
             "objects",
             "0",
             "values",
-            "field_332"
+            "field_130"
           ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "viewer",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_344"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "viewer",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_452"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "character": "viewer",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "spells"
-          },
-          "opcode": 306,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "character": "viewer",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "teleport"
-          },
-          "opcode": 197,
-          "field_path": []
         },
         {
           "rule": "passenger_zone_flags_delivery",
@@ -4757,6 +4671,19 @@
           },
           "opcode": 169,
           "field_path": []
+        },
+        {
+          "rule": "viewer_teleport_clock",
+          "character": "viewer",
+          "checkpoint": "flight",
+          "stream": {
+            "kind": "broadcast",
+            "id": "teleport"
+          },
+          "opcode": 197,
+          "field_path": [
+            "timestamp"
+          ]
         }
       ],
       "data": [
@@ -4795,7 +4722,7 @@
       "scenario_sha256": "c912d20c44e3c02a89ee2939697e37d70cf79c492c47fee437ca47599536b793",
       "rule": [
         {
-          "rule": "create_orientation",
+          "rule": "exact_field",
           "character": "actor",
           "checkpoint": "flight",
           "stream": {
@@ -4806,8 +4733,8 @@
           "field_path": [
             "objects",
             "0",
-            "movement",
-            "orientation"
+            "values",
+            "field_1109"
           ]
         },
         {
@@ -4855,23 +4782,7 @@
             "objects",
             "0",
             "values",
-            "field_165"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_168"
+            "field_155"
           ]
         },
         {
@@ -5287,38 +5198,6 @@
             "objects",
             "0",
             "values",
-            "field_1109"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_1110"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
             "field_1114"
           ]
         },
@@ -5367,7 +5246,7 @@
             "objects",
             "0",
             "values",
-            "field_150"
+            "field_129"
           ]
         },
         {
@@ -5383,71 +5262,7 @@
             "objects",
             "0",
             "values",
-            "field_151"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_152"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_153"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_154"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_155"
+            "field_130"
           ]
         },
         {
@@ -5511,230 +5326,6 @@
             "objects",
             "0",
             "values",
-            "field_296"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_332"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_344"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_452"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_492"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_493"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_498"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_499"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_500"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_501"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_518"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_519"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_562"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_563"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
             "field_716"
           ]
         },
@@ -5747,17 +5338,6 @@
             "id": "combat"
           },
           "opcode": 324,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "spells"
-          },
-          "opcode": 306,
           "field_path": []
         },
         {
@@ -5786,54 +5366,6 @@
           },
           "opcode": 169,
           "field_path": []
-        },
-        {
-          "rule": "reconnect_item_492",
-          "checkpoint": "",
-          "stream": null,
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_492"
-          ]
-        },
-        {
-          "rule": "reconnect_item_498",
-          "checkpoint": "",
-          "stream": null,
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_498"
-          ]
-        },
-        {
-          "rule": "reconnect_item_500",
-          "checkpoint": "",
-          "stream": null,
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_500"
-          ]
-        },
-        {
-          "rule": "reconnect_item_518",
-          "checkpoint": "",
-          "stream": null,
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_518"
-          ]
         },
         {
           "rule": "reconnected_mount_delivery",
