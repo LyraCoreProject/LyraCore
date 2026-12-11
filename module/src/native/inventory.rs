@@ -13,7 +13,7 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player, Rollback, Unhandled};
 use crate::items::{item_in_slot, ItemPush, ItemUseTarget};
-use crate::{game_item_template, game_spell, ItemInstance};
+use crate::{game_item_instance, game_item_template, game_spell, ItemInstance};
 
 const SPELL_ATTR_COOLDOWN_ON_EVENT: u32 = 0x02000000;
 
@@ -516,11 +516,9 @@ pub(super) fn receive(
                         super::send(
                             ctx,
                             connection,
-                            ServerOpcodeMessage::SMSG_OPEN_CONTAINER(Box::new(
-                                SMSG_OPEN_CONTAINER {
-                                    guid: Guid::new(item_guids[0]),
-                                },
-                            )),
+                            ServerOpcodeMessage::SMSG_OPEN_CONTAINER(SMSG_OPEN_CONTAINER {
+                                guid: Guid::new(item_guids[0]),
+                            }),
                             false,
                         )
                         .map_err(|_| ItemRefusal::Internal)?;
