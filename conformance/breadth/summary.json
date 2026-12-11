@@ -1,0 +1,33 @@
+{
+  "threshold_percent": 95,
+  "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+  "dimensions": [
+    {
+      "name": "Spell effects",
+      "kinds": 44,
+      "covered": 7,
+      "weight": 1590,
+      "covered_weight": 839,
+      "unhandled": 10,
+      "blocked": 0
+    },
+    {
+      "name": "Aura types",
+      "kinds": 82,
+      "covered": 12,
+      "weight": 971,
+      "covered_weight": 490,
+      "unhandled": 8,
+      "blocked": 0
+    },
+    {
+      "name": "Implicit targets",
+      "kinds": 27,
+      "covered": 5,
+      "weight": 1381,
+      "covered_weight": 931,
+      "unhandled": 1,
+      "blocked": 0
+    }
+  ]
+}

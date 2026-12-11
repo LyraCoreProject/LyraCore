@@ -92,3 +92,21 @@ description = "A Disarm that lands on a Character in Travel Form or Aquatic Form
 path = "module/src/combat/engage.rs"
 symbol = "disarm_changed"
 evidence = "Source reading at d9173eca: SpellAuras.cpp Aura::HandleAuraModDisarm restarts only when !IsNoWeaponShapeShift(), and Unit.cpp Unit::IsNoWeaponShapeShift reads flags1 & SHAPESHIFT_FLAG_DONT_USE_WEAPON. Flags from the 1.12 SpellShapeshiftForm.dbc: Cat 0x70, Bear, Dire Bear, Travel and Aquatic 0x50. game_form keeps no such flag; disarm_changed tests CombatProfile::is_natural. Disarm count from spell_template, highest build at or below 5875, in the pinned vmangos World Source."
+
+[[known_gaps]]
+description = "Spell effect 22 (SPELL_EFFECT_PARRY) has no Module kind and nothing reads the Parry spell, so a Character parries before it learns Parry. vmangos lets a Character parry only after the effect runs."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:82 maps it to Spell::EffectParry (:5280), which calls Player::SetCanParry(true). LyraCore: module/src/combat/attack_table.rs folds PARRY_BP for every Character."
+
+[[known_gaps]]
+description = "Aura type 51 (SPELL_AURA_MOD_BLOCK_PERCENT) imports as A_INERT, so Shield Block and Holy Shield do not raise the block chance."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:116 maps it to Aura::HandleAuraModBlockPercent (:5000), which calls Player::UpdateBlockPercentage."
+
+[[known_gaps]]
+description = "Aura type 127 (SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS) imports as A_INERT, so Hunter's Mark gives ranged attackers no attack power against its target."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:192 (Aura::HandleNoImmediateEffect); src/game/Objects/SpellCaster.cpp SpellCaster::MeleeDamageBonusDone reads it."

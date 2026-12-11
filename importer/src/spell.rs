@@ -6070,3 +6070,72 @@ mod roll_metadata_tests {
         );
     }
 }
+
+/// `conformance/breadth.py` reads the spell kinds the importer handles from
+/// `conformance/breadth/spell-handled.json`; this keeps that table equal to the importer.
+#[cfg(test)]
+mod breadth_tests {
+    use super::*;
+    use lyracore_importer::spell_kind::{supported_effect, EffectSlot};
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Handled {
+        effects: Vec<i32>,
+        auras: Vec<u32>,
+        targets: Vec<i32>,
+        named_spells: Vec<String>,
+        // Module paths keyed by spell id, which no importer table shows.
+        #[serde(rename = "spell_keyed")]
+        _spell_keyed: serde_json::Value,
+    }
+
+    fn slot(effect: i32, aura: u32, target_b: i32, misc: i32) -> EffectSlot {
+        EffectSlot {
+            effect,
+            aura,
+            target_a: 0,
+            target_b,
+            misc,
+        }
+    }
+
+    #[test]
+    fn the_breadth_handled_table_matches_the_importer() {
+        let table: Handled =
+            serde_json::from_str(include_str!("../../conformance/breadth/spell-handled.json"))
+                .unwrap();
+        let effects: Vec<i32> = (1..256)
+            .filter(|&effect| {
+                is_aura_effect(effect)
+                    || [0, 9].into_iter().any(|target_b| {
+                        (0..256).any(|misc| supported_effect("", &slot(effect, 0, target_b, misc)))
+                    })
+            })
+            .collect();
+        let auras: Vec<u32> = (1..256)
+            .filter(|&aura| {
+                supported_effect("", &slot(EFFECT_APPLY_AURA, aura, 0, 0))
+                    || aura == AuraMod::OverrideClassScripts as u32
+            })
+            .collect();
+        let targets: Vec<i32> = (1..256)
+            .filter(|&target| {
+                resolve_target(target, false) != T_SCRIPTED
+                    || resolve_target(target, true) != T_SCRIPTED
+                    || LOCATION_TARGET_CODES.contains(&target)
+            })
+            .collect();
+        let mut named: Vec<String> = spell_overrides::NAMED_SPELLS
+            .iter()
+            .filter(|spell| spell.script_kind.is_some())
+            .map(|spell| spell.name.to_owned())
+            .collect();
+        named.sort();
+        let hint = "update conformance/breadth/spell-handled.json, then run conformance/breadth.py";
+        assert_eq!(table.effects, effects, "{hint}");
+        assert_eq!(table.auras, auras, "{hint}");
+        assert_eq!(table.targets, targets, "{hint}");
+        assert_eq!(table.named_spells, named, "{hint}");
+    }
+}

@@ -314,8 +314,9 @@ a pass from a test declaration or claim overall completion from these columns.
 `Module durable tests` publishes the `conformance-scoreboard-<commit>` artifact on each push to
 `main`. CI never commits this evidence.
 
-`--summary` prints the short summary CI uses. Low counts do not fail the scoreboard; invalid inputs
-do. A pass total of zero alone does not mean measured failure: check `evidence` and `states`.
+`--summary` prints the short summary CI uses, including the committed [breadth](#breadth) numbers,
+marked stale when they were measured at another harness revision. Low counts do not fail the
+scoreboard; invalid inputs do. A pass total of zero alone does not mean measured failure: check `evidence` and `states`.
 `absent` means no report; `not_run` means a Behavior lacks complete evidence; `unmeasured` (tier 1
 only) means a listed scenario has no tier 1 test. An `unmeasured` implementer item names that
 scenario in `next_command` and asks for its tier 1 test as a prerequisite.
@@ -497,6 +498,33 @@ captures remain unverified.
 The coverage rules are in [Migration and source evidence](#migration-and-source-evidence).
 The scanner uses `cargo metadata --locked`, which can download missing workspace dependency
 sources on a fresh checkout.
+
+## Breadth
+
+A scenario walks a few paths of its Behavior; breadth measures how much of the World Source's
+content the Golden Traces exercise. `conformance/breadth.py` writes the ranked report
+[`breadth.md`](breadth.md) and the summary `breadth/summary.json`, which the scoreboard prints:
+
+```bash
+python3 conformance/breadth.py [--vmangos /path/to/mangos.sqlite] [--traces /path/to/traces]
+```
+
+It finds the World Source as `spell_counts.py` does and the Golden Traces in Cargo's checkout of
+`.wire-harness-rev` (`cargo fetch` places it). A second run writes the same files. Rerun it and
+commit the result after a pin bump, an importer change to `breadth/spell-handled.json` or a World
+Source change.
+
+- A **dimension** is one kind of content: spell effect ids, aura types and implicit target ids, over
+  the trainable class spells. Quest, item, gameobject and gossip kinds come later.
+- Each **kind** is weighted by how much content uses it. A kind is **covered** when a Golden Trace
+  exercises it; `breadth.md` states how the traces are read.
+- A kind is **handled** when the Module has a code path for it, by the rule in the report header.
+  Each unhandled kind has one known gap in the Behavior that owns it, with its vmangos handler.
+  Uncovered kinds get no Behavior of their own.
+- `breadth/blocked.toml` alone can leave a kind out, with a reason, as for a blocked Behavior.
+
+**1.12 parity** means every Behavior is done (a scenario, a clean tier 1 result and no open core
+gap) and every dimension covers at least 95% of its weight.
 
 ## Trainable spells
 
