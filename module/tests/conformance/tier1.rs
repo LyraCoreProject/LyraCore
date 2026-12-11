@@ -594,7 +594,16 @@ fn seed_statements(shard: &Standalone, statements: &[&str]) -> Result<()> {
 
 fn seed_corpse_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_transaction_world(shard, scenario)?;
-    seed_statements(shard, super::corpse_world::STATEMENTS)
+    seed_statements(shard, super::corpse_world::STATEMENTS)?;
+    // GM Island under the looter: on the reference's PvP Realm it flags the Character.
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "1",
+            &format!("[{}]", super::taxi_route::terrain_cell(876, (24, 22))),
+        ],
+    );
+    Ok(())
 }
 
 fn seed_gameobject_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
