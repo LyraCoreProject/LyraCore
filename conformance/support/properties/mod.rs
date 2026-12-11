@@ -159,6 +159,10 @@ pub fn run(batches: &[Batch]) -> Result<Vec<Violation>> {
                 ));
                 view.apply(&update);
             }
+            // SMSG_LOGOUT_COMPLETE: the client returns to Character selection with no objects.
+            if packet.opcode == 0x004d {
+                *view = ClientViews::default();
+            }
             if packet.opcode == 0x00aa {
                 let decoded = decode::decode(packet.opcode, &packet.body)?;
                 if let Some(guid) = decoded.fields.get("guid") {
@@ -287,6 +291,23 @@ mod tests {
         let violations = run(&[spawn])?;
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].property, "create_kind_matches_freshness");
+        Ok(())
+    }
+
+    #[test]
+    fn a_completed_logout_leaves_the_client_no_objects() -> Result<()> {
+        let opening = batch(vec![packet(1, 2, 9, 5, &[(14, 1)])], 5, &[(14, 1)]);
+        let mut logout = batch(
+            vec![Packet {
+                id: 2,
+                opcode: 0x004d,
+                body: Vec::new(),
+            }],
+            5,
+            &[],
+        );
+        logout.projections.clear();
+        assert!(run(&[opening, logout])?.is_empty());
         Ok(())
     }
 
