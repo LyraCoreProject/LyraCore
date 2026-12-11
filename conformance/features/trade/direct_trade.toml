@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/src/trade.rs", function = "initiate_verdict_names_each_refusal_and_holds_the_check_order", rung = "unit" },
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_quest_item_with_quest_bonding_is_soulbound_and_cannot_be_traded_or_mailed", rung = "durable_module" },
     { path = "module/tests/trade_bag_items.rs", function = "an_equipped_weapon_is_offered_and_taken_off_at_the_trade_commit", rung = "durable_module" },
@@ -35,10 +36,10 @@ symbol = "apply_set_trade_item"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L700-L705"
 
 [[known_gaps]]
-description = "A stunned or logging-out Character can open a trade and can be asked into one. vmangos refuses with TRADE_STATUS_YOU_STUNNED, TRADE_STATUS_TARGET_STUNNED, TRADE_STATUS_YOU_LOGOUT and TRADE_STATUS_TARGET_LOGOUT."
+description = "A trade is never refused for a logout: LyraCore logs a Character out at once, so there is no countdown during which vmangos answers TRADE_STATUS_YOU_LOGOUT or TRADE_STATUS_TARGET_LOGOUT."
 path = "module/src/trade.rs"
-symbol = "player_interaction_gate"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L578-L632"
+symbol = "apply_initiate_trade"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L578-L632; module/src/native/world.rs CMSG_LOGOUT_REQUEST."
 
 [[known_gaps]]
 description = "A Trade Commit never merges an incoming stack into a partial stack, so every offered stack needs an empty slot. vmangos Player::CanStoreItems counts the room in a partial stack that takes the whole incoming stack, and WorldSession::MoveItems stores through CanStoreItem, which tops up partial stacks. With every slot full, a trade of 20 arrows to a Character whose partial stack has room for them succeeds in vmangos and ends with both sides told the inventory is full here."
