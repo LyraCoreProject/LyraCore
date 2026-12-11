@@ -898,6 +898,8 @@ golden_trace_tests! {
         run_scenario("area_updates", seed_area_world, None);
     fn connection_identity_matches_its_golden_trace() =
         run_scenario("connection_identity", |_, _| Ok(()), None);
+    fn world_state_controls_matches_its_golden_trace() =
+        run_scenario("world_state_controls", |_, _| Ok(()), None);
     fn taxi_single_hop_matches_its_golden_trace() =
         run_scenario("taxi_single_hop", seed_taxi_single_hop_world, None);
     fn taxi_chains_matches_its_golden_trace() =
