@@ -36,9 +36,3 @@ description = "A reset can take the pet of a Character that has just left the du
 path = "module/src/instance.rs"
 symbol = "reset_instances"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::TeleportTo, Player::UnsummonPetTemporaryIfAny; module/src/instance.rs occupied_instances counts Characters only, and teardown_instance_inner despawns every unit that is not a Character"
-
-[[known_gaps]]
-description = "Not yet compared field by field with instance_reset; the implementer measures it with tier 1."
-path = "module/src/native/instance_reset.rs"
-symbol = "receive"
-evidence = "instance_reset steps enter, reset_inside, leave, reset. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1157 HandleResetInstancesOpcode"

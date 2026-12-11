@@ -167,6 +167,14 @@ pub fn run(batches: &[Batch]) -> Result<Vec<Violation>> {
                     *recipient != batch.recipient || batch.projections.contains_key(guid)
                 });
             }
+            // SMSG_NEW_WORLD drops the old map's objects. Items and containers travel with the owner.
+            if packet.opcode == 0x003e {
+                for (&(recipient, guid), projection) in &known {
+                    if recipient == batch.recipient && !matches!(projection.object_type, 1 | 2) {
+                        view.remove(guid);
+                    }
+                }
+            }
             if packet.opcode == 0x00aa {
                 let decoded = decode::decode(packet.opcode, &packet.body)?;
                 if let Some(guid) = decoded.fields.get("guid") {
@@ -241,6 +249,23 @@ mod tests {
                 },
             )]),
         }
+    }
+
+    #[test]
+    fn a_new_world_drops_the_objects_of_the_old_one() -> Result<()> {
+        let mut entered = batch(vec![packet(1, 2, 9, 3, &[])], 3, &[]);
+        entered.packets.push(packet(2, 2, 8, 1, &[]));
+        entered.projections.insert(8, Projection { object_type: 1, ..Default::default() });
+        let mut left = entered.clone();
+        left.projections.remove(&9);
+        left.packets.clear();
+        left.packets.push(Packet {
+            id: 3,
+            opcode: 0x003e,
+            body: Vec::new(),
+        });
+        assert!(run(&[entered, left])?.is_empty());
+        Ok(())
     }
 
     #[test]
