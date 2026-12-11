@@ -33,19 +33,13 @@ symbol = "fan_out"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "A whisper to a name nobody has answers SMSG_CHAT_PLAYER_NOT_FOUND with the name as typed. vmangos normalizes the name's capitals first and echoes the normalized name."
-path = "module/src/native/chat.rs"
-symbol = "whisper"
-evidence = "Scenario chat_messages, step whisper_unknown. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:400-413 (normalizePlayerName, then SendPlayerNotFoundNotice)."
-
-[[known_gaps]]
-description = "SMSG_MESSAGECHAT WHISPER_INFORM always carries chat tag NONE. vmangos sends the receiver's chat tag, so it differs when the receiver is AFK or DND."
-path = "module/src/realm_chat.rs"
-symbol = "whisper_lines"
-evidence = "Scenario chat_messages, step whisper (neither is AFK or DND there, so the trace matches). vmangos d9173eca src/game/Chat/MasterPlayerChat.cpp:54."
-
-[[known_gaps]]
 description = "Say and text emotes reach 25 yards. The Reference Realm's configuration sets ListenRange.Say to 40; the vmangos code default is 25. Needs a decision on which one LyraCore follows."
 path = "module/src/native/chat.rs"
 symbol = "speech"
 evidence = "Not exercised: the two Characters of chat_messages stand 5 yards apart. vmangos d9173eca src/game/World.cpp:556."
+
+[[known_gaps]]
+description = "SMSG_MESSAGECHAT WHISPER_INFORM carries the receiver's AFK or DND tag, not the GM tag of a receiver in GM mode."
+path = "module/src/realm_chat.rs"
+symbol = "whisper_lines"
+evidence = "Not exercised. vmangos d9173eca src/game/Chat/MasterPlayerChat.cpp:54 (receiver->GetChatTag())."

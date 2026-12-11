@@ -160,7 +160,7 @@ fn realm_whisper_writes_the_vanilla_lines() {
         plan(&afk),
         [
             (WHISPER, 100, 2, text.clone(), vec![101]),
-            (WHISPER_INFORM, 101, 0, text.clone(), vec![100]),
+            (WHISPER_INFORM, 101, 1, text.clone(), vec![100]),
             (AFK, 101, 0, "Away from Keyboard".to_string(), vec![100]),
         ]
     );

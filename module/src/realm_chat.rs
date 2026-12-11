@@ -241,11 +241,16 @@ pub(crate) fn whisper_lines(
             message.clone(),
         ));
     }
+    let target_tag = match target.away_kind {
+        chat_kind::AFK => chat_tag::AFK,
+        chat_kind::DND => chat_tag::DND,
+        _ => chat_tag::NONE,
+    };
     lines.push(to(
         speaker_guid,
         chat_kind::WHISPER_INFORM,
         target.guid,
-        chat_tag::NONE,
+        target_tag,
         message,
     ));
     if matches!(target.away_kind, chat_kind::AFK | chat_kind::DND) {
@@ -508,7 +513,7 @@ mod tests {
             whisper_lines(SPEAKER, whisper(1, 0x14, "brb food", false)),
             Ok(vec![
                 line(0x06, SPEAKER, 2, "meet me at the gate", TARGET),
-                line(0x07, TARGET, 0, "meet me at the gate", SPEAKER),
+                line(0x07, TARGET, 1, "meet me at the gate", SPEAKER),
                 line(0x14, TARGET, 0, "brb food", SPEAKER),
             ])
         );
@@ -541,7 +546,7 @@ mod tests {
         assert_eq!(
             whisper_lines(SPEAKER, whisper(1, 0x15, "busy", true)),
             Ok(vec![
-                line(0x07, TARGET, 0, "meet me at the gate", SPEAKER),
+                line(0x07, TARGET, 2, "meet me at the gate", SPEAKER),
                 line(0x15, TARGET, 0, "busy", SPEAKER),
                 line(0x16, TARGET, 0, "Target", SPEAKER),
             ])
