@@ -50,6 +50,27 @@
       "data": []
     },
     {
+      "scenario": "battleground_queue",
+      "behavior": "battleground_queue",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "a64f02acf6e3cfd73353c8a91014f4690f06a7615676eec828740f631b96f12d",
+      "rule": [
+        {
+          "rule": "time_tolerance",
+          "checkpoint": "status_waiting",
+          "stream": {
+            "kind": "reply",
+            "id": "status_waiting"
+          },
+          "opcode": 724,
+          "field_path": [
+            "time_2"
+          ]
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "bug_reports",
       "behavior": "bug_reports",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
