@@ -760,6 +760,8 @@ fn seed_honorless_target(shard: &Standalone) {
 }
 
 fn seed_taxi_chains_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    // The reference warrior is in Battle Stance, so Honorless Target takes the second Aura slot.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
     seed_statements(shard, super::taxi_chain_route::STATEMENTS)?;
     seed_honorless_target(shard);
     let cells: Vec<_> = super::taxi_chain_route::AREA_CELLS
