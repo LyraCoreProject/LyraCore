@@ -1026,7 +1026,19 @@ fn reach_through(
         at[1] - looter_at.y,
         at[2] - looter_at.z,
     ];
-    if dx * dx + dy * dy + dz * dz > crate::npc_interaction::INTERACTION_RANGE_SQ {
+    let distance_sq = dx * dx + dy * dy + dz * dz;
+    // vmangos reaches a corpse inside `Player::GetMaxLootDistance`, in 3D.
+    let in_reach = match &source {
+        LootSource::Corpse(corpse) => {
+            use crate::combat::reach::{combat_reach, standing_reach_yd};
+            let max = standing_reach_yd(combat_reach(ctx, &looter), combat_reach(ctx, corpse));
+            distance_sq < max * max
+        }
+        LootSource::GameObject | LootSource::Item => {
+            distance_sq <= crate::npc_interaction::INTERACTION_RANGE_SQ
+        }
+    };
+    if !in_reach {
         return Err(refuse(
             LootRefusal::OutOfRange,
             "Loot Source is out of reach",

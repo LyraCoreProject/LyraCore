@@ -581,6 +581,10 @@ conditions and NPC text as `world_import_gossip.rs` and `conditions.rs`, trainer
 spell headers and effects as `spell.rs`. Fixture rows that need a key of their own use ids from
 900000 (9000001 for the loot row).
 
+The Reference Server keeps vmangos's default `GameType = 1`, a PvP Realm, so GM Island, which no
+team controls, flags a Character. The corpse seed makes the Realm a PvP Realm and puts that area
+under the looter, so the compared unit flags carry the PvP flag.
+
 The corpse loot and spell cast scenarios compare the Character's own fields, so their Characters
 start with the vmangos start outfit, as an import gives them: the corpse looter from
 `support/character_world.rs`, and the priest and warlock from start item rows in
