@@ -1006,6 +1006,14 @@
       ]
     },
     {
+      "scenario": "quest_debug_controls",
+      "behavior": "quest_debug_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "58ccef7d60dfa64c613ff4d7242e6b9e1111801b6de3cf16914e9aa0a781f35e",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "quest_log",
       "behavior": "quest_log",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
