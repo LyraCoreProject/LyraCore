@@ -369,7 +369,13 @@ fn shed_auras_without_area(ctx: &ReducerContext) {
     for held in orphaned {
         match auras.id().find(held.aura_id) {
             Some(aura) => shed.push(aura),
-            None => aura_deleted(ctx, held.aura_id),
+            // The area went with its visits, so only the link is left to forget.
+            None => {
+                ctx.db
+                    .game_ground_area_aura()
+                    .aura_id()
+                    .delete(held.aura_id);
+            }
         }
     }
     super::tables::shed_auras_of_ending_channel(ctx, shed);

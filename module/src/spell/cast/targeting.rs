@@ -553,7 +553,7 @@ fn subgroup_targets(
         .filter(|&guid| guid != 0)
         .and_then(|guid| entities.guid().find(guid));
     let center = match &owner {
-        Some(owner) => Some(owner.clone()).filter(WorldEntity::is_player),
+        Some(owner) => Some(owner.clone()).filter(|owner| owner.is_player()),
         None if caster.is_player() => {
             if selected.is_player() {
                 Some(selected.clone())
