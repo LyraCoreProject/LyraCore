@@ -256,8 +256,9 @@ pub(super) fn receive(
         && header.as_ref().is_none_or(|row| row.cast_time_ms == 0)
         && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
     {
+        // vmangos SendSpellStart echoes the unit the client named.
         let start = dest.map_or_else(
-            || codec::build_spell_start(guid, spell, 0, 0, None),
+            || codec::build_spell_start(guid, spell, 0, target, None),
             |dest| codec::build_spell_start_dest(guid, spell, dest),
         );
         prelude = vec![
@@ -336,14 +337,17 @@ pub(super) fn receive(
             super::send_raw(ctx, connection, response.opcode, response.body, false);
             return Ok(());
         }
+        // vmangos Spell::prepare reports a failed CheckCast before SMSG_SPELL_START, so the
+        // rolled-back prelude is not sent again.
+        let mut replies = Vec::new();
         if let Some(item_refusal) = refusal.item_refusal {
-            prelude.push(super::inventory::item_refusal_packet(item_refusal));
+            replies.push(super::inventory::item_refusal_packet(item_refusal));
         }
         if let Some(pet_refusal) = refusal.pet_refusal {
-            prelude.push(super::pet::tame_failure_packet(pet_refusal));
+            replies.push(super::pet::tame_failure_packet(pet_refusal));
         }
-        prelude.push(response);
-        return Err(Rollback::replies(prelude, refusal));
+        replies.push(response);
+        return Err(Rollback::replies(replies, refusal));
     }
     match route {
         Route::Ordinary => {}

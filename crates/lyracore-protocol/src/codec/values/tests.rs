@@ -708,20 +708,24 @@ fn player_resistance_values_carry_each_schools_total_buff_and_malus_without_type
     assert!(!fields.iter().any(|(index, _)| *index == 2));
     assert!(fields.contains(&(155, 60)));
     assert!(fields.contains(&(159, 25)));
-    assert!(fields.contains(&(1187, 20.0f32.to_bits())));
-    assert!(fields.contains(&(1189, 7.0f32.to_bits())));
-    assert!(fields.contains(&(1200, (-9.0f32).to_bits())));
-    assert!(fields.contains(&(1194, 0.0f32.to_bits())));
+    // vmangos sends these floats as `uint32(value)`; build 5875 reads them as integers.
+    assert!(fields.contains(&(1187, 20)));
+    assert!(fields.contains(&(1189, 7)));
+    assert!(fields.contains(&(1200, -9i32 as u32)));
+    assert!(fields.contains(&(1194, 0)));
     assert_eq!(fields.len(), 21);
 }
 
 #[test]
-fn sheet_stat_bonuses_are_floats_in_the_pos_and_neg_stat_fields() {
+fn sheet_stat_bonuses_are_integers_in_the_pos_and_neg_stat_fields() {
     let mut stats = ranged_sheet_stats(0, 0, 0);
     stats.agi_bonus = 7;
     stats.spi_bonus = -4;
     let update = sent_raw(&build_sheet_stats_values(1, &stats));
-    assert_eq!(update.float(idx::PLAYER_FIELD_POSSTAT0 + 1), Some(7.0));
-    assert_eq!(update.float(idx::PLAYER_FIELD_NEGSTAT0 + 4), Some(-4.0));
+    assert_eq!(update.field(idx::PLAYER_FIELD_POSSTAT0 + 1), Some(7));
+    assert_eq!(
+        update.field(idx::PLAYER_FIELD_NEGSTAT0 + 4),
+        Some(-4i32 as u32)
+    );
     assert_eq!(update.field(idx::PLAYER_FIELD_NEGSTAT0 + 1), Some(0));
 }

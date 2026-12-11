@@ -64,6 +64,21 @@ pub fn build_values_update_raw(guid: u64, mask: &UpdateMaskValues) -> (u16, Vec<
     (packet.opcode, packet.body)
 }
 
+/// The caster's channel target and spell: vmangos `Spell::SendChannelStart` writes the spell and,
+/// when the channel has one, its target; `ChannelResetEvent` zeroes both. `None` leaves the target.
+pub fn build_channel_values(
+    guid: u64,
+    channel_object: Option<u64>,
+    spell_id: u32,
+) -> (u16, Vec<u8>) {
+    values(guid, |fields| {
+        if let Some(object) = channel_object {
+            fields.set_u64(idx::UNIT_CHANNEL_OBJECT, object);
+        }
+        fields.set_u32(idx::UNIT_CHANNEL_SPELL, spell_id);
+    })
+}
+
 pub fn build_guild_values(guid: u64, guild_id: u32, rank_id: u32) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     mask.set_u32(idx::PLAYER_GUILDID, guild_id);
@@ -283,20 +298,32 @@ pub struct ResistanceValues {
 }
 
 pub fn build_player_resistance_values(guid: u64, resistances: &ResistanceValues) -> (u16, Vec<u8>) {
-    values(guid, |fields| {
-        for (school, offset) in (0..7).zip(0u16..) {
-            fields
-                .set_u32(idx::UNIT_RESISTANCES + offset, resistances.total[school])
-                .set_f32(
-                    idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE + offset,
-                    resistances.buff[school],
-                )
-                .set_f32(
-                    idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE + offset,
-                    resistances.malus[school],
-                );
-        }
-    })
+    build_values_update_raw(guid, &resistance_fields(resistances))
+}
+
+/// Each school's total, green buff and red malus.
+pub fn resistance_fields(resistances: &ResistanceValues) -> UpdateMaskValues {
+    let mut fields = UpdateMaskValues::new();
+    for (school, offset) in (0..7).zip(0u16..) {
+        fields.set_u32(idx::UNIT_RESISTANCES + offset, resistances.total[school]);
+    }
+    set_resistance_buff_mods(&mut fields, resistances);
+    fields
+}
+
+/// The green buff and red malus of each school, which the 1.12 client reads as integers.
+pub fn set_resistance_buff_mods(fields: &mut UpdateMaskValues, resistances: &ResistanceValues) {
+    for (school, offset) in (0..7).zip(0u16..) {
+        fields
+            .set_f32_as_int(
+                idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE + offset,
+                resistances.buff[school],
+            )
+            .set_f32_as_int(
+                idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE + offset,
+                resistances.malus[school],
+            );
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -328,7 +355,7 @@ pub struct SheetStatsValues {
     pub ranged_attack_time_ms: u32,
 }
 
-/// PLAYER_FIELD_POSSTAT and NEGSTAT hold floats; vmangos writes the bonus as one.
+/// vmangos keeps PLAYER_FIELD_POSSTAT and NEGSTAT as floats and sends them as integers.
 pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
     let stats = [s.strength, s.agility, s.stamina, s.intellect, s.spirit];
     let bonuses = [
@@ -341,8 +368,8 @@ pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
     for ((stat, bonus), offset) in stats.into_iter().zip(bonuses).zip(0u16..) {
         fields
             .set_u32(idx::UNIT_STAT0 + offset, stat)
-            .set_f32(idx::PLAYER_FIELD_POSSTAT0 + offset, bonus.max(0) as f32)
-            .set_f32(idx::PLAYER_FIELD_NEGSTAT0 + offset, bonus.min(0) as f32);
+            .set_f32_as_int(idx::PLAYER_FIELD_POSSTAT0 + offset, bonus.max(0) as f32)
+            .set_f32_as_int(idx::PLAYER_FIELD_NEGSTAT0 + offset, bonus.min(0) as f32);
     }
     fields
         .set_u32(idx::UNIT_ATTACK_POWER, s.attack_power as u32)
