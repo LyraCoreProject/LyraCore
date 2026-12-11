@@ -3874,6 +3874,14 @@
       "data": []
     },
     {
+      "scenario": "who_search",
+      "behavior": "who_search",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "5dc0eb5253315802fae523dfbe542a29485eafd8f32308bd24892b5bf5a3d168",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "world_controls",
       "behavior": "world_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
