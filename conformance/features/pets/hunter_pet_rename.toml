@@ -18,12 +18,6 @@ symbol = "WorldSession::HandlePetRename"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "Not yet compared field by field with hunter_pet_rename; the implementer measures it with tier 1."
-path = "module/src/native/world.rs"
-symbol = "receive"
-evidence = "Scenario hunter_pet_rename step rename. vmangos d9173eca src/game/Handlers/PetHandler.cpp:302 WorldSession::HandlePetRename."
-
 [[tests]]
 path = "module/tests/hunter_pet.rs"
 function = "a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout"

@@ -607,7 +607,7 @@ impl PetReplay {
 
 /// The link `PetReplay::send` gives `owner` to the unit it controls, once that unit is in view.
 pub(super) fn owner_link(ctx: &ReducerContext, owner: u64) -> Option<(u16, Vec<u8>)> {
-    let unit = crate::creatures::controlled(ctx, owner)?;
+    let unit = crate::creatures::pet::controlled(ctx, owner)?;
     let replay = replay_of(ctx, &unit).filter(|replay| replay.owner == owner)?;
     ctx.db
         .game_aoi_grant()
