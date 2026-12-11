@@ -840,6 +840,26 @@ fn seed_trainer_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -
     seed_statements(shard, super::trainer_world::STATEMENTS)
 }
 
+fn seed_taxi_chains_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    // The reference warrior is in Battle Stance, so Honorless Target takes the second Aura slot.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    seed_statements(shard, super::taxi_chain_route::STATEMENTS)?;
+    seed_honorless_target(shard);
+    let cells: Vec<_> = super::taxi_chain_route::AREA_CELLS
+        .iter()
+        .flat_map(|(area, cells)| {
+            cells
+                .iter()
+                .map(move |cell| super::taxi_route::terrain_cell(*area, *cell))
+        })
+        .collect();
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &["0", &format!("[{}]", cells.join(","))],
+    );
+    Ok(())
+}
+
 #[test]
 #[ignore = "runs once on main with the merge commit seed"]
 fn white_melee_outcomes_merge_seed() -> Result<()> {
@@ -880,6 +900,8 @@ golden_trace_tests! {
         run_scenario("connection_identity", |_, _| Ok(()), None);
     fn taxi_single_hop_matches_its_golden_trace() =
         run_scenario("taxi_single_hop", seed_taxi_single_hop_world, None);
+    fn taxi_chains_matches_its_golden_trace() =
+        run_scenario("taxi_chains", seed_taxi_chains_world, None);
     fn bank_slot_purchase_matches_its_golden_trace() =
         run_scenario("bank_slot_purchase", seed_bank_world, Some(5099));
     fn two_character_visibility_matches_its_golden_trace() =
