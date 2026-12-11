@@ -228,6 +228,25 @@ pub(super) fn pet_name(
     )))
 }
 
+/// vmangos `GameObject::Use` opens the page a goober's `data7` names for the Character using it.
+pub(crate) fn goober_page(ctx: &ReducerContext, user_guid: u64, go_guid: u64, entry: u32) {
+    let page = ctx
+        .db
+        .game_gameobject_client_data()
+        .entry()
+        .find(entry)
+        .and_then(|row| row.data.get(28..32)?.try_into().ok())
+        .map_or(0, u32::from_le_bytes);
+    if page != 0 {
+        super::send_raw_to_character(
+            ctx,
+            user_guid,
+            codec::SMSG_GAMEOBJECT_PAGETEXT_OPCODE,
+            go_guid.to_le_bytes().to_vec(),
+        );
+    }
+}
+
 // vmangos `HandlePageTextQueryOpcode` words the answer for a page the World Source lacks.
 const MISSING_PAGE_TEXT: &str = "Item page missing.";
 

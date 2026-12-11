@@ -27,25 +27,7 @@ symbol = "WorldSession::HandlePageTextQueryOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "Using a goober whose `data7` names a page does not open the page. vmangos GameObject::Use sends SMSG_GAMEOBJECT_PAGETEXT for it, and the Module has no builder for that packet. The source holds 2 goober templates with a non-zero `data7` (17188 and 17189)."
-path = "module/src/gameobject.rs"
-symbol = "apply_use_gameobject"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp (case GAMEOBJECT_TYPE_GOOBER); census: SELECT entry FROM gameobject_template WHERE type = 10 AND data7 != 0 on the pinned World Source at patch 10, 2 rows."
-
-[[known_gaps]]
 description = "A page reads in English for every client. vmangos HandlePageTextQueryOpcode replaces the text with `locales_page_text` for a session whose locale index is above 0, and the Module imports no `locales_page_text` and keeps no session locale."
 path = "module/src/native/query.rs"
 symbol = "page_text"
 evidence = "Census on the pinned World Source: locales_page_text holds 1,238 rows, 579 of them with a loc1 text."
-
-[[known_gaps]]
-description = "SMSG_READ_ITEM_FAILED is built as item guid and reason byte (9 bytes); vmangos sends guid, reason byte, guid. Seen by reading, not yet run."
-path = "crates/lyracore-protocol/src/codec/item.rs"
-symbol = "build_read_item_failed_raw"
-evidence = "readable_pages step too_low; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:417 HandleReadItemOpcode"
-
-[[known_gaps]]
-description = "Not yet compared field by field with readable_pages; the implementer measures it with tier 1."
-path = "module/src/native/query.rs"
-symbol = "page_text"
-evidence = "readable_pages steps read, pages, missing_page, no_text; vmangos d9173eca src/game/Handlers/QueryHandler.cpp:263 HandlePageTextQueryOpcode; src/game/Handlers/ItemHandler.cpp:417 HandleReadItemOpcode"
