@@ -574,6 +574,27 @@ fn seed_corpse_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
     seed_statements(shard, super::corpse_world::STATEMENTS)
 }
 
+fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::barrens_quest_world::STATEMENTS)?;
+    // The Forgotten Pools, whose discovery the reference Character is paid for at login.
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "1",
+            &format!("[{}]", super::taxi_route::terrain_cell(386, (509, 570))),
+        ],
+    );
+    Ok(())
+}
+
+fn seed_world_loot_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_corpse_world(shard, scenario)?;
+    seed_statements(shard, super::world_loot_world::STATEMENTS)
+}
+
 fn seed_gameobject_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     seed_statements(shard, super::gameobject_world::STATEMENTS)
 }
@@ -689,4 +710,12 @@ golden_trace_tests! {
         run_scenario("trainer_offers", seed_trainer_world, None);
     fn trainer_purchases_matches_its_golden_trace() =
         run_scenario("trainer_purchases", seed_trainer_world, None);
+    fn quest_debug_controls_matches_its_golden_trace() =
+        run_scenario("quest_debug_controls", |_, _| Ok(()), None);
+    fn quest_progress_matches_its_golden_trace() =
+        run_scenario("quest_progress", seed_barrens_quest_world, None);
+    fn quest_sharing_matches_its_golden_trace() =
+        run_multi_scenario("quest_sharing", seed_barrens_quest_world);
+    fn world_loot_matches_its_golden_trace() =
+        run_scenario("world_loot", seed_world_loot_world, None);
 }
