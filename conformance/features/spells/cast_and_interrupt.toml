@@ -1471,10 +1471,10 @@ symbol = "resolve_in_pass"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::HandleDelayedSpellLaunch (1896) calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS) for every target of a delayed spell before it reads the miss, and Spell::DoSpellHitOnUnit (1624-1625) does it with no exception. resolve_in_pass reaches break_auras_on_hostile_action only for a unit that targets.admit admits, which refuses an immune unit, and break_flagged_auras spares an Aura applied in the same Durable Request."
 
 [[known_gaps]]
-description = "A cast's completion ends none of its caster's Auras that carry AURA_INTERRUPT_ATTACKING_CANCELS (0x1000), a bit the importer does not keep, and a spell is stealth safe only by a named override. vmangos ends the 0x1000 Auras when a spell that is not triggered and aims its first effect at a unit that is not friendly completes, which takes 28 spells without ACTION_CANCELS (0x4) such as Lesser Invisibility (66), Phase Shift (4511), World Enlarger (23126) and Honorless Target (2479). It counts a spell stealth safe by SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED or by the icons of Camouflage, Shadowmeld and Vanish, and gives Improved Sap its chance to keep stealth."
+description = "A spell is stealth safe, so its cast spares the caster's stealth Auras, only by a named override. vmangos counts a spell stealth safe by SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED or by the icons of Camouflage, Shadowmeld and Vanish, and gives Improved Sap its chance to keep stealth."
 path = "module/src/spell/control.rs"
-symbol = "break_auras_on_action"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::cast (3697-3713) calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_ACTION_CANCELS_LATE, plus AURA_INTERRUPT_ATTACKING_CANCELS for a spell whose first effect's targets are not positive), and Spell::ShouldRemoveStealthAuras (8301-8331) reads the attribute, SpellIconID 250, 103 and 252, and auras 14076, 14094 and 14095 for Sap. break_auras_on_action spares stealth only for CAST_FLAG_STEALTH_SAFE, which importer/src/spell_overrides.rs sets for Sap, Pick Pocket and Distract. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, the latest build <= 5875 of each entry: 132 spells with 0x1000, 28 without 0x4."
+symbol = "break_auras_on_cast"
+evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::ShouldRemoveStealthAuras (8301-8331) reads the attribute, SpellIconID 250, 103 and 252, and auras 14076, 14094 and 14095 for Sap. break_auras_on_cast spares stealth only for CAST_FLAG_STEALTH_SAFE, which importer/src/spell_overrides.rs sets for Sap, Pick Pocket and Distract; the Module stores no SpellIconID."
 
 [[known_gaps]]
 description = "Every Hunter Trap reaches 2.5 yd and finds units within 10 yd of its centre. vmangos gives 2.5 yd only to the 12 Hunter Trap templates and the template's radius to any other: of the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), only zzOLDFreezing Trap (TEST) (21750) places another, 178744 with radius 5. A unit whose bounding radius is above 7.1 yd stays out of reach; 15 of 10,534 creature displays are. Every placed trap hides from units hostile to its owner, where 178744 does not set stealthed (data9 0) and vmangos shows it to them."
@@ -1557,6 +1557,11 @@ evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp AreaAura::
 [[tests]]
 path = "module/tests/trigger_child_cast.rs"
 function = "a_channel_delivers_the_trigger_that_falls_due_at_its_end_between_aura_passes"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trigger_child_cast.rs"
+function = "a_completed_cast_aimed_at_enemies_ends_the_casters_auras_that_attacking_cancels"
 rung = "durable_module"
 
 [[tests]]

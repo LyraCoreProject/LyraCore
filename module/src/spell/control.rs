@@ -380,6 +380,8 @@ const BREAK_ON_NPC_INTERACTION: u16 = 0x80;
 const BREAK_ON_ACTION: u16 = 0x100;
 // `game_spell.aura_interrupt` bit 9, vmangos AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS.
 const BREAK_ON_HOSTILE_ACTION: u16 = 0x200;
+const BREAK_ON_ATTACKING: u16 = 0x400;
+const BREAK_ON_ACTION_LATE: u16 = 0x800;
 // Spell.dbc Dispel values.
 const DISPEL_STEALTH: u8 = 5;
 const DISPEL_INVISIBILITY: u8 = 6;
@@ -404,11 +406,30 @@ pub(crate) fn break_auras_on_hostile_action(
 /// AURA_INTERRUPT_ACTION_CANCELS, but the cast spell's own. A stealth-safe spell spares stealth
 /// Auras and one with SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE spares invisibility Auras.
 pub(crate) fn break_auras_on_action(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
+    break_auras_on_cast(ctx, caster_guid, spell, BREAK_ON_ACTION);
+}
+
+/// vmangos `Spell::cast`: a cast that is not triggered ends, when it completes, the caster's Auras
+/// that name AURA_INTERRUPT_ACTION_CANCELS_LATE, and those that name ATTACKING_CANCELS when its
+/// first effect aims at enemies, with the stealth and invisibility exceptions of an action.
+pub(crate) fn break_auras_on_cast_completion(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell: &crate::Spell,
+) {
+    let mut bits = BREAK_ON_ACTION_LATE;
+    if spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_AIMS_AT_ENEMIES != 0 {
+        bits |= BREAK_ON_ATTACKING;
+    }
+    break_auras_on_cast(ctx, caster_guid, spell, bits);
+}
+
+fn break_auras_on_cast(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell, bits: u16) {
     let keeps_stealth =
         spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_STEALTH_SAFE != 0;
     let keeps_invisibility = spell.attributes_ex_2 & SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE != 0;
     break_flagged_auras(ctx, caster_guid, spell.spell_id, |held| {
-        held.aura_interrupt & BREAK_ON_ACTION != 0
+        held.aura_interrupt & bits != 0
             && !(keeps_stealth && held.dispel_type == DISPEL_STEALTH)
             && !(keeps_invisibility && held.dispel_type == DISPEL_INVISIBILITY)
     });

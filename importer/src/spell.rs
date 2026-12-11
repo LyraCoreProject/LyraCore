@@ -73,7 +73,7 @@ use lyracore_shared::spell::taxonomy::{
     T_AREA_ENEMY_AT_CASTER, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY,
     T_CONE_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION,
     T_PARTY_AREA, T_RAID_AREA, T_SCRIPTED, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
-    T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP, E_TELEPORT_UNITS,
+    T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP, E_TELEPORT_UNITS, CAST_FLAG_AIMS_AT_ENEMIES,
 };
 
 // AttributesEx1 bits 0x04 and 0x40 both mark a channeled spell.
@@ -265,8 +265,8 @@ fn proc_header_fields(flags: u32, chance: u32, charges: u32) -> (u32, u8, u8) {
 }
 
 // In `game_spell.aura_interrupt` bit order; read docs/schema.md#aura-interrupt-bits before a change.
-const AURA_INTERRUPT_FLAGS: [u32; 10] = [
-    0x2, 0x8, 0x8000, 0x2_0000, 0x8_0000, 0x10_0000, 0x20_0000, 0x400, 0x4, 0x1,
+const AURA_INTERRUPT_FLAGS: [u32; 12] = [
+    0x2, 0x8, 0x8000, 0x2_0000, 0x8_0000, 0x10_0000, 0x20_0000, 0x400, 0x4, 0x1, 0x1000, 0x1_0000,
 ];
 
 fn aura_interrupt_bits(raw: u32) -> u16 {
@@ -925,6 +925,9 @@ fn push_spell_header_row(
     }
     if crate::spell_polarity::refuses_self_cast(s, &dbc.spells) {
         cast_flags |= CAST_FLAG_REFUSES_SELF_CAST;
+    }
+    if crate::spell_polarity::aims_at_enemies(s) {
+        cast_flags |= CAST_FLAG_AIMS_AT_ENEMIES;
     }
     if s.effect
         .iter()
@@ -5941,7 +5944,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn aura_interrupt_keeps_the_ten_flags_the_module_acts_on() {
+    fn aura_interrupt_keeps_the_twelve_flags_the_module_acts_on() {
         assert_eq!(aura_interrupt_bits(0x2), 1);
         assert_eq!(aura_interrupt_bits(0x8), 2);
         assert_eq!(aura_interrupt_bits(0xa), 3);
@@ -5949,6 +5952,8 @@ pub(crate) mod tests {
         assert_eq!(aura_interrupt_bits(0x400), 0x80);
         assert_eq!(aura_interrupt_bits(0x4), 0x100);
         assert_eq!(aura_interrupt_bits(0x1), 0x200);
+        assert_eq!(aura_interrupt_bits(0x1000), 0x400);
+        assert_eq!(aura_interrupt_bits(0x1_0000), 0x800);
         assert_eq!(aura_interrupt_bits(0x2_8002), 0b1101);
         assert_eq!(aura_interrupt_bits(0x80), 0);
         assert_eq!(aura_interrupt_bits(0x40_0000), 0);

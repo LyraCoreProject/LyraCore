@@ -250,6 +250,9 @@ fn resolve_in_pass(
     if phase == CastPhase::Start {
         crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
     }
+    if untriggered {
+        crate::spell::control::break_auras_on_cast_completion(ctx, caster_guid, hdr);
+    }
 
     run_spell_effects(
         ctx,

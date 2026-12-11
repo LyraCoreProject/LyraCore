@@ -45,6 +45,11 @@ pub(crate) fn refuses_self_cast(spell: &Spell, spells: &[Spell]) -> bool {
         && !is_positive_spell(spell, spells)
 }
 
+/// vmangos `Spell::cast`: the first effect's targets are not positive.
+pub(crate) fn aims_at_enemies(spell: &Spell) -> bool {
+    !is_positive_target(spell.implicit_target_a[0], spell.implicit_target_b[0])
+}
+
 fn is_explicitly_selected_unit_target(target: i32) -> bool {
     matches!(
         target,

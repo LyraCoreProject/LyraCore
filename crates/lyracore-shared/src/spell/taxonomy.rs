@@ -337,6 +337,9 @@ pub const CAST_FLAG_DISCOUNT_POWER_ON_MISS: u32 = 0x0080_0000;
 pub const CAST_FLAG_PET_AREA_AURA: u32 = 0x0100_0000;
 // vmangos PaladinJudgementOfCommandDamageScript; docs/schema.md#seal-judgements.
 pub const CAST_FLAG_JUDGEMENT_OF_COMMAND: u32 = 0x0200_0000;
+// vmangos Spells::IsPositiveTarget is false for the first effect's targets: its completion ends the
+// caster's AURA_INTERRUPT_ATTACKING_CANCELS Auras.
+pub const CAST_FLAG_AIMS_AT_ENEMIES: u32 = 0x0400_0000;
 
 #[cfg(test)]
 mod tests {
