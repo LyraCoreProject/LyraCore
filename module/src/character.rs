@@ -102,6 +102,9 @@ pub struct Character {
     // The Form's pool at the last save, 0 without one, with no power type; `power` is the own pool.
     #[default(0u32)]
     pub form_power: u32,
+    // `played_total_secs` when this level began; Level Played Time counts from it.
+    #[default(0u32)]
+    pub level_played_start_secs: u32,
 }
 
 // The 5875 client refuses a Character list longer than this limit.
@@ -309,6 +312,7 @@ pub(crate) fn insert_new_character(
         pvp_flagged: false,
         pvp_desired: false,
         form_power: 0,
+        level_played_start_secs: 0,
     };
 
     if chars.try_insert(row).is_err() {
@@ -744,6 +748,24 @@ pub(crate) fn persisted_gm_playtest(
     } else {
         (godmode, run_speed_mult_bp)
     }
+}
+
+/// vmangos `Player::GiveLevel` restarts Level Played Time.
+pub(crate) fn restart_level_played_time(ctx: &ReducerContext, character_guid: u64) {
+    let chars = ctx.db.game_character();
+    if let Some(mut character) = chars.guid().find(character_guid) {
+        character.level_played_start_secs = played_total_now(ctx, &character);
+        chars.guid().update(character);
+    }
+}
+
+/// The stored played time plus the running World Session.
+pub(crate) fn played_total_now(ctx: &ReducerContext, character: &Character) -> u32 {
+    accrue_played_on_persist(
+        crate::time::now(ctx).to_micros_since_unix_epoch(),
+        character.session_start_micros,
+        character.played_total_secs,
+    )
 }
 
 fn accrue_played_on_persist(now_micros: i64, session_start_micros: u64, pool: u32) -> u32 {

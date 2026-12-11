@@ -683,6 +683,8 @@ golden_trace_tests! {
         run_scenario("spell_cast_channel", seed_spell_cast_world, None);
     fn spell_cast_kinds_matches_its_golden_trace() =
         run_scenario("spell_cast_kinds", seed_spell_cast_world, None);
+    fn time_and_played_matches_its_golden_trace() =
+        run_scenario("time_and_played", |_, _| Ok(()), None);
     fn time_controls_matches_its_golden_trace() =
         run_scenario("time_controls", |_, _| Ok(()), None);
     fn trainer_offers_matches_its_golden_trace() =
