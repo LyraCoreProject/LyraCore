@@ -874,4 +874,6 @@ golden_trace_tests! {
             shard.assert_call("debug_seed_warrior_forms", &[]);
             Ok(())
         });
+    fn pvp_debug_controls_matches_its_golden_trace() =
+        run_scenario("pvp_debug_controls", |_, _| Ok(()), None);
 }
