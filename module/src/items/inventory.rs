@@ -157,6 +157,7 @@ pub(crate) fn apply_item_move(
         if crate::trade::item_is_offered(ctx, player_guid, src.guid) {
             return Err(ItemRefusal::NotRightNow);
         }
+        check_can_unequip(ctx, player_guid, src)?;
         if !valid_dest_slot(to_slot) {
             return Err(refuse(
                 ItemRefusal::WrongSlot,
@@ -254,6 +255,35 @@ pub(crate) fn apply_item_move(
     if from_slot <= equip_slot::END || to_slot <= equip_slot::END {
         crate::spell::recompute_vitals(ctx, player_guid);
         crate::spell::recompute_sheet(ctx, player_guid);
+    }
+    Ok(())
+}
+
+/// vmangos `Player::CanUnequipItem`: what may leave an equipment or bag slot. A disarmed
+/// Character keeps its main hand, and in combat only weapons, projectiles, shields, held items and
+/// relics come off.
+fn check_can_unequip(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    item: &ItemInstance,
+) -> Result<(), ItemRefusal> {
+    if item.slot > BAG_SLOT_END_INCL {
+        return Ok(());
+    }
+    if item.slot == equip_slot::MAINHAND && crate::spell::is_disarmed(ctx, character_guid) {
+        return Err(ItemRefusal::NotWhileDisarmed);
+    }
+    let in_combat = crate::helpers::live_entity(ctx, character_guid)
+        .is_ok_and(|character| character.combat_active);
+    let keeps_in_combat = in_combat
+        && ctx
+            .db
+            .game_item_template()
+            .entry()
+            .find(item.entry)
+            .is_some_and(|template| !changes_equip_state_in_combat(&template));
+    if keeps_in_combat {
+        return Err(ItemRefusal::NotInCombat);
     }
     Ok(())
 }
