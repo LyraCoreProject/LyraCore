@@ -198,6 +198,14 @@
       "data": []
     },
     {
+      "scenario": "creature_controls",
+      "behavior": "creature_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "632f14e22eee23355e4ac6dc4e324c15c4fd3b7486b019fb6313a46df1e205a9",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "faction_debug_controls",
       "behavior": "faction_debug_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
