@@ -617,6 +617,23 @@ fn seed_trainer_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -
     seed_statements(shard, super::trainer_world::STATEMENTS)
 }
 
+fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    seed_transaction_world(shard, scenario)?;
+    for statements in [
+        super::social_world::FACTIONS,
+        super::social_world::GUILD,
+        super::social_world::MAIL,
+        super::social_world::MEETING_STONES,
+        super::social_world::PAGES,
+        super::social_world::QUERIES,
+    ] {
+        seed_statements(shard, statements)?;
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "runs once on main with the merge commit seed"]
 fn white_melee_outcomes_merge_seed() -> Result<()> {
@@ -718,4 +735,44 @@ golden_trace_tests! {
         run_scenario("trainer_purchases", seed_trainer_world, None);
     fn legacy_session_requests_matches_its_golden_trace() =
         run_scenario("legacy_session_requests", |_, _| Ok(()), None);
+    fn stand_state_matches_its_golden_trace() =
+        run_scenario("stand_state", seed_social_world, None);
+    fn readable_pages_matches_its_golden_trace() =
+        run_scenario("readable_pages", seed_social_world, None);
+    fn world_queries_matches_its_golden_trace() =
+        run_scenario("world_queries", seed_social_world, None);
+    fn client_telemetry_matches_its_golden_trace() =
+        run_scenario("client_telemetry", seed_social_world, None);
+    fn gm_tickets_matches_its_golden_trace() =
+        run_scenario("gm_tickets", seed_social_world, None);
+    fn ticket_administration_matches_its_golden_trace() =
+        run_scenario("ticket_administration", seed_social_world, None);
+    fn lfg_preferences_matches_its_golden_trace() =
+        run_scenario("lfg_preferences", seed_social_world, None);
+    fn action_buttons_matches_its_golden_trace() =
+        run_multi_scenario("action_buttons", seed_social_world);
+    fn party_status_matches_its_golden_trace() =
+        run_multi_scenario("party_status", seed_social_world);
+    fn party_leadership_matches_its_golden_trace() =
+        run_multi_scenario("party_leadership", seed_social_world);
+    fn party_membership_matches_its_golden_trace() =
+        run_multi_scenario("party_membership", seed_social_world);
+    fn raid_management_matches_its_golden_trace() =
+        run_multi_scenario("raid_management", seed_social_world);
+    fn guild_membership_matches_its_golden_trace() =
+        run_multi_scenario("guild_membership", seed_social_world);
+    fn guild_roster_matches_its_golden_trace() =
+        run_multi_scenario("guild_roster", seed_social_world);
+    fn guild_authority_matches_its_golden_trace() =
+        run_multi_scenario("guild_authority", seed_social_world);
+    fn guild_emblem_matches_its_golden_trace() =
+        run_multi_scenario("guild_emblem", seed_social_world);
+    fn guild_petitions_matches_its_golden_trace() =
+        run_multi_scenario("guild_petitions", seed_social_world);
+    fn mailbox_matches_its_golden_trace() =
+        run_multi_scenario("mailbox", seed_social_world);
+    fn mail_delivery_matches_its_golden_trace() =
+        run_multi_scenario("mail_delivery", seed_social_world);
+    fn meeting_stone_matches_its_golden_trace() =
+        run_multi_scenario("meeting_stone", seed_social_world);
 }
