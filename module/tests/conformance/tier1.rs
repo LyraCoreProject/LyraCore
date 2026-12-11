@@ -623,6 +623,7 @@ fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
     seed_transaction_world(shard, scenario)?;
     for statements in [
         super::social_world::FACTIONS,
+        super::social_world::ACTIONS,
         super::social_world::GUILD,
         super::social_world::MAIL,
         super::social_world::MEETING_STONES,
