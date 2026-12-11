@@ -555,11 +555,7 @@ impl PetReplay {
             let (opcode, body) = values(pet, true);
             super::send_raw(ctx, connection, opcode, body, false);
         }
-        let (opcode, body) = if self.charmed {
-            codec::build_charm_values(viewer, self.guid)
-        } else {
-            codec::build_owner_summon_values(viewer, self.guid)
-        };
+        let (opcode, body) = self.owner_values();
         super::send_raw(ctx, connection, opcode, body, false);
         let Some(pet) = ctx.db.game_world_entity().guid().find(self.guid) else {
             return Ok(());
@@ -581,6 +577,44 @@ impl PetReplay {
             None => Ok(()),
         }
     }
+}
+
+impl PetReplay {
+    /// The VALUES `send` gives `viewer` about the unit itself; the bar and mode messages are not
+    /// fields.
+    pub(super) fn unit_values(&self, ctx: &ReducerContext, viewer: u64) -> Vec<(u16, Vec<u8>)> {
+        if viewer != self.owner {
+            return self.identity.iter().cloned().collect();
+        }
+        let mut sent: Vec<_> = self.protocol.iter().map(|pet| values(pet, true)).collect();
+        if !self.charmed {
+            if let Some(pet) = ctx.db.game_world_entity().guid().find(self.guid) {
+                sent.push(sheet(ctx, &pet));
+            }
+        }
+        sent
+    }
+
+    /// The owner's link to the unit, which `send` sets on the owner.
+    pub(super) fn owner_values(&self) -> (u16, Vec<u8>) {
+        if self.charmed {
+            codec::build_charm_values(self.owner, self.guid)
+        } else {
+            codec::build_owner_summon_values(self.owner, self.guid)
+        }
+    }
+}
+
+/// The link `PetReplay::send` gives `owner` to the unit it controls, once that unit is in view.
+pub(super) fn owner_link(ctx: &ReducerContext, owner: u64) -> Option<(u16, Vec<u8>)> {
+    let unit = crate::creatures::controlled(ctx, owner)?;
+    let replay = replay_of(ctx, &unit).filter(|replay| replay.owner == owner)?;
+    ctx.db
+        .game_aoi_grant()
+        .by_viewer()
+        .filter(owner)
+        .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == unit.guid)
+        .then(|| replay.owner_values())
 }
 
 pub(super) fn removed(ctx: &ReducerContext, connection: ConnectionId, viewer: u64, guid: u64) {
