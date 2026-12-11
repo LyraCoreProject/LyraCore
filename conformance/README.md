@@ -570,7 +570,8 @@ The baselines record differences from unsupported data and gameplay without weak
 
 Tier 1 seeds the scenarios of harness PRs #56–#61 from `support/corpse_world.rs`,
 `support/gameobject_world.rs`, `support/gossip_world.rs`, `support/spell_cast_world.rs` and
-`support/trainer_world.rs`. The six unhandled-request scenarios need no seed. Every value comes from
+`support/trainer_world.rs`. `support/faction_world.rs` seeds the reputation scenarios from the same
+snapshot. The six unhandled-request scenarios need no seed. Every value comes from
 a read-only query of the World Source snapshot at database commit
 `464179081673cfd240f7ffe7f0daf96bca0b5a70` (the highest patch at or below 10, and the highest build
 at or below 5875), or of the 1.12 client DBCs, converted as the importer converts it: creature
