@@ -1461,12 +1461,6 @@ symbol = "aura_mod_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:182 (Aura::HandleNoImmediateEffect); src/game/Objects/SpellCaster.cpp SpellCaster::RollMeleeOutcomeAgainst and src/game/Objects/Unit.cpp Unit::IsEffectResist read it."
 
 [[known_gaps]]
-description = "Aura type 121 (SPELL_AURA_EMPATHY) imports as A_INERT, so Beast Lore shows its caster nothing about the beast."
-path = "importer/src/spell_kind.rs"
-symbol = "aura_mod_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:186 maps it to Aura::HandleAuraEmpathy (:5599)."
-
-[[known_gaps]]
 description = "Implicit target 23 (TARGET_GAMEOBJECT) has no Module target: the importer resolves it to T_SCRIPTED, so Disarm Trap selects no trap."
 path = "importer/src/spell.rs"
 symbol = "resolve_target"

@@ -495,22 +495,29 @@ pub(crate) fn clear_relay_temporary_faction(ctx: &ReducerContext, creature_guid:
     table.creature_guid().update(state);
 }
 
-/// vmangos `UpdateModelData`: display extents, scaled by creature scale over display scale.
+/// vmangos `UpdateModelData`: display extents, scaled by the unit's scale over the display's.
 pub(crate) fn model_extents(
     ctx: &ReducerContext,
-    creature: &crate::WorldEntity,
+    unit: &crate::WorldEntity,
 ) -> lyracore_protocol::codec::ModelExtents {
-    use super::catalogue::game_creature_display;
-    let (combat_reach, scale) = crate::combat::reach::creature_reach_and_scale(ctx, creature);
-    let bounding_radius = ctx
-        .db
-        .game_creature_display()
-        .by_display()
-        .filter(creature.display_id)
-        .next()
-        .map_or(DEFAULT_BOUNDING_RADIUS_YD, |display| {
-            display.bounding_radius
-        });
+    use super::catalogue::{game_creature_display, game_display_combat_reach};
+    let (combat_reach, scale) = crate::combat::reach::unit_reach_and_scale(ctx, unit);
+    // A Character's display has no `game_creature_display` row.
+    let bounding_radius = if unit.is_player() {
+        ctx.db
+            .game_display_combat_reach()
+            .display_id()
+            .find(unit.display_id)
+            .map(|display| display.bounding_radius)
+    } else {
+        ctx.db
+            .game_creature_display()
+            .by_display()
+            .filter(unit.display_id)
+            .next()
+            .map(|display| display.bounding_radius)
+    }
+    .unwrap_or(DEFAULT_BOUNDING_RADIUS_YD);
     lyracore_protocol::codec::ModelExtents {
         bounding_radius: bounding_radius * scale,
         combat_reach,
