@@ -1863,6 +1863,12 @@ generations](operations/vmap-rollout.md#superseded-generations)).
 indexes; readers use `by_cell`. The playerbots and dungeons Packages read `by_cell` from the same
 release, so apply them with this Module.
 
+### Level played time migration
+
+`game_character` gains `level_played_start_secs`, END-appended with default 0. `/played` reports an
+existing Character's level time as its total until its next level up. `migrate_character` gains
+`played_level_secs`, so use the Migrator of the same release.
+
 ## 2. Tooling gotchas
 
 - **`spacetime sql`:** no `ORDER BY`, no `IN` or subqueries, no `Timestamp` or `Identity`

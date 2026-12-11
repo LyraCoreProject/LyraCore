@@ -498,6 +498,9 @@ pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
         );
         crate::battleground::level_changed(ctx, p.guid, p.level);
     }
+    if leveled {
+        crate::character::restart_level_played_time(ctx, p.guid);
+    }
     p.next_level_xp = progression.next_level_xp;
     if leveled {
         // Persist level and stat changes before recompute_sheet re-reads the entity.

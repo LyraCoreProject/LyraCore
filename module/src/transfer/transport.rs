@@ -485,14 +485,15 @@ pub(crate) fn decode_blob(transfer_id: u64, bytes: &[u8]) -> Result<ExportBlob, 
 }
 
 // Defaults for older rows ending before `watched_faction_index`, `rest_state`, `drunk_value`,
-// `hide_equipment_flags`, `pvp_flagged`, `pvp_desired` or `form_power`.
-const CHARACTER_ROW_SUFFIX: [&[u8]; 7] = [
+// `hide_equipment_flags`, `pvp_flagged`, `pvp_desired`, `form_power` or `level_played_start_secs`.
+const CHARACTER_ROW_SUFFIX: [&[u8]; 8] = [
     &[0xFF, 0xFF, 0xFF, 0xFF],
     &[0],
     &[0, 0],
     &[0, 0, 0, 0],
     &[0],
     &[0],
+    &[0, 0, 0, 0],
     &[0, 0, 0, 0],
 ];
 

@@ -5691,6 +5691,14 @@
       ]
     },
     {
+      "scenario": "time_and_played",
+      "behavior": "time_and_played",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "7f773c88484444db0aecab39d521bfb81a6d1498c201ddbb19257549fd23a88f",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "time_controls",
       "behavior": "time_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
