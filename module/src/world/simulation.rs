@@ -73,7 +73,16 @@ impl WorldEntity {
         entity
     }
 
-    pub(crate) fn update(mut self, ctx: &ReducerContext) -> Self {
+    pub(crate) fn update(self, ctx: &ReducerContext) -> Self {
+        self.write(ctx, true)
+    }
+
+    /// [`update`](Self::update) for a caller that sends the clients its own packets for the change.
+    pub(crate) fn update_unshown(self, ctx: &ReducerContext) -> Self {
+        self.write(ctx, false)
+    }
+
+    fn write(mut self, ctx: &ReducerContext, show: bool) -> Self {
         self.stamp_simulation();
         let old = ctx.db.game_world_entity().guid().find(self.guid);
         let entity = ctx.db.game_world_entity().guid().update(self);
@@ -94,7 +103,9 @@ impl WorldEntity {
             if crate::breath::eligible(&old) && !crate::breath::eligible(&entity) {
                 crate::breath::clear(ctx, entity.guid);
             }
-            crate::native::visibility::entity_changed(ctx, &old, &entity);
+            if show {
+                crate::native::visibility::entity_changed(ctx, &old, &entity);
+            }
         }
         entity
     }

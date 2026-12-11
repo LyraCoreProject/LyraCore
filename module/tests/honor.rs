@@ -467,6 +467,10 @@ fn the_character_list_marks_a_character_that_has_held_an_honor_rank() {
     let mut wire = enter(&shard, ranked);
     set_honor(&shard, ranked, "2050.0", 0, 0);
     set_honor(&shard, ranked, "0.0", 0, 0);
+    // Resting, the logout is instant.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {ranked}"
+    ));
     wire.call("native_world_receive", json!([CMSG_LOGOUT_REQUEST, []]))
         .unwrap();
 

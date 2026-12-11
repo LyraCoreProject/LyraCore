@@ -34,6 +34,7 @@ mod instance_reset;
 pub(crate) mod instance_shard;
 pub(crate) mod inventory;
 pub(crate) mod logon;
+pub(crate) mod logout;
 pub(crate) mod loot;
 pub(crate) mod mail;
 mod meeting_stone;

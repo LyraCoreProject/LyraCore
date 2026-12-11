@@ -1,7 +1,7 @@
 use crate::aoi::game_aoi_grant;
 use crate::game_item_instance;
 use crate::group::game_group_member;
-use crate::native::{self, game_native_player};
+use crate::native::{self, game_native_player, game_native_world_connection};
 use crate::skill::game_player_skill;
 use crate::{game_aura, game_corpse, game_dynamic_object, game_gameobject, game_world_entity};
 use lyracore_protocol::codec::{self, update_mask::idx};
@@ -304,13 +304,25 @@ pub fn debug_native_project(
         )?;
     }
     let connection_id = native::connection_id(ctx)?;
-    let viewer = ctx
+    let Some(player) = ctx
         .db
         .game_native_player()
         .connection_id()
         .find(connection_id)
-        .ok_or("conformance Character is not in world")?
-        .character_guid;
+    else {
+        // A logout leaves the World Session at Character selection, with nothing to project.
+        return match ctx
+            .db
+            .game_native_world_connection()
+            .connection_id()
+            .find(connection_id)
+            .map(|connection| connection.state)
+        {
+            Some(native::NativeWorldState::CharacterSelection { .. }) => Ok(()),
+            _ => Err("conformance Character is not in world".into()),
+        };
+    };
+    let viewer = player.character_guid;
     let buyback = native::economy::buyback(ctx, viewer)
         .iter()
         .map(|row| native::economy::buyback_item(ctx, row))
