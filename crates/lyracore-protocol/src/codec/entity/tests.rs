@@ -819,8 +819,8 @@ fn login_sequence_sends_verify_world_at_fresh_login_only() {
     );
     assert_eq!(
         port.len(),
-        fresh.len() - 1,
-        "the ONLY difference between the two sequences is the dropped verify-world"
+        fresh.len() - 2,
+        "a world-port drops the verify-world and the second action button list"
     );
 }
 

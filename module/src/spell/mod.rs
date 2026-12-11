@@ -63,7 +63,7 @@ pub(crate) use control::{
     fleeing_or_confused_by, flees_or_confuses, has_aura, interrupt_cast, interrupt_cast_and_lock,
     interrupt_on_absorbed_hit, interrupt_on_npc_interaction, is_action_blocked,
     is_casting_a_spell_movement_ends, is_disarmed, is_fleeing_or_confused, is_immune_to_effect,
-    is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting, is_rooted,
+    is_immune_to_spell, is_movement_blocked, is_non_melee_spell_casting, is_passive, is_rooted,
     is_self_movement_suppressed, is_stunned, prevents_fleeing, prevents_fleeing_aura,
     prevents_fleeing_effect, pushback_on_damage, refuses_helpful_spell, remove_auras_on_death,
     reveal_on_spell_hit, spell_control, spell_is_harmful,

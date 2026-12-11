@@ -5,6 +5,15 @@ pub const FACTIONS: &[&str] = &[
     "INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3,flags) VALUES (1,1,3,2,12,0,0,0,0,0,0,0,0,72)",
     "INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3,flags) VALUES (12,72,2,2,4,0,0,0,0,72,0,0,0,0)",
 ];
+pub const ACTIONS: &[&str] = &[
+    "DELETE FROM game_createinfo_action WHERE class = 1",
+    "DELETE FROM game_createinfo_spell WHERE class = 1",
+    "INSERT INTO game_createinfo_action (row_id,race,class,button,action,action_type) VALUES (900000,1,1,72,6603,0)",
+    "INSERT INTO game_createinfo_action (row_id,race,class,button,action,action_type) VALUES (900001,1,1,73,78,0)",
+    "INSERT INTO game_createinfo_action (row_id,race,class,button,action,action_type) VALUES (900002,1,1,83,117,128)",
+    "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900100,1,1,78)",
+    "INSERT INTO game_createinfo_spell (id,race,class,spell_id) VALUES (900101,1,1,6603)",
+];
 pub const GUILD: &[&str] = &[
     "DELETE FROM game_creature_template WHERE entry = 4974",
     "INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class,mechanic_immune_mask,call_for_help_range,school_immune_mask,mana,max_level_mana,unit_class,civilian,racial_leader,damage_school,immunity_flags,traits) VALUES (4974,'Fixture creature 4974','Fixture subname 4974',2974,50,2769,12,1537,0,7,0,0,0,1.0,2000,0,0,50,2769,0,1,2,2936,0,0,0,0,0,5.0,0,0,0,1,false,false,0,0,0)",
