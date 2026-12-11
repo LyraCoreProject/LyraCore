@@ -429,7 +429,28 @@ impl Reach {
             }
             if gets_aura {
                 self.give_to(ctx, caster, spell, effect, &unit, now);
+            } else if holds
+                && !spell.channelled()
+                && !immune(ctx, area, spell, effect, &unit, helpful)
+            {
+                self.lengthen_held(ctx, effect, &unit);
             }
+        }
+    }
+
+    /// vmangos `DynamicObjectUpdater::VisitHelper`: two areas of one caster and effect share the
+    /// unit's Aura, which takes the visiting area's remaining time when that is longer.
+    fn lengthen_held(&self, ctx: &ReducerContext, effect: &SpellEffect, unit: &WorldEntity) {
+        let area = &self.area;
+        let held = ctx
+            .db
+            .game_aura()
+            .by_target()
+            .filter(unit.guid)
+            .find(|aura| aura.caster_guid == area.caster_guid && aura.effect_id == effect.id);
+        if let Some(mut aura) = held.filter(|aura| aura.expires_at < area.expires_at) {
+            aura.expires_at = area.expires_at;
+            aura.update(ctx);
         }
     }
 

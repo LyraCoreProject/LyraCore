@@ -973,6 +973,23 @@ fn one_casters_overlapping_areas_keep_the_higher_rank_on_a_unit() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn one_casters_overlapping_areas_share_an_aura_that_takes_the_later_end() {
+    let (shard, wolf) = stage("ground-area-shared-aura-end");
+    cast_area(&shard, PLAIN_AREA);
+    let first_end = aura_end(&shard, wolf, PLAIN_AREA);
+    shard.assert_call("debug_advance_roll_batch", &[ONE_PERIOD_TICKS]);
+
+    cast_area(&shard, PLAIN_AREA);
+
+    assert_eq!(areas(&shard).len(), 2);
+    assert!(
+        aura_end(&shard, wolf, PLAIN_AREA) > first_end,
+        "vmangos DynamicObjectUpdater::VisitHelper gives the shared Aura the later area's end"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_unit_inside_an_areas_periodic_trigger_casts_it_at_itself_each_period_until_it_leaves() {
     let (shard, wolf) = stage("ground-area-periodic-trigger");
     let outside = spawn_wolf(&shard, OUTSIDE_YD);
@@ -1695,6 +1712,17 @@ fn auras(shard: &Standalone, unit: u64, spell_id: u32) -> Vec<Row> {
     shard.query_rows(&format!(
         "SELECT id FROM game_aura WHERE target_guid = {unit} AND spell_id = {spell_id}"
     ))
+}
+
+/// The end of the unit's one Aura of the spell, in microseconds.
+fn aura_end(shard: &Standalone, unit: u64, spell_id: u32) -> i64 {
+    let rows = shard.query_rows(&format!(
+        "SELECT expires_at FROM game_aura WHERE target_guid = {unit} AND spell_id = {spell_id}"
+    ));
+    assert_eq!(rows.len(), 1, "one Aura of {spell_id} on {unit}: {rows:?}");
+    spacetimedb::Timestamp::parse_from_rfc3339(&rows[0]["expires_at"])
+        .expect("an RFC 3339 expiry")
+        .to_micros_since_unix_epoch()
 }
 
 fn slows(shard: &Standalone, unit: u64, spell_id: u32) -> usize {

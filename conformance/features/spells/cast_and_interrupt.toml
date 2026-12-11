@@ -1514,7 +1514,7 @@ symbol = "admits"
 evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper calls IsWithinDistInMap, which adds bounding radii in Object.cpp WorldObject::_IsWithinDist, skips a Player with IsGameMaster or VISIBILITY_OFF, and calls IsValidAttackTarget. SpellEffects.cpp Spell::EffectPersistentAA applies SPELLMOD_RADIUS. SpellAuras.cpp Aura::Aura calls CalculateSpellEffectValue for each new PersistentAreaAura, and SpellAuraHolder::SpellAuraHolder takes CalculateDuration."
 
 [[known_gaps]]
-description = "Two overlapping Ground Areas of one caster and effect share one Aura on a unit, as in vmangos, but the Aura keeps the first area's end. vmangos raises the holder's duration to the newer DynamicObject's remaining time when that is longer. When the first area ends, the unit gets a new Aura from the second at the next 100 ms pass; vmangos adds it at the second object's next 2 s refresh of that unit."
+description = "When the first of two overlapping Ground Areas of one caster and effect ends, the unit gets a new Aura from the second at the next 100 ms pass; vmangos adds it at the second object's next 2 s refresh of that unit."
 path = "module/src/spell/ground_area.rs"
 symbol = "give"
 evidence = "Source reading, not measured. At d9173eca, GridNotifiersImpl.h DynamicObjectUpdater::VisitHelper calls SetAuraDuration(i_dynobject.GetDuration()) on an existing holder of an object that is not channelled, and DynamicObject.cpp DynamicObject::NeedsRefresh lets a unit in m_affected through only after 2000 ms."
