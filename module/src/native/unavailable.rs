@@ -224,7 +224,6 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
             | ClientOpcodeMessage::CMSG_FORCE_TURN_RATE_CHANGE_ACK(_)
             | ClientOpcodeMessage::CMSG_MOVE_SPLINE_DONE(_)
             | ClientOpcodeMessage::CMSG_MOVE_TIME_SKIPPED(_)
-            | ClientOpcodeMessage::CMSG_MOVE_NOT_ACTIVE_MOVER(_)
             // The far sight view follows PLAYER_FARSIGHT; remote_camera.toml has what is left.
             | ClientOpcodeMessage::CMSG_FAR_SIGHT(_)
             | ClientOpcodeMessage::CMSG_NEXT_CINEMATIC_CAMERA

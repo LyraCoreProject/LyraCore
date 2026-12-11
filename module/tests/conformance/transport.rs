@@ -92,7 +92,7 @@ impl OperatorTransport {
             .map_err(|e| anyhow!(e))?;
         connection.drain_packets();
         connection
-            .call("debug_native_enter_world", json!([guid]))
+            .call("debug_native_enter_world_unconfirmed", json!([guid]))
             .map_err(|e| anyhow!(e))?;
         let mut transport = Self {
             delivery: Delivery::new(connection.connection_id()),

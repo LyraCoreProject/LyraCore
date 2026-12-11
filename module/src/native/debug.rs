@@ -1,6 +1,6 @@
 use spacetimedb::{reducer, table, ConnectionId, Identity, ReducerContext, Table};
 
-use super::{game_native_world_connection, NativeWorldState};
+use super::{game_native_player, game_native_world_connection, NativeWorldState};
 use crate::{game_account, game_world_entity};
 mod projection;
 
@@ -132,8 +132,28 @@ pub(super) fn close(ctx: &ReducerContext, connection_id: ConnectionId) {
         .delete(connection_id);
 }
 
+/// World entry as a 1.12 client leaves it: logged in, with its Character named as its mover.
 #[reducer]
 pub fn debug_native_enter_world(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    debug_native_enter_world_unconfirmed(ctx, character_guid)?;
+    let connection_id = super::connection_id(ctx)?;
+    let player = ctx
+        .db
+        .game_native_player()
+        .connection_id()
+        .find(connection_id);
+    if let Some(player) = player {
+        super::motion_permit::client_took_mover(ctx, &player, character_guid);
+    }
+    Ok(())
+}
+
+/// World entry before CMSG_SET_ACTIVE_MOVER, for a conformance scenario that sends its own.
+#[reducer]
+pub fn debug_native_enter_world_unconfirmed(
+    ctx: &ReducerContext,
+    character_guid: u64,
+) -> Result<(), String> {
     let connection_id = super::connection_id(ctx)?;
     let connection = ctx
         .db
