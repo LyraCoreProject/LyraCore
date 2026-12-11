@@ -85,6 +85,7 @@ fn a_chain_lightning_go_lists_its_hits_in_jump_order_and_the_unit_that_evaded() 
     wire.call("native_world_open", json!([42])).unwrap();
     wire.call("debug_native_enter_world", json!([CHARACTER]))
         .unwrap();
+    wire.drain_packets();
 
     wire.call(
         "debug_force_cast_at",

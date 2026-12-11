@@ -235,6 +235,12 @@ pub(super) fn enter_character(
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
         super::send_raw(ctx, connection.connection_id, opcode, body, false);
     }
+    if entry == crate::character::WorldEntry::Login {
+        let go = super::bounded(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(
+            codec::build_login_effect_go(guid),
+        )));
+        super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
+    }
     if reaped == super::instance_shard::ReapedReturn::Refuge {
         super::teleport::too_large_to_travel(ctx, guid);
     }

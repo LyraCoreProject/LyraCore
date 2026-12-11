@@ -785,7 +785,7 @@ pub(crate) fn persist_entity(ctx: &ReducerContext, entity: &WorldEntity, set_off
         c.x = entity.x;
         c.y = entity.y;
         c.z = entity.z;
-        c.orientation = entity.orientation;
+        c.orientation = entity.orientation.rem_euclid(std::f32::consts::TAU);
         if let Some(z) = crate::terrain::zone_id_at(ctx, entity.map_id, entity.x, entity.y) {
             c.zone_id = z;
         }
