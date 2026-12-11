@@ -5695,38 +5695,7 @@
       "behavior": "time_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "b61479c12a6ae9155b265f854ab8df2530d0fecfec5b563f65506cf1e47edb7a",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "checkpoint": "game_speed_set",
-          "stream": {
-            "kind": "reply",
-            "id": "game_speed_set"
-          },
-          "opcode": 81,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "game_time_set",
-          "stream": {
-            "kind": "reply",
-            "id": "game_time_set"
-          },
-          "opcode": 81,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "server_time",
-          "stream": {
-            "kind": "reply",
-            "id": "server_time"
-          },
-          "opcode": 81,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
