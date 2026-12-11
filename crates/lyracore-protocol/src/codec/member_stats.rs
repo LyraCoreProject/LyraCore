@@ -314,15 +314,6 @@ fn pet_delta(previous: &PetStats, current: &PetStats) -> GroupUpdateMask {
     mask
 }
 
-pub fn full_update_mask(stats: &MemberStats) -> GroupUpdateMask {
-    let mask = GroupUpdateMask::MEMBER | GroupUpdateMask::AURAS | GroupUpdateMask::AURAS_NEGATIVE;
-    if stats.pet.guid == 0 {
-        mask
-    } else {
-        mask | GroupUpdateMask::PET
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemberStatsPacket {
     Changed,
@@ -338,40 +329,33 @@ impl MemberStatsPacket {
     }
 }
 
+/// The aura slots to send. With nothing sent before, vmangos sends the applied slots only.
 fn positive_dirty_mask(
     previous: Option<&[u16; POSITIVE_AURA_SLOTS]>,
     current: &[u16; POSITIVE_AURA_SLOTS],
 ) -> u32 {
-    match previous {
-        None => u32::MAX,
-        Some(previous) => {
-            let mut dirty = 0u32;
-            for (i, (&before, &after)) in previous.iter().zip(current).enumerate() {
-                if before != after {
-                    dirty |= 1 << i;
-                }
-            }
-            dirty
+    let empty = [0; POSITIVE_AURA_SLOTS];
+    let mut dirty = 0u32;
+    for (i, (before, after)) in previous.unwrap_or(&empty).iter().zip(current).enumerate() {
+        if before != after {
+            dirty |= 1 << i;
         }
     }
+    dirty
 }
 
 fn negative_dirty_mask(
     previous: Option<&[u16; NEGATIVE_AURA_SLOTS]>,
     current: &[u16; NEGATIVE_AURA_SLOTS],
 ) -> u16 {
-    match previous {
-        None => u16::MAX,
-        Some(previous) => {
-            let mut dirty = 0u16;
-            for (i, (&before, &after)) in previous.iter().zip(current).enumerate() {
-                if before != after {
-                    dirty |= 1 << i;
-                }
-            }
-            dirty
+    let empty = [0; NEGATIVE_AURA_SLOTS];
+    let mut dirty = 0u16;
+    for (i, (before, after)) in previous.unwrap_or(&empty).iter().zip(current).enumerate() {
+        if before != after {
+            dirty |= 1 << i;
         }
     }
+    dirty
 }
 
 fn write_positive_aura_block(body: &mut Vec<u8>, dirty: u32, current: &[u16; POSITIVE_AURA_SLOTS]) {
@@ -542,24 +526,22 @@ mod tests {
     }
 
     fn full_positive_aura_bytes(occupied: &[(usize, u16)]) -> Vec<u8> {
-        let mut slots = [0u16; POSITIVE_AURA_SLOTS];
-        for &(slot, spell_id) in occupied {
-            slots[slot] = spell_id;
-        }
-        let mut bytes = vec![0xFF, 0xFF, 0xFF, 0xFF];
-        for spell_id in slots {
+        let mask = occupied
+            .iter()
+            .fold(0u32, |mask, &(slot, _)| mask | 1 << slot);
+        let mut bytes = mask.to_le_bytes().to_vec();
+        for &(_, spell_id) in occupied {
             bytes.extend_from_slice(&spell_id.to_le_bytes());
         }
         bytes
     }
 
     fn full_negative_aura_bytes(occupied: &[(usize, u16)]) -> Vec<u8> {
-        let mut slots = [0u16; NEGATIVE_AURA_SLOTS];
-        for &(slot, spell_id) in occupied {
-            slots[slot] = spell_id;
-        }
-        let mut bytes = vec![0xFF, 0xFF];
-        for spell_id in slots {
+        let mask = occupied
+            .iter()
+            .fold(0u16, |mask, &(slot, _)| mask | 1 << slot);
+        let mut bytes = mask.to_le_bytes().to_vec();
+        for &(_, spell_id) in occupied {
             bytes.extend_from_slice(&spell_id.to_le_bytes());
         }
         bytes
@@ -727,9 +709,13 @@ mod tests {
             pet: pet(),
             ..caster_with_auras()
         };
-        let mask = full_update_mask(&stats);
-        assert_eq!(mask, full_group_update_mask());
-        let (opcode, body) = build_member_stats(MemberStatsPacket::Full, GUID, mask, None, &stats);
+        let (opcode, body) = build_member_stats(
+            MemberStatsPacket::Full,
+            GUID,
+            full_group_update_mask(),
+            None,
+            &stats,
+        );
         assert_eq!(opcode, 0x02F2);
 
         let mut expected = vec![
@@ -978,20 +964,18 @@ mod tests {
     }
 
     #[test]
-    fn a_member_without_a_pet_gets_a_full_packet_with_no_pet_bits() {
-        let stats = caster();
-        let mask = full_update_mask(&stats);
-        assert_eq!(
-            mask,
-            GroupUpdateMask::MEMBER | GroupUpdateMask::AURAS | GroupUpdateMask::AURAS_NEGATIVE
+    fn a_member_without_a_pet_gets_a_full_packet_with_empty_pet_fields() {
+        let (_, body) = build_member_stats(
+            MemberStatsPacket::Full,
+            GUID,
+            GroupUpdateMask::FULL,
+            None,
+            &caster(),
         );
-        assert!(!mask.contains(GroupUpdateMask::PET));
-
-        let (_, body) = build_member_stats(MemberStatsPacket::Full, GUID, mask, None, &stats);
-        assert_eq!(
-            body.len(),
-            (3 + 4) + 18 + (4 + POSITIVE_AURA_SLOTS * 2) + (2 + NEGATIVE_AURA_SLOTS * 2)
-        );
+        // No auras, then a zero pet: GUID, empty name, model, health, power and two aura masks.
+        let member = (3 + 4) + 18 + 4 + 2;
+        let pet = 8 + 1 + 2 + 2 + 2 + 1 + 2 + 2 + 4 + 2;
+        assert_eq!(body.len(), member + pet);
     }
 
     #[test]
