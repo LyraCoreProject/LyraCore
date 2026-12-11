@@ -431,6 +431,18 @@ pub(crate) fn break_auras_on_aura_landed(
     break_flagged_auras(ctx, target_guid, spell.spell_id, breaks);
 }
 
+/// vmangos `RemoveSpellsCausingAura(SPELL_AURA_FEIGN_DEATH)`: an NPC window ends every Feign
+/// Death, whatever its interrupt flags say.
+pub(crate) fn remove_feign_death(ctx: &ReducerContext, unit_guid: u64) {
+    let feigned = auras_of_spells_holding(ctx, unit_guid, |aura| {
+        matches!(
+            source_aura(aura.eff_kind, aura.eff_p1),
+            Some(AURA_FEIGN_DEATH)
+        )
+    });
+    shed_auras(ctx, feigned);
+}
+
 /// vmangos take-off ends stealth, Feign Death and the Auras that mounting ends.
 pub(crate) fn break_auras_on_take_off(ctx: &ReducerContext, unit_guid: u64) {
     let grounded = auras_of_spells_holding(ctx, unit_guid, |aura| {
