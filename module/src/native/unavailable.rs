@@ -100,6 +100,9 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_CHEAT_SETMONEY_OPCODE
             | CMSG_GM_CREATE_ITEM_TARGET_OPCODE
             | CMSG_SET_DURABILITY_CHEAT_OPCODE
+            | CMSG_SERVER_COMMAND_OPCODE
+            | CMSG_SERVER_BROADCAST_OPCODE
+            | CMSG_RUN_SCRIPT_OPCODE
     )
 }
 
