@@ -242,7 +242,8 @@ impl ItemInstance {
         Self::insert_as(ctx, row, Some(ItemPush::LOOTED))
     }
 
-    /// Inserts a stack split off the character's own, without the item push or quest toast.
+    /// Inserts a stack split off the character's own, or a Plain Letter, without the item push or
+    /// quest toast.
     pub(crate) fn insert_split(ctx: &ReducerContext, row: Self) -> Self {
         Self::insert_as(ctx, row, None)
     }

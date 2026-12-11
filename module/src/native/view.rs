@@ -2,6 +2,7 @@ use crate::guild::game_guild_member;
 use crate::items::tables::{
     game_item_client_info, ALL_PLAYABLE_CLASS_MASK, ALL_PLAYABLE_RACE_MASK,
 };
+use crate::mail_text::game_item_text;
 use crate::{game_aura, game_item_instance, game_item_random_property, game_item_template};
 use crate::{Character, WorldEntity};
 use lyracore_protocol::codec;
@@ -182,6 +183,12 @@ pub(super) fn item(ctx: &ReducerContext, item: &crate::ItemInstance) -> codec::I
         unlocked: flags.as_ref().is_some_and(|flags| flags.unlocked),
         wrapped: flags.as_ref().is_some_and(|flags| flags.wrapped_entry != 0),
         gift_creator_guid: flags.map_or(0, |flags| flags.gift_creator_guid),
+        creator_guid: ctx
+            .db
+            .game_item_text()
+            .id()
+            .find(item.item_text_id)
+            .map_or(0, |text| text.creator_guid),
         guid: item.guid,
         entry: item.entry,
         owner_guid: item.owner_guid,
