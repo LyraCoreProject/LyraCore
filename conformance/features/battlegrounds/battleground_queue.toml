@@ -18,10 +18,10 @@ symbol = "WorldSession::HandleBattlefieldStatusOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "Not yet compared field by field with battleground_queue; the implementer measures it with tier 1."
-path = "module/src/native/battleground.rs"
-symbol = "receive"
-evidence = "Scenario battleground_queue steps status_idle, join, status_waiting, leave_queue and status_left; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:527 HandleBattlefieldStatusOpcode, :82 HandleBattlemasterJoinOpcode, :361 HandleBattleFieldPortOpcode."
+description = "A queue-status request right after a join reports the queued time up to one Reference Server world tick short. vmangos reads CMSG_BATTLEFIELD_STATUS on its next session update, so the scenario recorded 2104 ms in the queue 2000 ms after the join; LyraCore answers the request when it arrives and reports 2000 ms, 4 ms past the 100 ms time tolerance."
+path = "module/src/battleground/queue.rs"
+symbol = "statuses"
+evidence = "Scenario battleground_queue step status_waiting, SMSG_BATTLEFIELD_STATUS time_2; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:527 HandleBattlefieldStatusOpcode and src/game/Server/WorldSession.cpp WorldSession::Update."
 
 [[deliberate_deviations]]
 id = "invitation_shown_after_login"
