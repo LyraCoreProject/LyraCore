@@ -2,6 +2,14 @@
   "schema_version": 1,
   "scenarios": [
     {
+      "scenario": "account_controls",
+      "behavior": "account_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "da12ee1be28654dc313af7dd9598c7330d5f57b972948050ffc498a7212225d2",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "area_updates",
       "behavior": "area_updates",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
