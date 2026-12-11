@@ -948,6 +948,14 @@
       "data": []
     },
     {
+      "scenario": "operator_commands",
+      "behavior": "operator_commands",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "56c204c234abeedf6c6cd7f900d3621713ca324309efe8c6e94dbf0b1cee087a",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "pet_debug_controls",
       "behavior": "pet_debug_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
