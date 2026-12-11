@@ -919,6 +919,12 @@ has no row, and Transfer carries it. `game_account_tutorial` (`module/src/tutori
 Account's eight tutorial words; each Shard keeps its own, so a split Realm shows a hint again on a
 Shard that never saw it dismissed.
 
+`game_account_data` and `game_character_account_data` (`module/src/account_data.rs`) hold the
+account data a client saves with CMSG_UPDATE_ACCOUNT_DATA, as the uncompressed text of each section:
+the global settings, bindings and macros (types 0, 2 and 4) per Account, the others per Character.
+Transfer carries the Character's row. Each Shard keeps its own Account row, as with the tutorial
+words.
+
 `game_chat_channel` is one Chat Channel, keyed by team and lowercase name, with the creator's
 spelling, owner, password and flags. `game_chat_channel_member` is one Channel Membership; its `id`
 is join order. `game_chat_channel_ban` holds bans, and `game_chat_channel_notice_event` is one

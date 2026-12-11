@@ -1,5 +1,5 @@
-//! What the client keeps for its Account and Character between logins: dismissed tutorial hints,
-//! the extra action bars it shows, and the ammunition it chose.
+//! What the client keeps for its Account and Character between logins: its saved account data,
+//! dismissed tutorial hints, the extra action bars it shows, and the ammunition it chose.
 
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
 use spacetimedb::ReducerContext;
@@ -15,6 +15,8 @@ pub(super) fn handles(opcode: u32) -> bool {
             | codec::CMSG_TUTORIAL_RESET_OPCODE
             | codec::CMSG_SET_ACTIONBAR_TOGGLES_OPCODE
             | codec::CMSG_SET_AMMO_OPCODE
+            | codec::CMSG_REQUEST_ACCOUNT_DATA_OPCODE
+            | codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE
     )
 }
 
@@ -46,7 +48,10 @@ pub(super) fn receive(
                 return Err("invalid action bar toggles".into());
             };
             super::available_character(ctx, guid)?;
-            crate::client_state::set_action_bars(ctx, guid, *action_bars);
+            if crate::client_state::action_bars(ctx, guid) != *action_bars {
+                crate::client_state::set_action_bars(ctx, guid, *action_bars);
+                super::logout::show_player_field_bytes(ctx, guid);
+            }
         }
         codec::CMSG_SET_AMMO_OPCODE => {
             let item = u32::from_le_bytes(body.try_into().map_err(|_| "invalid ammo choice")?);
@@ -65,6 +70,26 @@ pub(super) fn receive(
                         refusal.as_tag(),
                     ));
                 }
+            }
+        }
+        codec::CMSG_REQUEST_ACCOUNT_DATA_OPCODE => {
+            let data_type = u32::from_le_bytes(
+                body.try_into()
+                    .map_err(|_| "invalid account data request")?,
+            );
+            let data = u8::try_from(data_type)
+                .ok()
+                .map_or_else(Vec::new, |data_type| {
+                    crate::account_data::read(ctx, guid, data_type)
+                });
+            if let Some((opcode, body)) = codec::build_account_data(data_type, &data) {
+                super::send_raw_to_character(ctx, guid, opcode, body);
+            }
+        }
+        codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE => {
+            // vmangos drops a section it cannot read and keeps the World Session.
+            if let Some((data_type, data)) = codec::parse_update_account_data(body) {
+                crate::account_data::save(ctx, guid, data_type, data);
             }
         }
         _ => return Err("invalid preference opcode".into()),

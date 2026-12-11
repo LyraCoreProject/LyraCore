@@ -162,12 +162,7 @@ fn show_logging_out(
         pose = Some((entity.unit_flags, bytes_1));
     }
 
-    let own = codec::OwnLogoutBytes {
-        logging_out,
-        combo_points: crate::combo::held_points(ctx, guid).min(crate::combo::MAX_COMBO) as u8,
-        action_bars: crate::client_state::action_bars(ctx, guid),
-        highest_honor_rank: crate::honor::highest_rank(ctx, guid),
-    };
+    let own = player_field_bytes(ctx, guid, logging_out);
     let (opcode, body) = codec::build_logout_values(guid, pose, Some(own));
     super::send_raw(ctx, connection_id, opcode, body, false);
     if pose.is_some() {
@@ -175,6 +170,33 @@ fn show_logging_out(
         super::visibility::broadcast(ctx, guid, opcode, body, true);
     }
     Ok(())
+}
+
+fn player_field_bytes(
+    ctx: &ReducerContext,
+    guid: u64,
+    logging_out: bool,
+) -> codec::PlayerFieldBytes {
+    codec::PlayerFieldBytes {
+        logging_out,
+        combo_points: crate::combo::held_points(ctx, guid).min(crate::combo::MAX_COMBO) as u8,
+        action_bars: crate::client_state::action_bars(ctx, guid),
+        highest_honor_rank: crate::honor::highest_rank(ctx, guid),
+    }
+}
+
+/// Sends the Character's own client PLAYER_FIELD_BYTES, which keeps the bit of a pending logout.
+pub(super) fn show_player_field_bytes(ctx: &ReducerContext, guid: u64) {
+    let logging_out = super::world_session(ctx, guid).is_some_and(|session| {
+        ctx.db
+            .game_native_logout()
+            .connection_id()
+            .find(session.connection_id)
+            .is_some()
+    });
+    let bytes = player_field_bytes(ctx, guid, logging_out);
+    let (opcode, body) = codec::build_player_field_bytes_values(guid, bytes);
+    super::send_raw_to_character(ctx, guid, opcode, body);
 }
 
 /// Takes the Character out of the world and returns its World Session to Character selection.

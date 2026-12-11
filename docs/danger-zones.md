@@ -478,6 +478,13 @@ money.
 purse rows. An older destination refuses the new manifest, so update both Shards before moving
 active World Sessions.
 
+### Account data migration
+
+`game_account_data` and `game_character_account_data` are new tables, so World Sessions stay
+connected. `game_character_account_data` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`: an older
+destination refuses a blob that names it, so update every World Shard before you move active World
+Sessions.
+
 ### Client request migration
 
 `game_page_text` (Row Loader table of the `items` family), the Character-owned

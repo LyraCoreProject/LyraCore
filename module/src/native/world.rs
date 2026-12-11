@@ -133,6 +133,9 @@ pub(super) fn enter_character(
         if let ServerOpcodeMessage::SMSG_TUTORIAL_FLAGS(tutorials) = &mut message {
             tutorials.tutorial_data = crate::tutorial::flags(ctx, account_id);
         }
+        if let ServerOpcodeMessage::SMSG_ACCOUNT_DATA_TIMES(times) = &mut message {
+            times.data = crate::account_data::digests(ctx, guid);
+        }
         super::send(ctx, connection.connection_id, message, false)?;
     }
     for item in &items {
@@ -713,12 +716,6 @@ pub(super) fn receive(
             let mut entity = crate::helpers::live_entity(ctx, guid)?;
             entity.target_guid = selection.target.guid();
             entity.update(ctx);
-            return Ok(());
-        }
-        ClientOpcodeMessage::CMSG_REQUEST_ACCOUNT_DATA(request) => {
-            if let Some((opcode, body)) = codec::build_empty_account_data(request.data_type) {
-                super::send_raw(ctx, connection.connection_id, opcode, body, false);
-            }
             return Ok(());
         }
         _ => return Ok(()),

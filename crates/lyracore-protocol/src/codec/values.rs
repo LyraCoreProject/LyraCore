@@ -97,7 +97,7 @@ pub fn build_combo_points_values(
 pub fn build_logout_values(
     guid: u64,
     pose: Option<(u32, u32)>,
-    own: Option<OwnLogoutBytes>,
+    own: Option<PlayerFieldBytes>,
 ) -> (u16, Vec<u8>) {
     // vmangos `PLAYER_FIELD_BYTE_LOGGING_OUT`.
     const LOGGING_OUT: u8 = 0x04;
@@ -118,8 +118,12 @@ pub fn build_logout_values(
     build_values_update_raw(guid, &mask)
 }
 
-/// What PLAYER_FIELD_BYTES holds while a logout starts or is cancelled.
-pub struct OwnLogoutBytes {
+/// PLAYER_FIELD_BYTES alone, for the Character's own client.
+pub fn build_player_field_bytes_values(guid: u64, bytes: PlayerFieldBytes) -> (u16, Vec<u8>) {
+    build_logout_values(guid, None, Some(bytes))
+}
+
+pub struct PlayerFieldBytes {
     pub logging_out: bool,
     pub combo_points: u8,
     pub action_bars: u8,

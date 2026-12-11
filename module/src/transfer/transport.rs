@@ -534,6 +534,7 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_auction_hold",
     "game_buyback_item",
     "game_buyback_state",
+    "game_character_account_data",
     "game_character_away",
     "game_character_client_state",
     "game_character_honor",

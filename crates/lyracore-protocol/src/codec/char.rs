@@ -219,16 +219,6 @@ pub fn build_character_login_failed() -> SMSG_CHARACTER_LOGIN_FAILED {
     }
 }
 
-/// u32 section, u32 size 0, no zlib stream. `None` past the client's eight sections.
-pub fn build_empty_account_data(section: u32) -> Option<(u16, Vec<u8>)> {
-    const SECTIONS: u32 = 8;
-    (section < SECTIONS).then(|| {
-        let mut body = section.to_le_bytes().to_vec();
-        body.extend_from_slice(&0u32.to_le_bytes());
-        (0x020c, body)
-    })
-}
-
 /// ChrRaces.dbc CinematicSequenceID (column 16), build 5875.
 pub fn opening_cinematic(race: u8) -> Option<u32> {
     match race {
@@ -457,10 +447,10 @@ mod tests {
     #[test]
     fn empty_account_data_is_the_section_and_a_zero_size() {
         assert_eq!(
-            raw_frame(build_empty_account_data(7).unwrap()),
+            raw_frame(crate::codec::build_account_data(7, &[]).unwrap()),
             [0x00, 0x0a, 0x0c, 0x02, 7, 0, 0, 0, 0, 0, 0, 0]
         );
-        assert_eq!(build_empty_account_data(8), None);
+        assert_eq!(crate::codec::build_account_data(8, &[]), None);
     }
 
     #[test]

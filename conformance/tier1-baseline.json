@@ -10,6 +10,14 @@
       "data": []
     },
     {
+      "scenario": "account_preferences",
+      "behavior": "account_preferences",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "7f06e26345a2269b4362a372eef3294b17ae5768b1634694bd34bfdb25e3d780",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "area_updates",
       "behavior": "area_updates",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
