@@ -28,6 +28,14 @@ pub(super) fn list(
     trainer: u64,
 ) -> Result<(), Refusal> {
     let character = super::actor(ctx, guid)?;
+    if let Some(text) = crate::trainer::turn_away_text(ctx, &character, trainer) {
+        return Ok(super::send(
+            ctx,
+            connection,
+            text_menu(trainer, text),
+            false,
+        )?);
+    }
     let trainer = crate::trainer::validate_trainer_interaction(ctx, &character, trainer)?;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let trainee = crate::trainer::Trainee::load(ctx, guid);
