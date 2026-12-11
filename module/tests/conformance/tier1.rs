@@ -523,6 +523,29 @@ fn result_updates_preserve_other_scenarios_and_clear_failed_setup() -> Result<()
     Ok(())
 }
 
+fn seed_area_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    // The tavern trigger the Character stands in, and one far away on the same map. The shapes are
+    // fixture-authored.
+    for (id, x, y, z) in [
+        (4090, 2716.6, 1496.82, 236.828),
+        (743, -2000.0, -2000.0, 0.0),
+    ] {
+        shard.insert_row(
+            "game_area_trigger",
+            &[
+                ("id", &id),
+                ("map_id", &1),
+                ("x", &x),
+                ("y", &y),
+                ("z", &z),
+                ("radius", &10.0),
+            ],
+        );
+    }
+    shard.insert_row("game_tavern_area_trigger", &[("trigger_id", &4090)]);
+    Ok(())
+}
+
 fn seed_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     for statement in super::quest_world::STATEMENTS {
         shard.assert_sql(statement);
@@ -626,6 +649,8 @@ macro_rules! golden_trace_tests {
 // `conformance/workspace.py` and `lyracore_conformance::tier1_scenarios` find each tested scenario by
 // a line that starts with `fn <id>_matches_its_golden_trace(`. Keep that shape.
 golden_trace_tests! {
+    fn area_updates_matches_its_golden_trace() =
+        run_scenario("area_updates", seed_area_world, None);
     fn connection_identity_matches_its_golden_trace() =
         run_scenario("connection_identity", |_, _| Ok(()), None);
     fn taxi_single_hop_matches_its_golden_trace() =
