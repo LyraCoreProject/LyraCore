@@ -2,6 +2,9 @@
 // 258 and 469, vmangos `taxi_path_transitions` (258, 469), and the cells under the route split
 // where the Golden Trace changes zone.
 pub const STATEMENTS: &[&str] = &[
+    // The Reference Server is a PvP Realm: the landing in contested Burning Steppes flags the
+    // Character and casts Honorless Target.
+    "UPDATE game_realm SET realm_type = 1 WHERE id = 1",
     "INSERT INTO game_area (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) VALUES (10,0,0,101,64,0,2,'Duskwood'),(44,0,0,102,64,0,2,'Redridge Mountains'),(46,0,0,103,64,0,0,'Burning Steppes')",
     "INSERT INTO game_taxi_node (id,client_node_id,map_id,x,y,z,name,mount_display_horde,mount_display_alliance,own_mount_horde,own_mount_alliance,in_taxi_network) VALUES (12,12,0,-10515.4599609375,-1261.6500244140625,41.34000015258789,'Route fixture',0,6852,false,true,true)",
     "INSERT INTO game_taxi_node (id,client_node_id,map_id,x,y,z,name,mount_display_horde,mount_display_alliance,own_mount_horde,own_mount_alliance,in_taxi_network) VALUES (5,5,0,-9429.099609375,-2231.39990234375,68.6500015258789,'Route fixture',0,6852,false,true,true)",
