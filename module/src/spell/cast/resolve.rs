@@ -2779,13 +2779,13 @@ fn check_target_faction(
     if target_guid == caster.guid {
         return Ok(());
     }
-    // Inert DBC markers can name ally targets even when the spell is hostile.
-    let hits_enemy = effects
-        .iter()
-        .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && names_enemy(e.target));
-    let hits_ally = effects
-        .iter()
-        .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && helps_units(e.target));
+    // Inert DBC markers can name ally targets even when the spell is hostile. A spell of flag
+    // Auras alone, such as Unending Breath, names its targets with them, as vmangos reads every
+    // effect's target.
+    let only_flags = effects.iter().all(|e| e.kind == A_FLAG);
+    let counts = |e: &&SpellEffect| e.kind != E_DUEL && (only_flags || e.kind != A_FLAG);
+    let hits_enemy = effects.iter().filter(counts).any(|e| names_enemy(e.target));
+    let hits_ally = effects.iter().filter(counts).any(|e| helps_units(e.target));
     if !(hits_enemy || hits_ally) {
         return Ok(());
     }

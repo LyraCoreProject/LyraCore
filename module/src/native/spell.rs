@@ -368,8 +368,13 @@ fn cast_event_messages(
         return out;
     }
     if kind == SpellCastEventKind::Start {
-        let start =
-            codec::build_spell_start(row.caster_guid, row.spell_id, row.cast_time_ms, 0, ammo);
+        let start = codec::build_spell_start(
+            row.caster_guid,
+            row.spell_id,
+            row.cast_time_ms,
+            row.target_guid,
+            ammo,
+        );
         out.push((
             EventAudience::Everyone,
             message(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start))),
@@ -419,7 +424,8 @@ fn launch_messages(
         EventAudience::Everyone
     };
     if !row.is_completion {
-        let start = codec::build_spell_start(row.caster_guid, row.spell_id, 0, 0, ammo);
+        let start =
+            codec::build_spell_start(row.caster_guid, row.spell_id, 0, row.target_guid, ammo);
         out.push((
             start_audience,
             message(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start))),
