@@ -716,4 +716,6 @@ golden_trace_tests! {
         run_scenario("trainer_offers", seed_trainer_world, None);
     fn trainer_purchases_matches_its_golden_trace() =
         run_scenario("trainer_purchases", seed_trainer_world, None);
+    fn legacy_session_requests_matches_its_golden_trace() =
+        run_scenario("legacy_session_requests", |_, _| Ok(()), None);
 }
