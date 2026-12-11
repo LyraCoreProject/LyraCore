@@ -721,6 +721,23 @@ fn seed_gossip_world(shard: &Standalone, _: &wire_client::scenario::Scenario) ->
     seed_statements(shard, super::gossip_world::STATEMENTS)
 }
 
+fn seed_warrior_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    seed_transaction_world(shard, scenario)
+}
+
+fn seed_battleground_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_warrior_world(shard, scenario)?;
+    seed_statements(shard, super::battleground_world::STATEMENTS)
+}
+
 fn seed_spell_cast_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -876,4 +893,6 @@ golden_trace_tests! {
         });
     fn pvp_debug_controls_matches_its_golden_trace() =
         run_scenario("pvp_debug_controls", |_, _| Ok(()), None);
+    fn battleground_queue_matches_its_golden_trace() =
+        run_scenario("battleground_queue", seed_battleground_world, None);
 }
