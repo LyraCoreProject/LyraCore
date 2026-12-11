@@ -539,6 +539,19 @@ fn spell_7598_updates_both_melee_and_ranged_crit_fields() {
 }
 
 #[test]
+fn a_sheet_change_carries_only_the_changed_fields_and_the_ammunition() {
+    let old = ranged_sheet_stats(30, 14, 18);
+    assert!(build_sheet_change_values(1, &old, &old, None).is_none());
+    let new = ranged_sheet_stats(30, 15, 20);
+    let update = sent_raw(&build_sheet_change_values(1, &old, &new, Some(2512)).unwrap());
+    assert_eq!(update.float(idx::UNIT_MINRANGEDDAMAGE), Some(15.0));
+    assert_eq!(update.float(idx::UNIT_MAXRANGEDDAMAGE), Some(20.0));
+    assert_eq!(update.field(idx::PLAYER_AMMO_ID), Some(2512));
+    assert_eq!(update.field(idx::UNIT_RANGED_ATTACK_POWER), None);
+    assert_eq!(update.field(idx::UNIT_ATTACK_POWER), None);
+}
+
+#[test]
 fn sheet_values_carry_a_flat_wand_projection() {
     assert_sheet_values_projection(ranged_sheet_stats(0, 8, 12), (0, 8.0, 12.0));
 }
