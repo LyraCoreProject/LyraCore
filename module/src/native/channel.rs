@@ -111,6 +111,9 @@ pub(super) fn receive(
     if matches!(op, ChannelOp::Join | ChannelOp::Leave) && channel_name.is_empty() {
         return Ok(());
     }
+    if op == ChannelOp::Invite && actor.level < lyracore_shared::channel::INVITE_MIN_LEVEL {
+        return Ok(());
+    }
     let targeted = target_name.is_some();
     let target = target_name
         .as_deref()
@@ -191,10 +194,12 @@ fn roster(
         super::send_raw(ctx, connection, opcode, body, false);
         Ok(())
     } else {
-        let members = crate::channel::members_in_join_order(ctx, channel.channel_id)
+        let mut members = crate::channel::members_in_join_order(ctx, channel.channel_id)
             .into_iter()
             .map(|member| (member.character_guid, member.member_flags))
             .collect::<Vec<_>>();
+        // vmangos keeps a Channel's members in a map keyed by GUID.
+        members.sort_unstable();
         Ok(super::send(
             ctx,
             connection,

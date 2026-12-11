@@ -257,7 +257,7 @@ fn replay_features(
     super::instance::replay(ctx, guid, entry);
     super::petition::replay(ctx, guid, connection_id);
     super::chat::replay_system_messages(ctx, guid);
-    super::social::enter(ctx, account_id, guid, entry);
+    super::social::enter(ctx, connection_id, account_id, guid, entry)?;
     // A Character that arrives in its battleground sees its Battleground Raid, not its Group.
     super::battleground::enter(ctx, guid, entry);
     super::party::enter(ctx, guid, entry);

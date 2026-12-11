@@ -235,7 +235,7 @@ fn a_custom_channel_announces_names_an_owner_and_hands_ownership_on() {
     assert_eq!(first[1]["notice"], MODE_CHANGE);
     assert_eq!(first[1]["subject_guid"], 1);
     assert_eq!(first[1]["old_flags"], 0x00);
-    assert_eq!(first[1]["new_flags"], 0x03, "OWNER and MODERATOR");
+    assert_eq!(first[1]["new_flags"], 0x01, "OWNER; MODERATOR is silent");
     assert_eq!(recipients(&first[1]), [1]);
     assert_eq!(member_flags(&realm, 1), "3");
 
@@ -280,30 +280,27 @@ fn a_custom_channel_announces_names_an_owner_and_hands_ownership_on() {
         [
             (YOU_LEFT, 0, vec![1]),
             (LEFT, 1, vec![2, 4, 5]),
-            (MODE_CHANGE, 5, vec![2, 4, 5]),
-            (OWNER_CHANGED, 5, vec![2, 4, 5]),
+            (MODE_CHANGE, 2, vec![2, 4, 5]),
+            (OWNER_CHANGED, 2, vec![2, 4, 5]),
         ]
     );
-    assert_eq!(member_flags(&realm, 5), "3");
+    assert_eq!(member_flags(&realm, 2), "1", "OWNER, not MODERATOR");
 
-    realm.assert_sql(
-        "UPDATE game_chat_channel_member SET member_flags = 1 WHERE character_guid = 5",
-    );
     let succession = notices_of(&realm, || {
-        op(&realm, &actor("5"), LEAVE, "Raiders", "", HUMAN)
+        op(&realm, &actor("2"), LEAVE, "Raiders", "", HUMAN)
     });
     assert_eq!(
         succession,
         [
-            (YOU_LEFT, 0, vec![5]),
-            (LEFT, 5, vec![2, 4]),
-            (MODE_CHANGE, 2, vec![2, 4]),
-            (OWNER_CHANGED, 2, vec![2, 4]),
+            (YOU_LEFT, 0, vec![2]),
+            (LEFT, 2, vec![4, 5]),
+            (MODE_CHANGE, 4, vec![4, 5]),
+            (OWNER_CHANGED, 4, vec![4, 5]),
         ]
     );
     assert_eq!(
         realm.query_rows("SELECT owner_guid FROM game_chat_channel")[0]["owner_guid"],
-        "2"
+        "4"
     );
 }
 
