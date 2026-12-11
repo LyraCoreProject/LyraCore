@@ -348,7 +348,7 @@ fn break_flagged_auras(
     ctx: &ReducerContext,
     target_guid: u64,
     except_spell: u32,
-    breaks: fn(&crate::Spell) -> bool,
+    breaks: impl Fn(&crate::Spell) -> bool,
 ) {
     let spells = ctx.db.game_spell();
     let to_break: Vec<_> = auras_on(ctx, target_guid)
@@ -376,6 +376,25 @@ const BREAK_ON_LEAVE_WORLD: u16 = 0x10;
 const BREAK_ON_STEALTH: u16 = 0x20;
 const BREAK_ON_INVULNERABILITY: u16 = 0x40;
 const BREAK_ON_NPC_INTERACTION: u16 = 0x80;
+// `game_spell.aura_interrupt` bit 8, vmangos AURA_INTERRUPT_ACTION_CANCELS.
+const BREAK_ON_ACTION: u16 = 0x100;
+// Spell.dbc Dispel values.
+const DISPEL_STEALTH: u8 = 5;
+const DISPEL_INVISIBILITY: u8 = 6;
+
+/// vmangos `Spell::prepare`: a cast that is not triggered ends the caster's Auras that name
+/// AURA_INTERRUPT_ACTION_CANCELS, but the cast spell's own. A stealth-safe spell spares stealth
+/// Auras and one with SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE spares invisibility Auras.
+pub(crate) fn break_auras_on_action(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
+    let keeps_stealth =
+        spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_STEALTH_SAFE != 0;
+    let keeps_invisibility = spell.attributes_ex_2 & SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE != 0;
+    break_flagged_auras(ctx, caster_guid, spell.spell_id, |held| {
+        held.aura_interrupt & BREAK_ON_ACTION != 0
+            && !(keeps_stealth && held.dispel_type == DISPEL_STEALTH)
+            && !(keeps_invisibility && held.dispel_type == DISPEL_INVISIBILITY)
+    });
+}
 
 /// vmangos `AURA_INTERRUPT_INTERACTING_CANCELS`: using an NPC ends the unit's channel and the Auras
 /// that name the flag. A cast in progress runs on.

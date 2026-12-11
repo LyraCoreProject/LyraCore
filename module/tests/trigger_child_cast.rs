@@ -6,9 +6,9 @@ use lyracore_package_delta::fixture_ids::{
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_INERT, A_PERIODIC_TRIGGER, A_STEALTH, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED,
-    CAST_FLAG_STEALTH_SAFE, E_DAMAGE, E_HEAL, E_TRIGGER, M_STUN, P_MECHANIC, T_SELF, T_TARGET_ANY,
-    T_TARGET_ENEMY,
+    A_CONTROL, A_FLAG, A_INERT, A_PERIODIC_TRIGGER, A_STEALTH, CAST_FLAG_ALWAYS_HIT,
+    CAST_FLAG_CHANNELED, CAST_FLAG_STEALTH_SAFE, E_DAMAGE, E_HEAL, E_TRIGGER, M_STUN, P_MECHANIC,
+    T_SELF, T_TARGET_ANY, T_TARGET_ENEMY,
 };
 use support::{
     actor, event_rows, fence_subscription, number, subscribe_with_fence, Standalone,
@@ -220,6 +220,56 @@ fn a_stealth_safe_spells_trigger_child_cast_leaves_its_caster_stealthed() {
     cast_parent(&shard, PLAYER);
     assert!(health(&shard) > 5000, "the child heals");
     assert_eq!(auras(&shard, STEALTH), 1, "the caster stays stealthed");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_cast_ends_the_casters_auras_that_an_action_cancels_unless_it_is_stealth_safe() {
+    // `game_spell.aura_interrupt` bit 8 (ACTION_CANCELS), Spell.dbc dispel type 5 (stealth) and
+    // aura 16 (MOD_STEALTH), as Prowl carries them.
+    const ACTION_CANCELS: u16 = 0x100;
+    const DISPEL_STEALTH: u8 = 5;
+    const AURA_MOD_STEALTH: i32 = 16;
+    let shard = stage("cast-action-cancels");
+    spell(
+        &shard,
+        STEALTH,
+        &[
+            ("duration_ms", &600_000u32),
+            ("aura_interrupt", &ACTION_CANCELS),
+            ("dispel_type", &DISPEL_STEALTH),
+        ],
+    );
+    effect(
+        &shard,
+        STEALTH,
+        0,
+        &[
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_1", &AURA_MOD_STEALTH),
+        ],
+    );
+    spell(&shard, PARENT, &[("cast_flags", &CAST_FLAG_STEALTH_SAFE)]);
+    spell(&shard, CHILD, &[]);
+    trigger_effect(&shard, 0, T_SELF);
+    heal_child(&shard);
+    learn_parent(&shard);
+    shard.assert_call("debug_force_cast", &[PLAYER, &STEALTH.to_string()]);
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+
+    cast_parent(&shard, PLAYER);
+    assert_eq!(auras(&shard, STEALTH), 1, "a stealth-safe cast spares it");
+
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = 0 WHERE spell_id = {PARENT}"
+    ));
+    cast_parent(&shard, PLAYER);
+    assert_eq!(
+        auras(&shard, STEALTH),
+        0,
+        "vmangos Spell::prepare ends it at a cast that is not triggered"
+    );
 }
 
 #[test]

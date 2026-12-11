@@ -246,6 +246,10 @@ fn resolve_in_pass(
     if untriggered && hdr.cast_flags & CAST_FLAG_STEALTH_SAFE == 0 {
         break_stealth(ctx, caster_guid);
     }
+    // A cast with a cast time ended them at its start.
+    if phase == CastPhase::Start {
+        crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
+    }
 
     run_spell_effects(
         ctx,
@@ -3540,6 +3544,7 @@ pub(crate) fn begin_loaded_cast(
         completion_ms,
         crate::time::now(ctx),
     ));
+    crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
     start_global_cooldown(ctx, caster_guid, hdr, request.clock(ctx));
     crate::SpellCastEvent::insert(
         ctx,
