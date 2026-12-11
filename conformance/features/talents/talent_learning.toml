@@ -27,7 +27,7 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "Not yet compared field by field with talent_learning; the implementer measures it with tier 1."
-path = "module/src/native/trainer.rs"
-symbol = "receive"
-evidence = "Scenario talent_learning steps learn and no_point_left; vmangos d9173eca src/game/Handlers/SkillHandler.cpp:32 HandleLearnTalentOpcode."
+description = "A talent reset relays the Character's talent points and its money as two SMSG_UPDATE_OBJECT values updates, where vmangos sends one with both fields, because it builds each object's changed fields once per world update. The Module sends each change's values update when the change happens."
+path = "module/src/talent.rs"
+symbol = "do_reset_talents"
+evidence = "Tier 1 talent_learning, checkpoint reset: field_shape on field_1176 of the first values update and an extra values update. At d9173eca, Player.cpp Player::ResetTalents calls UpdateFreeTalentPoints and ModifyMoney, and Object::BuildUpdateData sends the changed fields together at the next map update."
