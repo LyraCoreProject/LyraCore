@@ -828,6 +828,12 @@ golden_trace_tests! {
         run_scenario("operator_commands", |_, _| Ok(()), None);
     fn world_controls_matches_its_golden_trace() =
         run_scenario("world_controls", |_, _| Ok(()), None);
+    fn character_management_matches_its_golden_trace() =
+        run_scenario("character_management", |shard, _| {
+            // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
+            shard.assert_call("debug_seed_warrior_forms", &[]);
+            Ok(())
+        }, None);
     fn world_entry_matches_its_golden_trace() =
         run_multi_scenario("world_entry", |shard, _| {
             // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
