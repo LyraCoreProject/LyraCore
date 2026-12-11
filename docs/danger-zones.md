@@ -1892,6 +1892,13 @@ no hostile spell ends an Aura that a hostile action cancels. Teleport spells suc
 Teleports keep their `E_SCRIPTED` effect and move no one until the reimport gives them
 `E_TELEPORT_UNITS`.
 
+### Profession skill effect reimport
+
+Spell.dbc effect 118 now imports as `E_SKILL` (0x39), where it imported as `E_SCRIPTED`. Until a
+`spell` reimport, learning a profession rank spell outside a trainer, such as through a quest reward
+or a debug learn, gives no skill and teaches none of its spells. A trainer purchase is unaffected. No
+table changes, so World Sessions stay connected.
+
 ## 2. Tooling gotchas
 
 - **`spacetime sql`:** no `ORDER BY`, no `IN` or subqueries, no `Timestamp` or `Identity`

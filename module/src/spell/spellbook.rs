@@ -112,6 +112,11 @@ pub(crate) fn learn_talent_rank(ctx: &ReducerContext, guid: u64, spell_id: u32) 
 }
 
 fn learn(ctx: &ReducerContext, guid: u64, spell_id: u32, start: SkillStart) {
+    // vmangos `Player::AddSpell` sets a profession rank spell's skill, whose spells the client
+    // learns before the rank spell itself.
+    if !knows_spell(ctx, guid, spell_id) {
+        crate::skill::learn_spell_skill(ctx, guid, spell_id);
+    }
     if let Some(change) = record(ctx, guid, spell_id, start) {
         cast_learned_passive(ctx, guid, spell_id, &change);
     }

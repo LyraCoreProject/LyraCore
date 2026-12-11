@@ -162,6 +162,9 @@ effect_kinds! {
     // Spell.dbc effect 5 with TARGET_LOCATION_DATABASE (17) as target B: the target goes to the
     // spell's `game_spell_target_position` row.
     E_TELEPORT_UNITS => TeleportUnits = 0x38,
+    // Spell.dbc effect 118: p0 is the skill line a Character who learns the spell gets, and the
+    // points are the step, so the skill's maximum is 75 per step. A cast does nothing.
+    E_SKILL => Skill = 0x39,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -381,6 +384,7 @@ mod tests {
         assert_eq!(E_PLACE_TRAP, 0x36);
         assert_eq!(E_REPUTATION, 0x37);
         assert_eq!(E_TELEPORT_UNITS, 0x38);
+        assert_eq!(E_SKILL, 0x39);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

@@ -70,6 +70,8 @@ mod reputation_world;
 mod rolls;
 #[path = "conformance/skill_unlearning.rs"]
 mod skill_unlearning;
+#[path = "../../conformance/support/skill_world.rs"]
+mod skill_world;
 #[path = "conformance/skills.rs"]
 mod skills;
 #[path = "../../conformance/support/social_world.rs"]

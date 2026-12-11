@@ -61,7 +61,7 @@ use lyracore_shared::spell::taxonomy::{
     E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
     E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_PLACE_TRAP, E_POWER_BURN,
     E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
-    E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
+    E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SKILL, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
     E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_TELEPORT_UNITS,
     E_THREAT, E_TRIGGER, E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN,
     PERIODIC_PERCENT_OF_MAX, P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY,
@@ -493,6 +493,7 @@ fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
         E_SEND_EVENT | E_KNOCK_BACK | E_QUEST_COMPLETE | E_REPUTATION => (misc as i32, P_RAW),
         // The LockType.dbc id of the locks it opens.
         E_OPEN_LOCK => (misc as i32, P_RAW),
+        E_SKILL => (misc as i32, P_SKILL_LINE),
         _ => (0, P_NONE),
     }
 }
@@ -1793,6 +1794,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_THREAT => "E_THREAT",
         E_KNOCK_BACK => "E_KNOCK_BACK",
         E_REPUTATION => "E_REPUTATION",
+        E_SKILL => "E_SKILL",
         E_NEXT_SWING => "E_NEXT_SWING",
         E_WEAPON_STRIKE => "E_WEAPON_STRIKE",
         E_SET_STANCE => "E_SET_STANCE",
@@ -5275,6 +5277,28 @@ pub(crate) mod tests {
         assert_eq!(instant_effect_to_kind(112), E_SCRIPTED);
         assert_eq!(instant_effect_to_kind(109), E_REVIVE_PET);
         assert_eq!(instant_effect_to_kind(102), E_DISMISS_PET);
+    }
+
+    #[test]
+    fn a_profession_rank_spell_keeps_its_skill_line_and_step() {
+        // Mining 2575: open lock, then Spell.dbc effect 118 for Mining at step 1.
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 2575,
+            effect: [33, 118, 0],
+            effect_base_points: [-1, 0, 0],
+            effect_misc_value: [3, 186, 0],
+            implicit_target_a: [23, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let skill: Vec<_> = rows
+            .effects
+            .iter()
+            .filter(|e| e.kind == E_SKILL)
+            .map(|e| (e.spell_id, e.effect_index, e.p0, e.p0_kind, e.base_points))
+            .collect();
+        assert_eq!(skill, [(2575, 1, 186, P_SKILL_LINE, 1)]);
     }
 
     #[test]

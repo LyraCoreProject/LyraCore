@@ -645,3 +645,10 @@ item templates, elixir spells 2367 and 3593, and the night elf hunter's start po
 spells, action buttons and level stats. Names are fixture-authored, except Linen Cloth, which the
 Auction House search names. Auctioneers 8670 and 8719 carry fixture health and combat values,
 because no scenario fights them.
+## Skill unlearning data
+
+Tier 1 seeds `skill_unlearning` from `support/skill_world.rs`: Mining's rank spell 2575 with its
+Spell.dbc effect 118, its four SkillLineAbility rows and its SkillRaceClassInfo row. Numeric values
+come from the read-only World Source snapshot at database commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70` and the 1.12 client DBCs, converted as the importer
+converts them. The spell name is fixture-authored, and only the effect the scenario uses is seeded.
