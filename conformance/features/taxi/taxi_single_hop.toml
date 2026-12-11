@@ -142,7 +142,7 @@ symbol = "WeatherState"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Weather.cpp"
 
 [[known_gaps]]
-description = "The Tier 1 reconnect fixture is sparse: it lacks the Human Spirit passive 20598, the hostile creature 478 beside the saved flight position, the gear stats and the explored zones of the recorded Character. So Spirit, damage, armor, defense percentages, XP and explored-zone fields differ, the login lacks the combat flag (field 46), attack-stop 0x0144 and the later combat clear, and the player's bounding radius and combat reach are absent. The imported-world audit on 8f0e832f (harness 004d8d7) matches Golden on the combat flag, the attack-stop and Spirit 21. A scenario author supplies these inputs."
+description = "The Tier 1 reconnect fixture is sparse: it lacks the Human Spirit passive 20598, the hostile creature 478 beside the saved flight position, the gear stats and the explored zones of the recorded Character. So Spirit, damage, armor, defense percentages, XP and explored-zone fields differ, and the login lacks the combat flag (field 46), attack-stop 0x0144 and the later combat clear. The imported-world audit on 8f0e832f (harness 004d8d7) matches Golden on the combat flag, the attack-stop and Spirit 21. A scenario author supplies these inputs."
 path = "module/tests/conformance/tier1.rs"
 symbol = "taxi_single_hop__reconnect_matches_its_golden_trace"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/CharacterHandler.cpp"
