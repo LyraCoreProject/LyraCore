@@ -68,3 +68,7 @@ pub const QUERIES: &[&str] = &[
     "DELETE FROM game_gameobject_template WHERE entry = 1731",
     "INSERT INTO game_gameobject_template (entry,type_id,display_id,name,data0,data1,gather_skill_line,respawn_secs,gather_gray,lock_id,size,money_min,money_max) VALUES (1731,3,310,'Fixture gameobject 1731',38,1502,0,0,0,0,0.5,0,0)",
 ];
+pub const ZONELESS_START: &[&str] = &[
+    "DELETE FROM game_start_position WHERE race_class = 257",
+    "INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (257,1,1,0,0,-8949.95,-132.493,83.5312,0.0,49)",
+];
