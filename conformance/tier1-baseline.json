@@ -1503,6 +1503,87 @@
       ]
     },
     {
+      "scenario": "reputation_gain",
+      "behavior": "reputation_gain",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "cff518b4bce7f2d1c070a169317bf5aa0a9dfcc1644d1a11d3a9e7dc0a708cbb",
+      "rule": [],
+      "data": [
+        {
+          "rule": "world_text_392_details",
+          "checkpoint": "at_level",
+          "stream": {
+            "kind": "reply",
+            "id": "at_level"
+          },
+          "opcode": 392,
+          "field_path": [
+            "details"
+          ]
+        },
+        {
+          "rule": "world_text_392_details",
+          "checkpoint": "below_level",
+          "stream": {
+            "kind": "reply",
+            "id": "below_level"
+          },
+          "opcode": 392,
+          "field_path": [
+            "details"
+          ]
+        },
+        {
+          "rule": "world_text_392_objectives",
+          "checkpoint": "at_level",
+          "stream": {
+            "kind": "reply",
+            "id": "at_level"
+          },
+          "opcode": 392,
+          "field_path": [
+            "objectives"
+          ]
+        },
+        {
+          "rule": "world_text_392_objectives",
+          "checkpoint": "below_level",
+          "stream": {
+            "kind": "reply",
+            "id": "below_level"
+          },
+          "opcode": 392,
+          "field_path": [
+            "objectives"
+          ]
+        },
+        {
+          "rule": "world_text_392_title",
+          "checkpoint": "at_level",
+          "stream": {
+            "kind": "reply",
+            "id": "at_level"
+          },
+          "opcode": 392,
+          "field_path": [
+            "title"
+          ]
+        },
+        {
+          "rule": "world_text_392_title",
+          "checkpoint": "below_level",
+          "stream": {
+            "kind": "reply",
+            "id": "below_level"
+          },
+          "opcode": 392,
+          "field_path": [
+            "title"
+          ]
+        }
+      ]
+    },
+    {
       "scenario": "spell_cast_channel",
       "behavior": "spell_cast_kinds",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
