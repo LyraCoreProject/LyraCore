@@ -679,8 +679,8 @@ fn seed_area_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> R
     Ok(())
 }
 
-/// The camera Eye of Azora, and the explorable area under the Character on map 449. The area's bit
-/// and level are fixture values.
+/// The camera Eye of Azora, and the area under the Character on map 449. The area has bit 0 and no
+/// level, as the Reference Server's awards show.
 fn seed_cinematic_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     shard.insert_row(
         "game_gameobject_template",
@@ -697,8 +697,7 @@ fn seed_cinematic_world(shard: &Standalone, _: &wire_client::scenario::Scenario)
         &[
             ("id", &2918),
             ("map_id", &449),
-            ("area_bit", &100),
-            ("exploration_level", &1),
+            ("area_bit", &0),
             ("name", &"Fixture cinematic area"),
         ],
     );
