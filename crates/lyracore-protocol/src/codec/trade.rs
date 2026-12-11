@@ -20,6 +20,8 @@ pub fn build_trade_event(kind: u8, other_guid: u64, payload: &str) -> Option<Ser
         kind::WRONG_FACTION => Some(SMSG_TRADE_STATUS::WrongFaction),
         kind::YOU_DEAD => Some(SMSG_TRADE_STATUS::YouDead),
         kind::TARGET_DEAD => Some(SMSG_TRADE_STATUS::TargetDead),
+        kind::YOU_STUNNED => Some(SMSG_TRADE_STATUS::YouStunned),
+        kind::TARGET_STUNNED => Some(SMSG_TRADE_STATUS::TargetStunned),
         kind::IGNORE_YOU => Some(SMSG_TRADE_STATUS::IgnoreYou),
         kind::TRADE_ACCEPT => Some(SMSG_TRADE_STATUS::TradeAccept),
         kind::BACK_TO_TRADE => Some(SMSG_TRADE_STATUS::BackToTrade),

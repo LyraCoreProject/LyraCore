@@ -191,15 +191,30 @@ pub(crate) fn gate_refusal_kind(denied: PlayerInteractionDenied) -> u8 {
     }
 }
 
+/// Which of the two Characters holds a stun Aura.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Stunned {
+    actor: bool,
+    target: bool,
+}
+
 pub(crate) fn initiate_verdict(
     gate: Result<(), PlayerInteractionDenied>,
+    stunned: Stunned,
     target_ignores_initiator: bool,
     friendly: bool,
     initiator_busy: bool,
     target_busy: bool,
 ) -> Result<(), u8> {
+    // vmangos `HandleInitiateTradeOpcode` checks the initiator's death, then its stun.
+    if stunned.actor && gate != Err(PlayerInteractionDenied::ActorDead) {
+        return Err(event_kind::YOU_STUNNED);
+    }
     if let Err(denied) = gate {
         return Err(gate_refusal_kind(denied));
+    }
+    if stunned.target {
+        return Err(event_kind::TARGET_STUNNED);
     }
     if target_ignores_initiator {
         return Err(event_kind::IGNORE_YOU);
@@ -218,10 +233,6 @@ pub(crate) fn apply_initiate_trade(
     actor: WorldEntity,
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    if target_guid == actor.guid {
-        push_trade_event(ctx, actor.guid, event_kind::NO_TARGET, target_guid);
-        return Ok(());
-    }
     let target = crate::helpers::acting_entity_by_guid(ctx, target_guid);
     let friendly = ctx.db.game_faction_template().count() == 0
         || target.as_ref().is_none_or(|t| {
@@ -240,10 +251,15 @@ pub(crate) fn apply_initiate_trade(
             |unit| crate::world::position(ctx, unit),
             |unit| crate::taxi::is_in_flight(ctx, unit.guid),
         ),
+        Stunned {
+            actor: crate::spell::holds_stun_aura(ctx, actor.guid),
+            target: crate::spell::holds_stun_aura(ctx, target_guid),
+        },
         target_ignores_initiator,
         friendly,
         session_involving(ctx, actor.guid).is_some(),
-        session_involving(ctx, target_guid).is_some(),
+        // A Character cannot trade itself: it is its own busy partner.
+        target_guid == actor.guid || session_involving(ctx, target_guid).is_some(),
     );
     match verdict {
         Err(kind) => push_trade_event(ctx, actor.guid, kind, target_guid),
@@ -762,7 +778,19 @@ fn deliver_item(
         .entry()
         .find(inst.entry)
         .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
+    let left = crate::items::top_up_partial_stacks(
+        ctx,
+        recipient.guid,
+        &tmpl,
+        inst.random_property_id,
+        inst.stack_count,
+    );
+    // Only a stack that cannot merge carries spent charges, flags or an enchantment.
+    if left == 0 {
+        return Ok(());
+    }
     let snapshot = crate::items::ItemSnapshot {
+        stack_count: left,
         dynflags: leaving
             .dynflags
             .map(|flags| flags.given_by(inst.owner_guid)),
@@ -1157,63 +1185,90 @@ mod tests {
     fn initiate_verdict_names_each_refusal_and_holds_the_check_order() {
         use PlayerInteractionDenied as D;
         let ok: Result<(), D> = Ok(());
-
-        assert_eq!(initiate_verdict(ok, false, true, false, false), Ok(()));
+        let none = Stunned::default();
 
         assert_eq!(
-            initiate_verdict(Err(D::ActorDead), false, true, false, false),
+            initiate_verdict(ok, none, false, true, false, false),
+            Ok(())
+        );
+
+        assert_eq!(
+            initiate_verdict(Err(D::ActorDead), none, false, true, false, false),
             Err(event_kind::YOU_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::NoTarget), false, true, false, false),
+            initiate_verdict(Err(D::NoTarget), none, false, true, false, false),
             Err(event_kind::NO_TARGET)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetNotPlayer), false, true, false, false),
+            initiate_verdict(Err(D::TargetNotPlayer), none, false, true, false, false),
             Err(event_kind::NO_TARGET)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetDead), false, true, false, false),
+            initiate_verdict(Err(D::TargetDead), none, false, true, false, false),
             Err(event_kind::TARGET_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::DifferentPartition), false, true, false, false),
+            initiate_verdict(Err(D::DifferentPartition), none, false, true, false, false),
             Err(event_kind::TARGET_TO_FAR)
         );
         assert_eq!(
-            initiate_verdict(Err(D::OutOfRange), false, true, false, false),
+            initiate_verdict(Err(D::OutOfRange), none, false, true, false, false),
             Err(event_kind::TARGET_TO_FAR)
         );
 
         assert_eq!(
-            initiate_verdict(ok, true, true, false, false),
+            initiate_verdict(ok, none, true, true, false, false),
             Err(event_kind::IGNORE_YOU)
         );
 
         assert_eq!(
-            initiate_verdict(ok, false, false, false, false),
+            initiate_verdict(ok, none, false, false, false, false),
             Err(event_kind::WRONG_FACTION)
         );
         assert_eq!(
-            initiate_verdict(ok, false, true, true, false),
+            initiate_verdict(ok, none, false, true, true, false),
             Err(event_kind::BUSY)
         );
         assert_eq!(
-            initiate_verdict(ok, false, true, false, true),
+            initiate_verdict(ok, none, false, true, false, true),
             Err(event_kind::BUSY)
         );
 
         assert_eq!(
-            initiate_verdict(Err(D::ActorDead), true, false, true, true),
+            initiate_verdict(Err(D::ActorDead), none, true, false, true, true),
             Err(event_kind::YOU_DEAD)
         );
         assert_eq!(
-            initiate_verdict(ok, true, false, true, true),
+            initiate_verdict(ok, none, true, false, true, true),
             Err(event_kind::IGNORE_YOU)
         );
         assert_eq!(
-            initiate_verdict(ok, false, false, true, true),
+            initiate_verdict(ok, none, false, false, true, true),
             Err(event_kind::WRONG_FACTION)
+        );
+
+        let (actor_stunned, target_stunned) = (
+            Stunned {
+                actor: true,
+                target: false,
+            },
+            Stunned {
+                actor: false,
+                target: true,
+            },
+        );
+        assert_eq!(
+            initiate_verdict(ok, actor_stunned, false, true, false, false),
+            Err(event_kind::YOU_STUNNED)
+        );
+        assert_eq!(
+            initiate_verdict(Err(D::ActorDead), actor_stunned, false, true, false, false),
+            Err(event_kind::YOU_DEAD)
+        );
+        assert_eq!(
+            initiate_verdict(ok, target_stunned, false, true, false, false),
+            Err(event_kind::TARGET_STUNNED)
         );
     }
 }
