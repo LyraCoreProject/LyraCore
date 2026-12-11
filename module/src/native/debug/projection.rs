@@ -209,13 +209,21 @@ fn entity_projection(
         let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
         crate::modifiers::resistance_values(ctx, &entity, &auras)
     });
+    // What `PetReplay::send` sets after the CREATE: a pet's own fields and the owner's link to
+    // its pet or charm.
+    let mut replayed = native::pet::replay_of(ctx, &entity)
+        .map(|replay| replay.unit_values(ctx, viewer))
+        .unwrap_or_default();
+    if viewer == guid {
+        replayed.extend(native::pet::owner_link(ctx, viewer));
+    }
     let (body, extra) = encoded(
         ctx,
         connection_id,
         guid,
         full,
         &(
-            &view,
+            (&view, &replayed),
             view.scale_x.to_bits(),
             &items,
             &buyback,
@@ -253,7 +261,7 @@ fn entity_projection(
             if let Some(bytes) = field_bytes {
                 codec::set_create_player_field_bytes(&mut create, bytes);
             }
-            let extra = stats.as_ref().map(|stats| {
+            let sheet_extra = stats.as_ref().map(|stats| {
                 let mut sheet = codec::update_mask::UpdateMaskValues::new();
                 codec::set_sheet_stats(&mut sheet, stats);
                 if let Some(words) = &explored {
@@ -275,9 +283,29 @@ fn entity_projection(
                         .set_u32(idx::PLAYER_FIELD_BUYBACK_PRICE_1 + index, price)
                         .set_u32(idx::PLAYER_FIELD_BUYBACK_TIMESTAMP_1 + index, timestamp);
                 }
-                codec::UpdateObject::new()
-                    .values(guid, &sheet)
-                    .values(guid, &buyback_fields)
+                [sheet, buyback_fields]
+            });
+            let mut replay_fields = codec::update_mask::UpdateMaskValues::new();
+            for (_, body) in &replayed {
+                for update in codec::values_mask::parse_values_updates(body) {
+                    if update.guid == guid {
+                        for (index, value) in update.fields {
+                            replay_fields.set_u32(index, value);
+                        }
+                    }
+                }
+            }
+            let blocks: Vec<_> = sheet_extra
+                .into_iter()
+                .flatten()
+                .chain((!replay_fields.is_empty()).then_some(replay_fields))
+                .collect();
+            let extra = (!blocks.is_empty()).then(|| {
+                blocks
+                    .iter()
+                    .fold(codec::UpdateObject::new(), |update, fields| {
+                        update.values(guid, fields)
+                    })
                     .packet()
                     .body
             });
