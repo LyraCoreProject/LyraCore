@@ -552,19 +552,15 @@ fn subgroup_targets(
     let owner = Some(caster.owner_guid)
         .filter(|&guid| guid != 0)
         .and_then(|guid| entities.guid().find(guid));
-    let center = match &owner {
-        Some(owner) => Some(owner.clone()).filter(|owner| owner.is_player()),
-        None if caster.is_player() => {
-            if selected.is_player() {
-                Some(selected.clone())
-            } else if crate::creatures::pet_power::is_character_pet(selected) {
-                entities.guid().find(selected.owner_guid)
-            } else {
-                None
-            }
+    let center_guid = match &owner {
+        Some(owner) if owner.is_player() => Some(owner.guid),
+        None if caster.is_player() && selected.is_player() => Some(selected.guid),
+        None if caster.is_player() && crate::creatures::pet_power::is_character_pet(selected) => {
+            Some(selected.owner_guid)
         }
-        None => None,
+        _ => None,
     };
+    let center = center_guid.and_then(|guid| entities.guid().find(guid));
     let within = |from: &WorldEntity, unit: &WorldEntity| {
         crate::helpers::in_same_partition(unit, from.map_id, from.instance_id)
             && crate::world::distance_sq(ctx, from, unit) <= area.radius * area.radius
