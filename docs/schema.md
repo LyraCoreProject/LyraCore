@@ -1297,7 +1297,10 @@ current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
 - A party Aura reaches the living members of the owner's Subgroup within the effect radius, and
   their pets. It skips a dead member, a member in a Duel with someone else, an unfriendly one, and
   a PvP-flagged one when the caster is not flagged; a skipped member's pet is skipped too. With no
-  Group it reaches the owner and the caster's pet.
+  Group it reaches the owner and the caster's pet. The party Aura of a caster that no Character
+  owns reaches the living units of the caster's faction template within the radius, its owner and
+  its pet, as vmangos `AREA_AURA_CREATURE_GROUP` does for a creature without a creature group, and
+  its copies skip the Subgroup check.
 - A pet Aura reaches only its caster's owner.
 - A party Aura member gets the highest rank at most ten levels above their own
   (`SelectAuraRankForLevel`). The caster's rank passes on the caster's amount; a lower rank takes

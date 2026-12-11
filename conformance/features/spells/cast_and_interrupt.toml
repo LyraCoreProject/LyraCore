@@ -1550,10 +1550,10 @@ symbol = "hit_of"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage (L897-L905) passes spell->m_triggeredByParentSpellInfo->Id as the except argument, which the Spell keeps until it lands. hit_of reads the raising Spell from TriggerLink, which keeps it only for the request that fired the Proc. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, named by an aura 42 effect, with speed above 0 and effect 2, 17, 31, 58 or 121."
 
 [[known_gaps]]
-description = "A creature's own party area Aura reaches no other unit. vmangos gives it to the creature's group, or to the units of its faction when it has none, within the radius."
+description = "A creature's party area Aura reaches the units of its faction template within the radius even when the creature belongs to a creature group, because the importer leaves creature groups out. vmangos gives a grouped creature's Aura only to the members of its group in range."
 path = "module/src/spell/area_aura.rs"
-symbol = "gains"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp AreaAura::AreaAura makes a party Aura AREA_AURA_CREATURE_GROUP when its unit is not owned by a Character, and AreaAura::Update searches AnyCreatureGroupMembersInObjectRangeCheck or AnySameFactionUnitInObjectRangeCheck. The Module has no creature groups."
+symbol = "same_faction_units"
+evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp AreaAura::Update (708-724) searches AnyCreatureGroupMembersInObjectRangeCheck when GetCreatureGroup() is set and AnySameFactionUnitInObjectRangeCheck otherwise. importer/src/world_import_creatures.rs records each creature_groups row as a creatures.formation finding and imports no group."
 
 [[known_gaps]]
 description = "A party or pet area Aura copy lands or goes at the next Aura pass, up to a second late, its radius is measured between unit centers and no SPELLMOD_RADIUS modifier widens it. A periodic copy, such as a Tranquility or Healing Stream Totem heal, ticks one period after it lands. vmangos runs AreaAura::Update on every unit update, adds both units' bounding radii, applies the caster's radius modifiers and keeps each copy's tick in step with the caster's."
