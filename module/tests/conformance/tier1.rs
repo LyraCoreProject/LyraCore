@@ -630,10 +630,14 @@ fn seed_character_management_world(
     // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
     shard.assert_call("debug_seed_warrior_forms", &[]);
     // The Character logs out in Champions' Hall, and the list names its zone.
-    shard.assert_sql(
-        "INSERT INTO game_area \
-         (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) \
-         VALUES (2918,449,0,-1,0,0,0,'Champions Hall')",
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &2918),
+            ("map_id", &449),
+            ("area_bit", &-1),
+            ("name", &"Champions Hall"),
+        ],
     );
     let cell = (
         lyracore_shared::terrain::cell_index(16500.0).context("the hall's cell column")?,
