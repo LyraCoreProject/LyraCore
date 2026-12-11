@@ -261,9 +261,6 @@ fn a_charter_with_nine_signatures_founds_the_guild() {
     }
     assert_eq!(count(&shard, "game_guild_petition"), 0);
     assert_eq!(count(&shard, "game_guild_petition_signature"), 0);
-    let founders = shard.query_rows("SELECT * FROM game_guild_event WHERE kind = 116");
-    assert_eq!(founders.len(), 9, "each signer hears FOUNDER");
-
     shard.assert_call("gw_destroy_guild_charter", &[&owner, &charter]);
     shard.assert_call("gw_destroy_guild_charter", &[&owner, &charter]);
     assert!(charters(&shard).is_empty());

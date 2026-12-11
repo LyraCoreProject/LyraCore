@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn guild_values_carry_only_the_guild_id_and_rank() {
-        let (opcode, body) = build_guild_values(0x0102, 7, 3);
+        let (opcode, body) = build_guild_values(0x0102, Some(7), Some(3));
         assert_eq!(opcode, 0x00A9);
         let updates = crate::codec::values_mask::parse_values_updates(&body);
         assert_eq!(updates.len(), 1);

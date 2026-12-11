@@ -904,6 +904,7 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
             event.kind,
             event_kind::ROSTER_REFRESH
                 | event_kind::ROSTER_TO_ACTOR
+                | event_kind::TABARD_CHANGED
                 | event_kind::INVITE
                 | event_kind::DECLINE
         )
@@ -922,7 +923,7 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
             event.kind,
             event_kind::ROSTER_REFRESH | event_kind::ROSTER_TO_ACTOR
         ) {
-            if event.kind == event_kind::ROSTER_REFRESH {
+            if event.kind == event_kind::ROSTER_REFRESH && guid == event.subject_guid {
                 if let Some(guild) = super::guild::view(ctx, event.guild_id) {
                     let packet = super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(
                         Box::new(codec::build_guild_query_response(&guild)),
@@ -937,6 +938,13 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
                     let packet = super::bounded(packet);
                     packets.push((packet.opcode, packet.body));
                 }
+            }
+        } else if event.kind == event_kind::TABARD_CHANGED {
+            if let Some(guild) = super::guild::view(ctx, event.guild_id) {
+                let packet = super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(
+                    Box::new(codec::build_guild_query_response(&guild)),
+                ));
+                packets.push((packet.opcode, packet.body));
             }
         } else if event.kind == event_kind::INVITE {
             let packet = super::bounded(ServerOpcodeMessage::SMSG_GUILD_INVITE(Box::new(

@@ -64,10 +64,19 @@ pub fn build_values_update_raw(guid: u64, mask: &UpdateMaskValues) -> (u16, Vec<
     (packet.opcode, packet.body)
 }
 
-pub fn build_guild_values(guid: u64, guild_id: u32, rank_id: u32) -> (u16, Vec<u8>) {
+/// Each field is `None` when it did not change; vmangos sends only changed values.
+pub fn build_guild_values(
+    guid: u64,
+    guild_id: Option<u32>,
+    rank_id: Option<u32>,
+) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
-    mask.set_u32(idx::PLAYER_GUILDID, guild_id);
-    mask.set_u32(idx::PLAYER_GUILDRANK, rank_id);
+    if let Some(guild_id) = guild_id {
+        mask.set_u32(idx::PLAYER_GUILDID, guild_id);
+    }
+    if let Some(rank_id) = rank_id {
+        mask.set_u32(idx::PLAYER_GUILDRANK, rank_id);
+    }
     build_values_update_raw(guid, &mask)
 }
 
