@@ -50,6 +50,14 @@
       "data": []
     },
     {
+      "scenario": "character_presence",
+      "behavior": "character_presence",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "aa9d4d97afb4c185cd3e16e8326c7268003e3a0cf9561d4b7a34a83b9988f27d",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "connection_identity",
       "behavior": "connection_identity",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
