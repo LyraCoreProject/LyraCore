@@ -1206,7 +1206,10 @@ pub(crate) fn aura_points(
     } else {
         points
     };
-    if matches!(e.kind, A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_ABSORB) {
+    // vmangos `Aura::HandleAuraModTotalHealthPercentRegen` adds no healing bonus to a percent heal.
+    let percent_heal = e.kind == A_PERIODIC_HEAL
+        && e.p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
+    if matches!(e.kind, A_PERIODIC_DAMAGE | A_PERIODIC_HEAL | A_ABSORB) && !percent_heal {
         let power = if e.kind == A_PERIODIC_HEAL {
             healing_power(ctx, caster_guid, hdr.school_mask)
         } else {

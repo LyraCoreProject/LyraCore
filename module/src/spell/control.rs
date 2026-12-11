@@ -816,6 +816,7 @@ const EFFECT_INTERRUPT_CAST: i32 = 68;
 const EFFECT_SUMMON_PLAYER: i32 = 85;
 const EFFECT_ATTACK_ME: i32 = 114;
 const AURA_PERIODIC_HEAL: i32 = 8;
+const AURA_OBS_MOD_HEALTH: i32 = 20;
 const AURA_MOD_TAUNT: i32 = 11;
 const AURA_MOD_STEALTH: i32 = 16;
 const AURA_MOD_INVISIBILITY: i32 = 18;
@@ -847,6 +848,9 @@ fn source_effect(kind: u8) -> Option<i32> {
 pub(super) fn source_aura(kind: u8, p1: i32) -> Option<i32> {
     match kind {
         A_CONTROL | A_FLAG | A_IMMUNITY => Some(p1 & SOURCE_AURA_MASK),
+        A_PERIODIC_HEAL if p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX => {
+            Some(AURA_OBS_MOD_HEALTH)
+        }
         A_PERIODIC_HEAL => Some(AURA_PERIODIC_HEAL),
         A_PERIODIC_DAMAGE if p1 > 0 => Some(AURA_PERIODIC_LEECH),
         A_STEALTH => Some(AURA_MOD_STEALTH),
@@ -1677,6 +1681,8 @@ mod tests {
         assert_eq!(source_aura(super::A_IMMUNITY, 38 | 0x100), Some(38));
         assert_eq!(source_aura(super::A_PERIODIC_DAMAGE, 100), Some(53));
         assert_eq!(source_aura(super::A_PERIODIC_DAMAGE, 0), None);
+        assert_eq!(source_aura(super::A_PERIODIC_HEAL, 0), Some(8));
+        assert_eq!(source_aura(super::A_PERIODIC_HEAL, 1), Some(20));
         assert_eq!(source_aura(super::A_TRANSFORM, 0), Some(56));
         assert_eq!(source_aura(super::A_PERIODIC_ENERGIZE, 0), None);
     }

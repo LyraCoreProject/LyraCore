@@ -5,7 +5,7 @@ use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
     A_ABSORB, A_INERT, A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_TRIGGER, A_PROC_TRIGGER,
     CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE,
-    P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
+    PERIODIC_PERCENT_OF_MAX, P_SCHOOL_MASK, T_SELF, T_TARGET_ENEMY,
 };
 use lyracore_shared::spell_custom::CHAN_NO_DIST_LIMIT;
 use support::{
@@ -31,6 +31,7 @@ const LONG_DOT: u32 = 5_153_513;
 const CHANNEL_TRIGGER: u32 = 5_153_514;
 const PROC_STRIKE_PROC: u32 = 5_153_515;
 const PROC_STRIKE: u32 = 5_153_516;
+const FOOD: u32 = 5_153_517;
 const STRIKE_DAMAGE: i32 = 25;
 // AURA_INTERRUPT_DAMAGE_CANCELS, kept in `aura_interrupt` bit 0.
 const BREAKS_ON_DAMAGE: u16 = 0x1;
@@ -72,6 +73,8 @@ const ALL_SCHOOLS: i32 = 127;
 const INTERRUPT: u8 = 3;
 /// `SpellCastEventKind::PeriodicLog`.
 const PERIODIC_LOG: u8 = 6;
+/// `SpellCastEventKind::PercentPeriodicLog`, the log of an aura 20 or 21 tick.
+const PERCENT_PERIODIC_LOG: u8 = 9;
 /// `SpellCastEventKind::LeechLog`, the damage log of a leech tick.
 const LEECH_LOG: u8 = 7;
 const CHARACTER_FACTION: u32 = 9_301;
@@ -103,6 +106,27 @@ fn a_heal_over_time_aura_heals_the_tick_due_at_its_end_between_aura_passes() {
     cast(&shard, CHARACTER, HOT, CHARACTER);
 
     assert_ticks(&shard, &logs, HOT, CHARACTER);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_food_aura_heals_a_percent_of_maximum_health_each_tick() {
+    let (shard, _) = stage("periodic-percent-heal");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = {} WHERE guid = {CHARACTER}",
+        HEALTH / 2
+    ));
+    let percent: &[Field] = &[("p_1", &PERIODIC_PERCENT_OF_MAX)];
+    periodic_spell(&shard, FOOD, 0, A_PERIODIC_HEAL, T_SELF, percent);
+    let logs = spell_events(&shard, FOOD, PERCENT_PERIODIC_LOG);
+
+    cast(&shard, CHARACTER, FOOD, CHARACTER);
+
+    assert_ticks(&shard, &logs, FOOD, CHARACTER);
+    // vmangos `Aura::PeriodicTick`: SPELL_AURA_OBS_MOD_HEALTH heals GetMaxHealth() * amount / 100.
+    for tick in event_rows(&logs, "game_spell_cast_event_live") {
+        assert_eq!(number::<u32>(&tick, "healed"), HEALTH * TICK as u32 / 100);
+    }
 }
 
 #[test]

@@ -2619,8 +2619,8 @@ it for all three, in this order:
 
 ### Health leech Auras
 
-A `SPELL_AURA_PERIODIC_LEECH` (53) effect imports as `A_PERIODIC_DAMAGE` with its `EffectMultipleValue`
-in `p1`, in hundredths (a value of zero or less imports as 100); every other periodic damage row has
+A `SPELL_AURA_PERIODIC_LEECH` (53) or `SPELL_AURA_PERIODIC_HEALTH_FUNNEL` (62) effect imports as
+`A_PERIODIC_DAMAGE` with its `EffectMultipleValue` in `p1`, in hundredths (a value of zero or less imports as 100); every other periodic damage row has
 `p1` 0, and its Aura copies `p1` to `eff_p1`. A tick of such an Aura damages the target as any periodic
 tick does, logs it as a `SpellCastEventKind::LeechLog` event (an `SMSG_SPELLNONMELEEDAMAGELOG` with the
 periodic flag), heals the caster for the damage dealt times the multiple and adds half the amount gained
@@ -2628,6 +2628,15 @@ as heal threat. A player caster also gets a `LeechHealLog` event, an `SMSG_SPELL
 caster as healer and victim, even for a heal of 0. A tick that kills the target heals only the health the
 target had left. A dead caster does not tick, and a persistent-area leech still imports as a ground
 area.
+
+### Percent-of-maximum ticks
+
+Food and drink Auras of type `SPELL_AURA_OBS_MOD_HEALTH` (20) and `SPELL_AURA_OBS_MOD_MANA` (21)
+import as `A_PERIODIC_HEAL` and `A_PERIODIC_ENERGIZE` (mana) with `p1` `PERIODIC_PERCENT_OF_MAX` (1).
+Each tick restores the Aura's amount as a percent of the unit's maximum health or mana; a percent
+heal takes no healing bonus at apply. A drink with no amplitude ticks each second, as vmangos
+`Aura::HandleAuraModTotalManaPercentRegen` sets. Their ticks log as
+`SpellCastEventKind::PercentPeriodicLog`, an `SMSG_PERIODICAURALOG` that names aura 20 or 21.
 
 ### Resistance auras
 

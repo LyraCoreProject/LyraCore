@@ -1400,12 +1400,6 @@ symbol = "WorldSession::HandleCastSpellOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "An Aura of type 20 or 21 (ObsModHealth, ObsModMana), imported as A_MOD_HEALTH_POWER, or of type 62 (PeriodicHealthFunnel), imported as A_INERT, never ticks: food and drink such as Refreshing Red Apple (29055), Cannibalize (20578), Blood Siphon (24322) and Blood Funnel (24617) restore or move nothing over time. vmangos Aura::PeriodicTick deals each of these types. In the World Source 16 spells carry type 20 or 21 and 2 carry type 62 with a positive amplitude, and 18 carry no other periodic type."
-path = "importer/src/spell_kind.rs"
-symbol = "aura_mod_to_kind"
-evidence = "Source reading, not measured. aura_mod_to_kind maps ObsModHealth and ObsModMana to A_MOD_HEALTH_POWER and leaves type 62 to A_INERT; module/src/spell/scheduler.rs tick_due deals only A_PERIODIC_DAMAGE, A_PERIODIC_HEAL, A_PERIODIC_ENERGIZE and the two trigger kinds. At d9173eca, SpellAuras.cpp Aura::PeriodicTick handles SPELL_AURA_OBS_MOD_HEALTH, SPELL_AURA_OBS_MOD_MANA and SPELL_AURA_PERIODIC_HEALTH_FUNNEL. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the Aura type under effect 6 or 35 with a positive amplitude."
-
-[[known_gaps]]
 description = "An Aura goes at the first Aura pass at or after its end, up to a second late, so its holder keeps its effect, and a channel's caster keeps channelling, until then. vmangos Unit::_UpdateSpells removes a holder on the map update its duration reaches zero. In the World Source 4,305 spells apply an Aura with a finite duration."
 path = "module/src/spell/scheduler.rs"
 symbol = "tick_auras"

@@ -1007,6 +1007,8 @@ pub(crate) enum SpellCastEventKind {
     PeriodicLog = 6,
     LeechLog = 7,
     LeechHealLog = 8,
+    // A PeriodicLog of a tick that restores a percent of the maximum: Spell.dbc aura 20 or 21.
+    PercentPeriodicLog = 9,
 }
 
 #[table(

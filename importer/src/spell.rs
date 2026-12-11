@@ -63,10 +63,10 @@ use lyracore_shared::spell::taxonomy::{
     E_QUEST_COMPLETE, E_RECALL_HOME, E_REPUTATION, E_RESURRECT, E_REVIVE_PET, E_SCRIPTED,
     E_SELF_RESURRECT, E_SEND_EVENT, E_SET_STANCE, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE,
     E_SUMMON_OBJECT, E_SUMMON_PET, E_SUMMON_PLAYER, E_TAME_CREATURE, E_TAUNT, E_THREAT, E_TRIGGER,
-    E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT,
-    P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA, P_FORM, P_GAMEOBJECT_ENTRY,
-    P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE, P_RAW, P_SCHOOL_MASK,
-    P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_AMMO_SWING,
+    E_WEAPON_STRIKE, M_CHARM, M_FEAR, M_POLY, M_ROOT, M_STUN, PERIODIC_PERCENT_OF_MAX,
+    P_COMBAT_FIELD, P_COMBAT_PERCENT, P_DISPLAY_ID, P_ENCHANT_ID, P_ENTRY, P_FLAG, P_FLAT_MANA,
+    P_FORM, P_GAMEOBJECT_ENTRY, P_ITEM_ENTRY, P_MANA_SHIELD_MASK, P_MECHANIC, P_NONE, P_POWER_TYPE,
+    P_RAW, P_SCHOOL_MASK, P_SKILL_LINE, P_SPEED_KIND, P_SPELLMOD_OP, P_SPELL_ID, P_STAT_ID, SPEED_AMMO_SWING,
     SPEED_EVERY_SWING, SPEED_MOUNTED, SPEED_MOVE, SPEED_MOVE_ALWAYS, SPEED_MOVE_NOT_STACK,
     SPEED_RANGED_SWING, SPEED_SWIM, SPEED_SWING, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT,
     SPELL_FAMILY_DRUID, SPELL_FAMILY_ROGUE, STAT_ALL, T_AREA_ALLY, T_AREA_ENEMY,
@@ -1218,8 +1218,16 @@ fn push_spell_effect_rows(
         } else if kind == E_POWER_BURN || (kind == A_ABSORB && s.effect_aura[i] == MANA_SHIELD_AURA)
         {
             power_burn_ratio_bp(s.effect_multiple_values[i])
-        } else if kind == A_PERIODIC_DAMAGE && s.effect_aura[i] == AuraMod::PeriodicLeech as u32 {
+        } else if kind == A_PERIODIC_DAMAGE
+            && (s.effect_aura[i] == AuraMod::PeriodicLeech as u32
+                || s.effect_aura[i] == AuraMod::PeriodicHealthFunnel as u32)
+        {
             leech_multiple_hundredths(s.effect_multiple_values[i])
+        } else if matches!(kind, A_PERIODIC_HEAL | A_PERIODIC_ENERGIZE)
+            && (s.effect_aura[i] == AuraMod::ObsModHealth as u32
+                || s.effect_aura[i] == AuraMod::ObsModMana as u32)
+        {
+            PERIODIC_PERCENT_OF_MAX
         } else if kind == A_SPELLMOD_FLAT || kind == A_SPELLMOD_PCT {
             // The Module's p1 mask holds 32 bits; wider source masks have a manifest finding.
             spell_overrides::modifier_mask(spell_id, i).unwrap_or(s.effect_item_type[i]) as i32
@@ -1522,6 +1530,9 @@ fn resolve_effect_kind(
         0
     } else if rage_regen && period_ms == 0 {
         3000
+    } else if aura == AuraMod::ObsModMana && period_ms == 0 {
+        // vmangos `Aura::HandleAuraModTotalManaPercentRegen` ticks an unset period each second.
+        1000
     } else {
         period_ms
     };
@@ -5416,6 +5427,7 @@ pub(crate) mod tests {
         dbc.spells = vec![
             spell(900_001, AuraMod::PeriodicLeech, 1.5),
             spell(900_002, AuraMod::PeriodicDamage, 1.5),
+            spell(900_003, AuraMod::PeriodicHealthFunnel, 0.0),
         ];
 
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
@@ -5427,6 +5439,44 @@ pub(crate) mod tests {
         };
         assert_eq!(p1(900_001), Some((A_PERIODIC_DAMAGE, 150)));
         assert_eq!(p1(900_002), Some((A_PERIODIC_DAMAGE, 0)));
+        assert_eq!(p1(900_003), Some((A_PERIODIC_DAMAGE, 100)));
+    }
+
+    #[test]
+    fn food_and_drink_auras_tick_a_percent_of_the_maximum() {
+        let spell = |id, aura: AuraMod, amplitude| Spell {
+            id,
+            name: "Food fixture".into(),
+            effect: [EFFECT_APPLY_AURA, 0, 0],
+            effect_aura: [aura as u32, 0, 0],
+            effect_amplitude: [amplitude, 0, 0],
+            implicit_target_a: [1, 0, 0],
+            ..Default::default()
+        };
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            spell(900_001, AuraMod::ObsModHealth, 3000),
+            spell(900_002, AuraMod::ObsModMana, 0),
+            spell(900_003, AuraMod::PeriodicHeal, 3000),
+        ];
+
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = |spell_id| {
+            rows.effects
+                .iter()
+                .find(|effect| effect.spell_id == spell_id)
+                .map(|effect| (effect.kind, effect.p1, effect.period_ms, effect.p0))
+        };
+        assert_eq!(
+            effect(900_001),
+            Some((A_PERIODIC_HEAL, PERIODIC_PERCENT_OF_MAX, 3000, 0))
+        );
+        // vmangos `Aura::HandleAuraModTotalManaPercentRegen` gives an unset period one second.
+        assert_eq!(
+            effect(900_002),
+            Some((A_PERIODIC_ENERGIZE, PERIODIC_PERCENT_OF_MAX, 1000, 0))
+        );
+        assert_eq!(effect(900_003), Some((A_PERIODIC_HEAL, 0, 3000, 0)));
     }
 
     #[test]
@@ -5443,6 +5493,9 @@ pub(crate) mod tests {
         use AuraMod::*;
         assert_eq!(aura_mod_to_kind(PeriodicDamage), A_PERIODIC_DAMAGE);
         assert_eq!(aura_mod_to_kind(PeriodicHeal), A_PERIODIC_HEAL);
+        assert_eq!(aura_mod_to_kind(ObsModHealth), A_PERIODIC_HEAL);
+        assert_eq!(aura_mod_to_kind(ObsModMana), A_PERIODIC_ENERGIZE);
+        assert_eq!(aura_mod_to_kind(PeriodicHealthFunnel), A_PERIODIC_DAMAGE);
         assert_eq!(aura_mod_to_kind(ModRegen), A_MOD_REGEN);
         assert_eq!(aura_mod_to_kind(ModPowerRegen), A_MOD_POWER_REGEN);
         assert_eq!(aura_mod_to_kind(PeriodicEnergize), A_PERIODIC_ENERGIZE);
