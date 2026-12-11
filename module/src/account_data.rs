@@ -45,11 +45,7 @@ fn character_sections(ctx: &ReducerContext, character_guid: u64) -> Vec<AccountD
 }
 
 fn account_of(ctx: &ReducerContext, character_guid: u64) -> Option<u64> {
-    ctx.db
-        .game_character()
-        .guid()
-        .find(character_guid)
-        .map(|character| character.account_id)
+    crate::helpers::character_by_guid(ctx, character_guid).map(|character| character.account_id)
 }
 
 fn sections_for(
