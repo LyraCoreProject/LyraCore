@@ -61,6 +61,16 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_GM_NUKE_OPCODE
             | CMSG_RWHOIS_OPCODE
             | CMSG_GM_NUKE_ACCOUNT_OPCODE
+            | CMSG_GM_INVIS_OPCODE
+            | MSG_GM_BIND_OTHER_OPCODE
+            | MSG_GM_SUMMON_OPCODE
+            | MSG_GM_SHOWLABEL_OPCODE
+            | CMSG_GM_VISION_OPCODE
+            | CMSG_GM_SILENCE_OPCODE
+            | CMSG_GM_REVEALTO_OPCODE
+            | CMSG_GM_FREEZE_OPCODE
+            | CMSG_GM_UBERINVIS_OPCODE
+            | MSG_GM_ACCOUNT_ONLINE_OPCODE
     )
 }
 
