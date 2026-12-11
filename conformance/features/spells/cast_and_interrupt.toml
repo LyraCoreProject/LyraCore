@@ -1466,12 +1466,6 @@ symbol = "build_creature_from_template"
 evidence = "Source reading, not measured. At d9173eca, Creature.cpp Creature::SetInitCreaturePowerType sets POWER_ENERGY for CLASS_ROGUE and POWER_RAGE otherwise when the class level stats hold no mana; Spell.cpp Spell::CheckPower passes a creature that is not a pet for any power type but mana, and Spell::TakePower charges every caster unit."
 
 [[known_gaps]]
-description = "A group that two FFA PvP Characters join or leave beside a standing trap does not decide the trap's visibility again: the member keeps or lacks its Grant until a Duel, an area change, godmode, a faction change or Detect Traps decides it. vmangos GetReactionTo makes members of one group friendly before FFA PvP counts, and decides again at the viewer's next visibility update."
-path = "module/src/hunter_trap.rs"
-symbol = "reaction_changed"
-evidence = "Source reading, not measured. At d9173eca, Object.cpp WorldObject::GetReactionTo returns REP_FRIENDLY for IsInRaidWith before the IsFFAPvP pair, and GameObject.cpp IsVisibleForInState reads IsHostileTo at each visibility update. hunter_trap::reaction_changed runs from Duel start and end, Detect Traps and a Character write that changes godmode, faction or PLAYER_FLAGS_FFA_PVP; group::remove_member and the group_member inserts call none of them."
-
-[[known_gaps]]
 description = "An Aura whose spell carries AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS (0x1) runs on when a delayed spell of a unit not friendly to its holder reaches it, hit or miss, and when a spell hit of such a unit deals damage. vmangos ends it then. 117 spells carry the flag. The 16 of them without AURA_INTERRUPT_DAMAGE_CANCELS (0x2) run on through every such hit, and the 101 with 0x2 run on through a hit that deals no damage and through a delayed miss."
 path = "importer/src/spell.rs"
 symbol = "aura_interrupt_bits"
@@ -1590,12 +1584,6 @@ description = "A party or pet area Aura copy lands or goes at the next Aura pass
 path = "module/src/spell/area_aura.rs"
 symbol = "spread"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp AreaAura::AreaAura applies SPELLMOD_RADIUS and AreaAura::Update calls IsWithinDistInMap and RefreshAuraPeriodicTimers. The Module runs the pass from tick_auras, armed once a second."
-
-[[known_gaps]]
-description = "A unit that holds its own Aura of a party Aura's family, such as a Paladin with a lower rank of Devotion Aura, gets no copy of another caster's higher rank. A member who levels past a lower-rank copy keeps it until the copy goes. vmangos applies the higher rank and removes the lower one."
-path = "module/src/spell/area_aura.rs"
-symbol = "give_copy"
-evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp AreaAura::Update skips a unit only when it holds the rank SelectAuraRankForLevel picks, and Unit.cpp RemoveNoStackAurasDueToAuraHolder removes the lower rank of one chain."
 
 [[tests]]
 path = "module/tests/trigger_child_cast.rs"
