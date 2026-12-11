@@ -635,6 +635,14 @@ fn seed_quest_transaction_world(
     Ok(())
 }
 
+fn seed_reputation_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_quest_transaction_world(shard, scenario)?;
+    seed_statements(shard, super::reputation_world::STATEMENTS)
+}
+
 fn seed_spell_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_transaction_world(shard, scenario)?;
     for statement in super::spell_world::STATEMENTS {
@@ -733,6 +741,8 @@ macro_rules! golden_trace_tests {
 // `conformance/workspace.py` and `lyracore_conformance::tier1_scenarios` find each tested scenario by
 // a line that starts with `fn <id>_matches_its_golden_trace(`. Keep that shape.
 golden_trace_tests! {
+    fn reputation_gain_matches_its_golden_trace() =
+        run_scenario("reputation_gain", seed_reputation_world, None);
     fn area_updates_matches_its_golden_trace() =
         run_scenario("area_updates", seed_area_world, None);
     fn connection_identity_matches_its_golden_trace() =
