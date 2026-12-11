@@ -92,24 +92,38 @@ pub fn build_combo_points_values(
     build_values_update_raw(guid, &mask)
 }
 
-/// PLAYER_FIELD_BYTES with vmangos `PLAYER_FIELD_BYTE_LOGGING_OUT` set or cleared.
-pub fn build_logging_out_values(
+/// One logout's VALUES. `pose` is UNIT_FIELD_FLAGS and UNIT_FIELD_BYTES_1, absent for a Character
+/// that cannot move. Only its own client takes `own`.
+pub fn build_logout_values(
     guid: u64,
-    logging_out: bool,
-    combo_points: u8,
-    action_bars: u8,
-    highest_honor_rank: u8,
+    pose: Option<(u32, u32)>,
+    own: Option<OwnLogoutBytes>,
 ) -> (u16, Vec<u8>) {
+    // vmangos `PLAYER_FIELD_BYTE_LOGGING_OUT`.
     const LOGGING_OUT: u8 = 0x04;
     let mut mask = UpdateMaskValues::new();
-    super::honor::set_player_field_bytes(
-        &mut mask,
-        if logging_out { LOGGING_OUT } else { 0 },
-        combo_points,
-        action_bars,
-        highest_honor_rank,
-    );
+    if let Some((unit_flags, unit_bytes_1)) = pose {
+        mask.set_u32(idx::UNIT_FLAGS, unit_flags)
+            .set_u32(idx::UNIT_BYTES_1, unit_bytes_1);
+    }
+    if let Some(own) = own {
+        super::honor::set_player_field_bytes(
+            &mut mask,
+            if own.logging_out { LOGGING_OUT } else { 0 },
+            own.combo_points,
+            own.action_bars,
+            own.highest_honor_rank,
+        );
+    }
     build_values_update_raw(guid, &mask)
+}
+
+/// What PLAYER_FIELD_BYTES holds while a logout starts or is cancelled.
+pub struct OwnLogoutBytes {
+    pub logging_out: bool,
+    pub combo_points: u8,
+    pub action_bars: u8,
+    pub highest_honor_rank: u8,
 }
 
 pub fn write_packed_guid_u64(out: &mut Vec<u8>, guid: u64) {

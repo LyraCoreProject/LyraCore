@@ -78,16 +78,7 @@ pub(super) fn request(
         return finish(ctx, connection);
     }
 
-    if can_free_move(ctx, guid) {
-        if entity.unit_bytes_1 & 0xff == u32::from(STAND)
-            && entity.mount_display_id == 0
-            && entity.movement_flags & SWIMMING == 0
-        {
-            crate::world::apply_set_stand_state(ctx, entity, SIT)?;
-        }
-        set_held(ctx, connection_id, guid, true)?;
-    }
-    show_logging_out(ctx, connection_id, guid, true);
+    show_logging_out(ctx, connection_id, guid, true)?;
     super::send(ctx, connection_id, codec::logout_accepted(false), false)?;
 
     let due = (crate::time::now_secs(ctx) + COUNTDOWN_SECS) * 1_000_000;
@@ -114,15 +105,7 @@ pub(super) fn cancel(
         ServerOpcodeMessage::SMSG_LOGOUT_CANCEL_ACK,
         false,
     )?;
-    if can_free_move(ctx, guid) {
-        set_held(ctx, connection_id, guid, false)?;
-        let entity = crate::helpers::live_entity(ctx, guid)?;
-        if entity.unit_bytes_1 & 0xff == u32::from(SIT) {
-            crate::world::apply_set_stand_state(ctx, entity, STAND)?;
-        }
-    }
-    show_logging_out(ctx, connection_id, guid, false);
-    Ok(())
+    show_logging_out(ctx, connection_id, guid, false)
 }
 
 fn can_free_move(ctx: &ReducerContext, guid: u64) -> bool {
@@ -130,39 +113,67 @@ fn can_free_move(ctx: &ReducerContext, guid: u64) -> bool {
         && !crate::spell::is_fleeing_or_confused(ctx, guid)
 }
 
-/// Roots the Character and stops it turning, or frees it again.
-fn set_held(
-    ctx: &ReducerContext,
-    connection_id: ConnectionId,
-    guid: u64,
-    held: bool,
-) -> Result<(), String> {
-    let (opcode, body) = codec::build_spline_move_root_raw(guid, held);
-    super::send_raw(ctx, connection_id, opcode, body, false);
-    let mut entity = crate::helpers::live_entity(ctx, guid)?;
-    if held {
-        entity.unit_flags |= unit_flags::STUNNED;
-    } else {
-        entity.unit_flags &= !unit_flags::STUNNED;
-    }
-    entity.update(ctx);
-    Ok(())
-}
-
+/// Shows the Character logging out, or no longer. One that may move is also rooted, stops turning
+/// and sits, and is freed again on a cancel. vmangos batches these fields into one update.
 fn show_logging_out(
     ctx: &ReducerContext,
     connection_id: ConnectionId,
     guid: u64,
     logging_out: bool,
-) {
-    let (opcode, body) = codec::build_logging_out_values(
-        guid,
+) -> Result<(), String> {
+    let mut pose = None;
+    if can_free_move(ctx, guid) {
+        let mut entity = crate::helpers::live_entity(ctx, guid)?;
+        let was = entity.unit_bytes_1;
+        let stand_state = was & 0xff;
+        let next = if logging_out
+            && stand_state == u32::from(STAND)
+            && entity.mount_display_id == 0
+            && entity.movement_flags & SWIMMING == 0
+        {
+            Some(SIT)
+        } else if !logging_out && stand_state == u32::from(SIT) {
+            Some(STAND)
+        } else {
+            None
+        };
+        if let Some(next) = next {
+            entity.unit_bytes_1 = was & !0xff | u32::from(next);
+        }
+        let stand_update = codec::stand_state_changed(was, entity.unit_bytes_1)
+            .map(ServerOpcodeMessage::SMSG_STANDSTATE_UPDATE);
+        let (opcode, body) = codec::build_spline_move_root_raw(guid, logging_out);
+        // vmangos sits before it roots, and unroots before it stands.
+        if logging_out {
+            entity.unit_flags |= unit_flags::STUNNED;
+            if let Some(message) = stand_update {
+                super::send(ctx, connection_id, message, false)?;
+            }
+            super::send_raw(ctx, connection_id, opcode, body, false);
+        } else {
+            entity.unit_flags &= !unit_flags::STUNNED;
+            super::send_raw(ctx, connection_id, opcode, body, false);
+            if let Some(message) = stand_update {
+                super::send(ctx, connection_id, message, false)?;
+            }
+        }
+        let entity = entity.update_unshown(ctx);
+        pose = Some((entity.unit_flags, entity.unit_bytes_1));
+    }
+
+    let own = codec::OwnLogoutBytes {
         logging_out,
-        crate::combo::held_points(ctx, guid).min(crate::combo::MAX_COMBO) as u8,
-        crate::client_state::action_bars(ctx, guid),
-        crate::honor::highest_rank(ctx, guid),
-    );
+        combo_points: crate::combo::held_points(ctx, guid).min(crate::combo::MAX_COMBO) as u8,
+        action_bars: crate::client_state::action_bars(ctx, guid),
+        highest_honor_rank: crate::honor::highest_rank(ctx, guid),
+    };
+    let (opcode, body) = codec::build_logout_values(guid, pose, Some(own));
     super::send_raw(ctx, connection_id, opcode, body, false);
+    if pose.is_some() {
+        let (opcode, body) = codec::build_logout_values(guid, pose, None);
+        super::visibility::broadcast(ctx, guid, opcode, body, true);
+    }
+    Ok(())
 }
 
 /// Takes the Character out of the world and returns its World Session to Character selection.
