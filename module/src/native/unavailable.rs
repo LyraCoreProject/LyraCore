@@ -103,6 +103,11 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_SERVER_COMMAND_OPCODE
             | CMSG_SERVER_BROADCAST_OPCODE
             | CMSG_RUN_SCRIPT_OPCODE
+            | CMSG_TAXICLEARALLNODES_OPCODE
+            | CMSG_TAXIENABLEALLNODES_OPCODE
+            | CMSG_TAXISHOWNODES_OPCODE
+            | CMSG_TAXICLEARNODE_OPCODE
+            | CMSG_TAXIENABLENODE_OPCODE
     )
 }
 
