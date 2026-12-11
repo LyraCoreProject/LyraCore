@@ -4450,6 +4450,14 @@
       "data": []
     },
     {
+      "scenario": "taxi_node_controls",
+      "behavior": "taxi_node_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "e61aa89f52ab5375b1504430cc9fcb20d5c345c65c7dc8a39b786792e54ef829",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "taxi_single_hop",
       "behavior": "taxi_single_hop",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

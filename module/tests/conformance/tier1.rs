@@ -747,6 +747,8 @@ golden_trace_tests! {
         run_multi_scenario("taxi_single_hop__late_observer", seed_taxi_world);
     fn taxi_single_hop__reconnect_matches_its_golden_trace() =
         run_multi_scenario("taxi_single_hop__reconnect", seed_taxi_world);
+    fn taxi_node_controls_matches_its_golden_trace() =
+        run_scenario("taxi_node_controls", |_, _| Ok(()), None);
     fn two_character_visibility__opposite_faction_matches_its_golden_trace() =
         run_multi_scenario("two_character_visibility__opposite_faction", seed_visibility_world);
     fn quest_offers_matches_its_golden_trace() =
