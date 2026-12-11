@@ -621,6 +621,30 @@ fn seed_transaction_world(shard: &Standalone, _: &wire_client::scenario::Scenari
     Ok(())
 }
 
+fn seed_character_management_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    // The reference list shows the whole starting outfit.
+    seed_transaction_world(shard, scenario)?;
+    // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    // The Character logs out in Champions' Hall, and the list names its zone.
+    shard.assert_sql(
+        "INSERT INTO game_area \
+         (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) \
+         VALUES (2918,449,0,-1,0,0,0,'Champions Hall')",
+    );
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "449",
+            &format!("[{}]", super::taxi_route::terrain_cell(2918, (17, 107))),
+        ],
+    );
+    Ok(())
+}
+
 fn seed_quest_transaction_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -829,11 +853,7 @@ golden_trace_tests! {
     fn world_controls_matches_its_golden_trace() =
         run_scenario("world_controls", |_, _| Ok(()), None);
     fn character_management_matches_its_golden_trace() =
-        run_scenario("character_management", |shard, _| {
-            // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
-            shard.assert_call("debug_seed_warrior_forms", &[]);
-            Ok(())
-        }, None);
+        run_scenario("character_management", seed_character_management_world, None);
     fn world_entry_matches_its_golden_trace() =
         run_multi_scenario("world_entry", |shard, _| {
             // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
