@@ -64,6 +64,8 @@ mod ranged_swings;
 mod repair;
 #[path = "conformance/reputation.rs"]
 mod reputation;
+#[path = "../../conformance/support/reputation_world.rs"]
+mod reputation_world;
 #[path = "conformance/rolls.rs"]
 mod rolls;
 #[path = "conformance/skill_unlearning.rs"]
