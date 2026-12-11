@@ -23,6 +23,9 @@ pub struct PlayerReputation {
     pub reputation_index: i32,
     #[default(false)]
     pub at_war: bool,
+    // vmangos FACTION_FLAG_VISIBLE: a war toggle alone does not list a faction.
+    #[default(true)]
+    pub visible: bool,
 }
 
 impl PlayerReputation {
@@ -105,6 +108,7 @@ struct StoredReputation {
     standing: i32,
     earned: i32,
     at_war: bool,
+    visible: bool,
 }
 
 /// vmangos `SetAtWar(faction, true)`: peace forced refuses war above an earned Hated.
@@ -123,7 +127,7 @@ fn faction_flags(defaults: u32, base: i32, stored: Option<StoredReputation>) -> 
         }
         return flags;
     };
-    if flags & (HIDDEN | INVISIBLE_FORCED) == 0 {
+    if stored.visible && flags & (HIDDEN | INVISIBLE_FORCED) == 0 {
         flags |= VISIBLE;
     }
     if stored.at_war {
@@ -180,6 +184,7 @@ impl CharacterFaction {
                 standing: row.standing,
                 earned: row.standing.saturating_sub(self.base),
                 at_war: row.at_war,
+                visible: row.visible,
             }),
         )
     }
@@ -751,7 +756,8 @@ fn write_standing(
     };
     row.standing = clamped_standing(row.standing.saturating_add(amount));
     row.reputation_index = faction.reputation_index;
-    // vmangos SetOneFactionReputation declares war at Hostile or below.
+    // vmangos SetOneFactionReputation lists the faction and declares war at Hostile or below.
+    row.visible = true;
     row.at_war = state.flags(Some(&row)) & AT_WAR != 0;
     let sent = (
         row.reputation_index,
@@ -791,6 +797,7 @@ fn new_row(
         standing: clamped_standing(state.base),
         reputation_index: faction.reputation_index,
         at_war: state.defaults & AT_WAR != 0,
+        visible: true,
     })
 }
 
@@ -842,6 +849,7 @@ pub(crate) fn apply_set_faction_at_war(
             standing: clamped_standing(state.base),
             reputation_index: reputation_index as i32,
             at_war,
+            visible: false,
         },
     );
     Ok(())
@@ -905,6 +913,7 @@ mod rep_tests {
             standing,
             earned: standing,
             at_war,
+            visible: true,
         })
     }
 
@@ -950,6 +959,18 @@ mod rep_tests {
             faction_flags(INVISIBLE_FORCED | AT_WAR, 0, stored(500, false)),
             INVISIBLE_FORCED | AT_WAR
         );
+    }
+
+    #[test]
+    fn a_war_toggle_alone_does_not_list_its_faction() {
+        let toggled = |at_war| {
+            stored(0, at_war).map(|row| StoredReputation {
+                visible: false,
+                ..row
+            })
+        };
+        assert_eq!(faction_flags(0, 0, toggled(true)), AT_WAR);
+        assert_eq!(faction_flags(AT_WAR, 0, toggled(false)), AT_WAR);
     }
 
     #[test]

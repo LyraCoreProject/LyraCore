@@ -1100,6 +1100,7 @@ impl Arrival<'_> {
                     ),
                     reputation_index: faction.reputation_index,
                     at_war: reputation.at_war,
+                    visible: true,
                 },
             );
             if reputation.inactive {
