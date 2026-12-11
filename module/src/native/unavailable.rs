@@ -53,6 +53,14 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_MINIGAME_MOVE_OPCODE
             | CMSG_CHAT_FILTERED_OPCODE
             | CMSG_LOTTERY_QUERY_OBSOLETE_OPCODE
+            | CMSG_BOT_DETECTED2_OPCODE
+            | CMSG_ENABLE_DAMAGE_LOG_OPCODE
+            | CMSG_GMTICKETSYSTEM_TOGGLE_OPCODE
+            | CMSG_DEBUG_ACTIONS_START_OPCODE
+            | CMSG_DEBUG_ACTIONS_STOP_OPCODE
+            | CMSG_LUA_USAGE_OPCODE
+            | CMSG_GM_UPDATE_TICKET_STATUS_OPCODE
+            | CMSG_SET_LOOKING_FOR_GROUP_OPCODE
             | MSG_NULL_ACTION_OPCODE
             | CMSG_BOOTME_OPCODE
             | CMSG_AUTH_SRP6_BEGIN_OPCODE
@@ -81,16 +89,6 @@ fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
         CMSG_OPENING_CINEMATIC_OPCODE => {
             anyhow::ensure!(body.is_empty(), "invalid CMSG_OPENING_CINEMATIC body");
             Ok(Some(vec![unavailable("Opening cinematics")]))
-        }
-        CMSG_SET_LOOKING_FOR_GROUP_OPCODE => {
-            anyhow::ensure!(
-                body.len() >= 13
-                    && body.last() == Some(&0)
-                    && !body[12..body.len() - 1].contains(&0),
-                "invalid CMSG_SET_LOOKING_FOR_GROUP body"
-            );
-            std::str::from_utf8(&body[12..body.len() - 1])?;
-            Ok(Some(vec![unavailable("Looking-for-group preferences")]))
         }
         // Unhandled in vmangos and cmangos: ground-item and loot-slot stores, skill-point purchases, lottery.
         CMSG_AUTOSTORE_GROUND_ITEM_OPCODE
