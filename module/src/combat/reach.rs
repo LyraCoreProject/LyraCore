@@ -94,6 +94,11 @@ pub(crate) const fn leg_movement_flags(dur_ms: u32, run: bool) -> u32 {
     }
 }
 
+/// vmangos `GetObjectBoundingRadius`, which `IsWithinDist` adds to a distance for each unit.
+pub(crate) fn bounding_radius(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
+    crate::creatures::presentation::model_extents(ctx, unit).bounding_radius
+}
+
 /// The display's reach scaled by the unit's scale over the display's (`Unit::UpdateModelData`).
 pub(crate) fn combat_reach(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
     let reaches = ctx.db.game_display_combat_reach();

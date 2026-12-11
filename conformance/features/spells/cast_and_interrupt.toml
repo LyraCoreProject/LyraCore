@@ -1538,10 +1538,10 @@ symbol = "select_targets"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp SpellNotifierCreatureAndPlayer skips a unit out of line of sight unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and adds GetCombatReach to the radius for a unit no Character controls; SetTargetMap adds GetLeewayBonusRadius for targets 15, 20 and 24, fills targets 2 and 6 by chain jumps of at most 10 yd, searched within the radius plus 10 yd per jump for a spell that is not melee, checked for line of sight between jumps unless SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT and for SPELL_ATTR_EX3_ONLY_ON_PLAYER, and targets 7 and 8 from spell_script_target. SetTargetMap fills TARGET_ENUM_UNITS_ENEMY_WITHIN_CASTER_RANGE (36) with SPELL_TARGETS_HOSTILE. importer/src/spell.rs resolve_target maps 24 and 54 to T_CONE_ENEMY and 36 to T_AREA_ENEMY_AT_CASTER. spell_template at build 5875 in the vmangos 4641790 snapshot, counted by query: target 54 in 12 effects of 11 spells, target 36 in 5 effects of 5 spells as target A."
 
 [[known_gaps]]
-description = "A single-target harmful spell lands on a Character in godmode, where an area spell passes over it: durable tests have creatures cast single-target spells at Characters in godmode, so the single-target gate reads only unit flags. vmangos refuses a game master as the target of every harmful spell. A creature's single-target harmful spell also lands on a unit in feign death, and a harmful spell, single or area, lands on a Character watching a cinematic; a single-target harmful spell also lands on a unit its caster cannot detect. vmangos refuses all three."
+description = "A single-target harmful spell lands on a Character in godmode, where an area spell passes over it: durable tests have creatures cast single-target spells at Characters in godmode, so the single-target gate reads only unit flags. vmangos refuses a game master as the target of every harmful spell. A harmful spell, single or area, also lands on a Character watching a cinematic, and a single-target harmful spell lands on a unit its caster cannot detect. vmangos refuses both."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_target_faction"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::IsTargetableBy refuses for a harmful target a game master (L6131-L6132), a Character with a current cinematic (L6134-L6135) and, when not forAoE, a unit that CanBeDetected refuses (L6141-L6142); for a caster no Character controls it refuses, when not forAoE, a unit in UNIT_STATE_FEIGN_DEATH (L6158-L6159). Spell.cpp Spell::CheckCast (L5604-L5610) returns SPELL_FAILED_BAD_TARGETS when IsValidAttackTarget fails for TARGET_UNIT_ENEMY. check_target_faction reads the unit flags through combat::flags_allow_harm and not godmode, feign death, detection or cinematics."
+evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::IsTargetableBy refuses for a harmful target a game master (L6131-L6132), a Character with a current cinematic (L6134-L6135) and, when not forAoE, a unit that CanBeDetected refuses (L6141-L6142); for a caster no Character controls it refuses, when not forAoE, a unit in UNIT_STATE_FEIGN_DEATH (L6158-L6159). Spell.cpp Spell::CheckCast (L5604-L5610) returns SPELL_FAILED_BAD_TARGETS when IsValidAttackTarget fails for TARGET_UNIT_ENEMY. check_target_faction reads the unit flags through combat::flags_allow_harm and feign death, and not godmode, detection or cinematics."
 
 [[known_gaps]]
 description = "A damage-breakable Aura whose spell has proc flags, such as a root or a fear, never breaks under a hit that a shield absorbs whole. vmangos skips it in the absorbed branch too, but can still remove it through its proc: a fear breaks with a chance from the damage before the absorb."
@@ -1554,24 +1554,6 @@ description = "A Proc Trigger's Spell that travels lands in a later request, whe
 path = "module/src/spell/cast/targeting.rs"
 symbol = "hit_of"
 evidence = "Source reading, not measured. At d9173eca, Unit.cpp Unit::DealDamage (L897-L905) passes spell->m_triggeredByParentSpellInfo->Id as the except argument, which the Spell keeps until it lands. hit_of reads the raising Spell from TriggerLink, which keeps it only for the request that fired the Proc. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, the highest build of each entry, named by an aura 42 effect, with speed above 0 and effect 2, 17, 31, 58 or 121."
-
-[[known_gaps]]
-description = "A Subgroup spell (target 37) always reaches its caster when the caster is in the selected Character's Subgroup, and measures the selected Character's pet from that Character when there is no Group. vmangos measures the caster from the selected Character and that pet from the caster. Any owned selected unit, a totem or a guardian too, stands for its owner; vmangos does that only for a pet."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "party_area_targets"
-evidence = "Source reading, not measured. vmangos Spell.cpp SetTargetMap TARGET_UNIT_FRIEND_AND_PARTY at d9173eca. A unit differs only when it stands farther from one of the two than the spell's radius."
-
-[[known_gaps]]
-description = "A party, raid, Subgroup or Group class spell (targets 9, 10, 12 and 14) reaches a member who duels another Character, and a member whose level gives a lower rank than the cast one. vmangos CheckTarget skips both for a helpful spell: a member in a Duel with someone other than the caster, and, for a Character's untriggered cast without an item, a member other than the selected unit for whom SelectAuraRankForLevel picks another rank."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "party_area_targets"
-evidence = "Source reading, not measured. vmangos Spell.cpp Spell::CheckTarget at d9173eca."
-
-[[known_gaps]]
-description = "A chain jumps to a unit whose center is within 10 yd of the last unit, and an enemy chain gathers units whose center is within its reach of the selected unit. vmangos IsWithinDist and IsWithinDistInMap add both units' bounding radii to each distance, so a chain between large units jumps and gathers farther. A queued Cleave on a large creature spares a unit just past 5 yd of its center that vmangos strikes."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "chain_jumps"
-evidence = "Source reading, not measured. vmangos Object.cpp WorldObject::IsWithinDist and IsWithinDistInMap, GridNotifiers.h AnyAoEVisibleTargetUnitInObjectRangeCheck, and Spell.cpp SetTargetMap CHAIN_SPELL_JUMP_RADIUS at d9173eca. LyraCore select_targets filters the gathered units by center distance squared."
 
 [[known_gaps]]
 description = "A creature's own party area Aura reaches no other unit. vmangos gives it to the creature's group, or to the units of its faction when it has none, within the radius."

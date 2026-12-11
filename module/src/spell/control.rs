@@ -1457,12 +1457,18 @@ pub(super) fn expired_before_its_channel(ctx: &ReducerContext, aura: &Aura) -> b
 
 /// vmangos `IsCharmerOrOwnerPlayerOrPlayerItself`: a Character, or a unit a Character owns or
 /// charms.
-fn controlled_by_a_character(ctx: &ReducerContext, unit_guid: u64) -> bool {
+pub(crate) fn controlled_by_a_character(ctx: &ReducerContext, unit_guid: u64) -> bool {
     ctx.db
         .game_world_entity()
         .guid()
         .find(unit_guid)
         .is_some_and(|unit| unit.is_player() || unit.has_character_owner())
+}
+
+/// vmangos `UNIT_STATE_FEIGN_DEATH`: the unit holds a Feign Death Aura.
+pub(crate) fn feigns_death(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    auras_on(ctx, unit_guid)
+        .any(|aura| source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH))
 }
 
 /// Spell ids of a unit's channel Auras, channelled ground areas and Summoning Ritual channel.

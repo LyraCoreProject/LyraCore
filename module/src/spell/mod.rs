@@ -52,6 +52,7 @@ pub(crate) use cast::{
     refund_avoided_cost, resolve_cast, revive_amount, select_targets, start_creature_spell,
     start_list_spell, start_spell_cooldown, CastRequest, CreatureSpellCasterAdmission,
     CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget, ItemGrantOutcome, LoadedSpell,
+    Selection,
 };
 #[cfg(test)]
 pub(crate) use control::cc_blocks;

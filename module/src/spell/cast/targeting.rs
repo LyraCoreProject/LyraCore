@@ -23,8 +23,8 @@ use crate::skilldata::game_skill_ability;
 
 use crate::script_binding::game_script;
 use crate::{
-    game_aura, game_spell, game_spell_effect, game_spell_reagent, Aura, ResurrectRequest, Spell,
-    SpellCastEvent, SpellEffect,
+    game_aura, game_spell, game_spell_chain, game_spell_effect, game_spell_reagent, Aura,
+    ResurrectRequest, Spell, SpellCastEvent, SpellEffect,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -235,7 +235,7 @@ pub(crate) fn select_targets(
     e: &SpellEffect,
     dest: Option<(f32, f32, f32)>,
     hdr: &Spell,
-    sight_from_dest: bool,
+    selection: Selection,
 ) -> Vec<u64> {
     // A Ground Area reaches its units through its own pass: see `spell::ground_area`.
     if crate::spell::ground_area::places_area(e) {
@@ -253,10 +253,16 @@ pub(crate) fn select_targets(
                 return Vec::new();
             };
             let raid = e.target == T_RAID_AREA;
-            party_area_targets(ctx, &caster, &caster, raid, area_radius(e), hdr.spell_level)
+            let area = PartyArea {
+                raid,
+                radius: area_radius(e),
+                selected: caster.guid,
+                by_level: selection.by_level,
+            };
+            party_area_targets(ctx, &caster, &area, hdr)
         }
         T_TARGET_SUBGROUP | T_CHAIN_ALLY | T_TARGET_GROUP_CLASS => {
-            selected_unit_targets(ctx, caster_guid, one, e, hdr)
+            selected_unit_targets(ctx, caster_guid, one, e, hdr, selection)
         }
         T_CONE_ENEMY | T_AREA_ENEMY_AT_CASTER => enemies_around_caster(ctx, caster_guid, e, hdr),
         T_AREA_ENEMY | T_AREA_ALLY | T_AREA_NOT_HOSTILE | T_CHAIN_ENEMY => {
@@ -264,6 +270,8 @@ pub(crate) fn select_targets(
             let Some(caster) = entities.guid().find(caster_guid) else {
                 return vec![one];
             };
+            // vmangos gathers a chain with `IsWithinDistInMap`, which adds both bounding radii.
+            let mut anchor_radius = 0.0;
             let (a_map, a_inst, ax, ay, az) = if let Some((dx, dy, dz)) = dest {
                 (caster.map_id, caster.instance_id, dx, dy, dz)
             } else {
@@ -276,6 +284,9 @@ pub(crate) fn select_targets(
                     return vec![one];
                 };
                 let at = crate::world::position(ctx, &anchor);
+                if e.target == T_CHAIN_ENEMY {
+                    anchor_radius = crate::combat::reach::bounding_radius(ctx, &anchor);
+                }
                 (anchor.map_id, anchor.instance_id, at.x, at.y, at.z)
             };
             let radius = if e.target == T_CHAIN_ENEMY {
@@ -286,7 +297,7 @@ pub(crate) fn select_targets(
             let r2 = radius * radius;
             let want_enemy = matches!(e.target, T_AREA_ENEMY | T_CHAIN_ENEMY);
             let seen_from = (e.target != T_CHAIN_ENEMY).then(|| match dest {
-                Some(at) if sight_from_dest => at,
+                Some(at) if selection.sight_from_dest => at,
                 _ => crate::world::position(ctx, &caster).point(),
             });
 
@@ -298,7 +309,13 @@ pub(crate) fn select_targets(
                         let at = crate::world::position(ctx, c);
                         let (dx, dy, dz) = (at.x - ax, at.y - ay, at.z - az);
                         let d2 = dx * dx + dy * dy + dz * dz;
-                        if d2 > r2 {
+                        let reach_sq = if e.target == T_CHAIN_ENEMY {
+                            (radius + anchor_radius + crate::combat::reach::bounding_radius(ctx, c))
+                                .powi(2)
+                        } else {
+                            r2
+                        };
+                        if d2 > reach_sq {
                             return false;
                         }
                         let (harmed, helped) = if want_enemy {
@@ -430,10 +447,18 @@ pub(crate) fn queued_strike_chain(
         target: T_CHAIN_ENEMY,
         ..chain
     };
-    select_targets(ctx, attacker_guid, victim_guid, &chain, None, strike, false)
-        .into_iter()
-        .filter(|&unit| unit != victim_guid)
-        .collect()
+    select_targets(
+        ctx,
+        attacker_guid,
+        victim_guid,
+        &chain,
+        None,
+        strike,
+        Selection::default(),
+    )
+    .into_iter()
+    .filter(|&unit| unit != victim_guid)
+    .collect()
 }
 
 /// The caster's live pet, which vmangos target 5 reaches.
@@ -463,6 +488,7 @@ fn selected_unit_targets(
     one: u64,
     e: &SpellEffect,
     hdr: &Spell,
+    selection: Selection,
 ) -> Vec<u64> {
     let entities = ctx.db.game_world_entity();
     let (Some(caster), Some(selected)) = (
@@ -473,20 +499,30 @@ fn selected_unit_targets(
     };
     match e.target {
         T_TARGET_SUBGROUP => {
-            let Some(center) = subgroup_center(ctx, &caster, &selected) else {
-                return Vec::new();
+            let area = PartyArea {
+                raid: false,
+                radius: selected_unit_radius(e, hdr),
+                selected: selected.guid,
+                by_level: selection.by_level,
             };
-            party_area_targets(
-                ctx,
-                &caster,
-                &center,
-                false,
-                selected_unit_radius(e, hdr),
-                hdr.spell_level,
-            )
+            subgroup_targets(ctx, &caster, &selected, &area, hdr)
         }
         T_CHAIN_ALLY => friendly_chain_targets(ctx, &caster, &selected, e, hdr),
-        _ => group_class_targets(ctx, &caster, &selected, selected_unit_radius(e, hdr)),
+        _ => group_class_targets(ctx, &caster, &selected, selected_unit_radius(e, hdr))
+            .into_iter()
+            .filter(|&guid| {
+                entities.guid().find(guid).is_some_and(|unit| {
+                    helps_by_check_target(
+                        ctx,
+                        &caster,
+                        &unit,
+                        selected.guid,
+                        selection.by_level,
+                        hdr,
+                    )
+                })
+            })
+            .collect(),
     }
 }
 
@@ -499,25 +535,87 @@ fn selected_unit_radius(e: &SpellEffect, hdr: &Spell) -> f32 {
     }
 }
 
-/// vmangos target 37: a pet caster's owner, or a Character caster's selected Character or pet owner.
-fn subgroup_center(
+/// vmangos `SetTargetMap` target 37, `TARGET_UNIT_FRIEND_AND_PARTY`. An owned caster takes itself
+/// and its owner's Subgroup, measured from the owner. A Character takes the Subgroup of the
+/// Character it selected, or of its selected pet's owner, measured from that Character. Without
+/// a Group, an owned caster takes its owner in range, and a Character the selected Character and
+/// that Character's pet in range of the caster.
+fn subgroup_targets(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     selected: &WorldEntity,
-) -> Option<WorldEntity> {
+    area: &PartyArea,
+    hdr: &Spell,
+) -> Vec<u64> {
     let entities = ctx.db.game_world_entity();
-    if caster.owner_guid != 0 {
-        return entities.guid().find(caster.owner_guid);
-    }
-    if !caster.is_player() {
-        return None;
-    }
-    let center = if selected.is_player() {
-        selected.guid
-    } else {
-        selected.owner_guid
+    let owner = Some(caster.owner_guid)
+        .filter(|&guid| guid != 0)
+        .and_then(|guid| entities.guid().find(guid));
+    let center = match &owner {
+        Some(owner) => Some(owner.clone()).filter(WorldEntity::is_player),
+        None if caster.is_player() => {
+            if selected.is_player() {
+                Some(selected.clone())
+            } else if crate::creatures::pet_power::is_character_pet(selected) {
+                entities.guid().find(selected.owner_guid)
+            } else {
+                None
+            }
+        }
+        None => None,
     };
-    entities.guid().find(center).filter(WorldEntity::is_player)
+    let within = |from: &WorldEntity, unit: &WorldEntity| {
+        crate::helpers::in_same_partition(unit, from.map_id, from.instance_id)
+            && crate::world::distance_sq(ctx, from, unit) <= area.radius * area.radius
+    };
+    let helps = |unit: &WorldEntity| {
+        !unit.dead && helps_by_check_target(ctx, caster, unit, area.selected, area.by_level, hdr)
+    };
+    let mut hits: Vec<u64> = owner.iter().map(|_| caster.guid).collect();
+    let group = center
+        .as_ref()
+        .and_then(|center| crate::group::group_of(ctx, center.guid));
+    match (center, group) {
+        (Some(center), Some(own)) => {
+            let subgroup = crate::group::raid_slot_of(&own).subgroup();
+            for member in crate::group::members_of(ctx, own.group_id)
+                .into_iter()
+                .filter(|m| crate::group::raid_slot_of(m).subgroup() == subgroup)
+                .filter_map(|m| entities.guid().find(m.character_guid))
+            {
+                if member.level + 10 < u32::from(hdr.spell_level)
+                    || crate::combat::relation(ctx, caster, &member)
+                        == crate::combat::Relation::Hostile
+                {
+                    continue;
+                }
+                let pet = crate::creatures::pet_of(ctx, member.guid);
+                for unit in std::iter::once(member).chain(pet) {
+                    if within(&center, &unit) && (unit.guid == caster.guid || helps(&unit)) {
+                        hits.push(unit.guid);
+                    }
+                }
+            }
+        }
+        (_, None) if owner.is_some() => {
+            if let Some(owner) = owner.filter(|owner| within(caster, owner) && helps(owner)) {
+                hits.push(owner.guid);
+            }
+        }
+        (Some(center), None) => {
+            let pet = crate::creatures::pet_of(ctx, center.guid);
+            if helps(&center) || center.guid == caster.guid {
+                hits.push(center.guid);
+            }
+            if let Some(pet) = pet.filter(|pet| within(caster, pet) && helps(pet)) {
+                hits.push(pet.guid);
+            }
+        }
+        _ => {}
+    }
+    let mut seen = std::collections::HashSet::new();
+    hits.retain(|guid| seen.insert(*guid));
+    hits
 }
 
 fn area_radius(e: &SpellEffect) -> f32 {
@@ -528,15 +626,14 @@ fn area_radius(e: &SpellEffect) -> f32 {
     }
 }
 
-/// vmangos `FillRaidOrPartyTargets`: `center`'s Subgroup or raid and their pets near `center`.
+/// vmangos `FillRaidOrPartyTargets`: the caster's Subgroup or raid and their pets near it.
 fn party_area_targets(
     ctx: &ReducerContext,
     caster: &WorldEntity,
-    center: &WorldEntity,
-    raid: bool,
-    radius: f32,
-    spell_level: u8,
+    area: &PartyArea,
+    hdr: &Spell,
 ) -> Vec<u64> {
+    let center = caster;
     // vmangos `GetCharmerOrOwnerPlayerOrPlayerItself`, else `GetCharmerOrOwnerOrSelf`.
     let master = crate::pvp::affecting_character(ctx, center).map_or(
         if center.owner_guid != 0 {
@@ -552,7 +649,7 @@ fn party_area_targets(
             let subgroup = crate::group::raid_slot_of(own).subgroup();
             crate::group::members_of(ctx, own.group_id)
                 .into_iter()
-                .filter(|m| raid || crate::group::raid_slot_of(m).subgroup() == subgroup)
+                .filter(|m| area.raid || crate::group::raid_slot_of(m).subgroup() == subgroup)
                 .map(|m| m.character_guid)
                 .collect()
         }
@@ -564,7 +661,9 @@ fn party_area_targets(
         .into_iter()
         .filter_map(|guid| entities.guid().find(guid))
     {
-        if group.is_some() && member.level + 10 < u32::from(spell_level) {
+        // vmangos `FillRaidOrPartyTargets` passes over a member more than ten levels below the
+        // spell, and its pet with it.
+        if group.is_some() && member.level + 10 < u32::from(hdr.spell_level) {
             continue;
         }
         if crate::combat::relation(ctx, caster, &member) == crate::combat::Relation::Hostile {
@@ -573,11 +672,12 @@ fn party_area_targets(
         let pet = crate::creatures::pet_of(ctx, member.guid);
         for unit in std::iter::once(member).chain(pet) {
             let reached = if unit.guid == caster.guid {
-                !raid
+                !area.raid
             } else {
                 !unit.dead
                     && crate::helpers::in_same_partition(&unit, center.map_id, center.instance_id)
-                    && crate::world::distance_sq(ctx, center, &unit) <= radius * radius
+                    && crate::world::distance_sq(ctx, center, &unit) <= area.radius * area.radius
+                    && helps_by_check_target(ctx, caster, &unit, area.selected, area.by_level, hdr)
             };
             if reached {
                 hits.push(unit.guid);
@@ -585,6 +685,75 @@ fn party_area_targets(
         }
     }
     hits
+}
+
+/// How a cast picks its units beyond its effect's target kind.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Selection {
+    /// Checks an area's line of sight from its destination, as vmangos does from a trap.
+    pub(crate) sight_from_dest: bool,
+    /// A cast neither triggered nor from an item, so a Character's helpful spell passes over a
+    /// unit whose level takes another rank.
+    pub(crate) by_level: bool,
+}
+
+/// A party, raid or Subgroup area around a unit.
+struct PartyArea {
+    raid: bool,
+    radius: f32,
+    /// The cast's selected unit, which vmangos never passes over for its rank.
+    selected: u64,
+    by_level: bool,
+}
+
+/// vmangos `Spell::CheckTarget` for a helpful spell on a unit other than its caster: a
+/// Character's cast passes over a unit other than the selected one whose level takes another
+/// rank, and any cast passes over a unit whose Character duels someone other than the caster's.
+fn helps_by_check_target(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    unit: &WorldEntity,
+    selected: u64,
+    by_level: bool,
+    hdr: &Spell,
+) -> bool {
+    if unit.guid == caster.guid || hdr.negative() {
+        return true;
+    }
+    if by_level
+        && caster.is_player()
+        && unit.guid != selected
+        && takes_another_rank(ctx, hdr, unit.level)
+    {
+        return false;
+    }
+    let caster_character = crate::pvp::affecting_character(ctx, caster).map(|c| c.guid);
+    let unit_character = crate::pvp::affecting_character(ctx, unit).map(|c| c.guid);
+    match (caster_character, unit_character) {
+        (Some(by), Some(of)) if by != of => {
+            !crate::duel::in_active_duel(ctx, of) || crate::duel::active_opponents(ctx, of, by)
+        }
+        _ => true,
+    }
+}
+
+/// vmangos `SelectAuraRankForLevel` picks a lower rank than `hdr` for a unit of `level`: a ranked
+/// spell that is not passive and gives an Aura, more than ten levels above the unit.
+fn takes_another_rank(ctx: &ReducerContext, hdr: &Spell, level: u32) -> bool {
+    level + 10 < u32::from(hdr.spell_level)
+        && hdr.attributes & crate::spell::SPELL_ATTR_PASSIVE == 0
+        && ctx
+            .db
+            .game_spell_chain()
+            .spell_id()
+            .find(hdr.spell_id)
+            .is_some()
+        && ctx
+            .db
+            .game_spell_effect()
+            .by_spell()
+            .filter(&hdr.spell_id)
+            .any(|effect| effect.kind & lyracore_shared::spell::taxonomy::KIND_AURA_BIT != 0)
 }
 
 /// vmangos target 61: the selected Character's Group members of its class, or that unit alone.
@@ -636,6 +805,7 @@ fn friendly_chain_targets(
     let link = |unit: &WorldEntity| ChainUnit {
         guid: unit.guid,
         at: crate::world::position(ctx, unit).point(),
+        radius: crate::combat::reach::bounding_radius(ctx, unit),
         group: character_group(ctx, unit),
         missing_health: i64::from(unit.max_health.saturating_sub(unit.health)),
         player: unit.is_player(),
@@ -688,6 +858,7 @@ fn enemy_chain_targets(
 ) -> Vec<u64> {
     let link = |unit: &WorldEntity| ChainUnit {
         player: unit.is_player(),
+        radius: crate::combat::reach::bounding_radius(ctx, unit),
         ..ChainUnit::at(unit.guid, crate::world::position(ctx, unit).point())
     };
     let checks_los = hdr.attributes_ex_2 & SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT == 0;
@@ -716,6 +887,8 @@ fn chain_may_jump(to: &ChainUnit, only_players: bool, sees: impl FnOnce() -> boo
 struct ChainUnit {
     guid: u64,
     at: (f32, f32, f32),
+    /// vmangos `GetObjectBoundingRadius`, which each jump's reach adds.
+    radius: f32,
     group: Option<u64>,
     missing_health: i64,
     player: bool,
@@ -726,11 +899,18 @@ impl ChainUnit {
         Self {
             guid,
             at,
+            radius: 0.0,
             group: None,
             missing_health: 0,
             player: false,
         }
     }
+}
+
+/// vmangos `IsWithinDist`: a jump reaches `CHAIN_JUMP_YD` past both units' bounding radii.
+fn within_jump(from: &ChainUnit, to: &ChainUnit) -> bool {
+    let reach = CHAIN_JUMP_YD + from.radius + to.radius;
+    chain_distance_sq(from, to) <= reach * reach
 }
 
 /// vmangos `ChainHealingHash`: the last unit's Group first, then the most injured first.
@@ -767,7 +947,7 @@ fn chain_jumps<K: PartialOrd>(
         let mut in_reach: Vec<(usize, K)> = units
             .iter()
             .enumerate()
-            .filter(|&(_, unit)| chain_distance_sq(&last, unit) <= CHAIN_JUMP_YD * CHAIN_JUMP_YD)
+            .filter(|&(_, unit)| within_jump(&last, unit))
             .map(|(i, unit)| (i, order(&last, unit)))
             .collect();
         in_reach.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
@@ -2754,11 +2934,9 @@ mod effect_handler_tests {
 
     fn injured(guid: u64, x: f32, group: Option<u64>, missing_health: i64) -> super::ChainUnit {
         super::ChainUnit {
-            guid,
-            at: (x, 0.0, 0.0),
             group,
             missing_health,
-            player: false,
+            ..super::ChainUnit::at(guid, (x, 0.0, 0.0))
         }
     }
 
@@ -2768,6 +2946,26 @@ mod effect_handler_tests {
         count: usize,
     ) -> Vec<u64> {
         super::chain_jumps(first, units, count, |_, _| true, super::chain_healing_rank)
+    }
+
+    #[test]
+    fn a_chain_jumps_ten_yards_past_both_units_bounding_radii() {
+        let large = |guid: u64, x: f32| super::ChainUnit {
+            radius: 3.0,
+            ..super::ChainUnit::at(guid, (x, 0.0, 0.0))
+        };
+        let units = vec![large(2, 15.5), large(3, 32.0)];
+        assert_eq!(
+            super::chain_jumps(
+                large(1, 0.0),
+                units,
+                3,
+                |_, _| true,
+                super::chain_distance_sq
+            ),
+            vec![1, 2],
+            "16 yd between centers is within 10 yd past two 3 yd radii; 16.5 yd is not"
+        );
     }
 
     #[test]
