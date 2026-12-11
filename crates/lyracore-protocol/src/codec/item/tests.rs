@@ -441,7 +441,7 @@ fn item_query_response_maps_worn_shortsword_and_serializes() {
             assert_eq!(found.damages[0].damage_minimum, 1.0);
             assert_eq!(found.damages[0].damage_maximum, 3.0);
             assert_eq!(found.delay, 1900);
-            assert_eq!(found.ranged_range_modification, 100.0);
+            assert_eq!(found.ranged_range_modification, 0.0);
         }
         other => panic!("expected SMSG_ITEM_QUERY_SINGLE_RESPONSE, got {other}"),
     }

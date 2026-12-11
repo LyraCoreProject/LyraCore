@@ -36,14 +36,14 @@ use crate::game_events::{
     game_event_status,
 };
 use crate::gameobject::{
-    game_gameobject_pool, game_gameobject_pool_link, game_gameobject_pool_member,
-    game_gameobject_ritual, game_gameobject_script_start, game_gameobject_summoned_spawn,
-    game_gameobject_template, game_gameobject_trap,
+    game_gameobject_client_data, game_gameobject_pool, game_gameobject_pool_link,
+    game_gameobject_pool_member, game_gameobject_ritual, game_gameobject_script_start,
+    game_gameobject_summoned_spawn, game_gameobject_template, game_gameobject_trap,
 };
 use crate::gossip::{game_gossip_option_detail, game_gossip_script, game_point_of_interest};
 use crate::items::tables::{
-    game_durability_cost, game_durability_quality, game_item_set_bonus, game_item_set_item,
-    game_item_wrapper, game_page_text, game_vendor_stock,
+    game_durability_cost, game_durability_quality, game_item_client_info, game_item_set_bonus,
+    game_item_set_item, game_item_wrapper, game_page_text, game_vendor_stock,
 };
 use crate::items::temporary_enchantment::game_spell_enchant_charges;
 use crate::meeting_stone::game_meeting_stone;
@@ -164,6 +164,10 @@ pub(super) fn load(
             |row| row.id,
             |id| db.game_item_property_weight().id().delete(id),
         ),
+        (ITEM_FAMILY, "game_item_client_info") => {
+            keyed!(db, mode, rows, game_item_client_info.entry, |row| row.entry
+                > 0)
+        }
         (ITEM_FAMILY, "game_item_set_item") => {
             keyed!(db, mode, rows, game_item_set_item.entry, |row| row.entry
                 > 0)
@@ -690,6 +694,11 @@ fn gameobject_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Res
         "game_gameobject_trap" => keyed!(db, mode, rows, game_gameobject_trap.entry, |row| row
             .entry
             > 0),
+        "game_gameobject_client_data" => {
+            keyed!(db, mode, rows, game_gameobject_client_data.entry, |row| {
+                row.entry > 0
+            })
+        }
         "game_meeting_stone" => keyed!(db, mode, rows, game_meeting_stone.entry, |row| row.entry
             > 0),
         "game_gameobject_ritual" => {

@@ -62,7 +62,7 @@ fn page_text_rows() -> [[(&'static str, rusqlite::types::Value); 3]; 5] {
 }
 
 fn item_source() -> WorldSource {
-    let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank wrapped_gift set_id";
+    let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank wrapped_gift set_id ammo_type area_bound map_bound material page_language page_material required_city_rank spellcooldown_1 spellcooldown_2 spellcooldown_3 spellcooldown_4 spellcooldown_5 spellcategorycooldown_1 spellcategorycooldown_2 spellcategorycooldown_3 spellcategorycooldown_4 spellcategorycooldown_5";
     let mut names = numeric
         .split_whitespace()
         .map(str::to_string)
@@ -76,6 +76,8 @@ fn item_source() -> WorldSource {
         .map(|name| (name.as_str(), "INTEGER"))
         .collect::<Vec<_>>();
     columns.push(("name", "TEXT"));
+    columns.push(("description", "TEXT"));
+    columns.push(("range_mod", "REAL"));
     let item = |entry, patch, name: &str, spell| {
         let mut row = columns
             .iter()
@@ -85,6 +87,8 @@ fn item_source() -> WorldSource {
             ("entry", N(entry)),
             ("patch", N(patch)),
             ("name", Text(name.into())),
+            ("description", Text(String::new())),
+            ("range_mod", F(0.0)),
             ("class", N(0)),
             ("spellid_1", N(spell)),
             ("stackable", N(20)),
@@ -148,6 +152,9 @@ fn item_source() -> WorldSource {
                 ("effectApplyAuraName3", "INTEGER"),
                 ("effectMiscValue2", "INTEGER"),
                 ("effectMiscValue3", "INTEGER"),
+                ("recoveryTime", "INTEGER"),
+                ("category", "INTEGER"),
+                ("categoryRecoveryTime", "INTEGER"),
             ],
             key: &["entry", "build"],
             rows: &[&[
@@ -158,6 +165,9 @@ fn item_source() -> WorldSource {
                 ("effect3", N(0)),
                 ("effectApplyAuraName1", N(85)),
                 ("effectMiscValue1", N(0)),
+                ("recoveryTime", N(0)),
+                ("category", N(59)),
+                ("categoryRecoveryTime", N(1000)),
             ]],
         },
         FixtureTable {

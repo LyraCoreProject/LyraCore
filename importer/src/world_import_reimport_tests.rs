@@ -469,6 +469,7 @@ fn a_gameobjects_reimport_replaces_every_template_and_pool_row() {
         "gameobjects",
         &[
             over("game_gameobject_template", "entry", 900_101),
+            over("game_gameobject_client_data", "entry", 900_101),
             over("game_gameobject_trap", "entry", 900_101),
             over("game_meeting_stone", "entry", 900_101),
             over("game_gameobject_ritual", "entry", 900_101),
