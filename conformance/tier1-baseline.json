@@ -1192,6 +1192,297 @@
       ]
     },
     {
+      "scenario": "quest_sharing",
+      "behavior": "quest_sharing",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "8455f029341f773d97f9f6eee6ba11210e82d6403fc20e8dd47ab8cddfbd11c7",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_22"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_28"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_22"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_28"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_22"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_28"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_22"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_28"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_190"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_35"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "group"
+          },
+          "opcode": 125,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_190"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_35"
+          ]
+        }
+      ],
+      "data": [
+        {
+          "rule": "world_text_392_details",
+          "character": "fellow",
+          "checkpoint": "push",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "details"
+          ]
+        },
+        {
+          "rule": "world_text_392_details",
+          "character": "fellow",
+          "checkpoint": "push_again",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "details"
+          ]
+        },
+        {
+          "rule": "world_text_392_objectives",
+          "character": "fellow",
+          "checkpoint": "push",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "objectives"
+          ]
+        },
+        {
+          "rule": "world_text_392_objectives",
+          "character": "fellow",
+          "checkpoint": "push_again",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "objectives"
+          ]
+        },
+        {
+          "rule": "world_text_392_title",
+          "character": "fellow",
+          "checkpoint": "push",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "title"
+          ]
+        },
+        {
+          "rule": "world_text_392_title",
+          "character": "fellow",
+          "checkpoint": "push_again",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "title"
+          ]
+        }
+      ]
+    },
+    {
       "scenario": "spell_cast_channel",
       "behavior": "spell_cast_kinds",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
