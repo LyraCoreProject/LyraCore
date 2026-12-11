@@ -448,8 +448,8 @@ pub(crate) fn pet_refused(ctx: &ReducerContext, owner: u64, refusal: PetSummonRe
     );
 }
 
-fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
-    let pet = codec::HunterPetProtocolView {
+fn view(row: &HunterPetProtocol) -> codec::HunterPetProtocolView {
+    codec::HunterPetProtocolView {
         pet_id: row.pet_id,
         owner_guid: row.owner_guid,
         live_pet_guid: row.live_pet_guid,
@@ -461,11 +461,27 @@ fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
         next_level_xp: row.next_level_xp,
         happiness: row.happiness,
         loyalty_level: row.loyalty_level,
-    };
+    }
+}
+
+fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
     if owner {
-        codec::build_hunter_pet_values(&pet)
+        codec::build_hunter_pet_values(&view(row))
     } else {
-        codec::build_hunter_pet_identity_values(&pet)
+        codec::build_hunter_pet_identity_values(&view(row))
+    }
+}
+
+/// Every field of a pet the viewer has not seen in this live pet, else only the changed ones.
+fn changed_values(
+    previous: Option<&HunterPetProtocol>,
+    row: &HunterPetProtocol,
+    owner: bool,
+) -> Option<(u16, Vec<u8>)> {
+    match previous.filter(|old| old.pet_id == row.pet_id && old.live_pet_guid == row.live_pet_guid)
+    {
+        Some(old) => codec::build_hunter_pet_changed_values(&view(old), &view(row), owner),
+        None => Some(values(row, owner)),
     }
 }
 
@@ -596,8 +612,9 @@ pub(crate) fn changed(
             .filter(row.owner_guid)
             .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == row.live_pet_guid)
     {
-        let (opcode, body) = values(row, true);
-        super::send_raw_to_character(ctx, row.owner_guid, opcode, body);
+        if let Some((opcode, body)) = changed_values(previous, row, true) {
+            super::send_raw_to_character(ctx, row.owner_guid, opcode, body);
+        }
         if previous.is_some_and(|old| moves_sheet(old, row)) {
             if let Some(pet) = ctx.db.game_world_entity().guid().find(row.live_pet_guid) {
                 let (opcode, body) = sheet(ctx, &pet);
@@ -605,12 +622,7 @@ pub(crate) fn changed(
             }
         }
     }
-    if previous.is_none_or(|old| {
-        old.pet_id != row.pet_id
-            || old.live_pet_guid != row.live_pet_guid
-            || old.name_timestamp != row.name_timestamp
-    }) {
-        let (opcode, body) = values(row, false);
+    if let Some((opcode, body)) = changed_values(previous, row, false) {
         super::visibility::broadcast_aoi(
             ctx,
             NativeAoi {

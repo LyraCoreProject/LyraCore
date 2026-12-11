@@ -32,28 +32,55 @@ pub struct PetNameView {
 
 /// Loyalty uses UNIT_FIELD_BYTES_1 byte 1; happiness uses the hidden POWER5 pair.
 pub fn build_hunter_pet_values(pet: &HunterPetProtocolView) -> (u16, Vec<u8>) {
-    let mut fields = UpdateMaskValues::new();
-    fields
-        .set_u32(idx::UNIT_LEVEL, pet.level)
-        .set_u32(idx::UNIT_POWER1 + 4, pet.happiness)
-        .set_u32(idx::UNIT_MAXPOWER1 + 4, MAX_HAPPINESS)
-        .set_u32(idx::UNIT_BYTES_1, u32::from(pet.loyalty_level) << 8)
-        .set_u32(idx::UNIT_PETEXPERIENCE, pet.pet_xp)
-        .set_u32(idx::UNIT_PETNEXTLEVELEXP, pet.next_level_xp);
-    set_pet_identity(&mut fields, pet);
-    build_values_update_raw(pet.live_pet_guid, &fields)
+    build_values_update_raw(pet.live_pet_guid, &mask(&owner_fields(pet), None))
 }
 
 pub fn build_hunter_pet_identity_values(pet: &HunterPetProtocolView) -> (u16, Vec<u8>) {
-    let mut fields = UpdateMaskValues::new();
-    set_pet_identity(&mut fields, pet);
-    build_values_update_raw(pet.live_pet_guid, &fields)
+    build_values_update_raw(pet.live_pet_guid, &mask(&identity_fields(pet), None))
 }
 
-fn set_pet_identity(fields: &mut UpdateMaskValues, pet: &HunterPetProtocolView) {
+/// The VALUES update of what changed since `before` in the same live pet, as vmangos sends only
+/// the fields it changed: the owner's fields, or what every other viewer sees. `None` when no
+/// field changed.
+pub fn build_hunter_pet_changed_values(
+    before: &HunterPetProtocolView,
+    pet: &HunterPetProtocolView,
+    owner: bool,
+) -> Option<(u16, Vec<u8>)> {
+    let fields = if owner { owner_fields } else { identity_fields };
+    let changed = mask(&fields(pet), Some(&fields(before)));
+    (!changed.is_empty()).then(|| build_values_update_raw(pet.live_pet_guid, &changed))
+}
+
+/// Each field present in `fields` and, given `before`, holding another value there.
+fn mask(fields: &[(u16, u32)], before: Option<&[(u16, u32)]>) -> UpdateMaskValues {
+    let mut mask = UpdateMaskValues::new();
+    for &(index, value) in fields {
+        if before.is_none_or(|before| !before.contains(&(index, value))) {
+            mask.set_u32(index, value);
+        }
+    }
+    mask
+}
+
+fn owner_fields(pet: &HunterPetProtocolView) -> Vec<(u16, u32)> {
+    let mut fields = vec![
+        (idx::UNIT_LEVEL, pet.level),
+        (idx::UNIT_POWER1 + 4, pet.happiness),
+        (idx::UNIT_MAXPOWER1 + 4, MAX_HAPPINESS),
+        (idx::UNIT_BYTES_1, u32::from(pet.loyalty_level) << 8),
+        (idx::UNIT_PETEXPERIENCE, pet.pet_xp),
+        (idx::UNIT_PETNEXTLEVELEXP, pet.next_level_xp),
+    ];
+    fields.extend(identity_fields(pet));
     fields
-        .set_u32(idx::UNIT_PETNUMBER, pet.pet_id as u32)
-        .set_u32(idx::UNIT_PET_NAME_TIMESTAMP, pet.name_timestamp);
+}
+
+fn identity_fields(pet: &HunterPetProtocolView) -> Vec<(u16, u32)> {
+    vec![
+        (idx::UNIT_PETNUMBER, pet.pet_id as u32),
+        (idx::UNIT_PET_NAME_TIMESTAMP, pet.name_timestamp),
+    ]
 }
 
 /// What SMSG_PET_SPELLS shows of a pet. A button or known spell is `action | state << 24`.
@@ -255,6 +282,37 @@ mod tests {
             tail.extend_from_slice(&value.to_le_bytes());
         }
         assert!(bytes.ends_with(&tail), "unexpected Hunter pet VALUES tail");
+    }
+
+    #[test]
+    fn a_changed_pet_sends_only_the_fields_it_changed() {
+        let before = hunter_pet();
+        let renamed = HunterPetProtocolView {
+            name: "Bramblefang".into(),
+            name_timestamp: 1_700_000_100,
+            ..hunter_pet()
+        };
+        for owner in [true, false] {
+            let update =
+                sent_raw(&build_hunter_pet_changed_values(&before, &renamed, owner).unwrap());
+            assert_eq!(update.guid, renamed.live_pet_guid);
+            assert_eq!(
+                update.fields.into_iter().collect::<Vec<_>>(),
+                [(140, 1_700_000_100)],
+                "owner {owner}"
+            );
+        }
+        let fed = HunterPetProtocolView {
+            happiness: 200_000,
+            ..hunter_pet()
+        };
+        let update = sent_raw(&build_hunter_pet_changed_values(&before, &fed, true).unwrap());
+        assert_eq!(
+            update.fields.into_iter().collect::<Vec<_>>(),
+            [(27, 200_000)]
+        );
+        assert!(build_hunter_pet_changed_values(&before, &fed, false).is_none());
+        assert!(build_hunter_pet_changed_values(&before, &before, true).is_none());
     }
 
     #[test]
