@@ -5,14 +5,11 @@ use lyracore_protocol::{
         Area,
     },
 };
-use lyracore_shared::{
-    group::GROUP_MAX_MEMBERS,
-    meeting_stone::{join_failure_for, queue_status},
-};
+use lyracore_shared::{group::GROUP_MAX_MEMBERS, meeting_stone::join_failure_for};
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{Rollback, Unhandled};
-use crate::meeting_stone::{self, game_meeting_stone_seeker, SeekerFacts, StoneOpError};
+use crate::meeting_stone::{self, SeekerFacts, StoneOpError};
 
 pub(super) fn receive(
     ctx: &ReducerContext,
@@ -84,14 +81,7 @@ pub(super) fn receive(
             )? {
                 return Ok(());
             }
-            let (area, status) = ctx
-                .db
-                .game_meeting_stone_seeker()
-                .character_guid()
-                .find(guid)
-                .map_or((0, queue_status::NONE), |seeker| {
-                    (seeker.area_id, queue_status::JOINED_QUEUE)
-                });
+            let (area, status) = meeting_stone::queue_info(ctx, guid);
             let Some(packet) = codec::build_meetingstone_setqueue(area, status) else {
                 spacetimedb::log::warn!("meeting stone seeker {guid} has an unknown area {area}");
                 return Ok(());
@@ -166,14 +156,7 @@ pub(super) fn apply_realm(
                 StoneOpError::Invalid(cause) => Rollback::from(cause),
             }),
         codec::CMSG_MEETINGSTONE_INFO_OPCODE if body.is_empty() => {
-            let (area, status) = ctx
-                .db
-                .game_meeting_stone_seeker()
-                .character_guid()
-                .find(guid)
-                .map_or((0, queue_status::NONE), |seeker| {
-                    (seeker.area_id, queue_status::JOINED_QUEUE)
-                });
+            let (area, status) = meeting_stone::queue_info(ctx, guid);
             crate::group::push_event(
                 ctx,
                 guid,

@@ -357,6 +357,21 @@ fn member_guids(ctx: &ReducerContext, group_id: u64) -> Vec<u64> {
         .collect()
 }
 
+/// What CMSG_MEETINGSTONE_INFO answers as `(area, status)`. vmangos restores no queue for a
+/// Character alone, so only a queued party is told that it is queued.
+pub(crate) fn queue_info(ctx: &ReducerContext, guid: u64) -> (u32, u8) {
+    crate::group::group_of(ctx, guid)
+        .and_then(|member| {
+            ctx.db
+                .game_meeting_stone_party()
+                .group_id()
+                .find(member.group_id)
+        })
+        .map_or((0, queue_status::NONE), |party| {
+            (party.area_id, queue_status::JOINED_QUEUE)
+        })
+}
+
 pub(crate) fn leave(ctx: &ReducerContext, actor_guid: u64) -> Result<(), StoneOpError> {
     let Some((group, _)) = crate::group::group_with_members(ctx, actor_guid)? else {
         let seekers = ctx.db.game_meeting_stone_seeker();
