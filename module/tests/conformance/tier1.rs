@@ -635,11 +635,15 @@ fn seed_character_management_world(
          (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) \
          VALUES (2918,449,0,-1,0,0,0,'Champions Hall')",
     );
+    let cell = (
+        lyracore_shared::terrain::cell_index(16500.0).context("the hall's cell column")?,
+        lyracore_shared::terrain::cell_index(13500.0).context("the hall's cell row")?,
+    );
     shard.assert_call(
         "debug_put_terrain_cells",
         &[
             "449",
-            &format!("[{}]", super::taxi_route::terrain_cell(2918, (17, 107))),
+            &format!("[{}]", super::taxi_route::terrain_cell(2918, cell)),
         ],
     );
     Ok(())
