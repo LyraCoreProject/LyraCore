@@ -689,7 +689,7 @@ fn seed_cinematic_world(shard: &Standalone, _: &wire_client::scenario::Scenario)
             ("type_id", &13),
             ("display_id", &1),
             ("name", &"Eye of Azora"),
-            ("data1", &1),
+            ("data_1", &1),
         ],
     );
     shard.insert_row(
