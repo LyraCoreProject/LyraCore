@@ -932,6 +932,14 @@
       "data": []
     },
     {
+      "scenario": "legacy_spell_controls",
+      "behavior": "legacy_spell_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "09607a153b46121150245c590f9e9ced66dca209758615c041786a9d31fbceb0",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "lottery_requests",
       "behavior": "lottery_requests",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
