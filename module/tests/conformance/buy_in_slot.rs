@@ -8,6 +8,8 @@ use lyracore_package_delta::fixture_ids::{
     FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS, PROFESSION_TRAINER_ENTRY, SCENARIO_QUEST,
     SCENARIO_VENDOR_ENTRY, TEST_POWER_WORD_SHIELD_SPELL,
 };
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spell::taxonomy::{A_FLAG, P_FLAG, T_SELF};
 
 const THREAD: u32 = FIXTURE_JERKY;
 const ARMOR: u32 = FIXTURE_BLADE;
@@ -1295,4 +1297,50 @@ fn an_event_vendor_item_is_listed_and_sold_only_while_its_event_runs() {
         2
     );
     assert_eq!(money(&shard, guid), "49980");
+}
+
+// vmangos SendListInventory removes every Feign Death Aura, whatever its interrupt flags say.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_vendor_list_ends_a_feign_death_that_names_no_interrupt_flag() {
+    const PLAY_DEAD: u32 = 5_113_102;
+    // vmangos SPELL_AURA_FEIGN_DEATH.
+    const SOURCE_FEIGN_DEATH: i32 = 66;
+    let (shard, mut connection, guid, vendor) = stage("vendor-list-feign");
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &PLAY_DEAD),
+            ("name", &"Fixture feign"),
+            ("duration_ms", &600_000u32),
+            ("spell_level", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(PLAY_DEAD, 0)),
+            ("spell_id", &PLAY_DEAD),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_0_kind", &P_FLAG),
+            ("p_1", &SOURCE_FEIGN_DEATH),
+        ],
+    );
+    shard.assert_call(
+        "debug_force_cast",
+        &[&guid.to_string(), &PLAY_DEAD.to_string()],
+    );
+    let held = || {
+        shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_aura WHERE target_guid = {guid}"
+            ))
+            .iter()
+            .any(|row| row["spell_id"] == PLAY_DEAD.to_string())
+    };
+    assert!(held());
+
+    listed(&mut connection, vendor);
+    assert!(!held());
 }
