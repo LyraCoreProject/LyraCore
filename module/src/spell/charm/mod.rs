@@ -161,9 +161,13 @@ pub(crate) fn may_cancel_possession(
             .any(|effect| Hold::of_effect(&effect).is_some_and(Hold::moves_the_unit))
 }
 
-/// Whether `unit` is a creature a Character charmed or possessed; docs/schema.md#charm.
+/// Whether `unit` is a creature a Character charmed or possessed; docs/schema.md#charm. A
+/// Character's own pet is player-controlled too, but it holds its owner's pet guid.
 pub(crate) fn is_character_charm(unit: &WorldEntity) -> bool {
-    !unit.is_player() && unit.has_character_owner() && unit.unit_flags & PLAYER_CONTROLLED != 0
+    !unit.is_player()
+        && unit.has_character_owner()
+        && unit.unit_flags & PLAYER_CONTROLLED != 0
+        && unit.guid != lyracore_shared::guid::character_pet(unit.owner_guid)
 }
 
 /// The unit `charmer_guid` holds under charm or possession.

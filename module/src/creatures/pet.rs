@@ -414,6 +414,8 @@ pub(super) fn build_pet_entity(
     pet.forgo_rest();
     // vmangos `Pet::LoadPetFromDB` and `Unit::SummonPet`: every pet takes its owner's faction.
     pet.faction_template = owner.faction_template;
+    // vmangos `Pet::InitStatsForLevel`: a Character's pet is player-controlled, as its owner is.
+    pet.unit_flags |= owner.unit_flags & constants::unit_flags::PLAYER_CONTROLLED;
     crate::pvp::inherit_flag(owner, &mut pet);
     pet
 }
