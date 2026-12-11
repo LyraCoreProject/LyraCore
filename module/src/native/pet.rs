@@ -368,6 +368,12 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Packet {
     let charm = crate::spell::charm::is_character_charm(pet)
         .then(|| crate::spell::charm::held(ctx, pet.guid))
         .flatten();
+    // A charmed creature is no vmangos `Pet`, so it learns no family passives.
+    let bar = if charm.is_none() {
+        bar.with_passives(crate::creatures::pet_training::family_passives(ctx, pet))
+    } else {
+        bar
+    };
     let lists_spells = charm
         .as_ref()
         .is_none_or(|charm| charm_lists_spells(ctx, charm, pet));

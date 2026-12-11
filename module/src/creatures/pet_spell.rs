@@ -234,6 +234,16 @@ impl Bar {
             .map(|&known| action_of(known))
     }
 
+    /// vmangos `Pet::m_petSpells`: the bar's spells, then each of `passives` the bar does not know.
+    pub(crate) fn with_passives(mut self, passives: impl IntoIterator<Item = u32>) -> Self {
+        for spell_id in passives {
+            if !self.knows(spell_id) {
+                self.spells.push(button(spell_id, ACT_PASSIVE));
+            }
+        }
+        self
+    }
+
     /// Every spell the pet knows, passive or not.
     pub(super) fn known_spells(&self) -> impl Iterator<Item = u32> + '_ {
         self.spells.iter().map(|&known| action_of(known))
@@ -1643,6 +1653,21 @@ mod tests {
             ]
         );
         assert_eq!(bar.passives().collect::<Vec<_>>(), [PASSIVE]);
+    }
+
+    #[test]
+    fn family_passives_follow_the_known_spells_once_and_take_no_button() {
+        let bar = bar_with(&[BITE_1, PASSIVE]).with_passives([8875, PASSIVE, 17223]);
+        assert_eq!(
+            bar.spells,
+            [
+                button(BITE_1, ACT_DISABLED),
+                button(PASSIVE, ACT_PASSIVE),
+                button(8875, ACT_PASSIVE),
+                button(17223, ACT_PASSIVE)
+            ]
+        );
+        assert_eq!(bar.buttons, bar_with(&[BITE_1]).buttons);
     }
 
     #[test]
