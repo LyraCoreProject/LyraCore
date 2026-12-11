@@ -579,6 +579,14 @@ equality with zero, so patch 10 must hide its offer (`Player::IsVendorItemVisibl
 gameplay; that gap remains in the ledger.
 The baselines record differences from unsupported data and gameplay without weakening comparison.
 
+## Talent learning data
+
+Tier 1 seeds `talent_learning` from `support/trainer_world.rs`, for the warrior trainer and the level
+10 warrior's stats, and from `support/talent_world.rs`. That file holds the Arms and Fury rows of the
+1.12 client's TalentTab.dbc, talents 124 and 158 from Talent.dbc converted as `talent.rs` converts
+them, and the spells of their ranks and Untalent Visual Effect (14867) from the World Source snapshot
+named below, converted as `spell.rs` converts them.
+
 ## Scenario batch S1 data
 
 Tier 1 seeds the scenarios of harness PRs #56–#61 from `support/corpse_world.rs`,

@@ -86,6 +86,8 @@ mod strike_collector;
 mod strike_rolls;
 #[path = "conformance/swing_times.rs"]
 mod swing_times;
+#[path = "../../conformance/support/talent_world.rs"]
+mod talent_world;
 #[path = "conformance/taxi.rs"]
 mod taxi;
 #[path = "../../conformance/support/taxi_chain_route.rs"]

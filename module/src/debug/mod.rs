@@ -1625,7 +1625,7 @@ pub fn debug_reset_talents(
     character_guid: u64,
     trainer_guid: u64,
 ) -> Result<(), String> {
-    crate::talent::do_reset_talents(ctx, character_guid, trainer_guid).map(|_| ())
+    crate::talent::do_reset_talents(ctx, character_guid, trainer_guid)?.into_result()
 }
 
 const INSTANCE_TICK_MS_FLOOR: u64 = 50;

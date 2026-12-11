@@ -1276,7 +1276,7 @@ pub fn gw_reset_talents(
     require_operator(ctx)?;
     let actor_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
     actor(ctx, actor_guid)?;
-    crate::talent::do_reset_talents(ctx, actor_guid, trainer_guid).map(|_| ())
+    crate::talent::do_reset_talents(ctx, actor_guid, trainer_guid)?.into_result()
 }
 
 #[reducer]
