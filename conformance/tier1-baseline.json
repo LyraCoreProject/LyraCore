@@ -167,6 +167,14 @@
       "data": []
     },
     {
+      "scenario": "friends_and_ignores",
+      "behavior": "friends_and_ignores",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "26fd084b39fd815833f2efb4a2be17bdc8b38842be33259480cc7b21c19962af",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "gameobject_interaction",
       "behavior": "gameobject_interaction",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

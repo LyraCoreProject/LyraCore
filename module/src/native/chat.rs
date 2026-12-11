@@ -344,7 +344,6 @@ fn whisper(
             guid: target.guid,
             race: target.race,
             name: target.name,
-            ignores_speaker: ignores(ctx, target.guid, guid),
             away_kind: away.as_ref().map_or(0, |away| away.kind),
             away_message: away.map_or_else(String::new, |away| away.message),
         },

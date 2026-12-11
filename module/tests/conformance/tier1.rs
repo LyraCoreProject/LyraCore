@@ -675,6 +675,17 @@ fn seed_reputation_world(
     seed_statements(shard, super::reputation_world::STATEMENTS)
 }
 
+// The reference warriors enter the world in Battle Stance, which needs the stance Forms. Their
+// positions are in no zone, so they start with none.
+fn seed_social_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    shard.assert_sql(&format!(
+        "UPDATE game_start_position SET zone_id = 0 WHERE race_class = {}",
+        lyracore_package_delta::packed_race_class_id(1, 1)
+    ));
+    Ok(())
+}
+
 fn seed_spell_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_transaction_world(shard, scenario)?;
     for statement in super::spell_world::STATEMENTS {
@@ -858,6 +869,8 @@ golden_trace_tests! {
         run_scenario("gossip_conditions", seed_gossip_world, None);
     fn gossip_menu_matches_its_golden_trace() =
         run_scenario("gossip_menu", seed_gossip_world, None);
+    fn friends_and_ignores_matches_its_golden_trace() =
+        run_multi_scenario("friends_and_ignores", seed_social_world);
     fn legacy_macro_request_matches_its_golden_trace() =
         run_scenario("legacy_macro_request", |_, _| Ok(()), None);
     fn legacy_spell_controls_matches_its_golden_trace() =
