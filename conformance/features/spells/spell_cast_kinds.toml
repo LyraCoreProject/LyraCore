@@ -1417,3 +1417,9 @@ description = "Implicit target 23 (TARGET_GAMEOBJECT) has no Module target: the 
 path = "importer/src/spell.rs"
 symbol = "resolve_target"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/Spell.cpp:2619, case TARGET_GAMEOBJECT in Spell::SetTargetMap."
+
+[[known_gaps]]
+description = "When Corruption or Mind Flay puts the Character in combat, its UNIT_FIELD_FLAGS is 0x80008 here and 0x81008 in the Golden Trace: the Character is not flagged for PvP (UNIT_FLAG_PVP 0x1000). The Reference Server runs with vmangos's default GameType = 1, a PvP Realm, so Player::UpdateZone flags every Character; tier 1 runs the Module with realm_type 0. A fixture difference: the tier 1 Realm type is for a maintainer to decide."
+path = "module/src/pvp.rs"
+symbol = "is_pvp_realm"
+evidence = "Tier 1 signature exact_field objects.0.values.field_46 at cast_time_periodic (spell_cast_kinds) and channel (spell_cast_channel). vmangos d9173eca src/mangosd/mangosd.conf.dist.in GameType = 1; wire-harness 050b2854 adapters/vmangos/setup.py keeps it."
