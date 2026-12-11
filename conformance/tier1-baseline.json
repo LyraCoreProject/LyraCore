@@ -151,6 +151,14 @@
       "data": []
     },
     {
+      "scenario": "debug_motion_controls",
+      "behavior": "debug_motion_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "a9bd001ffc133d57e161443852cfe2f838bd9a7ede6cd0694555b6cf22dfc19f",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "faction_debug_controls",
       "behavior": "faction_debug_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

@@ -920,6 +920,8 @@ golden_trace_tests! {
         run_scenario("taxi_node_controls", |_, _| Ok(()), None);
     fn legacy_motion_controls_matches_its_golden_trace() =
         run_scenario("legacy_motion_controls", |_, _| Ok(()), None);
+    fn debug_motion_controls_matches_its_golden_trace() =
+        run_scenario("debug_motion_controls", |_, _| Ok(()), None);
     fn two_character_visibility__opposite_faction_matches_its_golden_trace() =
         run_multi_scenario("two_character_visibility__opposite_faction", seed_visibility_world);
     fn quest_offers_matches_its_golden_trace() =
