@@ -192,9 +192,9 @@ fn character(shard: &Standalone, name: &str, class: u8, offset: f32) -> u64 {
     guid
 }
 
-/// A wounded pet of `owner` under the owner's low guid, as `pet_guid_for` names a player's pet.
+/// A wounded pet of `owner`, as `pet_guid_for` names a player's pet.
 fn pet(shard: &Standalone, owner: u64, offset: f32) -> u64 {
-    let pet = guid::compose(guid::UNIT, guid::low(owner));
+    let pet = guid::character_pet(owner);
     let (map_id, x, y, z) = caster_position(shard);
     let no_identity = format!("0x{}", "00".repeat(32));
     shard.insert_row(

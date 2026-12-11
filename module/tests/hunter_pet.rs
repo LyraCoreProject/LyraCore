@@ -16,8 +16,7 @@ const TAME: &str = "50300";
 /// `UNIT_FLAG_PET_RENAME`: the 1.12 client offers "Rename Pet" while the live pet carries it.
 const PET_RENAME_FLAG: u32 = 0x10;
 const PET_NAME_INVALID: &str = "PET_NAME_INVALID";
-/// A player's hunter pet keeps the owner's low guid under the unit high part.
-const HUNTER_PET: u64 = guid::compose(guid::UNIT, 1);
+const HUNTER_PET: u64 = guid::character_pet(1);
 
 fn wild_boar(shard: &Standalone, owner: &str) -> String {
     let before = shard.query_rows(&format!(
@@ -659,7 +658,7 @@ fn abandon_removes_the_hunter_pet_for_good_and_a_new_tame_succeeds() {
         hunter,
         owner,
     } = native_hunter("hunter-pet-abandon");
-    let pet = guid::compose(guid::UNIT, guid::low(hunter));
+    let pet = guid::character_pet(hunter);
     let wild = wild_boar(&shard, &owner);
     shard.assert_call("debug_force_cast_at", &[&owner, TAME, &wild]);
     shard.assert_call("debug_pet_command", &[&owner, STAY, "0"]);
@@ -959,7 +958,7 @@ fn tame_failure(reason: u8) -> Packet {
 
 impl NativeHunter {
     fn pet_guid(&self) -> u64 {
-        guid::compose(guid::UNIT, guid::low(self.hunter))
+        guid::character_pet(self.hunter)
     }
 
     fn presence(&self) -> String {

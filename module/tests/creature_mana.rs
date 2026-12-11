@@ -11,8 +11,7 @@ const MAX_MANA: u32 = 300;
 const COST: u32 = 10;
 const CREATURE_SPELL: u32 = 5_142_202;
 const SUMMON_PET: u32 = 5_142_203;
-// A Character's pet keeps its owner's low guid under the unit high part.
-const PET: u64 = lyracore_shared::guid::compose(lyracore_shared::guid::UNIT, 1);
+const PET: u64 = lyracore_shared::guid::character_pet(1);
 // Build 5875 UNIT_FIELD_POWER1 and UNIT_FIELD_MAXPOWER1.
 const POWER1: &str = "field_23";
 const MAXPOWER1: &str = "field_29";

@@ -229,7 +229,7 @@ fn owner(name: &str) -> Owner {
 
 impl Owner {
     fn pet(&self) -> u64 {
-        guid::compose(guid::UNIT, guid::low(self.guid))
+        guid::character_pet(self.guid)
     }
 
     fn wild_boar(&self) -> u64 {
