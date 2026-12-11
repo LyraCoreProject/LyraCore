@@ -1023,6 +1023,15 @@ impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
         met
     }
 
+    fn on_timed_quest(&self) -> bool {
+        self.ctx
+            .db
+            .game_character_quest()
+            .by_character_active()
+            .filter((self.character_guid, false, false))
+            .any(|row| row.deadline_micros != 0)
+    }
+
     fn can_take(&self, quest_entry: u32) -> bool {
         if let Some((_, takeable)) = self.target.get().filter(|&(entry, _)| entry == quest_entry) {
             return takeable;
@@ -1191,6 +1200,7 @@ fn acceptance_inputs_at<'a>(
             breadcrumb_for: acceptance.as_ref().map_or(0, |row| row.breadcrumb_for),
             dependent_breadcrumbs: dependent_breadcrumbs(ctx, tmpl.entry),
             auto_complete: acceptance.as_ref().is_some_and(|row| row.auto_complete),
+            timed: tmpl.limit_time != 0,
         },
         applicant,
         existing: character_quest_row(ctx, character_guid, tmpl.entry),
