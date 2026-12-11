@@ -10,6 +10,8 @@ use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
 
 #[path = "conformance/auction_offered_item.rs"]
 mod auction_offered_item;
+#[path = "../../conformance/support/barrens_quest_world.rs"]
+mod barrens_quest_world;
 #[path = "conformance/buy_in_slot.rs"]
 mod buy_in_slot;
 #[path = "conformance/buyback.rs"]
@@ -2649,6 +2651,31 @@ fn a_zone_update_settles_the_character_in_the_zone_at_its_position() {
         "SELECT zone_id FROM game_world_entity WHERE guid = {character}"
     ))[0];
     assert_eq!(entity["zone_id"], "5090901");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_submitted_gm_survey_is_stored_with_the_first_answer_to_each_question() {
+    let (shard, character, _) = fixture("gm-survey");
+    let mut connection = enter(&shard, character);
+
+    let mut body = 7u32.to_le_bytes().to_vec();
+    for (question, rank) in [(3u32, 4u8), (3, 1)] {
+        body.extend_from_slice(&question.to_le_bytes());
+        body.push(rank);
+        body.extend_from_slice(b"quick\0");
+    }
+    body.extend_from_slice(&0u32.to_le_bytes());
+    body.extend_from_slice(b"thanks\0");
+    connection
+        .call("native_world_receive", json!([0x32au32, body]))
+        .unwrap();
+
+    let surveys = shard.query_rows("SELECT character_guid,main_survey,comment FROM game_gm_survey");
+    assert_eq!(surveys.len(), 1);
+    assert_eq!(surveys[0]["character_guid"], character.to_string());
+    assert_eq!(surveys[0]["main_survey"], "7");
+    assert_eq!(surveys[0]["comment"], "thanks");
 }
 
 fn start_taxi_flight(shard: &Standalone, passenger: u64, destination_x: u32) {

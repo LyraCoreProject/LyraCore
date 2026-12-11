@@ -233,6 +233,7 @@ fn roster_changed(ctx: &ReducerContext, changed: Vec<u64>, members: &[u64]) {
         changed.iter().chain(members).copied().collect();
     crate::native::health::group_changed(ctx, affected);
     for guid in changed {
+        crate::native::quest::party_joined(ctx, guid);
         crate::instance::reconcile_instance_removal(ctx, guid);
     }
 }

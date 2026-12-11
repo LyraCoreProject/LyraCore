@@ -100,20 +100,16 @@ pub(crate) fn combat_reach(ctx: &ReducerContext, unit: &WorldEntity) -> f32 {
     let Some(display) = reaches.display_id().find(unit.display_id) else {
         return DEFAULT_COMBAT_REACH_YD;
     };
-    let native_scale = reaches
-        .display_id()
-        .find(unit.native_display_id)
-        .map(|native| native.display_scale);
-    scaled_reach(&display, native_scale, unit)
+    scaled_reach(&display, unit)
 }
 
-/// A creature's combat reach, and its scale over its display's, from one read of the display row.
-pub(crate) fn creature_reach_and_scale(ctx: &ReducerContext, creature: &WorldEntity) -> (f32, f32) {
+/// A unit's combat reach, and its scale over its display's, from one read of the display row.
+pub(crate) fn unit_reach_and_scale(ctx: &ReducerContext, unit: &WorldEntity) -> (f32, f32) {
     let reaches = ctx.db.game_display_combat_reach();
-    let Some(display) = reaches.display_id().find(creature.display_id) else {
+    let Some(display) = reaches.display_id().find(unit.display_id) else {
         return (DEFAULT_COMBAT_REACH_YD, 1.0);
     };
-    let reach = scaled_reach(&display, None, creature);
+    let reach = scaled_reach(&display, unit);
     let scale = if display.combat_reach > 0.0 {
         reach / display.combat_reach
     } else {
@@ -122,16 +118,8 @@ pub(crate) fn creature_reach_and_scale(ctx: &ReducerContext, creature: &WorldEnt
     (reach, scale)
 }
 
-fn scaled_reach(
-    display: &DisplayCombatReach,
-    native_display_scale: Option<f32>,
-    unit: &WorldEntity,
-) -> f32 {
-    // vmangos `Unit::InitPlayerDisplayIds` gives a Character its native display's scale, and a Form
-    // or transform multiplies it; `scale_x` holds only that multiplier for a Character.
-    let unit_scale = if unit.is_player() {
-        native_display_scale.unwrap_or(1.0) * unit.scale_x
-    } else if unit.scale_x > 0.0 {
+fn scaled_reach(display: &DisplayCombatReach, unit: &WorldEntity) -> f32 {
+    let unit_scale = if unit.scale_x > 0.0 {
         unit.scale_x
     } else {
         display.display_scale
@@ -139,12 +127,15 @@ fn scaled_reach(
     display.combat_reach * unit_scale / display.display_scale
 }
 
+/// vmangos `Unit::GetCombatReachToTarget` without leeway, from two combat reaches.
+pub(crate) fn standing_reach_yd(a: f32, b: f32) -> f32 {
+    (a.max(DEFAULT_COMBAT_REACH_YD) + b.max(DEFAULT_COMBAT_REACH_YD) + BASE_MELEERANGE_OFFSET_YD)
+        .max(MELEE_REACH_FLOOR_YD)
+}
+
 /// The 2D distance inside which `attacker`'s melee reaches `target`.
 pub(crate) fn melee_reach_yd(attacker: &MeleeBody, target: &MeleeBody) -> f32 {
-    let reach = (attacker.combat_reach.max(DEFAULT_COMBAT_REACH_YD)
-        + target.combat_reach.max(DEFAULT_COMBAT_REACH_YD)
-        + BASE_MELEERANGE_OFFSET_YD)
-        .max(MELEE_REACH_FLOOR_YD);
+    let reach = standing_reach_yd(attacker.combat_reach, target.combat_reach);
     let leeway = (attacker.is_character || target.is_character) && attacker.moving && target.moving;
     match (leeway, attacker.is_character && !target.is_character) {
         (false, _) => reach,
@@ -198,6 +189,7 @@ mod tests {
             display_id: 1,
             combat_reach,
             display_scale,
+            bounding_radius: 0.389,
         }
     }
 
@@ -206,9 +198,10 @@ mod tests {
         let mut cat = crate::helpers::tests::entity(1, 0, 0, 0, 0);
         cat.type_mask = lyracore_shared::constants::type_mask::PLAYER_BIT;
         let cat_model = reach_row(2.0, 1.0);
-        assert_eq!(scaled_reach(&cat_model, Some(1.25), &cat), 2.5, "no Form");
-        cat.scale_x = 0.8;
-        let reach = scaled_reach(&cat_model, Some(1.25), &cat);
+        cat.scale_x = 1.25;
+        assert_eq!(scaled_reach(&cat_model, &cat), 2.5, "no Form");
+        cat.scale_x = 1.25 * 0.8;
+        let reach = scaled_reach(&cat_model, &cat);
         assert!(
             (reach - 2.0).abs() < 1e-6,
             "Cat Form scales the native scale: {reach}"

@@ -2,6 +2,22 @@
   "schema_version": 1,
   "scenarios": [
     {
+      "scenario": "account_controls",
+      "behavior": "account_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "da12ee1be28654dc313af7dd9598c7330d5f57b972948050ffc498a7212225d2",
+      "rule": [],
+      "data": []
+    },
+    {
+      "scenario": "ammunition",
+      "behavior": "ammunition",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "edec3c2a60db26abc7153936bb60fd62b144ed18e0822c1a3f4abfe1b9ea8513",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "area_updates",
       "behavior": "area_updates",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
@@ -34,10 +50,34 @@
       "data": []
     },
     {
+      "scenario": "bug_reports",
+      "behavior": "bug_reports",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "cae70865d84546cca256527cbea55d1a048851b32666cc7531c57bc2777e6af3",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "cast_and_interrupt",
       "behavior": "cast_and_interrupt",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "5be9d598a7da6c8f5a28cca50ad4952ff12e4ecc5db4f9c3780b32ed42ebde33",
+      "rule": [],
+      "data": []
+    },
+    {
+      "scenario": "character_presence",
+      "behavior": "character_presence",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "aa9d4d97afb4c185cd3e16e8326c7268003e3a0cf9561d4b7a34a83b9988f27d",
+      "rule": [],
+      "data": []
+    },
+    {
+      "scenario": "character_progression",
+      "behavior": "character_progression",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "139e0124951b9b6e314a2dac825ddd268ac2f28a5c1bfe35481746a39c44d4eb",
       "rule": [],
       "data": []
     },
@@ -50,119 +90,27 @@
       "data": []
     },
     {
+      "scenario": "corpse_controls",
+      "behavior": "corpse_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "f81fa5c4dfd5c39bf6626a6a1a04cf9b2bc5da48b910c8ca400c5c9733b61eae",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "corpse_loot",
       "behavior": "corpse_loot",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "14fe5ba828b33b9df6f4460462599c6c68ba0a7a0c66797d697bcde715914d25",
-      "rule": [
-        {
-          "rule": "exact_field",
-          "checkpoint": "too_far",
-          "stream": {
-            "kind": "reply",
-            "id": "too_far"
-          },
-          "opcode": 352,
-          "field_path": [
-            "loot_type"
-          ]
-        },
-        {
-          "rule": "extra_packet",
-          "checkpoint": "take_item",
-          "stream": {
-            "kind": "reply",
-            "id": "take_item"
-          },
-          "opcode": 354,
-          "field_path": []
-        },
-        {
-          "rule": "field_shape",
-          "checkpoint": "too_far",
-          "stream": {
-            "kind": "reply",
-            "id": "too_far"
-          },
-          "opcode": 352,
-          "field_path": [
-            "error"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "checkpoint": "too_far",
-          "stream": {
-            "kind": "reply",
-            "id": "too_far"
-          },
-          "opcode": 352,
-          "field_path": [
-            "gold"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "checkpoint": "too_far",
-          "stream": {
-            "kind": "reply",
-            "id": "too_far"
-          },
-          "opcode": 352,
-          "field_path": [
-            "items"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "open",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_46"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "release",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_46"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "take_item",
-          "stream": {
-            "kind": "reply",
-            "id": "take_item"
-          },
-          "opcode": 354,
-          "field_path": []
-        },
-        {
-          "rule": "unexpected_packet",
-          "checkpoint": "open",
-          "stream": {
-            "kind": "unexpected"
-          },
-          "opcode": 353,
-          "field_path": []
-        }
-      ],
+      "rule": [],
+      "data": []
+    },
+    {
+      "scenario": "creature_controls",
+      "behavior": "creature_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "632f14e22eee23355e4ac6dc4e324c15c4fd3b7486b019fb6313a46df1e205a9",
+      "rule": [],
       "data": []
     },
     {
@@ -170,28 +118,7 @@
       "behavior": "faction_debug_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "edfbdab34b1411582943ba91bf6484bbca74cb8767cc16b690c070c75c76aa19",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "checkpoint": "reset_faction",
-          "stream": {
-            "kind": "reply",
-            "id": "reset_faction"
-          },
-          "opcode": 81,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "set_faction",
-          "stream": {
-            "kind": "reply",
-            "id": "set_faction"
-          },
-          "opcode": 81,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
@@ -878,6 +805,14 @@
       ]
     },
     {
+      "scenario": "item_controls",
+      "behavior": "item_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "35c1c955998b74dc7120f692733a7d58bbfc3a72817bdd4cd9bb6ef89e430426",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "legacy_macro_request",
       "behavior": "legacy_macro_request",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
@@ -917,6 +852,14 @@
       "behavior": "minigame_requests",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "91d487c05ccbfd6db04cfeba11684ff7740692fa195c0f53669c3510b3911f22",
+      "rule": [],
+      "data": []
+    },
+    {
+      "scenario": "operator_commands",
+      "behavior": "operator_commands",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "56c204c234abeedf6c6cd7f900d3621713ca324309efe8c6e94dbf0b1cee087a",
       "rule": [],
       "data": []
     },
@@ -1185,6 +1128,297 @@
             "id": "repeat"
           },
           "opcode": 397,
+          "field_path": [
+            "title"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "quest_sharing",
+      "behavior": "quest_sharing",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "8455f029341f773d97f9f6eee6ba11210e82d6403fc20e8dd47ab8cddfbd11c7",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_22"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_28"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_22"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_28"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_22"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_28"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_22"
+          ]
+        },
+        {
+          "rule": "extra_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_28"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_190"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "fellow",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_35"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "group"
+          },
+          "opcode": 125,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_190"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "character": "sharer",
+          "checkpoint": "join",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_35"
+          ]
+        }
+      ],
+      "data": [
+        {
+          "rule": "world_text_392_details",
+          "character": "fellow",
+          "checkpoint": "push",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "details"
+          ]
+        },
+        {
+          "rule": "world_text_392_details",
+          "character": "fellow",
+          "checkpoint": "push_again",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "details"
+          ]
+        },
+        {
+          "rule": "world_text_392_objectives",
+          "character": "fellow",
+          "checkpoint": "push",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "objectives"
+          ]
+        },
+        {
+          "rule": "world_text_392_objectives",
+          "character": "fellow",
+          "checkpoint": "push_again",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "objectives"
+          ]
+        },
+        {
+          "rule": "world_text_392_title",
+          "character": "fellow",
+          "checkpoint": "push",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
+          "field_path": [
+            "title"
+          ]
+        },
+        {
+          "rule": "world_text_392_title",
+          "character": "fellow",
+          "checkpoint": "push_again",
+          "stream": {
+            "kind": "broadcast",
+            "id": "quest"
+          },
+          "opcode": 392,
           "field_path": [
             "title"
           ]
@@ -4336,38 +4570,6 @@
             "objects",
             "0",
             "values",
-            "field_129"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_130"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
             "field_296"
           ]
         },
@@ -4417,38 +4619,6 @@
             "0",
             "values",
             "field_452"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "viewer",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_129"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "viewer",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_130"
           ]
         },
         {
@@ -5173,38 +5343,6 @@
             "objects",
             "0",
             "values",
-            "field_129"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_130"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "actor",
-          "checkpoint": "flight",
-          "stream": {
-            "kind": "broadcast",
-            "id": "values"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
             "field_150"
           ]
         },
@@ -5811,74 +5949,6 @@
             "values",
             "field_758"
           ]
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "buy",
-          "stream": {
-            "kind": "reply",
-            "id": "buy"
-          },
-          "opcode": 305,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "buy",
-          "stream": {
-            "kind": "reply",
-            "id": "buy"
-          },
-          "opcode": 306,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "buy_exact",
-          "stream": {
-            "kind": "reply",
-            "id": "buy_exact"
-          },
-          "opcode": 305,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "buy_exact",
-          "stream": {
-            "kind": "reply",
-            "id": "buy_exact"
-          },
-          "opcode": 306,
-          "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "checkpoint": "wrong_class_buy",
-          "stream": {
-            "kind": "reply",
-            "id": "wrong_class_buy"
-          },
-          "opcode": 381,
-          "field_path": []
-        },
-        {
-          "rule": "unexpected_packet",
-          "checkpoint": "buy",
-          "stream": {
-            "kind": "unexpected"
-          },
-          "opcode": 295,
-          "field_path": []
-        },
-        {
-          "rule": "unexpected_packet",
-          "checkpoint": "buy_exact",
-          "stream": {
-            "kind": "unexpected"
-          },
-          "opcode": 295,
-          "field_path": []
         }
       ],
       "data": [
@@ -5937,72 +6007,7 @@
       "behavior": "character_visibility",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "51126d4da33601aa9f2862073408b3e6575fe48ab07152b52a557b691b0a4b6f",
-      "rule": [
-        {
-          "rule": "field_shape",
-          "character": "arriving",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_129"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "arriving",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_130"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_129"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_130"
-          ]
-        }
-      ],
+      "rule": [],
       "data": [
         {
           "rule": "arrival_power4",
@@ -6027,168 +6032,7 @@
       "behavior": "character_visibility",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "0866a16fd1084a8df7f52271205c2cd55d074525b4aa80c682e8e50447edd8c6",
-      "rule": [
-        {
-          "rule": "exact_field",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_101"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_131"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_132"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_35"
-          ]
-        },
-        {
-          "rule": "exact_field",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_95"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "arriving",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_129"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "arriving",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_130"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_129"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_130"
-          ]
-        },
-        {
-          "rule": "field_shape",
-          "character": "watcher",
-          "checkpoint": "arrival",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_48"
-          ]
-        }
-      ],
+      "rule": [],
       "data": [
         {
           "rule": "arrival_power4",
@@ -6229,6 +6073,14 @@
       "behavior": "auto_attack",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "52c55709d94ea782d9d7c17122096b18fdbf81c74f9ac67ff8156ab7286a74b5",
+      "rule": [],
+      "data": []
+    },
+    {
+      "scenario": "world_controls",
+      "behavior": "world_controls",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "e17de56833ba2e1bf09fbef271216722eafd6d9ebe9303f95c999ec15611ed07",
       "rule": [],
       "data": []
     }

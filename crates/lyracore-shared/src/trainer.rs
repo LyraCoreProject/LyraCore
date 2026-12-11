@@ -50,6 +50,29 @@ pub const fn serves(player_class: u8, trainer_type: u8, trainer_class: u8) -> bo
 
 const CLASS_HUNTER: u8 = 3;
 
+/// vmangos `Creature::IsTrainerOf`: the npc_text a trainer shows a Character it does not serve. A
+/// mount trainer of another race shows none, because every one has `trainer_class` 0.
+pub const fn turn_away_text(player_class: u8, trainer_type: u8, trainer_class: u8) -> Option<u32> {
+    if serves(player_class, trainer_type, trainer_class) {
+        return None;
+    }
+    if trainer_type == self::trainer_type::PETS {
+        return Some(3620);
+    }
+    match trainer_class {
+        1 => Some(4985),
+        2 => Some(1635),
+        CLASS_HUNTER => Some(10090),
+        4 => Some(4797),
+        5 => Some(4436),
+        7 => Some(5003),
+        8 => Some(328),
+        9 => Some(5836),
+        11 => Some(4913),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

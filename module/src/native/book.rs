@@ -86,7 +86,7 @@ pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32, change:
     for message in messages {
         super::send_to_character(ctx, guid, message, super::EncodeFailure::Panic);
     }
-    proficiency(ctx, guid);
+    proficiency(ctx, guid, spell);
 }
 
 pub(crate) fn spell_forgotten(ctx: &ReducerContext, guid: u64, spell: u32) {
@@ -97,31 +97,38 @@ pub(crate) fn spell_forgotten(ctx: &ReducerContext, guid: u64, spell: u32) {
         codec::SMSG_REMOVED_SPELL_OPCODE,
         (spell as u16).to_le_bytes().to_vec(),
     ) {
-        proficiency(ctx, guid);
+        proficiency(ctx, guid, spell);
     }
 }
 
-fn proficiency(ctx: &ReducerContext, guid: u64) {
-    if let Some(character) = ctx.db.game_world_entity().guid().find(guid) {
-        let learned: Vec<_> = ctx
-            .db
-            .game_player_spell()
-            .by_character()
-            .filter(guid)
-            .map(|row| row.spell_id)
-            .collect();
-        super::send_to_character(
-            ctx,
-            guid,
-            codec::build_armor_proficiency_msg(character.class(), &learned),
-            super::EncodeFailure::Panic,
-        );
-        super::send_to_character(
-            ctx,
-            guid,
-            codec::build_weapon_proficiency_msg(character.class(), &learned),
-            super::EncodeFailure::Panic,
-        );
+/// vmangos `Spell::EffectProficiency`: a proficiency packet follows only a spell that changes its
+/// mask. `changed` is the spell just learned or forgotten.
+fn proficiency(ctx: &ReducerContext, guid: u64, changed: u32) {
+    let Some(character) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let learned: Vec<_> = ctx
+        .db
+        .game_player_spell()
+        .by_character()
+        .filter(guid)
+        .map(|row| row.spell_id)
+        .collect();
+    let mut before = learned.clone();
+    match before.iter().position(|&spell| spell == changed) {
+        Some(at) => {
+            before.swap_remove(at);
+        }
+        None => before.push(changed),
+    }
+    for build in [
+        codec::build_armor_proficiency_msg,
+        codec::build_weapon_proficiency_msg,
+    ] {
+        let message = build(character.class(), &learned);
+        if message != build(character.class(), &before) {
+            super::send_to_character(ctx, guid, message, super::EncodeFailure::Panic);
+        }
     }
 }
 

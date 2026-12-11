@@ -24,6 +24,8 @@ use wow_world_messages::Guid;
 
 const CMSG_ATTACKSWING: u32 = 0x141;
 const CMSG_ATTACKSTOP: u32 = 0x142;
+const CMSG_SHEATHE_OBSOLETE: u32 = 0x152;
+const SMSG_ATTACKSTART: u16 = 0x143;
 const CMSG_CAST_SPELL_OPCODE: u32 = 0x12e;
 const CLOCK_START_MICROS: i64 = 1_800_000_000_000_000;
 const MAIN_HAND_MS: u64 = 3_600;
@@ -56,6 +58,81 @@ fn resending_the_attack_request_keeps_the_swing_clock() {
         swings.len(),
         2,
         "vmangos Unit::Attack ignores the victim it already attacks: swings at 0 and 3.6 s"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_attack_request_answers_as_vmangos_handle_attack_swing_does() {
+    let fight = Fight::start("swing-clock-replies");
+    let receive = |opcode: u32, body: Vec<u8>| {
+        fight
+            .connection
+            .borrow_mut()
+            .call("native_world_receive", json!([opcode, body]))
+            .map(|rows| rows.packets().to_vec())
+    };
+    let attack_stop = |victim: u64, dead: u32| {
+        let message = lyracore_protocol::messages::vanilla::SMSG_ATTACKSTOP {
+            player: Guid::new(fight.warrior),
+            enemy: Guid::new(victim),
+            unknown1: dead,
+        };
+        let packet = lyracore_protocol::world::encode(
+            &lyracore_protocol::messages::vanilla::opcodes::ServerOpcodeMessage::SMSG_ATTACKSTOP(
+                Box::new(message),
+            ),
+        )
+        .unwrap();
+        let body: Vec<String> = packet.body.iter().map(u8::to_string).collect();
+        format!("native_reply:[[{}, [{}]]]", packet.opcode, body.join(", "))
+    };
+    let wolf = fight.near[0];
+
+    let started = receive(CMSG_ATTACKSWING, wolf.to_le_bytes().to_vec()).unwrap();
+    assert!(
+        started
+            .iter()
+            .any(|packet| packet.opcode == Some(SMSG_ATTACKSTART)),
+        "a new attack starts with SMSG_ATTACKSTART"
+    );
+    let again = receive(CMSG_ATTACKSWING, wolf.to_le_bytes().to_vec()).unwrap();
+    assert!(
+        !again
+            .iter()
+            .any(|packet| packet.opcode == Some(SMSG_ATTACKSTART)),
+        "vmangos Unit::Attack returns false for the current victim and the handler sends nothing"
+    );
+
+    assert_eq!(
+        receive(
+            CMSG_ATTACKSWING,
+            0xF130_0000_00FF_FFFFu64.to_le_bytes().to_vec()
+        )
+        .unwrap_err(),
+        attack_stop(0, 0),
+        "vmangos SendAttackStop(nullptr) for a unit not on the map"
+    );
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {}",
+        fight.near[1]
+    ));
+    assert_eq!(
+        receive(CMSG_ATTACKSWING, fight.near[1].to_le_bytes().to_vec()).unwrap_err(),
+        attack_stop(fight.near[1], 1),
+        "vmangos stops the attack at a dead target with SMSG_ATTACKSTOP, not ATTACKSWING_DEADTARGET"
+    );
+    assert!(
+        receive(CMSG_SHEATHE_OBSOLETE, vec![0]).unwrap().is_empty(),
+        "vmangos leaves CMSG_SHEATHE_OBSOLETE unhandled"
+    );
+    assert_eq!(
+        fight.shard.query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {}",
+            fight.warrior
+        ))[0]["target_guid"],
+        wolf.to_string(),
+        "no refusal ends the attack"
     );
 }
 

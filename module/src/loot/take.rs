@@ -5,13 +5,15 @@ use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::game_corpse_loot;
 use crate::game_item_template;
 
-/// Stores one loot row with the looter and returns the row it took.
+/// Stores one loot row with the looter. `taken` hears of the row before the item reaches the bags;
+/// a refused store rolls the caller's transaction back.
 pub(crate) fn take_item(
     ctx: &ReducerContext,
     looter_guid: u64,
     source_guid: u64,
     loot_slot: u8,
-) -> Result<CorpseLoot, LootRefusal> {
+    taken: impl FnOnce(&CorpseLoot),
+) -> Result<(), LootRefusal> {
     let (_, source) = super::reach(ctx, looter_guid, source_guid)?;
     let source_is_corpse = matches!(source, LootSource::Corpse(_));
     let loot = ctx.db.game_corpse_loot();
@@ -45,6 +47,7 @@ pub(crate) fn take_item(
         })?;
     let count = row.count.max(1);
     // Grant before deleting the loot row; failed storage leaves it available for retry.
+    taken(&row);
     let mut plan = crate::items::ItemStoragePlan::read(ctx, looter_guid);
     plan.grant(ctx, &tmpl, count, false, Some(row.random_property_id))
         .and_then(|()| plan.commit(ctx))
@@ -69,7 +72,7 @@ pub(crate) fn take_item(
             count,
         },
     );
-    Ok(row)
+    Ok(())
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]
@@ -79,7 +82,7 @@ pub(crate) fn request_take_loot(
     source_guid: u64,
     loot_slot: u8,
 ) -> Result<(), ActionRefusal> {
-    take_item(ctx, looter_guid, source_guid, loot_slot)?;
+    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {})?;
     Ok(())
 }
 
@@ -89,6 +92,6 @@ pub(crate) fn apply_take_loot(
     source_guid: u64,
     loot_slot: u8,
 ) -> Result<(), String> {
-    take_item(ctx, looter_guid, source_guid, loot_slot)?;
+    take_item(ctx, looter_guid, source_guid, loot_slot, |_| {})?;
     Ok(())
 }

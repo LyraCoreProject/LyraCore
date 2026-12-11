@@ -6,6 +6,8 @@ use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{ensure, Context, Result};
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
 use lyracore_test_support::{core_root, Field, Standalone};
 use wire_client::runner::Transport;
 use wire_client::scenario::FixtureVerb;
@@ -277,6 +279,59 @@ fn run_multi_scenario(
     record_and_check(id, &path, &golden, recorded_at, &comparison, &violations)
 }
 
+/// ChrRaces displays and faction templates for humans and orcs, and the male displays' extents
+/// from vmangos `creature_display_info_addon`.
+fn seed_race_displays(shard: &Standalone) {
+    for (race, male, female, faction, radius) in
+        [(1u8, 49u32, 50u32, 1u32, 0.306f32), (2, 51, 52, 2, 0.372)]
+    {
+        shard.insert_row(
+            "game_race_info",
+            &[
+                ("race", &race),
+                ("male_display", &male),
+                ("female_display", &female),
+                ("faction_template", &faction),
+            ],
+        );
+        shard.insert_row(
+            "game_display_combat_reach",
+            &[
+                ("display_id", &male),
+                ("combat_reach", &1.5),
+                ("display_scale", &1.0),
+                ("bounding_radius", &radius),
+            ],
+        );
+    }
+}
+
+/// Honorless Target, which the Reference Server's GM teleport casts on a Character it places in
+/// enemy territory. 159 is vmangos `SPELL_AURA_NO_PVP_CREDIT`.
+fn seed_honorless_target(shard: &Standalone) {
+    const HONORLESS_TARGET: u32 = 2479;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &HONORLESS_TARGET),
+            ("name", &"Honorless Target"),
+            ("duration_ms", &30_000),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(HONORLESS_TARGET, 0)),
+            ("spell_id", &HONORLESS_TARGET),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_1", &159),
+        ],
+    );
+}
+
 fn seed_visibility_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -308,6 +363,8 @@ fn seed_visibility_world(
         );
     }
 
+    seed_race_displays(shard);
+    seed_honorless_target(shard);
     // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
     shard.assert_call("debug_seed_warrior_forms", &[]);
     shard.assert_sql(super::taxi_route::stormwind_area_statement());
@@ -378,6 +435,7 @@ fn seed_visibility_world(
 }
 
 fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_race_displays(shard);
     // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
     shard.assert_call("debug_seed_warrior_forms", &[]);
     let mut route = scenario.clone();
@@ -594,7 +652,29 @@ fn seed_statements(shard: &Standalone, statements: &[&str]) -> Result<()> {
 
 fn seed_corpse_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_transaction_world(shard, scenario)?;
-    seed_statements(shard, super::corpse_world::STATEMENTS)
+    seed_statements(shard, super::corpse_world::STATEMENTS)?;
+    // GM Island under the looter: on the reference's PvP Realm it flags the Character.
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "1",
+            &format!("[{}]", super::taxi_route::terrain_cell(876, (24, 22))),
+        ],
+    );
+    Ok(())
+}
+
+fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::barrens_quest_world::STATEMENTS)?;
+    // The Forgotten Pools, whose discovery the reference Character is paid for at login.
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "1",
+            &format!("[{}]", super::taxi_route::terrain_cell(386, (509, 570))),
+        ],
+    );
+    Ok(())
 }
 
 fn seed_gameobject_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
@@ -678,6 +758,8 @@ golden_trace_tests! {
         run_multi_scenario("two_character_visibility__opposite_faction", seed_visibility_world);
     fn quest_offers_matches_its_golden_trace() =
         run_scenario("quest_offers", seed_quest_world, None);
+    fn quest_sharing_matches_its_golden_trace() =
+        run_multi_scenario("quest_sharing", seed_barrens_quest_world);
     fn quest_log_matches_its_golden_trace() =
         run_scenario("quest_log", seed_quest_world, None);
     fn vendor_transactions_matches_its_golden_trace() =
@@ -688,6 +770,8 @@ golden_trace_tests! {
         run_scenario("quest_completion", seed_quest_transaction_world, None);
     fn quest_reward_matches_its_golden_trace() =
         run_scenario("quest_reward", seed_quest_transaction_world, None);
+    fn bug_reports_matches_its_golden_trace() =
+        run_scenario("bug_reports", |_, _| Ok(()), None);
     fn cast_and_interrupt_matches_its_golden_trace() =
         run_scenario("cast_and_interrupt", seed_spell_world, None);
     fn white_melee_outcomes_matches_its_golden_trace() = super::rolls::public_seeds();
@@ -739,4 +823,22 @@ golden_trace_tests! {
         run_multi_scenario("direct_trade", seed_inventory_world);
     fn auction_house_matches_its_golden_trace() =
         run_multi_scenario("auction_house", seed_inventory_world);
+    fn account_controls_matches_its_golden_trace() =
+        run_scenario("account_controls", |_, _| Ok(()), None);
+    fn character_presence_matches_its_golden_trace() =
+        run_scenario("character_presence", |_, _| Ok(()), None);
+    fn character_progression_matches_its_golden_trace() =
+        run_scenario("character_progression", |_, _| Ok(()), None);
+    fn corpse_controls_matches_its_golden_trace() =
+        run_scenario("corpse_controls", |_, _| Ok(()), None);
+    fn creature_controls_matches_its_golden_trace() =
+        run_scenario("creature_controls", |_, _| Ok(()), None);
+    fn item_controls_matches_its_golden_trace() =
+        run_scenario("item_controls", |_, _| Ok(()), None);
+    fn operator_commands_matches_its_golden_trace() =
+        run_scenario("operator_commands", |_, _| Ok(()), None);
+    fn world_controls_matches_its_golden_trace() =
+        run_scenario("world_controls", |_, _| Ok(()), None);
+    fn ammunition_matches_its_golden_trace() =
+        run_scenario("ammunition", seed_inventory_world, None);
 }
