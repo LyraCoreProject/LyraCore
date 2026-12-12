@@ -455,6 +455,39 @@ pub(crate) fn react_state(ctx: &ReducerContext, creature_guid: u64) -> CreatureR
     }
 }
 
+/// Creature::Respawn removes the old life and makes the normal spawn tick due now.
+/// A GUID can still address its spawn after the corpse has decayed.
+pub(super) fn respawn(
+    ctx: &ReducerContext,
+    map_id: u32,
+    instance_id: u64,
+    guid: u64,
+    even_alive: bool,
+) -> Result<(), String> {
+    use crate::game_creature_spawn;
+    let spawns = ctx.db.game_creature_spawn();
+    let local = |s: &crate::CreatureSpawn| s.map_id == map_id && s.instance_id == instance_id;
+    let mut spawn = spawns
+        .guid()
+        .find(guid)
+        .filter(local)
+        .or_else(|| spawns.by_source_guid().filter(guid).find(local))
+        .ok_or_else(|| format!("respawn creature {guid} has no local spawn"))?;
+    if let Some(entity) = ctx.db.game_world_entity().guid().find(spawn.guid) {
+        if entity.is_player() || entity.map_id != map_id || entity.instance_id != instance_id {
+            return Err(format!("invalid creature for respawn {}", spawn.guid));
+        }
+        if !entity.dead && !even_alive {
+            return Err(format!("cannot respawn living creature {}", spawn.guid));
+        }
+        crate::creatures::despawn_creature_entity(ctx, spawn.guid);
+    }
+    spawn.despawn_at = crate::time::timer_never(ctx);
+    spawn.respawn_at = crate::time::now(ctx);
+    spawns.guid().update(spawn);
+    Ok(())
+}
+
 pub(crate) fn force_despawn(
     ctx: &ReducerContext,
     creature_guid: u64,

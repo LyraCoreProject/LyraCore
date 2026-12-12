@@ -908,6 +908,18 @@ impl Source {
         Ok(format!("set-equipment:{reset}:{main}:{off}:{ranged}"))
     }
 
+    fn script_creature_guid(&self, spawn: u32) -> std::result::Result<u64, String> {
+        let entry = self
+            .world
+            .creature_spawns
+            .get(&spawn)
+            .ok_or_else(|| format!("target:11:spawn:{spawn}"))?;
+        Ok(crate::world_import::world_guid(
+            u64::from(*entry),
+            u64::from(spawn),
+        ))
+    }
+
     fn compile_command(
         &self,
         command: &Command,
@@ -919,6 +931,15 @@ impl Source {
         let unsupported = || format!("command:{}:parameters", c.kind);
         if c.flags & !31 != 0 {
             return Err("command-flags".into());
+        }
+        if c.kind == 71 {
+            let guid = match (c.target, c.target_params, c.flags & 3) {
+                (0, [0, 0], 0) => 0,
+                // Private Hendel swaps each sentry into the source slot.
+                (11, [spawn, 0], 2) => self.script_creature_guid(spawn)?,
+                _ => return Err(unsupported()),
+            };
+            return Ok(format!("respawn-creature:{guid}:{}", u8::from(a != 0)));
         }
         // The practicing guard stops itself, then the victim captured for the same action.
         if c.kind == 73 && c.target == 0 && c.target_params == [0, 0] {

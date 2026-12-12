@@ -927,6 +927,12 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 target: parse_target(target)?,
             }))
         }
+        ["respawn-creature", guid, even_alive] => Ok(CreatureInstruction::RespawnCreature(
+            super::model::RespawnInstruction {
+                spawn_guid: parse_u64(guid)?,
+                even_alive: parse_bool(even_alive)?,
+            },
+        )),
         ["force-despawn", delay] => {
             Ok(CreatureInstruction::ForceDespawn(ForceDespawnInstruction {
                 delay_ms: parse_u32(delay)?,
@@ -1606,6 +1612,18 @@ mod tests {
         assert!(parse_instruction("map-event:66:1:0:3:0:0:0:0:0:provided").is_err());
         assert!(parse_instruction("map-event:65:1:0:0:3:0:0:0:0:provided").is_err());
         assert!(parse_instruction("map-event:64:1:0:2:0:0:0:0:0:provided").is_err());
+    }
+
+    #[test]
+    fn respawn_keeps_the_full_spawn_guid_and_validates_even_alive() {
+        assert_eq!(
+            parse_instruction("respawn-creature:4294967297:0").unwrap(),
+            CreatureInstruction::RespawnCreature(super::super::RespawnInstruction {
+                spawn_guid: 4294967297,
+                even_alive: false,
+            })
+        );
+        assert!(parse_instruction("respawn-creature:0:2").is_err());
     }
 
     #[test]

@@ -74,7 +74,7 @@ pub(crate) use model::{
     TurnTo, WalkingMode,
 };
 #[cfg(test)]
-pub(crate) use model::{GuardedLists, StartWaypoints};
+pub(crate) use model::{GuardedLists, RespawnInstruction, StartWaypoints};
 pub(crate) use model::{
     MapEventCommand, MapEventInstruction, PlaySoundInstruction, ScriptSound, SoundPlayback,
 };

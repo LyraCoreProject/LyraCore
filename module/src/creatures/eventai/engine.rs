@@ -136,6 +136,7 @@ pub(crate) trait EventAiWorld {
     fn eventai_combat_stop(&mut self, guid: u64);
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32);
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
+    fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool;
     fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool;
     fn eventai_throw_ai_event(
         &mut self,
@@ -645,6 +646,17 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
+        CreatureInstruction::RespawnCreature(respawn) => {
+            if world.eventai_respawn(
+                context.creature_guid,
+                respawn.spawn_guid,
+                respawn.even_alive,
+            ) {
+                ActionResult::Applied
+            } else {
+                ActionResult::Refused
+            }
+        }
         CreatureInstruction::ForceDespawn(despawn) => {
             if world.eventai_force_despawn(context.creature_guid, despawn.delay_ms) {
                 ActionResult::Applied
@@ -1084,6 +1096,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetRangedPosture(_)
         | CreatureInstruction::SetLethalDamageFloor(_)
         | CreatureInstruction::ForceDeath
+        | CreatureInstruction::RespawnCreature(_)
         | CreatureInstruction::ForceDespawn(_)
         | CreatureInstruction::SetStandState(_)
         | CreatureInstruction::SetCommandState(_)
@@ -1921,6 +1934,20 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .collect::<Vec<_>>();
         crate::spell::shed_auras(self.ctx, rows);
         true
+    }
+
+    fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool {
+        let Some(actor) = self.ctx.db.game_world_entity().guid().find(source) else {
+            return false;
+        };
+        super::mobility::respawn(
+            self.ctx,
+            actor.map_id,
+            actor.instance_id,
+            if spawn == 0 { source } else { spawn },
+            even_alive,
+        )
+        .is_ok()
     }
 
     fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool {

@@ -838,6 +838,14 @@ pub enum CreatureInstruction {
     SetCommandState(crate::creatures::pet::ScriptPetCommand),
     MapEvent(MapEventInstruction),
     CombatStop(InstructionTarget),
+    /// Zero names the actor. A nonzero GUID names the authored spawn in its instance.
+    RespawnCreature(RespawnInstruction),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RespawnInstruction {
+    pub spawn_guid: u64,
+    pub even_alive: bool,
 }
 
 /// One turn (command 35), independent of the persistent facing intent.

@@ -2555,6 +2555,28 @@ impl EventAiWorld for Scenario {
         true
     }
 
+    fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool {
+        let guid = if spawn == 0 { source } else { spawn };
+        let Some(actor) = self.eventai_unit(source) else {
+            return false;
+        };
+        let Some(unit) = self.eventai_unit(guid) else {
+            return false;
+        };
+        if unit.is_player
+            || unit.map_id != actor.map_id
+            || unit.instance_id != actor.instance_id
+            || (!unit.dead && !even_alive)
+        {
+            return false;
+        }
+        self.corpses.borrow_mut().remove(&guid);
+        let mut creatures = self.creatures.borrow_mut();
+        let creature = creatures.get_mut(&guid).unwrap();
+        creature.health = creature.max_health;
+        true
+    }
+
     fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool {
         if !self.creatures.borrow().contains_key(&creature_guid) {
             return false;
