@@ -11,6 +11,7 @@ CATEGORIES = {
     'speech': {'speak', 'talk', 'broadcast'},
     'casts': {'cast', 'cast-options', 'cast-spell'},
     'summons': {'summon', 'spawn-at-actor', 'spawn-creature', 'remove-guardians'},
+    'script termination': {'terminate-condition'},
     'phase or HP rules': {'phase', 'phase-range', 'phase-random', 'phase-inc-checked'},
     'flee or help': {'flee', 'help'},
     'despawn or emote': {'force-despawn', 'despawn-source', 'emote', 'random-emote', 'set-stand-state', 'force-death'},

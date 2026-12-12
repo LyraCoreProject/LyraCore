@@ -47,6 +47,11 @@ tests = [
     { path = "module/src/creatures/eventai/relay.rs", function = "threat_steps_keep_the_selector_and_validate_the_percentage", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "threat_scaling_distinguishes_the_supplied_unit_from_the_live_victim", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "percent_threat_instructions_apply_in_source_order_and_keep_zero_rows", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "termination_requires_a_known_condition_and_optional_quest", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "quest_termination_keeps_the_condition_and_inversion_at_the_authored_delay", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "termination_decodes_only_nonzero_conditions_and_known_flags", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "termination_stops_only_the_current_action_list_without_an_abort_flag", rung = "unit" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "conditional_termination_fails_the_quest_and_removes_later_steps", rung = "durable_module" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "instance_conditions_keep_unknown_fields_unavailable_under_negation", rung = "unit" },
     { path = "module/src/encounter/conditions.rs", function = "thekal_waits_past_both_ten_second_deadlines", rung = "unit" },
     { path = "module/src/creatures/presentation.rs", function = "spectral_stalker_loses_attack_protection_in_one_step", rung = "unit" },
@@ -335,12 +340,6 @@ description = "Script command 30 (SCRIPT_COMMAND_SEND_TAXI_PATH) is refused by b
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Script command 32 (SCRIPT_COMMAND_TERMINATE_CONDITION) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Script command 34 (SCRIPT_COMMAND_SET_HOME_POSITION) is refused by both the EventAI and delayed script compilers."

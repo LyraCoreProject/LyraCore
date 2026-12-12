@@ -847,6 +847,7 @@ pub enum CreatureInstruction {
     SetVariable(crate::saved_variable::SavedVariable),
     /// Zero names the actor. A nonzero GUID names the authored spawn in its instance.
     RespawnCreature(RespawnInstruction),
+    TerminateCondition(TerminateCondition),
     CreateItem(CreateItemInstruction),
 }
 
@@ -854,6 +855,19 @@ pub enum CreatureInstruction {
 pub struct CreateItemInstruction {
     pub item: super::relay::ScriptItem,
     pub target: InstructionTarget,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TerminateCondition {
+    pub condition_id: u32,
+    pub fail_quest: u32,
+    pub when_false: bool,
+}
+
+impl TerminateCondition {
+    pub(super) fn matches(self, holds: bool) -> bool {
+        holds != self.when_false
+    }
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1228,6 +1242,7 @@ impl From<CreatureAiState> for CreatureState {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ActionResult {
     Applied,
+    Terminate,
     Refused,
     Unsupported,
 }

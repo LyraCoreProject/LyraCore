@@ -2370,6 +2370,28 @@ fn objective_matches_spell(
         .map_or(spell_id == 0, |objective| objective.spell_id == spell_id)
 }
 
+pub(crate) fn fail_script_group(
+    ctx: &ReducerContext,
+    player: u64,
+    entry: u32,
+) -> QuestCreditOutcome {
+    // GroupEventFailHappens includes distant members, even if the player is done.
+    let Some(recipients) = script_group(ctx, player) else {
+        return QuestCreditOutcome::Refused;
+    };
+    for guid in recipients {
+        if ctx.db.game_world_entity().guid().find(guid).is_none() {
+            continue;
+        }
+        if let Some(quest) = character_quest_row(ctx, guid, entry)
+            .filter(|quest| quest.is_active() && !quest_is_complete(ctx, quest))
+        {
+            fail_quest(ctx, quest);
+        }
+    }
+    QuestCreditOutcome::Applied
+}
+
 pub(crate) fn apply_eventai_credit(
     ctx: &ReducerContext,
     request: EventAiQuestCredit,
@@ -2380,21 +2402,7 @@ pub(crate) fn apply_eventai_credit(
             let Some(player) = script_player(ctx, credit_context) else {
                 return QuestCreditOutcome::Refused;
             };
-            // GroupEventFailHappens includes distant members, even if the player is done.
-            let Some(recipients) = script_group(ctx, player.guid) else {
-                return QuestCreditOutcome::Refused;
-            };
-            for guid in recipients {
-                if ctx.db.game_world_entity().guid().find(guid).is_none() {
-                    continue;
-                }
-                if let Some(quest) = character_quest_row(ctx, guid, entry)
-                    .filter(|quest| quest.is_active() && !quest_is_complete(ctx, quest))
-                {
-                    fail_quest(ctx, quest);
-                }
-            }
-            return QuestCreditOutcome::Applied;
+            return fail_script_group(ctx, player.guid, entry);
         }
         EventAiQuestCredit::TalkCredit => {
             let Some(player) = script_player(ctx, credit_context) else {
