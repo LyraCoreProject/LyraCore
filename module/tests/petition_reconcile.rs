@@ -1151,11 +1151,15 @@ fn a_charter_cannot_be_sold_while_its_purchase_awaits_the_realm_shard() {
     let mut body = vendor.to_le_bytes().to_vec();
     body.extend(charter.to_le_bytes());
     body.push(0);
-    let refusal = send_refused(&mut wire, CMSG_SELL_ITEM, body);
-    assert!(
-        replies_with(&refusal, SMSG_SELL_ITEM, &charter.to_le_bytes()),
-        "the sale was not refused with SMSG_SELL_ITEM: {refusal}"
-    );
+    wire.call("native_world_receive", json!([CMSG_SELL_ITEM, body]))
+        .unwrap();
+    let mut refusal = vendor.to_le_bytes().to_vec();
+    refusal.extend(charter.to_le_bytes());
+    refusal.push(2);
+    assert!(wire
+        .drain_packets()
+        .iter()
+        .any(|packet| packet.opcode == Some(SMSG_SELL_ITEM) && packet.body == refusal));
     assert_eq!(world.charters(), 1, "the charter left the bags");
     assert!(world
         .shard

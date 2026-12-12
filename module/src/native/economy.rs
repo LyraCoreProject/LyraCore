@@ -301,29 +301,31 @@ pub(super) fn receive(
             purchase_in_slot(ctx, connection, guid, &c)
         }
         ClientOpcodeMessage::CMSG_SELL_ITEM(c) => {
-            let result = super::actor(ctx, guid)
-                .map_err(SellRefusal::from)
-                .and_then(|_| owned_slot(ctx, guid, c.item.guid()).map_err(SellRefusal::from))
-                .and_then(|slot| {
-                    crate::items::apply_item_sell_count(
-                        ctx,
-                        guid,
-                        c.vendor.guid(),
-                        slot,
-                        u32::from(c.amount),
-                    )
-                });
-            result.map_err(|refusal| {
-                Rollback::reply(
-                    ServerOpcodeMessage::SMSG_SELL_ITEM(Box::new(codec::build_sell_item_refusal(
-                        c.vendor.guid(),
-                        c.item.guid(),
-                        sell_result(&refusal),
-                    ))),
-                    refusal,
-                )
-            })?;
-            Ok(())
+            let item = c.item.guid();
+            if item == 0 {
+                return Ok(());
+            }
+            super::actor(ctx, guid)?;
+            let vendor = c.vendor.guid();
+            crate::items::apply_item_sell_count(ctx, guid, vendor, item, u32::from(c.amount))
+                .or_else(|refusal| {
+                    let reply = ServerOpcodeMessage::SMSG_SELL_ITEM(Box::new(
+                        codec::build_sell_item_refusal(
+                            if matches!(refusal, SellRefusal::Vendor(_)) {
+                                0
+                            } else {
+                                vendor
+                            },
+                            item,
+                            sell_result(&refusal),
+                        ),
+                    ));
+                    // Keep the vendor interaction's Feign Death removal on ordinary refusals.
+                    if matches!(refusal, SellRefusal::Settlement(_)) {
+                        return Err(Rollback::reply(reply, refusal));
+                    }
+                    super::send(ctx, connection, reply, false).map_err(Rollback::Failure)
+                })
         }
         ClientOpcodeMessage::CMSG_BUYBACK_ITEM(c) => {
             super::actor(ctx, guid)?;
@@ -435,8 +437,10 @@ fn sell_result(refusal: &SellRefusal) -> SellItemResult {
             | NpcGate::OutOfRange
             | NpcGate::Unfriendly => SellItemResult::CantFindVendor,
         },
-        SellRefusal::NoItemInSlot(_) => SellItemResult::CantFindItem,
-        SellRefusal::Refused(_) => SellItemResult::CantSellItem,
+        SellRefusal::NoItemInSlot(_) | SellRefusal::MissingTemplate(_) => {
+            SellItemResult::CantFindItem
+        }
+        SellRefusal::Refused(_) | SellRefusal::Settlement(_) => SellItemResult::CantSellItem,
     }
 }
 
@@ -513,6 +517,8 @@ mod tests {
             (R::Vendor(npc(G::OutOfRange)), 3),
             (R::Vendor(npc(G::Unfriendly)), 3),
             (R::NoItemInSlot(40), 1),
+            (R::MissingTemplate(1), 1),
+            (R::Settlement("missing player".into()), 2),
             (R::Refused("item has no sell value".into()), 2),
         ] {
             assert_eq!(sell_result(&refusal).as_int(), code, "{refusal}");

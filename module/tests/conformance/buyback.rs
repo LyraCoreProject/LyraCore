@@ -333,6 +333,85 @@ fn logout_destroys_buyback_and_relogin_starts_an_empty_ring() {
     assert_eq!(values(&packets, guid)[&624], item as u32);
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sale_checks_the_vendor_before_item_lookup_and_ends_feign_death_on_a_miss() {
+    let (shard, mut connection, guid, vendor) = stage("sell-missing");
+    let held = super::buy_in_slot::feign_death(&shard, guid);
+    assert!(held());
+    assert!(sell(&mut connection, vendor, 0, 0).is_empty());
+    assert!(held());
+
+    let missing = 123_456u64;
+    let mut expected = vec![0; 8];
+    expected.extend(missing.to_le_bytes());
+    expected.push(3);
+    assert_eq!(
+        sell(&mut connection, guid, missing, 0),
+        vec![(0x1a1, expected)]
+    );
+    assert!(held());
+
+    let packets = sell(&mut connection, vendor, missing, 0);
+    assert!(!held());
+    assert!(packets.iter().all(|(opcode, _)| *opcode != 0x1a1));
+    assert_eq!(money(&shard, guid), "50000");
+    assert!(sold_rows(&shard, guid).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_valid_vendor_ends_feign_death_even_when_the_sale_count_is_refused() {
+    let (shard, mut connection, guid, vendor) = stage("sell-feign");
+    let item = grant(&shard, guid, FIXTURE_BLADE, 1);
+    let held = super::buy_in_slot::feign_death(&shard, guid);
+    assert!(held());
+    let packets = sell(&mut connection, vendor, item, 2);
+    let mut expected = vendor.to_le_bytes().to_vec();
+    expected.extend(item.to_le_bytes());
+    expected.push(2);
+    assert!(packets.contains(&(0x1a1, expected)));
+    assert!(!held());
+    assert_eq!(money(&shard, guid), "50000");
+    assert!(sold_rows(&shard, guid).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_loot_window_blocks_full_and_partial_sale_until_release() {
+    let (shard, mut connection, guid, vendor) = stage("sell-loot");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET item_flags = 4, money_min = 1, money_max = 1 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    let item = grant(&shard, guid, FIXTURE_JERKY, 5);
+    let opened = request(&mut connection, 0x0ac, vec![255, 23]);
+    assert!(opened
+        .iter()
+        .any(|(opcode, body)| *opcode == 0x160 && body.starts_with(&item.to_le_bytes())));
+    let mut expected = vendor.to_le_bytes().to_vec();
+    expected.extend(item.to_le_bytes());
+    expected.push(2);
+    for count in [0, 2] {
+        assert_eq!(
+            sell(&mut connection, vendor, item, count),
+            vec![(0x1a1, expected.clone())]
+        );
+    }
+    assert_eq!(money(&shard, guid), "50000");
+    assert!(sold_rows(&shard, guid).is_empty());
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE guid = {item}"
+        ))[0]["stack_count"],
+        "5"
+    );
+
+    request(&mut connection, 0x15f, item.to_le_bytes().into());
+    sell(&mut connection, vendor, item, 0);
+    assert_eq!(sold_rows(&shard, guid)[0]["item_guid"], item.to_string());
+    assert_eq!(money(&shard, guid), "50010");
+}
+
 fn sell(
     connection: &mut ReducerConnection,
     vendor: u64,

@@ -1,6 +1,7 @@
 use spacetimedb::ReducerContext;
 
 use crate::game_npc_vendor;
+use crate::native::game_native_player;
 
 use super::inventory::is_carried_slot;
 use super::rules::{
@@ -145,6 +146,8 @@ pub(crate) fn vendor_offers<'a>(
 pub(crate) enum SellRefusal {
     Vendor(NpcRefusal),
     NoItemInSlot(u8),
+    MissingTemplate(u32),
+    Settlement(String),
     Refused(crate::Refusal),
 }
 
@@ -170,6 +173,8 @@ impl std::fmt::Display for SellRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Vendor(refusal) => refusal.fmt(f),
+            Self::MissingTemplate(entry) => write!(f, "no template for item entry {entry}"),
+            Self::Settlement(reason) => f.write_str(reason),
             Self::NoItemInSlot(slot) => write!(f, "no item in slot {slot}"),
             Self::Refused(refusal) => refusal.fmt(f),
         }
@@ -188,18 +193,53 @@ pub(crate) fn apply_item_sell(
     vendor_guid: u64,
     slot: u8,
 ) -> Result<(), SellRefusal> {
-    apply_item_sell_count(ctx, player_guid, vendor_guid, slot, 0)
+    visit_vendor(ctx, player_guid, vendor_guid)?;
+    let inst = item_in_slot(ctx, player_guid, slot).ok_or(SellRefusal::NoItemInSlot(slot))?;
+    sell(ctx, inst, 0)
+}
+
+fn visit_vendor(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    vendor_guid: u64,
+) -> Result<(), NpcRefusal> {
+    crate::npc_interaction::gate(ctx, player_guid, vendor_guid, NpcService::Vendor)?;
+    crate::spell::remove_feign_death(ctx, player_guid);
+    Ok(())
 }
 
 pub(crate) fn apply_item_sell_count(
     ctx: &ReducerContext,
     player_guid: u64,
     vendor_guid: u64,
-    slot: u8,
+    item_guid: u64,
     count: u32,
 ) -> Result<(), SellRefusal> {
-    crate::npc_interaction::gate(ctx, player_guid, vendor_guid, NpcService::Vendor)?;
-    let inst = item_in_slot(ctx, player_guid, slot).ok_or(SellRefusal::NoItemInSlot(slot))?;
+    visit_vendor(ctx, player_guid, vendor_guid)?;
+    let Some(inst) = ctx
+        .db
+        .game_item_instance()
+        .guid()
+        .find(item_guid)
+        .filter(|item| item.owner_guid == player_guid)
+    else {
+        // HandleSellItemOpcode silently ignores a miss in the player's inventory.
+        return Ok(());
+    };
+    sell(ctx, inst, count)
+}
+
+fn sell(ctx: &ReducerContext, inst: ItemInstance, count: u32) -> Result<(), SellRefusal> {
+    let player_guid = inst.owner_guid;
+    if ctx
+        .db
+        .game_native_player()
+        .character_guid()
+        .find(player_guid)
+        .is_some_and(|player| player.open_loot == inst.guid)
+    {
+        return Err("cannot sell the current loot target".to_string().into());
+    }
     let count = if count == 0 { inst.stack_count } else { count };
     if count > inst.stack_count {
         return Err("invalid sell count".to_string().into());
@@ -225,7 +265,7 @@ pub(crate) fn apply_item_sell_count(
         .game_item_template()
         .entry()
         .find(inst.entry)
-        .ok_or_else(|| format!("no template for item entry {}", inst.entry))?;
+        .ok_or(SellRefusal::MissingTemplate(inst.entry))?;
     if tmpl.sell_price == 0 {
         return Err("item has no sell value".to_string().into());
     }
@@ -237,9 +277,10 @@ pub(crate) fn apply_item_sell_count(
             .ok_or_else(|| format!("no repair cost for item level {}", tmpl.item_level))?;
         earned = sell_value_after_wear(earned, cost);
     }
-    super::buyback::sell(ctx, inst, &tmpl, count, earned)?;
+    super::buyback::sell(ctx, inst, &tmpl, count, earned).map_err(SellRefusal::Settlement)?;
     // Removing the item updated the Character row, so read it again before paying.
-    let mut player = crate::helpers::live_entity(ctx, player_guid)?;
+    let mut player =
+        crate::helpers::live_entity(ctx, player_guid).map_err(SellRefusal::Settlement)?;
     player.money = player.money.saturating_add(earned);
     player.update(ctx);
     Ok(())
@@ -288,9 +329,7 @@ pub(crate) fn apply_buyback_item(
     vendor_guid: u64,
     slot_idx: u8,
 ) -> Result<(), BuybackRefusal> {
-    crate::npc_interaction::gate(ctx, player_guid, vendor_guid, NpcService::Vendor)
-        .map_err(BuybackRefusal::Vendor)?;
-    crate::spell::remove_feign_death(ctx, player_guid);
+    visit_vendor(ctx, player_guid, vendor_guid).map_err(BuybackRefusal::Vendor)?;
     let row = super::buyback::entries(ctx, player_guid)
         .into_iter()
         .find(|row| {
