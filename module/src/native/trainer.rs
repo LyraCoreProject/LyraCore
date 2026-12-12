@@ -9,7 +9,11 @@ use lyracore_shared::trainer::TrainerRefusal;
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{Rollback, Unhandled};
-use crate::{game_world_entity, trainer::game_trainer_spell, Refusal};
+use crate::{
+    game_world_entity,
+    trainer::{game_trainer_spell, Training},
+    Refusal,
+};
 
 /// vmangos `PlayerMenu::ClearMenus` then `SendGossipMenu`: a text with no options and no quests.
 fn text_menu(trainer: u64, text: u32) -> ServerOpcodeMessage {
@@ -117,9 +121,8 @@ pub(super) fn receive(
                     refusal.to_string(),
                 )
             })?;
-            crate::spell::interrupt_on_npc_interaction(ctx, guid);
-            crate::trainer::apply_trainer_buy(ctx, guid, c.guid.guid(), c.id).map_err(
-                |refusal| {
+            let training =
+                crate::trainer::buy(ctx, guid, c.guid.guid(), c.id).map_err(|refusal| {
                     let text = crate::trainer::turn_away_text(ctx, &character, c.guid.guid());
                     Rollback::messages(
                         text.map(|text| text_menu(c.guid.guid(), text))
@@ -127,16 +130,14 @@ pub(super) fn receive(
                             .chain([buy_failed(failure_reason(refusal))]),
                         refusal.as_tag(),
                     )
-                },
-            )?;
-            Ok(super::send(
-                ctx,
-                connection,
-                ServerOpcodeMessage::SMSG_TRAINER_BUY_SUCCEEDED(Box::new(
+                })?;
+            let reply = match training {
+                Training::Learned => ServerOpcodeMessage::SMSG_TRAINER_BUY_SUCCEEDED(Box::new(
                     codec::build_trainer_buy_succeeded(c.guid.guid(), c.id),
                 )),
-                false,
-            )?)
+                Training::CastFailed => buy_failed(TrainingFailureReason::Unavailable),
+            };
+            Ok(super::send(ctx, connection, reply, false)?)
         }
         ClientOpcodeMessage::CMSG_SET_ACTION_BUTTON(c) => {
             let actor = super::actor(ctx, guid)?;
