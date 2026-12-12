@@ -95,6 +95,40 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
     }
 }
 
+/// A kick does not trigger vmangos's Group broadcast. Refresh health only across the
+/// former membership boundary so neither side keeps the other's exact values.
+pub(crate) fn member_removed(
+    ctx: &ReducerContext,
+    removed: u64,
+    others: impl Iterator<Item = u64>,
+) {
+    if ctx.db.game_native_player().count() == 0 {
+        return;
+    }
+    let entities = ctx.db.game_world_entity();
+    let others: Vec<_> = others.collect();
+    for owner in std::iter::once(removed).chain(others.iter().copied()) {
+        let character = entities.guid().find(owner);
+        for unit in character
+            .into_iter()
+            .chain(entities.by_owner_guid().filter(owner))
+        {
+            let health = VisibleHealth::of(ctx, &unit);
+            for viewer in viewers(ctx, &unit) {
+                if (owner == removed && others.contains(&viewer))
+                    || (owner != removed && viewer == removed)
+                {
+                    let (shown, max) = health.to(viewer);
+                    if (shown, max) != (unit.health, unit.max_health) {
+                        let (opcode, body) = codec::build_health_values(unit.guid, shown, max);
+                        super::send_raw_to_character(ctx, viewer, opcode, body);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn send_group_values(ctx: &ReducerContext, unit: &WorldEntity) {
     let health = VisibleHealth::of(ctx, unit);
     let flags = unit
