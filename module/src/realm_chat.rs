@@ -168,7 +168,6 @@ pub struct WhisperTargetFacts {
     pub guid: u64,
     pub race: u8,
     pub name: String,
-    pub ignores_speaker: bool,
     pub away_kind: u8,
     pub away_message: String,
 }
@@ -229,6 +228,8 @@ pub(crate) fn whisper_lines(
         ignorable: false,
         speaker_rank: 0,
     };
+    // vmangos delivers a whisper to a Character that ignores the speaker; its client drops it and
+    // answers CMSG_CHAT_IGNORED.
     let mut lines = Vec::with_capacity(3);
     if !target.ignores_speaker {
         lines.push(to(
@@ -262,15 +263,6 @@ pub(crate) fn whisper_lines(
             target.guid,
             chat_tag::NONE,
             target.away_message,
-        ));
-    }
-    if target.ignores_speaker {
-        lines.push(to(
-            speaker_guid,
-            chat_kind::IGNORED,
-            target.guid,
-            chat_tag::NONE,
-            target.name,
         ));
     }
     Ok(lines)
@@ -459,12 +451,7 @@ mod tests {
     const SPEAKER: u64 = 10;
     const TARGET: u64 = 20;
 
-    fn whisper(
-        target_race: u8,
-        away_kind: u8,
-        away_message: &str,
-        ignores: bool,
-    ) -> WhisperRequest {
+    fn whisper(target_race: u8, away_kind: u8, away_message: &str) -> WhisperRequest {
         WhisperRequest {
             language: 7,
             message: " meet me at the gate ".to_string(),
@@ -476,7 +463,6 @@ mod tests {
                 guid: TARGET,
                 race: target_race,
                 name: "Target".to_string(),
-                ignores_speaker: ignores,
                 away_kind,
                 away_message: away_message.to_string(),
             },
@@ -500,7 +486,7 @@ mod tests {
     #[test]
     fn a_whisper_is_the_incoming_line_then_the_echo() {
         assert_eq!(
-            whisper_lines(SPEAKER, whisper(3, 0, "", false)),
+            whisper_lines(SPEAKER, whisper(3, 0, "")),
             Ok(vec![
                 line(0x06, SPEAKER, 2, "meet me at the gate", TARGET),
                 line(0x07, TARGET, 0, "meet me at the gate", SPEAKER),
@@ -511,7 +497,7 @@ mod tests {
     #[test]
     fn an_afk_target_adds_its_auto_reply_after_the_echo() {
         assert_eq!(
-            whisper_lines(SPEAKER, whisper(1, 0x14, "brb food", false)),
+            whisper_lines(SPEAKER, whisper(1, 0x14, "brb food")),
             Ok(vec![
                 line(0x06, SPEAKER, 2, "meet me at the gate", TARGET),
                 line(0x07, TARGET, 1, "meet me at the gate", SPEAKER),
@@ -554,14 +540,14 @@ mod tests {
     #[test]
     fn a_whisper_to_the_other_team_is_refused() {
         assert_eq!(
-            whisper_lines(SPEAKER, whisper(2, 0, "", false)),
+            whisper_lines(SPEAKER, whisper(2, 0, "")),
             Err(ChatRefusal::WrongFaction)
         );
     }
 
     #[test]
     fn an_empty_whisper_is_refused_before_the_team() {
-        let mut request = whisper(2, 0, "", false);
+        let mut request = whisper(2, 0, "");
         request.message = "   ".to_string();
         assert_eq!(
             whisper_lines(SPEAKER, request),
@@ -571,7 +557,7 @@ mod tests {
 
     #[test]
     fn an_addon_whisper_is_refused() {
-        let mut request = whisper(1, 0, "", false);
+        let mut request = whisper(1, 0, "");
         request.language = 0xFFFF_FFFF;
         assert_eq!(
             whisper_lines(SPEAKER, request),
@@ -581,7 +567,7 @@ mod tests {
 
     #[test]
     fn a_self_whisper_is_the_incoming_line_and_the_echo() {
-        let mut request = whisper(1, 0, "", false);
+        let mut request = whisper(1, 0, "");
         request.target.guid = SPEAKER;
         assert_eq!(
             whisper_lines(SPEAKER, request),

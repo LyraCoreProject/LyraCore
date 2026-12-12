@@ -95,7 +95,7 @@ fn away_status_lives_on_the_entity_and_ends_at_login() {
     assert_eq!(auto_reply(&shard), None, "and deletes the Auto-Reply");
 }
 
-fn whisper(target: u64, target_race: u8, away_kind: u64, ignores: bool) -> String {
+fn whisper(target: u64, target_race: u8, away_kind: u64) -> String {
     json!({
         "language": 7,
         "message": " meet me at the gate ",
@@ -104,7 +104,6 @@ fn whisper(target: u64, target_race: u8, away_kind: u64, ignores: bool) -> Strin
             "guid": target,
             "race": target_race,
             "name": "Vim",
-            "ignores_speaker": ignores,
             "away_kind": away_kind,
             "away_message": "",
         },
@@ -151,10 +150,7 @@ fn realm_whisper_writes_the_vanilla_lines() {
     let text = "meet me at the gate".to_string();
 
     let afk = lines_naming(&realm, 100, 101, || {
-        realm.assert_call(
-            "realm_whisper",
-            &[&actor("100"), &whisper(101, DWARF, AFK, false)],
-        )
+        realm.assert_call("realm_whisper", &[&actor("100"), &whisper(101, DWARF, AFK)])
     });
     assert_eq!(
         plan(&afk),
@@ -166,24 +162,10 @@ fn realm_whisper_writes_the_vanilla_lines() {
     );
     assert!(afk.iter().all(|row| row["language"] == 0), "{afk:?}");
 
-    let ignored = lines_naming(&realm, 200, 201, || {
-        realm.assert_call(
-            "realm_whisper",
-            &[&actor("200"), &whisper(201, HUMAN, 0, true)],
-        )
-    });
-    assert_eq!(
-        plan(&ignored),
-        [
-            (WHISPER_INFORM, 201, 0, text.clone(), vec![200]),
-            (IGNORED, 201, 0, "Vim".to_string(), vec![200]),
-        ]
-    );
-
     refused(
         &realm,
         "realm_whisper",
-        &[&actor("300"), &whisper(301, ORC, 0, false)],
+        &[&actor("300"), &whisper(301, ORC, 0)],
         "chat:wrong_faction",
     );
     assert!(realm
