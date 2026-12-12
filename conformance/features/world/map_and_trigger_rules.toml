@@ -143,12 +143,6 @@ path = "module/src/instance.rs"
 symbol = "hand_runs_to_leader"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
-[[known_gaps]]
-description = "Not yet compared field by field with map_and_trigger_rules; the implementer measures it with tier 1."
-path = "module/src/areatrigger.rs"
-symbol = "apply_enter_areatrigger"
-evidence = "map_and_trigger_rules steps far_trigger, enter_inn. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:622 HandleAreaTriggerOpcode"
-
 [[tests]]
 path = "module/tests/raid_lockout.rs"
 function = "a_boss_kill_locks_the_raid_inside_to_its_run_until_the_maps_reset"
