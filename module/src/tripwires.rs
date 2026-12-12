@@ -86,6 +86,10 @@ pub(crate) mod character_owned_tripwire {
             "The unit a native connection's client says it moves, keyed by connection and removed when the client takes its own Character back or the World Session ends",
         ),
         (
+            &["game_native_recent_logout"],
+            "Connection-owned routing for late preference writes. Selection requests and disconnect clear it, and each write rechecks Character ownership",
+        ),
+        (
             &["game_native_away"],
             "Realm Shard World Session routing keyed by Account, removed on return or connection close",
         ),
