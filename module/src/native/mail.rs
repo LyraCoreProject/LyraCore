@@ -302,6 +302,8 @@ fn item_text(ctx: &ReducerContext, guid: u64, text_id: u32, item_hint: u32) -> S
 
 fn view(ctx: &ReducerContext, mail: core::Mail) -> codec::MailView {
     codec::MailView {
+        read_deadline_secs: crate::mail_timer::read_deadline(ctx, mail.id)
+            .map(|at| at.to_micros_since_unix_epoch().div_euclid(1_000_000)),
         id: mail.id,
         sender_guid: mail.sender_guid,
         subject: mail.subject,

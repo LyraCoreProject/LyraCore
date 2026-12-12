@@ -130,7 +130,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_mail(ctx, character_gui
     crate::transfer::move_rows(
         ctx, io,
         || ctx.db.game_mail().by_recipient().filter(character_guid).collect::<Vec<_>>(),
-        // `transfer::mail_dynflags` takes these rows first when one of them has dynflags.
+        // `transfer::mail_dynflags` takes these rows first when any carry dynflags or a read deadline.
         |ctx, row| { receive_letter(ctx, row, None); },
     );
 });
@@ -711,6 +711,7 @@ pub(crate) fn apply_mark_read(
     let row = delivered_mail(ctx, mail_id)
         .filter(|m| m.recipient_guid == recipient_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_YOUR_MAIL.to_string())?;
+    crate::mail_timer::mark_read(ctx, &row);
     if !row.was_read {
         ctx.db.game_mail().id().update(Mail {
             was_read: true,
@@ -802,6 +803,7 @@ pub(crate) fn send_back(ctx: &ReducerContext, row: Mail, delay_secs: u32) {
         crate::time::now(ctx).to_micros_since_unix_epoch(),
         delay_secs,
     ));
+    crate::mail_timer::clear_deadline(ctx, row.id);
     let back = ctx.db.game_mail().id().update(returned(row, arrives));
     deliver_or_route(ctx, &back);
 }
@@ -844,6 +846,7 @@ pub(crate) fn delete_mail(ctx: &ReducerContext, mail_id: u64) {
 fn remove_mail(ctx: &ReducerContext, mail_id: u64) {
     ctx.db.game_mail().id().delete(mail_id);
     ctx.db.game_mail_dynflags().mail_id().delete(mail_id);
+    crate::mail_timer::clear_deadline(ctx, mail_id);
     crate::mail_timer::stop(ctx, mail_id);
 }
 pub(crate) fn returned(row: Mail, arrives: Timestamp) -> Mail {

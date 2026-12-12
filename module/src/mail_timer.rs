@@ -27,6 +27,45 @@ pub struct MailArrival {
     pub created_at: Timestamp,
 }
 
+// Keep read deadlines separate so existing Mail rows and queued Realm parcels keep their layout.
+#[table(accessor = game_mail_read_deadline)]
+pub struct MailReadDeadline {
+    #[primary_key]
+    pub mail_id: u64,
+    pub expires: Timestamp,
+}
+crate::outside_table_catalog!(game_mail_read_deadline);
+
+pub(crate) fn read_deadline(ctx: &ReducerContext, id: u64) -> Option<Timestamp> {
+    ctx.db
+        .game_mail_read_deadline()
+        .mail_id()
+        .find(id)
+        .map(|row| row.expires)
+}
+
+pub(crate) fn clear_deadline(ctx: &ReducerContext, id: u64) {
+    ctx.db.game_mail_read_deadline().mail_id().delete(id);
+}
+
+pub(crate) fn set_deadline(ctx: &ReducerContext, mail: &Mail, expires: Timestamp) {
+    clear_deadline(ctx, mail.id);
+    ctx.db.game_mail_read_deadline().insert(MailReadDeadline {
+        mail_id: mail.id,
+        expires,
+    });
+    arm_next(ctx, mail);
+}
+
+pub(crate) fn mark_read(ctx: &ReducerContext, mail: &Mail) {
+    let now = crate::time::now_secs(ctx) as i64;
+    let cap =
+        Timestamp::from_micros_since_unix_epoch((now + 3 * 86_400).saturating_mul(MICROS_PER_SEC));
+    if read_deadline(ctx, mail.id).is_none() {
+        set_deadline(ctx, mail, cap.min(expires_at(mail)));
+    }
+}
+
 pub(crate) fn expires_at(mail: &Mail) -> Timestamp {
     let secs = lyracore_shared::mail::expires_at_secs(
         mail.created_at
@@ -64,11 +103,11 @@ pub(crate) enum Firing {
 }
 
 // Only a firing armed at the delivery instant may emit the delivery notification.
-pub(crate) fn firing(mail: &Mail, due: Timestamp, now: Timestamp) -> Firing {
+fn firing(mail: &Mail, due: Timestamp, now: Timestamp, deadline: Option<Timestamp>) -> Firing {
     if !mail.is_delivered(now) {
         return Firing::Rearm(delivery(mail));
     }
-    let expires = expires_at(mail);
+    let expires = capped_expiry(mail, deadline);
     if now >= expires {
         Firing::Expire(expiry_of(mail))
     } else if due.to_micros_since_unix_epoch() == mail.deliver_micros {
@@ -82,9 +121,14 @@ fn delivery(mail: &Mail) -> Timestamp {
     Timestamp::from_micros_since_unix_epoch(mail.deliver_micros)
 }
 
-fn next_due(mail: &Mail, now: Timestamp) -> Timestamp {
+fn capped_expiry(mail: &Mail, deadline: Option<Timestamp>) -> Timestamp {
+    let expires = expires_at(mail);
+    deadline.map_or(expires, |cap| cap.min(expires))
+}
+
+fn next_due(mail: &Mail, now: Timestamp, deadline: Option<Timestamp>) -> Timestamp {
     if mail.is_delivered(now) {
-        expires_at(mail)
+        capped_expiry(mail, deadline)
     } else {
         delivery(mail)
     }
@@ -98,7 +142,11 @@ pub(crate) fn start(ctx: &ReducerContext, mail: &Mail) {
 }
 
 pub(crate) fn arm_next(ctx: &ReducerContext, mail: &Mail) {
-    arm(ctx, mail.id, next_due(mail, crate::time::now(ctx)));
+    arm(
+        ctx,
+        mail.id,
+        next_due(mail, crate::time::now(ctx), read_deadline(ctx, mail.id)),
+    );
 }
 
 pub(crate) fn resume(ctx: &ReducerContext, guid: u64) {
@@ -162,7 +210,7 @@ pub(crate) fn arm_missing(ctx: &ReducerContext) -> u64 {
         .collect();
     let dues: Vec<Timestamp> = untimed
         .iter()
-        .map(|mail| next_due(mail, crate::time::now(ctx)))
+        .map(|mail| next_due(mail, crate::time::now(ctx), read_deadline(ctx, mail.id)))
         .collect();
     for (mail, at) in untimed.iter().zip(spaced(&dues, crate::time::now(ctx))) {
         arm(ctx, mail.id, at);
@@ -199,7 +247,12 @@ pub(crate) fn fire(ctx: &ReducerContext, timer: &MailTimer) {
         ScheduleAt::Time(at) => crate::time::scheduled_time(ctx, at),
         ScheduleAt::Interval(_) => crate::time::now(ctx),
     };
-    match firing(&mail, due, crate::time::now(ctx)) {
+    match firing(
+        &mail,
+        due,
+        crate::time::now(ctx),
+        read_deadline(ctx, mail.id),
+    ) {
         Firing::Rearm(at) => arm(ctx, mail.id, at),
         Firing::Deliver { expires } => {
             arrive(ctx, mail.recipient_guid);
@@ -362,17 +415,35 @@ mod tests {
     }
 
     #[test]
+    fn a_read_deadline_survives_rearming_and_cannot_extend_a_letter() {
+        let mail = with_item(MailSender::Character(9));
+        let cap = at(SENT + 4 * DAY);
+        assert_eq!(next_due(&mail, at(SENT + DAY), Some(cap)), cap);
+        assert_eq!(
+            firing(&mail, cap, cap, Some(cap)),
+            Firing::Expire(Expiry::Return)
+        );
+        assert_eq!(
+            capped_expiry(&mail, Some(at(SENT + 31 * DAY))),
+            at(SENT + 30 * DAY)
+        );
+    }
+
+    #[test]
     fn a_firing_before_the_end_of_life_waits_and_at_the_end_the_mail_expires() {
         let m = with_item(MailSender::Character(9));
         let end = SENT + 30 * DAY;
-        assert_eq!(firing(&m, at(end), at(end)), Firing::Expire(Expiry::Return));
         assert_eq!(
-            firing(&m, at(end), at(end + DAY)),
+            firing(&m, at(end), at(end), None),
+            Firing::Expire(Expiry::Return)
+        );
+        assert_eq!(
+            firing(&m, at(end), at(end + DAY), None),
             Firing::Expire(Expiry::Return),
             "a late firing still expires the mail"
         );
         assert_eq!(
-            firing(&m, at(SENT + 3 * DAY), at(SENT + 3 * DAY)),
+            firing(&m, at(SENT + 3 * DAY), at(SENT + 3 * DAY), None),
             Firing::Rearm(at(end)),
             "a paid cash on delivery price gives the letter its 30 days"
         );
@@ -386,17 +457,22 @@ mod tests {
             ..with_item(MailSender::Character(9))
         };
         assert_eq!(
-            firing(&delayed, at(deliver - 1), at(deliver - 1)),
+            firing(&delayed, at(deliver - 1), at(deliver - 1), None),
             Firing::Rearm(at(deliver)),
         );
         assert_eq!(
-            firing(&delayed, at(deliver), at(deliver)),
+            firing(&delayed, at(deliver), at(deliver), None),
             Firing::Deliver {
                 expires: at(deliver + 30 * DAY)
             }
         );
         assert_eq!(
-            firing(&delayed, at(deliver), at(deliver + 5 * MICROS_PER_SEC)),
+            firing(
+                &delayed,
+                at(deliver),
+                at(deliver + 5 * MICROS_PER_SEC),
+                None
+            ),
             Firing::Deliver {
                 expires: at(deliver + 30 * DAY)
             },
@@ -412,7 +488,7 @@ mod tests {
         };
         let now = at(SENT + 31 * DAY);
         assert_eq!(
-            firing(&delayed, now, now),
+            firing(&delayed, now, now, None),
             Firing::Rearm(at(SENT + 40 * DAY)),
             "a mail created 31 days ago that arrives on day 40 waits for its delivery"
         );
@@ -422,14 +498,17 @@ mod tests {
     fn a_new_mail_arms_at_delivery_when_it_is_not_delivered_yet_else_at_expiry() {
         let now = at(SENT);
         assert_eq!(
-            next_due(&with_item(MailSender::Character(9)), now),
+            next_due(&with_item(MailSender::Character(9)), now, None),
             at(SENT + 30 * DAY)
         );
         let delayed = Mail {
             deliver_micros: SENT + 3_600 * MICROS_PER_SEC,
             ..with_item(MailSender::Character(9))
         };
-        assert_eq!(next_due(&delayed, now), at(SENT + 3_600 * MICROS_PER_SEC));
+        assert_eq!(
+            next_due(&delayed, now, None),
+            at(SENT + 3_600 * MICROS_PER_SEC)
+        );
     }
 
     #[test]
