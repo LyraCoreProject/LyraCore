@@ -38,6 +38,31 @@ path = "module/tests/forms.rs"
 function = "feline_grace_shortens_a_fall_only_in_cat_form"
 rung = "durable_module"
 
+[[tests]]
+path = "crates/lyracore-shared/src/movement_flags.rs"
+function = "opposing_directions_cancel_after_movement_clears_root"
+rung = "unit"
+
+[[tests]]
+path = "native-host/src/feed.rs"
+function = "relay_cancels_opposing_turns_and_preserves_the_pose"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/tests/benilla_movement.rs"
+function = "a_passenger_relay_corrects_only_the_conflicting_flags"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/conformance/loot_refusals.rs"
+function = "only_corrected_movement_releases_corpse_loot"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "walking_keeps_an_opened_item_window"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Stock-client use of MSG_MOVE_TELEPORT, CMSG_MOVE_START_SWIM_CHEAT, CMSG_MOVE_STOP_SWIM_CHEAT is unverified; vmangos marks them unhandled. Check whether the client sends any of them and what result to preserve."
 path = "module/src/native/mod.rs"
@@ -101,12 +126,6 @@ symbol = "apply_movement"
 evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoverRelocation calls EnvironmentalDamage(DAMAGE_FALL_TO_VOID) and RepopAtGraveyard. apply_movement checks only MSG_MOVE_FALL_LAND for fall damage."
 
 [[known_gaps]]
-description = "Starting to move does not release an open corpse Loot Window. vmangos releases non-item loot on movement."
-path = "module/src/world.rs"
-symbol = "apply_movement"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoverRelocation calls DoLootRelease for MOVEFLAG_MASK_MOVING and a non-item loot guid. apply_movement never calls native::loot::close_window."
-
-[[known_gaps]]
 description = "Nearby observers miss the environmental damage log when a Character lands hard. Only the falling Character receives it."
 path = "module/src/native/environment.rs"
 symbol = "fall_damage"
@@ -123,9 +142,3 @@ description = "Distant viewers receive fewer ordinary movement heartbeats. With 
 path = "native-host/src/feed.rs"
 symbol = "heartbeat_stride"
 evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp:394-404 forwards movement through Objects/Object.cpp:2319-2332. With broadcasting enabled PacketBroadcast/PlayerBroadcaster.h:37-42 excludes heartbeats from skipping and PlayerBroadcaster.cpp:52-103 sends to each listener except the excluded GUID. Core c16fa4b8f feed.rs:123-127,266-277,305-316,476-502 samples by distance except for significant heading or flag changes."
-
-[[known_gaps]]
-description = "Nearby observers can receive both turn directions in the same on-foot movement update. vmangos clears both flags before sending the update."
-path = "native-host/src/feed.rs"
-symbol = "Registration::relay"
-evidence = "Source reading at c16fa4b8f. native-host/src/motion.rs pose checks length, transport status and finite coordinates but accepts simultaneous TURN_LEFT and TURN_RIGHT. native-host/src/mod.rs:330 passes the original body to Registration::relay, which copies it after the mover guid. At vmangos d9173eca src/game/Handlers/MovementHandler.cpp:347,401,1067 HandleMoverRelocation calls MovementInfo::CorrectData before HandleMovementOpcodes writes the packet. src/game/Objects/Object.cpp:153 clears the pair defined in MovementInfo.h:34-35."

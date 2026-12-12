@@ -54,7 +54,9 @@ pub fn build_movement_relay_raw(
     // 9 = the largest packed guid, including its mask byte.
     let mut body = Vec::with_capacity(9 + info_bytes.len());
     super::values::write_packed_guid_u64(&mut body, mover_guid);
+    let offset = body.len();
     body.extend_from_slice(info_bytes);
+    lyracore_shared::movement_flags::correct_body(&mut body[offset..]);
     Some((opcode as u16, body))
 }
 

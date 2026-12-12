@@ -21,6 +21,24 @@ fn benilla_transport_movement_survives_decode_and_relay() {
 }
 
 #[test]
+fn a_passenger_relay_corrects_only_the_conflicting_flags() {
+    use lyracore_shared::movement_flags::{
+        FORWARD, JUMPING, ON_TRANSPORT, PITCH_DOWN, PITCH_UP, ROOT, STRAFE_LEFT, STRAFE_RIGHT,
+        SWIMMING,
+    };
+    let expected = movement_info(FORWARD | JUMPING | SWIMMING | ON_TRANSPORT);
+    let mut sent = movement_info(expected.flags);
+    sent.flags |= ROOT | PITCH_UP | PITCH_DOWN | STRAFE_LEFT | STRAFE_RIGHT;
+    let (opcode, body) = codec::build_movement_relay_raw(
+        u32::from(opcode::MSG_MOVE_HEARTBEAT),
+        7,
+        &messages::movement(&sent),
+    )
+    .unwrap();
+    assert_movement_packet(decode(opcode, &body), opcode, 7, &expected);
+}
+
+#[test]
 fn benilla_movement_refuses_truncated_and_trailing_bytes() {
     let body = messages::movement(&movement_info(0x0220_2001));
     for end in 0..body.len() {

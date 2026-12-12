@@ -450,7 +450,10 @@ impl Registration {
         };
         let mut body = Vec::with_capacity(9 + movement_info.len());
         packed_guid(&mut body, mover);
+        let offset = body.len();
         body.extend_from_slice(movement_info);
+        super::motion::correct_body(&mut body[offset..]);
+        let heading = heading(&body[offset..]);
         let packet = Arc::new(Packet {
             id: 0,
             audience: Audience::Aoi(Aoi {
@@ -474,7 +477,6 @@ impl Registration {
                 packet.motion_mover().is_some()
                     && state.relays[index].packet.motion_mover().is_some()
             });
-        let heading = heading(movement_info);
         let turning = heading.is_some_and(|heading| {
             state
                 .headings
@@ -1020,6 +1022,21 @@ mod tests {
             },
         )))
         .unwrap();
+    }
+
+    #[test]
+    fn relay_cancels_opposing_turns_and_preserves_the_pose() {
+        let (feed, _viewer, deliveries) = granted_feed(&[SUBJECT]);
+        let (mover, _receiver) = feed.register(OTHER_VIEWER).unwrap();
+        permit(&feed, OTHER_VIEWER, SUBJECT, true);
+        let mut info = [0; 28];
+        info[0] = 0x31; // Forward and both turns.
+        info[4] = 42;
+        assert!(mover.relay(0x0ee, (0.0, 0.0), &info));
+        feed.flush_relays();
+        let relayed = take(&deliveries).unwrap().packets;
+        info[0] = 1;
+        assert_eq!(&relayed[0].body[2..], &info);
     }
 
     #[test]

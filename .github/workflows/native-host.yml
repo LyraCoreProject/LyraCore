@@ -50,7 +50,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: spacetimedb-standalone
-          key: native-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**') }}
+          key: native-host-${{ hashFiles('native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-host-toolchain
       - if: steps.cache.outputs.cache-hit != 'true'
@@ -89,7 +89,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .native-host-tests-passed
-          key: native-host-tests-${{ hashFiles('.github/workflows/native-host.yml', 'native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**') }}
+          key: native-host-tests-${{ hashFiles('.github/workflows/native-host.yml', 'native-host/prepare-host.py', 'native-host/rust-toolchain.toml', 'native-host/*.patch', 'native-host/src/**', 'crates/lyracore-shared/src/movement_flags.rs') }}
       - if: steps.passed.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-host-toolchain
       - if: steps.passed.outputs.cache-hit != 'true'

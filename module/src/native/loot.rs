@@ -286,10 +286,19 @@ fn release(ctx: &ReducerContext, connection: ConnectionId, guid: u64, current: u
 /// Closes `guid`'s open Loot Window and tells its client, as vmangos calls `DoLootRelease` when a
 /// Character dies or a stun or fear starts on it.
 pub(crate) fn close_window(ctx: &ReducerContext, guid: u64) {
+    close_window_if(ctx, guid, |_| true);
+}
+
+/// Walking away releases world loot. An opened item travels with its owner.
+pub(crate) fn close_on_move(ctx: &ReducerContext, guid: u64) {
+    close_window_if(ctx, guid, |source| !guid::is_item(source));
+}
+
+fn close_window_if(ctx: &ReducerContext, guid: u64, should_close: impl FnOnce(u64) -> bool) {
     let Some(player) = super::world_session(ctx, guid) else {
         return;
     };
-    if player.open_loot == 0 {
+    if player.open_loot == 0 || !should_close(player.open_loot) {
         return;
     }
     release(ctx, player.connection_id, guid, player.open_loot);
