@@ -491,6 +491,30 @@ fn a_queued_party_takes_the_longest_waiting_healer() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_first_solo_in_the_realm_gates_formation_until_leaving() {
+    let realm = start("stone-global-leader");
+    const FIRST: u64 = 509_6100;
+    stage(&realm, FIRST, HUMAN, MAGE);
+    join_alone(&realm, FIRST, MAGE, STOCKADE);
+    let mages: Vec<u64> = (509_6101..509_6106).collect();
+    for &guid in &mages {
+        stage(&realm, guid, HUMAN, MAGE);
+        join_alone(&realm, guid, MAGE, DEADMINES);
+    }
+    assert!(queued_parties(&realm).is_empty());
+    assert_eq!(seekers(&realm).len(), 6);
+    realm.assert_call("realm_meeting_stone_op", &["1", &session(FIRST), "0", "[]"]);
+    assert!(support::poll_until(Duration::from_secs(20), || group_of(
+        &realm, mages[0]
+    )
+    .is_some()));
+    let group = group_of(&realm, mages[0]).unwrap();
+    assert_eq!(members(&realm, group), mages[..3]);
+    assert!(!seekers(&realm).contains_key(&FIRST));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn seekers_of_another_team_or_area_never_meet() {
     let realm = start("stone-match-buckets");
     let mages: Vec<u64> = (509_6030..509_6034).collect();

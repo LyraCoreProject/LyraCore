@@ -697,8 +697,13 @@ party to a raid keeps its group ID and queue entry. A raid cannot start a new se
 scheduled reducer reads only due parties through the reminder index and advances their deadlines
 in the same transaction that sends the reminders.
 
-Party INFO reports the queued area. Solo INFO asks to restore an offline entry. LyraCore has no offline
-queue, so it returns area 0 and status 5 and leaves any active entry intact. A solo Seeker
+Existing groups fill from their own area and faction. Only the lowest-GUID solo Seeker in the
+Realm can start a new group. If that Seeker leaves, the next five-second reminder tick checks
+the solo index and retries the new leader's area when it has enough candidates.
+
+Party INFO reports the queued area. Solo INFO returns area 0 and status 5 and leaves an active
+entry intact. The pinned reference's `LFGQueue::RestoreOfflinePlayer` looks up an offline entry,
+but no code populates `m_offlinePlayers`. LyraCore needs no second queue for that reply. A solo Seeker
 remains queued through Transfer in the same World Session. Returning to Character selection,
 disconnecting or replacing the World Session removes the entry. Drain single-Shard queues
 before splitting that topology.

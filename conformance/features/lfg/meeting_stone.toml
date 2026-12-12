@@ -10,6 +10,7 @@ scenarios = ["meeting_stone"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/meeting_stone_matching.rs", function = "the_first_solo_in_the_realm_gates_formation_until_leaving", rung = "durable_module" },
     { path = "module/tests/meeting_stone_matching.rs", function = "a_queued_party_keeps_matching_after_raid_conversion", rung = "durable_module" },
     { path = "module/src/native/meeting_stone.rs", function = "only_a_queued_party_reports_an_active_area_on_info", rung = "unit" },
     { path = "module/src/meeting_stone/matching.rs", function = "five_solo_seekers_form_a_party_with_the_two_lowest_guids", rung = "unit" },
@@ -37,18 +38,6 @@ description = "Not yet compared field by field with meeting_stone; the implement
 path = "module/src/native/meeting_stone.rs"
 symbol = "receive"
 evidence = "meeting_stone step join_alone; vmangos d9173eca src/game/LFG/LFGHandler.cpp:31 HandleMeetingStoneJoinOpcode (Opcodes.cpp:754)"
-
-[[known_gaps]]
-description = "Solo INFO reports no saved entry while actively queued. The Module lacks the separate offline queue that vmangos restores on INFO after a disconnect."
-path = "module/src/native/meeting_stone.rs"
-symbol = "receive"
-evidence = "meeting_stone step info_alone, SMSG_MEETINGSTONE_SETQUEUE (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/LFG/LFGHandler.cpp:102 and src/game/LFG/LFGQueue.cpp:480 RestoreOfflinePlayer."
-
-[[known_gaps]]
-description = "Five solo players can form a party while a lower-GUID solo player waits alone in another area. vmangos considers only the first player in the global queue as leader and skips formation if that player lacks four matches."
-path = "module/src/meeting_stone/mod.rs"
-symbol = "match_bucket"
-evidence = "vmangos d9173eca src/game/LFG/LFGQueue.cpp:167-184 Update and 282-292 FindInArea, LFG/LFGQueue.h:78 QueuedPlayersMap. Module read_bucket filters by area and team before choosing a leader."
 
 [[known_gaps]]
 description = "With LFG.Matchmaking enabled, a solo priest specialized in Shadow can fill a healer vacancy immediately in the Module. vmangos initially assigns the priest only damage and restores class roles after the configured wait. The Module also uses class alone for online premade members."

@@ -423,6 +423,17 @@ fn match_bucket(ctx: &ReducerContext, bucket: Bucket) -> Result<(), String> {
         let Some((leader, member)) = formation(&solos) else {
             return Ok(());
         };
+        // LFGQueue::Update only lets the first solo in the Realm start a group.
+        // Existing parties can still fill from their own area and team.
+        if ctx
+            .db
+            .game_meeting_stone_seeker()
+            .by_group()
+            .filter(0u64)
+            .any(|other| other.character_guid < leader.character_guid)
+        {
+            return Ok(());
+        }
         form_party(ctx, bucket, leader, member)?;
     }
 }
@@ -678,22 +689,50 @@ pub(crate) fn party_disbanded(ctx: &ReducerContext, group_id: u64, former_member
     dequeue_party_rows(ctx, group_id);
 }
 
+// Leaving, disconnecting or moving to a party can unblock a different area.
+// Retry on the Realm's existing tick, outside the departing player's transaction.
+// Restrict both reads to indexed queue entries. Never rely on index iteration order.
+fn ready_bucket(ctx: &ReducerContext) -> Option<Bucket> {
+    let seekers = ctx.db.game_meeting_stone_seeker();
+    if seekers.count() < GROUP_MAX_MEMBERS as u64 {
+        return None;
+    }
+    let leader = seekers
+        .by_group()
+        .filter(0u64)
+        .min_by_key(|row| row.character_guid)?;
+    let bucket = Bucket {
+        area_id: leader.area_id,
+        team: leader.team,
+    };
+    seekers
+        .by_bucket()
+        .filter((bucket.area_id, bucket.team))
+        .filter(|row| row.group_id == 0)
+        .nth(GROUP_MAX_MEMBERS - 1)
+        .map(|_| bucket)
+}
+
 #[reducer]
-pub fn remind_queued_parties(ctx: &ReducerContext, _schedule: MeetingStoneReminderSchedule) {
+pub fn remind_queued_parties(
+    ctx: &ReducerContext,
+    _schedule: MeetingStoneReminderSchedule,
+) -> Result<(), String> {
     if !crate::time::scheduler_authorized(ctx) || crate::peer::realm_shard(ctx).is_some() {
-        return;
+        return Ok(());
     }
     let now = crate::time::now(ctx);
     let parties = ctx.db.game_meeting_stone_party();
     let due: Vec<_> = parties.by_reminder().filter(..=now).collect();
-    if due.is_empty() {
-        return;
+    let ready = ready_bucket(ctx);
+    if due.is_empty() && ready.is_none() {
+        return Ok(());
     }
     let Some(next_reminder_at) =
         now.checked_add(TimeDuration::from_micros(REMINDER_INTERVAL_MICROS))
     else {
         spacetimedb::log::error!("meeting stone reminder time overflow");
-        return;
+        return Ok(());
     };
     let mark = crate::peer::world_shard(ctx).map(|_| crate::native::realm_party::event_mark(ctx));
     for party in due {
@@ -704,9 +743,13 @@ pub fn remind_queued_parties(ctx: &ReducerContext, _schedule: MeetingStoneRemind
             ..party
         });
     }
+    if let Some(bucket) = ready {
+        match_bucket(ctx, bucket)?;
+    }
     if let Some(mark) = mark {
         crate::native::realm_party::publish(ctx, BTreeSet::new(), &[], mark);
     }
+    Ok(())
 }
 
 pub(crate) fn rearm_reminder_schedule(ctx: &ReducerContext) {
