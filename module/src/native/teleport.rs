@@ -16,6 +16,7 @@ const NEAR_ACK_TIMEOUT_MICROS: i64 = 20_000_000;
 pub enum NativeTeleport {
     Near { counter: u32 },
     WorldPort,
+    TaxiLanding { counter: u32 },
 }
 
 #[derive(SpacetimeType, Clone, Copy)]
@@ -79,6 +80,23 @@ pub(super) fn restore_origin(
 }
 
 pub(crate) fn begin(ctx: &ReducerContext, guid: u64, cross_map: bool) -> Option<u32> {
+    begin_move(ctx, guid, cross_map, |counter| NativeTeleport::Near {
+        counter,
+    })
+}
+
+pub(super) fn begin_landing(ctx: &ReducerContext, guid: u64) -> Option<u32> {
+    begin_move(ctx, guid, false, |counter| NativeTeleport::TaxiLanding {
+        counter,
+    })
+}
+
+fn begin_move(
+    ctx: &ReducerContext,
+    guid: u64,
+    cross_map: bool,
+    near: impl FnOnce(u32) -> NativeTeleport,
+) -> Option<u32> {
     let mut player = super::world_session(ctx, guid)?;
     player.teleport_origin = cross_map
         .then(|| ctx.db.game_world_entity().guid().find(guid))
@@ -99,9 +117,7 @@ pub(crate) fn begin(ctx: &ReducerContext, guid: u64, cross_map: bool) -> Option<
         super::clear_audience(ctx, player.connection_id);
         NativeTeleport::WorldPort
     } else {
-        NativeTeleport::Near {
-            counter: player.teleport_counter,
-        }
+        near(player.teleport_counter)
     });
     player.gossip_menu = None;
     let counter = player.teleport_counter;
@@ -185,7 +201,7 @@ pub(super) fn acknowledge(
     match (message, player.teleport) {
         (
             ClientOpcodeMessage::MSG_MOVE_TELEPORT_ACK(ack),
-            Some(NativeTeleport::Near { counter }),
+            Some(NativeTeleport::Near { counter } | NativeTeleport::TaxiLanding { counter }),
         ) if ack.guid.guid() == player.character_guid => {
             if ack.movement_counter != counter {
                 spacetimedb::log::warn!(
@@ -312,6 +328,7 @@ fn finish_near(
     packet.body.drain(counter_offset..counter_offset + 4);
     crate::breath::update_environment(ctx, &entity);
     crate::pvp::recheck_zone(ctx, entity.guid);
+    let taxi_landing = matches!(player.teleport, Some(NativeTeleport::TaxiLanding { .. }));
     player.teleport = None;
     player.teleport_started_micros = 0;
     let connection_id = player.connection_id;
@@ -336,6 +353,11 @@ fn finish_near(
             true,
         );
     }
+    // Flight finalization already cast Honorless Target. The landing TeleportTo
+    // schedules it independently for the completion of the near teleport.
+    if taxi_landing {
+        crate::pvp::landed(ctx, entity.guid);
+    }
     ctx.db
         .game_native_player()
         .connection_id()
@@ -344,7 +366,9 @@ fn finish_near(
 }
 
 pub(super) fn expire(ctx: &ReducerContext, player: NativePlayer) -> Result<NativePlayer, String> {
-    let Some(NativeTeleport::Near { counter }) = player.teleport else {
+    let Some(NativeTeleport::Near { counter } | NativeTeleport::TaxiLanding { counter }) =
+        player.teleport
+    else {
         return Ok(player);
     };
     if crate::time::now(ctx)
