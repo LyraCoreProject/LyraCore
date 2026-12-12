@@ -430,9 +430,20 @@ pub(super) fn send_roster(
 
 #[derive(PartialEq, Eq)]
 pub(super) struct RosterState {
-    payload: String,
+    roster: RosterPayload,
     online: Vec<bool>,
     icons: String,
+}
+
+impl RosterState {
+    pub(super) fn same_members(&self, other: &Self) -> bool {
+        let members = self.roster.members.iter().map(|m| m.guid);
+        members.eq(other.roster.members.iter().map(|m| m.guid))
+    }
+
+    pub(super) fn leads(&self, guid: u64) -> bool {
+        self.roster.leader == guid
+    }
 }
 
 pub(super) fn roster_state(ctx: &ReducerContext, guid: u64) -> Option<RosterState> {
@@ -452,7 +463,7 @@ pub(super) fn roster_state(ctx: &ReducerContext, guid: u64) -> Option<RosterStat
         })
         .collect();
     Some(RosterState {
-        payload,
+        roster,
         online,
         icons: group::encode_target_icons(&crate::group::target_icons_of(ctx, member.group_id)),
     })
