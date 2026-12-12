@@ -63,6 +63,62 @@ fn leg_end(shard: &Standalone, guid: u64) -> Option<(f32, f32)> {
         .map(|leg| (number(&leg, "dx"), number(&leg, "dy")))
 }
 
+fn waypoint(shard: &Standalone, guid: u64, id: u64, [x, y, z]: [f32; 3], wait_ms: u32) {
+    shard.insert_row(
+        "game_creature_waypoint",
+        &[
+            ("id", &id),
+            ("creature_guid", &guid),
+            ("x", &x),
+            ("y", &y),
+            ("z", &z),
+            ("wait_ms", &wait_ms),
+            ("orientation", &100.0f32),
+            ("wander_yd", &0.0f32),
+            ("script_id", &0u32),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_active_spawn_patrols_without_a_character_nearby() {
+    use lyracore_shared::{constants::creature_spawn_flags, guid};
+    use support::{load_spawns, world_spawn};
+
+    let shard = publish("active-spawn-patrol");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let character = entity(&shard, CHARACTER);
+    let map = number(&character, "map_id");
+    let (x, y, z) = (
+        number::<f32>(&character, "x"),
+        number::<f32>(&character, "y"),
+        number::<f32>(&character, "z"),
+    );
+    let active = guid::creature(TEST_WOLF_ENTRY, 900_011);
+    let ordinary = guid::creature(TEST_WOLF_ENTRY, 900_012);
+    let mut patroller = world_spawn(active, TEST_WOLF_ENTRY, map, [x + 2000.0, y, z], 2, 0);
+    patroller.spawn_flags = creature_spawn_flags::ACTIVE;
+    let sleeper = world_spawn(ordinary, TEST_WOLF_ENTRY, map, [x + 3000.0, y, z], 2, 0);
+    load_spawns(&shard, "insert", &[patroller, sleeper]);
+    for (guid, start, first) in [
+        (active, x + 2000.0, FIRST_POINT),
+        (ordinary, x + 3000.0, FIRST_POINT + 2),
+    ] {
+        for (id, ahead) in [(first, 5.0f32), (first + 1, 10.0)] {
+            waypoint(&shard, guid, id, [start + ahead, y, z], HOUR_MS);
+        }
+    }
+    for _ in 0..10 {
+        shard.assert_call("debug_advance_roll_batch", &["20"]);
+        if reached_waypoint(&shard, active) == Some(FIRST_POINT) {
+            break;
+        }
+    }
+    assert_eq!(reached_waypoint(&shard, active), Some(FIRST_POINT));
+    assert_eq!(number::<u64>(&entity(&shard, ordinary), "wp_target"), 0);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_patroller_walks_back_to_the_waypoint_where_it_left_its_path() {
@@ -100,20 +156,7 @@ fn a_patroller_walks_back_to_the_waypoint_where_it_left_its_path() {
     let (x, y, z): (f32, f32, f32) = (number(&at, "x"), number(&at, "y"), number(&at, "z"));
     let second = (x + 30.0, y);
     for (id, ahead, wait_ms) in [(FIRST_POINT, 20.0f32, 0u32), (SECOND_POINT, 30.0, HOUR_MS)] {
-        shard.insert_row(
-            "game_creature_waypoint",
-            &[
-                ("id", &id),
-                ("creature_guid", &wolf),
-                ("x", &(x + ahead)),
-                ("y", &y),
-                ("z", &z),
-                ("wait_ms", &wait_ms),
-                ("orientation", &100.0f32),
-                ("wander_yd", &0.0f32),
-                ("script_id", &0u32),
-            ],
-        );
+        waypoint(&shard, wolf, id, [x + ahead, y, z], wait_ms);
     }
 
     for _ in 0..60 {

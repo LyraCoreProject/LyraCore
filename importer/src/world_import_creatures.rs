@@ -645,7 +645,10 @@ fn spawn_rests(
         let mut rest = SpawnRest::default();
         let spawn_flags: u32 = row.number("spawn_flags")?;
         rest.spawn_flags = spawn_flags & !SPAWN_FLAG_DISABLED;
-        if spawn_flags & !(SPAWN_FLAG_DISABLED | creature_spawn_flags::RANDOM_RESPAWN_TIME) != 0 {
+        if rest.spawn_flags
+            & !(creature_spawn_flags::ACTIVE | creature_spawn_flags::RANDOM_RESPAWN_TIME)
+            != 0
+        {
             finding(findings, "creatures.spawn-flags", guid);
         }
         let (min, max): (i64, i64) = (
@@ -2255,11 +2258,9 @@ pub(crate) mod tests {
             BTreeSet::from([1, 2]),
             "a plain spawn, a plain addon row and an addon row of no retained spawn name nothing"
         );
-        assert_eq!(
-            findings,
-            Findings::from([("creatures.spawn-flags", BTreeSet::from(["1".to_string()]))]),
-            "the active flag is not read; the respawn range and its random spread are"
-        );
+        assert!(findings.is_empty());
+        let active = spawn_load(&[(1, 5090042, 0.0, 0.0, 0.0, 0.0, 1, 300, 0)], &rests);
+        assert_eq!(active.rows[0].get("spawn_flags"), Some(&Value::Int(5)));
         let loaded = spawn_load(&[(2, 5090042, 0.0, 0.0, 0.0, 0.0, 0, 300, 0)], &rests);
         let row = &loaded.rows[0];
         assert_eq!(row.get("stand_state"), Some(&Value::Int(3)));
@@ -2278,7 +2279,7 @@ pub(crate) mod tests {
         let source = spawn_source(
             "INSERT INTO creature (guid, id, spawn_flags, spawntimesecsmin, spawntimesecsmax, \
              health_percent, mana_percent, visibility_mod) VALUES \
-             (1, 5090042, 128, 300, 300, 100, 0, 0), (2, 5090042, 0, 300, 120, 100, 100, 0), \
+             (1, 5090042, 129, 300, 300, 100, 0, 0), (2, 5090042, 0, 300, 120, 100, 100, 0), \
              (3, 5090042, 0, 300, 300, 60, 100, 100);",
             "INSERT INTO creature_addon (guid, display_id, equipment_id, stand_state, auras) \
              VALUES (1, 4449, 0, 9, '1 2 3 4 5');",

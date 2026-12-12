@@ -248,17 +248,22 @@ pub(crate) fn active_cell_creatures(
         .filter(|e| e.is_player() && scope.covers(e.instance_id))
         .filter(|e| !is_idle_bot(e, now_ms, || package_controlled(e.guid)))
         .collect();
+    let slice = scope.slice();
     for state in ctx
         .db
         .game_creature_ai_state()
         .by_active_object()
         .filter(&true)
     {
+        if !slice.owns(state.creature_guid) {
+            continue;
+        }
         let Some(e) = entities.guid().find(state.creature_guid) else {
             continue;
         };
-        if active_object_enters_scope(e.is_player(), scope.covers(e.instance_id), true) {
+        if !e.is_player() && scope.covers(e.instance_id) {
             awake.insert(e.guid);
+            crate::pass::hold_unit(e);
         }
     }
     // Cells wake by stored position, as AOI grants them.
@@ -269,26 +274,18 @@ pub(crate) fn active_cell_creatures(
             .map(|(map_id, instance_id, at)| (map_id, instance_id, at.x, at.y)),
         radius,
     );
-    let slice = scope.slice();
     for cell in cells {
         for creature in entities.by_cell().filter(cell) {
-            if !creature.is_player() {
-                awake.insert(creature.guid);
-                if slice.owns(creature.guid) {
-                    crate::pass::hold_unit(creature);
-                }
+            if !creature.is_player() && slice.owns(creature.guid) && awake.insert(creature.guid) {
+                crate::pass::hold_unit(creature);
             }
         }
     }
     TickSweep {
-        active: awake.into_iter().filter(|&g| slice.owns(g)).collect(),
+        active: awake,
         pets,
         in_combat,
     }
-}
-
-fn active_object_enters_scope(is_player: bool, partition_covered: bool, active: bool) -> bool {
-    !is_player && partition_covered && active
 }
 
 const IDLE_BOT_AFTER_MS: u32 = 30_000;

@@ -326,10 +326,17 @@ fn spawn_at_actor<W: EventAiWorld>(
 }
 
 pub(super) fn default_state(ctx: &ReducerContext, creature_guid: u64) -> CreatureAiState {
+    initial_state(
+        creature_guid,
+        crate::creatures::current_life_seq(ctx, creature_guid),
+    )
+}
+
+pub(super) fn initial_state(creature_guid: u64, lifecycle_id: u64) -> CreatureAiState {
     CreatureAiState {
         creature_guid,
         phase: 0,
-        lifecycle_id: crate::creatures::current_life_seq(ctx, creature_guid),
+        lifecycle_id,
         engagement_id: 1,
         ranged_distance: 0.0,
         ranged_angle: 0.0,
