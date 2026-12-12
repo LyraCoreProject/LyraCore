@@ -368,20 +368,6 @@ fn reward_check(ctx: &ReducerContext, guid: u64, quest: u32) -> RewardCheck {
         .map(|(actor, template)| rewardable_attempt(ctx, &actor, &template))
 }
 
-fn ends_quest(ctx: &ReducerContext, giver: u64, quest: u32) -> bool {
-    giver_relations(ctx, giver).contains(&QuestRelation {
-        quest_entry: quest,
-        role: quest_role::END,
-    })
-}
-
-// `None` for a quest this giver does not end.
-fn ender_check(ctx: &ReducerContext, giver: u64, guid: u64, quest: u32) -> RewardCheck {
-    ends_quest(ctx, giver, quest)
-        .then(|| reward_check(ctx, guid, quest))
-        .flatten()
-}
-
 fn not_enough_money() -> ServerOpcodeMessage {
     use lyracore_protocol::messages::vanilla::QuestFailedReason as Reason;
     ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_INVALID(codec::build_questgiver_quest_invalid(
@@ -408,24 +394,6 @@ fn turn_in_window(
         close_on_cancel,
     )?);
     Ok(packets)
-}
-
-// The dead reach only a creature giver that passes `serves_dead`.
-fn reachable(
-    ctx: &ReducerContext,
-    giver: u64,
-    guid: u64,
-    serves_dead: fn(&ReducerContext, &crate::WorldEntity) -> bool,
-) -> bool {
-    use crate::game_world_entity;
-    let entities = ctx.db.game_world_entity();
-    entities.guid().find(guid).is_some_and(|actor| {
-        !actor.dead
-            || entities
-                .guid()
-                .find(giver)
-                .is_some_and(|npc| serves_dead(ctx, &npc))
-    })
 }
 
 // Request-items shows only when the quest has request text and either needs items or is not done.
@@ -457,7 +425,7 @@ fn complete_quest_screen(
     let Some(detail) = quest_detail_view(ctx, quest) else {
         return Ok(Vec::new());
     };
-    let check = ender_check(ctx, giver, guid, quest);
+    let check = reward_check(ctx, guid, quest);
     turn_in_window(giver, &detail, check, false)
 }
 
@@ -467,19 +435,21 @@ fn request_reward_screen(
     guid: u64,
     quest: u32,
 ) -> Result<Vec<Packet>, String> {
+    let Some(player) = resolve_reward_player(
+        ctx,
+        guid,
+        giver,
+        quest,
+        crate::npc_interaction::invisible_to_living,
+    ) else {
+        return Ok(Vec::new());
+    };
+    if !can_request_reward(ctx, &player, quest) {
+        return Ok(Vec::new());
+    }
     let Some(detail) = quest_detail_view(ctx, quest) else {
         return Ok(Vec::new());
     };
-    // vmangos asks the dead for a giver the living cannot see, not just one the dead can.
-    if !reachable(
-        ctx,
-        giver,
-        guid,
-        crate::npc_interaction::invisible_to_living,
-    ) || !matches!(ender_check(ctx, giver, guid, quest), Some(Ok(_)))
-    {
-        return Ok(Vec::new());
-    }
     Ok(vec![offer_reward(giver, &detail)?])
 }
 
@@ -491,10 +461,18 @@ fn refused_turn_in_screen(
     quest: u32,
     refusal: &TurnInRefusal,
 ) -> Result<Vec<Packet>, String> {
-    let reached = reachable(ctx, giver, guid, crate::npc_interaction::visible_to_dead);
-    let Some(detail) =
-        quest_detail_view(ctx, quest).filter(|_| ends_quest(ctx, giver, quest) && reached)
-    else {
+    if resolve_reward_player(
+        ctx,
+        guid,
+        giver,
+        quest,
+        crate::npc_interaction::visible_to_dead,
+    )
+    .is_none()
+    {
+        return Ok(Vec::new());
+    }
+    let Some(detail) = quest_detail_view(ctx, quest) else {
         return Ok(Vec::new());
     };
     let notice = match refusal {

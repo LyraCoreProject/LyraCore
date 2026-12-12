@@ -644,6 +644,20 @@ fn rewarded(shard: &Standalone) -> String {
         .clone()
 }
 
+fn request_reward(
+    connection: &mut ReducerConnection,
+    giver: u64,
+    quest: u32,
+) -> Vec<(u16, Vec<u8>)> {
+    quest_request(
+        connection,
+        CMSG_QUESTGIVER_REQUEST_REWARD,
+        giver,
+        quest,
+        None,
+    )
+}
+
 fn choose_reward(connection: &mut ReducerConnection, giver: u64) -> Vec<(u16, Vec<u8>)> {
     quest_request(
         connection,
@@ -652,6 +666,197 @@ fn choose_reward(connection: &mut ReducerConnection, giver: u64) -> Vec<(u16, Ve
         QUEST,
         Some(0),
     )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_max_level_bonus_hits_the_money_cap_before_the_quest_cost() {
+    let (shard, mut connection, guid, giver) = stage("quest-money-cap");
+    let cap = 0x7FFF_FFFEu32;
+    shard.assert_sql(&format!("UPDATE game_quest_template SET required_money = 30, reward_money_max_level = 870 WHERE entry = {QUEST}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 60, money = {} WHERE guid = {guid}",
+        cap - 5
+    ));
+    grant_quest(&shard, guid, QUEST);
+
+    let replies = choose_reward(&mut connection, giver);
+
+    assert_eq!(money(&shard, guid), cap - 30);
+    assert_eq!(word(completion_popup(&replies), 12), 870 - 30);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_gameobject_can_pay_at_a_distance_only_on_the_same_map() {
+    let (shard, mut connection, guid, _) = stage("quest-distant-object");
+    grant_quest(&shard, guid, QUEST);
+    let entry = 5_091_260u32;
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            &entry.to_string(),
+            "2",
+            "1",
+            "0",
+            "0",
+            "5000",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    shard.insert_row(
+        "game_gameobject_quest",
+        &[
+            ("id", &u64::from(entry)),
+            ("go_entry", &entry),
+            ("quest_entry", &QUEST),
+            ("role", &1),
+        ],
+    );
+    let giver = lyracore_package_delta::packed_gameobject_spawn_guid(entry);
+    assert_eq!(
+        opcodes(&request_reward(&mut connection, giver, QUEST)),
+        [SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET map_id = 1 WHERE guid = {giver}"
+    ));
+    assert!(request_reward(&mut connection, giver, QUEST).is_empty());
+    assert!(choose_reward(&mut connection, giver).is_empty());
+    assert_eq!(rewarded(&shard), "false");
+
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET map_id = 0 WHERE guid = {giver}"
+    ));
+    assert!(
+        opcodes(&choose_reward(&mut connection, giver)).contains(&SMSG_QUESTGIVER_QUEST_COMPLETE)
+    );
+    assert_eq!(rewarded(&shard), "true");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creature_can_pay_at_a_distance_only_in_the_same_instance() {
+    let (shard, mut connection, guid, giver) = stage("quest-distant-creature");
+    grant_quest(&shard, guid, QUEST);
+    assert_eq!(
+        opcodes(&request_reward(&mut connection, giver, QUEST)),
+        [SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = 5000, instance_id = 99 WHERE guid = {giver}"
+    ));
+    assert!(request_reward(&mut connection, giver, QUEST).is_empty());
+    assert!(choose_reward(&mut connection, giver).is_empty());
+    assert_eq!(rewarded(&shard), "false");
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET instance_id = 0 WHERE guid = {giver}"
+    ));
+    assert!(
+        opcodes(&choose_reward(&mut connection, giver)).contains(&SMSG_QUESTGIVER_QUEST_COMPLETE)
+    );
+    assert_eq!(rewarded(&shard), "true");
+    assert_eq!(
+        opcodes(&request_reward(&mut connection, giver, QUEST)),
+        [SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+    assert_eq!(
+        opcodes(&choose_reward(&mut connection, giver)),
+        [SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+    assert_eq!(item_slots(&shard, guid, FIXTURE_BLADE).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_auto_complete_offer_checks_acceptance_before_delivery_and_payment() {
+    let (shard, mut connection, guid, giver) = stage("quest-request-auto");
+    seed_auto_complete(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET min_level = 60 WHERE entry = {AUTO_QUEST}"
+    ));
+    assert!(request_reward(&mut connection, giver, AUTO_QUEST).is_empty());
+    shard.assert_sql(&format!("UPDATE game_quest_template SET min_level = 1, required_money = {QUEST_COST} WHERE entry = {AUTO_QUEST}"));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET money = 0 WHERE guid = {guid}"
+    ));
+
+    assert_eq!(
+        opcodes(&request_reward(&mut connection, giver, AUTO_QUEST)),
+        [SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+    let choose = |connection: &mut ReducerConnection| {
+        quest_request(
+            connection,
+            CMSG_QUESTGIVER_CHOOSE_REWARD,
+            giver,
+            AUTO_QUEST,
+            Some(0),
+        )
+    };
+    assert_equip_error_then_offer(&choose(&mut connection), EQUIP_ERR_ITEM_NOT_FOUND);
+    shard.assert_call(
+        "debug_grant_item",
+        &[
+            &guid.to_string(),
+            &FIXTURE_REINS.to_string(),
+            &REQUIRED_COUNT.to_string(),
+        ],
+    );
+    assert_eq!(
+        opcodes(&request_reward(&mut connection, giver, AUTO_QUEST)),
+        [SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+    let refused = choose(&mut connection);
+    assert_eq!(
+        opcodes(&refused),
+        [SMSG_QUESTGIVER_QUEST_INVALID, SMSG_QUESTGIVER_OFFER_REWARD]
+    );
+    assert_eq!(word(&refused[0].1, 0), NOT_ENOUGH_MONEY_REASON);
+    assert!(item_slots(&shard, guid, FIXTURE_BLADE).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn completion_uses_the_supplied_guid_but_only_an_ender_offers_the_reward() {
+    let (shard, mut connection, guid, giver) = stage("quest-complete-unrelated");
+    grant_quest(&shard, guid, OBJECTIVE_QUEST);
+    shard.assert_call(
+        "debug_grant_item",
+        &[
+            &guid.to_string(),
+            &FIXTURE_REINS.to_string(),
+            &REQUIRED_COUNT.to_string(),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "DELETE FROM game_creature_quest WHERE quest_entry = {OBJECTIVE_QUEST}"
+    ));
+
+    let window = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_COMPLETE_QUEST,
+        giver,
+        OBJECTIVE_QUEST,
+        None,
+    );
+    assert_eq!(opcodes(&window), [SMSG_QUESTGIVER_REQUEST_ITEMS]);
+    assert_eq!(&window[0].1[..8], &giver.to_le_bytes());
+    assert_eq!(completable(after_request_strings(&window[0].1)), 3);
+    assert!(quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_REQUEST_REWARD,
+        giver,
+        OBJECTIVE_QUEST,
+        None
+    )
+    .is_empty());
 }
 
 #[test]

@@ -854,6 +854,51 @@ fn validate_giver(
         .ok_or_else(|| ActionRefusal::new(ActionRefusalKind::MissingTarget, "no such quest giver"))
 }
 
+pub(crate) fn resolve_reward_player(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    giver_guid: u64,
+    quest: u32,
+    serves_dead: fn(&ReducerContext, &crate::WorldEntity) -> bool,
+) -> Option<crate::WorldEntity> {
+    let player = ctx.db.game_world_entity().guid().find(player_guid)?;
+    reward_ender(ctx, &player, giver_guid, quest, serves_dead)?;
+    Some(player)
+}
+
+// Reward opcodes resolve an ender on the current map without repeating the hello gates.
+// RequestReward and ChooseReward use different visibility rules for dead characters.
+fn reward_ender(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    guid: u64,
+    quest: u32,
+    serves_dead: fn(&ReducerContext, &crate::WorldEntity) -> bool,
+) -> Option<GiverKind> {
+    use lyracore_shared::constants::type_mask;
+    let giver = if let Some(npc) = ctx.db.game_world_entity().guid().find(guid) {
+        if npc.is_player()
+            || npc.type_mask & type_mask::CREATURE != type_mask::CREATURE
+            || !crate::helpers::in_same_partition(&npc, player.map_id, player.instance_id)
+            || (player.dead && !serves_dead(ctx, &npc))
+        {
+            return None;
+        }
+        GiverKind::Creature(npc.entry)
+    } else {
+        let go = ctx.db.game_gameobject().guid().find(guid)?;
+        if player.dead
+            || go.despawned
+            || go.map_id != player.map_id
+            || go.instance_id != player.instance_id
+        {
+            return None;
+        }
+        GiverKind::GameObject(go.template_entry)
+    };
+    giver_has_quest_role(ctx, &giver, quest, quest_role::END).then_some(giver)
+}
+
 pub(crate) fn quest_ender(
     ctx: &ReducerContext,
     giver_guid: u64,
@@ -1659,6 +1704,31 @@ impl RewardAftermath {
     }
 }
 
+/// RequestReward uses completion status. An eligible untaken auto-complete quest
+/// can show its offer before the player brings the delivery items and money.
+pub(crate) fn can_request_reward(
+    ctx: &ReducerContext,
+    player: &crate::WorldEntity,
+    quest: u32,
+) -> bool {
+    let Some(tmpl) = ctx.db.game_quest_template().entry().find(quest) else {
+        return false;
+    };
+    if let Some(attempt) = character_quest_row(ctx, player.guid, quest) {
+        // RewardQuest keeps non-repeatable quests at QUEST_STATUS_COMPLETE.
+        if attempt.rewarded && !tmpl.repeatable {
+            return true;
+        }
+        if attempt.is_active() {
+            return quest_is_complete(ctx, &attempt);
+        }
+        if attempt.failed {
+            return false;
+        }
+    }
+    is_auto_complete(ctx, quest) && accept_gates(ctx, player, &tmpl).is_ok()
+}
+
 /// vmangos `Player::CanRewardQuest`: the attempt a turn-in would reward, with id 0 when untaken.
 pub(crate) fn rewardable_attempt(
     ctx: &ReducerContext,
@@ -1773,12 +1843,14 @@ pub(crate) fn turn_in_offered_quest(
     let player = entities.guid().find(player_guid).ok_or_else(|| {
         ActionRefusal::new(ActionRefusalKind::MissingActor, "player not in world")
     })?;
-    let giver = validate_giver(ctx, &player, giver_guid)?;
-    if !giver_has_quest_role(ctx, &giver, quest_entry, quest_role::END) {
-        return Err("that quest giver does not complete this quest"
-            .to_string()
-            .into());
-    }
+    let giver = reward_ender(
+        ctx,
+        &player,
+        giver_guid,
+        quest_entry,
+        crate::npc_interaction::visible_to_dead,
+    )
+    .ok_or_else(|| "that quest giver does not complete this quest".to_string())?;
     let tmpl = ctx
         .db
         .game_quest_template()
@@ -1835,11 +1907,19 @@ pub(crate) fn turn_in_offered_quest(
         .guid()
         .find(player_guid)
         .expect("the exchange kept the Character in the world");
-    player.money = player
-        .money
-        .saturating_sub(tmpl.required_money)
-        .saturating_add(tmpl.reward_money)
-        .saturating_add(payout.money);
+    // Player::RewardQuest applies the level bonus before the signed reward or cost.
+    // Player::ModifyMoney caps each credit separately at MAX_MONEY_AMOUNT.
+    const MAX_MONEY: u32 = 0x7FFF_FFFE;
+    if payout.money > 0 {
+        player.money = player.money.saturating_add(payout.money).min(MAX_MONEY);
+    }
+    player.money = player.money.saturating_sub(tmpl.required_money);
+    if tmpl.reward_money > 0 {
+        player.money = player
+            .money
+            .saturating_add(tmpl.reward_money)
+            .min(MAX_MONEY);
+    }
     // vmangos `GiveXP` gives a dead Character none.
     if let Some(xp) = payout.xp.filter(|&xp| xp > 0 && !player.dead) {
         crate::xp::grant_xp_with_notice(ctx, &mut player, xp, |granted| {
