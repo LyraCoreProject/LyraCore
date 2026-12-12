@@ -221,24 +221,20 @@ pub(crate) fn liquid_at(
 
 #[cfg(feature = "debug_reducers")]
 #[reducer]
-#[expect(
-    clippy::disallowed_fields,
-    reason = "a debug probe reports the stored position"
-)]
 pub fn debug_check_submerged(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
     let entity = crate::helpers::live_entity(ctx, guid)?;
     if !entity.is_player() {
         return Err(format!("guid {guid} is not a player"));
     }
-    let liquid_level = liquid_at(ctx, entity.map_id, crate::world::Position::stored(&entity))
-        .map(|water| water.level);
-    let submerged = is_submerged(entity.z, liquid_level);
+    let at = crate::world::position(ctx, &entity);
+    let liquid_level = liquid_at(ctx, entity.map_id, at).map(|water| water.level);
+    let submerged = is_submerged(at.z, liquid_level);
     spacetimedb::log::info!(
         "submerged probe guid {guid} at map {} ({:.2},{:.2},{:.2}): liquid_level={liquid_level:?} movement_flags=0x{:08x} submerged={submerged}",
         entity.map_id,
-        entity.x,
-        entity.y,
-        entity.z,
+        at.x,
+        at.y,
+        at.z,
         entity.movement_flags,
     );
     Ok(())

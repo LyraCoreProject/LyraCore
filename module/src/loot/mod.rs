@@ -1267,7 +1267,7 @@ pub(crate) struct LootRewardReach {
     raid: bool,
     world_boss: bool,
     corpse_radius: f32,
-    corpse_at: crate::world::Position,
+    corpse_xy: (f32, f32),
 }
 
 impl LootRewardReach {
@@ -1300,18 +1300,13 @@ impl LootRewardReach {
                 crate::creatures::presentation::model_extents(ctx, creature).bounding_radius,
             )
         };
-        let corpse_at = crate::world::Position {
-            x,
-            y,
-            ..crate::world::Position::stored(creature)
-        };
         Self {
             map_id,
             instance_id,
             raid,
             world_boss,
             corpse_radius,
-            corpse_at,
+            corpse_xy: (x, y),
         }
     }
 
@@ -1351,7 +1346,7 @@ impl LootRewardReach {
                     false,
                     self.world_boss,
                     radius + self.corpse_radius,
-                    self.corpse_at.dist_2d_sq(at),
+                    (at.x - self.corpse_xy.0).powi(2) + (at.y - self.corpse_xy.1).powi(2),
                 ))
     }
 }

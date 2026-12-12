@@ -26,8 +26,16 @@ pub(crate) mod character_owned_tripwire {
             "A Game Event mailing's next_guid and last_guid are a queue cursor and bound over Character guids, not a Character's rows; a deleted Character is no longer held, so the mailing skips it",
         ),
         (
-            &["game_gameobject_copy", "game_gameobject_summoned_spawn", "game_active_door_or_button"],
-            "GameObject spawns, Instance copies and door activation all refer to object guids. Object deletion clears activation.",
+            &["game_gameobject_copy", "game_gameobject_summoned_spawn", "game_active_door_or_button", "game_gameobject_uses"],
+            "GameObject spawns, Instance copies, activation and use counts refer to object guids. Object deletion clears activation and uses.",
+        ),
+        (
+            &["game_stratholme_ultimatum"],
+            "The Instance owns the timer. ysida_guid names the Ysida creature spawned for that run.",
+        ),
+        (
+            &["game_item_text"],
+            "The letter copies own the text. creator_guid is the original sender's signature and survives sender deletion. drop_letter_text releases counted copies.",
         ),
         (
             &["game_instance"],
@@ -183,7 +191,6 @@ pub(crate) mod character_owned_tripwire {
                 "game_creature_ai_relay_run",
                 "game_creature_ai_summon_origin",
                 "game_creature_targeted_emote",
-                "game_creature_corpse_timer",
                 "game_creature_quest_tap",
                 "game_creature_quest_tap_member",
             ],
@@ -2898,7 +2905,7 @@ mod combat_rows_forget_tripwire {
     const KEEP_COMBAT_ROWS: &[&str] = &[
         "aim_at_waypoint",
         "commit_back_off",
-        "commit_leg",
+        "commit_oriented_leg",
         "drop_autocaster",
         "drop_leg",
         "face",
@@ -2908,7 +2915,7 @@ mod combat_rows_forget_tripwire {
         "restore",
         "set_autocast_due",
         "store_list_timers",
-        "teleport",
+        "teleport_facing",
         "watch_autocast",
     ];
 
@@ -3138,7 +3145,6 @@ mod stored_position_tripwire {
         ("module/src/quest/fixtures.rs", 1, "debug fixtures stage stored rows"),
         ("module/src/rest.rs", 1, "a debug reducer stands the unit at a point"),
         ("module/src/taxi.rs", 6, "a taxi flight writes and reads its flyer's stored position"),
-        ("module/src/terrain.rs", 1, "a debug probe reports the stored position"),
         ("module/src/world.rs", 1, "the world module owns the stored position"),
         ("module/src/world/position.rs", 1, "`world::position` falls back to the stored position"),
     ];

@@ -261,7 +261,7 @@ pub(crate) fn active_cell_creatures(
         .by_active_object()
         .filter(&true)
         .filter_map(|state| entities.guid().find(state.creature_guid))
-        .filter_map(|e| active_object_center(scope, &e));
+        .filter_map(|e| active_object_center(scope, &e, || crate::world::position(ctx, &e)));
     let cells = active_cells(players.chain(objects));
     let slice = scope.slice();
     // A formation can activate many empty cells. Read adjacent cell ids
@@ -438,11 +438,15 @@ pub(crate) fn end_rout_on_landing(ctx: &ReducerContext, effect: &crate::SpellEff
     crate::MeleeAttack::update(ctx, fight);
 }
 
-fn active_object_center(scope: &TickScope, e: &WorldEntity) -> Option<(u32, u64, f32, f32, f32)> {
+fn active_object_center(
+    scope: &TickScope,
+    e: &WorldEntity,
+    position: impl FnOnce() -> crate::world::Position,
+) -> Option<(u32, u64, f32, f32, f32)> {
     if e.is_player() || !scope.covers(e.instance_id) {
         return None;
     }
-    let at = crate::world::Position::stored(e);
+    let at = position();
     Some((
         e.map_id,
         e.instance_id,
@@ -479,12 +483,21 @@ mod relay_tripwire {
             slice: TickSlice { index: 0, count: 2 },
         };
         let mut creature = crate::helpers::tests::entity(3, 36, 7, 341, 341);
-        assert!(super::active_object_center(&scope, &creature).is_none());
+        assert!(super::active_object_center(&scope, &creature, || unreachable!()).is_none());
         creature.instance_id = 8;
         assert!(!scope.owns(creature.guid, 8));
-        let cells = super::active_cells(super::active_object_center(&scope, &creature));
-        assert!(cells.contains(&(36, 8, spatial::cell_id_at(150.0, 0.0))));
-        assert!(!cells.contains(&(36, 8, spatial::cell_id_at(250.0, 0.0))));
+        // The active creature is on a leg. Its current position wakes cells.
+        let cells = super::active_cells(super::active_object_center(&scope, &creature, || {
+            crate::world::Position {
+                x: 500.0,
+                y: 0.0,
+                z: 0.0,
+                orientation: 0.0,
+            }
+        }));
+        assert!(cells.contains(&(36, 8, spatial::cell_id_at(650.0, 0.0))));
+        assert!(!cells.contains(&(36, 8, spatial::cell_id_at(750.0, 0.0))));
+        assert!(!cells.contains(&(36, 8, spatial::cell_id_at(0.0, 0.0))));
     }
 
     #[test]
