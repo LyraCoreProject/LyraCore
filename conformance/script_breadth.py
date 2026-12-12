@@ -411,6 +411,241 @@ def _waypoint(db, trace, checkpoint, guid, entry):
             return p
 
 
+def _event_row(db, entry, event, params, condition, command, arg, value, flags):
+    rows = db.execute("""
+        SELECT s.id, s.rowid FROM creature_ai_events e
+        JOIN creature_ai_scripts s ON s.id=e.action1_script
+        JOIN creature_template t ON t.entry=e.creature_id
+        WHERE t.patch=(SELECT MAX(patch) FROM creature_template WHERE entry=t.entry AND patch<=10)
+          AND t.ai_name='EventAI' AND e.creature_id=? AND e.event_type=?
+          AND e.event_param1=? AND e.event_param2=? AND e.event_param3=? AND e.event_param4=?
+          AND e.condition_id=? AND e.event_chance=100 AND e.event_inverse_phase_mask=0
+          AND e.action2_script=0 AND e.action3_script=0
+          AND s.command=? AND s.datalong=? AND s.datalong2=? AND s.data_flags=?
+          AND s.delay=0 AND s.condition_id=0 AND s.target_type=0
+    """, (entry, event, *params, condition, command, arg, value, flags)).fetchall()
+    if len(rows) == 1:
+        yield command, row_id('creature_ai_scripts', *rows[0])
+
+
+def _mathredis(db, trace, guid, values):
+    if _field(values, 'field_147') != 1:
+        return
+    packets = [p for p in trace['packets'] if p['checkpoint'] != 'opening']
+    if [(p['checkpoint'], p['opcode']) for p in packets] != [
+            ('hello', 381), ('answer', 382), ('answer', 169)]:
+        return
+    hello = packets[0]
+    options = field(hello, 'options') or []
+    if (field(hello, 'guid') != guid or field(hello, 'text_id') != 2994
+            or len(options) != 1 or _field(options[0]['value'], 'index') != 0):
+        return
+    changes = [(_field(u, 'guid'), _field(u, 'kind'), _field(_field(u, 'values', {}), 'field_147'))
+               for u in _updates(trace, 'answer')]
+    if changes != [(guid, 0, 2)]:
+        return
+    rows = db.execute("""
+        SELECT s.id, s.rowid, o.option_text FROM creature_template t
+        JOIN gossip_menu_option o ON o.menu_id=t.gossip_menu_id
+        JOIN conditions c ON c.condition_entry=o.condition_id
+        JOIN gossip_scripts s ON s.id=o.action_script_id
+        WHERE t.entry=9836 AND t.npc_flags=1 AND t.gossip_menu_id=2301
+          AND t.patch=(SELECT MAX(patch) FROM creature_template WHERE entry=9836 AND patch<=10)
+          AND o.id=0 AND o.action_menu_id=-1 AND c.type=2 AND c.value1=11732 AND c.value2=1
+          AND s.command=2 AND s.datalong=147 AND s.datalong2=2 AND s.delay=0
+          AND s.condition_id=0 AND s.target_type=0 AND s.data_flags=0
+    """).fetchall()
+    if len(rows) == 1:
+        script, row, text = rows[0]
+        if _field(options[0]['value'], 'text') == sha256(text.encode()).hexdigest():
+            yield 2, row_id('gossip_scripts', script, row)
+
+
+def creature_change_evidence(db, trace):
+    h = trace['header']
+    player = h.get('character_guid')
+    if not golden(trace) or not player:
+        return
+    name = h['scenario']
+    fixtures = {
+        'quest_keeshan_respawn': (349, (-8750, -2187, 140), 2),
+        'gossip_mathredis': (9836, (15700, 16600, 200), 2),
+        'eventai_rend_winter_veil': (10429, (16800, 14300, 500), 55),
+        'eventai_nullifier': (15312, (16800, 14300, 500), 29),
+    }
+    behavior = 'quest_progress' if name == 'quest_keeshan_respawn' else 'creature_script_behavior'
+    if name not in fixtures or h.get('behavior') != behavior:
+        return
+    entry, origin, offset = fixtures[name]
+    logins = [tuple(field(p, k) for k in ('map', 'x', 'y', 'z'))
+              for p in trace['packets'] if p['checkpoint'] == 'opening' and p['opcode'] == 566]
+    guid, values = _opening_creature(trace, entry, (origin[0] + offset, *origin[1:]))
+    creatures = [g for g, u in opening_units(trace) if _field(u, 'object_type') == 3]
+    if (logins != [(450, *origin)] or not guid or creatures != [guid]
+            or _field(values, 'field_3') != entry):
+        return
+    if entry == 349:
+        yield from _keeshan_respawn(db, trace, guid, values)
+    elif entry == 9836:
+        yield from _mathredis(db, trace, guid, values)
+    elif entry == 10429:
+        if h.get('scenario_sha256') != '1c7c7cf9fec011bca09f5667c2ef04afe5915a663fcffcc5c1428ba76392ed84':
+            return
+        if (_field(values, 'field_131') != 15736 or _field(values, 'field_132') != 9778
+                or not db.execute("""
+                    SELECT 1 FROM conditions c JOIN game_event g ON g.entry=c.value1
+                    JOIN creature_template t ON t.entry=10429
+                    WHERE c.condition_entry=110 AND c.type=12 AND c.value1=2 AND c.flags=0
+                      AND t.display_id1=9778 AND t.display_id2=0 AND t.display_id3=0
+                      AND t.display_id4=0 AND t.patch<=10
+                """).fetchone()):
+            return
+        yield from _event_row(db, entry, 11, (0, 0, 0, 0), 110, 23, 15736, 1, 0)
+    elif entry == 15312:
+        if _field(values, 'field_23') != 52206 or _field(values, 'field_29', 0) != 0:
+            return
+        hit = aggro = False
+        for p in trace['packets']:
+            if p['checkpoint'] != 'pull':
+                continue
+            if cast_hit(p, player, 7482, guid) and field(p, 'misses') == []:
+                hit = True
+            if hit and p['opcode'] == 323 and field(p, 'attacker') == guid and field(p, 'victim') == player:
+                aggro = True
+            if p['opcode'] == 169:
+                for obj in field(p, 'objects') or ():
+                    u = obj['value']
+                    v = _field(u, 'values', {})
+                    if _field(u, 'guid') == guid and 'field_29' in v:
+                        if (aggro and _field(u, 'kind') == 0 and _field(v, 'field_16') == player
+                                and _field(v, 'field_29') == 52206):
+                            yield from _event_row(db, entry, 4, (0, 0, 500, 500), 0, 2, 29, 52206, 4)
+                        return
+
+
+def _keeshan_respawn(db, trace, guid, values):
+    if (_field(values, 'field_35') != 12 or not _accepted(trace, 219)
+            or not _waypoint(db, trace, 'accept', guid, 349)):
+        return
+    if not any(_field(u, 'guid') == guid and _field(_field(u, 'values', {}), 'field_35') == 10
+               for u in _updates(trace, 'accept')):
+        return
+    if not any(_field(u, 'guid') == trace['header']['character_guid']
+               and _field(_field(u, 'values', {}), 'field_198') == 0
+               for u in _updates(trace, 'abandon')):
+        return
+    events = []
+    for p in trace['packets']:
+        if p['checkpoint'] != 'leave':
+            continue
+        if p['opcode'] == 170:
+            events.append(('destroy', field(p, 'guid')))
+        if p['opcode'] == 169:
+            for obj in field(p, 'objects') or ():
+                u = obj['value']
+                if _field(u, 'object_type') != 3:
+                    continue
+                v = _field(u, 'values', {})
+                if (_field(u, 'kind') not in (2, 3) or _field(v, 'field_3') != 349
+                        or _field(v, 'field_35') != 12 or _field(v, 'field_22') != 100
+                        or _field(v, 'field_0') != guid & 0xffffffff
+                        or _point(_field(_field(u, 'movement', {}), 'position', {})) != (-8748, -2187, 140)):
+                    return
+                events.append(('create', _field(u, 'guid')))
+    if events != [('destroy', guid), ('create', guid)]:
+        return
+    rows = db.execute("""
+        SELECT s.id, s.rowid FROM quest_template q
+        JOIN creature_questrelation r ON r.quest=q.entry
+        JOIN quest_start_scripts a ON a.id=q.StartScript
+        JOIN conditions c ON c.condition_entry=a.dataint3
+        JOIN generic_scripts s ON s.id=a.dataint4
+        WHERE q.entry=219 AND r.id=349 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch=(SELECT MAX(patch) FROM quest_template WHERE entry=219 AND patch<=10)
+          AND a.command=61 AND a.datalong=219 AND a.datalong2=1200 AND a.delay=0
+          AND a.target_type=0 AND a.data_flags=8 AND a.condition_id=0
+          AND c.type=25 AND c.value1=1 AND c.value2=60 AND c.flags=0
+          AND s.command=71 AND s.datalong=1 AND s.delay=0 AND s.condition_id=0
+          AND s.target_type=0 AND s.data_flags=0
+    """).fetchall()
+    if len(rows) == 1:
+        yield 71, row_id('generic_scripts', *rows[0])
+
+
+def pyrewood_evidence(db, trace):
+    h = trace['header']
+    player = h.get('character_guid')
+    if (not golden(trace) or not player or h['scenario'] != 'quest_pyrewood'
+            or h['behavior'] != 'quest_progress'):
+        return
+    giver, _ = _opening_creature(trace, 2058, (-8748, -2187, 140))
+    if h.get('scenario_sha256') != '1dba5185dce74dd9517de148ffb128fe67353d1529e2a87c38a5d00ae1d97219':
+        return
+    unit = dict(opening_units(trace)).get(player, {})
+    if not giver or _point(_field(_field(unit, 'movement', {}), 'position', {})) != (-8750, -2187, 140):
+        return
+    # Condition 1014 fails the escort on source death or separation beyond 60 yards.
+    rows = db.execute("""
+        SELECT a.id, a.rowid, f.id, f.rowid
+        FROM quest_template z
+        JOIN quest_start_scripts a ON a.id = z.StartScript
+        JOIN conditions c ON c.condition_entry = a.dataint3
+        JOIN generic_scripts f ON f.id = a.dataint4
+        WHERE z.entry = 452 AND z.patch = (SELECT MAX(patch) FROM quest_template
+                                          WHERE entry = 452 AND patch <= 10)
+          AND EXISTS (SELECT 1 FROM creature_questrelation r WHERE r.quest = z.entry
+                      AND r.id = 2058 AND r.patch_min <= 10 AND r.patch_max >= 10)
+          AND a.command = 61 AND a.delay = 0 AND a.datalong = 452 AND a.datalong2 = 600
+          AND a.dataint = 0 AND a.dataint2 = 45204 AND a.dataint4 = 45207
+          AND a.target_type = 0 AND a.data_flags = 8 AND a.condition_id = 0
+          AND c.condition_entry = 1014 AND c.type = 25 AND c.value1 = 1
+          AND c.value2 = 60 AND c.flags = 0
+          AND f.command = 70 AND f.datalong = z.entry AND f.delay = 0
+          AND f.target_type = 0 AND f.data_flags = 0 AND f.condition_id = 0
+    """).fetchall()
+    if len(rows) != 1:
+        return
+    script, start, callback, failure = rows[0]
+    events = []
+    for p in trace['packets']:
+        cp, opcode = p['checkpoint'], p['opcode']
+        if cp not in ('accept', 'leave'):
+            continue
+        if opcode == 408:
+            return
+        if opcode == 406:
+            if cp != 'leave' or field(p, 'entry') != 452:
+                return
+            events.append('failure')
+        if cp == 'leave' and opcode == 504 and field(p, 'area') == 2917:
+            events.append('explore')
+        if opcode != 169:
+            continue
+        for obj in field(p, 'objects') or ():
+            u = obj['value']
+            guid, values = _field(u, 'guid'), _field(u, 'values', {})
+            if guid == giver and _field(values, 'field_22') == 0:
+                return
+            if _field(u, 'kind') != 0:
+                continue
+            if guid == player and 'field_198' in values:
+                if cp != 'accept' or _field(values, 'field_198') != 452:
+                    return
+                events.append('accept')
+            if guid == giver and cp == 'accept' and _field(values, 'field_35') == 232:
+                events.append('escort')
+            if guid == giver and cp == 'leave' and _field(values, 'field_147') == 2:
+                events.append('restore')
+            if guid == player and 'field_199' in values:
+                if (cp != 'leave' or _field(values, 'field_199') != 2 << 24
+                        or _field(values, 'field_200') != 1):
+                    return
+                events.append('failed_slot')
+    if events == ['accept', 'escort', 'explore', 'failure', 'restore', 'failed_slot']:
+        yield 61, row_id('quest_start_scripts', script, start)
+        yield 70, row_id('generic_scripts', callback, failure)
+
+
 def _keeshan(db, trace):
     guid, values = _opening_creature(trace, 349, (-8748, -2187, 140))
     if not guid or not _accepted(trace, 219):
@@ -1183,6 +1418,8 @@ def trace_evidence(connection, trace):
     scenario = trace['header']['scenario']
     for _, command, _, script, row in event_commands(connection, trace):
         yield command, row_id('creature_ai_scripts', script, row)
+    yield from creature_change_evidence(connection, trace)
+    yield from pyrewood_evidence(connection, trace)
     if scenario == 'quest_lore_event':
         yield from lore_credit(connection, trace)
     elif (scenario == 'eventai_jarad_salute'
