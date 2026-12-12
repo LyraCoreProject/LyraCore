@@ -550,6 +550,22 @@ commit the result after a pin bump, a change to the handled kinds or a World Sou
 **1.12 parity** means every Behavior is done (a scenario, a clean tier 1 result and no open core
 gap) and every dimension covers at least 95% of its weight.
 
+### Random outcomes that still need packet evidence
+
+- **Combat outcomes.** At harness revision `6aca9e346`, the two
+  [roll diagnostics](../docs/adr/0007-statistical-roll-conformance.md) count 243 white misses
+  and 434 full spell resists across levels 60 and 63. Their blocks retain counts without
+  the individual outcome packets. [The combat measure](combat_breadth.py) excludes roll
+  diagnostics. A packet witness needs the attacker, target and outcome together.
+- **Spell procs.** For Improved Aspect of the Hawk, the missing evidence is a ranged attack
+  or ability followed by Quick Shots (6150) on the shooter. Auto Shot and Arcane Shot
+  exercise different trigger kinds. [The proc measure](proc_breadth.py) requires an observed
+  trigger. Learning the talent or casting Quick Shots directly gives no credit.
+- **Loot rules.** In the patch-10 snapshot, Dig Rat (3444) uses reference 30119.
+  [The loot rule measure](loot_rule_breadth.py) can identify either equal-share drop.
+  A recording must preserve the item and display together. Item 5051 uses display 7107
+  and item 5052 uses 6705. Independent ranges would also permit the two incorrect pairings.
+
 ## Trainable spells
 
 The scoreboard counts trainable spells per class from `.import/vmangos/current.json` (or
