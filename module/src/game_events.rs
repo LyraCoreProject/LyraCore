@@ -83,6 +83,11 @@ pub struct GameEventCreatureData {
     pub start_spell: u32,
     // Cast on itself as the event stops; 0 for none.
     pub end_spell: u32,
+    // An explicit model takes priority over the template. Zero leaves the choice to it.
+    #[default(0)]
+    pub display_id: u32,
+    #[default(0)]
+    pub alternate_display_id: u32,
 }
 
 impl GameEventCreatureData {

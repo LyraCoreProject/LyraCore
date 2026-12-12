@@ -31,6 +31,44 @@ pub(crate) fn worn_equipment(worn: &[GameEventCreatureData]) -> Option<[u32; 3]>
     worn.iter().find_map(GameEventCreatureData::equipment)
 }
 
+fn worn_display(worn: &[GameEventCreatureData]) -> Option<&GameEventCreatureData> {
+    worn.iter().find(|row| row.display_id != 0)
+}
+
+fn shows_model(entity: &WorldEntity, data: &GameEventCreatureData) -> bool {
+    entity.native_display_id == data.display_id
+        || (data.alternate_display_id != 0 && entity.native_display_id == data.alternate_display_id)
+}
+
+/// Creature::InitEntry chooses scale before rolling the alternate gender.
+fn wear_display(ctx: &ReducerContext, entity: &mut WorldEntity, data: &GameEventCreatureData) {
+    let display = if data.alternate_display_id != 0 && ctx.random::<bool>() {
+        data.alternate_display_id
+    } else {
+        data.display_id
+    };
+    entity.display_id = display;
+    entity.native_display_id = display;
+    entity.scale_x = crate::spell::native_character_scale(ctx, data.display_id);
+}
+
+/// A transform or form coming off must recover the event model's scale, even if the
+/// template uses the same model at a different scale.
+pub(crate) fn display_scale(ctx: &ReducerContext, entity: &WorldEntity) -> Option<f32> {
+    let spawn = ctx.db.game_creature_spawn().guid().find(entity.guid)?;
+    let worn = creature_data_worn(ctx, source_guid(&spawn));
+    let data = worn_display(&worn).filter(|row| shows_model(entity, row))?;
+    Some(crate::spell::native_character_scale(ctx, data.display_id))
+}
+
+fn source_guid(spawn: &crate::CreatureSpawn) -> u64 {
+    if spawn.source_guid == 0 {
+        spawn.guid
+    } else {
+        spawn.source_guid
+    }
+}
+
 /// Gives a creature about to enter the world the template of the event data its spawn wears, as
 /// vmangos `Creature::LoadFromDB` does; `cast_at_spawn` finishes it once it is in the world.
 pub(crate) fn wear_at_spawn(
@@ -40,18 +78,16 @@ pub(crate) fn wear_at_spawn(
     let Some(spawn) = ctx.db.game_creature_spawn().guid().find(entity.guid) else {
         return Vec::new();
     };
-    let source_guid = if spawn.source_guid == 0 {
-        spawn.guid
-    } else {
-        spawn.source_guid
-    };
-    let worn = creature_data_worn(ctx, source_guid);
+    let worn = creature_data_worn(ctx, source_guid(&spawn));
     if let Some(template) = worn_template(ctx, &worn, entity.entry) {
         super::presentation::take_template(ctx, entity, &template);
         entity.leave_rest();
         entity.take_rest(&spawn, &template, |spell_id| {
             super::rest::holds_aura(ctx, spell_id)
         });
+    }
+    if let Some(data) = worn_display(&worn) {
+        wear_display(ctx, entity, data);
     }
     worn
 }
@@ -115,6 +151,16 @@ fn follow_one(
             }
         }
     }
+    let model = worn_display(worn);
+    // A template change always resets the model. Otherwise only the first
+    // display row can change what the creature wears on a start or stop.
+    let update_display = match model {
+        Some(winner) => changed || (data.display_id != 0 && data.data_id <= winner.data_id),
+        None => !changed && !running && data.display_id != 0,
+    };
+    if update_display {
+        changed |= follow_display(ctx, creature_guid, model, data);
+    }
     changed |= match worn_equipment(worn) {
         Some(items) => wear_equipment(ctx, creature_guid, items),
         None => data
@@ -137,6 +183,35 @@ fn follow_one(
         changed |= cast_on_itself(ctx, creature_guid, data.end_spell);
     }
     changed
+}
+
+fn follow_display(
+    ctx: &ReducerContext,
+    guid: u64,
+    model: Option<&GameEventCreatureData>,
+    data: &GameEventCreatureData,
+) -> bool {
+    let Some(mut creature) = ctx.db.game_world_entity().guid().find(guid) else {
+        return false;
+    };
+    if let Some(model) = model {
+        wear_display(ctx, &mut creature, model);
+    } else {
+        // A template change already chose its normal model. A display-only stop
+        // makes that choice without resetting stats or reviving a corpse.
+        if !shows_model(&creature, data) {
+            return false;
+        }
+        let Some(template) = ctx.db.game_creature_template().entry().find(creature.entry) else {
+            return false;
+        };
+        let (display, scale) = super::catalogue::display(ctx, &template, ctx.random());
+        creature.display_id = display;
+        creature.native_display_id = display;
+        creature.scale_x = scale;
+    }
+    creature.update(ctx);
+    true
 }
 
 /// The map worker also visits corpses. Change their appearance without restarting AI,

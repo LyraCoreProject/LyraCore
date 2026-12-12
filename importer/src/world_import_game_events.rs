@@ -191,6 +191,7 @@ struct CreatureDataSources<'a> {
     equipment: &'a BTreeMap<u32, Vec<[u32; 3]>>,
     creature_templates: &'a BTreeSet<u32>,
     spells: &'a BTreeSet<u32>,
+    alternates: &'a BTreeMap<u32, u32>,
 }
 
 /// A `game_event_creature_data` row as the Module applies it.
@@ -199,6 +200,8 @@ struct CreatureData {
     spawn_guid: u64,
     event: u32,
     entry: u32,
+    display: u32,
+    alternate: u32,
     equipment: [u32; 3],
     start_spell: u32,
     end_spell: u32,
@@ -209,8 +212,6 @@ struct CreatureDataPlan {
     rows: Vec<CreatureData>,
     /// Rows whose placement the import leaves out.
     absent: usize,
-    /// Source guids of rows that name a model, which the Module does not apply.
-    displays: Vec<u32>,
     /// Equipment entries with several item choices, of which the Module shows none.
     equipment_choices: BTreeSet<u32>,
 }
@@ -230,9 +231,6 @@ fn creature_data(
             plan.absent += 1;
             continue;
         };
-        if row.display != 0 {
-            plan.displays.push(row.guid);
-        }
         let equipment = match sources.equipment.get(&row.equipment).map(Vec::as_slice) {
             Some([items]) => *items,
             Some([]) | None => [0; 3],
@@ -256,11 +254,19 @@ fn creature_data(
             } else {
                 0
             },
+            display: row.display,
+            alternate: sources
+                .alternates
+                .get(&row.display)
+                .copied()
+                .filter(|id| sources.alternates.contains_key(id))
+                .unwrap_or(0),
             equipment,
             start_spell: known(row.start_spell),
             end_spell: known(row.end_spell),
         };
-        if data.entry != 0
+        if data.display != 0
+            || data.entry != 0
             || data.equipment != [0; 3]
             || data.start_spell != 0
             || data.end_spell != 0
@@ -408,14 +414,33 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
             .collect::<Result<Vec<_>>>()?,
     );
     let creature_templates = entries(dump, "creature_template")?;
+    let rows = source_creature_data(dump)?;
+    // ObjectMgr::GetCreatureDisplayInfoRandomGender only substitutes an existing addon.
+    let mut alternates = BTreeMap::new();
+    if rows.iter().any(|row| row.display != 0) {
+        let models = dump.columns(
+            "creature_display_info_addon",
+            &["display_id", "display_id_other_gender"],
+        )?;
+        alternates = models
+            .iter()
+            .map(|row| {
+                Ok((
+                    row.number::<u32>("display_id")?,
+                    row.number::<u32>("display_id_other_gender")?,
+                ))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
+    }
     let event_creatures = creature_data(
-        source_creature_data(dump)?,
+        rows,
         &CreatureDataSources {
             spawns: &creatures
                 .spawns
                 .iter()
                 .map(|spawn| (spawn.0 as u32, world_guid(spawn.1, spawn.0)))
                 .collect(),
+            alternates: &alternates,
             equipment: &equipment_choices(dump)?,
             creature_templates: &creature_templates,
             spells: &entries(dump, "spell_template")?,
@@ -462,7 +487,6 @@ pub(super) fn plan(dump: &(impl TableRows + ?Sized), args: &WorldImportArgs) -> 
         "client_build": crate::source_selection::CLIENT_BUILD,
         "findings": [
             {"code": "events.scripted", "classification": "unsupported", "occurrences": scripted.len(), "source_ids": scripted},
-            {"code": "events.creature-display", "classification": "unsupported", "occurrences": event_creatures.displays.len(), "source_ids": event_creatures.displays},
             {"code": "events.equipment-choice", "classification": "unsupported", "occurrences": event_creatures.equipment_choices.len(), "source_ids": event_creatures.equipment_choices},
         ],
     });
@@ -539,6 +563,8 @@ fn event_loads(
                 .with("ranged", ranged)
                 .with("start_spell", data.start_spell)
                 .with("end_spell", data.end_spell)
+                .with("display_id", data.display)
+                .with("alternate_display_id", data.alternate)
         })
         .collect();
     let mail_rows: Vec<Row> = mails
@@ -650,6 +676,7 @@ pub(crate) mod tests {
                 ]),
                 creature_templates: &BTreeSet::from([15_724]),
                 spells: &BTreeSet::from([26_115]),
+                alternates: &BTreeMap::from([(1_234, 1_235), (1_235, 0), (1_236, 1_237)]),
             },
         )
     }
@@ -670,6 +697,8 @@ pub(crate) mod tests {
                     spawn_guid: 900,
                     event: 27,
                     entry: 0,
+                    display: 0,
+                    alternate: 0,
                     equipment: [2_715, 143, 0],
                     start_spell: 0,
                     end_spell: 0,
@@ -678,6 +707,8 @@ pub(crate) mod tests {
                     spawn_guid: 901,
                     event: 34,
                     entry: 15_724,
+                    display: 0,
+                    alternate: 0,
                     equipment: [0; 3],
                     start_spell: 26_115,
                     end_spell: 0,
@@ -688,12 +719,32 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_creature_data_model_and_an_equipment_with_several_choices_are_counted() {
+    fn a_display_only_event_loads_both_models() {
         let plan = creature_data_of(&[SourceCreatureData {
             display: 1_234,
+            ..source_row(76, 8, 0, 0, 0)
+        }]);
+        let loads = event_loads(
+            BTreeMap::new(),
+            &Links::default(),
+            &BTreeMap::new(),
+            &plan,
+            &[],
+        );
+        assert_eq!(
+            crate::load::loaded_text(&loads, "game_event_creature_data"),
+            ["data_id=1,spawn_guid=900,event_entry=8,creature_entry=0,main_hand=0,off_hand=0,ranged=0,start_spell=0,end_spell=0,display_id=1234,alternate_display_id=1235"]
+        );
+    }
+
+    #[test]
+    fn a_model_survives_unsupported_equipment_choices() {
+        let plan = creature_data_of(&[SourceCreatureData {
+            display: 1_236,
             ..source_row(76, 8, 15_724, 60, 0)
         }]);
-        assert_eq!(plan.displays, [76]);
+        assert_eq!(plan.rows[0].display, 1_236);
+        assert_eq!(plan.rows[0].alternate, 0);
         assert_eq!(plan.equipment_choices, BTreeSet::from([60]));
         assert_eq!(plan.rows[0].equipment, [0; 3]);
     }

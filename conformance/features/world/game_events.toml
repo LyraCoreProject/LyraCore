@@ -1,7 +1,7 @@
 schema_version = 1
 id = "game_events"
 system = "world"
-scope = "Game Events run on the Realm Clock calendar and decide which creature and GameObject spawns exist, which template, equipment and spells their event creatures take, which event quests givers offer, which event items vendors sell, which Characters an event start mails, and which gossip options and greetings, creature and fishing loot and EventAI rules their conditions allow."
+scope = "Game Events run on the Realm Clock calendar and decide which creature and GameObject spawns exist, which template, display, equipment and spells their event creatures take, which event quests givers offer, which event items vendors sell, which Characters an event start mails, and which gossip options and greetings, creature and fishing loot and EventAI rules their conditions allow."
 requests = []
 replies = []
 dependencies = []
@@ -78,7 +78,9 @@ tests = [
     { path = "importer/src/world_import_game_events.rs", function = "the_darkmoon_faire_events_leave_the_scripted_finding", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "the_darkmoon_faire_builds_then_opens_at_its_months_site_without_an_operator", rung = "durable_module" },
     { path = "importer/src/world_import_game_events.rs", function = "a_creature_data_row_drops_what_the_world_source_lacks_and_a_row_left_empty", rung = "unit" },
-    { path = "importer/src/world_import_game_events.rs", function = "a_creature_data_model_and_an_equipment_with_several_choices_are_counted", rung = "unit" },
+    { path = "importer/src/world_import_game_events.rs", function = "a_display_only_event_loads_both_models", rung = "unit" },
+    { path = "module/tests/game_events.rs", function = "an_event_display_wins_at_spawn_and_restores_the_next_model_on_stop", rung = "durable_module" },
+    { path = "importer/src/world_import_game_events.rs", function = "a_model_survives_unsupported_equipment_choices", rung = "unit" },
     { path = "module/tests/game_events.rs", function = "a_creature_that_respawns_while_its_event_runs_comes_back_in_its_event_data", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "an_event_distinguishes_items_with_the_same_display", rung = "durable_module" },
     { path = "module/tests/game_events.rs", function = "a_corpse_changes_template_and_equipment_without_returning_to_life", rung = "durable_module" },
@@ -155,7 +157,7 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 
 [[deliberate_deviations]]
 id = "creature_data_of_several_events"
-result = "A creature spawn with creature data rows for several running events takes the template and equipment of the first row, in source guid then event order, that names one, and the start spell of every row. A shared start aura stays until its last event stops. The Reference Server applies the row of the event that started last, and the first row when the creature respawns, so a Stormwind City Patroller loses its Night lantern when Love is in the Air starts at night. Here a stop of either event leaves the creature in the other's data; the Reference Server's stop returns it to its own template and equipment (UpdateEntry with its original entry) while the other event still runs. 9 creatures in the pinned World Source have rows for two events."
+result = "A creature spawn with creature data rows for several running events takes each of its template, display and equipment from the first row, in source guid then event order, that names one, and the start spell of every row. A shared start aura stays until its last event stops. The Reference Server applies the row of the event that started last, and the first row when the creature respawns, so a Stormwind City Patroller loses its Night lantern when Love is in the Air starts at night. Here a stop of either event leaves the creature in the other's data; the Reference Server's stop returns it to its own template, display and equipment (UpdateEntry with its original entry) while the other event still runs. 9 creatures in the pinned World Source have rows for two events."
 reason = "The Reference Server result depends on the order its events start and stop; a rule over the current states gives one answer for one calendar, as for spawns of several events."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/GameEventMgr.cpp"
 
@@ -184,10 +186,16 @@ reason = "A start on a large Realm must not write every letter in one reducer; a
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Mail/MassMailMgr.cpp"
 
 [[known_gaps]]
-description = "A creature data row's model (display_id) is not applied, and an equipment entry with several item choices shows no equipment; the Compatibility Manifest counts them as events.creature-display and events.equipment-choice. The pinned World Source has neither."
+description = "Event displays use the imported display scale, falling back to 1 when the reach catalogue has no row. They omit the CreatureModelData scale multiplier and accept a display without an addon, where the Reference Server fails InitEntry. None of the 576 creature data rows in the pinned World Source names a display."
+path = "module/src/creatures/event_data.rs"
+symbol = "wear_display"
+evidence = "vmangos d9173eca Objects/Creature.cpp:383-407,727-731, Objects/Unit.cpp:9351-9362 and ObjectMgr.cpp:1821-1838. Immutable mangos.sqlite count of game_event_creature_data rows with nonzero display_id is zero."
+
+[[known_gaps]]
+description = "An event equipment entry with several item choices shows no event equipment. The Compatibility Manifest counts these as events.equipment-choice. The pinned World Source has none."
 path = "importer/src/world_import_game_events.rs"
 symbol = "creature_data"
-evidence = "vmangos Creature::ChooseDisplayId and EquipmentTemplate::ChooseEquipmentEntry at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
+evidence = "vmangos EquipmentTemplate::ChooseEquipmentEntry at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
 description = "A corpse takes its event template and equipment and triggers its event spells, but the triggered cast skips effects on the corpse itself even for a death-persistent aura or one allowed to target the dead."
