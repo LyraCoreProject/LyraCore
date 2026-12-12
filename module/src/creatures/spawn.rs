@@ -297,6 +297,9 @@ pub struct CreatureWaypoint {
     /// The `creature_movement_scripts` script an arrival starts; 0 for none.
     #[default(0u32)]
     pub script_id: u32,
+    /// Source point number. Zero for intermediate special-path steps and unauthored points.
+    #[default(0u32)]
+    pub source_point: u32,
 }
 
 pub const MOVEMENT_IDLE: u8 = 0;

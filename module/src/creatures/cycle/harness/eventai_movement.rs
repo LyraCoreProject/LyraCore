@@ -449,3 +449,87 @@ fn refused_chase_navigation_produces_target_not_reachable() {
     );
     assert!(world.effects().is_empty());
 }
+
+fn arrival_rule(arrival: MovementInform) -> EventAiDefinition {
+    EventAiDefinition {
+        subject: EventAiSubject::Guid(WOLF),
+        revision: DefinitionRevision { value: 1 },
+        rules: vec![EventAiRule {
+            source_rule_id: 29,
+            event: EventCondition::OnMovementInform(arrival),
+            chance_pct: 100,
+            allowed_phases: PhaseSet { bits: u32::MAX },
+            recurrence: RecurrencePolicy::Repeat(TimeWindow {
+                min_ms: 5000,
+                max_ms: 5000,
+            }),
+            selection: InstructionSelection::All,
+            execution: ExecutionPolicy::Ordinary,
+            posture: PostureAdmission::Any,
+            instructions: vec![CreatureInstruction::Speak(SpeakInstruction {
+                mode: SpeechMode::Say,
+                broadcast_ids: vec![900],
+                legacy_text: String::new(),
+                target: InstructionTarget::SelfActor,
+            })],
+        }],
+    }
+}
+
+#[test]
+fn only_a_landed_move_point_reports_its_exact_id_and_respects_cooldown() {
+    let start = p(0.0, 0.0, 10.0);
+    let mut world = Scenario::new(500_000)
+        .creature(WOLF, start)
+        .flying(WOLF, start, p(5.0, 0.0, 10.0), 0, 1000)
+        .eventai_native_definition(arrival_rule(MovementInform::Point(1)))
+        .eventai_broadcast(900, "Arrived", crate::chat::CHAT_SAY);
+    world.legs.borrow_mut()[0].inform_point = Some(1);
+    world.movement_inform(WOLF, MovementInform::Waypoint(1));
+    world.movement_inform(WOLF, MovementInform::Point(0));
+    let tick = world.tick(false, catch_all());
+    advance_legs(&mut world, &tick);
+    assert!(world.eventai_speech().is_empty());
+    world.advance_clock(500_000);
+    let tick = world.tick(false, catch_all());
+    advance_legs(&mut world, &tick);
+    assert_eq!(world.eventai_speech().len(), 1);
+    world.movement_inform(WOLF, MovementInform::Point(1));
+    assert_eq!(world.eventai_speech().len(), 1);
+    world.advance_clock(5_000_000);
+    world.movement_inform(WOLF, MovementInform::Point(1));
+    assert_eq!(world.eventai_speech().len(), 2);
+}
+
+#[test]
+fn a_halted_move_point_has_no_arrival() {
+    let start = p(0.0, 0.0, 10.0);
+    let mut world = Scenario::new(500_000)
+        .creature(WOLF, start)
+        .flying(WOLF, start, p(5.0, 0.0, 10.0), 0, 1000)
+        .rooted(WOLF)
+        .eventai_native_definition(arrival_rule(MovementInform::Point(1)))
+        .eventai_broadcast(900, "Arrived", crate::chat::CHAT_SAY);
+    world.legs.borrow_mut()[0].inform_point = Some(1);
+    for _ in 0..2 {
+        let tick = world.tick(false, catch_all());
+        advance_legs(&mut world, &tick);
+        world.advance_clock(1_000_000);
+    }
+    assert!(world.eventai_speech().is_empty());
+}
+
+#[test]
+fn waypoint_arrival_uses_the_source_point_once_before_the_wait() {
+    let mut world = patroller_at_its_first_point(Waypoint {
+        source_point: 37,
+        wait_ms: 10_000,
+        ..Waypoint::passing(1, p(0.0, 0.0, 10.0))
+    })
+    .eventai_native_definition(arrival_rule(MovementInform::Waypoint(37)))
+    .eventai_broadcast(900, "Arrived", crate::chat::CHAT_SAY);
+    fire(&mut world, 0);
+    assert_eq!(world.eventai_speech().len(), 1);
+    fire(&mut world, 6_000_000);
+    assert_eq!(world.eventai_speech().len(), 1);
+}

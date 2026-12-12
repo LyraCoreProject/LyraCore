@@ -1110,6 +1110,7 @@ impl Scenario {
             map_id: partition.0,
             instance_id: partition.1,
             back_off_from: 0,
+            inform_point: None,
             mover_gone: !self.creatures.borrow().contains_key(&guid),
             waypoints: Vec::new(),
         });
@@ -1249,6 +1250,26 @@ impl MotionSink for Scenario {
         });
         self.park_leg(leg.guid, at, leg.map_id, leg.instance_id);
     }
+    fn movement_inform(&mut self, guid: u64, arrival: eventai::MovementInform) -> bool {
+        let kind = EventKind::OnMovementInform(arrival);
+        if !self
+            .eventai_definition(guid)
+            .rules
+            .iter()
+            .any(|rule| rule.event.kind() == kind)
+        {
+            return false;
+        }
+        eventai::evaluate(
+            self,
+            EventAiRequest::Edge(EventContext::empty(
+                kind,
+                guid,
+                self.now_micros.get() / 1000,
+            )),
+        );
+        true
+    }
     fn drop_leg(&mut self, guid: u64) {
         self.legs.borrow_mut().retain(|l| l.guid != guid);
     }
@@ -1376,6 +1397,7 @@ impl Scenario {
             map_id,
             instance_id,
             back_off_from: 0,
+            inform_point: None,
             mover_gone: false,
             waypoints: Vec::new(),
         });
@@ -3048,6 +3070,7 @@ impl IdleSink for Scenario {
             map_id: MAP,
             instance_id: INSTANCE,
             back_off_from: 0,
+            inform_point: None,
             mover_gone: false,
             waypoints: Vec::new(),
         });

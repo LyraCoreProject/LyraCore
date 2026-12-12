@@ -15,6 +15,7 @@ pub(crate) struct Course {
     run: bool,
     path: Option<CreaturePath>,
     back_off_from: u64,
+    inform_point: Option<u32>,
     held_until_landed: bool,
 }
 
@@ -26,6 +27,7 @@ impl Course {
             run,
             path: None,
             back_off_from: 0,
+            inform_point: None,
             held_until_landed: false,
         }
     }
@@ -120,6 +122,7 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         run: course.run,
         path: course.path,
         back_off_from: course.back_off_from,
+        inform_point: course.inform_point,
         ..Origin::of(mover).row(ctx, course.to, course.duration_ms.max(1))
     }
     .replace(ctx);
@@ -235,6 +238,7 @@ pub(crate) struct ScriptedMove {
     pub travel_ms: u32,
     /// vmangos MOVE_PATHFINDING: follow the Route Path where navigation finds one to the point.
     pub pathfinding: bool,
+    pub inform_point: Option<u32>,
 }
 
 impl ScriptedMove {
@@ -260,10 +264,11 @@ impl ScriptedMove {
                 .as_ref()
                 .map(|points| movement_path::length(from, points)),
         );
-        let course = match route {
+        let mut course = match route {
             Some(points) => path_course(ctx, mover.map_id, &points, duration_ms, self.run),
             None => Course::straight(self.to, duration_ms, self.run),
         };
+        course.inform_point = self.inform_point;
         start(ctx, mover, course.held_until_landed(true));
         Ok(())
     }
@@ -566,6 +571,7 @@ impl Origin {
             facing_angle: 0.0,
             path: None,
             back_off_from: 0,
+            inform_point: None,
         }
     }
 }

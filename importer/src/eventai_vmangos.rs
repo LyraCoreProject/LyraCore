@@ -1362,6 +1362,8 @@ impl Event {
             28 => format!("target-missing-aura:{a}:{b}"),
             31 => format!("script-event:{a}:{b}"),
             32 => format!("group-member-died:{a}:{}", u8::from(b != 0)),
+            29 if a == 2 => format!("movement-inform:waypoint:{b}"),
+            29 if a == 9 => format!("movement-inform:point:{b}"),
             33 => "target-rooted".into(),
             34 if a < lyracore_shared::eventai::TOTAL_AURAS => format!("hit-by-aura:{a}"),
             35 => "stealth-alert".into(),
@@ -1374,7 +1376,7 @@ impl Event {
             let window = match self.kind {
                 5 | 13 | 33 | 35 => Some((a, b)),
                 17 | 25 => Some((b, c)),
-                0..=3 | 8..=10 | 12 | 14..=16 | 18 | 23..=24 | 27..=28 | 34 | 36 => Some((c, d)),
+                0..=3 | 8..=10 | 12 | 14..=16 | 18 | 23..=24 | 27..=29 | 34 | 36 => Some((c, d)),
                 _ => None,
             };
             match window {
@@ -1947,10 +1949,43 @@ mod tests {
     }
 
     #[test]
+    fn marauding_owlbeast_roams_about_the_point_it_reached() {
+        let mut source = source();
+        let mut roam = step(20, [1, 1, 0, 0]);
+        roam.position[0] = 10.0;
+        roam.id = 780802;
+        source.scripts.insert(780802, vec![roam]);
+        let mut rule = event([780802, 0, 0]);
+        rule.id = 780802;
+        rule.entry = 7808;
+        rule.kind = 29;
+        rule.params = [9, 1, 0, 0];
+        let templates = HashSet::from([7808]);
+        let (encoded, _) = source
+            .compile_event(
+                &rule,
+                &templates,
+                &delayed::Scripts::compile(&source, &templates),
+            )
+            .unwrap();
+        assert_eq!(encoded, "780802,movement-inform:point:1,100,4294967295,once,lists:0:1:,script:0:0:always,idle:random-current:10");
+    }
+
+    #[test]
     fn source_event_numbers_do_not_inherit_classic_meanings() {
         let mut event = event([10, 0, 0]);
         event.kind = 29;
         assert_eq!(event.compile().unwrap_err(), "event:29:parameters");
+        event.flags = 1;
+        event.params = [9, 1, 5000, 5000];
+        assert_eq!(
+            event.compile().unwrap(),
+            ("movement-inform:point:1".into(), "repeat:5000:5000".into())
+        );
+        event.params = [2, 37, 0, 0];
+        assert_eq!(event.compile().unwrap().0, "movement-inform:waypoint:37");
+        event.params = [9, 0, 1, 0];
+        assert!(event.compile().is_err());
         event.kind = 36;
         event.params = [42, u32::MAX, 0, 0];
         assert_eq!(event.compile().unwrap().0, "spell-hit-target:42:4294967295");

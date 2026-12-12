@@ -717,10 +717,6 @@ impl Compiling<'_> {
         if options & !(PATHFINDING | WALK | RUN | FORCE_DESTINATION) != 0 {
             return Err(self.refused("movement-options"));
         }
-        // The Module reports no arrival at a point, so a move that names one is refused.
-        if point_id != 0 {
-            return Err(self.refused("point-id"));
-        }
         // SF_MOVETO_FORCED and SF_MOVETO_POINT_MOVEGEN.
         if flags & !3 != 0 || unused != [0; 3] {
             return Err(self.refused("parameters"));
@@ -743,8 +739,14 @@ impl Compiling<'_> {
         } else {
             "straight"
         };
+        // MonsterMoveWithSpeed ignores dataint. Only MovePoint reports an arrival.
+        let command = if flags & 2 != 0 {
+            format!("move-inform:{}", point_id as u32)
+        } else {
+            "move".into()
+        };
         Ok(format!(
-            "move:{movement}:{x}:{y}:{z}:{facing}:{travel_ms}:{route}"
+            "{command}:{movement}:{x}:{y}:{z}:{facing}:{travel_ms}:{route}"
         ))
     }
 
@@ -1764,7 +1766,7 @@ mod tests {
             (
                 [0, 1800, 0x45, 2],
                 0.0,
-                "move:run:10.5:-20.25:3:none:1800:path",
+                "move-inform:0:run:10.5:-20.25:3:none:1800:path",
             ),
             (
                 [0, 0, 0x2, 0],
@@ -1796,8 +1798,8 @@ mod tests {
         to_a_point.position = [10.5, -20.25, 3.0, 0.0];
         to_a_point.ints = [7, 0, 0, 0];
         assert_eq!(
-            compiled(&source, &[to_a_point]).unwrap_err(),
-            "command:3:point-id"
+            compiled(&source, &[to_a_point]).unwrap(),
+            ["source>optional-selected,move-inform:7:inherit:10.5:-20.25:3:none:0:path"]
         );
     }
 

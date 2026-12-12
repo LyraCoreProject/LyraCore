@@ -184,6 +184,12 @@ pub struct FacingCondition {
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MovementInform {
+    Point(u32),
+    Waypoint(u32),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EventCondition {
     TimedInCombat(TimeWindow),
     TimedOutOfCombat(TimeWindow),
@@ -224,6 +230,7 @@ pub enum EventCondition {
     OutOfCombatSightAny(u32),
     OnStealthAlert,
     OnGroupMemberDied(GroupDeathCondition),
+    OnMovementInform(MovementInform),
 }
 
 impl EventCondition {
@@ -234,6 +241,7 @@ impl EventCondition {
             Self::CreatureHealth(_) => EventKind::CreatureHp,
             Self::CreaturePower(_) => EventKind::CreaturePower,
             Self::OnAggro => EventKind::OnAggro,
+            Self::OnMovementInform(arrival) => EventKind::OnMovementInform(arrival),
             Self::OnKill(_) => EventKind::OnKill,
             Self::OnDeath(_) => EventKind::OnDeath,
             Self::OnEvade => EventKind::OnEvade,
@@ -958,6 +966,7 @@ pub(crate) enum EventKind {
     TargetNotReachable,
     TargetRooted,
     OnStealthAlert,
+    OnMovementInform(MovementInform),
 }
 
 impl EventKind {

@@ -303,6 +303,7 @@ pub(crate) fn condition<W: EventAiWorld>(
             .map(|_| *context),
         EventCondition::OnAggro
         | EventCondition::OnStealthAlert
+        | EventCondition::OnMovementInform(_)
         | EventCondition::OnEvade
         | EventCondition::OnReachedHome
         | EventCondition::TargetNotReachable => Some(*context),

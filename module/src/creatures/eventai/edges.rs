@@ -249,6 +249,39 @@ crate::game_hook!(on_death, fn creature_ai_on_unit_death(ctx, payload) {
     super::evaluate_context(ctx, EventAiRequest::Edge(context));
 });
 
+/// A matching rule may replace the movement. Let the next idle pass choose the next leg.
+pub(crate) fn movement_inform(
+    ctx: &ReducerContext,
+    guid: u64,
+    arrival: super::MovementInform,
+) -> bool {
+    let Some(creature) = ctx.db.game_world_entity().guid().find(guid) else {
+        return false;
+    };
+    let kind = EventKind::OnMovementInform(arrival);
+    if creature.dead
+        || !runs_eventai(ctx, &creature)
+        || !super::combat::definition_for(ctx, guid)
+            .rules
+            .iter()
+            .any(|rule| rule.event.kind() == kind)
+    {
+        return false;
+    }
+    let mut context = edge_context(
+        ctx,
+        kind,
+        guid,
+        None,
+        None,
+        (creature.target_guid != 0).then_some(creature.target_guid),
+        false,
+    );
+    context.engaged = crate::combat::is_engaged(ctx, guid);
+    super::evaluate_context(ctx, EventAiRequest::Edge(context));
+    true
+}
+
 pub(crate) fn eventai_on_spell_hit(
     ctx: &ReducerContext,
     caster_guid: u64,

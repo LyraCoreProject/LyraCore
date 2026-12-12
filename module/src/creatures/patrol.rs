@@ -11,6 +11,7 @@ const KEEPS_FACING: f32 = 100.0;
 pub(crate) fn waypoint(row: &CreatureWaypoint) -> Waypoint {
     Waypoint {
         id: row.id,
+        source_point: row.source_point,
         at: Point {
             x: row.x,
             y: row.y,

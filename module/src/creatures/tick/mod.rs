@@ -63,6 +63,9 @@ pub struct CreatureSpline {
     // The victim a back-off steps away from; 0 on every other leg.
     #[default(0u64)]
     pub back_off_from: u64,
+    /// Only a MovePoint leg reports its id (including zero) on successful landing.
+    #[default(None::<u32>)]
+    pub inform_point: Option<u32>,
 }
 
 impl CreatureSpline {

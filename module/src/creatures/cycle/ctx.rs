@@ -370,6 +370,7 @@ fn as_leg(s: CreatureSpline, mover_gone: bool) -> LegInFlight {
         run: s.run,
         mover_gone,
         back_off_from: s.back_off_from,
+        inform_point: s.inform_point,
         waypoints: s
             .path
             .map(|path| path.points)
@@ -480,6 +481,13 @@ impl MotionSink for CtxWorld<'_> {
         if let Some(e) = self.place(leg.guid, at, Some(stopped_ms), heading) {
             leg::halt(self.ctx, &e);
         }
+    }
+    fn movement_inform(&mut self, guid: u64, arrival: eventai::MovementInform) -> bool {
+        let matched = eventai::edges::movement_inform(self.ctx, guid, arrival);
+        if matched {
+            self.combat_rows.forget();
+        }
+        matched
     }
     fn drop_leg(&mut self, guid: u64) {
         self.ctx.db.game_creature_spline().guid().delete(guid);

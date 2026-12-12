@@ -431,6 +431,12 @@ fn parse_event(encoded: &str) -> Result<EventCondition, String> {
     let fields: Vec<&str> = encoded.split(':').collect();
     match fields.as_slice() {
         ["aggro"] => Ok(EventCondition::OnAggro),
+        ["movement-inform", "waypoint", id] => Ok(EventCondition::OnMovementInform(
+            super::MovementInform::Waypoint(parse_u32(id)?),
+        )),
+        ["movement-inform", "point", id] => Ok(EventCondition::OnMovementInform(
+            super::MovementInform::Point(parse_u32(id)?),
+        )),
         ["timer", min, max] | ["timer-combat", min, max] => {
             Ok(EventCondition::TimedInCombat(window(min, max)?))
         }
@@ -1712,6 +1718,22 @@ mod tests {
         );
         assert!(parse_event("group-member-died:0:2").is_err());
         assert!(parse_event("group-member-died:0").is_err());
+    }
+
+    #[test]
+    fn movement_events_keep_the_generator_and_point() {
+        use super::super::MovementInform;
+        assert_eq!(
+            parse_event("movement-inform:point:0"),
+            Ok(EventCondition::OnMovementInform(MovementInform::Point(0)))
+        );
+        assert_eq!(
+            parse_event("movement-inform:waypoint:37"),
+            Ok(EventCondition::OnMovementInform(MovementInform::Waypoint(
+                37
+            )))
+        );
+        assert!(parse_event("movement-inform:unknown:1").is_err());
     }
 
     #[test]

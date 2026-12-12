@@ -1164,7 +1164,7 @@ fn waypoints(
             continue;
         };
         let creature_guid = world_guid(entry, guid);
-        let mut push = |node: &WaypointNode| {
+        let mut push = |point: u32, node: &WaypointNode| {
             let (x, y, z) = node.at;
             rows.push(
                 crate::load::Row::new()
@@ -1176,10 +1176,11 @@ fn waypoints(
                     .with("wait_ms", node.wait_ms)
                     .with("orientation", node.orientation)
                     .with("wander_yd", node.wander_yd)
-                    .with("script_id", node.script_id),
+                    .with("script_id", node.script_id)
+                    .with("source_point", point),
             );
         };
-        for node in path.values() {
+        for (&point, node) in path {
             // The special path ends at the point, which the point's own row then stands for.
             // vmangos `MoveSplineInit::Launch` puts the creature's position in place of its first
             // point.
@@ -1188,14 +1189,17 @@ fn waypoints(
                 .into_iter()
                 .flat_map(|path| path.values().skip(1).take(path.len().saturating_sub(2)))
             {
-                push(&WaypointNode {
-                    wait_ms: 0,
-                    wander_yd: 0.0,
-                    script_id: 0,
-                    ..*step
-                });
+                push(
+                    0,
+                    &WaypointNode {
+                        wait_ms: 0,
+                        wander_yd: 0.0,
+                        script_id: 0,
+                        ..*step
+                    },
+                );
             }
-            push(node);
+            push(point, node);
         }
     }
     loads.push(TableLoad::new(
@@ -2815,10 +2819,10 @@ pub(crate) mod tests {
         assert_eq!(
             crate::load::loaded_text(&loads, "game_creature_waypoint"),
             [
-                format!("id=1,creature_guid={guid},x=1,y=2,z=3,wait_ms=0,orientation=100,wander_yd=0,script_id=0"),
-                format!("id=2,creature_guid={guid},x=10,y=20,z=30,wait_ms=5000,orientation=1.5,wander_yd=3,script_id=7"),
-                format!("id=3,creature_guid={guid},x=40,y=41,z=42,{PASSED}"),
-                format!("id=4,creature_guid={guid},x=50,y=60,z=70,{PASSED}"),
+                format!("id=1,creature_guid={guid},x=1,y=2,z=3,wait_ms=0,orientation=100,wander_yd=0,script_id=0,source_point=1"),
+                format!("id=2,creature_guid={guid},x=10,y=20,z=30,wait_ms=5000,orientation=1.5,wander_yd=3,script_id=7,source_point=2"),
+                format!("id=3,creature_guid={guid},x=40,y=41,z=42,{PASSED},source_point=0"),
+                format!("id=4,creature_guid={guid},x=50,y=60,z=70,{PASSED},source_point=3"),
             ],
             "point 4 names a script vmangos does not have and is left out"
         );
@@ -2847,11 +2851,11 @@ pub(crate) mod tests {
                     rows,
                     [
                         format!(
-                            "id=1,creature_guid={},x=10,y=20,z=30,{PASSED}",
+                            "id=1,creature_guid={},x=10,y=20,z=30,{PASSED},source_point=1",
                             world_guid(10, 1)
                         ),
                         format!(
-                            "id=2,creature_guid={},x=40,y=50,z=60,{PASSED}",
+                            "id=2,creature_guid={},x=40,y=50,z=60,{PASSED},source_point=1",
                             world_guid(10, 2)
                         ),
                     ]
