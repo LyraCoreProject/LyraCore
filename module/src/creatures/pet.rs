@@ -13,14 +13,14 @@ use super::pet_spell::{ACT_COMMAND, ACT_REACTION};
 use super::spawn::{build_creature_entity, CreatureSpawn};
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 
-// Creature-owned guardians use `guid::PET` to avoid colliding with their owner guid.
+/// Every pet takes HIGHGUID_PET, as in vmangos. A creature's guardian keeps its owner's low part,
+/// and a Character's pet its owner's guid under `guid::CHARACTER_PET_TAG`.
 pub(crate) fn pet_guid_for(owner_guid: u64) -> u64 {
-    let high = if guid::is_creature(owner_guid) {
-        guid::PET
+    if guid::is_creature(owner_guid) {
+        guid::compose(guid::PET, guid::low(owner_guid))
     } else {
-        guid::UNIT
-    };
-    guid::compose(high, guid::low(owner_guid))
+        guid::character_pet(owner_guid)
+    }
 }
 
 #[table(accessor = game_pet_command)]
@@ -358,6 +358,37 @@ pub(crate) fn despawn_pets_on_departure(ctx: &ReducerContext, owner_guid: u64) {
     ctx.db.game_pet_command().owner_guid().delete(owner_guid);
 }
 
+/// A publish repair: each Character's pet still live under the unit guid it had before pets took
+/// HIGHGUID_PET leaves as at logout, and a Hunter pet comes back at once under its new guid. A
+/// summoned pet stays away until its owner summons it again. Returns how many pets left.
+pub(crate) fn rekey_legacy_character_pets(ctx: &ReducerContext) -> u64 {
+    let owners: Vec<u64> = ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(0u32)
+        .filter(|entity| entity.is_player())
+        .map(|entity| entity.guid)
+        .collect();
+    let mut rekeyed = 0;
+    for owner_guid in owners {
+        let Some(pet) = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(guid::legacy_character_pet(owner_guid))
+            .filter(|pet| pet.owner_guid == owner_guid)
+        else {
+            continue;
+        };
+        super::hunter_pet::save_hunter_pet(ctx, &pet);
+        super::despawn_creature_entity(ctx, pet.guid);
+        super::hunter_pet::restore_hunter_pet(ctx, owner_guid);
+        rekeyed += 1;
+    }
+    rekeyed
+}
+
 pub(super) fn build_pet_entity(
     ctx: &ReducerContext,
     owner: &WorldEntity,
@@ -383,6 +414,8 @@ pub(super) fn build_pet_entity(
     pet.forgo_rest();
     // vmangos `Pet::LoadPetFromDB` and `Unit::SummonPet`: every pet takes its owner's faction.
     pet.faction_template = owner.faction_template;
+    // vmangos `Pet::InitStatsForLevel`: a Character's pet is player-controlled, as its owner is.
+    pet.unit_flags |= owner.unit_flags & constants::unit_flags::PLAYER_CONTROLLED;
     crate::pvp::inherit_flag(owner, &mut pet);
     pet
 }
@@ -552,10 +585,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_player_owners_pet_keeps_the_unit_namespace() {
+    fn a_player_owners_pet_uses_the_pet_namespace() {
         let owner = 7;
-        assert_eq!(guid::high(pet_guid_for(owner)), guid::UNIT);
-        assert_eq!(guid::low(pet_guid_for(owner)), 7);
+        assert_eq!(pet_guid_for(owner), guid::character_pet(owner));
+        assert_eq!(guid::high(pet_guid_for(owner)), guid::PET);
+        assert_eq!(pet_guid_for(owner) & 0xFFFF_FFFF, 7);
     }
 
     #[test]

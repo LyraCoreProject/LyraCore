@@ -50,6 +50,7 @@ impl OperatorTransport {
         )?;
         let fixtures = prepare_fixtures(shard, guid, &scenario.fixtures[1..], at)?;
         let mut transport = Self::connect(shard, guid, fixtures)?;
+        verify_pet_opening(shard, &transport.opening, guid, &scenario.fixtures)?;
         let items = verify_opening(&transport.opening, guid, &scenario.fixtures)?;
         transport.fixtures.extend(items);
         let character = &shard.query_rows(&format!(
@@ -393,8 +394,18 @@ fn prepare_fixtures(
                 );
                 fixtures.insert(id.clone(), gameobject["guid"].parse()?);
             }
-            // The harness adds Fixture Verbs before tier 1 can apply them (pets need
-            // debug_grant_pet). A scenario that uses one stays unmeasured until a test wires it.
+            FixtureVerb::Pet { entry } => {
+                shard.assert_call("debug_grant_pet", &[&guid.to_string(), &entry.to_string()]);
+                let rows = shard.query_rows(&format!(
+                    "SELECT creature_entry FROM game_hunter_pet WHERE owner_guid = {guid}"
+                ));
+                ensure!(
+                    rows.len() == 1 && rows[0]["creature_entry"] == entry.to_string(),
+                    "pet fixture did not apply"
+                );
+            }
+            // The harness adds Fixture Verbs before tier 1 can apply them. A scenario that uses
+            // one stays unmeasured until a test wires it.
             #[allow(unreachable_patterns)]
             other => bail!("tier 1 cannot apply fixture {other:?} yet"),
         }
@@ -483,6 +494,35 @@ fn spawn_fixture(
         );
     }
     Ok(object)
+}
+
+/// The final login shows the Character its pet fixture, as the adapters check: its pet bar.
+fn verify_pet_opening(
+    shard: &Standalone,
+    opening: &[Observation],
+    guid: u64,
+    fixtures: &[FixtureVerb],
+) -> Result<()> {
+    if !fixtures
+        .iter()
+        .any(|fixture| matches!(fixture, FixtureVerb::Pet { .. }))
+        || opening
+            .iter()
+            .any(|observation| observation.pet_bar().is_some())
+    {
+        return Ok(());
+    }
+    let durable = shard.query_rows(&format!(
+        "SELECT pet_id, presence, level FROM game_hunter_pet WHERE owner_guid = {guid}"
+    ));
+    let live = shard.query_rows(&format!(
+        "SELECT guid, entry, dead FROM game_world_entity WHERE owner_guid = {guid}"
+    ));
+    let opcodes: Vec<_> = opening
+        .iter()
+        .map(|observation| format!("{:#x}", observation.packet.opcode))
+        .collect();
+    bail!("pet fixture has no final login pet bar: pet {durable:?}, live {live:?}, opening {opcodes:?}")
 }
 
 fn verify_opening(

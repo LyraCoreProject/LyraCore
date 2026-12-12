@@ -874,6 +874,14 @@
       ]
     },
     {
+      "scenario": "hunter_pet_rename",
+      "behavior": "hunter_pet_rename",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "1ef180d1177e0aac16565bbef3f17b67487e09eb0c48529ba64ddacf817c366c",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "item_controls",
       "behavior": "item_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

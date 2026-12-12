@@ -1,11 +1,8 @@
-use std::time::Duration;
-
 use super::update_mask::{idx, UpdateMaskValues};
 use super::values::build_values_update_raw;
 use wow_world_messages::vanilla::{
-    PetCommandState, PetEnabled, PetReactState, PetSpellCooldown, SMSG_PET_SPELLS_action_bars,
-    SMSG_CLEAR_COOLDOWN, SMSG_PET_MODE, SMSG_PET_NAME_QUERY_RESPONSE, SMSG_PET_SPELLS,
-    SMSG_PET_UNLEARN_CONFIRM,
+    PetCommandState, PetEnabled, PetReactState, SMSG_CLEAR_COOLDOWN, SMSG_PET_MODE,
+    SMSG_PET_NAME_QUERY_RESPONSE, SMSG_PET_SPELLS, SMSG_PET_UNLEARN_CONFIRM,
 };
 use wow_world_messages::Guid;
 
@@ -35,28 +32,55 @@ pub struct PetNameView {
 
 /// Loyalty uses UNIT_FIELD_BYTES_1 byte 1; happiness uses the hidden POWER5 pair.
 pub fn build_hunter_pet_values(pet: &HunterPetProtocolView) -> (u16, Vec<u8>) {
-    let mut fields = UpdateMaskValues::new();
-    fields
-        .set_u32(idx::UNIT_LEVEL, pet.level)
-        .set_u32(idx::UNIT_POWER1 + 4, pet.happiness)
-        .set_u32(idx::UNIT_MAXPOWER1 + 4, MAX_HAPPINESS)
-        .set_u32(idx::UNIT_BYTES_1, u32::from(pet.loyalty_level) << 8)
-        .set_u32(idx::UNIT_PETEXPERIENCE, pet.pet_xp)
-        .set_u32(idx::UNIT_PETNEXTLEVELEXP, pet.next_level_xp);
-    set_pet_identity(&mut fields, pet);
-    build_values_update_raw(pet.live_pet_guid, &fields)
+    build_values_update_raw(pet.live_pet_guid, &mask(&owner_fields(pet), None))
 }
 
 pub fn build_hunter_pet_identity_values(pet: &HunterPetProtocolView) -> (u16, Vec<u8>) {
-    let mut fields = UpdateMaskValues::new();
-    set_pet_identity(&mut fields, pet);
-    build_values_update_raw(pet.live_pet_guid, &fields)
+    build_values_update_raw(pet.live_pet_guid, &mask(&identity_fields(pet), None))
 }
 
-fn set_pet_identity(fields: &mut UpdateMaskValues, pet: &HunterPetProtocolView) {
+/// The VALUES update of what changed since `before` in the same live pet, as vmangos sends only
+/// the fields it changed: the owner's fields, or what every other viewer sees. `None` when no
+/// field changed.
+pub fn build_hunter_pet_changed_values(
+    before: &HunterPetProtocolView,
+    pet: &HunterPetProtocolView,
+    owner: bool,
+) -> Option<(u16, Vec<u8>)> {
+    let fields = if owner { owner_fields } else { identity_fields };
+    let changed = mask(&fields(pet), Some(&fields(before)));
+    (!changed.is_empty()).then(|| build_values_update_raw(pet.live_pet_guid, &changed))
+}
+
+/// Each field present in `fields` and, given `before`, holding another value there.
+fn mask(fields: &[(u16, u32)], before: Option<&[(u16, u32)]>) -> UpdateMaskValues {
+    let mut mask = UpdateMaskValues::new();
+    for &(index, value) in fields {
+        if before.is_none_or(|before| !before.contains(&(index, value))) {
+            mask.set_u32(index, value);
+        }
+    }
+    mask
+}
+
+fn owner_fields(pet: &HunterPetProtocolView) -> Vec<(u16, u32)> {
+    let mut fields = vec![
+        (idx::UNIT_LEVEL, pet.level),
+        (idx::UNIT_POWER1 + 4, pet.happiness),
+        (idx::UNIT_MAXPOWER1 + 4, MAX_HAPPINESS),
+        (idx::UNIT_BYTES_1, u32::from(pet.loyalty_level) << 8),
+        (idx::UNIT_PETEXPERIENCE, pet.pet_xp),
+        (idx::UNIT_PETNEXTLEVELEXP, pet.next_level_xp),
+    ];
+    fields.extend(identity_fields(pet));
     fields
-        .set_u32(idx::UNIT_PETNUMBER, pet.pet_id as u32)
-        .set_u32(idx::UNIT_PET_NAME_TIMESTAMP, pet.name_timestamp);
+}
+
+fn identity_fields(pet: &HunterPetProtocolView) -> Vec<(u16, u32)> {
+    vec![
+        (idx::UNIT_PETNUMBER, pet.pet_id as u32),
+        (idx::UNIT_PET_NAME_TIMESTAMP, pet.name_timestamp),
+    ]
 }
 
 /// What SMSG_PET_SPELLS shows of a pet. A button or known spell is `action | state << 24`.
@@ -69,37 +93,44 @@ pub struct PetSpellsView {
     pub command: u8,
     pub buttons: [u32; 10],
     pub spells: Vec<u32>,
-    /// `(spell, milliseconds left)` of each running cooldown; an id above 65,535 is not sent.
+    /// `(spell, milliseconds left)` of each running cooldown.
     pub cooldowns: Vec<(u32, u32)>,
 }
 
-pub fn build_pet_spells(view: &PetSpellsView) -> SMSG_PET_SPELLS {
-    SMSG_PET_SPELLS {
-        pet: Guid::new(view.pet_guid),
-        action_bars: Some(SMSG_PET_SPELLS_action_bars {
-            duration: view.duration_ms,
-            react: PetReactState::try_from(view.react).unwrap_or(PetReactState::Defensive),
-            command: PetCommandState::try_from(view.command).unwrap_or(PetCommandState::Follow),
-            unknown: 0,
-            // vmangos sends 0 for an enabled bar and 8 for a disabled one; gtker swaps the names.
-            pet_enabled: PetEnabled::Disabled,
-            action_bars: view.buttons,
-            spells: view.spells.clone(),
-            // The 1.12 cooldown entry holds a u16 spell id; pet_commands.toml has the vmangos layout.
-            cooldowns: view
-                .cooldowns
-                .iter()
-                .filter_map(|&(spell, left_ms)| {
-                    Some(PetSpellCooldown {
-                        spell: u16::try_from(spell).ok()?,
-                        spell_category: 0,
-                        cooldown: Duration::from_millis(left_ms.into()),
-                        category_cooldown: Duration::ZERO,
-                    })
-                })
-                .collect(),
-        }),
+pub const SMSG_PET_SPELLS_OPCODE: u16 = 0x0179;
+
+/// SMSG_PET_SPELLS as vmangos `Player::PetSpellInitialize` writes it. Its cooldown list
+/// (`Unit::WritePetSpellsCooldown`) takes a u16 count and a u32 spell id, where the 1.12 message
+/// definition has a u8 count and a u16 spell id.
+pub fn build_pet_spells(view: &PetSpellsView) -> (u16, Vec<u8>) {
+    let react = PetReactState::try_from(view.react)
+        .unwrap_or(PetReactState::Defensive)
+        .as_int();
+    let command = PetCommandState::try_from(view.command)
+        .unwrap_or(PetCommandState::Follow)
+        .as_int();
+    let mut body = view.pet_guid.to_le_bytes().to_vec();
+    body.extend_from_slice(&view.duration_ms.to_le_bytes());
+    // vmangos sends 0 for an enabled bar and 8 for a disabled one; the bar is always enabled here.
+    body.extend_from_slice(&[react, command, 0, 0]);
+    for button in view.buttons {
+        body.extend_from_slice(&button.to_le_bytes());
     }
+    let spells = &view.spells[..view.spells.len().min(usize::from(u8::MAX))];
+    body.push(spells.len() as u8);
+    for spell in spells {
+        body.extend_from_slice(&spell.to_le_bytes());
+    }
+    let cooldowns = &view.cooldowns[..view.cooldowns.len().min(usize::from(u16::MAX))];
+    body.extend_from_slice(&(cooldowns.len() as u16).to_le_bytes());
+    for &(spell, left_ms) in cooldowns {
+        body.extend_from_slice(&spell.to_le_bytes());
+        // The category and its cooldown: a running pet cooldown is the spell's own.
+        body.extend_from_slice(&0u16.to_le_bytes());
+        body.extend_from_slice(&left_ms.to_le_bytes());
+        body.extend_from_slice(&0u32.to_le_bytes());
+    }
+    (SMSG_PET_SPELLS_OPCODE, body)
 }
 
 /// SMSG_PET_MODE: the pet's react and command states and whether its bar takes orders.
@@ -254,6 +285,37 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_pet_sends_only_the_fields_it_changed() {
+        let before = hunter_pet();
+        let renamed = HunterPetProtocolView {
+            name: "Bramblefang".into(),
+            name_timestamp: 1_700_000_100,
+            ..hunter_pet()
+        };
+        for owner in [true, false] {
+            let update =
+                sent_raw(&build_hunter_pet_changed_values(&before, &renamed, owner).unwrap());
+            assert_eq!(update.guid, renamed.live_pet_guid);
+            assert_eq!(
+                update.fields.into_iter().collect::<Vec<_>>(),
+                [(140, 1_700_000_100)],
+                "owner {owner}"
+            );
+        }
+        let fed = HunterPetProtocolView {
+            happiness: 200_000,
+            ..hunter_pet()
+        };
+        let update = sent_raw(&build_hunter_pet_changed_values(&before, &fed, true).unwrap());
+        assert_eq!(
+            update.fields.into_iter().collect::<Vec<_>>(),
+            [(27, 200_000)]
+        );
+        assert!(build_hunter_pet_changed_values(&before, &fed, false).is_none());
+        assert!(build_hunter_pet_changed_values(&before, &before, true).is_none());
+    }
+
+    #[test]
     fn pet_mode_sends_8_for_a_disabled_bar_and_0_for_an_enabled_one() {
         let disabled = build_pet_mode(0xF130_0000_0000_0007, 1, 0, false);
         assert_eq!(disabled.pet_enabled.as_int(), 8);
@@ -315,33 +377,7 @@ mod tests {
 
     #[test]
     fn pet_spells_carry_the_states_ten_buttons_known_spells_and_cooldowns() {
-        let message = build_pet_spells(&PetSpellsView {
-            pet_guid: 0xF130_0000_0000_0007,
-            duration_ms: 0,
-            react: 0,
-            command: 0,
-            buttons: [
-                0x0700_0002,
-                0x0700_0001,
-                0x0700_0000,
-                0xC100_4365,
-                0x8100_0000,
-                0x8100_0000,
-                0x8100_0000,
-                0x0600_0002,
-                0x0600_0001,
-                0x0600_0000,
-            ],
-            spells: vec![0xC100_4365, 0x0100_5136],
-            cooldowns: vec![(0x4365, 9_500)],
-        });
-        let mut bytes = Vec::new();
-        message.write_unencrypted_server(&mut bytes).unwrap();
-        // Size and opcode 0x0179, then the pet, a zero duration, passive, stay, 0 and enabled.
-        let mut expected = vec![0x00, 0x50, 0x79, 0x01];
-        expected.extend_from_slice(&0xF130_0000_0000_0007u64.to_le_bytes());
-        expected.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
-        for button in [
+        let buttons = [
             0x0700_0002u32,
             0x0700_0001,
             0x0700_0000,
@@ -352,64 +388,81 @@ mod tests {
             0x0600_0002,
             0x0600_0001,
             0x0600_0000,
-        ] {
+        ];
+        let (opcode, body) = build_pet_spells(&PetSpellsView {
+            pet_guid: 0xF130_0000_0000_0007,
+            duration_ms: 0,
+            react: 0,
+            command: 0,
+            buttons,
+            spells: vec![0xC100_4365, 0x0100_5136],
+            cooldowns: vec![(0x4365, 9_500)],
+        });
+        assert_eq!(opcode, 0x0179);
+        // The pet, a zero duration, passive, stay, 0 and enabled.
+        let mut expected = 0xF130_0000_0000_0007u64.to_le_bytes().to_vec();
+        expected.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+        for button in buttons {
             expected.extend_from_slice(&button.to_le_bytes());
         }
         expected.push(2);
         expected.extend_from_slice(&0xC100_4365u32.to_le_bytes());
         expected.extend_from_slice(&0x0100_5136u32.to_le_bytes());
-        expected.push(1);
-        expected.extend_from_slice(&0x4365u16.to_le_bytes());
+        // vmangos `Unit::WritePetSpellsCooldown`: a u16 count, then a u32 spell, a u16 category
+        // and the two times.
+        expected.extend_from_slice(&1u16.to_le_bytes());
+        expected.extend_from_slice(&0x4365u32.to_le_bytes());
         expected.extend_from_slice(&0u16.to_le_bytes());
         expected.extend_from_slice(&9_500u32.to_le_bytes());
         expected.extend_from_slice(&0u32.to_le_bytes());
-        assert_eq!(bytes, expected);
+        assert_eq!(body, expected);
+    }
+
+    fn bar(react: u8, command: u8, duration_ms: u32, cooldowns: Vec<(u32, u32)>) -> Vec<u8> {
+        build_pet_spells(&PetSpellsView {
+            pet_guid: 7,
+            duration_ms,
+            react,
+            command,
+            buttons: [0; 10],
+            spells: Vec::new(),
+            cooldowns,
+        })
+        .1
     }
 
     #[test]
     fn a_charm_bar_carries_what_is_left_of_the_charm() {
-        let message = build_pet_spells(&PetSpellsView {
-            pet_guid: 7,
-            duration_ms: 290_000,
-            react: 1,
-            command: 1,
-            buttons: [0; 10],
-            spells: Vec::new(),
-            cooldowns: Vec::new(),
-        });
-        assert_eq!(message.action_bars.unwrap().duration, 290_000);
+        assert_eq!(
+            bar(1, 1, 290_000, Vec::new())[8..12],
+            290_000u32.to_le_bytes()
+        );
     }
 
     #[test]
-    fn a_cooldown_whose_spell_id_does_not_fit_sixteen_bits_is_left_out() {
-        let message = build_pet_spells(&PetSpellsView {
-            pet_guid: 7,
-            duration_ms: 0,
-            react: 1,
-            command: 1,
-            buttons: [0; 10],
-            spells: Vec::new(),
-            cooldowns: vec![(5_150_001, 4_000), (65_535, 2_000), (65_536, 1_000)],
-        });
-        let cooldowns = message.action_bars.unwrap().cooldowns;
-        assert_eq!(cooldowns.len(), 1, "5,150,001 would read as spell 38,193");
-        assert_eq!(cooldowns[0].spell, 65_535);
+    fn an_empty_cooldown_list_ends_the_bar_with_a_two_byte_count() {
+        let body = bar(1, 1, 0, Vec::new());
+        assert_eq!(body.len(), 8 + 4 + 4 + 40 + 1 + 2);
+        assert_eq!(body[body.len() - 2..], [0, 0]);
+    }
+
+    #[test]
+    fn a_cooldown_of_a_spell_id_above_sixteen_bits_is_sent_whole() {
+        let body = bar(1, 1, 0, vec![(5_150_001, 4_000)]);
+        assert_eq!(body[57..59], 1u16.to_le_bytes());
+        assert_eq!(body[59..63], 5_150_001u32.to_le_bytes());
     }
 
     #[test]
     fn an_unknown_react_or_command_code_shows_defensive_and_follow() {
-        let message = build_pet_spells(&PetSpellsView {
-            pet_guid: 7,
-            duration_ms: 0,
-            react: 9,
-            command: 9,
-            buttons: [0; 10],
-            spells: Vec::new(),
-            cooldowns: Vec::new(),
-        });
-        let bars = message.action_bars.unwrap();
-        assert_eq!(bars.react, PetReactState::Defensive);
-        assert_eq!(bars.command, PetCommandState::Follow);
+        let body = bar(9, 9, 0, Vec::new());
+        assert_eq!(
+            body[12..14],
+            [
+                PetReactState::Defensive.as_int(),
+                PetCommandState::Follow.as_int()
+            ]
+        );
     }
 
     #[test]

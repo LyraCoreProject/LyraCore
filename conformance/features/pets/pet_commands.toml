@@ -90,10 +90,10 @@ symbol = "cooldowns_left"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Pet.cpp Pet::_SaveSpellCooldowns and Pet::_LoadSpellCooldowns"
 
 [[known_gaps]]
-description = "SMSG_PET_SPELLS ends with the cooldown list as the 1.12 message definition has it: a u8 count and, for each cooldown, a u16 spell id, a u16 category and two u32 times, 12 bytes. vmangos at the pin writes a u16 count and a u32 spell id, 14 bytes, with no client-build condition, so the two disagree even for an empty list, one byte against two. No real client has been checked. A cooldown of a spell id above 65,535, as a Package spell can have, is left out of the list."
+description = "SMSG_PET_SPELLS ends with the cooldown list as vmangos writes it: a u16 count and, for each cooldown, a u32 spell id, a u16 category and two u32 times. The 1.12 message definition and cmangos-classic have a u8 count and a u16 spell id. No real client has been checked with a running cooldown."
 path = "crates/lyracore-protocol/src/codec/pet.rs"
 symbol = "build_pet_spells"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::WritePetSpellsCooldown and https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::PetSpellInitialize; wow_world_messages SMSG_PET_SPELLS and PetSpellCooldown"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::WritePetSpellsCooldown; https://github.com/cmangos/mangos-classic/blob/master/src/game/Entities/Unit.cpp Unit::CharmCooldownInitialize; wow_world_messages SMSG_PET_SPELLS"
 needs_real_client = true
 
 [[known_gaps]]
@@ -365,7 +365,7 @@ rung = "unit"
 
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/pet.rs"
-function = "a_cooldown_whose_spell_id_does_not_fit_sixteen_bits_is_left_out"
+function = "a_cooldown_of_a_spell_id_above_sixteen_bits_is_sent_whole"
 rung = "codec"
 
 [[tests]]

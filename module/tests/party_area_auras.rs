@@ -635,9 +635,9 @@ fn character(shard: &Standalone, name: &str, offset: f32) -> u64 {
     guid
 }
 
-/// A player's pet carries the owner's low guid, as `pet_guid_for` names it.
+/// A player's pet, as `pet_guid_for` names it.
 fn pet_guid(owner: u64) -> u64 {
-    guid::compose(guid::UNIT, guid::low(owner))
+    guid::character_pet(owner)
 }
 
 /// A creature of `owner` `offset` yards along +x from the caster.
