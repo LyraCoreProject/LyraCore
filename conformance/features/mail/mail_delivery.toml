@@ -118,7 +118,7 @@ symbol = "apply_take_item"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 570-610 and 662-704 debit, grant and insert letters without recording the transferred item GUID in a transaction log. Handlers/MailHandler.cpp:356-370,603-620 emits Mail and MailCOD through World.cpp:3151-3178 World::LogTransaction when LogsDB.Transactions is enabled."
 
 [[known_gaps]]
-description = "A copied letter routed through a different Shard’s mail or auction service retains the text but loses the original creator. Character Transfers preserve both."
+description = "A copied letter routed through a different Shard’s auction service retains the text but loses the original creator. Mail and Character Transfers preserve both."
 path = "module/src/mail_text.rs"
 symbol = "import_text"
-evidence = "vmangos d9173eca MailHandler.cpp HandleMailCreateTextItem sets ITEM_FIELD_CREATOR from the sender. Cross-Shard parcels only transport the text."
+evidence = "vmangos d9173eca MailHandler.cpp HandleMailCreateTextItem sets ITEM_FIELD_CREATOR from the sender. Cross-Shard auction parcels only transport the text."
