@@ -4,9 +4,9 @@ use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spatial::{grid_cell, grid_cell_id, GRID_CELL_SIZE, MAP_COORD_MAX};
 use lyracore_shared::spell::taxonomy::{
-    A_INERT, A_PERIODIC_DAMAGE, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_IGNORE_RESISTANCES,
-    E_DAMAGE, E_HEAL, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
-    T_PARTY_AREA, T_SELF, T_TARGET_ENEMY,
+    A_INERT, A_PERIODIC_DAMAGE, A_PROC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT,
+    CAST_FLAG_IGNORE_RESISTANCES, E_DAMAGE, E_HEAL, T_AREA_ALLY, T_AREA_ENEMY,
+    T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY, T_PARTY_AREA, T_SELF, T_TARGET_ENEMY,
 };
 use support::{
     event_rows, fence_subscription, leg, number, refused, subscribe_with_fence, Field, Standalone,
@@ -247,6 +247,36 @@ fn a_melee_area_spell_raises_the_melee_ability_flag_on_its_first_unit_only() {
         1,
         "the second unit gives its attacker a harmful spell hit instead"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn holy_nova_heals_the_party_once_with_zero_or_multiple_enemies() {
+    let (shard, wolf) = stage("holy-nova");
+    let member = provision_group_member(&shard);
+    insert_burst(&shard, 15237, T_AREA_ENEMY, &[]);
+    insert_heal(&shard, 23455, T_PARTY_AREA);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = {CAST_FLAG_CANNOT_CRIT} WHERE spell_id = 23455"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {CHARACTER_FACTION}"
+    ));
+    wound(&shard, member);
+    wound(&shard, wolf);
+    let before = health(&shard, member);
+
+    cast(&shard, 15237);
+    let healed = health(&shard, member) - before;
+    assert!(healed > 0);
+    assert_eq!(health(&shard, wolf), WOLF_HEALTH / 2);
+
+    set_faction(&shard, wolf, WOLF_FACTION);
+    let second = spawn_wolf(&shard, 2.0);
+    shard.assert_call("debug_force_cast_at", &["1", "15237", &wolf.to_string()]);
+    assert!(health(&shard, wolf) < WOLF_HEALTH / 2);
+    assert!(health(&shard, second) < WOLF_HEALTH);
+    assert_eq!(health(&shard, member), before + 2 * healed);
 }
 
 #[test]

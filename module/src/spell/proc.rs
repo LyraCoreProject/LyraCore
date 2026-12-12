@@ -1367,6 +1367,7 @@ fn placeholder(effects: &[SpellEffect], visual_id: impl FnOnce() -> u32) -> bool
         && effects.iter().all(|e| {
             e.kind == E_SCRIPTED
                 && e.script_id == 0
+                && !super::priest::touch_dummy(e)
                 && e.trigger_spell == 0
                 && !lyracore_shared::trainer::teaches_pet(e.kind, e.target)
         })
@@ -1648,6 +1649,11 @@ mod tests {
             ..SpellEffect::blank(18350, effect_index)
         };
         assert!(placeholder(&[effect(0, 0)], || 0));
+        let touch = SpellEffect {
+            spell_id: 28598,
+            ..effect(0, 0)
+        };
+        assert!(!placeholder(&[touch], || 0));
         // Flame Attack Visual Effect (15651) has visual 2519: vmangos sends its SMSG_SPELL_GO.
         assert!(!placeholder(&[effect(0, 0)], || 2519));
         assert!(!placeholder(&[effect(0, 0), effect(1, 1)], || 0));
