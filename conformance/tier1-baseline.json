@@ -938,6 +938,48 @@
       "data": []
     },
     {
+      "scenario": "mount_flourish",
+      "behavior": "mount_flourish",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "a8ecfd5b4038af6d86829de08bb48d35d9b773a210d42ca86eb0fd250ee3b440",
+      "rule": [
+        {
+          "rule": "missing_packet",
+          "character": "rider",
+          "checkpoint": "mount",
+          "stream": {
+            "kind": "reply",
+            "id": "mount"
+          },
+          "opcode": 306,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "rider",
+          "checkpoint": "mount",
+          "stream": {
+            "kind": "reply",
+            "id": "mount"
+          },
+          "opcode": 311,
+          "field_path": []
+        },
+        {
+          "rule": "missing_packet",
+          "character": "watcher",
+          "checkpoint": "mount",
+          "stream": {
+            "kind": "broadcast",
+            "id": "casting"
+          },
+          "opcode": 306,
+          "field_path": []
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "movement_receipts",
       "behavior": "movement_receipts",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

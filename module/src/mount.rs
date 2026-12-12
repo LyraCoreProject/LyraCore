@@ -57,6 +57,11 @@ pub(crate) fn recompute_mount(ctx: &ReducerContext, guid: u64) {
     e.run_speed_mult_bp = speed_bp;
     let e = e.update(ctx);
     if mounted_changed {
+        if display != 0 {
+            if let Err(error) = crate::native::taxi::mounted(ctx, guid) {
+                spacetimedb::log::error!("mount result delivery failed for {guid}: {error}");
+            }
+        }
         crate::creatures::pet::owner_mount_changed(ctx, &e);
     }
 }

@@ -1,5 +1,7 @@
 use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage};
+use lyracore_protocol::messages::vanilla::SMSG_MOUNTSPECIAL_ANIM;
+use lyracore_protocol::messages::Guid;
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use crate::action_bar::game_player_action;
@@ -476,16 +478,14 @@ pub(super) fn receive(
     if super::unavailable::is_ignored(&message) || super::charm::ignores(ctx, guid, &message) {
         return Ok(());
     }
-    if let Some(packets) = super::unavailable::responses(&message) {
-        for packet in packets {
-            super::send_raw(
-                ctx,
-                connection.connection_id,
-                packet.opcode,
-                packet.body,
-                false,
-            );
-        }
+    // vmangos `HandleMountSpecialAnimOpcode`: the rider and everyone nearby see it, mounted or not.
+    if matches!(message, ClientOpcodeMessage::CMSG_MOUNTSPECIAL_ANIM) {
+        let anim = super::bounded(ServerOpcodeMessage::SMSG_MOUNTSPECIAL_ANIM(
+            SMSG_MOUNTSPECIAL_ANIM {
+                guid: Guid::new(guid),
+            },
+        ));
+        super::visibility::broadcast(ctx, guid, anim.opcode, anim.body, false);
         return Ok(());
     }
     let id = connection.connection_id;

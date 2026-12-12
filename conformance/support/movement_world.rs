@@ -7,3 +7,15 @@ pub const SPRINT_STATEMENTS: &[&str] = &[
     "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative,cast_flags,stances,family_name,family_flags,proc_flags,proc_chance,proc_charges,max_duration_ms,custom_flags,min_target_level,single_target_key,duration_index,damage_class,gcd_category,interrupt_flags,channel_interrupt_flags,prevention_type,attributes_ex,attributes_ex_2,visual_id) VALUES (2983,'Fixture spell 2983',3,0,0,0,300000,0,15000,1,0,0,0,0,65552,10,0,false,0,0,8,64,0,101,0,15000,0,0,0,8,0,0,0,0,0,32,0,6)",
     "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient) VALUES (990001,2983,0,164,50,1,0.0,0,0,0.0,0,0,0,0,6,0,0,false,0.0,0.0)",
 ];
+
+/// Summon Felsteed (5784) and the Felsteed it rides, for `mount_flourish`.
+pub const FELSTEED_STATEMENTS: &[&str] = &[
+    // The rider's mana: a level 40 human warlock.
+    "DELETE FROM game_level_stats WHERE race_class_level = 67880",
+    "INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES (67880,1,9,40,34,37,46,72,78)",
+    "DELETE FROM game_class_level_stats WHERE class_level = 2344",
+    "INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES (2344,9,40,634,923)",
+    "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative,cast_flags,stances,family_name,family_flags,proc_flags,proc_chance,proc_charges,max_duration_ms,custom_flags,min_target_level,single_target_key,duration_index,damage_class,gcd_category,interrupt_flags,channel_interrupt_flags,prevention_type,attributes_ex,attributes_ex_2,visual_id) VALUES (5784,'Fixture spell 5784',0,100,3000,1500,0,0,4294967295,32,0,21,0,0,269582336,40,0,false,0,0,0,0,0,101,0,4294967295,0,0,0,21,1,133,15,0,1,131072,0,656)",
+    "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient) VALUES (990002,5784,0,179,0,0,0.0,0,0,0.0,0,0,0,304,14,0,0,false,0.0,0.0),(990003,5784,1,164,60,1,0.0,0,0,0.0,0,0,0,3,6,0,0,false,0.0,0.0),(990004,5784,2,15,0,0,0.0,0,0,0.0,0,0,0,0,0,0,0,false,0.0,0.0)",
+    "INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class) VALUES (304,'Fixture creature 304','',2346,1,1,35,0,0,3,0,0,0,1.0,2000,0,2,1,1,0,0,0,0,0,0,0,0)",
+];
