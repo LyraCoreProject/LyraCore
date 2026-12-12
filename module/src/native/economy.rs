@@ -11,7 +11,7 @@ use super::{Rollback, Unhandled};
 use crate::game_item_instance;
 use crate::items::{BankSlotRefusal, BuyRefusal, BuybackItem, BuybackRefusal, SellRefusal};
 use crate::npc_interaction::{NpcGate, NpcService};
-use crate::{game_world_entity, Refusal};
+use crate::Refusal;
 
 fn interaction(
     ctx: &ReducerContext,
@@ -183,40 +183,45 @@ fn purchase_failed(
     vendor: u64,
     entry: u32,
     refusal: BuyRefusal,
-    in_slot: bool,
 ) -> Result<(), Rollback> {
     let (refusal, must_roll_back) = match refusal {
         BuyRefusal::CommitFailed(cause) => (*cause, true),
         refusal => (refusal, false),
     };
-    let packet = match &refusal {
+    use crate::actor::ActionRefusalKind;
+    use lyracore_protocol::messages::vanilla::InventoryResult;
+    let inventory_error = match &refusal {
         BuyRefusal::Equipment {
             result,
             required_level,
-        } if in_slot => {
-            let mut body = vec![result.as_int()];
-            if *result == lyracore_protocol::messages::vanilla::InventoryResult::CantEquipLevelI {
-                body.extend(u32::from(*required_level).to_le_bytes());
-            }
-            body.extend([0; 17]);
-            lyracore_protocol::world::Packet {
-                opcode: codec::SMSG_INVENTORY_CHANGE_FAILURE_OPCODE,
-                body,
-            }
+        } => Some((*result, *required_level)),
+        BuyRefusal::Storage(cause) => match cause.kind {
+            ActionRefusalKind::InventoryFull => Some((InventoryResult::InventoryFull, 0)),
+            ActionRefusalKind::DuplicateItem => Some((InventoryResult::CantCarryMoreOfThis, 0)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let packet = if let Some((result, required_level)) = inventory_error {
+        let mut body = vec![result.as_int()];
+        if result == InventoryResult::CantEquipLevelI {
+            body.extend(u32::from(required_level).to_le_bytes());
         }
-        _ => {
-            let (vendor, result) = if in_slot && matches!(&refusal, BuyRefusal::Vendor(_)) {
-                (0, BuyResult::DistanceTooFar)
-            } else if matches!(&refusal, BuyRefusal::UnknownItem) {
-                (0, BuyResult::CantFindItem)
-            } else {
-                (vendor, buy_result(&refusal))
-            };
-            lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_BUY_FAILED(Box::new(
-                codec::build_buy_failed(vendor, entry, result),
-            )))
-            .map_err(|cause| Rollback::Failure(cause.to_string()))?
+        body.extend([0; 17]);
+        lyracore_protocol::world::Packet {
+            opcode: codec::SMSG_INVENTORY_CHANGE_FAILURE_OPCODE,
+            body,
         }
+    } else {
+        let vendor = match refusal {
+            BuyRefusal::Vendor(_) | BuyRefusal::UnknownItem => 0,
+            _ => vendor,
+        };
+        let result = buy_result(&refusal);
+        lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_BUY_FAILED(Box::new(
+            codec::build_buy_failed(vendor, entry, result),
+        )))
+        .map_err(|cause| Rollback::Failure(cause.to_string()))?
     };
     if must_roll_back {
         return Err(Rollback::replies(vec![packet], refusal));
@@ -232,7 +237,7 @@ fn purchase_in_slot(
     guid: u64,
     request: &lyracore_protocol::messages::vanilla::CMSG_BUY_ITEM_IN_SLOT,
 ) -> Result<(), Rollback> {
-    super::actor(ctx, guid)?;
+    let character = super::actor(ctx, guid)?;
     let bag = if request.bag.guid() == guid {
         255
     } else {
@@ -247,13 +252,7 @@ fn purchase_in_slot(
         };
         bag.slot
     };
-    if ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(guid)
-        .is_some_and(|character| character.dead || character.health == 0)
-    {
+    if character.dead || character.health == 0 {
         return Ok(());
     }
     let vendor = request.vendor.guid();
@@ -266,7 +265,7 @@ fn purchase_in_slot(
         Some((bag, request.bag_slot)),
     ) {
         Ok(()) => Ok(()),
-        Err(refusal) => purchase_failed(ctx, connection, vendor, request.item, refusal, true),
+        Err(refusal) => purchase_failed(ctx, connection, vendor, request.item, refusal),
     }
 }
 
@@ -287,12 +286,15 @@ pub(super) fn receive(
             let vendor = c.vendor.guid();
             let result = super::actor(ctx, guid)
                 .map_err(BuyRefusal::from)
-                .and_then(|_| {
+                .and_then(|character| {
+                    if character.dead || character.health == 0 {
+                        return Ok(());
+                    }
                     crate::items::apply_buy_item(ctx, guid, vendor, c.item, u32::from(c.amount))
                 });
             match result {
                 Ok(()) => Ok(()),
-                Err(refusal) => purchase_failed(ctx, connection, vendor, c.item, refusal, false),
+                Err(refusal) => purchase_failed(ctx, connection, vendor, c.item, refusal),
             }
         }
         ClientOpcodeMessage::CMSG_BUY_ITEM_IN_SLOT(c) => {
@@ -332,7 +334,7 @@ pub(super) fn receive(
                 .filter(|index| *index < 12)
                 .map_or(u8::MAX, |index| index as u8);
             crate::items::apply_buyback_item(ctx, guid, c.guid.guid(), index)
-                .map_err(|cause| {
+                .or_else(|cause| {
                     let reply = match &cause {
                         BuybackRefusal::Vendor(_) => ServerOpcodeMessage::SMSG_SELL_ITEM(Box::new(
                             codec::build_sell_item_refusal(0, 0, SellItemResult::CantFindVendor),
@@ -347,7 +349,7 @@ pub(super) fn receive(
                                 bag_type_subclass: 0,
                             },
                         )),
-                        BuybackRefusal::Storage { item_guid, cause } => ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
+                        BuybackRefusal::Storage { item_guid, cause, .. } => ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
                             codec::build_inventory_refusal(
                                 if cause.kind == crate::actor::ActionRefusalKind::InventoryFull {
                                     lyracore_shared::item::ItemRefusal::InventoryFull
@@ -359,7 +361,11 @@ pub(super) fn receive(
                             codec::build_buy_failed(c.guid.guid(), 0, BuyResult::CantFindItem),
                         )),
                     };
-                    Rollback::reply(reply, cause)
+                    // Ordinary refusals keep the vendor interaction's Feign Death removal.
+                    if matches!(cause, BuybackRefusal::Storage { must_roll_back: true, .. }) {
+                        return Err(Rollback::reply(reply, cause));
+                    }
+                    super::send(ctx, connection, reply, false).map_err(Rollback::Failure)
                 })
         }
         ClientOpcodeMessage::CMSG_REPAIR_ITEM(c) => {
@@ -403,24 +409,16 @@ pub(super) fn receive(
 
 fn buy_result(refusal: &BuyRefusal) -> BuyResult {
     match refusal {
-        BuyRefusal::Vendor(refusal) => match refusal.gate {
-            NpcGate::OtherMap | NpcGate::OutOfRange => BuyResult::DistanceTooFar,
-            NpcGate::CharacterAbsent
-            | NpcGate::CharacterDead
-            | NpcGate::NpcAbsent
-            | NpcGate::WrongService
-            | NpcGate::NpcDead
-            | NpcGate::NotSelectable
-            | NpcGate::Unfriendly => BuyResult::CantFindItem,
-        },
+        BuyRefusal::Vendor(_) => BuyResult::DistanceTooFar,
         BuyRefusal::NotEnoughMoney { .. } => BuyResult::NotEnoughMoney,
-        BuyRefusal::InventoryFull => BuyResult::CantCarryMore,
         BuyRefusal::SoldOut => BuyResult::ItemAlreadySold,
         BuyRefusal::CommitFailed(cause) => buy_result(cause),
         BuyRefusal::UnknownItem => BuyResult::CantFindItem,
         BuyRefusal::Reputation => BuyResult::ReputationRequire,
         BuyRefusal::HonorRank => BuyResult::RankRequire,
-        BuyRefusal::Refused(_) | BuyRefusal::Equipment { .. } => BuyResult::CantFindItem,
+        BuyRefusal::Refused(_) | BuyRefusal::Storage(_) | BuyRefusal::Equipment { .. } => {
+            BuyResult::CantFindItem
+        }
     }
 }
 
@@ -484,17 +482,16 @@ mod tests {
         use BuyRefusal as R;
         use NpcGate as G;
         for (refusal, code) in [
-            (R::Vendor(npc(G::CharacterAbsent)), 0),
-            (R::Vendor(npc(G::CharacterDead)), 0),
-            (R::Vendor(npc(G::NpcAbsent)), 0),
-            (R::Vendor(npc(G::WrongService)), 0),
-            (R::Vendor(npc(G::NpcDead)), 0),
+            (R::Vendor(npc(G::CharacterAbsent)), 5),
+            (R::Vendor(npc(G::CharacterDead)), 5),
+            (R::Vendor(npc(G::NpcAbsent)), 5),
+            (R::Vendor(npc(G::WrongService)), 5),
+            (R::Vendor(npc(G::NpcDead)), 5),
+            (R::Vendor(npc(G::NotSelectable)), 5),
             (R::Vendor(npc(G::OtherMap)), 5),
             (R::Vendor(npc(G::OutOfRange)), 5),
-            (R::Vendor(npc(G::Unfriendly)), 0),
+            (R::Vendor(npc(G::Unfriendly)), 5),
             (R::NotEnoughMoney { have: 9, need: 10 }, 2),
-            (R::InventoryFull, 8),
-            (R::CommitFailed(Box::new(R::InventoryFull)), 8),
             (R::SoldOut, 1),
             (R::Refused("vendor does not sell that item".into()), 0),
         ] {
