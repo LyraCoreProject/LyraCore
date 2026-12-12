@@ -4,6 +4,7 @@ use lyracore_test_support::{ReducerConnection, Standalone};
 
 use super::buy_in_slot::{delivered_until, request};
 use super::group_loot::{exchange, removed_from};
+use super::skinning::{give_wolf_skinning_loot, LIGHT_LEATHER, SKIN_LOOT_ID};
 use super::{enter, fixture};
 
 const CMSG_LOOT: u32 = 0x15d;
@@ -353,7 +354,20 @@ fn party_loot_stage(name: &str) -> (Stage, u64, ReducerConnection) {
     (stage, second, second_connection)
 }
 
-pub(super) const SKINNING_SKILL_LINE: u32 = 393;
+pub(super) fn teach_skinning(shard: &Standalone, character: u64) {
+    const SKINNING_SKILL_LINE: u32 = 393;
+    shard.insert_row(
+        "game_player_skill",
+        &[
+            ("id", &9_164_002),
+            ("character_guid", &character),
+            ("owner_identity", &format!("0x{}", "00".repeat(32))),
+            ("skill_line", &SKINNING_SKILL_LINE),
+            ("current", &300),
+            ("max_rank", &300),
+        ],
+    );
+}
 
 fn quest_drop_stage(name: &str, needs_jerky: bool) -> Stage {
     let (shard, character, corpse) = spawn_wolf(name);
@@ -696,35 +710,46 @@ fn a_corpse_whose_only_drop_is_an_unneeded_quest_item_is_not_lootable_and_can_be
     assert_eq!(stage.loot_rows(), 0);
     assert!(!stage.corpse_flag_lootable());
 
-    stage.shard.insert_row(
-        "game_player_skill",
-        &[
-            ("id", &9_164_002),
-            ("character_guid", &stage.character),
-            ("owner_identity", &format!("0x{}", "00".repeat(32))),
-            ("skill_line", &SKINNING_SKILL_LINE),
-            ("current", &300),
-            ("max_rank", &300),
-        ],
-    );
-    // The fixture wolf's skinning loot drops Light Leather.
-    stage.shard.insert_row(
-        "game_item_template",
-        &[
-            ("entry", &2318),
-            ("name", &"Light Leather"),
-            ("max_stack", &20),
-        ],
-    );
+    teach_skinning(&stage.shard, stage.character);
+    give_wolf_skinning_loot(&stage.shard, 10_000);
+    // Dragonkin also use the template's skinning table.
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET creature_type = 2 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
     stage
         .shard
         .assert_call("debug_skin_nearest", &[&stage.character.to_string()]);
 
-    let skinned = stage.shard.query_rows(&format!(
+    assert!(is_skinned(&stage));
+    assert_eq!(stage.carried(LIGHT_LEATHER), 1);
+}
+
+fn is_skinned(stage: &Stage) -> bool {
+    stage.shard.query_rows(&format!(
         "SELECT skinned FROM game_world_entity WHERE guid = {}",
         stage.corpse
-    ));
-    assert_eq!(skinned[0]["skinned"], "true");
+    ))[0]["skinned"]
+        == "true"
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_beast_needs_a_populated_skinning_table_and_an_empty_roll_grants_nothing() {
+    let mut stage = quest_drop_stage("loot-skin-table", false);
+    teach_skinning(&stage.shard, stage.character);
+    give_wolf_skinning_loot(&stage.shard, 0);
+    for id in [0, SKIN_LOOT_ID + 1, SKIN_LOOT_ID] {
+        stage.shard.assert_sql(&format!(
+            "UPDATE game_creature_template SET skin_loot_id = {id} WHERE entry = {TEST_WOLF_ENTRY}"
+        ));
+        request(
+            &mut stage.connection,
+            CMSG_LOOT,
+            stage.corpse.to_le_bytes().into(),
+        );
+        assert_eq!(is_skinned(&stage), id == SKIN_LOOT_ID);
+        assert_eq!(stage.carried(LIGHT_LEATHER), 0);
+    }
 }
 
 #[test]

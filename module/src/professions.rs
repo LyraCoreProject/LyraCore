@@ -6,20 +6,30 @@ use crate::game_item_template;
 use crate::game_skinning_loot;
 use crate::loot::LootRow;
 
-// Light Leather.
-pub(crate) const LEATHER_ENTRY: u32 = 2318;
-pub(crate) const LEATHER_COUNT: u32 = 1;
-
-fn required_skinning(creature_level: u32) -> u32 {
-    creature_level.saturating_sub(1) * 10
+// Spell::CheckCast uses the skinner's effective skill to choose the level curve.
+fn required_skinning(creature_level: u32, skill: u32) -> u32 {
+    if skill < 100 {
+        creature_level.saturating_sub(10).saturating_mul(10)
+    } else {
+        creature_level.saturating_mul(5)
+    }
 }
 
-pub(crate) fn entry_is_beast(ctx: &ReducerContext, entry: u32) -> bool {
+// Creature::SetDeathState requires a populated skinning table, independent of creature type.
+// Pet deaths bypass corpse eligibility in combat::death.
+pub(crate) fn skinning_rows(ctx: &ReducerContext, entry: u32) -> Vec<LootRow> {
+    let Some(template) = ctx.db.game_creature_template().entry().find(entry) else {
+        return Vec::new();
+    };
+    if template.skin_loot_id == 0 {
+        return Vec::new();
+    }
     ctx.db
-        .game_creature_template()
-        .entry()
-        .find(entry)
-        .is_some_and(|t| t.creature_type == crate::spell::BEAST_TYPE)
+        .game_skinning_loot()
+        .by_skin()
+        .filter(&template.skin_loot_id)
+        .map(LootRow::from)
+        .collect()
 }
 
 pub(crate) fn skin_corpse(
@@ -29,18 +39,19 @@ pub(crate) fn skin_corpse(
 ) -> Result<(), crate::Refusal> {
     let (_, mut corpse) =
         crate::loot::reach_corpse_to_skin(ctx, looter_guid, corpse_guid).map_err(String::from)?;
-    if !entry_is_beast(ctx, corpse.entry) {
-        return Err("not a beast — cannot be skinned".into());
-    }
     if corpse.skinned {
         return Err("already skinned".into());
+    }
+    let rows = skinning_rows(ctx, corpse.entry);
+    if rows.is_empty() {
+        return Err("corpse has no skinning loot table".into());
     }
     let learned_skinning =
         crate::skill::skill_value(ctx, looter_guid, crate::skill::skill_line::SKINNING, false);
     if learned_skinning == 0 {
         return Err("you have not learned Skinning".into());
     }
-    let required = required_skinning(corpse.level);
+    let required = required_skinning(corpse.level, learned_skinning);
     if learned_skinning < required {
         return Err(format!(
             "your Skinning skill ({learned_skinning}) is too low — need {required}"
@@ -51,36 +62,14 @@ pub(crate) fn skin_corpse(
         return Err("corpse still has loot".into());
     }
 
-    let skin_loot_id = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(corpse.entry)
-        .map(|t| t.skin_loot_id)
-        .unwrap_or(0);
-    let rows: Vec<LootRow> = if skin_loot_id != 0 {
-        ctx.db
-            .game_skinning_loot()
-            .by_skin()
-            .filter(&skin_loot_id)
-            .map(LootRow::from)
-            .collect()
-    } else {
-        Vec::new()
-    };
     let mut conditions = crate::loot::LootConditions::new(
         ctx,
         Some(crate::condition::Party::Unit(corpse_guid)),
         &[looter_guid],
     );
     let winners = crate::loot::roll_loot_rows(ctx, corpse_guid, rows, &mut conditions);
-    let winners = conditions.kept(winners);
-    if winners.is_empty() {
-        crate::items::grant_item(ctx, looter_guid, LEATHER_ENTRY, LEATHER_COUNT)?;
-    } else {
-        for drop in winners {
-            crate::items::grant_item(ctx, looter_guid, drop.item_entry, drop.count)?;
-        }
+    for drop in conditions.kept(winners) {
+        crate::items::grant_item(ctx, looter_guid, drop.item_entry, drop.count)?;
     }
 
     crate::skill::gain_profession_skill(ctx, looter_guid, crate::skill::skill_line::SKINNING, 1, 0);
@@ -219,9 +208,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skinning_requires_ten_points_per_creature_level_above_one() {
-        assert_eq!(required_skinning(1), 0);
-        assert_eq!(required_skinning(2), 10);
-        assert_eq!(required_skinning(3), 20);
+    fn skinning_switches_level_curves_at_skill_100() {
+        assert_eq!(required_skinning(1, 1), 0);
+        assert_eq!(required_skinning(10, 1), 0);
+        assert_eq!(required_skinning(11, 9), 10);
+        assert_eq!(required_skinning(19, 99), 90);
+        assert_eq!(required_skinning(20, 99), 100);
+        assert_eq!(required_skinning(20, 100), 100);
+        assert_eq!(required_skinning(21, 100), 105);
+        assert_eq!(required_skinning(60, 300), 300);
     }
 }
