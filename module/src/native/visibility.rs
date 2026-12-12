@@ -926,7 +926,7 @@ mod tests {
             health: 1,
             max_health: 1,
             level: 1,
-            run_speed_mult_bp: 10_000,
+            run_speed: 7.0,
             unit_bytes_0: caster.unit_bytes_0,
             power: caster.power,
             max_power: caster.max_power,

@@ -106,7 +106,15 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         orientation: at.orientation,
         last_move_ms: e.last_move_ms,
         movement_flags: e.movement_flags,
-        run_speed_mult_bp: e.run_speed_mult_bp,
+        run_speed: if e.is_player() {
+            lyracore_shared::constants::speeds::RUN * (e.run_speed_mult_bp as f32 / 10_000.0)
+        } else {
+            crate::modifiers::effective_move_speed(
+                ctx,
+                e.guid,
+                crate::modifiers::creature_run_speed(ctx, e.entry),
+            )
+        },
         type_mask: e.type_mask,
         entry: e.entry,
         scale_x: e.scale_x,

@@ -288,7 +288,7 @@ fn move_away_from(ctx: &ReducerContext, mover: WorldEntity, threat: &WorldEntity
     let run = crate::modifiers::effective_move_speed(
         ctx,
         mover.guid,
-        lyracore_shared::constants::speeds::RUN,
+        crate::modifiers::creature_run_speed(ctx, mover.entry),
     );
     let step = crate::nav::nav_step(
         ctx,

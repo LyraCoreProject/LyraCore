@@ -158,7 +158,11 @@ pub(crate) fn start_path(
         mover.update(ctx);
         return;
     }
-    let speed = if run { speeds::RUN } else { speeds::WALK };
+    let speed = if run {
+        crate::modifiers::creature_run_speed(ctx, mover.entry)
+    } else {
+        speeds::WALK
+    };
     let duration_ms = (length / speed * 1000.0).ceil().max(1.0) as u32;
     let course = path_course(ctx, mover.map_id, &points, duration_ms, run);
     start(ctx, mover, course);
@@ -204,7 +208,11 @@ fn point_mover(
     if mover.dead {
         return Err("mover is dead".to_string());
     }
-    let base = if run { speeds::RUN } else { speeds::WALK };
+    let base = if run {
+        crate::modifiers::creature_run_speed(ctx, mover.entry)
+    } else {
+        speeds::WALK
+    };
     let speed = crate::modifiers::effective_move_speed(ctx, creature_guid, base);
     if speed <= 0.0 {
         return Ok(None);
@@ -326,8 +334,11 @@ pub(super) fn distance_from(ctx: &ReducerContext, guid: u64, target: u64, yards:
     {
         return false;
     }
-    let speed =
-        crate::modifiers::effective_move_speed(ctx, guid, lyracore_shared::constants::speeds::RUN);
+    let speed = crate::modifiers::effective_move_speed(
+        ctx,
+        guid,
+        crate::modifiers::creature_run_speed(ctx, mover.entry),
+    );
     if speed <= 0.0 {
         return false;
     }

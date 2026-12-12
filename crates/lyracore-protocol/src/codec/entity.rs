@@ -9,7 +9,6 @@ use super::values::{
     SheetStatsValues, VirtualItemView,
 };
 use anyhow::{anyhow, Result};
-use lyracore_shared::constants::speeds;
 use lyracore_shared::packing::unpack4;
 use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
 use wow_world_messages::vanilla::{
@@ -33,7 +32,7 @@ pub struct EntityView {
     pub orientation: f32,
     pub last_move_ms: u32,
     pub movement_flags: u32,
-    pub run_speed_mult_bp: u32,
+    pub run_speed: f32,
     pub type_mask: u32,
     pub entry: u32,
     pub scale_x: f32,
@@ -496,7 +495,7 @@ fn build_unit_create_object(
             z: entity.z,
         },
         entity.orientation,
-        speeds::RUN * (entity.run_speed_mult_bp as f32 / 10_000.0),
+        entity.run_speed,
         spline,
     );
     let freshness = if is_self {

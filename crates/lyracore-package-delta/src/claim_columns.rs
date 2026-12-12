@@ -520,6 +520,7 @@ const GAME_CREATURE_TEMPLATE: &[Column] = &[
     Column { name: "immunity_flags", ty: FieldType::U32, has_default: true },
     Column { name: "spawn_spell_id", ty: FieldType::U32, has_default: true },
     Column { name: "traits", ty: FieldType::U32, has_default: true },
+    Column { name: "run_speed_rate", ty: FieldType::F32, has_default: true },
 ];
 
 const GAME_CREATURE_SPAWN: &[Column] = &[

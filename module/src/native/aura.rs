@@ -244,7 +244,7 @@ fn movement(
     }
     if touched(|aura| crate::modifiers::moves_run_speed(aura.eff_kind, aura.eff_p0)) {
         let speed = crate::modifiers::run_speed(
-            7.0,
+            crate::modifiers::base_run_speed(ctx, guid),
             current.iter().map(crate::modifiers::AuraAmount::from),
         );
         out.push(packet(if own {

@@ -49,7 +49,7 @@ fn benilla_places_a_late_seen_passenger_on_its_transport() {
         health: 60,
         max_health: 60,
         level: 1,
-        run_speed_mult_bp: 10_000,
+        run_speed: 7.0,
         faction_template: 1,
         unit_bytes_0: 1 | (1 << 8) | (1 << 24),
         display_id: 49,

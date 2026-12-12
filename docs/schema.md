@@ -517,6 +517,9 @@ none, and a rest spell that holds no Aura is not cast. A creature that takes ano
 place takes that template's Auras only when its spawn names no rest state, and keeps the default
 mount of the template its spawn names.
 
+Reimport `creatures` to populate `game_creature_template.run_speed_rate` from `speed_run`.
+Existing templates retain their 1.0 multiplier until reimport.
+
 `game_creature_template.traits` holds the vmangos creature flags the Module reads, as
 `constants::creature_traits` bits. A creature's `game_world_entity` row copies the `ON_UNIT` bits
 and the template's damage school (`melee_school`), so a swing or a regeneration reads no template.

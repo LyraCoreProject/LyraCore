@@ -113,6 +113,8 @@ pub struct CreatureTemplate {
     // Behavior bits of `constants::creature_traits`.
     #[default(0u32)]
     pub traits: u32,
+    #[default(1.0f32)]
+    pub run_speed_rate: f32,
 }
 
 impl CreatureTemplate {
