@@ -6,7 +6,7 @@ use lyracore_shared::constants::{type_mask, unit_flags};
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
     A_MOD_STAT, CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED, CAST_FLAG_PET_AREA_AURA, E_SUMMON_PET,
-    P_ENTRY, P_STAT_ID, SPELL_ATTR_PASSIVE, STAT_STR, TOTEM_TYPE, T_SELF,
+    P_ENTRY, P_STAT_ID, SPELL_ATTR_PASSIVE, STAT_STR, TOTEM_TYPE, T_SELF, T_TARGET_ALLY,
 };
 use support::{actor, number, Standalone};
 
@@ -43,6 +43,90 @@ const TOTEM: u64 = guid::compose(guid::UNIT, 13_742);
 const TRANSFER: &str = "513740";
 // One Aura pass: game_aura_schedule runs every second, 20 ticks of the 50 ms virtual clock.
 const AURA_PASS_TICKS: &str = "20";
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_the_caster_can_cancel_a_party_aura() {
+    let shard = stage("party-aura-cancel-owner");
+    let member = character(&shard, "Member", 5.0);
+    group(&shard, &[CHARACTER, member]);
+    cast(&shard, CHARACTER, PARTY_AURA);
+    pass(&shard);
+
+    assert_cancel_refused(&shard, member, PARTY_AURA);
+    shard.assert_call(
+        "gw_cancel_aura",
+        &[&actor(CHARACTER), &PARTY_AURA.to_string()],
+    );
+    assert!(auras(&shard, CHARACTER).is_empty());
+    assert!(auras(&shard, member).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_possessed_caster_cannot_cancel_a_buff() {
+    let shard = stage("party-aura-cancel-possessed");
+    cast(&shard, CHARACTER, PARTY_AURA);
+    add_unit_flag(&shard, CHARACTER, unit_flags::POSSESSED);
+    assert_cancel_refused(&shard, CHARACTER, PARTY_AURA);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_missing_spell_definition_prevents_aura_cancellation() {
+    let shard = stage("party-aura-cancel-missing");
+    cast(&shard, CHARACTER, PARTY_AURA);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_spell WHERE spell_id = {PARTY_AURA}"
+    ));
+    assert_cancel_refused(&shard, CHARACTER, PARTY_AURA);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_recipient_can_cancel_an_ordinary_buff_but_only_the_caster_can_end_a_channel() {
+    let shard = stage("cancel-target-buff");
+    let member = character(&shard, "Member", 5.0);
+    for (spell, flags) in [(TIMED_AURA, 0), (CHANNELLED_AURA, CAST_FLAG_CHANNELED)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET cast_flags = {flags}, range_yd = 30 WHERE spell_id = {spell}"
+        ));
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET target = {T_TARGET_ALLY} WHERE spell_id = {spell}"
+        ));
+        shard.assert_call(
+            "debug_force_cast_at",
+            &[
+                &CHARACTER.to_string(),
+                &spell.to_string(),
+                &member.to_string(),
+            ],
+        );
+        assert!(auras(&shard, CHARACTER).is_empty());
+        assert_eq!(
+            auras(&shard, member),
+            vec![(spell, CHARACTER, PARTY_AURA_POINTS)]
+        );
+        let caller = if spell == CHANNELLED_AURA {
+            assert_cancel_refused(&shard, member, spell);
+            CHARACTER
+        } else {
+            member
+        };
+        shard.assert_call("gw_cancel_aura", &[&actor(caller), &spell.to_string()]);
+        assert!(auras(&shard, member).is_empty());
+    }
+}
+
+fn assert_cancel_refused(shard: &Standalone, caller: u64, spell: u32) {
+    let before = auras(shard, caller);
+    assert!(before.iter().any(|aura| aura.0 == spell));
+    assert!(!shard
+        .call("gw_cancel_aura", &[&actor(caller), &spell.to_string()])
+        .status
+        .success());
+    assert_eq!(auras(shard, caller), before);
+}
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -188,6 +272,7 @@ fn a_pet_area_aura_reaches_only_its_owner() {
         auras(&shard, CHARACTER),
         vec![(PET_AURA, pet, PARTY_AURA_POINTS)]
     );
+    assert_cancel_refused(&shard, CHARACTER, PET_AURA);
     assert!(
         auras(&shard, member).is_empty(),
         "vmangos AREA_AURA_PET reaches the owner and no Subgroup member"
@@ -241,7 +326,7 @@ fn a_flagged_member_gets_no_copy_from_an_unflagged_caster() {
     let shard = stage("party-aura-pvp");
     let member = character(&shard, "Member", 5.0);
     group(&shard, &[CHARACTER, member]);
-    set_flagged(&shard, member);
+    add_unit_flag(&shard, member, unit_flags::PVP);
     cast(&shard, CHARACTER, PARTY_AURA);
     pass(&shard);
     assert!(
@@ -249,7 +334,7 @@ fn a_flagged_member_gets_no_copy_from_an_unflagged_caster() {
         "vmangos AreaAura::Update: a PvP-flagged member needs a flagged caster"
     );
 
-    set_flagged(&shard, CHARACTER);
+    add_unit_flag(&shard, CHARACTER, unit_flags::PVP);
     pass(&shard);
     assert_eq!(
         auras(&shard, member),
@@ -740,7 +825,7 @@ fn set_faction(shard: &Standalone, guid: u64, faction: u32) {
     ));
 }
 
-fn set_flagged(shard: &Standalone, guid: u64) {
+fn add_unit_flag(shard: &Standalone, guid: u64, flag: u32) {
     let row = shard
         .query_rows(&format!(
             "SELECT unit_flags FROM game_world_entity WHERE guid = {guid}"
@@ -748,7 +833,7 @@ fn set_flagged(shard: &Standalone, guid: u64) {
         .remove(0);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET unit_flags = {} WHERE guid = {guid}",
-        number::<u32>(&row, "unit_flags") | unit_flags::PVP
+        number::<u32>(&row, "unit_flags") | flag
     ));
 }
 

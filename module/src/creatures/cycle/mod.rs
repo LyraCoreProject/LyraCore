@@ -1,14 +1,13 @@
 use std::collections::HashSet;
 
-use lyracore_shared::constants;
 use spacetimedb::log;
 
 use super::ai::{
-    aggro_radius, fear_step_for_tick, feared_flee_step, finite_point, flee_step, hp_pct_below,
-    is_aggro_candidate, leg_in_flight, leg_toward, may_start_rout, nearest_waypoint_idx,
-    next_waypoint_idx, rout_close_ms, spline_t, stealth_detect_range, wander_point,
-    wounded_slow_factor, CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD, RETURN_LEASH_SQ,
-    WANDER_CHANCE_PCT, WANDER_RADIUS,
+    aggro_radius, feared_flee_step, finite_point, flee_step, hp_pct_below, is_aggro_candidate,
+    leg_in_flight, leg_toward, may_start_rout, nearest_waypoint_idx, next_waypoint_idx,
+    rout_close_ms, spline_t, stealth_detect_range, wander_point, wounded_slow_factor,
+    CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD, RETURN_LEASH_SQ, WANDER_CHANCE_PCT,
+    WANDER_RADIUS,
 };
 use super::cast_condition;
 use super::eventai::EventAiRequest;
@@ -192,6 +191,8 @@ pub(crate) trait MotionSink {
     fn legs_in_flight(&self, scope: &TickScope) -> Vec<LegInFlight>;
     /// Where `leg`'s mover halts when its path is blocked at `now_micros`.
     fn path_obstruction(&self, leg: &LegInFlight, now_micros: u64) -> Option<Point>;
+    /// Roots and stuns halt even forced movement. Fear suppresses only voluntary movement.
+    fn movement_blocked(&self, guid: u64) -> bool;
     fn movement_suppressed(&self, guid: u64) -> bool;
     /// `leg` has carried its mover to `at`, where it ends when `landed`.
     fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32);
@@ -552,6 +553,8 @@ pub(crate) struct Panicked {
     pub guid: u64,
     pub at: Point,
     pub source_at: Option<Point>,
+    pub applied_micros: u64,
+    pub leg_started_micros: Option<u64>,
     pub frozen: bool,
 }
 
@@ -819,7 +822,7 @@ fn advance_legs<W: MotionSink>(w: &mut W, tick: &TickContext) -> usize {
             w.drop_leg(leg.guid);
             continue;
         }
-        if w.movement_suppressed(leg.guid) {
+        if w.movement_blocked(leg.guid) {
             w.halt(&leg, at);
             continue;
         }
@@ -1899,24 +1902,31 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
 fn fear<W: FearSink + IdleSink>(w: &mut W, tick: &TickContext) -> usize {
     let mut panicked = w.panicked(&tick.scope);
     // Collapse multiple fear auras to one movement leg per creature per firing.
-    panicked.sort_unstable_by_key(|c| c.guid);
+    panicked.sort_by_key(|c| (c.guid, c.applied_micros));
     panicked.dedup_by_key(|c| c.guid);
     let visited = panicked.len();
     for c in panicked {
-        if c.frozen {
+        // Replace a pre-fear leg immediately, then let each forced leg land.
+        if c.frozen
+            || c.leg_started_micros
+                .is_some_and(|start| start >= c.applied_micros)
+        {
             continue;
         }
-        let from = c.source_at.unwrap_or(c.at);
-        let (fx, fy) = feared_flee_step(
-            c.at.x,
-            c.at.y,
-            from.x,
-            from.y,
-            fear_step_for_tick(tick.tick_secs),
+        let from = (c.at.x, c.at.y);
+        let target = feared_flee_step(
+            from,
+            c.source_at.map(|s| (s.x, s.y)),
+            tick.now_micros.saturating_sub(c.applied_micros),
+            w.roll(),
             w.roll(),
         );
-        let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), (fx, fy), constants::speeds::RUN)
-        else {
+        let step = w.navigate(c.guid, target, 45.0, 0.0);
+        let Some((x, y, dur_ms)) = leg_toward(from, step, w.speed_of(c.guid, Gait::Run)) else {
+            if c.leg_started_micros.is_some() {
+                // Park at the drawn position so a blocked escape still interrupts the old leg.
+                w.teleport(c.guid, c.at);
+            }
             continue;
         };
         let leg = Leg {

@@ -11,7 +11,7 @@ use crate::game_world_entity;
 use crate::{game_corpse_loot_eligible, game_group};
 
 #[cfg(feature = "debug_reducers")]
-use crate::{game_corpse_loot, game_creature_template, game_group_member, game_item_template};
+use crate::{game_corpse_loot, game_creature_template, game_group_member};
 
 #[table(accessor = game_creature_quest_tap)]
 pub struct CreatureQuestTap {
@@ -1207,24 +1207,7 @@ fn verify_corpse_loot_gates(
     origin: &crate::CreatureTemplate,
     x: f32,
 ) -> Result<(), String> {
-    const ITEM_ENTRY: u32 = crate::professions::LEATHER_ENTRY;
-    if ctx
-        .db
-        .game_item_template()
-        .entry()
-        .find(ITEM_ENTRY)
-        .is_none()
-    {
-        let mut template = ctx
-            .db
-            .game_item_template()
-            .iter()
-            .next()
-            .ok_or_else(|| "Loot Tag fixture item template is missing".to_string())?;
-        template.entry = ITEM_ENTRY;
-        ctx.db.game_item_template().insert(template);
-    }
-
+    const ITEM_ENTRY: u32 = 2318; // Light Leather
     let empty = fixture_creature_guid(11);
     insert_fixture_corpse(ctx, origin, empty, x, 0);
     expect_loot_tag_refusal(corpse_access_gate(ctx, LOOT_TAG_FIXTURE_CHARACTER_A, empty))?;

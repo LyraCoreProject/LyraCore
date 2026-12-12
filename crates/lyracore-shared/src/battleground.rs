@@ -609,45 +609,44 @@ pub mod arathi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Gathering {
         pub resources: u32,
-        /// ms since the last resource tick.
+        /// Time still available toward future resource ticks, in milliseconds.
         pub elapsed_ms: u32,
         pub honor_resources: u32,
         pub reputation_resources: u32,
     }
 
-    /// What one step of gathering earned the side.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    /// Bonuses earned on a single resource tick.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Earned {
-        pub ticks: u32,
-        pub honor_awards: u32,
-        pub reputation_awards: u32,
+        pub honor: bool,
+        pub reputation: bool,
     }
 
     impl Gathering {
-        /// `diff_ms` passed at `occupied` nodes; saved time pays out at the current interval.
-        pub fn advance(&mut self, occupied: usize, diff_ms: u32) -> Earned {
-            let mut earned = Earned::default();
-            let Some(&interval) = TICK_INTERVALS_MS.get(occupied).filter(|ms| **ms != 0) else {
-                return earned;
-            };
+        /// BattleGroundAB::Update pays at most once per update, strictly past the interval.
+        /// Time left over counts at the next update's occupied node count.
+        pub fn advance(&mut self, occupied: usize, diff_ms: u32) -> Option<Earned> {
+            let &interval = TICK_INTERVALS_MS.get(occupied).filter(|ms| **ms != 0)?;
             self.elapsed_ms = self.elapsed_ms.saturating_add(diff_ms);
-            let points = TICK_RESOURCES[occupied];
-            while self.elapsed_ms >= interval && self.resources < MAX_RESOURCES {
-                self.elapsed_ms -= interval;
-                earned.ticks += 1;
-                self.resources = (self.resources + points).min(MAX_RESOURCES);
-                self.reputation_resources += points;
-                if self.reputation_resources >= REPUTATION_TICK_RESOURCES {
-                    self.reputation_resources -= REPUTATION_TICK_RESOURCES;
-                    earned.reputation_awards += 1;
-                }
-                self.honor_resources += points;
-                if self.honor_resources >= HONOR_TICK_RESOURCES {
-                    self.honor_resources -= HONOR_TICK_RESOURCES;
-                    earned.honor_awards += 1;
-                }
+            if self.elapsed_ms <= interval || self.resources >= MAX_RESOURCES {
+                return None;
             }
-            earned
+            self.elapsed_ms -= interval;
+            let points = TICK_RESOURCES[occupied];
+            self.resources = (self.resources + points).min(MAX_RESOURCES);
+            self.reputation_resources += points;
+            self.honor_resources += points;
+            let earned = Earned {
+                reputation: self.reputation_resources >= REPUTATION_TICK_RESOURCES,
+                honor: self.honor_resources >= HONOR_TICK_RESOURCES,
+            };
+            if earned.reputation {
+                self.reputation_resources -= REPUTATION_TICK_RESOURCES;
+            }
+            if earned.honor {
+                self.honor_resources -= HONOR_TICK_RESOURCES;
+            }
+            Some(earned)
         }
     }
 }
@@ -814,25 +813,22 @@ mod tests {
     #[test]
     fn resources_tick_by_the_count_of_occupied_nodes() {
         use arathi::Gathering;
-        let mut one_node = Gathering::default();
-        for _ in 0..11 {
-            assert_eq!(one_node.advance(1, 1000).ticks, 0);
+        for (occupied, interval) in [(1, 12_000), (2, 9000), (3, 6000), (4, 3000), (5, 1000)] {
+            let mut gathering = Gathering::default();
+            assert_eq!(gathering.advance(occupied, interval), None);
+            assert!(gathering.advance(occupied, 1).is_some());
+            assert_eq!(gathering.resources, if occupied == 5 { 30 } else { 10 });
+            assert_eq!(gathering.elapsed_ms, 1);
         }
-        assert_eq!(
-            one_node.advance(1, 1000).ticks,
-            1,
-            "twelve seconds for one node"
-        );
-        assert_eq!(one_node.resources, 10);
 
         let mut five = Gathering::default();
+        assert_eq!(five.advance(5, 1000), None);
         let mut reputation = 0;
         let mut honor = 0;
         for _ in 0..11 {
-            let earned = five.advance(5, 1000);
-            assert_eq!(earned.ticks, 1, "a tick every second for five nodes");
-            reputation += earned.reputation_awards;
-            honor += earned.honor_awards;
+            let earned = five.advance(5, 1000).unwrap();
+            reputation += u32::from(earned.reputation);
+            honor += u32::from(earned.honor);
         }
         assert_eq!(five.resources, 330);
         assert_eq!((reputation, honor), (1, 1), "200 and 330 resources");
@@ -840,23 +836,31 @@ mod tests {
         assert_eq!(five.honor_resources, 0);
 
         let mut none = Gathering::default();
-        assert_eq!(none.advance(0, 5000), Default::default());
+        assert_eq!(none.advance(0, 5000), None);
         assert_eq!(none.elapsed_ms, 0, "no node, no time counted");
     }
 
     #[test]
     fn time_saved_toward_a_slow_tick_pays_out_when_more_nodes_are_held() {
         let mut gathering = arathi::Gathering::default();
-        for _ in 0..11 {
-            gathering.advance(1, 1000);
-        }
-        let earned = gathering.advance(5, 1000);
-        assert_eq!(
-            earned.ticks, 12,
-            "11 saved seconds and this one, at a tick a second"
-        );
-        assert_eq!(gathering.resources, 360);
-        assert_eq!(gathering.elapsed_ms, 0);
+        assert_eq!(gathering.advance(1, 11_000), None);
+        assert!(gathering.advance(5, 1000).is_some());
+        assert_eq!(gathering.resources, 30);
+        assert_eq!(gathering.elapsed_ms, 11_000);
+        assert!(gathering.advance(2, 1).is_some());
+        assert_eq!(gathering.resources, 40);
+        assert_eq!(gathering.elapsed_ms, 2001);
+    }
+
+    #[test]
+    fn a_delayed_update_pays_one_resource_tick_and_keeps_the_rest() {
+        let mut gathering = arathi::Gathering::default();
+        assert!(gathering.advance(1, 36_000).is_some());
+        assert_eq!(gathering.resources, 10);
+        assert_eq!(gathering.elapsed_ms, 24_000);
+        assert!(gathering.advance(1, 1).is_some());
+        assert_eq!(gathering.resources, 20);
+        assert_eq!(gathering.elapsed_ms, 12_001);
     }
 
     #[test]
@@ -865,9 +869,9 @@ mod tests {
             resources: 1990,
             ..Default::default()
         };
-        let earned = nearly.advance(5, 10_000);
+        assert!(nearly.advance(5, 10_000).is_some());
         assert_eq!(nearly.resources, arathi::MAX_RESOURCES);
-        assert_eq!(earned.ticks, 1, "no tick after the end");
+        assert_eq!(nearly.advance(5, 1000), None, "no tick after the end");
     }
 
     #[test]

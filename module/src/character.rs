@@ -62,7 +62,7 @@ pub struct Character {
     #[default(0u32)]
     pub power: u32,
     #[default(0u32)]
-    pub respec_count: u32,
+    pub respec_count: u32, // Current price multiplier after decay.
     #[default(0i64)]
     pub death_expire_micros: i64,
 
@@ -105,6 +105,9 @@ pub struct Character {
     // `played_total_secs` when this level began; Level Played Time counts from it.
     #[default(0u32)]
     pub level_played_start_secs: u32,
+    // Realm time of the last paid talent reset. Older rows have no known date.
+    #[default(0u64)]
+    pub last_respec_secs: u64,
 }
 
 // The 5875 client refuses a Character list longer than this limit.
@@ -296,6 +299,7 @@ pub(crate) fn insert_new_character(
         health: 0,
         power: 0,
         respec_count: 0,
+        last_respec_secs: 0,
         death_expire_micros: 0,
         pending_instance_id: 0,
         gm_level: 0,

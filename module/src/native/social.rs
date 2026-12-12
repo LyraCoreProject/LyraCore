@@ -125,7 +125,7 @@ fn online(ctx: &ReducerContext, character: &Character) -> Option<codec::FriendOn
     })
 }
 
-fn remote_online(ctx: &ReducerContext, guid: u64) -> Option<codec::FriendOnline> {
+fn remote_online(ctx: &ReducerContext, guid: u64) -> Option<(u8, codec::FriendOnline)> {
     let character = ctx.db.game_party_character().guid().find(guid)?;
     if ctx
         .db
@@ -136,7 +136,8 @@ fn remote_online(ctx: &ReducerContext, guid: u64) -> Option<codec::FriendOnline>
     {
         return None;
     }
-    friend_online(&character)
+    let fields = friend_online(&character)?;
+    Some((crate::auth::gm_level(ctx, character.account_id), fields))
 }
 
 fn target_race(ctx: &ReducerContext, guid: u64) -> Option<u8> {
@@ -148,9 +149,12 @@ fn target_race(ctx: &ReducerContext, guid: u64) -> Option<u8> {
     crate::helpers::character_by_guid(ctx, guid).map(|character| character.race)
 }
 
-fn target_online(ctx: &ReducerContext, guid: u64) -> Option<codec::FriendOnline> {
+fn target_online(ctx: &ReducerContext, guid: u64) -> Option<(u8, codec::FriendOnline)> {
     crate::helpers::character_by_guid(ctx, guid)
-        .and_then(|character| online(ctx, &character))
+        .and_then(|character| {
+            let fields = online(ctx, &character)?;
+            Some((crate::auth::gm_level(ctx, character.account_id), fields))
+        })
         .or_else(|| crate::peer::realm_shard(ctx).and_then(|_| remote_online(ctx, guid)))
 }
 
@@ -177,12 +181,42 @@ fn named(ctx: &ReducerContext, name: &str) -> Option<(u64, u8)> {
         .flatten()
 }
 
+// GM.InWhoList.Level in the distributed vmangos configuration.
+const MAX_LISTED_GM_LEVEL: u8 = 3;
+
+// MasterPlayer::IsVisibleGloballyFor compares ranks only for staff viewers.
+// Player initializes its invisibility rank to session security.
+fn globally_visible(viewer: u8, subject: u8) -> bool {
+    viewer == 0 || subject <= viewer
+}
+
+fn shows_presence(viewer: u8, subject: u8, same_faction: bool) -> bool {
+    globally_visible(viewer, subject)
+        && (viewer != 0 || (same_faction && subject <= MAX_LISTED_GM_LEVEL))
+}
+
+fn friend_added(
+    viewer: u8,
+    target: Option<(u8, codec::FriendOnline)>,
+) -> (FriendResult, Option<codec::FriendOnline>) {
+    let Some((subject, fields)) = target.filter(|(rank, _)| globally_visible(viewer, *rank)) else {
+        return (FriendResult::AddedOffline, None);
+    };
+    // Only same-faction additions pass add_contact. GetFriendInfo can still
+    // clear the details after HandleAddFriendOpcode chose ADDED_ONLINE.
+    (
+        FriendResult::AddedOnline,
+        shows_presence(viewer, subject, true).then_some(fields),
+    )
+}
+
 fn lists(
     ctx: &ReducerContext,
     connection: ConnectionId,
     actor: &crate::WorldEntity,
 ) -> Result<(), Rollback> {
     prune_deleted(ctx, actor.guid);
+    let viewer = crate::auth::gm_level(ctx, actor.account_id);
     let mut friends = Vec::new();
     let mut ignored = Vec::new();
     for contact in ctx
@@ -195,9 +229,10 @@ fn lists(
             ignored.push(contact.target_guid);
             continue;
         }
-        let online = target_race(ctx, contact.target_guid)
-            .filter(|race| same_team(actor.race(), *race))
-            .and_then(|_| target_online(ctx, contact.target_guid));
+        let online = target_race(ctx, contact.target_guid).and_then(|race| {
+            let (subject, fields) = target_online(ctx, contact.target_guid)?;
+            shows_presence(viewer, subject, same_team(actor.race(), race)).then_some(fields)
+        });
         friends.push(codec::FriendView {
             guid: contact.target_guid,
             online: online.is_some(),
@@ -271,20 +306,17 @@ fn add(
     };
     crate::taxi::reject_action_while_in_flight(ctx, actor.guid)?;
     let guid = actor.guid;
+    let account_id = actor.account_id;
     crate::chat::add_contact(ctx, actor, target_guid, is_ignore, Some(race))
         .map_err(|refusal| refused(refusal, target_guid, is_ignore))?;
-    if is_ignore {
+    let (status, online) = if is_ignore {
         super::realm_party::presence(ctx, guid, true);
-    }
-    let online = (!is_ignore)
-        .then(|| target_online(ctx, target_guid))
-        .flatten();
-    let status = if is_ignore {
-        FriendResult::IgnoreAdded
-    } else if online.is_some() {
-        FriendResult::AddedOnline
+        (FriendResult::IgnoreAdded, None)
     } else {
-        FriendResult::AddedOffline
+        friend_added(
+            crate::auth::gm_level(ctx, account_id),
+            target_online(ctx, target_guid),
+        )
     };
     result(ctx, connection, status, target_guid, online);
     Ok(())
@@ -339,10 +371,17 @@ pub(super) fn presence(ctx: &ReducerContext, guid: u64, present: bool) {
         return;
     };
     let fields = if present { online(ctx, &subject) } else { None };
-    notify_presence(ctx, guid, subject.race, fields);
+    notify_presence(ctx, guid, subject.account_id, subject.race, fields);
 }
 
-fn notify_presence(ctx: &ReducerContext, guid: u64, race: u8, fields: Option<codec::FriendOnline>) {
+fn notify_presence(
+    ctx: &ReducerContext,
+    guid: u64,
+    account_id: u64,
+    race: u8,
+    fields: Option<codec::FriendOnline>,
+) {
+    let subject = crate::auth::gm_level(ctx, account_id);
     for contact in ctx
         .db
         .game_character_contact()
@@ -353,9 +392,13 @@ fn notify_presence(ctx: &ReducerContext, guid: u64, race: u8, fields: Option<cod
         let Some(owner) = super::world_session(ctx, contact.owner_guid) else {
             continue;
         };
-        if crate::helpers::character_by_guid(ctx, owner.character_guid)
-            .is_some_and(|owner| same_team(owner.race, race))
-        {
+        if crate::helpers::character_by_guid(ctx, owner.character_guid).is_some_and(|owner| {
+            shows_presence(
+                crate::auth::gm_level(ctx, owner.account_id),
+                subject,
+                same_team(owner.race, race),
+            )
+        }) {
             result(
                 ctx,
                 owner.connection_id,
@@ -387,7 +430,13 @@ pub(super) fn projected_presence(
     {
         return;
     }
-    notify_presence(ctx, character.guid, character.race, fields);
+    notify_presence(
+        ctx,
+        character.guid,
+        character.account_id,
+        character.race,
+        fields,
+    );
 }
 
 /// A Character counts as online to friends once its presence carries Member Stats.
@@ -521,4 +570,51 @@ pub(super) fn who_matches(
         }
     }
     matches
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn online_friend(rank: u8) -> (u8, codec::FriendOnline) {
+        (
+            rank,
+            codec::FriendOnline {
+                away: AwayStatus::Dnd,
+                zone_id: 12,
+                level: 60,
+                class: 1,
+            },
+        )
+    }
+
+    #[test]
+    fn lists_and_notifications_share_the_staff_and_faction_limits() {
+        assert!(shows_presence(0, 3, true));
+        assert!(!shows_presence(0, 4, true));
+        assert!(!shows_presence(0, 0, false));
+        assert!(!shows_presence(1, 2, true));
+        assert!(shows_presence(4, 4, false));
+        assert!(shows_presence(5, 4, true));
+    }
+
+    #[test]
+    fn a_higher_ranked_friend_is_added_offline_for_staff() {
+        for target in [Some(online_friend(2)), None] {
+            let (status, fields) = friend_added(1, target);
+            assert_eq!(status, FriendResult::AddedOffline);
+            assert!(fields.is_none());
+        }
+        let (status, fields) = friend_added(2, Some(online_friend(2)));
+        assert_eq!(status, FriendResult::AddedOnline);
+        assert_eq!(fields.unwrap().zone_id, 12);
+    }
+
+    #[test]
+    fn an_ordinary_player_adds_unlisted_staff_online_with_zero_details() {
+        let (status, fields) = friend_added(0, Some(online_friend(4)));
+        assert_eq!(status, FriendResult::AddedOnline);
+        let (_, body) = codec::build_friend_status_raw(status, 77, fields);
+        assert_eq!(&body[9..], &[0; 13]);
+    }
 }

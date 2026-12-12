@@ -396,6 +396,26 @@ mod tests {
     }
 
     #[test]
+    fn missing_creature_query_contains_only_the_flagged_entry() {
+        let packet = encode(&ServerOpcodeMessage::SMSG_CREATURE_QUERY_RESPONSE(
+            Box::new(crate::codec::build_missing_creature_query_response(999_999)),
+        ))
+        .unwrap();
+        assert_eq!(packet.opcode, 0x0061);
+        assert_eq!(packet.body, [0x3f, 0x42, 0x0f, 0x80]);
+    }
+
+    #[test]
+    fn missing_item_query_contains_only_the_flagged_entry() {
+        let packet = encode(&ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(
+            Box::new(crate::codec::build_item_query_response(999_999, None)),
+        ))
+        .unwrap();
+        assert_eq!(packet.opcode, 0x0058);
+        assert_eq!(packet.body, [0x3f, 0x42, 0x0f, 0x80]);
+    }
+
+    #[test]
     fn missing_gameobject_query_contains_only_the_flagged_entry() {
         let packet = encode(&ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(
             Box::new(crate::codec::build_gameobject_query_response(50100, None)),

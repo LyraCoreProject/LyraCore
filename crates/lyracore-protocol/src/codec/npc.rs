@@ -20,6 +20,13 @@ pub struct CreatureView {
     pub racial_leader: bool,
 }
 
+pub fn build_missing_creature_query_response(entry: u32) -> SMSG_CREATURE_QUERY_RESPONSE {
+    SMSG_CREATURE_QUERY_RESPONSE {
+        creature_entry: entry | 0x8000_0000,
+        found: None,
+    }
+}
+
 pub fn build_creature_query_response(c: &CreatureView) -> SMSG_CREATURE_QUERY_RESPONSE {
     SMSG_CREATURE_QUERY_RESPONSE {
         creature_entry: c.entry,

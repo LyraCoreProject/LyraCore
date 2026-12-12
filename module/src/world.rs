@@ -769,6 +769,7 @@ fn relocate(
         .guid()
         .find(player_guid)
         .expect("teleport Gate requires a live entity");
+    crate::native::loot::close_window(ctx, player_guid);
     let cross_map = departing.map_id != map_id || destination.is_some();
     if cross_map || departing.instance_id != instance_id {
         end_spells_before_leaving(ctx, player_guid);
@@ -798,6 +799,8 @@ fn relocate(
     if cross_map {
         persist_entity(ctx, &e, false);
         crate::combat::disengage(ctx, player_guid);
+        // ExecuteTeleportFar calls CombatStop even for an idle player, before TRANSFER_PENDING.
+        crate::native::combat::cancel_combat(ctx, player_guid);
         crate::spell::break_stealth(ctx, player_guid);
     }
     if cross_map && !sessionless {

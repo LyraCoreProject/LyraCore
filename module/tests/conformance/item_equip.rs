@@ -1377,6 +1377,44 @@ fn use_item_frame(bag_slot: u8, spell_index: u8) -> Vec<u8> {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn item_use_checks_equipment_and_spell_slot_before_reporting_the_required_level() {
+    let (shard, mut connection, guid, _) = fixture("item-use-eligibility");
+    let ring = grant(&shard, guid, ITEM, 1, 23);
+    let mut missing = vec![23]; // EQUIP_ERR_ITEM_NOT_FOUND
+    missing.extend(ring.to_le_bytes());
+    missing.extend([0; 9]);
+    let missing = vec![(0x112, missing)];
+    assert_eq!(
+        request(&mut connection, 0xab, use_item_frame(23, 4)),
+        missing
+    );
+
+    equip(&mut connection, 23);
+    assert_effect(&shard, guid, 1);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET required_level = 60 WHERE entry = {ITEM}"
+    ));
+    let before = inventory(&shard, guid);
+    // Slot zero is on-equip, one is empty, and five is past the last slot.
+    for index in [0, 1, 5, u8::MAX] {
+        assert_eq!(
+            request(&mut connection, 0xab, use_item_frame(10, index)),
+            missing
+        );
+    }
+    let mut level = vec![1]; // EQUIP_ERR_CANT_EQUIP_LEVEL_I
+    level.extend(60u32.to_le_bytes());
+    level.extend(ring.to_le_bytes());
+    level.extend([0; 9]);
+    assert_eq!(
+        request(&mut connection, 0xab, use_item_frame(10, 4)),
+        vec![(0x112, level)]
+    );
+    assert_eq!(inventory(&shard, guid), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_item_use_with_no_charges_left_answers_no_charges_remain_and_the_client_sees_each_charge() {
     let (shard, mut connection, guid, _) = fixture("item-use-no-charges");
     shard.assert_sql(&format!(

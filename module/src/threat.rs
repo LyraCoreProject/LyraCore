@@ -296,6 +296,7 @@ fn is_low_priority(ctx: &ReducerContext, source: &WorldEntity, melee: u8) -> boo
             crate::spell::aura_refuses_damage(ctx, &aura, melee)
                 || spells.spell_id().find(aura.spell_id).is_some_and(|spell| {
                     makes_low_priority(
+                        spell.spell_id,
                         spell.negative(),
                         spell.aura_interrupt,
                         aura.eff_kind,
@@ -307,10 +308,18 @@ fn is_low_priority(ctx: &ReducerContext, source: &WorldEntity, melee: u8) -> boo
 
 // vmangos `IsTargetSecondaryThreatFocus`; confuse and pacify import as one control class, `M_POLY`,
 // and a charm, which vmangos leaves out, has its own.
-fn makes_low_priority(harmful: bool, aura_interrupt: u16, kind: u8, control: i32) -> bool {
-    harmful
-        && (crate::spell::breaks_on_damage(aura_interrupt)
-            || (kind == A_CONTROL && matches!(control, M_FEAR | M_POLY)))
+fn makes_low_priority(
+    spell_id: u32,
+    harmful: bool,
+    aura_interrupt: u16,
+    kind: u8,
+    control: i32,
+) -> bool {
+    // SpellAuraHolder explicitly includes both Chromaggus Time Lapse spells.
+    matches!(spell_id, 23310 | 23312)
+        || (harmful
+            && (crate::spell::breaks_on_damage(aura_interrupt)
+                || (kind == A_CONTROL && matches!(control, M_FEAR | M_POLY))))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -321,43 +330,38 @@ pub(crate) struct Contender {
     pub standing: SourceStanding,
 }
 
-/// vmangos `selectNextVictim` over `ranked`, highest threat first. Among free contenders, keep
-/// `current` unless one has more than 110% of its threat in melee reach or more than 130% outside
-/// it. With no free contender, take the top low-priority one. Never take an unattackable one.
-/// vmangos tests the margin before the victim's own priority; a low-priority victim yields here.
+/// vmangos `selectNextVictim` compares higher-ranked challengers against the current
+/// victim until the scan reaches and skips that victim. The second pass then has no
+/// margin to beat, so its winner is simply the first attackable source.
 pub(crate) fn select_victim(current: u64, ranked: &[Contender]) -> Option<u64> {
-    let free: Vec<Contender> = ranked
+    let mut current_threat = ranked
         .iter()
-        .filter(|c| c.standing == SourceStanding::Free)
-        .copied()
-        .collect();
-    if free.is_empty() {
-        return ranked
-            .iter()
-            .find(|c| c.standing == SourceStanding::LowPriority)
-            .map(|c| c.source_guid);
-    }
-    keep_or_overtake(current, &free)
-}
-
-fn keep_or_overtake(current: u64, ranked: &[Contender]) -> Option<u64> {
-    let Some(current_threat) = ranked
-        .iter()
-        .find(|c| c.source_guid == current)
-        .map(|c| i128::from(c.threat))
-    else {
-        return ranked.first().map(|c| c.source_guid);
-    };
+        .find(|c| c.source_guid == current && c.standing != SourceStanding::Unattackable)
+        .map(|c| i128::from(c.threat));
+    let mut fallback = None;
     for contender in ranked {
+        if contender.standing == SourceStanding::Unattackable {
+            continue;
+        }
+        fallback.get_or_insert(contender.source_guid);
+        if contender.standing == SourceStanding::LowPriority {
+            if contender.source_guid == current {
+                current_threat = None;
+            }
+            continue;
+        }
+        let Some(held) = current_threat else {
+            return Some(contender.source_guid);
+        };
         let threat = i128::from(contender.threat);
-        if contender.source_guid == current || threat * 10 <= current_threat * 11 {
+        if contender.source_guid == current || threat * 10 <= held * 11 {
             return Some(current);
         }
-        if threat * 10 > current_threat * 13 || contender.in_melee_reach {
+        if threat * 10 > held * 13 || contender.in_melee_reach {
             return Some(contender.source_guid);
         }
     }
-    None
+    fallback
 }
 
 pub(crate) fn top_threat_target(ctx: &ReducerContext, creature_guid: u64) -> Option<u64> {
@@ -817,7 +821,7 @@ mod tests {
         let fear = (A_CONTROL, M_FEAR);
         let confuse = (A_CONTROL, M_POLY);
         let low = |harmful, interrupt, (kind, control)| {
-            makes_low_priority(harmful, interrupt, kind, control)
+            makes_low_priority(0, harmful, interrupt, kind, control)
         };
         assert!(low(true, 0, fear), "fear");
         assert!(low(true, 0, confuse), "confuse");
@@ -827,6 +831,29 @@ mod tests {
         );
         assert!(!low(true, 0, stun), "a stun that holds through damage");
         assert!(!low(false, BREAKS_ON_DAMAGE, fear), "a helpful aura");
+    }
+
+    #[test]
+    fn both_time_lapse_spells_lower_priority_even_without_a_damage_interrupt() {
+        use lyracore_shared::spell::taxonomy::M_STUN;
+
+        for spell_id in [23310, 23312] {
+            assert!(makes_low_priority(spell_id, true, 0, A_CONTROL, M_STUN));
+        }
+    }
+
+    #[test]
+    fn skipping_the_victim_drops_the_margin_for_later_sources_only() {
+        let ranged = contender(2, 120, false);
+        let victim = Contender {
+            standing: SourceStanding::LowPriority,
+            ..contender(1, 100, true)
+        };
+        assert_eq!(
+            select_victim(1, &[ranged, victim, contender(3, 10, false)]),
+            Some(3)
+        );
+        assert_eq!(select_victim(1, &[ranged, victim]), Some(2));
     }
 
     #[test]

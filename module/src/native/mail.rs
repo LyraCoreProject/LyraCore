@@ -64,11 +64,13 @@ pub(super) fn receive(
             core::apply_mark_read(ctx, guid, request.mail_id.into())?;
             return Ok(());
         }
-        C::CMSG_MAIL_DELETE(request) => run(
-            at_mailbox(ctx, &actor()?, request.mailbox_id.guid())
-                .and_then(|()| core::apply_delete(ctx, guid, request.mail_id.into())),
-            &|ok| codec::build_mail_delete_result(request.mail_id, ok),
-        )?,
+        C::CMSG_MAIL_DELETE(request) => {
+            at_mailbox(ctx, &actor()?, request.mailbox_id.guid())?;
+            let result = core::apply_delete(ctx, guid, request.mail_id.into());
+            run(result, &|ok| {
+                codec::build_mail_delete_result(request.mail_id, ok)
+            })?
+        }
         C::CMSG_MAIL_RETURN_TO_SENDER(request) => run(
             at_mailbox(ctx, &actor()?, request.mailbox_id.guid())
                 .and_then(|()| core::apply_return(ctx, guid, request.mail_id.into())),

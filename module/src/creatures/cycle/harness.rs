@@ -168,7 +168,7 @@ struct Scenario {
     legs: RefCell<Vec<LegInFlight>>,
     walls: RefCell<Vec<(Point, Point)>>,
     frozen: RefCell<HashSet<u64>>,
-    fears: RefCell<Vec<(u64, u64)>>,
+    fears: RefCell<Vec<(u64, u64, u64)>>,
     engaged: RefCell<HashSet<u64>>,
     routes: RefCell<HashMap<u64, Vec<Waypoint>>>,
     patrols: RefCell<HashMap<u64, PatrolProgress>>,
@@ -686,7 +686,9 @@ impl Scenario {
     }
 
     fn feared_by(self, guid: u64, caster: u64) -> Self {
-        self.fears.borrow_mut().push((guid, caster));
+        self.fears
+            .borrow_mut()
+            .push((guid, caster, self.now_micros.get()));
         self
     }
 
@@ -1174,6 +1176,12 @@ impl MotionSink for Scenario {
             .cloned()
             .collect()
     }
+    fn movement_blocked(&self, guid: u64) -> bool {
+        self.cc(guid).1
+            || self
+                .movement_intent(guid)
+                .is_some_and(|intent| intent.immobilized)
+    }
     fn movement_suppressed(&self, guid: u64) -> bool {
         self.cc(guid).2
             || self
@@ -1219,7 +1227,7 @@ impl MotionSink for Scenario {
 impl Scenario {
     fn cc(&self, guid: u64) -> (bool, bool, bool) {
         let frozen = self.frozen.borrow().contains(&guid);
-        let feared = self.fears.borrow().iter().any(|(unit, _)| *unit == guid);
+        let feared = self.fears.borrow().iter().any(|(unit, _, _)| *unit == guid);
         crate::spell::cc_blocks(frozen, false, feared, false)
     }
 
@@ -3377,23 +3385,20 @@ impl FearSink for Scenario {
         let fears = self.fears.borrow();
         fears
             .iter()
-            .filter_map(|(guid, _)| {
-                let c = creatures.get(guid)?;
-                let (_, caster) = fears.iter().find(|(unit, _)| unit == guid)?;
-                let source = self.unit(*caster).map(|(at, _)| at).or_else(|| {
-                    let victim = self
-                        .fights
+            .filter_map(|&(guid, caster, applied_micros)| {
+                let c = creatures.get(&guid)?;
+                scope.covers(c.instance_id).then_some(Panicked {
+                    guid,
+                    at: self.drawn_of(guid, c),
+                    source_at: self.unit(caster).map(|(at, _)| at),
+                    applied_micros,
+                    leg_started_micros: self
+                        .legs
                         .borrow()
                         .iter()
-                        .find(|f| f.attacker == *guid)
-                        .map(|f| f.victim)?;
-                    self.unit(victim).map(|(at, _)| at)
-                });
-                scope.covers(c.instance_id).then_some(Panicked {
-                    guid: *guid,
-                    at: self.drawn_of(*guid, c),
-                    source_at: source,
-                    frozen: self.cc(*guid).1,
+                        .find(|leg| leg.guid == guid)
+                        .map(|leg| leg.started_micros),
+                    frozen: self.movement_blocked(guid),
                 })
             })
             .collect()
@@ -6091,7 +6096,7 @@ fn a_creature_turns_from_a_low_priority_victim_to_a_free_source() {
 }
 
 #[test]
-fn a_low_priority_victim_yields_to_a_free_source_inside_the_margin() {
+fn a_low_priority_victim_stays_when_a_higher_ranked_challenger_misses_the_margin() {
     let mut w = wolf_fighting(p(3.0, 0.0, 10.0))
         .player(RANGER, p(4.0, 0.0, 10.0))
         .attacking(WOLF, HUNTER)
@@ -6103,8 +6108,8 @@ fn a_low_priority_victim_yields_to_a_free_source_inside_the_margin() {
 
     assert_eq!(
         w.victims(),
-        [(WOLF, RANGER)],
-        "vmangos keeps a feared victim at 100 against a free 105; LyraCore turns"
+        [(WOLF, HUNTER)],
+        "the free challenger at 105 is checked before the feared victim at 100"
     );
 }
 
@@ -6371,7 +6376,7 @@ fn a_feared_creature_is_moved_by_fear_and_by_nothing_else() {
     let mut w = wolf_fighting(p(15.0, 0.0, 10.0))
         .attacking(WOLF, HUNTER)
         .feared_by(WOLF, HUNTER)
-        .rolls([u32::MAX / 2]);
+        .rolls([u32::MAX / 2, 0]);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
@@ -6386,12 +6391,56 @@ fn a_feared_creature_is_moved_by_fear_and_by_nothing_else() {
 }
 
 #[test]
+fn fear_replaces_a_voluntary_leg_once_then_can_turn_back_after_landing() {
+    let mut w = wolf_mid_flight(HALF_WAY)
+        .player(HUNTER, p(15.0, 0.0, 10.0))
+        .feared_by(WOLF, HUNTER)
+        .rolls([u32::MAX / 2, 0, 0, 0]);
+    run_once(&mut w);
+    let first = w.effects()[0];
+    assert_eq!(first.start, p(5.0, 0.0, 10.0));
+    assert!(first.dest.x < -17.0);
+    w.advance_clock(2_000_000);
+    run_once(&mut w);
+    assert_eq!(w.effects().len(), 1, "the initial run is still in flight");
+
+    w.advance_clock(2_000_000);
+    run_once(&mut w);
+    let legs = w.effects();
+    assert_eq!(legs.len(), 2);
+    assert_eq!(legs[1].start, first.dest);
+    assert!((legs[1].dest.x - first.dest.x - 12.0).abs() < 0.001);
+}
+
+#[test]
+fn a_blocked_escape_stops_the_previous_leg_where_the_creature_is_drawn() {
+    let mut w = wolf_mid_flight(HALF_WAY)
+        .feared_by(WOLF, HUNTER)
+        .detour(WOLF, (5.0, 0.0))
+        .rolls([0, 0]);
+    run_once(&mut w);
+    assert_eq!(w.effects().len(), 1);
+    assert_eq!(w.effects()[0].dest, p(5.0, 0.0, 10.0));
+    assert_eq!(w.effects()[0].dur_ms, 0);
+}
+
+#[test]
+fn a_later_fear_does_not_restart_the_first_casters_initial_flight() {
+    let w = wolf_fighting(p(15.0, 0.0, 10.0)).feared_by(WOLF, HUNTER);
+    w.advance_clock(2_000_000);
+    let mut w = w.feared_by(WOLF, RANGER).rolls([0, 0]);
+    run_once(&mut w);
+    assert_eq!(w.effects().len(), 1);
+    assert_eq!(w.effects()[0].dest, p(12.0, 0.0, 10.0));
+}
+
+#[test]
 fn two_fear_sources_panic_the_creature_once() {
     let mut w = wolf_fighting(p(15.0, 0.0, 10.0))
         .attacking(WOLF, HUNTER)
         .feared_by(WOLF, HUNTER)
         .feared_by(WOLF, RANGER)
-        .rolls([u32::MAX / 2]);
+        .rolls([u32::MAX / 2, 0]);
     let tick = w.tick(false, catch_all());
     run_cycle(&mut w, tick);
 
@@ -6408,7 +6457,7 @@ fn fear_owns_a_wounded_runner_and_leaves_its_rout_window_intact() {
         let mut w = twist(
             wolf_fighting(p(15.0, 0.0, 10.0))
                 .attacking(WOLF, HUNTER)
-                .rolls([u32::MAX / 2]),
+                .rolls([u32::MAX / 2, 0]),
         )
         .feared_by(WOLF, HUNTER);
         let before = w.rout_ends_ms(WOLF);
@@ -6621,7 +6670,7 @@ fn a_frozen_pet_holds_still_and_a_feared_one_is_moved_by_fear_alone() {
 
     let mut feared = warlock_and_imp(p(-20.0, 0.0, 10.0))
         .feared_by(IMP, HUNTER)
-        .rolls([u32::MAX / 2]);
+        .rolls([u32::MAX / 2, 0]);
     let tick = feared.tick(true, catch_all());
     run_cycle(&mut feared, tick);
     assert!(
@@ -6928,7 +6977,7 @@ fn a_dead_pet_a_helpless_pet_and_a_pet_whose_owner_is_between_maps_cast_nothing(
         ),
         (
             "feared",
-            |w| w.feared_by(IMP, WOLF).rolls([0]),
+            |w| w.feared_by(IMP, WOLF).rolls([0, 0]),
             false,
             NOW + AUTOCAST_RETRY,
         ),

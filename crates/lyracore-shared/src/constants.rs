@@ -20,6 +20,9 @@ pub mod type_mask {
     pub const CREATURE: u32 = OBJECT | UNIT;
 }
 
+/// Hunter pet power cap from vmangos Unit::GetCreatePowers.
+pub const MAX_HUNTER_PET_HAPPINESS: u32 = 1_050_000;
+
 pub mod unit_dynamic_flags {
     pub const LOOTABLE: u32 = 0x0001;
     pub const TAPPED: u32 = 0x0004;
@@ -69,6 +72,7 @@ pub mod go_type {
     pub const BUTTON: u8 = 1;
     pub const QUESTGIVER: u8 = 2;
     pub const CHEST: u8 = 3;
+    pub const GENERIC: u8 = 5;
     pub const TRAP: u8 = 6;
     pub const GOOBER: u8 = 10;
     pub const ELEVATOR: u8 = 11;

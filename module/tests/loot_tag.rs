@@ -1,3 +1,5 @@
+#[path = "support/skinning.rs"]
+mod skinning;
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, TEST_WOLF_ENTRY};
@@ -17,6 +19,7 @@ fn loot_tag_owns_threat_lifetime_rewards_and_corpse_eligibility() {
     standalone.publish_module_anonymous();
     standalone.assert_call("claim_operator", &[]);
     standalone.assert_call("install_guid_range", &["0"]);
+    skinning::give_wolf_skinning_loot(&standalone, 10_000);
     standalone.assert_call_anonymous("debug_verify_loot_tag_fixture", &[]);
 }
 

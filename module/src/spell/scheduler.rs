@@ -178,32 +178,49 @@ pub(crate) fn do_cancel_aura(
     player_guid: u64,
     spell_id: u32,
 ) -> Result<(), crate::Refusal> {
+    use lyracore_shared::constants::unit_flags::POSSESSED;
+    use lyracore_shared::spell::taxonomy::{
+        CAST_FLAG_AREA_AURA, CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA,
+    };
+
+    const NO_AURA_CANCEL: u32 = 0x80000000;
+    const DO_NOT_DISPLAY: u32 = 0x80;
+
     if crate::ghost::is_ghost_spell(spell_id) {
         return Err("ghost effects end on resurrection".into());
     }
-    let spell = ctx.db.game_spell().spell_id().find(spell_id);
-    if let Some(spell) = &spell {
-        const NO_AURA_CANCEL: u32 = 0x80000000;
-        const DO_NOT_DISPLAY: u32 = 0x80;
-        if spell.attributes & (SPELL_ATTR_PASSIVE | NO_AURA_CANCEL | DO_NOT_DISPLAY) != 0
-            || spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_NO_AURA_CANCEL != 0
-        {
-            return Err(format!("spell {spell_id} cannot be cancelled").into());
-        }
-        if spell.negative() {
-            if !crate::spell::charm::may_cancel_possession(ctx, player_guid, spell_id) {
-                return Err(format!("spell {spell_id} is a debuff and cannot be cancelled").into());
-            }
-            if spell.channelled() {
-                super::control::end_channel(ctx, player_guid, spell_id);
-                return Ok(());
-            }
-        }
+    let spell = ctx
+        .db
+        .game_spell()
+        .spell_id()
+        .find(spell_id)
+        .ok_or_else(|| format!("unknown spell {spell_id}"))?;
+    if spell.attributes & (SPELL_ATTR_PASSIVE | NO_AURA_CANCEL | DO_NOT_DISPLAY) != 0
+        || spell.cast_flags & CAST_FLAG_NO_AURA_CANCEL != 0
+        || ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(player_guid)
+            .is_some_and(|player| player.unit_flags & POSSESSED != 0)
+    {
+        return Err(format!("spell {spell_id} cannot be cancelled").into());
     }
-    // vmangos HandleCancelAuraOpcode cancels only the canceller's own channel.
-    let channelled = spell.is_some_and(|spell| spell.channelled());
+    if spell.negative() && !crate::spell::charm::may_cancel_possession(ctx, player_guid, spell_id) {
+        return Err(format!("spell {spell_id} is a debuff and cannot be cancelled").into());
+    }
+    // HandleCancelAuraOpcode interrupts the matching channel even when only its target
+    // holds an Aura. Ending a different spell would clear the active channel's delay.
+    if spell.channelled() {
+        if !super::control::channel_spell_ids(ctx, player_guid).contains(&spell_id) {
+            return Err(format!("no active channel {spell_id} on the caller").into());
+        }
+        super::control::end_channel(ctx, player_guid, spell_id);
+        return Ok(());
+    }
+    let area = spell.cast_flags & (CAST_FLAG_AREA_AURA | CAST_FLAG_PET_AREA_AURA) != 0;
     let cancelled: Vec<Aura> = auras_on(ctx, player_guid)
-        .filter(|a| a.spell_id == spell_id && (!channelled || a.caster_guid == player_guid))
+        .filter(|a| a.spell_id == spell_id && (!area || a.caster_guid == player_guid))
         .collect();
     if cancelled.is_empty() {
         return Err(format!("no cancelable aura {spell_id} on the caller").into());

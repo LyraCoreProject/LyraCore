@@ -467,9 +467,9 @@ identifier; the importer resolves it before storing rows. Editing that template 
 select a different pickpocket list.
 
 Skinning lists use a nonzero `skin_loot_id`, shared by every template that names it. This variant
-can create a list before a template refers to it. Set the template's `skin_loot_id` separately. When a skinning roll produces no winner, the
-existing profession logic grants one Light Leather, item 2318. Removing the list preserves that
-fallback.
+can create a list before a template refers to it. Set the template's `skin_loot_id` separately.
+Any creature type can supply skinning loot. Removing the last row disables skinning for every
+template that uses the list. A roll with no winner consumes the skinning attempt and grants no item.
 
 `CreatureSpell` has `spell_id: u32`, `priority: u8`, `condition: u8`, and `condition_value: u8`.
 Condition 0 is always, 1 is self health below the given percent from 0 through 100, 2 is target

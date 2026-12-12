@@ -402,17 +402,17 @@ mod tests {
     }
 
     #[test]
-    fn the_list_holds_the_fifty_newest_mails() {
-        let mails: Vec<MailView> = (1..=60)
+    fn the_list_holds_the_254_newest_mails() {
+        let mails: Vec<MailView> = (1..=255)
             .map(|id| MailView {
                 created_at_secs: 1_000 + id as i64,
                 ..view(id, "")
             })
             .collect();
         let listed = ids(&build_mail_list(&mails, 5_000));
-        assert_eq!(listed.len(), 50);
-        assert_eq!(listed.first(), Some(&60));
-        assert_eq!(listed.last(), Some(&11));
+        assert_eq!(listed.len(), 254);
+        assert_eq!(listed.first(), Some(&255));
+        assert_eq!(listed.last(), Some(&2));
     }
 
     #[test]
