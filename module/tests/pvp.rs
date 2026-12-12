@@ -299,6 +299,13 @@ fn a_swing_the_flagged_target_absorbs_still_flags_the_attacker() {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET orientation = 0.0 WHERE guid = {warrior}"
     ));
+    support::honorless_target_spell(&shard, shard.shard_name());
+    shard.assert_call(
+        "debug_force_cast",
+        &[&warrior.to_string(), &support::HONORLESS_TARGET.to_string()],
+    );
+    let honorless = || support::holds_honorless_target(&shard, shard.shard_name(), warrior);
+    assert!(honorless());
     let rival_health = health(&shard, rival);
 
     shard.assert_call("debug_engage", &[&warrior.to_string(), &rival.to_string()]);
@@ -308,6 +315,10 @@ fn a_swing_the_flagged_target_absorbs_still_flags_the_attacker() {
             flags(&shard, warrior).0 & unit_flags::PVP != 0
         }),
         "vmangos UpdateMeleeAttackingState flags the attacker at the swing"
+    );
+    assert!(
+        !honorless(),
+        "the swing ends Honorless Target even at zero damage"
     );
     assert_eq!(
         health(&shard, rival),

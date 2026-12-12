@@ -693,6 +693,7 @@ pub fn honorless_target_spell(shard: &Standalone, database: &str) {
         &[
             ("spell_id", &HONORLESS_TARGET),
             ("name", &"Honorless Target"),
+            ("aura_interrupt", &0x400u16), // AURA_INTERRUPT_ATTACKING_CANCELS
             ("duration_ms", &30_000),
             ("spell_level", &1),
             ("gcd_ms", &0),

@@ -1,7 +1,7 @@
 schema_version = 1
 id = "pvp_flags_and_honor"
 system = "pvp"
-scope = "A Character can toggle its PvP flag, earns honor for honorable kills and loses rank points for Dishonorable Kills, holds the Honor Rank its weekly standing earns, and can inspect honor statistics."
+scope = "A Character can toggle its PvP flag and inspect honor statistics. Honorable kills and quest reward spells earn honor. Dishonorable Kills cost rank points. Weekly standing determines Honor Rank."
 requests = ["0x0253", "0x02D6"]
 replies = ["0x028C", "0x02D6"]
 dependencies = []
@@ -464,6 +464,21 @@ path = "importer/src/world_import_creatures.rs"
 function = "only_a_zero_xp_multiplier_marks_a_template"
 rung = "unit"
 
+[[tests]]
+path = "importer/src/spell.rs"
+function = "honor_points_use_the_unit_target_and_the_spell_amount"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "a_quest_spell_credits_honor_to_the_character_without_a_kill"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trigger_child_cast.rs"
+function = "a_completed_cast_aimed_at_enemies_ends_the_casters_auras_that_attacking_cancels"
+rung = "durable_module"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/MiscHandler.cpp"
@@ -495,12 +510,6 @@ description = "On a split Realm no Character earns or loses rank points in the w
 path = "module/src/honor/mod.rs"
 symbol = "standings"
 evidence = "At d9173eca, HonorMgr.cpp HonorMaintenancer::LoadWeeklyScores reads every row of character_honor_cp and characters. honor/mod.rs standings withholds the pass when peer::role names a role, because per-Shard standings pay inflated rank points: a pool of one earns 3000 for any 15 kills. No Peer Call carries a week's scores to the Realm Shard or the standings back."
-
-[[known_gaps]]
-description = "Honorless Target stays on a Character that attacks. vmangos removes it at the attack, so the Character is worth honor again at once; here it lasts its whole 30 s."
-path = "importer/src/spell.rs"
-symbol = "aura_interrupt_bits"
-evidence = "At d9173eca, SpellDefines.h names auraInterruptFlags 0x1000 AURA_INTERRUPT_ATTACKING_CANCELS, and spell 2479 carries it at build 5875. aura_interrupt_bits keeps seven other bits; 132 spells of the pinned World Source carry 0x1000."
 
 [[known_gaps]]
 description = "A Character in an arena area shows PLAYER_FLAGS_FFA_PVP to every viewer, members of its own group too, so a group member's client draws it as an enemy that the server keeps friendly and refuses to let it attack. vmangos clears the bit in the PLAYER_FLAGS it sends a viewer in the same raid."
@@ -539,10 +548,10 @@ symbol = "relocate"
 evidence = "At d9173eca, Player.cpp Player::TeleportTo calls CombatStop for a near teleport without TELE_TO_NOT_LEAVE_COMBAT. world.rs relocate calls combat::disengage only for another map."
 
 [[known_gaps]]
-description = "Kills yield honor, and so do a Warsong Gulch capture and win as bonus honor. Battleground holiday bonus honor, Marks of Honor and quest honor do not reach a Character's week."
-path = "module/src/honor/mod.rs"
-symbol = "award_bonus"
-evidence = "At d9173eca, HonorMgr.h HonorType has BONUS, QUEST and OTHER beside HONORABLE and DISHONORABLE, and HonorMgr::Update adds every type but DISHONORABLE to the week's contribution. honor/mod.rs award_bonus is the BONUS entry and battleground/rewards.rs grant its one caller; nothing awards QUEST or OTHER, and BattleGroundWS::EndBattleGround's holiday amounts are not given."
+description = "Warsong Gulch and Arathi Basin pay ordinary bonus honor during a battleground holiday."
+path = "module/src/battleground/rewards.rs"
+symbol = "grant"
+evidence = "At d9173eca, BattleGroundMgr::IsBgWeekend checks the active holiday for BattleGroundWS::EndBattleGround and BattleGroundAB::EndBattleGround. The Module's Game Event table has no holiday column and grant reads only the reward and bracket."
 
 [[known_gaps]]
 description = "A civilian that a script marks as giving no kill reward is a Dishonorable Kill only when grey to the killer."

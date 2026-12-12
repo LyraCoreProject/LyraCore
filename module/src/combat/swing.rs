@@ -234,6 +234,7 @@ fn resolve_offhand_swing(
         hit_info,
         (dealt, damage.absorbed()),
     );
+    crate::spell::break_auras_on_melee_swing(ctx, attacker_guid);
     if combat_ended {
         if affects_victim(hit_info, dealt, blocked) {
             super::damage_shield::reflect(ctx, attacker_guid, target_guid);
@@ -949,6 +950,9 @@ fn fire_melee_swing(
         for unit in chained {
             land_chained_strike(ctx, attacker, fired, unit);
         }
+    } else {
+        // A queued spell uses the cast interrupt rules instead.
+        crate::spell::break_auras_on_melee_swing(ctx, attacker_guid);
     }
     if combat_ended {
         return;

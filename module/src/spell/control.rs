@@ -437,6 +437,13 @@ pub(crate) fn break_auras_on_hostile_action(
     });
 }
 
+/// vmangos `Unit::AttackerStateUpdate` ends these Auras even when a melee swing misses.
+pub(crate) fn break_auras_on_melee_swing(ctx: &ReducerContext, attacker_guid: u64) {
+    break_flagged_auras(ctx, attacker_guid, 0, |held| {
+        held.aura_interrupt & BREAK_ON_ATTACKING != 0
+    });
+}
+
 /// vmangos `Spell::prepare`: a cast that is not triggered ends the caster's Auras that name
 /// AURA_INTERRUPT_ACTION_CANCELS, but the cast spell's own. A stealth-safe spell spares stealth
 /// Auras and one with SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE spares invisibility Auras.
