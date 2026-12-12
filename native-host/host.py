@@ -284,6 +284,8 @@ class Host:
         client.send(0x3d, guid.to_bytes(8, 'little'))
         client.entered = client.collect()
         assert guid in creates(client.entered), f'Character {guid} did not enter the world'
+        # CMSG_SET_ACTIVE_MOVER, as a client sends before the Realm takes its movement.
+        client.send(0x26a, guid.to_bytes(8, 'little'))
         client.guid = guid
         return client
 
