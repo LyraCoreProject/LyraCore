@@ -267,12 +267,13 @@ pub(crate) fn do_cancel_aura(
         return Ok(());
     }
     let area = spell.cast_flags & (CAST_FLAG_AREA_AURA | CAST_FLAG_PET_AREA_AURA) != 0;
-    let cancelled: Vec<Aura> = auras_on(ctx, player_guid)
+    let mut cancelled: Vec<Aura> = auras_on(ctx, player_guid)
         .filter(|a| a.spell_id == spell_id && (!area || a.caster_guid == player_guid))
         .collect();
     if cancelled.is_empty() {
         return Err(format!("no cancelable aura {spell_id} on the caller").into());
     }
+    super::proc::cancel_combustion(ctx, player_guid, &mut cancelled);
     shed_auras(ctx, cancelled);
     Ok(())
 }
