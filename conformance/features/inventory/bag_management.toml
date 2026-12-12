@@ -205,7 +205,7 @@ rung = "durable_module"
 [[known_gaps]]
 description = "A bag that holds items cannot be moved (ItemRefusal::BagNotEmpty), so no swap moves the bag of an open item. When a swap may move a populated bag it must close the Loot Window as vmangos Player::SwapItem does for a bag holding an item with generated loot."
 path = "module/src/items/inventory.rs"
-symbol = "apply_item_move"
+symbol = "check_unequip"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
 [[tests]]
@@ -230,15 +230,9 @@ symbol = "MAX_BAG_POSITIONS"
 evidence = "Read-only query on the pinned World Source: item_template rows of class 1 or 11 at the highest patch of at most 10 per entry, container_slots above 32: 1 (21195); no column of any table that names an item or a reward item holds 21195."
 
 [[known_gaps]]
-description = "A move, swap, autostore or unequip out of an equipment or bag slot skips vmangos Player::CanUnequipItem: in combat it unequips gear and bags other than a weapon, projectile, shield, holdable or relic (EQUIP_ERR_NOT_IN_COMBAT), and it unequips the main hand while disarmed (EQUIP_ERR_NOT_WHILE_DISARMED). The World Source has 7667 templates of inventory types 1 to 28 other than shields, holdables, relics and ammunition, of no weapon or projectile class; 122 of them are bags."
+description = "A split directly onto a stack offered in trade fails. Split overflow, autostore, unequip and auto-bank skip offered stacks. vmangos merges into the offered stack and the trade carries the larger stack."
 path = "module/src/items/inventory.rs"
-symbol = "apply_item_move"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9791-L9840"
-
-[[known_gaps]]
-description = "An autostore, unequip or auto-bank never tops up a partial stack offered in an open trade; it takes another slot where vmangos merges into the offered stack, and the trade then carries the larger stack."
-path = "module/src/items/inventory.rs"
-symbol = "store_item"
+symbol = "storage_order"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp"
 
 [[known_gaps]]
@@ -409,30 +403,6 @@ symbol = "new_stack"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:1960 Spell::DoCreateItem and Objects/ItemPrototype.h:535 HasSignature. Build-5875 profession CREATE_ITEM spells reference 766 distinct signature-eligible products in patch 10 (World Source 46417908)."
 
 [[known_gaps]]
-description = "Splitting into a compatible partial stack fails with WrongSlot even when the whole split fits. vmangos merges the split into that stack."
-path = "module/src/items/inventory.rs"
-symbol = "apply_item_split"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:11018-11038 Player::SplitItem, :9088 Player::_CanStoreItem and :8864-8884 Player::_CanStoreItem_InSpecificSlot."
-
-[[known_gaps]]
-description = "A dead Character can move worn gear to an empty backpack slot. vmangos allows a dead Character to swap only between inventory positions and returns EQUIP_ERR_YOU_ARE_DEAD for a swap involving equipment."
-path = "module/src/items/inventory.rs"
-symbol = "apply_item_move"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:11083-11103 Player::SwapItem."
-
-[[known_gaps]]
-description = "CMSG_DESTROYITEM can destroy worn armor during combat or the main-hand item while disarmed. vmangos checks CanUnequipItem before destroying even part of an equipped stack."
-path = "module/src/items/inventory.rs"
-symbol = "apply_item_destroy"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:230-244 WorldSession::HandleDestroyItemOpcode and src/game/Objects/Player.cpp:9791-9825 Player::CanUnequipItem."
-
-[[known_gaps]]
-description = "A dead Character cannot destroy a normal disposable item in the backpack. vmangos accepts a full-stack destroy request for that item while dead."
-path = "module/src/items/inventory.rs"
-symbol = "apply_item_destroy"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 27-38 refuses zero health before slot lookup. Server/Protocol/Opcodes.cpp:354 dispatches CMSG_DESTROYITEM for logged-in players. Handlers/ItemHandler.cpp:230-267 checks unequipping only for worn and bag positions and calls Objects/Player.cpp:10587 Player::DestroyItem for count zero without a life check."
-
-[[known_gaps]]
 description = "If a saved inventory item has lost its template, login keeps the item and includes it in the owner’s item list. vmangos removes the inventory and item records and records the lost entry and count for recovery."
 path = "module/src/native/view.rs"
 symbol = "items"
@@ -443,3 +413,18 @@ description = "An item that can no longer be equipped in its saved slot stays th
 path = "module/src/character.rs"
 symbol = "apply_player_login"
 evidence = "LyraCore c16fa4b8f character.rs:604-630 and items/ops.rs:24-34 reuse the saved inventory, and native/view.rs:194,227-234 retains its slots. vmangos d9173eca src/game/Objects/Player.cpp:15562-15571,15619-15661 Player::_LoadInventory removes rejected placements and sends the items by mail."
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "split_fills_the_target_then_the_named_bag_and_refuses_invalid_counts_and_stacks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "combat_blocks_removing_armour_and_bags_and_disarm_protects_both_sides_of_a_swap"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_dead_character_can_rearrange_and_destroy_carried_items_but_cannot_swap_gear"
+rung = "durable_module"
