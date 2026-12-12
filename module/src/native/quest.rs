@@ -328,6 +328,58 @@ fn giver_status(
     )))
 }
 
+fn list_greeting(ctx: &ReducerContext, giver: u64, guid: u64) -> Option<codec::QuestListGreeting> {
+    use crate::{game_gameobject, game_gossip_menu, game_npc_text_slot};
+
+    let npc = ctx.db.game_world_entity().guid().find(giver);
+    let entry = match &npc {
+        Some(npc) => npc.entry,
+        None => ctx.db.game_gameobject().guid().find(giver)?.template_entry,
+    };
+    let id = lyracore_shared::quest::greeting_id(entry, npc.is_none());
+    if let Some(row) = ctx.db.game_quest_greeting().id().find(id) {
+        return Some(codec::QuestListGreeting {
+            title: row.title,
+            emote_delay: row.emote_delay,
+            emote: row.emote,
+        });
+    }
+    // Player::SendPreparedQuest reads the first gossip broadcast without opening its script.
+    let npc = npc?;
+    let actor = ctx.db.game_world_entity().guid().find(guid)?;
+    let text_id = match crate::gossip::active_menu(ctx, &npc) {
+        Some(menu) => crate::gossip::menu_greeting(ctx, &actor, &npc, &menu),
+        None => {
+            let fallback = ctx
+                .db
+                .game_gossip_menu()
+                .entry()
+                .find(entry)
+                .map_or(0, |row| row.text_id);
+            crate::gossip::entry_greeting(ctx, &actor, &npc, fallback)
+        }
+    };
+    if matches!(text_id, 0 | 0xff_ffff) {
+        return None;
+    }
+    let slot = ctx
+        .db
+        .game_npc_text_slot()
+        .by_text_id()
+        .filter(text_id)
+        .find(|slot| slot.slot_index == 0)?;
+    let gender = crate::creatures::catalogue::display_gender(ctx, npc.display_id);
+    Some(codec::QuestListGreeting {
+        title: if matches!(gender, 1 | 2) && !slot.text_female.is_empty() {
+            slot.text_female
+        } else {
+            slot.text_male
+        },
+        emote_delay: slot.emote_delay_1,
+        emote: slot.emote_id_1,
+    })
+}
+
 pub(super) fn menu(ctx: &ReducerContext, giver: u64, guid: u64) -> Result<Vec<Packet>, String> {
     let evals = evaluations(ctx, giver, guid);
     let items = codec::quest_menu_items(&evals);
@@ -338,7 +390,7 @@ pub(super) fn menu(ctx: &ReducerContext, giver: u64, guid: u64) -> Result<Vec<Pa
         return Ok(vec![packet(
             ServerOpcodeMessage::SMSG_QUESTGIVER_QUEST_LIST(Box::new(codec::build_quest_list(
                 giver,
-                "Greetings.",
+                list_greeting(ctx, giver, guid).unwrap_or_default(),
                 &evals,
             ))),
         )?]);

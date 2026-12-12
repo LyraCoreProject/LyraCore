@@ -168,6 +168,33 @@ fn source_with_method(method: i64) -> WorldSource {
     }
     sqlite_fixture(&[
         FixtureTable {
+            name: "quest_greeting",
+            columns: &[
+                ("entry", "INTEGER"),
+                ("type", "INTEGER"),
+                ("content_default", "TEXT"),
+                ("emote_delay", "INTEGER"),
+                ("emote_id", "INTEGER"),
+            ],
+            key: &["entry", "type"],
+            rows: &[
+                &[
+                    ("entry", N(200)),
+                    ("type", N(0)),
+                    ("content_default", Text("Hello $c".into())),
+                    ("emote_delay", N(250)),
+                    ("emote_id", N(1)),
+                ],
+                &[
+                    ("entry", N(200)),
+                    ("type", N(1)),
+                    ("content_default", Text("Notice".into())),
+                    ("emote_delay", N(0)),
+                    ("emote_id", N(0)),
+                ],
+            ],
+        },
+        FixtureTable {
             name: "quest_template",
             columns: &columns,
             key: &["entry", "patch"],
@@ -314,6 +341,25 @@ fn named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells
         ["mail_template_id=5,item_entry=903,count=1"]
     );
     assert_eq!(items, HashSet::from([903]));
+}
+
+#[test]
+fn quest_greetings_distinguish_local_creatures_and_objects_with_the_same_entry() {
+    let source = source();
+    let local = HashSet::from([200]);
+    let greetings = greeting_rows(&source, (&local, &local)).unwrap();
+    assert_eq!(
+        crate::load::texts(&greetings),
+        [
+            "id=400,title='Hello $c',emote_delay=250,emote=1",
+            "id=401,title='Notice',emote_delay=0,emote=0",
+        ]
+    );
+    let objects = greeting_rows(&source, (&HashSet::new(), &local)).unwrap();
+    assert_eq!(
+        crate::load::texts(&objects),
+        &crate::load::texts(&greetings)[1..]
+    );
 }
 
 #[test]

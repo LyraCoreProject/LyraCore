@@ -200,6 +200,15 @@ pub struct QuestFlags {
     pub flags: u32,
 }
 
+#[table(accessor = game_quest_greeting)]
+pub struct QuestGreeting {
+    #[primary_key]
+    pub id: u64,
+    pub title: String,
+    pub emote_delay: u32,
+    pub emote: u32,
+}
+
 #[table(accessor = game_quest_emote)]
 pub struct QuestEmote {
     #[primary_key]
@@ -429,6 +438,7 @@ pub struct CharacterQuestLog {
 crate::outside_table_catalog!(
     game_quest_flags,
     game_quest_emote,
+    game_quest_greeting,
     game_quest_acceptance,
     game_quest_no_spillover,
     game_quest_availability,
@@ -1497,6 +1507,19 @@ pub(crate) fn accept_offered_quest(
         }
         _ => accept_deadline(ctx, &tmpl),
     };
+    // Darkshore's QuestAcceptGO_beached_sea tries a fresh copy before the normal
+    // source-item top-up. A full bag is fine if the character already owns one.
+    if let GiverKind::GameObject(entry) = giver {
+        let item = match (entry, quest_entry) {
+            (176190, 4722) | (176196, 4727) | (176191, 4732) => 12289,
+            (176197, 4725) | (176198, 4731) => 12292,
+            (175233, 4723) | (175226, 4728) | (175227, 4730) | (175230, 4733) => 12242,
+            _ => 0,
+        };
+        if item != 0 && tmpl.src_item == item && tmpl.src_item_count <= 1 {
+            let _ = crate::items::request_grant_item(ctx, player_guid, item, 1, None);
+        }
+    }
     apply_accept_effects(
         ctx,
         player_guid,

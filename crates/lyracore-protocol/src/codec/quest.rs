@@ -261,16 +261,23 @@ fn reward_items_with_icon(rewards: &[QuestRewardView]) -> Vec<QuestItemRequireme
         .collect()
 }
 
+#[derive(Default)]
+pub struct QuestListGreeting {
+    pub title: String,
+    pub emote_delay: u32,
+    pub emote: u32,
+}
+
 pub fn build_quest_list(
     giver_guid: u64,
-    greeting: &str,
+    greeting: QuestListGreeting,
     evals: &[GiverQuestEval],
 ) -> SMSG_QUESTGIVER_QUEST_LIST {
     SMSG_QUESTGIVER_QUEST_LIST {
         npc: Guid::new(giver_guid),
-        title: greeting.to_string(),
-        emote_delay: 0,
-        emote: 0,
+        title: greeting.title,
+        emote_delay: greeting.emote_delay,
+        emote: greeting.emote,
         quest_items: quest_menu_items(evals),
     }
 }
@@ -640,7 +647,7 @@ mod tests {
             ev(quest_role::END, false, true, true),
             ev(quest_role::START, false, false, false),
         ];
-        let list = build_quest_list(100, "Greetings", &evals);
+        let list = build_quest_list(100, QuestListGreeting::default(), &evals);
         assert_eq!(list.quest_items.len(), 2);
         assert_eq!(
             list.quest_items[0].quest_icon,

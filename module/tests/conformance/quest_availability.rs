@@ -959,3 +959,105 @@ fn a_quest_keeps_its_starter_when_it_is_the_source_or_a_required_item() {
     accepted(&mut required, FIRST);
     assert!(starter_present(&required));
 }
+
+fn assert_list_greeting(stage: &mut Stage, title: &str, delay: u32, emote: u32) {
+    let replies = request(
+        &mut stage.connection,
+        0x184,
+        stage.giver.to_le_bytes().to_vec(),
+    );
+    let (_, body) = replies.iter().find(|(opcode, _)| *opcode == 0x185).unwrap();
+    let mut header = stage.giver.to_le_bytes().to_vec();
+    header.extend(title.as_bytes());
+    header.push(0);
+    header.extend(delay.to_le_bytes());
+    header.extend(emote.to_le_bytes());
+    header.push(2);
+    assert!(body.starts_with(&header), "{body:?}");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn quest_lists_prefer_the_givers_greeting_to_the_first_gossip_broadcast() {
+    let mut stage = stage("quest-list-greeting");
+    offer(&stage, FIRST, 1, 1);
+    offer(&stage, SECOND, 1, 1);
+    assert_list_greeting(&mut stage, "", 0, 0);
+    stage.shard.insert_row(
+        "game_gossip_menu",
+        &[("entry", &SCENARIO_QUESTGIVER_ENTRY), ("text_id", &FIRST)],
+    );
+    stage.shard.insert_row(
+        "game_npc_text_slot",
+        &[
+            ("id", &FIRST),
+            ("text_id", &FIRST),
+            ("slot_index", &0),
+            ("text_male", &"Welcome"),
+            ("emote_delay_1", &300),
+            ("emote_id_1", &5),
+        ],
+    );
+    assert_list_greeting(&mut stage, "Welcome", 300, 5);
+    for (object, title) in [(true, "Object"), (false, "Hello $c")] {
+        let id = lyracore_shared::quest::greeting_id(SCENARIO_QUESTGIVER_ENTRY, object);
+        stage.shard.insert_row(
+            "game_quest_greeting",
+            &[
+                ("id", &id),
+                ("title", &title),
+                ("emote_delay", &250),
+                ("emote", &1),
+            ],
+        );
+    }
+    assert_list_greeting(&mut stage, "Hello $c", 250, 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn each_beached_object_grants_one_fresh_copy_even_when_the_source_item_is_owned() {
+    let mut stage = stage("quest-beached-source");
+    stage.shard.insert_row(
+        "game_item_template",
+        &[("entry", &12289), ("max_stack", &1)],
+    );
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {}",
+        stage.guid
+    ));
+    for (entry, quest, copies) in [(176190u32, 4722, 1), (176196, 4727, 2), (176191, 4732, 2)] {
+        if quest == 4732 {
+            // The two existing copies satisfy the source requirement even with a full backpack.
+            for slot in 25..39 {
+                grant(&stage.shard, stage.guid, FIXTURE_BLADE, 1, slot);
+            }
+        }
+        offer(&stage, quest, 1, 1);
+        require(&stage, quest, "src_item = 12289, src_item_count = 1");
+        stage.shard.insert_row(
+            "game_gameobject_template",
+            &[("entry", &entry), ("type_id", &2), ("display_id", &1)],
+        );
+        stage.shard.assert_call(
+            "debug_spawn_gameobject_at_feet",
+            &[&stage.guid.to_string(), &entry.to_string(), "1"],
+        );
+        stage.shard.insert_row(
+            "game_gameobject_quest",
+            &[
+                ("id", &entry),
+                ("go_entry", &entry),
+                ("quest_entry", &quest),
+                ("role", &0),
+            ],
+        );
+        stage.giver = lyracore_package_delta::packed_gameobject_spawn_guid(entry);
+        accepted(&mut stage, quest);
+        let items = stage.shard.query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {} AND entry = 12289",
+            stage.guid
+        ));
+        assert_eq!(items.len(), copies);
+    }
+}

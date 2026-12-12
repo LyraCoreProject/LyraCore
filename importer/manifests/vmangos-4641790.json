@@ -3012,6 +3012,26 @@
         }
       ]
     },
+    "quest_greeting": {
+      "columns": {
+        "integer": [
+          "emote_delay",
+          "emote_id",
+          "entry",
+          "type"
+        ],
+        "text": [
+          "content_default"
+        ]
+      },
+      "locked_rows": 204,
+      "values": {
+        "type": [
+          0,
+          1
+        ]
+      }
+    },
     "quest_start_scripts": {
       "columns": {
         "integer": [

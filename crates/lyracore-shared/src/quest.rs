@@ -1,5 +1,10 @@
 use crate::race_class::{mask_admits, ZeroMask};
 
+/// quest_greeting uses separate entry spaces for creatures (0) and gameobjects (1).
+pub fn greeting_id(entry: u32, gameobject: bool) -> u64 {
+    (u64::from(entry) << 1) | u64::from(gameobject)
+}
+
 // game_group_event kind 9 is retired; quest sharing uses 10, 11 and 14.
 pub mod share_event_kind {
     pub const QUEST_SHARE: u8 = 10;

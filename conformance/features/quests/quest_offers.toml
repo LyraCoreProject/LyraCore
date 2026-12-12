@@ -9,6 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_area_condition", "quest_offers"]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/quest_availability.rs", function = "each_beached_object_grants_one_fresh_copy_even_when_the_source_item_is_owned", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "quest_lists_prefer_the_givers_greeting_to_the_first_gossip_broadcast", rung = "durable_module" },
+    { path = "importer/src/world_import_quests_tests.rs", function = "quest_greetings_distinguish_local_creatures_and_objects_with_the_same_entry", rung = "unit" },
     { path = "module/tests/conformance/quest_availability.rs", function = "an_empty_giver_replies_but_a_missing_giver_is_silent", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "quest_queries_resolve_the_giver_in_the_characters_instance_without_a_range_check", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "only_a_successful_accept_consumes_the_selected_starter", rung = "durable_module" },
@@ -73,13 +76,7 @@ symbol = "quest_detail_view"
 evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:234 and src/game/Server/Packets/Quest.cpp:584-637 QuestQueryResponse::AppendBodyTo."
 
 [[known_gaps]]
-description = "Accepting another Beached quest requiring the same item does not grant a fresh copy when the player already owns one and has room."
-path = "module/src/quest.rs"
-symbol = "apply_accept_effects"
-evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp:944-968 go_beached_quest. vmangos Player.cpp:12884,12916 runs the callback before source-item top-up. LyraCore daa2fe6e9 request_missing_items only tops up to one for 12289, 12292 or 12242."
-
-[[known_gaps]]
-description = "Quest lists always say 'Greetings.' with no emote. vmangos sends the giver's localized greeting, emote and delay when configured, otherwise the supplied fallback. Creature 823 has a custom greeting and emote 1."
+description = "Quest lists use default-language greetings and quest titles for every session. The Reference Server selects available translations for the session locale."
 path = "module/src/native/quest.rs"
-symbol = "menu"
-evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:254 QuestGiverQuestList::AppendBodyTo looks up quest_greeting by entry and giver type. module/src/native/quest.rs:343 menu passes a constant title and crates/lyracore-protocol/src/codec/quest.rs:264 build_quest_list writes both emote fields as zero."
+symbol = "list_greeting"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:254-296 QuestGiverQuestList::AppendBodyTo. The pinned quest_greeting row for creature 823 includes translations. greeting_rows imports content_default only."

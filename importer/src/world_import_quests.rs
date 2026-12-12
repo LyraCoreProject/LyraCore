@@ -14,6 +14,35 @@ use super::{
     QuestEtl, WorldImportArgs,
 };
 
+pub(super) fn greeting_rows(
+    dump: &(impl TableRows + ?Sized),
+    (creatures, gameobjects): (&HashSet<u64>, &HashSet<u64>),
+) -> Result<Vec<Row>> {
+    let mut greetings = Vec::new();
+    let columns = [
+        "entry",
+        "type",
+        "content_default",
+        "emote_delay",
+        "emote_id",
+    ];
+    for row in dump.columns("quest_greeting", &columns)?.iter() {
+        let entry = row.number::<u32>("entry")?;
+        let gameobject = row.number::<u8>("type")? == 1;
+        let givers = if gameobject { gameobjects } else { creatures };
+        if givers.contains(&u64::from(entry)) {
+            greetings.push(
+                Row::new()
+                    .with("id", lyracore_shared::quest::greeting_id(entry, gameobject))
+                    .with("title", row.text("content_default")?)
+                    .with("emote_delay", row.number::<u32>("emote_delay")?)
+                    .with("emote", row.number::<u32>("emote_id")?),
+            );
+        }
+    }
+    Ok(greetings)
+}
+
 #[derive(Clone, Copy)]
 struct QuestLink {
     prev: i64,

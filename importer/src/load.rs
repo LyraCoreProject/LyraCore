@@ -1174,6 +1174,7 @@ mod tests {
         ("quests", "game_quest_cast_objective"),
         ("quests", "game_quest_emote"),
         ("quests", "game_quest_flags"),
+        ("quests", "game_quest_greeting"),
         ("quests", "game_quest_no_spillover"),
         ("quests", "game_quest_objective"),
         ("quests", "game_quest_prerequisite"),
