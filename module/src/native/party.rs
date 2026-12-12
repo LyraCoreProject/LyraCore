@@ -11,10 +11,13 @@ use lyracore_protocol::{
 use lyracore_shared::group::{self, event_kind, GroupRefusal, RosterPayload};
 use spacetimedb::{log, ConnectionId, ReducerContext, SpacetimeType};
 
-use super::{game_native_world_connection, NativeWorldConnection, Rollback, Unhandled};
+use super::{
+    character::player_name, game_native_world_connection, NativeWorldConnection, Rollback,
+    Unhandled,
+};
 use crate::{
     game_world_entity,
-    group::{GroupAction, GroupOpError, Plane},
+    group::{game_group_invite, GroupAction, GroupOpError, Plane},
 };
 
 #[derive(SpacetimeType, Default, Clone)]
@@ -43,6 +46,7 @@ impl BroadcastCooldowns {
 pub(super) enum CommandReply {
     Silent,
     Invite(String),
+    Uninvite(String),
     Leave(String),
     Convert,
 }
@@ -51,14 +55,23 @@ impl CommandReply {
     pub(super) fn packet(&self, result: PartyResult) -> Option<ServerOpcodeMessage> {
         let (operation, member) = match self {
             Self::Silent => return None,
+            Self::Invite(_)
+                if matches!(result, PartyResult::NotLeader | PartyResult::GroupFull) =>
+            {
+                (PartyOperation::Invite, String::new())
+            }
             Self::Invite(name) => (PartyOperation::Invite, name.clone()),
-            Self::Leave(name) if result != PartyResult::Success => {
+            Self::Leave(name) => (PartyOperation::Leave, name.clone()),
+            Self::Uninvite(name) if result == PartyResult::TargetNotInGroup => {
                 (PartyOperation::Leave, name.clone())
+            }
+            Self::Uninvite(_) if result != PartyResult::Success => {
+                (PartyOperation::Leave, String::new())
             }
             Self::Convert if result == PartyResult::Success => {
                 (PartyOperation::Invite, String::new())
             }
-            Self::Leave(_) | Self::Convert => return None,
+            Self::Uninvite(_) | Self::Convert => return None,
         };
         Some(ServerOpcodeMessage::SMSG_PARTY_COMMAND_RESULT(Box::new(
             codec::build_party_command_result(operation, member, result),
@@ -76,6 +89,7 @@ impl CommandReply {
             GroupOpError::Refused(R::NotLeader) => PartyResult::NotLeader,
             GroupOpError::Refused(R::NotInGroup) => PartyResult::NotInGroup,
             GroupOpError::Refused(R::TargetNotInGroup) => PartyResult::TargetNotInGroup,
+            GroupOpError::Refused(R::IgnoringYou) => PartyResult::IgnoringYou,
             GroupOpError::Refused(R::WrongFaction) => PartyResult::PlayerWrongFaction,
             GroupOpError::Refused(
                 R::ActorUnavailable
@@ -212,7 +226,7 @@ pub(super) fn receive(
     if matches!(action, A::RaidConvert) {
         send_success()?;
     }
-    if let Err(error) = crate::group::apply_action(ctx, Plane::Shard, guid, action) {
+    if let Err(error) = apply_command(ctx, Plane::Shard, guid, action) {
         if ignore_refusal && matches!(error, GroupOpError::Refused(_)) {
             return Ok(());
         }
@@ -226,6 +240,34 @@ pub(super) fn receive(
         send_success()?;
     }
     Ok(())
+}
+
+pub(crate) fn ignores_inviter(
+    ctx: &ReducerContext,
+    plane: Plane,
+    target: u64,
+    inviter: u64,
+) -> bool {
+    match plane {
+        Plane::Shard => super::chat::ignores(ctx, target, inviter),
+        Plane::RealmShard => super::realm_guild::invitee_by_guid(ctx, inviter, target)
+            .is_some_and(|player| player.ignores_actor),
+    }
+}
+
+pub(super) fn apply_command(
+    ctx: &ReducerContext,
+    plane: Plane,
+    guid: u64,
+    action: GroupAction,
+) -> Result<(), GroupOpError> {
+    // Deliver leave success before the roster clear, including on World Shards where
+    // the command answer and the roster report can arrive independently.
+    if matches!(action, GroupAction::Leave { .. }) && crate::group::group_of(ctx, guid).is_some() {
+        let name = super::realm_party::name(ctx, guid).ok_or(GroupRefusal::ActorUnavailable)?;
+        crate::group::push_event(ctx, guid, event_kind::LEAVE_SUCCESS, 0, name);
+    }
+    crate::group::apply_action(ctx, plane, guid, action)
 }
 
 /// vmangos judges an uninvite against the Battleground Raid; leave and convert get no answer.
@@ -246,7 +288,7 @@ fn refuse_in_battleground(
             }
             let mates = crate::battleground::raid_mates(ctx, guid).unwrap_or_default();
             if !mates.into_iter().any(is_named) {
-                let reply = CommandReply::Leave(request.name.clone());
+                let reply = CommandReply::Uninvite(request.name.clone());
                 if let Some(packet) = reply.packet(PartyResult::TargetNotInGroup) {
                     super::send(ctx, connection, packet, false)?;
                 }
@@ -259,7 +301,9 @@ fn refuse_in_battleground(
     if crate::battleground::leads_raid(ctx, guid) {
         let (opcode, body) = codec::build_battleground_uninvite_refusal();
         super::send_raw(ctx, connection, opcode, body, false);
-    } else if let Some(packet) = CommandReply::Leave(String::new()).packet(PartyResult::NotLeader) {
+    } else if let Some(packet) =
+        CommandReply::Uninvite(String::new()).packet(PartyResult::NotLeader)
+    {
         super::send(ctx, connection, packet, false)?;
     }
     Ok(())
@@ -275,8 +319,11 @@ pub(super) fn command(
     use PartyRequest as P;
     let command = match request {
         P::Invite(request) => {
-            let reply = CommandReply::Invite(request.name.clone());
-            let target = named_character(ctx, &request.name)
+            let name = player_name(&request.name);
+            let reply = CommandReply::Invite(name.clone().unwrap_or_else(|| request.name.clone()));
+            let target = name
+                .as_deref()
+                .and_then(|name| named_character(ctx, name))
                 .ok_or_else(|| reply.refused(GroupRefusal::NoSuchPlayer.into()))?;
             (A::Invite(target), reply)
         }
@@ -286,12 +333,30 @@ pub(super) fn command(
             A::Leave {
                 cause: group::leave_cause::LEFT,
             },
-            CommandReply::Leave(String::new()),
+            CommandReply::Silent,
         ),
         P::Uninvite(request) => {
-            let reply = CommandReply::Leave(request.name.clone());
-            let target = named_character(ctx, &request.name)
-                .ok_or_else(|| reply.refused(GroupRefusal::NoSuchPlayer.into()))?;
+            let (Some(name), Some(own)) = (
+                player_name(&request.name),
+                crate::group::group_of(ctx, guid),
+            ) else {
+                return Ok(None);
+            };
+            let target = named_member(ctx, guid, &name).or_else(|| {
+                named_character(ctx, &name).filter(|target| {
+                    ctx.db
+                        .game_group_invite()
+                        .by_target()
+                        .filter(*target)
+                        .any(|invite| invite.group_id == own.group_id)
+                })
+            });
+            if target == Some(guid) {
+                return Ok(None);
+            }
+            let reply = CommandReply::Uninvite(name);
+            let target =
+                target.ok_or_else(|| reply.refused(GroupRefusal::TargetNotInGroup.into()))?;
             (A::Uninvite(target), reply)
         }
         P::UninviteGuid(request) => {
@@ -300,7 +365,7 @@ pub(super) fn command(
             }
             (
                 A::Uninvite(request.guid.guid()),
-                CommandReply::Leave(String::new()),
+                CommandReply::Uninvite(String::new()),
             )
         }
         P::LootMethod(request) => (
@@ -542,12 +607,21 @@ pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64,
         event_kind::SET_LEADER => Some(S::SMSG_GROUP_SET_LEADER(Box::new(
             codec::build_group_set_leader(name()),
         ))),
-        event_kind::DESTROYED => {
-            super::member_stats::stop(ctx, owner.connection_id);
-            Some(S::SMSG_GROUP_DESTROYED)
+        event_kind::LEAVE_SUCCESS => {
+            CommandReply::Leave(payload.to_owned()).packet(PartyResult::Success)
         }
-        event_kind::UNINVITED => Some(S::SMSG_GROUP_UNINVITE),
-        event_kind::LIST => {
+        event_kind::ACCEPT_FULL => {
+            CommandReply::Invite(String::new()).packet(PartyResult::GroupFull)
+        }
+        event_kind::DESTROYED => {
+            if shows_own_group(ctx, guid) {
+                super::member_stats::stop(ctx, owner.connection_id);
+                let (opcode, body) = codec::build_group_list_empty();
+                super::send_raw(ctx, owner.connection_id, opcode, body, false);
+            }
+            return;
+        }
+        event_kind::INITIAL_ROSTER | event_kind::LIST => {
             if let Some(roster) =
                 RosterPayload::decode(payload).filter(|_| shows_own_group(ctx, guid))
             {
@@ -613,6 +687,46 @@ mod tests {
             reply.refused(GroupRefusal::AlreadyInGroup.into()),
             Rollback::Refusal { replies, .. } if replies == [expected]
         ));
+    }
+
+    #[test]
+    fn invite_refusals_name_only_the_player_specific_errors() {
+        let reply = CommandReply::Invite("Guest".into());
+        for (reason, member, code) in [
+            (GroupRefusal::IgnoringYou, "Guest", 8u32),
+            (GroupRefusal::WrongFaction, "Guest", 7),
+            (GroupRefusal::NotLeader, "", 6),
+            (GroupRefusal::GroupFull, "", 3),
+        ] {
+            let Rollback::Refusal { replies, .. } = reply.refused(reason.into()) else {
+                panic!("expected a refusal");
+            };
+            assert_eq!(replies.len(), 1);
+            assert_eq!(replies[0].opcode, 0x007f);
+            assert_eq!(
+                replies[0].body,
+                [
+                    0u32.to_le_bytes().as_slice(),
+                    member.as_bytes(),
+                    &[0],
+                    &code.to_le_bytes()
+                ]
+                .concat()
+            );
+        }
+    }
+
+    #[test]
+    fn successful_leave_names_the_leaver_and_uninvite_is_silent() {
+        let packet = CommandReply::Leave("Guest".into())
+            .packet(PartyResult::Success)
+            .unwrap();
+        let packet = lyracore_protocol::world::encode(&packet).unwrap();
+        assert_eq!(packet.opcode, 0x007f);
+        assert_eq!(packet.body, b"\x02\0\0\0Guest\0\0\0\0\0");
+        assert!(CommandReply::Uninvite("Guest".into())
+            .packet(PartyResult::Success)
+            .is_none());
     }
 
     #[test]

@@ -11,6 +11,7 @@ const GAMMA: u64 = 9_902;
 const CMSG_GROUP_INVITE: u32 = 0x6e;
 const CMSG_GROUP_ACCEPT: u32 = 0x72;
 const CMSG_GROUP_UNINVITE: u32 = 0x75;
+const CMSG_GROUP_DISBAND: u32 = 0x7b;
 const PARTY: u8 = 1;
 const GUILD: u8 = 3;
 const COMMON: u32 = 7;
@@ -553,4 +554,34 @@ fn a_meeting_stone_leave_the_realm_shard_cannot_run_leaves_the_seeker_queued() {
     stone("1", 0);
     realm.settled_as(ALPHA, &["accepted"]);
     assert_eq!(seekers(), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_realm_leave_acknowledges_the_leaver_before_clearing_both_rosters() {
+    use lyracore_shared::group::event_kind;
+    let realm = Realm::start("party-leave");
+    realm.grouped();
+    realm.call(
+        &realm.second,
+        "debug_party_command",
+        &[&BETA.to_string(), &CMSG_GROUP_DISBAND.to_string(), "[]"],
+    );
+    realm.settled_as(BETA, &["accepted"]);
+    let mut events = realm.shard.query_database_rows(
+        &realm.realm,
+        &format!(
+            "SELECT id, kind, recipient_guid, payload FROM game_group_event WHERE kind = {} OR kind = {}",
+            event_kind::LEAVE_SUCCESS, event_kind::DESTROYED
+        ),
+    );
+    events.sort_by_key(|row| row["id"].parse::<u64>().unwrap());
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0]["kind"], event_kind::LEAVE_SUCCESS.to_string());
+    assert_eq!(events[0]["recipient_guid"], BETA.to_string());
+    assert_eq!(events[0]["payload"], "Beta");
+    for (row, guid) in events[1..].iter().zip([BETA, ALPHA]) {
+        assert_eq!(row["kind"], event_kind::DESTROYED.to_string());
+        assert_eq!(row["recipient_guid"], guid.to_string());
+    }
 }

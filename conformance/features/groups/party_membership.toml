@@ -3,7 +3,7 @@ id = "party_membership"
 system = "groups"
 scope = "Characters can invite, join, decline, remove and leave a party."
 requests = ["0x006E", "0x0072", "0x0073", "0x0070", "0x0075", "0x0076", "0x007B"]
-replies = []
+replies = ["0x006F", "0x0074", "0x007D", "0x007F"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["party_membership"]
@@ -13,6 +13,12 @@ tests = [
     { path = "module/tests/group_roster_revision.rs", function = "outstanding_invites_follow_the_party_when_leadership_changes", rung = "durable_module" },
     { path = "module/tests/group_roster_revision.rs", function = "a_solo_invitation_reserves_both_players_until_answered", rung = "durable_module" },
     { path = "module/tests/group_uninvite.rs", function = "disband_cancels_only_invitations_to_that_party", rung = "durable_module" },
+    { path = "module/src/native/party.rs", function = "invite_refusals_name_only_the_player_specific_errors", rung = "unit" },
+    { path = "module/src/native/party.rs", function = "successful_leave_names_the_leaver_and_uninvite_is_silent", rung = "unit" },
+    { path = "module/tests/group_roster_revision.rs", function = "an_ignore_blocks_the_invite_before_membership_is_disclosed", rung = "durable_module" },
+    { path = "module/tests/group_roster_revision.rs", function = "accepting_after_the_last_slot_fills_consumes_only_the_invite", rung = "durable_module" },
+    { path = "module/tests/group_roster_revision.rs", function = "the_leader_sees_the_initial_roster_then_members_in_join_order", rung = "durable_module" },
+    { path = "module/tests/peer_party.rs", function = "a_realm_leave_acknowledges_the_leaver_before_clearing_both_rosters", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -43,52 +49,10 @@ symbol = "leave"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "The first accepted invite gives the leader one SMSG_GROUP_LIST with the new member. vmangos first sends the leader a list with no members, then the list with the member."
-path = "module/src/group.rs"
-symbol = "JoinPlan::apply"
-evidence = "party_membership step second_accepts, party_leadership step accept; vmangos d9173eca src/game/Group/Group.cpp:161 Group::Create (calls AddMember, which calls SendUpdate)"
-
-[[known_gaps]]
-description = "A removed member, and every member of a dissolved party, gets SMSG_GROUP_DESTROYED (plus SMSG_GROUP_UNINVITE on a removal) and no empty list. vmangos sends them an empty SMSG_GROUP_LIST and neither of the other two."
-path = "module/src/group.rs"
-symbol = "remove_member"
-evidence = "party_membership steps remove_by_name, remove_by_guid and second_leaves; vmangos d9173eca src/game/Group/Group.cpp:430 Group::RemoveMember (empty list at :498, Disband with hideDestroy at :524)"
-
-[[known_gaps]]
-description = "A successful leave is not answered. vmangos sends the leaver SMSG_PARTY_COMMAND_RESULT with operation leave, their own name and result 0."
-path = "module/src/native/party.rs"
-symbol = "CommandReply::packet"
-evidence = "party_membership step second_leaves, party_status step leave; vmangos d9173eca src/game/Handlers/GroupHandler.cpp:318 WorldSession::HandleGroupDisbandOpcode"
-
-[[known_gaps]]
-description = "When the third member joins or rejoins, the leader sees that member before the second member in SMSG_GROUP_LIST. The Golden Trace lists them in join order."
-path = "module/src/group.rs"
-symbol = "members_of"
-evidence = "party_membership steps third_accepts and third_rejoins, packet 125, members.0 and members.1 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Group/Group.cpp:1344 Group::SendUpdate."
-
-[[known_gaps]]
-description = "A same-faction player can invite a Character who ignores them. vmangos returns ERR_IGNORING_YOU_S and sends no party invitation."
-path = "module/src/group.rs"
-symbol = "invite_core_on"
-evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:83-88 WorldSession::HandleGroupInviteOpcode."
-
-[[known_gaps]]
-description = "If the last slot fills before acceptance, the Module silently leaves the invitation pending and the invitee can try again when a slot opens. vmangos consumes the invitation and replies ERR_GROUP_FULL."
-path = "module/src/group.rs"
-symbol = "accept_invite_on"
-evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:153-177 WorldSession::HandleGroupAcceptOpcode. See also module/src/group.rs:1170-1184 plan_join and module/src/native/party.rs:273 command."
-
-[[known_gaps]]
 description = "The Realm Shard resends an unexpired party invitation when the invitee logs back in after logout. vmangos removes the invitation on logout."
 path = "module/src/native/realm_party.rs"
 symbol = "record_presence"
 evidence = "vmangos d9173eca src/game/Server/WorldSession.cpp:805-813 WorldSession::LogoutPlayer and Objects/Player.cpp:2945-2964 Player::UninviteFromGroup."
-
-[[known_gaps]]
-description = "On a Realm Shard an invitee cannot join an existing party while the inviter is offline. vmangos accepts the outstanding invitation if the party has room, even if the leader has logged out."
-path = "module/src/native/realm_party.rs"
-symbol = "group_command"
-evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:166-195 WorldSession::HandleGroupAcceptOpcode and Server/WorldSession.cpp:808-813 WorldSession::LogoutPlayer."
 
 [[known_gaps]]
 description = "The Module sweeps unanswered party invitations older than two minutes. With both players online and the party unchanged, vmangos retains the invitation and still allows acceptance."
