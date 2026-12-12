@@ -34,6 +34,120 @@
       "data": []
     },
     {
+      "scenario": "bag_management",
+      "behavior": "bag_management",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "51520908b4a66927bd320bf3530ca26d7d42592489019424f49e80f0e3ba7cf1",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "checkpoint": "equip_bag",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_1"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "move",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_1"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "split",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_1"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "split",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_51"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "split",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_9"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "checkpoint": "take_out",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_1"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "checkpoint": "move",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_16"
+          ]
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "bank_slot_purchase",
       "behavior": "bank_slot_purchase",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

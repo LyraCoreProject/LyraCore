@@ -3,11 +3,16 @@ id = "bag_management"
 system = "inventory"
 scope = "A Character can equip, move, split and destroy items across bags and equipment."
 requests = ["0x010A", "0x010B", "0x010C", "0x010D", "0x010E", "0x010F", "0x0111", "0x0106", "0x0107", "0x0110"]
-replies = []
+replies = ["0x0113"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["bag_management"]
 prerequisites = []
+
+[[tests]]
+path = "module/tests/inventory_protocol.rs"
+function = "armor_stays_on_in_combat_and_a_shield_comes_off"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/conformance/buy_in_slot.rs"
@@ -223,12 +228,6 @@ symbol = "MAX_BAG_POSITIONS"
 evidence = "Read-only query on the pinned World Source: item_template rows of class 1 or 11 at the highest patch of at most 10 per entry, container_slots above 32: 1 (21195); no column of any table that names an item or a reward item holds 21195."
 
 [[known_gaps]]
-description = "A move, swap, autostore or unequip out of an equipment or bag slot skips vmangos Player::CanUnequipItem: in combat it unequips gear and bags other than a weapon, projectile, shield, holdable or relic (EQUIP_ERR_NOT_IN_COMBAT), and it unequips the main hand while disarmed (EQUIP_ERR_NOT_WHILE_DISARMED). The World Source has 7667 templates of inventory types 1 to 28 other than shields, holdables, relics and ammunition, of no weapon or projectile class; 122 of them are bags."
-path = "module/src/items/inventory.rs"
-symbol = "apply_item_move"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9791-L9840"
-
-[[known_gaps]]
 description = "An autostore, unequip or auto-bank never tops up a partial stack offered in an open trade; it takes another slot where vmangos merges into the offered stack, and the trade then carries the larger stack."
 path = "module/src/items/inventory.rs"
 symbol = "store_item"
@@ -348,7 +347,13 @@ symbol = "reconcile"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789, 28809 and 28823; src/scripts/spells/spell_paladin.cpp handles 28775, which module/src/spell/cast/judgement.rs follows."
 
 [[known_gaps]]
-description = "LyraCore never sends SMSG_OPEN_CONTAINER, which vmangos sends when a bag is equipped."
-path = "module/src/native/inventory.rs"
-symbol = "receive"
-evidence = "bag_management step equip_bag; vmangos d9173eca src/game/Objects/Player.cpp:11552 Player::SendOpenContainer"
+description = "Item GUID high words are 0x40008000 here and 0x40000000 in vmangos. The GUID allocator reserves bit 47 for its format."
+path = "module/src/items/guids.rs"
+symbol = "allocate_item_guids"
+evidence = "bag_management equip_bag, split, take_out and move, SMSG_UPDATE_OBJECT exact_field on fields 1, 9 and 51. vmangos d9173eca Item.cpp Item::Create."
+
+[[known_gaps]]
+description = "Moving starter food 117 shows no spell charge in tier 1. The Golden Trace shows -1. The transaction fixture omits spellcharges_1."
+path = "conformance/support/transaction_world.rs"
+symbol = "STATEMENTS"
+evidence = "bag_management move, SMSG_UPDATE_OBJECT field_shape on field 16. vmangos d9173eca Item.cpp Item::Create copies template charges. World Source snapshot 464179081673cfd240f7ffe7f0daf96bca0b5a70."

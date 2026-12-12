@@ -3,7 +3,9 @@ use lyracore_protocol::{
     messages::vanilla::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
         SpellCastTargets_SpellCastTargetFlags_Item as ItemTarget, CMSG_WRAP_ITEM,
+        SMSG_OPEN_CONTAINER,
     },
+    messages::Guid,
     world::Packet,
 };
 use lyracore_shared::item::ItemRefusal;
@@ -11,7 +13,7 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player, Rollback, Unhandled};
 use crate::items::{item_in_slot, ItemPush, ItemUseTarget};
-use crate::{game_item_template, game_spell, ItemInstance};
+use crate::{game_item_instance, game_item_template, game_spell, ItemInstance};
 
 const SPELL_ATTR_COOLDOWN_ON_EVENT: u32 = 0x02000000;
 
@@ -273,6 +275,18 @@ pub(crate) fn item_changed(
                 if old.slot == row.slot {
                     slot(ctx, row.owner_guid, row.slot, &view, &mut packets);
                 }
+            } else if old.slot != row.slot {
+                // vmangos sends the create block again when `Player::RemoveItem` takes an Item
+                // out of its slot, and again when the next slot gets it.
+                let removed = codec::ItemInstanceView {
+                    contained_guid: Some(0),
+                    ..view.clone()
+                };
+                create_item(&removed, &mut packets);
+                create_item(&view, &mut packets);
+            } else if old.stack_count != row.stack_count {
+                // `Player::SplitItem`, `_StoreItem` and `DestroyItemCount` do so for a new count.
+                create_item(&view, &mut packets);
             }
             if old.slot != row.slot {
                 clear_slot(ctx, old, &mut packets);
@@ -303,8 +317,8 @@ pub(crate) fn item_changed(
             if old.stack_count != row.stack_count || old.durability != row.durability {
                 packets.push(update(codec::build_item_values(
                     row.guid,
-                    row.stack_count,
-                    row.durability,
+                    (old.stack_count != row.stack_count).then_some(row.stack_count),
+                    (old.durability != row.durability).then_some(row.durability),
                 )));
             }
             if let Some(push) = push.filter(|_| old.slot == row.slot) {
@@ -501,7 +515,28 @@ pub(super) fn receive(
                 slots[1].ok_or(ItemRefusal::WrongSlot)?,
             ),
             ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(_) => {
-                crate::items::apply_equip_item(ctx, guid, source)
+                crate::items::apply_equip_item(ctx, guid, source)?;
+                // vmangos `HandleAutoEquipItemOpcode` opens the bag it has just equipped.
+                if let Some(slot) = ctx
+                    .db
+                    .game_item_instance()
+                    .guid()
+                    .find(item_guids[0])
+                    .map(|item| item.slot)
+                {
+                    if crate::items::is_equipped_bag_slot(slot) {
+                        super::send(
+                            ctx,
+                            connection,
+                            ServerOpcodeMessage::SMSG_OPEN_CONTAINER(SMSG_OPEN_CONTAINER {
+                                guid: Guid::new(item_guids[0]),
+                            }),
+                            false,
+                        )
+                        .map_err(|_| ItemRefusal::Internal)?;
+                    }
+                }
+                Ok(())
             }
             ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => {
                 if !crate::items::apply_autostore_item(ctx, guid, source, c.destination_bag)? {

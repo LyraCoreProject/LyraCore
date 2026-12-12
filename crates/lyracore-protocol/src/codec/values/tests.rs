@@ -77,7 +77,10 @@ fn every_values_builder_serializes_without_the_object_type_bit() {
             )
             .unwrap(),
         ),
-        ("item", build_item_values(0x4000_0000_0000_0001, 5, 70)),
+        (
+            "item",
+            build_item_values(0x4000_0000_0000_0001, Some(5), Some(70)),
+        ),
         (
             "item_enchantment",
             build_item_enchantment_values(0x4000_0000_0000_0001, 823),
@@ -421,7 +424,7 @@ fn player_xp_values_leaves_an_unchanged_next_level_unset() {
 
 #[test]
 fn item_values_clamps_zero_stack_count_to_one_and_carries_durability() {
-    let update = sent_raw(&build_item_values(1, 0, 15));
+    let update = sent_raw(&build_item_values(1, Some(0), Some(15)));
     assert_eq!(
         update.field(idx::ITEM_STACK_COUNT),
         Some(1),
@@ -430,7 +433,7 @@ fn item_values_clamps_zero_stack_count_to_one_and_carries_durability() {
     assert_eq!(update.field(idx::ITEM_DURABILITY), Some(15));
     assert_eq!(update.field(idx::OBJECT_TYPE), None);
     assert_eq!(
-        sent_raw(&build_item_values(1, 5, 15)).field(idx::ITEM_STACK_COUNT),
+        sent_raw(&build_item_values(1, Some(5), Some(15))).field(idx::ITEM_STACK_COUNT),
         Some(5)
     );
 }

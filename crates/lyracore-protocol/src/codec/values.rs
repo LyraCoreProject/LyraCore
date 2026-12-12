@@ -620,11 +620,19 @@ pub(super) fn set_visible_item(fields: &mut UpdateMaskValues, field: u16, item: 
         .set_u32(field + 11, 0);
 }
 
-pub fn build_item_values(guid: u64, stack_count: u32, durability: u32) -> (u16, Vec<u8>) {
+/// Only the changed values are `Some`.
+pub fn build_item_values(
+    guid: u64,
+    stack_count: Option<u32>,
+    durability: Option<u32>,
+) -> (u16, Vec<u8>) {
     values(guid, |fields| {
-        fields
-            .set_u32(idx::ITEM_STACK_COUNT, stack_count.max(1))
-            .set_u32(idx::ITEM_DURABILITY, durability);
+        if let Some(stack_count) = stack_count {
+            fields.set_u32(idx::ITEM_STACK_COUNT, stack_count.max(1));
+        }
+        if let Some(durability) = durability {
+            fields.set_u32(idx::ITEM_DURABILITY, durability);
+        }
     })
 }
 
