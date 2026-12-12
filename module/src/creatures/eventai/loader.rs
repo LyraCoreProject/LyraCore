@@ -1411,10 +1411,10 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 let (entry, radius) = params
                     .split_once('.')
                     .ok_or("missing relay search radius")?;
-                InstructionTarget::NearbyRelaySource {
+                InstructionTarget::NearbyRelaySource(super::relay::RelayNearby {
                     entry: nonzero_u32(entry, "relay source entry")?,
-                    radius: nonzero_u32(radius, "relay search radius")?,
-                }
+                    radius_yd: nonzero_u32(radius, "relay search radius")?,
+                })
             } else {
                 parse_target(target)?
             };

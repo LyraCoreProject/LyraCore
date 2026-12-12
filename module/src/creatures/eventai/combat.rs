@@ -556,7 +556,10 @@ pub(super) fn target<W: EventAiWorld>(
         return Some(SpellCastTarget::CasterArea);
     }
     let target_guid = match target_policy {
-        InstructionTarget::NearbyRelaySource { entry, radius } => {
+        InstructionTarget::NearbyRelaySource(super::relay::RelayNearby {
+            entry,
+            radius_yd: radius,
+        }) => {
             let radius = radius as f32;
             let mut nearby: Vec<_> = world
                 .eventai_units_near(&creature, radius)
