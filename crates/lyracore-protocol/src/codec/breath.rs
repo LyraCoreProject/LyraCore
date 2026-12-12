@@ -5,20 +5,24 @@ use wow_world_messages::vanilla::{
 };
 
 const DRAIN_SCALE: i32 = -1;
-const FATIGUE_RECOVERY_SCALE: i32 = 10;
+pub const MIRROR_RECOVERY_SCALE: i32 = 10;
 
 fn mirror_timer_start(
     timer: TimerType,
     time_remaining_ms: u32,
     duration_ms: u32,
-    scale: i32,
+    draining: bool,
 ) -> ServerOpcodeMessage {
     ServerOpcodeMessage::SMSG_START_MIRROR_TIMER(Box::new(SMSG_START_MIRROR_TIMER {
         timer,
         time_remaining: time_remaining_ms,
         duration: duration_ms,
         // The binding uses u32 for this signed wire field.
-        scale: scale as u32,
+        scale: if draining {
+            DRAIN_SCALE
+        } else {
+            MIRROR_RECOVERY_SCALE
+        } as u32,
         is_frozen: false,
         id: 0,
     }))
@@ -38,13 +42,12 @@ fn environmental_damage_log(
     }))
 }
 
-pub fn build_breath_timer_start(time_remaining_ms: u32, duration_ms: u32) -> ServerOpcodeMessage {
-    mirror_timer_start(
-        TimerType::Breath,
-        time_remaining_ms,
-        duration_ms,
-        DRAIN_SCALE,
-    )
+pub fn build_breath_timer_start(
+    draining: bool,
+    time_remaining_ms: u32,
+    duration_ms: u32,
+) -> ServerOpcodeMessage {
+    mirror_timer_start(TimerType::Breath, time_remaining_ms, duration_ms, draining)
 }
 
 pub fn build_breath_timer_stop() -> ServerOpcodeMessage {
@@ -62,12 +65,12 @@ pub fn build_fatigue_timer_start(
     time_remaining_ms: u32,
     duration_ms: u32,
 ) -> ServerOpcodeMessage {
-    let scale = if in_deep_water {
-        DRAIN_SCALE
-    } else {
-        FATIGUE_RECOVERY_SCALE
-    };
-    mirror_timer_start(TimerType::Fatigue, time_remaining_ms, duration_ms, scale)
+    mirror_timer_start(
+        TimerType::Fatigue,
+        time_remaining_ms,
+        duration_ms,
+        in_deep_water,
+    )
 }
 
 pub fn build_fatigue_timer_stop() -> ServerOpcodeMessage {
@@ -88,13 +91,23 @@ mod tests {
 
     #[test]
     fn breath_mirror_timer_edges_carry_the_breath_timer() {
-        match build_breath_timer_start(57_000, 60_000) {
+        match build_breath_timer_start(true, 57_000, 60_000) {
             ServerOpcodeMessage::SMSG_START_MIRROR_TIMER(msg) => {
                 assert_eq!(msg.timer, TimerType::Breath);
                 assert_eq!(msg.time_remaining, 57_000);
                 assert_eq!(msg.duration, 60_000);
                 assert_eq!(msg.scale, u32::MAX, "wire bits for signed -1 drain scale");
                 assert!(!msg.is_frozen);
+            }
+            other => panic!("expected SMSG_START_MIRROR_TIMER, got {other}"),
+        }
+
+        match build_breath_timer_start(false, 3_000, 60_000) {
+            ServerOpcodeMessage::SMSG_START_MIRROR_TIMER(msg) => {
+                assert_eq!(msg.timer, TimerType::Breath);
+                assert_eq!(msg.time_remaining, 3_000);
+                assert_eq!(msg.duration, 60_000);
+                assert_eq!(msg.scale, 10);
             }
             other => panic!("expected SMSG_START_MIRROR_TIMER, got {other}"),
         }

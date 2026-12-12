@@ -170,8 +170,9 @@ pub(crate) fn dismount_where_refused(
 
 fn is_submerged_here(ctx: &ReducerContext, entity: &WorldEntity) -> bool {
     let at = crate::world::position(ctx, entity);
-    let level = crate::terrain::liquid_level_at(ctx, entity.map_id, at.x, at.y);
-    crate::terrain::is_submerged(at.z, level, entity.movement_flags)
+    entity.movement_flags & lyracore_shared::movement_flags::SWIMMING != 0
+        && crate::terrain::liquid_level_at(ctx, entity.map_id, at.x, at.y)
+            .is_some_and(|level| at.z + 2.0 < level)
 }
 
 /// Asks no riding skill, as vmangos `Spell::CheckCast`: the mount item's required skill does.

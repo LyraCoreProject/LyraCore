@@ -4,7 +4,6 @@ use crate::combat::EnvironmentalHit;
 use crate::{game_world_entity, world::WorldEntity};
 
 const FULL_AIR_MICROS: i64 = 60_000_000;
-const REFILL_MICROS: i64 = 10_000_000;
 const PULSE_INTERVAL_MICROS: i64 = 2_000_000;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,26 +27,20 @@ fn advance_breath(
     draining: bool,
     elapsed_micros: i64,
 ) -> MirrorTimerAdvance {
-    advance_mirror_timer(
-        remaining_micros,
-        FULL_AIR_MICROS,
-        REFILL_MICROS,
-        draining,
-        elapsed_micros,
-    )
+    advance_mirror_timer(remaining_micros, FULL_AIR_MICROS, draining, elapsed_micros)
 }
 
 pub(crate) fn advance_mirror_timer(
     remaining_micros: i64,
     full_micros: i64,
-    refill_micros: i64,
     draining: bool,
     elapsed_micros: i64,
 ) -> MirrorTimerAdvance {
     let elapsed = elapsed_micros.max(0);
     let remaining = remaining_micros.clamp(0, full_micros);
     if !draining {
-        let restored = elapsed.saturating_mul(full_micros) / refill_micros;
+        let restored =
+            elapsed.saturating_mul(i64::from(lyracore_protocol::codec::MIRROR_RECOVERY_SCALE));
         return MirrorTimerAdvance {
             remaining_micros: remaining.saturating_add(restored).min(full_micros),
             pulse: false,
@@ -133,55 +126,66 @@ pub(crate) fn eligible(entity: &WorldEntity) -> bool {
 }
 
 pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
-    let states = ctx.db.game_breath_state();
-    if let Some(state) = states.entity_guid().find(guid) {
-        states.entity_guid().delete(guid);
-        if state.draining {
-            crate::breath_relay::stop(ctx, guid);
-        }
+    if ctx.db.game_breath_state().entity_guid().delete(guid) {
+        crate::breath_relay::stop(ctx, guid);
     }
 }
 
-pub(crate) fn update_breath_edge(ctx: &ReducerContext, mover: &WorldEntity, submerged: bool) {
+pub(crate) fn update_environment(ctx: &ReducerContext, mover: &WorldEntity) {
+    if !crate::fatigue::feels_fatigue(mover) {
+        return;
+    }
+    let at = crate::world::Position::stored(mover);
+    let Some(liquid) = crate::terrain::liquid_at(ctx, mover.map_id, at) else {
+        clear(ctx, mover.guid);
+        crate::fatigue::clear(ctx, mover.guid);
+        return;
+    };
+    if eligible(mover) {
+        update_breath_edge(
+            ctx,
+            mover.guid,
+            crate::terrain::is_submerged(at.z, Some(liquid.level)),
+        );
+    }
+    let deep = liquid.deep
+        && mover.movement_flags & lyracore_shared::movement_flags::ON_TRANSPORT == 0
+        && !crate::taxi::is_in_flight(ctx, mover.guid);
+    crate::fatigue::update_fatigue_edge(ctx, mover, deep);
+}
+
+fn update_breath_edge(ctx: &ReducerContext, guid: u64, submerged: bool) {
     let states = ctx.db.game_breath_state();
     let now = crate::time::now(ctx);
-    match states.entity_guid().find(mover.guid) {
+    let remaining = match states.entity_guid().find(guid) {
         None if submerged => {
             states.insert(BreathState {
-                entity_guid: mover.guid,
+                entity_guid: guid,
                 remaining_air_micros: FULL_AIR_MICROS,
                 last_evaluated: now,
                 draining: true,
             });
-            crate::breath_relay::start(
-                ctx,
-                mover.guid,
-                (FULL_AIR_MICROS / 1000) as u32,
-                (FULL_AIR_MICROS / 1000) as u32,
-            );
+            FULL_AIR_MICROS
         }
-        None => {}
+        None => return,
         Some(mut state) => {
             if !state.change_submersion(submerged, now) {
                 return;
             }
-            if submerged {
-                crate::breath_relay::start(
-                    ctx,
-                    mover.guid,
-                    (state.remaining_air_micros / 1000) as u32,
-                    (FULL_AIR_MICROS / 1000) as u32,
-                );
-            } else {
-                crate::breath_relay::stop(ctx, mover.guid);
-            }
             if !submerged && state.remaining_air_micros == FULL_AIR_MICROS {
-                states.entity_guid().delete(mover.guid);
-            } else {
-                states.entity_guid().update(state);
+                clear(ctx, guid);
+                return;
             }
+            states.entity_guid().update(state).remaining_air_micros
         }
-    }
+    };
+    crate::breath_relay::start(
+        ctx,
+        guid,
+        submerged,
+        (remaining / 1000) as u32,
+        (FULL_AIR_MICROS / 1000) as u32,
+    );
 }
 
 #[reducer]
@@ -206,27 +210,20 @@ pub fn tick_breath(ctx: &ReducerContext, _schedule: BreathSchedule) {
         }
         let pulse = state.tick(now);
         if !state.draining && state.remaining_air_micros == FULL_AIR_MICROS {
-            states.entity_guid().delete(entity_guid);
+            clear(ctx, entity_guid);
             continue;
         }
         states.entity_guid().update(state);
 
-        if pulse {
-            match crate::combat::deal_environmental_damage(
+        if pulse
+            && crate::combat::deal_environmental_damage(
                 ctx,
                 entity_guid,
                 mirror_timer_damage(entity.max_health, entity.level, ctx.random::<u32>()),
-            ) {
-                EnvironmentalHit::Hurt(lost) => {
-                    crate::breath_relay::drowning_damage(ctx, entity_guid, lost);
-                    crate::combat::wear_for_environmental_damage(ctx, entity_guid, 1);
-                }
-                EnvironmentalHit::Killed(health) => {
-                    crate::breath_relay::drowning_damage(ctx, entity_guid, health);
-                    states.entity_guid().delete(entity_guid);
-                }
-                EnvironmentalHit::Unhurt => {}
-            }
+                crate::breath_relay::drowning_damage,
+            ) == EnvironmentalHit::Hurt
+        {
+            crate::combat::wear_for_environmental_damage(ctx, entity_guid, 1);
         }
     }
 }
@@ -289,12 +286,29 @@ mod tests {
     #[test]
     fn refill_clears_pulse_time_and_clamps_to_full() {
         let refill = advance_breath(0, false, 3_000_000);
+        assert_eq!(refill.remaining_micros, 30_000_000);
         assert!(!refill.pulse);
         assert_eq!(refill.carry_micros, 0);
         assert_eq!(
             advance_breath(54_000_000, false, 2_000_000).remaining_micros,
             FULL_AIR_MICROS
         );
+    }
+
+    #[test]
+    fn diving_again_during_recovery_keeps_only_the_air_already_restored() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let mut state = BreathState {
+            entity_guid: 1,
+            remaining_air_micros: 4_000_000,
+            last_evaluated: at(0),
+            draining: true,
+        };
+        assert!(state.change_submersion(false, at(1_000_000)));
+        assert_eq!(state.remaining_air_micros, 3_000_000);
+        assert!(state.change_submersion(true, at(1_500_000)));
+        assert_eq!(state.remaining_air_micros, 8_000_000);
+        assert!(state.tick(at(9_500_000)));
     }
 
     #[test]

@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["environmental_timers"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -19,17 +18,30 @@ symbol = "Player::OnMirrorTimerExpirationPulse"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "A Character who surfaces but stays in the water loses the breath bar immediately and recovers six seconds of air per second. vmangos shows the bar refilling at ten seconds per second until full."
-path = "module/src/breath.rs"
-symbol = "update_breath_edge"
-evidence = "LyraCore stops the timer and refills 60 seconds in 10. vmangos d9173eca src/game/Objects/Player.cpp Player::SetEnvironmentFlags and CheckMirrorTimerDeactivation, Objects/MirrorTimer.cpp MirrorTimer::Update."
+[[tests]]
+path = "module/src/terrain.rs"
+function = "immersion_uses_truncated_tenths_at_the_offset_sample_without_swim_flags"
+rung = "unit"
 
-[[known_gaps]]
-description = "A Character who leaves deep water for dry land keeps a recovering fatigue timer. vmangos stops it on leaving liquid, so an immediate return to deep water starts with a full minute."
-path = "module/src/fatigue.rs"
-symbol = "update_fatigue_edge"
-evidence = "module/src/world.rs passes only in_deep_water. vmangos d9173eca src/game/Objects/Player.cpp:1008 Player::CheckMirrorTimerDeactivation tests ENVIRONMENT_FLAG_LIQUID separately from high sea."
+[[tests]]
+path = "module/src/terrain.rs"
+function = "liquid_survives_surfacing_but_not_a_dry_floor_or_a_lower_cave"
+rung = "unit"
+
+[[tests]]
+path = "module/src/breath.rs"
+function = "diving_again_during_recovery_keeps_only_the_air_already_restored"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/breath.rs"
+function = "breath_mirror_timer_edges_carry_the_breath_timer"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/terrain_generation.rs"
+function = "underwater_arrival_dry_reentry_and_lethal_drowning_use_the_terrain_sample"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "An Aura that increases underwater breathing time leaves the Character with the same 60 seconds of air. vmangos scales the breath timer duration."
@@ -38,49 +50,25 @@ symbol = "update_breath_edge"
 evidence = "Source reading at d9173eca. SpellAuras.cpp Aura::HandleModWaterBreathing passes the SPELL_AURA_MOD_WATER_BREATHING multiplier to Player.cpp Player::SetWaterBreathingIntervalMultiplier. update_breath_edge and advance_breath use FULL_AIR_MICROS."
 
 [[known_gaps]]
-description = "A Character who leaves water entirely and dives back in immediately can start short of air. vmangos stops the breath timer on dry land and starts a fresh one on re-entry."
-path = "module/src/breath.rs"
-symbol = "update_breath_edge"
-evidence = "Source reading at d9173eca. Player.cpp Player::CheckMirrorTimerDeactivation tests ENVIRONMENT_FLAG_LIQUID and Player::UpdateMirrorTimers starts an inactive timer at maximum duration. update_breath_edge retains partial air whenever submerged becomes false."
-
-[[known_gaps]]
 description = "Magma without a liquid spell never starts a lava damage timer in LyraCore. vmangos periodically deals fire damage subject to immunity, absorption and resistance."
 path = "module/src/world.rs"
 symbol = "apply_movement"
-evidence = "Source reading at d9173eca. Player.cpp Player::CheckMirrorTimerActivation, Player::OnMirrorTimerExpirationPulse and Player::EnvironmentalDamage handle ENVIRONMENTAL and DAMAGE_LAVA. apply_movement updates only breath and fatigue."
+evidence = "Source reading at d9173eca. Player.cpp Player::CheckMirrorTimerActivation, Player::OnMirrorTimerExpirationPulse and Player::EnvironmentalDamage handle ENVIRONMENTAL and DAMAGE_LAVA. apply_movement calls breath::update_environment, which updates only breath and fatigue."
 
 [[known_gaps]]
-description = "Observers miss drowning and exhaustion damage logs. LyraCore sends them only to the victim."
-path = "module/src/native/environment.rs"
-symbol = "breath_event"
-evidence = "Source reading at d9173eca. Unit.cpp Unit::SendEnvironmentalDamageLog uses SendMessageToSet including self. breath_event sends both damage kinds through send_to_character."
-
-[[known_gaps]]
-description = "A lethal drowning or exhaustion tick reports only the remaining health in the combat log. vmangos reports the full hit even when it exceeds remaining health."
-path = "module/src/combat/damage.rs"
-symbol = "deal_environmental_damage"
-evidence = "Source reading at d9173eca. Player.cpp Player::EnvironmentalDamage calls SendEnvironmentalDamageLog before DealDamage. deal_environmental_damage returns Killed(before), which tick_breath and exhaust relay as the damage."
-
-[[known_gaps]]
-description = "A Character arriving underwater after a map transfer can remain still without starting a breath timer. vmangos checks the liquid at arrival."
-path = "module/src/world.rs"
-symbol = "apply_movement"
-evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoveWorldportAck calls Player::UpdateTerainEnvironmentFlags. WorldEntity::delete clears breath and only apply_movement calls update_breath_edge, on a change of client clock second."
-
-[[known_gaps]]
-description = "At 2.05 yards below a water surface a swimming Character can start losing breath too early. A deeply submerged Character without the swimming flag instead misses the breath timer."
+description = "A Character whose scaled collision height exceeds the immersion threshold can lose breath while their head is still above water."
 path = "module/src/terrain.rs"
 symbol = "is_submerged"
-evidence = "Source reading at c16fa4b8f. module/src/world.rs apply_movement passes is_submerged to update_breath_edge. It requires SWIMMING and depth greater than two yards. vmangos d9173eca src/game/Maps/GridMap.cpp GridMap::getLiquidStatus and TerrainInfo::getLiquidStatus require truncated depth in tenths above 20. src/game/Objects/Player.cpp Player::UpdateTerainEnvironmentFlags samples z + 0.01 and also checks collision height, independently of SWIMMING."
+evidence = "At d9173eca Player.cpp Player::UpdateTerainEnvironmentFlags additionally requires level above z + GetCollisionHeight(). Unit.h uses model collision height times native scale. LyraCore checks the terrain depth in tenths only."
 
 [[known_gaps]]
 description = "Water supplied only by a world model cannot start the breath timer. vmangos checks the liquid surface and floor at the Character’s position in that model before falling back to terrain water."
 path = "module/src/terrain.rs"
-symbol = "liquid_level_at"
-evidence = "Source reading at c16fa4b8f. module/src/world.rs apply_movement gets breath water from liquid_level_at, which reads only the terrain cell populated from MCNK liquid by importer/src/terrain.rs collect_cells. vmangos d9173eca src/game/Maps/GridMap.cpp TerrainInfo::getLiquidStatus queries src/game/vmap/VMapManager2.cpp GetLiquidLevel through ModelInstance::GetLiquidLevel and WmoLiquid::GetLiquidHeight."
+symbol = "liquid_at"
+evidence = "module/src/breath.rs update_environment gets breath water from liquid_at, which reads only the terrain cell populated from MCNK liquid by importer/src/terrain.rs collect_cells. vmangos d9173eca src/game/Maps/GridMap.cpp TerrainInfo::getLiquidStatus queries src/game/vmap/VMapManager2.cpp GetLiquidLevel through ModelInstance::GetLiquidLevel and WmoLiquid::GetLiquidHeight."
 
 [[known_gaps]]
 description = "A swimming Character can lose breath over a shallow part of a cell where another part has a higher water surface. LyraCore uses one maximum liquid level throughout the cell."
 path = "importer/src/terrain.rs"
 symbol = "collect_cells"
-evidence = "Source reading at c16fa4b8f. collect_cells writes MCLQ max_height and module/src/terrain.rs liquid_level_at returns that scalar across the cell. vmangos d9173eca src/game/Maps/GridMap.cpp GridMap::getLiquidStatus lines 590–610 checks the liquid rectangle and samples m_liquid_map at the local coordinates when present."
+evidence = "Source reading at c16fa4b8f. collect_cells writes MCLQ max_height and module/src/terrain.rs liquid_at returns that scalar across the cell. vmangos d9173eca src/game/Maps/GridMap.cpp GridMap::getLiquidStatus lines 590–610 checks the liquid rectangle and samples m_liquid_map at the local coordinates when present."

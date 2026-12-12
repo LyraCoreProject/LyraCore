@@ -73,8 +73,12 @@ pub(crate) fn weather_changed(ctx: &ReducerContext, row: &ZoneWeather) {
 
 pub(crate) fn breath_event(ctx: &ReducerContext, row: &BreathRelayEvent) {
     let message = match row.kind {
-        crate::breath_relay::KIND_START => {
-            codec::build_breath_timer_start(row.time_remaining_ms, row.duration_ms)
+        crate::breath_relay::KIND_START | crate::breath_relay::KIND_BREATH_RECOVER => {
+            codec::build_breath_timer_start(
+                row.kind == crate::breath_relay::KIND_START,
+                row.time_remaining_ms,
+                row.duration_ms,
+            )
         }
         crate::breath_relay::KIND_STOP => codec::build_breath_timer_stop(),
         crate::breath_relay::KIND_DROWNING_DAMAGE => {
@@ -92,6 +96,14 @@ pub(crate) fn breath_event(ctx: &ReducerContext, row: &BreathRelayEvent) {
         }
         _ => return,
     };
+    if matches!(
+        message,
+        ServerOpcodeMessage::SMSG_ENVIRONMENTAL_DAMAGE_LOG(_)
+    ) {
+        let packet = super::bounded(message);
+        super::visibility::broadcast(ctx, row.character_guid, packet.opcode, packet.body, false);
+        return;
+    }
     super::send_to_character(
         ctx,
         row.character_guid,

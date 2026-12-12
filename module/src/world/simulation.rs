@@ -11,6 +11,7 @@ impl WorldEntity {
         crate::pass::forget_unit(guid);
         crate::items::equip::clear(ctx, guid);
         crate::breath::clear(ctx, guid);
+        crate::fatigue::clear(ctx, guid);
         crate::combo::forget(ctx, guid);
         crate::transport::leave(ctx, guid);
         crate::aoi::entity_removed(ctx, guid);
@@ -102,6 +103,9 @@ impl WorldEntity {
             }
             if crate::breath::eligible(&old) && !crate::breath::eligible(&entity) {
                 crate::breath::clear(ctx, entity.guid);
+            }
+            if crate::fatigue::feels_fatigue(&old) && !crate::fatigue::feels_fatigue(&entity) {
+                crate::fatigue::clear(ctx, entity.guid);
             }
             if show {
                 crate::native::visibility::entity_changed(ctx, &old, &entity);

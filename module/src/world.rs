@@ -1003,29 +1003,18 @@ fn apply_movement(
         let falling_ms =
             crate::spell::knock_back::falling_ms(ctx, mover.guid, movement.fall_time_ms());
         fall_dmg = landing_damage(ctx, mover.guid, falling_ms, mover.max_health);
-        crate::native::environment::fall_damage(ctx, mover.guid, fall_dmg);
     }
     crossing.explore(ctx, &mut mover);
     if mover.is_player() && !mover.dead && (move_time_ms / 1000 != old_move_ms / 1000) {
         let area = crate::terrain::area_at(ctx, mover.map_id, mover.x, mover.y);
         crate::rest::check_rest_state(ctx, &mut mover, area.as_ref());
     }
-    if mover.is_player()
-        && !mover.dead
-        && !mover.godmode
-        && mover.player_flags & lyracore_shared::constants::player_flags::GHOST == 0
-        && (move_time_ms / 1000 != old_move_ms / 1000)
+    if (x, y, z) != (old_x, old_y, old_z)
+        || old_flags != mover.movement_flags
+        || move_time_ms / 1000 != old_move_ms / 1000
+        || old_move_ms == 0
     {
-        let liquid_level = crate::terrain::liquid_level_at(ctx, mover.map_id, mover.x, mover.y);
-        let submerged = crate::terrain::is_submerged(mover.z, liquid_level, mover.movement_flags);
-        crate::breath::update_breath_edge(ctx, &mover, submerged);
-    }
-    if crate::fatigue::feels_fatigue(&mover) && (move_time_ms / 1000 != old_move_ms / 1000) {
-        let deep_water_level =
-            crate::terrain::deep_water_level_at(ctx, mover.map_id, mover.x, mover.y);
-        let in_deep_water =
-            crate::terrain::is_in_deep_water(mover.z, deep_water_level, mover.movement_flags);
-        crate::fatigue::update_fatigue_edge(ctx, &mover, in_deep_water);
+        crate::breath::update_environment(ctx, &mover);
     }
     let mount_check_due = mover.is_player()
         && mover.mount_display_id != 0
@@ -1062,12 +1051,15 @@ fn apply_movement(
     };
     // After the entity write, which the damage and its reactions would otherwise overwrite.
     // A fall that deals 0 damage is no damage event in vmangos and keeps stealth.
-    if fall_dmg > 0 {
-        if let crate::combat::EnvironmentalHit::Hurt(_) =
-            crate::combat::deal_environmental_damage(ctx, mover_guid, fall_dmg)
-        {
-            crate::combat::wear_for_environmental_damage(ctx, mover_guid, 1);
-        }
+    if fall_dmg > 0
+        && crate::combat::deal_environmental_damage(
+            ctx,
+            mover_guid,
+            fall_dmg,
+            crate::native::environment::fall_damage,
+        ) == crate::combat::EnvironmentalHit::Hurt
+    {
+        crate::combat::wear_for_environmental_damage(ctx, mover_guid, 1);
     }
 
     // Dismount after the entity write so its projection cannot be overwritten by the old snapshot.

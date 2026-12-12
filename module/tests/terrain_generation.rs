@@ -125,6 +125,75 @@ fn zone_at(shard: &Standalone, at: (f32, f32), move_time_ms: u32) -> String {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn underwater_arrival_dry_reentry_and_lethal_drowning_use_the_terrain_sample() {
+    use lyracore_test_support::NativeAudience;
+
+    let shard = shard("terrain-drowning");
+    let (cx, cy) = cell(NEAR);
+    let mut water = support::flat_terrain_cell(cx, cy, 60.0, ELWYNN);
+    water["has_liquid"] = json!(true);
+    water["liquid_level"] = json!(65.0);
+    water["deep_water_tiles"] = json!(u64::MAX);
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &["0", &json!([water]).to_string()],
+    );
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    // The login rebuilds the live entity underwater. No heartbeat sets SWIMMING.
+    zone_at(&shard, NEAR, 1000);
+    let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
+    wire.call("native_world_open", json!([42])).unwrap();
+    wire.call("debug_native_enter_world", json!([PLAYER_GUID]))
+        .unwrap();
+
+    // No movement after login. Both timers must already be running.
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+    let breath = "SELECT remaining_air_micros FROM game_breath_state WHERE entity_guid = 1";
+    let fatigue = "SELECT remaining_micros FROM game_fatigue_state WHERE entity_guid = 1";
+    assert_eq!(
+        shard.query_rows(breath)[0]["remaining_air_micros"],
+        "59000000"
+    );
+    assert_eq!(shard.query_rows(fatigue)[0]["remaining_micros"], "59000000");
+    // Leave and return in the same client clock second.
+    zone_at(&shard, FAR, 1100);
+    assert_eq!(count(&shard, breath), 0);
+    assert_eq!(count(&shard, fatigue), 0);
+    zone_at(&shard, NEAR, 1200);
+    assert_eq!(
+        shard.query_rows(breath)[0]["remaining_air_micros"],
+        "60000000"
+    );
+    assert_eq!(shard.query_rows(fatigue)[0]["remaining_micros"], "60000000");
+
+    // Expire breath alone. Level one makes the roll deterministic.
+    shard.assert_sql("UPDATE game_breath_state SET remaining_air_micros = 1 WHERE entity_guid = 1");
+    shard.assert_sql(
+        "UPDATE game_world_entity SET health = 1, max_health = 100, level = 1 WHERE guid = 1",
+    );
+    let tick = wire.call("debug_advance_roll_batch", json!([20])).unwrap();
+    let hit = lyracore_protocol::world::encode(
+        &lyracore_protocol::codec::build_drowning_damage_log(PLAYER_GUID, 20),
+    )
+    .unwrap();
+    assert!(tick.packets().iter().any(|packet| {
+        packet.opcode == Some(hit.opcode)
+            && packet.body == hit.body
+            && matches!(
+                packet.audience,
+                NativeAudience::Aoi {
+                    entity_guid: PLAYER_GUID,
+                    exclude_connection: None,
+                    ..
+                }
+            )
+    }));
+    assert_eq!(count(&shard, breath), 0);
+    assert_eq!(count(&shard, fatigue), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_complete_generation_replaces_the_active_one_in_one_activation_and_an_unfinished_one_is_never_read(
 ) {
     let shard = shard("terrain-generation");
