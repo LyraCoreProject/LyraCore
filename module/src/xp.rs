@@ -9,39 +9,21 @@ pub(crate) const LEVEL_CAP: u32 = 60;
 
 #[table(accessor = game_xp_event, public)]
 pub struct XpEvent {
-    #[primary_key]
-    #[auto_inc]
-    pub id: u64,
-    pub recipient_identity: Identity,
     pub killed_guid: u64,
     pub total_exp: u32,
-    pub created_at: Timestamp,
-    #[default(true)]
     pub is_kill: bool,
-    #[default(0u32)]
     pub rested_bonus: u32,
 }
 
 #[table(accessor = game_levelup_event, public)]
 pub struct LevelupEvent {
-    #[primary_key]
-    #[auto_inc]
-    pub id: u64,
-    pub recipient_identity: Identity,
     pub new_level: u32,
     pub health_gained: u32,
-    pub created_at: Timestamp,
-    #[default(0)]
     pub mana_gained: u32,
-    #[default(0)]
     pub strength_gained: u32,
-    #[default(0)]
     pub agility_gained: u32,
-    #[default(0)]
     pub stamina_gained: u32,
-    #[default(0)]
     pub intellect_gained: u32,
-    #[default(0)]
     pub spirit_gained: u32,
 }
 
@@ -446,7 +428,6 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
             recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             killed_guid,
             total_exp: award,
-            created_at: crate::time::now(ctx),
             is_kill: true,
             rested_bonus: award - base,
         },

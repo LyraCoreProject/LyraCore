@@ -1,4 +1,4 @@
-use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table};
+use spacetimedb::{table, Table};
 
 // Only Character Transfer still writes Mail Escrow rows; see docs/schema.md.
 #[table(
@@ -46,24 +46,6 @@ pub struct MailEscrow {
     pub item_text_id: u32,
 }
 
-#[table(
-    accessor = game_mail_delivery,
-    index(accessor = by_recipient, btree(columns = [recipient_guid]))
-)]
-pub struct MailDelivery {
-    #[primary_key]
-    pub escrow_id: u64,
-    pub mail_id: u64,
-    pub recipient_guid: u64,
-    pub created_micros: i64,
-}
-#[table(accessor = game_mail_escrow_reaper_schedule, scheduled(reap_mail_escrows))]
-pub struct MailEscrowReaperSchedule {
-    #[primary_key]
-    #[auto_inc]
-    pub scheduled_id: u64,
-    pub scheduled_at: ScheduleAt,
-}
 crate::character_owned!(delete, fn sweep_delete_game_mail_escrow(ctx, character_guid) {
     let escrows = ctx.db.game_mail_escrow();
     for r in escrows.by_sender().filter(&character_guid).collect::<Vec<_>>() {
@@ -75,22 +57,3 @@ crate::character_owned!(transfer, fn sweep_transfer_game_mail_escrow(ctx, charac
     by = by_sender,
     keep_key,
 });
-crate::character_owned!(delete, fn sweep_delete_game_mail_delivery(ctx, character_guid) {
-    let receipts = ctx.db.game_mail_delivery();
-    for r in receipts.by_recipient().filter(&character_guid).collect::<Vec<_>>() {
-        receipts.escrow_id().delete(r.escrow_id);
-    }
-});
-crate::character_owned!(not_transported, fn sweep_transfer_game_mail_delivery());
-
-// A leftover row fires once and deletes itself; the repair after publish also empties the table.
-#[reducer]
-pub fn reap_mail_escrows(ctx: &ReducerContext, schedule: MailEscrowReaperSchedule) {
-    if !crate::time::scheduler_authorized(ctx) {
-        return;
-    }
-    ctx.db
-        .game_mail_escrow_reaper_schedule()
-        .scheduled_id()
-        .delete(schedule.scheduled_id);
-}

@@ -1,4 +1,4 @@
-use spacetimedb::{reducer, table, Identity, ReducerContext, ScheduleAt, Table, Timestamp};
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table};
 
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 use crate::{game_character_contact, game_spell, game_world_entity};
@@ -66,10 +66,6 @@ pub struct Duel {
 
 #[table(accessor = game_duel_event, public)]
 pub struct DuelEvent {
-    #[primary_key]
-    #[auto_inc]
-    pub id: u64,
-    pub recipient_identity: Identity,
     pub recipient_guid: u64,
     pub kind: u8,
     pub completion_kind: u8,
@@ -86,7 +82,6 @@ pub struct DuelEvent {
     pub flag_y: f32,
     pub flag_z: f32,
     pub flag_orientation: f32,
-    pub created_at: Timestamp,
     pub winner_name: String,
     pub loser_name: String,
 }
@@ -103,19 +98,6 @@ crate::character_owned!(delete, fn sweep_delete_game_duel(ctx, character_guid) {
     interrupt_duel_for(ctx, character_guid);
 });
 crate::character_owned!(not_transported, fn sweep_transfer_game_duel());
-
-crate::character_owned!(delete, fn sweep_delete_game_duel_event(ctx, character_guid) {
-    let events = ctx.db.game_duel_event();
-    let ids: Vec<u64> = events
-        .iter()
-        .filter(|event| event.recipient_guid == character_guid)
-        .map(|event| event.id)
-        .collect();
-    for id in ids {
-        events.id().delete(id);
-    }
-});
-crate::character_owned!(not_transported, fn sweep_transfer_game_duel_event());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RequestDenied {
@@ -363,7 +345,6 @@ fn push_event(
         flag_y: duel.flag_y,
         flag_z: duel.flag_z,
         flag_orientation: duel.flag_orientation,
-        created_at: crate::time::now(ctx),
         winner_name: crate::helpers::character_by_guid(ctx, winner_guid)
             .map(|character| character.name)
             .unwrap_or_default(),
@@ -830,10 +811,6 @@ pub fn tick_duels(ctx: &ReducerContext, _schedule: DuelSchedule) {
             now,
         );
     }
-}
-
-pub(crate) fn sweep_expired(ctx: &ReducerContext) {
-    crate::gc::reap_expired!(ctx, game_duel_event, crate::EVENT_TTL_MICROS);
 }
 
 #[cfg(test)]

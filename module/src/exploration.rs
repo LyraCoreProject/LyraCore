@@ -69,7 +69,6 @@ pub(crate) fn check_area_exploration(
                 recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                 killed_guid: 0,
                 total_exp: xp,
-                created_at: crate::time::now(ctx),
                 is_kill: false,
                 rested_bonus: 0,
             },
