@@ -1551,3 +1551,60 @@ fn the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death()
     assert!(!seen(&shard));
     assert!(hello(&mut connection, giver).is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_timed_quest_that_expires_offline_reports_failure_once_on_return() {
+    const SMSG_QUESTUPDATE_FAILEDTIMER: u16 = 0x197;
+    let (shard, connection, guid, giver) = stage("quest-timer-return");
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET limit_time = 1 WHERE entry = {QUEST}"
+    ));
+    grant_quest(&shard, guid, QUEST);
+    // The debug grant bypasses the timed acceptance path.
+    shard.assert_sql(&format!(
+        "UPDATE game_character_quest SET deadline_micros = 1800000001000000 \
+         WHERE character_guid = {guid} AND quest_entry = {QUEST}"
+    ));
+    drop(connection);
+    assert!(lyracore_test_support::poll_until(
+        lyracore_test_support::POLL_TIMEOUT,
+        || shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE guid = {guid}"
+            ))
+            .is_empty()
+    ));
+
+    let attempt = || {
+        shard
+            .query_rows(&format!(
+                "SELECT failed, deadline_micros FROM game_character_quest \
+             WHERE character_guid = {guid} AND quest_entry = {QUEST}"
+            ))
+            .remove(0)
+    };
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    let offline = attempt();
+    assert_eq!(offline["failed"], "false");
+    assert_eq!(offline["deadline_micros"], "1800000001000000");
+
+    let mut returning = enter(&shard, guid);
+    let replies = choose_reward(&mut returning, giver);
+    assert_eq!(opcodes(&replies), [SMSG_QUESTGIVER_OFFER_REWARD]);
+    assert_eq!(attempt()["deadline_micros"], "1800000001000000");
+    returning
+        .call("debug_advance_roll_batch", json!([40]))
+        .unwrap();
+    let failures: Vec<_> = delivered(&mut returning)
+        .into_iter()
+        .filter(|(opcode, _)| *opcode == SMSG_QUESTUPDATE_FAILEDTIMER)
+        .collect();
+    assert_eq!(
+        failures,
+        [(SMSG_QUESTUPDATE_FAILEDTIMER, QUEST.to_le_bytes().to_vec())]
+    );
+    let expired = attempt();
+    assert_eq!(expired["failed"], "true");
+    assert_eq!(expired["deadline_micros"], "0");
+}
