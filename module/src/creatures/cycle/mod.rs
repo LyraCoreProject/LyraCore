@@ -346,6 +346,7 @@ pub(crate) trait IdleSink {
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature>;
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
+    fn script_repeat(&self, guid: u64) -> Option<bool>;
     fn patrol_paused(&self, _guid: u64) -> bool {
         false
     }
@@ -961,7 +962,7 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
             continue;
         }
         let mut route = w.route_of(c.guid);
-        if route.len() < 2 {
+        if route.is_empty() || (route.len() == 1 && w.script_repeat(c.guid).is_none()) {
             continue;
         }
         route.sort_unstable_by_key(|wp| wp.id);
@@ -995,13 +996,16 @@ fn patrol_destination<W: IdleSink + MotionSink>(
         return Some(first.at);
     };
     let here = route[at];
+    // A zero cursor ends a one-shot route after the last arrival (including its wander).
+    let terminal = at + 1 == route.len() && w.script_repeat(c.guid) == Some(false);
     let next = route[next_waypoint_idx(at, route.len())];
+    let cursor = if terminal { 0 } else { next.id };
     let reached = dist_sq(here.at, c.at) < WAYPOINT_ARRIVE_YD * WAYPOINT_ARRIVE_YD;
     // Only a point with a wander keeps state between firings, so only it reads the progress row.
     if here.wander_yd > 0.0 {
         let progress = w.patrol_progress(c.guid);
         if let (true, Some(ends_ms)) = (progress.reached == here.id, progress.wander_ends_ms) {
-            return wander_at_waypoint(w, tick, c, here, next.id, progress, ends_ms);
+            return wander_at_waypoint(w, tick, c, here, cursor, progress, ends_ms);
         }
     }
     if !reached {
@@ -1011,7 +1015,7 @@ fn patrol_destination<W: IdleSink + MotionSink>(
     w.patrol_step(
         c.guid,
         PatrolStep {
-            cursor: if wanders { here.id } else { next.id },
+            cursor: if wanders { here.id } else { cursor },
             hold_ms: if wanders {
                 WANDER_START_MS.min(here.wait_ms)
             } else {
@@ -1031,7 +1035,7 @@ fn patrol_destination<W: IdleSink + MotionSink>(
     {
         return None;
     }
-    (here.wait_ms == 0).then_some(next.at)
+    (!terminal && here.wait_ms == 0).then_some(next.at)
 }
 
 /// vmangos `MoveRandom` around a waypoint for its wait, then back to the point and a second there.

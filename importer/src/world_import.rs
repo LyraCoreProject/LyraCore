@@ -3031,7 +3031,7 @@ fn script_world(
             .get(&placement.entry)
             .is_some_and(|meta| types.contains(&meta.stored_type))
     };
-    roots.extend(movement_script_roots(dump, &creature_spawns, entries)?);
+    roots.extend(movement_script_roots(dump)?);
     let scripted_spawns = dump
         .columns("gameobject_scripts", &["id"])?
         .iter()
@@ -3075,26 +3075,17 @@ fn script_world(
     })
 }
 
-/// The `creature_movement_scripts` an imported spawn's path names: its own path's, else its entry's.
-fn movement_script_roots(
-    dump: &impl TableRows,
-    creature_spawns: &std::collections::BTreeMap<u32, u32>,
-    entries: &std::collections::HashSet<u64>,
-) -> Result<Vec<(ScriptTable, u32)>> {
+/// Command 60 can select any of the three waypoint stores, including another spawn's path.
+fn movement_script_roots(dump: &impl TableRows) -> Result<Vec<(ScriptTable, u32)>> {
     let mut roots = Vec::new();
-    for (table, key) in [
-        ("creature_movement", "id"),
-        ("creature_movement_template", "entry"),
+    for table in [
+        "creature_movement",
+        "creature_movement_template",
+        "creature_movement_special",
     ] {
-        for row in dump.columns(table, &[key, "script_id"])?.iter() {
-            let owner = row.number::<u32>(key)?;
-            let kept = if key == "id" {
-                creature_spawns.contains_key(&owner)
-            } else {
-                entries.contains(&u64::from(owner))
-            };
+        for row in dump.columns(table, &["script_id"])?.iter() {
             let script = row.number::<u32>("script_id")?;
-            if kept && script != 0 {
+            if script != 0 {
                 roots.push((ScriptTable::CreatureMovement, script));
             }
         }

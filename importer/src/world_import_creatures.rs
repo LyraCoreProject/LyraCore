@@ -1155,6 +1155,35 @@ fn waypoints(
         &movement_scripts,
     )?;
     let special = waypoint_paths(dump, "creature_movement_special", "id", &movement_scripts)?;
+    // Command 60 can borrow a route from a different creature or start one on a summon.
+    // Keep the three namespaces separate from paths which start automatically at spawn.
+    let mut scripted = Vec::new();
+    for (origin, paths) in [(1u8, &own), (2, &template), (3, &special)] {
+        for (&owner, path) in paths {
+            for (&point, node) in path {
+                let (x, y, z) = node.at;
+                scripted.push(
+                    crate::load::Row::new()
+                        .with("id", scripted.len() + 1)
+                        .with("origin", origin)
+                        .with("owner", u32::try_from(owner)?)
+                        .with("point", point)
+                        .with("x", x)
+                        .with("y", y)
+                        .with("z", z)
+                        .with("wait_ms", node.wait_ms)
+                        .with("orientation", node.orientation)
+                        .with("wander_yd", node.wander_yd)
+                        .with("script_id", node.script_id),
+                );
+            }
+        }
+    }
+    loads.push(TableLoad::new(
+        lyracore_package_delta::CREATURE_FAMILY,
+        "game_creature_script_waypoint",
+        scripted,
+    ));
     let mut rows = Vec::new();
     for &(guid, entry, _, _, _, _, movement, _, _) in spawns {
         if movement != 2 {
@@ -2815,6 +2844,10 @@ pub(crate) mod tests {
             &mut loads,
         )
         .unwrap();
+        let scripted = crate::load::loaded_text(&loads, "game_creature_script_waypoint");
+        assert_eq!(scripted.len(), 6);
+        assert!(scripted[1].contains("origin=1,owner=1,point=2,x=10,y=20,z=30,wait_ms=5000,orientation=1.5,wander_yd=3,script_id=7"));
+        assert!(scripted[3].contains("origin=3,owner=90,point=0,"));
         let guid = world_guid(10, 1);
         assert_eq!(
             crate::load::loaded_text(&loads, "game_creature_waypoint"),

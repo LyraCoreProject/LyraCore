@@ -24,6 +24,50 @@ pub(crate) fn waypoint(row: &CreatureWaypoint) -> Waypoint {
     }
 }
 
+/// Routes available to script command 60, independent of the creature's spawn movement.
+#[table(
+    accessor = game_creature_script_waypoint,
+    index(accessor = by_path, btree(columns = [origin, owner]))
+)]
+pub struct CreatureScriptWaypoint {
+    #[primary_key]
+    pub id: u64,
+    pub origin: u8,
+    pub owner: u32,
+    pub point: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub wait_ms: u32,
+    pub orientation: f32,
+    pub wander_yd: f32,
+    pub script_id: u32,
+}
+
+crate::outside_table_catalog!(game_creature_script_waypoint);
+
+pub(crate) fn script_route(ctx: &ReducerContext, origin: u8, owner: u32) -> Vec<Waypoint> {
+    ctx.db
+        .game_creature_script_waypoint()
+        .by_path()
+        .filter((origin, owner))
+        .map(|row| Waypoint {
+            source_point: row.point,
+            id: row.id,
+            at: Point {
+                x: row.x,
+                y: row.y,
+                z: row.z,
+            },
+            wait_ms: row.wait_ms,
+            facing: (row.wait_ms != 0 && row.orientation != KEEPS_FACING)
+                .then_some(row.orientation),
+            wander_yd: row.wander_yd,
+            script_id: row.script_id,
+        })
+        .collect()
+}
+
 /// Authored spawn identities survive population changes and instance copies.
 #[table(
     accessor = game_creature_formation,
@@ -100,7 +144,7 @@ pub(crate) fn group_dead(ctx: &ReducerContext, member: &crate::WorldEntity, lead
 pub struct CreaturePatrol {
     #[primary_key]
     pub creature_guid: u64,
-    /// The `game_creature_waypoint` id it last arrived at.
+    /// The last waypoint id in the active spawn or script route.
     pub reached_waypoint: u64,
     /// While it wanders at that waypoint: when the wander ends, on the clock `leg_ends_ms` counts.
     pub wander_ends_ms: Option<u32>,
@@ -169,6 +213,21 @@ fn home(ctx: &ReducerContext, creature_guid: u64) -> Option<Point> {
         .creature_guid()
         .find(creature_guid)?
         .reached_waypoint;
+    if let Some(intent) = super::eventai::movement::intent(ctx, creature_guid)
+        .filter(|intent| intent.script_origin != 0)
+    {
+        return ctx
+            .db
+            .game_creature_script_waypoint()
+            .id()
+            .find(reached)
+            .filter(|row| row.origin == intent.script_origin && row.owner == intent.path_id)
+            .map(|row| Point {
+                x: row.x,
+                y: row.y,
+                z: row.z,
+            });
+    }
     ctx.db
         .game_creature_waypoint()
         .id()

@@ -1144,6 +1144,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 min_mana_pct: percent(mana, "100")?.min_pct,
             },
         )),
+        ["start-waypoints", rest @ ..] => Ok(CreatureInstruction::Movement(
+            MovementOperation::StartWaypoints(parse_waypoints(rest)?),
+        )),
         ["idle", "stationary"] => Ok(CreatureInstruction::Movement(
             MovementOperation::ReplaceIdle(IdleMovementIntent::Stationary),
         )),
@@ -1392,6 +1395,24 @@ fn parse_ai_event(value: &str) -> Result<AiEventKind, String> {
     }
 }
 
+pub(super) fn parse_waypoints(fields: &[&str]) -> Result<super::model::StartWaypoints, String> {
+    let [origin, point, delay, repeat, guid, entry] = fields else {
+        return Err("expected six waypoint arguments".into());
+    };
+    let origin = parse_u8(origin)?;
+    if origin > 3 {
+        return Err("invalid waypoint origin".into());
+    }
+    Ok(super::model::StartWaypoints {
+        origin,
+        point: parse_u32(point)?,
+        delay_ms: parse_u32(delay)?,
+        repeat: parse_bool(repeat)?,
+        guid: parse_u32(guid)?,
+        entry: parse_u32(entry)?,
+    })
+}
+
 fn parse_bool(value: &str) -> Result<bool, String> {
     match value {
         "0" => Ok(false),
@@ -1583,6 +1604,24 @@ mod tests {
         assert!(parse_instruction("map-event:66:1:0:3:0:0:0:0:0:provided").is_err());
         assert!(parse_instruction("map-event:65:1:0:0:3:0:0:0:0:provided").is_err());
         assert!(parse_instruction("map-event:64:1:0:2:0:0:0:0:0:provided").is_err());
+    }
+
+    #[test]
+    fn waypoint_commands_keep_the_delay_in_milliseconds_and_validate_the_store() {
+        let start = super::super::StartWaypoints {
+            origin: 3,
+            point: 0,
+            delay_ms: 5000,
+            repeat: false,
+            guid: 0,
+            entry: 3182,
+        };
+        assert_eq!(
+            parse_instruction("start-waypoints:3:0:5000:0:0:3182").unwrap(),
+            CreatureInstruction::Movement(MovementOperation::StartWaypoints(start))
+        );
+        assert!(parse_instruction("start-waypoints:4:0:0:1:0:0").is_err());
+        assert!(parse_instruction("start-waypoints:3:0:0:2:0:0").is_err());
     }
 
     #[test]

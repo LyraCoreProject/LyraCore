@@ -4,6 +4,7 @@ use super::edges::game_creature_ai_returning_home;
 use super::mobility::game_creature_ai_summon_origin;
 use super::{DefinitionRevision, IdleMovementIntent, MovementOperation, WalkingMode};
 use super::{RelayForcedMovement, RelayMovement};
+use crate::creatures::patrol::game_creature_script_waypoint;
 use crate::{game_creature_spawn, game_creature_waypoint, game_world_entity};
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,6 +53,11 @@ pub struct CreatureAiMovementIntent {
     pub facing_pending: bool,
     pub facing_reset: bool,
     pub facing_target_guid: u64,
+    /// For command 60, path_id names the owner in this waypoint store.
+    #[default(0u8)]
+    pub script_origin: u8,
+    #[default(false)]
+    pub script_repeat: bool,
 }
 
 #[table(
@@ -111,6 +117,11 @@ pub(crate) fn apply(
             }
             intent.idle_active = true;
             intent.patrol_paused = false;
+            if intent.script_origin != 0 {
+                crate::creatures::patrol::forget(ctx, creature_guid);
+            }
+            intent.script_origin = 0;
+            intent.script_repeat = false;
             intent.path_id = path_id;
             intent.idle = match idle {
                 IdleMovementIntent::Stationary => AuthoredIdleMovement::Stationary,
@@ -127,6 +138,55 @@ pub(crate) fn apply(
                 }
                 IdleMovementIntent::Patrol(_) => AuthoredIdleMovement::Patrol,
             };
+        }
+        MovementOperation::StartWaypoints(start) => {
+            if creature.dead || !super::runs_eventai(ctx, &creature) {
+                return false;
+            }
+            let guid = if start.guid != 0 {
+                start.guid
+            } else {
+                let source = ctx
+                    .db
+                    .game_creature_spawn()
+                    .guid()
+                    .find(creature_guid)
+                    .map_or(creature_guid, |spawn| crate::creatures::source_of(&spawn));
+                lyracore_shared::guid::creature_spawn_id(source)
+            };
+            let entry = if start.entry == 0 {
+                creature.entry
+            } else {
+                start.entry
+            };
+            let points = ctx.db.game_creature_script_waypoint();
+            let Some((origin, owner, cursor)) =
+                script_start(start.origin, guid, entry, start.point, |origin, owner| {
+                    points
+                        .by_path()
+                        .filter((origin, owner))
+                        .map(|row| (row.point, row.id))
+                })
+            else {
+                return false;
+            };
+            let mut creature = creature;
+            if crate::creatures::leg::place_where_rendered(ctx, &mut creature) {
+                crate::creatures::leg::halt(ctx, &creature);
+            }
+            crate::creatures::patrol::forget(ctx, creature_guid);
+            end_return(ctx, creature_guid);
+            creature.wp_target = cursor;
+            creature.leg_ends_ms = crate::time::now_ms_u32(ctx).wrapping_add(start.delay_ms);
+            creature.update(ctx);
+            intent.idle_active = true;
+            intent.idle = AuthoredIdleMovement::Patrol;
+            intent.path_id = owner;
+            intent.script_origin = origin;
+            intent.script_repeat = start.repeat;
+            intent.patrol_paused = false;
+            intent.follow_movement_active = false;
+            intent.facing_pending = false;
         }
         MovementOperation::SetPatrolPaused(pause) => {
             let authored_patrol = intent.idle_active && intent.idle == AuthoredIdleMovement::Patrol;
@@ -192,6 +252,57 @@ pub(crate) fn apply(
         }
     }
     true
+}
+
+/// Default lookup tries the spawn before its template. A missing start point falls
+/// back to the first authored point, as in InitializeWaypointPath.
+pub(crate) fn script_start<I: Iterator<Item = (u32, u64)>>(
+    origin: u8,
+    guid: u32,
+    entry: u32,
+    point: u32,
+    mut path: impl FnMut(u8, u32) -> I,
+) -> Option<(u8, u32, u64)> {
+    [(1, guid), (2, entry), (3, entry)]
+        .into_iter()
+        .filter(|&(kind, _)| origin == kind || (origin == 0 && kind != 3))
+        .find_map(|(kind, owner)| {
+            path(kind, owner)
+                .min_by_key(|&(number, _)| (point == 0 || number != point, number))
+                .map(|(_, id)| (kind, owner, id))
+        })
+}
+
+#[test]
+fn waypoint_stores_are_distinct_and_default_uses_guid_then_entry() {
+    let path = |origin, owner| {
+        match (origin, owner) {
+            (1, 8) => vec![(5, 12), (2, 11)],
+            (2, 8) => vec![(1, 13)],
+            (3, 8) => vec![(0, 14), (1, 15)],
+            _ => vec![],
+        }
+        .into_iter()
+    };
+    assert_eq!(script_start(0, 8, 8, 0, path), Some((1, 8, 11)));
+    assert_eq!(script_start(0, 7, 8, 0, path), Some((2, 8, 13)));
+    assert_eq!(script_start(1, 7, 8, 0, path), None);
+    assert_eq!(script_start(1, 8, 7, 5, path), Some((1, 8, 12)));
+    assert_eq!(script_start(2, 8, 8, 5, path), Some((2, 8, 13)));
+    assert_eq!(script_start(3, 7, 8, 0, path), Some((3, 8, 14)));
+    assert_eq!(script_start(3, 7, 8, 1, path), Some((3, 8, 15)));
+}
+
+pub(crate) fn finish_script_path(ctx: &ReducerContext, guid: u64) {
+    let table = ctx.db.game_creature_ai_movement_intent();
+    if let Some(mut intent) = table
+        .creature_guid()
+        .find(guid)
+        .filter(|i| i.script_origin != 0 && !i.script_repeat)
+    {
+        intent.idle = AuthoredIdleMovement::Stationary;
+        table.creature_guid().update(intent);
+    }
 }
 
 pub(crate) fn apply_relay_idle(
@@ -403,6 +514,8 @@ fn empty_intent(
         facing_pending: false,
         facing_reset: false,
         facing_target_guid: 0,
+        script_origin: 0,
+        script_repeat: false,
     }
 }
 

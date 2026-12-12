@@ -442,6 +442,7 @@ pub enum RelayInstruction {
     MapEvent(super::MapEventCommand),
     MoveInform(RelayMoveInform),
     CombatStop,
+    StartWaypoints(super::model::StartWaypoints),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1209,6 +1210,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     }
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
+        ["start-waypoints", rest @ ..] => Ok(RelayInstruction::StartWaypoints(
+            super::loader::parse_waypoints(rest)?,
+        )),
         ["spell-list", ids] => Ok(RelayInstruction::SetSpellList(
             super::loader::parse_spell_lists(ids)?,
         )),
@@ -2161,6 +2165,14 @@ fn apply_leaf_for_pair(
         RelayInstruction::DespawnSource(delay) => {
             super::mobility::force_despawn(ctx, guid, delay.delay_ms)
         }
+        RelayInstruction::StartWaypoints(start) => super::movement::apply(
+            ctx,
+            guid,
+            super::current_definition_revision(ctx, guid),
+            super::MovementOperation::StartWaypoints(*start),
+        )
+        .then_some(())
+        .ok_or_else(|| format!("cannot start waypoints for {guid}")),
         RelayInstruction::SetMovement(movement) => {
             super::movement::apply_relay_idle(ctx, guid, movement.idle, movement.forced)
         }
@@ -3218,6 +3230,21 @@ mod tests {
         );
         assert!(
             parse_instruction("notify-encounter:blackrock-depths-tomb-of-seven:complete").is_err()
+        );
+    }
+
+    #[test]
+    fn start_waypoints_uses_a_spawn_override_and_a_noninitial_point() {
+        assert_eq!(
+            parse_instruction("start-waypoints:1:2:0:0:11006:0").unwrap(),
+            RelayInstruction::StartWaypoints(super::super::StartWaypoints {
+                origin: 1,
+                point: 2,
+                delay_ms: 0,
+                repeat: false,
+                guid: 11006,
+                entry: 0,
+            })
         );
     }
 

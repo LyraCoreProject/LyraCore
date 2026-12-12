@@ -26,7 +26,7 @@ use crate::creatures::catalogue::{
 };
 use crate::creatures::eventai::tables::game_creature_ai_spell_metadata;
 use crate::creatures::linking::game_creature_spawn_link;
-use crate::creatures::patrol::game_creature_formation;
+use crate::creatures::patrol::{game_creature_formation, game_creature_script_waypoint};
 use crate::creatures::population::{
     game_creature_population, game_creature_population_member, game_creature_population_selection,
 };
@@ -660,6 +660,11 @@ fn creature_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resul
                 game_display_combat_reach.display_id,
                 |row| { row.display_id > 0 }
             )
+        }
+        "game_creature_script_waypoint" => {
+            keyed!(db, mode, rows, game_creature_script_waypoint.id, |row| {
+                row.id > 0
+            })
         }
         "game_creature_waypoint" => {
             keyed!(db, mode, rows, game_creature_waypoint.id, |row| row.id > 0)
