@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use lyracore_shared::constants::go_type;
+use lyracore_shared::constants::{go_flags, go_type};
 use lyracore_shared::eventai::ScriptTable;
 use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration, Timestamp};
 
@@ -47,6 +47,43 @@ pub struct GameObjectTemplate {
     pub money_min: u32,
     #[default(0u32)]
     pub money_max: u32,
+}
+
+#[table(accessor = game_gameobject_use)]
+pub struct GameObjectUse {
+    #[primary_key]
+    pub entry: u32,
+    pub flags: u32,
+    /// Zero keeps a used door or button activated until an explicit reset.
+    pub auto_close_secs: u32,
+}
+
+impl GameObjectTemplate {
+    pub(crate) fn use_settings(&self, ctx: &ReducerContext) -> GameObjectUse {
+        ctx.db
+            .game_gameobject_use()
+            .entry()
+            .find(self.entry)
+            .unwrap_or(GameObjectUse {
+                entry: self.entry,
+                flags: 0,
+                auto_close_secs: 0,
+            })
+    }
+}
+
+/// The model bounds of a gameobject display, from vmangos `gameobject_display_info_addon`. A use
+/// reaches an object with bounds within its interaction distance of the rotated, scaled box.
+#[table(accessor = game_gameobject_display_bounds)]
+pub struct GameObjectDisplayBounds {
+    #[primary_key]
+    pub display_id: u32,
+    pub min_x: f32,
+    pub min_y: f32,
+    pub min_z: f32,
+    pub max_x: f32,
+    pub max_y: f32,
+    pub max_z: f32,
 }
 
 #[table(accessor = game_gameobject_trap)]
@@ -102,6 +139,14 @@ pub(crate) fn is_real_lock_opener(kind: u8, property: u32) -> bool {
 
 #[table(accessor = game_gameobject_unlocked, public)]
 pub struct GameObjectUnlocked {
+    #[primary_key]
+    pub go_guid: u64,
+}
+
+/// A door or button that a use or a script activated: vmangos GO_ACTIVATED, shown with
+/// GO_FLAG_IN_USE. It resets at the object's `respawn_at_micros`, or stays when that is zero.
+#[table(accessor = game_gameobject_in_use)]
+pub struct GameObjectInUse {
     #[primary_key]
     pub go_guid: u64,
 }
@@ -237,6 +282,7 @@ impl GameObject {
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
         let guid = *guid.borrow();
         let removed = ctx.db.game_gameobject().guid().delete(guid);
+        ctx.db.game_gameobject_in_use().go_guid().delete(guid);
         crate::go_collider::remove(ctx, guid);
         crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
         removed
@@ -362,6 +408,9 @@ pub struct GameObjectCopy {
 
 crate::outside_table_catalog!(
     game_gameobject_copy,
+    game_gameobject_display_bounds,
+    game_gameobject_in_use,
+    game_gameobject_use,
     game_gameobject_script_start,
     game_gameobject_summoned_spawn
 );
@@ -1279,6 +1328,51 @@ pub(crate) fn loot_window_open(ctx: &ReducerContext, go_guid: u64) -> bool {
         .is_some()
 }
 
+pub(crate) fn in_use(ctx: &ReducerContext, guid: u64) -> bool {
+    ctx.db
+        .game_gameobject_in_use()
+        .go_guid()
+        .find(guid)
+        .is_some()
+}
+
+/// vmangos `UseDoorOrButton`: a door or button at rest switches state and stays activated for
+/// `secs`, or until something else resets it when `secs` is zero. Returns whether it switched.
+fn use_door_or_button(ctx: &ReducerContext, mut object: GameObject, secs: u32) -> bool {
+    if in_use(ctx, object.guid) {
+        return false;
+    }
+    ctx.db.game_gameobject_in_use().insert(GameObjectInUse {
+        go_guid: object.guid,
+    });
+    object.state = switched_state(object.state);
+    if secs > 0 {
+        object.respawn_at_micros = now_micros(ctx) + u64::from(secs) * 1_000_000;
+    }
+    object.update(ctx);
+    true
+}
+
+/// vmangos `ResetDoorOrButton`: the activated object switches back and is at rest again.
+fn reset_door_or_button(ctx: &ReducerContext, mut object: GameObject) {
+    ctx.db
+        .game_gameobject_in_use()
+        .go_guid()
+        .delete(object.guid);
+    object.state = switched_state(object.state);
+    object.respawn_at_micros = 0;
+    object.update(ctx);
+}
+
+/// vmangos `SwitchDoorOrButton`: a closed (READY) object opens, any other closes.
+fn switched_state(state: u8) -> u8 {
+    if state == 0 {
+        1
+    } else {
+        0
+    }
+}
+
 /// Runs an object's elapsed respawn timer: an opened chest despawns once no Loot Window is open on
 /// it, a summoned spawn hides again, and a despawned or used object respawns.
 pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
@@ -1311,6 +1405,10 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
             }
             return;
         }
+    }
+    if !object.despawned && in_use(ctx, go_guid) {
+        reset_door_or_button(ctx, object);
+        return;
     }
     if object.despawned || object.state == 1 {
         respawn(ctx, object);
@@ -1391,6 +1489,10 @@ pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
     crate::loot::reap_corpse_loot_family(ctx, object.guid);
     ctx.db
         .game_gameobject_unlocked()
+        .go_guid()
+        .delete(object.guid);
+    ctx.db
+        .game_gameobject_in_use()
         .go_guid()
         .delete(object.guid);
     object.state = 0;
@@ -1509,7 +1611,7 @@ pub(crate) fn open_door_from_relay(
     secs: u32,
 ) -> Result<(), String> {
     let guid = spawn_in(ctx, spawn_guid, instance_id);
-    let mut door = ctx
+    let door = ctx
         .db
         .game_gameobject()
         .guid()
@@ -1528,9 +1630,9 @@ pub(crate) fn open_door_from_relay(
     if door.state != 0 {
         return Err(format!("relay door {spawn_guid} is already open"));
     }
-    door.state = 1;
-    door.respawn_at_micros = now_micros(ctx) + u64::from(secs) * 1_000_000;
-    door.update(ctx);
+    if !use_door_or_button(ctx, door, secs) {
+        return Err(format!("relay door {spawn_guid} is in use"));
+    }
     Ok(())
 }
 
@@ -1634,7 +1736,17 @@ pub(crate) fn usable_go(
     caster_guid: u64,
     go_guid: u64,
 ) -> Result<(GameObject, GameObjectTemplate), crate::actor::ActionRefusal> {
-    reachable_go(ctx, caster_guid, go_guid).map_err(Into::into)
+    let (object, template) = reachable_go(ctx, caster_guid, go_guid)?;
+    // vmangos HandleGameObjectUseOpcode ignores a generic or non-interactable object.
+    const GENERIC: u8 = 5;
+    if template.type_id == GENERIC || template.use_settings(ctx).flags & go_flags::NO_INTERACT != 0
+    {
+        return Err(crate::actor::ActionRefusal::new(
+            crate::actor::ActionRefusalKind::MissingTarget,
+            "gameobject is not interactable",
+        ));
+    }
+    Ok((object, template))
 }
 
 enum ReachRefusal {
@@ -1695,11 +1807,6 @@ fn reachable_go(
     if player.instance_id != go.instance_id {
         return Err(ReachRefusal::OtherInstance);
     }
-    let at = crate::world::position(ctx, &player);
-    let (dx, dy, dz) = (go.x - at.x, go.y - at.y, go.z - at.z);
-    if dx * dx + dy * dy + dz * dz > crate::npc_interaction::INTERACTION_RANGE_SQ {
-        return Err(ReachRefusal::OutOfRange);
-    }
     let tmpl = ctx
         .db
         .game_gameobject_template()
@@ -1711,7 +1818,96 @@ fn reachable_go(
                 format!("no gameobject template {}", go.template_entry),
             ))
         })?;
+    let at = crate::world::position(ctx, &player);
+    if !at_interact_distance(ctx, &go, &tmpl, (at.x, at.y, at.z)) {
+        return Err(ReachRefusal::OutOfRange);
+    }
     Ok((go, tmpl))
+}
+
+/// vmangos `GameObjectInfo::GetInteractionDistance`. The lock spells (Opening, Pick Lock, Mining,
+/// Herb Gathering) that vmangos measures instead all take range 12, Interact, which is 5 yards too.
+fn interaction_distance(type_id: u8) -> f32 {
+    const TEXT: u8 = 9;
+    const BINDER: u8 = 4;
+    const CHAIR: u8 = 7;
+    const FISHINGNODE: u8 = 17;
+    const AREADAMAGE: u8 = 12;
+    match type_id {
+        go_type::QUESTGIVER | TEXT | go_type::FLAG_STAND | go_type::FLAG_DROP => 5.555_56,
+        BINDER => 10.0,
+        CHAIR | FISHINGNODE => 100.0,
+        AREADAMAGE => 0.0,
+        // INTERACTION_DISTANCE
+        _ => 5.0,
+    }
+}
+
+/// vmangos `GameObject::IsAtInteractDistance`: within the distance of the display's model box,
+/// rotated and scaled as the object is, or of its centre when the display has no bounds.
+fn at_interact_distance(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    template: &GameObjectTemplate,
+    (x, y, z): (f32, f32, f32),
+) -> bool {
+    let radius = interaction_distance(template.type_id);
+    let offset = (x - object.x, y - object.y, z - object.z);
+    let Some(bounds) = ctx
+        .db
+        .game_gameobject_display_bounds()
+        .display_id()
+        .find(template.display_id)
+    else {
+        let (dx, dy, dz) = offset;
+        return (dx * dx + dy * dy + dz * dz).sqrt() <= radius;
+    };
+    let scale = if template.size > 0.0 {
+        template.size
+    } else {
+        1.0
+    };
+    let local = into_object_frame(rotation(object), offset);
+    let inside = |value: f32, min: f32, max: f32| {
+        (min * scale - radius..=max * scale + radius).contains(&value)
+    };
+    inside(local.0, bounds.min_x, bounds.max_x)
+        && inside(local.1, bounds.min_y, bounds.max_y)
+        && inside(local.2, bounds.min_z, bounds.max_z)
+}
+
+/// The quaternion vmangos `GameObject::Create` stores in GAMEOBJECT_ROTATION: the spawn's, with
+/// its last two parts taken from the facing when both are zero (`UpdateRotationFields`).
+fn rotation(object: &GameObject) -> [f32; 4] {
+    let (r2, r3) = if object.rotation_2 == 0.0 && object.rotation_3 == 0.0 {
+        let half = f64::from(object.orientation) / 2.0;
+        (half.sin() as f32, half.cos() as f32)
+    } else {
+        (object.rotation_2, object.rotation_3)
+    };
+    [object.rotation_0, object.rotation_1, r2, r3]
+}
+
+/// `offset` in the frame the unit quaternion `[x, y, z, w]` rotates into the world.
+fn into_object_frame([x, y, z, w]: [f32; 4], (dx, dy, dz): (f32, f32, f32)) -> (f32, f32, f32) {
+    let column = |r0: f32, r1: f32, r2: f32| r0 * dx + r1 * dy + r2 * dz;
+    (
+        column(
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y + z * w),
+            2.0 * (x * z - y * w),
+        ),
+        column(
+            2.0 * (x * y - z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z + x * w),
+        ),
+        column(
+            2.0 * (x * z + y * w),
+            2.0 * (y * z - x * w),
+            1.0 - 2.0 * (x * x + y * y),
+        ),
+    )
 }
 
 pub(crate) fn apply_pick_lock(
@@ -1842,8 +2038,8 @@ fn use_resolved_gameobject(
             if crate::battleground::holds(ctx, &go) {
                 return Err("its battleground opens it".to_string());
             }
-            go.state = toggle_state(go.state);
-            go.update(ctx);
+            // A use of an activated door or button changes nothing but still starts the script.
+            use_door_or_button(ctx, go, tmpl.use_settings(ctx).auto_close_secs);
         }
         go_type::SUMMONING_RITUAL => crate::summoning_ritual::assist(ctx, caster_guid, go)?,
         go_type::FLAG_STAND | go_type::FLAG_DROP => {
@@ -2105,14 +2301,6 @@ pub(crate) fn clear_relay_trap_cooldowns_for_instance(ctx: &ReducerContext, inst
     }
 }
 
-pub(crate) fn toggle_state(state: u8) -> u8 {
-    if state == 0 {
-        1
-    } else {
-        0
-    }
-}
-
 #[cfg(feature = "debug_reducers")]
 #[reducer]
 pub fn debug_pick_lock_entry(
@@ -2251,11 +2439,27 @@ mod tests {
     }
 
     #[test]
-    fn toggle_state_flips_zero_and_one_and_is_total() {
-        assert_eq!(toggle_state(0), 1, "closed -> open");
-        assert_eq!(toggle_state(1), 0, "open -> closed");
-        assert_eq!(toggle_state(2), 0);
-        assert_eq!(toggle_state(255), 0);
+    fn interaction_distance_follows_the_vmangos_type_table() {
+        assert_eq!(interaction_distance(go_type::DOOR), 5.0);
+        assert_eq!(interaction_distance(go_type::CHEST), 5.0);
+        assert_eq!(interaction_distance(go_type::QUESTGIVER), 5.555_56);
+        assert_eq!(interaction_distance(4), 10.0);
+        assert_eq!(interaction_distance(7), 100.0);
+        assert_eq!(interaction_distance(12), 0.0);
+    }
+
+    #[test]
+    fn an_offset_turns_into_the_frame_of_an_object_facing_north() {
+        let quarter = std::f32::consts::FRAC_PI_4;
+        let facing_north = [0.0, 0.0, quarter.sin(), quarter.cos()];
+        let (x, y, z) = into_object_frame(facing_north, (0.0, 1.0, 0.5));
+        assert!((x - 1.0).abs() < 1e-6 && y.abs() < 1e-6 && (z - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_door_switches_between_closed_and_open() {
+        assert_eq!(switched_state(0), 1);
+        assert_eq!(switched_state(1), 0);
     }
 
     #[test]

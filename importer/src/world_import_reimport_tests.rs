@@ -477,6 +477,8 @@ fn a_gameobjects_reimport_replaces_every_template_and_pool_row() {
             whole("game_gameobject_pool", "pool_id", 900_101),
             whole("game_gameobject_pool_member", "point_id", 900_101),
             whole("game_gameobject_pool_link", "pool_id", 900_101),
+            whole("game_gameobject_use", "entry", 900_101),
+            whole("game_gameobject_display_bounds", "display_id", 900_101),
         ],
         none,
     );

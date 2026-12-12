@@ -388,7 +388,7 @@ fn prepare_fixtures(
                     at,
                 )?;
                 ensure!(
-                    gameobject["state"] == "1",
+                    gameobject["state"] == "0",
                     "gameobject fixture {id} is not closed"
                 );
                 fixtures.insert(id.clone(), gameobject["guid"].parse()?);

@@ -1653,6 +1653,13 @@
         "spawn_flags": 15
       }
     },
+    "gameobject_display_info_addon": {
+      "columns": {
+        "integer": ["display_id"],
+        "real": ["max_x", "max_y", "max_z", "min_x", "min_y", "min_z"]
+      },
+      "locked_rows": 1618
+    },
     "gameobject_involvedrelation": {
       "columns": {
         "integer": [
