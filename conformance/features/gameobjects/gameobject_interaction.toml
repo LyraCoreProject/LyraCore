@@ -61,3 +61,51 @@ description = "A door use sends LyraCore's whole gameobject value set (entry, sc
 path = "crates/lyracore-protocol/src/codec/gameobject.rs"
 symbol = "build_gameobject_values"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
+
+[[known_gaps]]
+description = "A Character can pull a lever with display 295 through an obstruction. vmangos requires line of sight to that lever."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "LyraCore 867dc2487 reachable_go and the BUTTON arm at gameobject.rs:1838-1847 check distance, locks and battleground ownership without checking sight. vmangos d9173eca GameObject.cpp:1441-1449 checks IsWithinLOSInMap."
+
+[[known_gaps]]
+description = "Using a door with its required key in the Character's bags still fails until the door has been unlocked separately."
+path = "module/src/gameobject.rs"
+symbol = "locked_shut"
+evidence = "LyraCore 867dc2487 gameobject.rs:1613-1630,1838-1847 requires a game_gameobject_unlocked row for an item lock. vmangos d9173eca GameObject.cpp:2189-2230 checks HasItemCount in PlayerCanUse."
+
+[[known_gaps]]
+description = "Using a chair with CMSG_GAMEOBJ_USE leaves the Character standing in place. vmangos moves the Character to the nearest chair slot and sets the sitting pose for its height."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "LyraCore 867dc2487 gameobject.rs:1801-1857 has no chair arm. vmangos d9173eca GameObject.cpp:1515-1533 handles ordinary use of type 7 independently of the obsolete chair opcode."
+
+[[known_gaps]]
+description = "Using a goober with a page or gossip menu does not show that page or menu. vmangos shows the page first or opens gossip if there is no page."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "LyraCore 867dc2487 gameobject.rs:1803-1809 handles the lock and quest credit for type 10. vmangos d9173eca GameObject.cpp:1541-1562 sends SMSG_GAMEOBJECT_PAGETEXT or prepares gossip before the quest check."
+
+[[known_gaps]]
+description = "Using a button or chest does not activate its linked trap."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "LyraCore 867dc2487 gameobject.rs:1791-1871 handles the object and its script without triggering a linked object. vmangos d9173eca GameObject.cpp:1441-1456,1472-1479 calls TriggerLinkedGameObject for both types."
+
+[[known_gaps]]
+description = "A successful GameObject use leaves Auras that should end on looting active."
+path = "module/src/gameobject.rs"
+symbol = "request_use_gameobject"
+evidence = "LyraCore 867dc2487 native/loot.rs:362-381 and gameobject.rs:1773-1780 go straight from validation to use. vmangos d9173eca SpellHandler.cpp:255-259 removes Auras with AURA_INTERRUPT_LOOTING_CANCELS before use."
+
+[[known_gaps]]
+description = "A nearby generic object reaches the GameObject use hook, and an object flagged NO_INTERACT can still be used. vmangos ignores both requests."
+path = "module/src/gameobject.rs"
+symbol = "request_use_gameobject"
+evidence = "LyraCore 867dc2487 usable_go checks reach only, GameObjectTemplate has no flags and use_resolved_gameobject fires the hook after the default arm. vmangos d9173eca SpellHandler.cpp:244-252 rejects both before use."
+
+[[known_gaps]]
+description = "Using a questgiver GameObject does not open its gossip menu."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "LyraCore 867dc2487 gameobject.rs:1791-1871 has no questgiver arm. vmangos d9173eca GameObject.cpp:1457-1471 prepares and sends the type 2 menu when no script handles the greeting."
