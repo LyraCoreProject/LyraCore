@@ -1503,6 +1503,27 @@
       ]
     },
     {
+      "scenario": "readable_pages",
+      "behavior": "readable_pages",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "c94bf7b94170309f35cc2bf9aca1eac7f423f116db6a4fa111f2349d5417a596",
+      "rule": [],
+      "data": [
+        {
+          "rule": "world_text_91_text",
+          "checkpoint": "pages",
+          "stream": {
+            "kind": "reply",
+            "id": "pages"
+          },
+          "opcode": 91,
+          "field_path": [
+            "text"
+          ]
+        }
+      ]
+    },
+    {
       "scenario": "reputation_gain",
       "behavior": "reputation_gain",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
