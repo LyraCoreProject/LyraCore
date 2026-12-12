@@ -426,6 +426,37 @@ def _mekkatorque(db, trace):
         yield 16, row_id('creature_ai_scripts', script, row)
 
 
+def _book(db, trace):
+    if not _opening_creature(trace, 10304, (3178, -4324, 100))[0]:
+        return
+    rows = db.execute('''
+        SELECT s.id, s.rowid, s.delay, s.datalong, g.id, g.guid
+        FROM quest_template q JOIN quest_end_scripts s ON q.CompleteScript = s.id
+        JOIN creature_involvedrelation r ON r.quest = q.entry
+        JOIN gameobject g ON g.guid = s.target_param1
+        WHERE q.entry = 5247 AND r.id = 10304 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch = (SELECT max(patch) FROM quest_template WHERE entry = 5247 AND patch <= 10)
+          AND s.command = 89 AND s.delay = 7 AND s.condition_id = 0
+          AND s.data_flags = 0 AND s.target_type = 14 AND g.guid = 88
+          AND 10 BETWEEN g.patch_min AND g.patch_max
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    packets = [p for p in trace['packets'] if p['checkpoint'] == 'reward'
+               and p['opcode'] in (401, 179)]
+    if len(packets) != 2 or packets[0]['opcode'] != 401 or field(packets[0], 'entry') != 5247:
+        return
+    script, row, delay, anim, entry, low = rows[0]
+    packet = packets[1]
+    guid = (0xf110 << 48) | (entry << 24) | low
+    if (packet['opcode'] == 179 and field(packet, 'guid') == guid
+            and field(packet, 'animation') == anim
+            and (delay - 1) * 1000 <= packet['received_after_ms'] <= delay * 1000
+            and any(_field(obj, 'guid') == guid and _field(obj, 'object_type') == 5
+                    and _field(obj, 'kind') in (2, 3) for obj in _updates(trace, 'reward'))):
+        yield 89, row_id('quest_end_scripts', script, row)
+
+
 def _sapling(db, trace):
     giver, _ = _opening_creature(trace, 11864, (1079, 991, 107))
     if not giver:
@@ -483,6 +514,7 @@ def quest_command_evidence(connection, trace):
     if not golden(trace):
         return
     witness = {
+        'quest_aurora_book': ('quest_reward', _book),
         'quest_spectral_lockbox': ('quest_progress', _lockbox),
         'quest_tammra_sapling': ('quest_reward', _sapling),
         'eventai_mekkatorque_sound': ('creature_script_behavior', _mekkatorque),
