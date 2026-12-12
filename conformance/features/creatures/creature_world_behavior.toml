@@ -48,10 +48,10 @@ symbol = "operator_set_creature_waypoints"
 evidence = "module/src/operator_content.rs WaypointPoint holds x, y and z; the World Source detail lives in game_creature_waypoint wait_ms, orientation, wander_yd and script_id."
 
 [[known_gaps]]
-description = "creatures.formation full-world 5781, alliance-single 5781: formation movement is absent"
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest creatures.formation; conformance/vmangos-port-census/creatures.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+description = "Awake idle formation members follow a moving leader in their own Instance. Distant members lack catch-up teleportation, exact path clipping and final facing. The Core does not keep the group awake outside active cells or reset members to their slots on evade."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "follow_formation"
+evidence = "Of 5781 creature_groups rows, formations imports retained same-map groups with option 0x01. Compare vmangos src/game/CreatureGroups.cpp AddMember and ComputeRelativePosition, src/game/Movement/WaypointMovementGenerator.cpp PatrolMovementGenerator::StartMove and GetResetPosition, and src/game/Objects/Creature.cpp AddToWorld. Cycle test a_formation_rotates_with_the_leader_and_arrives_on_its_clock covers a straight patrol."
 
 [[known_gaps]]
 description = "creatures.level-zero full-world 5, alliance-single 0: unplaced level-zero templates have no stat lookup and are omitted"
@@ -4920,7 +4920,7 @@ evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:3477-3478,4334 sets and c
 description = "Blackwing Lair groups 84519 and 84525 can roll multiple creatures of entry 12467 or none. vmangos limits each group to one and also constrains entries 12463, 12464 and 12465 to one or two each."
 path = "module/src/creatures/population.rs"
 symbol = "select"
-evidence = "vmangos d9173eca src/game/CreatureGroups.cpp:314 CreatureGroup::ChooseCreatureId accounts for spawned siblings and remaining slots using limits loaded at line 484. The snapshot has eight creature_groups_entry_limit rows. importer/src/creature_population.rs:308 vmangos_entry_choices collects id through id5, importer/src/world_import_creatures.rs:1360 plan only reports formations, and module/src/creatures/population.rs:323 select draws direct choices independently."
+evidence = "vmangos d9173eca src/game/CreatureGroups.cpp:314 CreatureGroup::ChooseCreatureId accounts for spawned siblings and remaining slots using limits loaded at line 484. The snapshot has eight creature_groups_entry_limit rows. importer/src/creature_population.rs:308 vmangos_entry_choices collects id through id5, importer/src/world_import_creatures.rs formations imports movement offsets, and module/src/creatures/population.rs:323 select draws direct choices independently."
 
 [[known_gaps]]
 description = "A creature that gains threat against a pet can leave its owner off the threat list. vmangos also adds the targetable owner at zero threat whenever the pet gains nonnegative threat, so the owner can remain a target after the pet dies."
@@ -4956,13 +4956,13 @@ evidence = "Core c16fa4b8f lines 1047-1077 only engage aggressive sensors. call_
 description = "A creature group cannot pull or evade together by its group options. vmangos asks living idle members and the original leader to assist on attack under flag 0x02 and sends the other living members and leader into evade on combat exit under 0x04."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Core c16fa4b8f lines 1360-1366 report member GUIDs as formation findings without loading membership or options. vmangos d9173eca src/game/CreatureGroups.cpp:27-53,114-142,221-240 AddMember, OnMemberAttackStart, OnLeaveCombat and MemberAssist. The immutable dump includes 3204 rows with flags exactly 2 and 544 with flags exactly 6."
+evidence = "The formations importer only uses group option 0x01. vmangos d9173eca src/game/CreatureGroups.cpp:27-53,114-142,221-240 AddMember, OnMemberAttackStart, OnLeaveCombat and MemberAssist. The immutable dump includes 3204 rows with flags exactly 2 and 544 with flags exactly 6."
 
 [[known_gaps]]
 description = "A creature’s return cannot bring back the other members of its group early. vmangos can respawn eligible members together on respawn (0x08), on the original leader’s evade (0x10) or on any member’s evade (0x20)."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Core c16fa4b8f lines 1360-1366 discard creature_groups options. vmangos d9173eca src/game/CreatureGroups.h:34-41 and CreatureGroups.cpp:114-219 OnLeaveCombat, OnRespawn, RespawnAll and Respawn check pending respawn time and battleground permission."
+evidence = "The formations importer discards respawn options. vmangos d9173eca src/game/CreatureGroups.h:34-41 and CreatureGroups.cpp:114-219 OnLeaveCombat, OnRespawn, RespawnAll and Respawn check pending respawn time and battleground permission."
 
 [[known_gaps]]
 description = "A linked follower can wait too long when its master’s respawn delay expires before corpse decay. The Core treats a corpse with no armed respawn as pending until decay."

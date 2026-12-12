@@ -1463,6 +1463,57 @@ fn spawn_links(
     ))
 }
 
+fn formations(
+    dump: &impl TableRows,
+    spawns: &[CreatureSpawnRow],
+    findings: &mut Findings,
+) -> Result<TableLoad> {
+    const FORMATION_MOVE: u32 = 1;
+    let retained: HashMap<_, _> = spawns.iter().map(|s| (s.0, (s.1, s.8))).collect();
+    let mut leaders = HashSet::new();
+    let mut members = BTreeMap::new();
+    for row in dump.rows("creature_groups")?.iter() {
+        let member = row.number::<u64>("member_guid")?;
+        let leader = row.number::<u64>("leader_guid")?;
+        let (Some(&(entry, map)), Some(&(leader_entry, leader_map))) =
+            (retained.get(&member), retained.get(&leader))
+        else {
+            continue;
+        };
+        if member == leader || map != leader_map {
+            continue;
+        }
+        let distance = row.number::<f32>("dist")?;
+        let angle = row.number::<f32>("angle")?;
+        if !distance.is_finite() || distance < 0.0 || !angle.is_finite() {
+            finding(findings, "creatures.invalid-formation-offset", member);
+            continue;
+        }
+        // CreatureGroup::AddMember accumulates options across the whole group.
+        let leader_guid = world_guid(leader_entry, leader);
+        if row.number::<u32>("flags")? & FORMATION_MOVE != 0 {
+            leaders.insert(leader_guid);
+        }
+        members.insert(world_guid(entry, member), (leader_guid, distance, angle));
+    }
+    let rows = members
+        .into_iter()
+        .filter(|(_, (leader, _, _))| leaders.contains(leader))
+        .map(|(source, (leader, distance, angle))| {
+            crate::load::Row::new()
+                .with("source_guid", source)
+                .with("leader_guid", leader)
+                .with("distance", distance)
+                .with("angle", angle)
+        })
+        .collect();
+    Ok(TableLoad::new(
+        lyracore_package_delta::CREATURE_FAMILY,
+        "game_creature_formation",
+        rows,
+    ))
+}
+
 pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let mut findings = Findings::new();
     let entries = vmangos_creature_entries(dump, args)?;
@@ -1497,13 +1548,8 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         let rests = spawn_rests(dump, &retained, &mut findings)?;
         unheld_rest_aura_findings(dump, &entries, &retained, &mut findings)?;
         plan.spawns = Some(spawn_load(&population.spawns, &rests));
-        for row in dump.rows("creature_groups")?.iter() {
-            finding(
-                &mut findings,
-                "creatures.formation",
-                row.number::<u64>("member_guid")?,
-            );
-        }
+        plan.loads
+            .push(formations(dump, &population.spawns, &mut findings)?);
         for table in [
             "pool_template",
             "pool_creature",
@@ -1605,6 +1651,47 @@ pub(crate) mod tests {
         assert!(entries.contains(&5090042));
         assert!(!entries.contains(&5090043));
         assert!(!entries.contains(&5090044));
+    }
+
+    #[test]
+    fn formation_options_apply_to_retained_members_on_the_leaders_map() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER, dist REAL, angle REAL, flags INTEGER);
+             INSERT INTO creature_groups VALUES (1,2,3,-1.25,2),(1,3,5,0,11),(1,1,0,0,1),
+               (1,4,2,0,1),(1,99,2,0,1),(5,6,1,0,6),(99,7,1,0,1);"
+        );
+        let spawns: Vec<_> = (1..=7)
+            .map(|guid| {
+                (
+                    guid,
+                    100 + guid,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0,
+                    60,
+                    i64::from(guid == 4),
+                )
+            })
+            .collect();
+        let load = formations(&source, &spawns, &mut Findings::new()).unwrap();
+        assert_eq!(load.rows.len(), 2);
+        for (row, guid) in load.rows.iter().zip([2, 3]) {
+            assert_eq!(
+                int(row, "source_guid"),
+                i128::from(world_guid(100 + guid, guid))
+            );
+            assert_eq!(int(row, "leader_guid"), i128::from(world_guid(101, 1)));
+        }
+        assert_eq!(
+            load.rows[0].get("angle"),
+            Some(&crate::load::Value::Float(-1.25))
+        );
+        assert_eq!(
+            load.rows[0].get("distance"),
+            Some(&crate::load::Value::Float(3.0))
+        );
     }
 
     #[test]
@@ -3049,12 +3136,15 @@ pub(crate) mod tests {
         paths.fixture_connection().execute_batch(
             "CREATE TABLE creature_linking (guid INTEGER, master_guid INTEGER, flag INTEGER);
              INSERT INTO creature_linking VALUES (1,2,1024);
+             CREATE TABLE creature_groups (leader_guid INTEGER, member_guid INTEGER, dist REAL, angle REAL, flags INTEGER);
+             INSERT INTO creature_groups VALUES (1,2,3,1.25,1);
              CREATE TABLE creature_linking_template (entry INTEGER, map INTEGER, master_entry INTEGER, flag INTEGER, search_range INTEGER);"
         ).unwrap();
         let spawns = [
             (1, 5090042, 0.0, 0.0, 0.0, 0.0, 2, 60, 0),
             (2, 5090042, 0.0, 0.0, 0.0, 0.0, 0, 60, 0),
         ];
+        loads.push(formations(&paths, &spawns, &mut Findings::new()).unwrap());
         loads.push(spawn_links(&paths, &spawns, &mut Findings::new()).unwrap());
         waypoints(&paths, &spawns, &mut loads).unwrap();
         loads.extend(crate::creature_population::tests::sample_loads());

@@ -23,6 +23,44 @@ pub(crate) fn waypoint(row: &CreatureWaypoint) -> Waypoint {
     }
 }
 
+/// Authored spawn identities survive population changes and instance copies.
+#[table(accessor = game_creature_formation)]
+pub struct CreatureFormation {
+    #[primary_key]
+    pub source_guid: u64,
+    pub leader_guid: u64,
+    pub distance: f32,
+    pub angle: f32,
+}
+
+crate::outside_table_catalog!(game_creature_formation);
+
+/// An absent or stationary leader leaves the member waiting in its formation.
+pub(crate) fn formation(
+    ctx: &ReducerContext,
+    member: &crate::WorldEntity,
+) -> Option<(CreatureFormation, Option<u64>)> {
+    let spawns = ctx.db.game_creature_spawn();
+    let spawn = spawns.guid().find(member.guid)?;
+    let slot = ctx
+        .db
+        .game_creature_formation()
+        .source_guid()
+        .find(super::source_of(&spawn))?;
+    let leader = spawns
+        .guid()
+        .find(slot.leader_guid)
+        .into_iter()
+        .chain(spawns.by_source_guid().filter(slot.leader_guid))
+        .filter(|s| s.instance_id == member.instance_id && s.map_id == member.map_id)
+        .filter_map(|s| crate::pass::unit(ctx, s.guid))
+        .find(|unit| {
+            !unit.dead && unit.instance_id == member.instance_id && unit.map_id == member.map_id
+        })
+        .map(|unit| unit.guid);
+    Some((slot, leader))
+}
+
 /// What a patrolling creature remembers beyond its cursor. A creature that never arrived at a
 /// waypoint has no row.
 #[table(accessor = game_creature_patrol)]

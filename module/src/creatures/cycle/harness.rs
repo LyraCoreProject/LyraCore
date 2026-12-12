@@ -170,6 +170,7 @@ struct Scenario {
     frozen: RefCell<HashSet<u64>>,
     fears: RefCell<Vec<(u64, u64, u64)>>,
     engaged: RefCell<HashSet<u64>>,
+    formations: HashMap<u64, (u64, f32, f32)>,
     routes: RefCell<HashMap<u64, Vec<Waypoint>>>,
     patrols: RefCell<HashMap<u64, PatrolProgress>>,
     movement_scripts: RefCell<Vec<(u64, u32)>>,
@@ -2553,6 +2554,29 @@ impl EventAiWorld for Scenario {
 }
 
 impl IdleSink for Scenario {
+    fn formation(&self, guid: u64) -> Option<Formation> {
+        let &(leader, distance, angle) = self.formations.get(&guid)?;
+        if self
+            .movement_intent(guid)
+            .is_some_and(|intent| intent.idle.is_some())
+        {
+            return None;
+        }
+        let member = self.at(guid);
+        let leg = self
+            .legs
+            .borrow()
+            .iter()
+            .find(|leg| leg.guid == leader)
+            .cloned();
+        Some(Formation::new(
+            distance,
+            angle,
+            leg,
+            member.map_id,
+            member.instance_id,
+        ))
+    }
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64> {
         let creatures = self.creatures.borrow();
         self.eventai_returning_home
@@ -3871,6 +3895,73 @@ fn a_later_pass_reads_the_advanced_position_not_the_leg_start() {
         Some(p(11.0, 0.0, 10.0)),
         "later passes decide from the rendered position"
     );
+}
+
+fn formation_patrol() -> Scenario {
+    let start = p(0.0, 0.0, 10.0);
+    let mut w = Scenario::new(HALF_WAY)
+        .creature(WOLF, start)
+        .creature(PACK_MATE, p(-3.0, 0.0, 10.0))
+        .awake([WOLF, PACK_MATE])
+        .route(WOLF, &[(1, start), (2, p(0.0, 10.0, 10.0))])
+        .walking_to(WOLF, 1)
+        .route(PACK_MATE, &[(3, start), (4, p(20.0, 0.0, 10.0))]);
+    w.formations
+        .insert(PACK_MATE, (WOLF, 3.0, std::f32::consts::FRAC_PI_2));
+    w
+}
+
+#[test]
+fn a_formation_rotates_with_the_leader_and_arrives_on_its_clock() {
+    let mut w = formation_patrol();
+    let tick = w.tick(false, catch_all());
+    run_cycle(&mut w, tick);
+    let effects = w.effects();
+    assert_eq!(effects.len(), 2);
+    assert_eq!(effects[1].guid, PACK_MATE);
+    assert_eq!(effects[1].dest, p(-3.0, 10.0, 10.0));
+    assert_eq!(effects[1].dur_ms, effects[0].dur_ms);
+    assert_eq!(w.at(PACK_MATE).wp_target, 0);
+}
+
+#[test]
+fn formation_members_wait_while_rooted_engaged_or_separated_by_instance() {
+    for mut w in [
+        formation_patrol().rooted(PACK_MATE),
+        formation_patrol().fighting(PACK_MATE),
+        formation_patrol().in_instance(PACK_MATE, INSTANCE + 1),
+        formation_patrol().fighting(WOLF),
+    ] {
+        let tick = w.tick(false, catch_all());
+        run_cycle(&mut w, tick);
+        assert!(!w.has_leg(PACK_MATE));
+    }
+}
+
+#[test]
+fn a_late_follower_caps_its_speed_and_ignores_a_combat_leg() {
+    for fighting in [false, true] {
+        let mut w = wolf_mid_flight(HALF_WAY)
+            .creature(PACK_MATE, p(0.0, 0.0, 10.0))
+            .awake([WOLF, PACK_MATE]);
+        w.formations.insert(PACK_MATE, (WOLF, 0.0, 0.0));
+        if fighting {
+            w = w.fighting(WOLF);
+        }
+        let tick = w.tick(false, catch_all());
+        run_cycle(&mut w, tick);
+        if fighting {
+            assert!(!w.has_leg(PACK_MATE));
+        } else {
+            let effects = w.effects();
+            let leg = effects.iter().find(|leg| leg.guid == PACK_MATE).unwrap();
+            assert_eq!(leg.dest, p(10.0, 0.0, 10.0));
+            assert_eq!(
+                leg.dur_ms,
+                (10_000.0 / (1.3 * w.speed_of(PACK_MATE, Gait::Run))) as u32
+            );
+        }
+    }
 }
 
 #[test]

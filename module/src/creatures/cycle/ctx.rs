@@ -494,6 +494,23 @@ pub(crate) fn home_of(ctx: &ReducerContext, guid: u64) -> Option<Home> {
 }
 
 impl IdleSink for CtxWorld<'_> {
+    fn formation(&self, guid: u64) -> Option<super::Formation> {
+        let member = crate::pass::unit(self.ctx, guid)?;
+        let (slot, leader) = crate::creatures::patrol::formation(self.ctx, &member)?;
+        if eventai::movement::intent_of(self.ctx, &member).is_some_and(|intent| intent.idle_active)
+        {
+            return None;
+        }
+        // The patrol pass can launch a leader after the advance pass cached still movers.
+        let leg = leader.and_then(|id| self.ctx.db.game_creature_spline().guid().find(id));
+        Some(super::Formation::new(
+            slot.distance,
+            slot.angle,
+            leg.map(|leg| as_leg(leg, false)),
+            member.map_id,
+            member.instance_id,
+        ))
+    }
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64> {
         use crate::creatures::eventai::edges::game_creature_ai_returning_home;
         let entities = self.ctx.db.game_world_entity();

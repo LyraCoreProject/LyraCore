@@ -690,7 +690,13 @@
     "creature_groups": {
       "columns": {
         "integer": [
+          "flags",
+          "leader_guid",
           "member_guid"
+        ],
+        "real": [
+          "angle",
+          "dist"
         ]
       },
       "locked_rows": 5781
