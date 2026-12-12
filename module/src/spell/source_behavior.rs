@@ -93,6 +93,7 @@ pub(crate) fn stacks_across_casters(hdr: &Spell) -> bool {
 }
 
 pub(crate) fn finish_aura_apply(ctx: &ReducerContext, hdr: &Spell, caster: u64, target: u64) {
+    super::shaman::on_apply(ctx, hdr, caster);
     if hdr.custom_flags & custom::SINGLE_TARGET_AURA != 0 {
         let spells = ctx.db.game_spell();
         let displaced = ctx

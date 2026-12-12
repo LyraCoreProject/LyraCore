@@ -389,7 +389,7 @@ pub(crate) fn healing_taken(
         * spell_coefficient(ctx, hdr, effect, target, target, false)
         * f32::from(stacks.max(1)))
     .max(-(healing / 2.0));
-    (healing + bonus).max(0.0)
+    ((healing + bonus) * super::shaman::healing_way(ctx, hdr, target)).max(0.0)
 }
 
 pub(crate) fn damage_fields(

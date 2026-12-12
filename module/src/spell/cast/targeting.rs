@@ -2148,7 +2148,7 @@ fn apply_restore_effect(
     triggered: bool,
 ) -> EffectHit {
     match e.kind {
-        E_HEAL => apply_heal(ctx, hdr, e, caster_guid, target_guid, points),
+        E_HEAL => apply_heal(ctx, hdr, e, caster_guid, target_guid, points, triggered),
         E_HEAL_MAX_HEALTH => {
             if let Some(mut t) = ctx.db.game_world_entity().guid().find(target_guid) {
                 let before = t.health;
@@ -2713,6 +2713,7 @@ fn apply_heal(
     caster_guid: u64,
     target_guid: u64,
     points: i32,
+    triggered: bool,
 ) -> EffectHit {
     let fixed = hdr.custom_flags & custom::FIXED_DAMAGE != 0
         || hdr.attributes_ex_3 & SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS != 0;
@@ -2744,6 +2745,9 @@ fn apply_heal(
     } else {
         bonuses::round_damage(ctx, target_guid, scaled)
     };
+    if !triggered {
+        crate::spell::proc::shaman_heal(ctx, caster_guid, target_guid, hdr, crit, scaled);
+    }
     let healed = heal_unit(ctx, target_guid, scaled);
     crate::threat::add_spell_heal_threat(
         ctx,

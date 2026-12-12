@@ -76,7 +76,7 @@ pub(crate) fn roll_chance_on_hit(
             return;
         }
         let chance_bp = chance_bp(spell.proc_chance, ppm, weapon.delay_ms);
-        cast_on_roll(ctx, &attacker, spell_id, chance_bp, target_guid);
+        cast_on_roll(ctx, &attacker, spell_id, chance_bp, target_guid, item.guid);
     }
     for enchant in enchants {
         let spell_id = enchant.spell_id;
@@ -98,7 +98,7 @@ pub(crate) fn roll_chance_on_hit(
         } else {
             target_guid
         };
-        let fired = cast_on_roll(ctx, &attacker, spell_id, chance_bp, cast_target);
+        let fired = cast_on_roll(ctx, &attacker, spell_id, chance_bp, cast_target, item.guid);
         if fired && enchant.temporary {
             crate::items::spend_temporary_enchantment_charge(ctx, item.guid);
         }
@@ -112,6 +112,7 @@ fn cast_on_roll(
     spell_id: u32,
     chance_bp: u32,
     cast_target: u64,
+    item_guid: u64,
 ) -> bool {
     if ctx.random::<u32>() % BASIS_POINTS >= chance_bp {
         return false;
@@ -122,6 +123,7 @@ fn cast_on_roll(
         spell_id,
         attacker.level as u8,
         cast_target,
+        item_guid,
     ) {
         log::info!("chance on hit: could not cast {spell_id}: {err}");
     }

@@ -349,10 +349,10 @@ symbol = "reconcile"
 evidence = "Read-only query on the pinned World Source against the aura mapping in importer/src/spell.rs: 13 of the 238 distinct ItemSet.dbc bonus spells have an effect imported as A_INERT."
 
 [[known_gaps]]
-description = "Eight set bonus spells are Dummy auras (aura 4) that vmangos scripts: 23582, 24746, 26169, 28719, 28764, 28789, 28809, 28823. LyraCore places the Aura and runs no script, so the bonus does nothing. The ninth, Judgement of Light (28775), works: the Judgement reads it."
+description = "Seven set bonus spells are Dummy auras (aura 4) that vmangos scripts: 23582, 24746, 26169, 28719, 28764, 28789, 28809. LyraCore places the Aura and runs no script, so the bonus does nothing. Judgement of Light (28775) and Totemic Power (28823) have handlers."
 path = "module/src/items/set_bonus.rs"
 symbol = "reconcile"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789, 28809 and 28823; src/scripts/spells/spell_paladin.cpp handles 28775, which module/src/spell/cast/judgement.rs follows."
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789 and 28809. module/src/spell/shaman.rs handles 28823 and src/scripts/spells/spell_paladin.cpp handles 28775, which module/src/spell/cast/judgement.rs follows."
 
 [[known_gaps]]
 description = "LyraCore never sends SMSG_OPEN_CONTAINER, which vmangos sends when a bag is equipped."

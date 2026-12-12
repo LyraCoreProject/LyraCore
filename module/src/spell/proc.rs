@@ -894,10 +894,9 @@ fn fire_holder(
 
 // vmangos starts the internal cooldown in TriggerProccedSpell: only a Proc row that fired starts it.
 fn starts_cooldown(holder: &[Aura], results: &[AuraProc]) -> bool {
-    holder
-        .iter()
-        .zip(results)
-        .any(|(row, result)| is_proc_kind(row.eff_kind) && *result == AuraProc::Fired)
+    holder.iter().zip(results).any(|(row, result)| {
+        (is_proc_kind(row.eff_kind) || super::shaman::heal_proc(row)) && *result == AuraProc::Fired
+    })
 }
 
 const SPELL_ATTR_PROC_FAILURE_BURNS_CHARGE: u32 = 0x1;
@@ -929,9 +928,25 @@ fn aura_proc(
     counterparty_guid: u64,
     hit: &ProcHit,
 ) -> AuraProc {
+    let raising_spell = hit.spell.map_or(0, |spell| spell.spell_id);
+    if spell.family_name == super::shaman::SHAMAN {
+        if let Some(fired) = super::shaman::proc_cast(
+            ctx,
+            row,
+            counterparty_guid,
+            raising_spell,
+            spell.family_flags,
+            spell.visual_id,
+        ) {
+            return if fired {
+                AuraProc::Fired
+            } else {
+                AuraProc::Failed
+            };
+        }
+    }
     match row.eff_kind {
         A_PROC_TRIGGER | A_PROC_DAMAGE => {
-            let raising_spell = hit.spell.map_or(0, |spell| spell.spell_id);
             if !refuses_extra_attacks(ctx, row)
                 && fire_proc(ctx, row, counterparty_guid, raising_spell)
             {
@@ -1132,7 +1147,46 @@ fn takes_part(holder: &[Aura]) -> bool {
     if charged {
         !spell_modifier
     } else {
-        holder.iter().any(|row| is_proc_kind(row.eff_kind))
+        holder
+            .iter()
+            .any(|row| is_proc_kind(row.eff_kind) || super::shaman::heal_proc(row))
+    }
+}
+
+pub(super) fn shaman_heal(
+    ctx: &ReducerContext,
+    caster: u64,
+    target: u64,
+    spell: &Spell,
+    crit: bool,
+    amount: i32,
+) {
+    const DEAL_HELPFUL_SPELL: u32 = 0x4000;
+    const SUPPRESS_CASTER_PROCS: u32 = 0x10000;
+    if spell.family_name != super::shaman::SHAMAN
+        || spell.negative()
+        || spell.attributes_ex_3 & SUPPRESS_CASTER_PROCS != 0
+    {
+        return;
+    }
+    let hit = ProcHit {
+        dealer_bits: DEAL_HELPFUL_SPELL,
+        victim_bits: 0,
+        spell: Some(TriggeringSpell::of(spell)),
+        result: if crit {
+            PROC_EX_CRITICAL_HIT
+        } else {
+            PROC_EX_NORMAL_HIT
+        },
+        dealt_damage: amount > 0,
+        attack_slot: equip_slot::MAINHAND,
+        attack_time_ms: 0,
+    };
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    for holder in proc_holders(ctx, caster, DEAL_HELPFUL_SPELL) {
+        if holder.iter().any(super::shaman::heal_proc) {
+            fire_holder(ctx, &holder, ProcSide::Dealer, target, &hit, now);
+        }
     }
 }
 
@@ -2029,6 +2083,17 @@ mod tests {
         assert!(takes_part(&[aura(588, A_MOD_RESISTANCE, 20)]));
         assert!(takes_part(&[aura(324, A_PROC_DAMAGE, 0)]));
         assert!(!takes_part(&[aura(1243, A_MOD_STAT, 0)]));
+    }
+
+    #[test]
+    fn shaman_dummy_procs_participate_without_charges_and_cool_down_only_on_success() {
+        for id in [28823, 28849] {
+            let holder = [aura(id, A_FLAG, 0)];
+            assert!(takes_part(&holder));
+            assert!(!starts_cooldown(&holder, &[AuraProc::Failed]));
+            assert!(starts_cooldown(&holder, &[AuraProc::Fired]));
+        }
+        assert!(!takes_part(&[aura(29203, A_FLAG, 0)]));
     }
 
     #[test]

@@ -1333,6 +1333,11 @@ fn run_spell_effects(
                         EffectHit::default()
                     } else {
                         targets.reveal(t);
+                        if e.kind == E_SCRIPTED && e.script_id == 0 {
+                            crate::spell::shaman::scripted_effect(
+                                ctx, request, origin, hdr, e, t, points,
+                            );
+                        }
                         apply_effect(
                             ctx,
                             e,
@@ -1938,15 +1943,12 @@ pub(crate) fn cast_chance_on_hit(
     spell_id: u32,
     level: u8,
     target_guid: u64,
+    item_guid: u64,
 ) -> Result<(), String> {
     let spell = LoadedSpell::load(ctx, spell_id)?;
-    cast_triggered_with_origin(
-        ctx,
-        &CastRequest::new(caster_guid, spell_id, level, target_guid),
-        &spell,
-        CastOrigin::ChanceOnHit,
-    )
-    .map_err(String::from)
+    let mut request = CastRequest::new(caster_guid, spell_id, level, target_guid);
+    request.cast_item = Some(item_guid);
+    cast_triggered_with_origin(ctx, &request, &spell, CastOrigin::ChanceOnHit).map_err(String::from)
 }
 
 /// Preserve an item's identity on a triggered spell without taking another charge.
@@ -1955,7 +1957,7 @@ pub(super) fn cast_item_trigger(ctx: &ReducerContext, request: &CastRequest) -> 
     cast_triggered_with_origin(ctx, request, &spell, CastOrigin::Triggered).map_err(String::from)
 }
 
-fn cast_triggered_with_origin(
+pub(in crate::spell) fn cast_triggered_with_origin(
     ctx: &ReducerContext,
     request: &CastRequest,
     spell: &LoadedSpell,
