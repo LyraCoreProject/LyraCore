@@ -1811,6 +1811,11 @@ A cast's resist chance against a pushback or a channel delay is its `SPELLMOD_NO
 modifiers plus the amounts of its `SPELL_AURA_RESIST_PUSHBACK` Auras, such as Concentration Aura.
 `game_pending_cast.cast_time_ms` holds the full cast time that caps a pushback.
 
+`game_triggered_channel` records the spell ID for a caster whose channel was triggered, including
+a Summoning Ritual helper's visual. A channel-only cancel leaves that spell alone. This private
+table starts empty. Every channel launch replaces or clears the caster's marker, so a marker
+left after expiry cannot protect a later direct cast of the same spell.
+
 `game_channel_delay` holds one private row per caster: the channel's spell, its end after the last
 delay, and the number of delays. Breaking or ending the channel deletes the row. A row left by a
 channel that ran out is harmless: a channel that no longer ends at that time starts again from no

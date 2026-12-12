@@ -1639,17 +1639,25 @@ path = "module/src/spell/scheduler.rs"
 function = "a_periodic_aura_owes_each_tick_due_no_later_than_its_end"
 rung = "unit"
 
-[[known_gaps]]
-description = "CMSG_CANCEL_CAST interrupts a different cast or channel if the named spell has already ended. vmangos matches a nonzero spell ID against each current non-melee spell."
-path = "module/src/spell/scheduler.rs"
-symbol = "do_cancel_cast"
-evidence = "vmangos d9173eca src/game/Handlers/SpellHandler.cpp:319 HandleCancelCastOpcode and Objects/SpellCaster.cpp:2068 InterruptNonMeleeSpells. native/world.rs:581 discards the ID."
+[[tests]]
+path = "module/tests/cancelled_channel.rs"
+function = "cancel_cast_matches_the_channel_by_spell_id"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "CMSG_CANCEL_CHANNELLING also interrupts an ordinary cast and clears a queued strike, even when there is no channel. vmangos interrupts only a current non-triggered channel."
-path = "module/src/spell/scheduler.rs"
-symbol = "do_cancel_cast"
-evidence = "vmangos d9173eca src/game/Handlers/SpellHandler.cpp:446 HandleCancelChanneling. native/world.rs:582 routes both cancellations to the same three interrupts."
+[[tests]]
+path = "module/tests/cancelled_channel.rs"
+function = "channel_cancel_ignores_the_id_and_leaves_a_cast_and_queued_strike_alone"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/cancelled_channel.rs"
+function = "channel_cancel_preserves_a_triggered_channel_until_a_direct_recast"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/swing_clock.rs"
+function = "cancel_cast_stops_only_the_matching_auto_repeat_and_never_a_melee_swing"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "Mongoose Bite and Counterattack lack the cast check restricting the target to the Hunter’s reactive defense or reactive parry target respectively."

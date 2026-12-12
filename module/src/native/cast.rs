@@ -14,7 +14,6 @@ use lyracore_shared::spell::taxonomy::{
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::Rollback;
-use crate::game_melee_attack;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
 use crate::Refusal;
 use crate::Spell;
@@ -348,7 +347,7 @@ pub(super) fn receive(
         let response = failure(spell, refusal.reason);
         if matches!(route, Route::Ranged) {
             // Ranged Gates precede all writes; a refused retarget still cancels the old repeat loop.
-            cancel_repeat(ctx, guid);
+            crate::spell::scheduler::cancel_repeat(ctx, guid, 0);
             super::send_raw(ctx, connection, response.opcode, response.body, false);
             return Ok(());
         }
@@ -410,18 +409,6 @@ pub(super) fn receive(
         }
     }
     Ok(())
-}
-
-pub(super) fn cancel_repeat(ctx: &ReducerContext, guid: u64) {
-    if ctx
-        .db
-        .game_melee_attack()
-        .attacker_guid()
-        .find(guid)
-        .is_some_and(|row| row.ranged_spell_id != 0)
-    {
-        crate::MeleeAttack::end_auto_repeat(ctx, guid);
-    }
 }
 
 #[cfg(test)]

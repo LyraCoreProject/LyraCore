@@ -580,12 +580,18 @@ pub(super) fn receive(
             return super::cast::receive(ctx, connection.connection_id, guid, &request)
         }
         ClientOpcodeMessage::CMSG_CANCEL_AUTO_REPEAT_SPELL => {
-            super::cast::cancel_repeat(ctx, guid);
+            crate::spell::scheduler::cancel_repeat(ctx, guid, 0);
             return Ok(());
         }
-        ClientOpcodeMessage::CMSG_CANCEL_CAST(_)
-        | ClientOpcodeMessage::CMSG_CANCEL_CHANNELLING(_) => {
-            return Ok(crate::spell::do_cancel_cast(ctx, super::actor(ctx, guid)?)?);
+        ClientOpcodeMessage::CMSG_CANCEL_CAST(request) => {
+            super::actor(ctx, guid)?;
+            crate::spell::do_cancel_cast(ctx, guid, request.id);
+            return Ok(());
+        }
+        ClientOpcodeMessage::CMSG_CANCEL_CHANNELLING(_) => {
+            super::actor(ctx, guid)?;
+            crate::spell::scheduler::do_cancel_channel(ctx, guid);
+            return Ok(());
         }
         ClientOpcodeMessage::CMSG_CANCEL_AURA(request) => {
             super::actor(ctx, guid)?;

@@ -698,7 +698,8 @@ pub fn debug_accept_summon(
 #[reducer]
 pub fn debug_cancel_cast(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
     let caster = crate::helpers::live_entity(ctx, character_guid)?;
-    Ok(crate::spell::do_cancel_cast(ctx, caster)?)
+    crate::spell::do_cancel_cast(ctx, caster.guid, 0);
+    Ok(())
 }
 
 #[reducer]
