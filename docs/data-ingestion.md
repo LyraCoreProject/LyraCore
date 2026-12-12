@@ -611,6 +611,13 @@ A Rust Package that constructs a `SpellGroup` must also supply
 
 ## Command lists in EventAI
 
+The optional `game_creature_ai_script_policy.conditions` column holds one condition ID per
+command. Zero skips the check. Existing policies default to no command checks. Reimport
+creatures to compile newly supported scripts. Each check runs against the original source and
+invoker or current victim after event selection, immediately before the command. A failed check
+skips that command or stops its list when the command requests an abort.
+
+
 The Module can keep up to three ordered command lists in a rule. Random selection chooses one
 whole list. A failed command with abort-on-failure skips the rest of its list; other lists still
 run. A check-result rule reopens after an aborted list, keeping effects already applied. The

@@ -426,13 +426,29 @@ fn evaluate_rule<W: EventAiWorld>(
         return;
     }
 
-    if let InstructionSelection::CommandLists(lists) = &rule.selection {
+    if let Some((lists, guards)) = rule.selection.lists() {
         let selected = lists.random.then(|| branch as usize % lists.ends.len());
         let mut start = 0;
         let mut aborted = false;
         for (group, &end) in lists.ends.iter().enumerate() {
             if selected.is_none_or(|selected| selected == group) {
                 for index in start..end as usize {
+                    if let Some(&condition) = guards.get(index) {
+                        let target = context.invoker_guid.or(context.current_target_guid);
+                        if condition != 0
+                            && !world.eventai_condition_holds(
+                                context.creature_guid,
+                                target,
+                                condition,
+                            )
+                        {
+                            if lists.abort_on_failure.contains(&(index as u32)) {
+                                aborted = true;
+                                break;
+                            }
+                            continue;
+                        }
+                    }
                     let instruction = &rule.instructions[index];
                     let choice = if instruction_uses_linked_choice(instruction) {
                         u64::from(world.eventai_roll())
@@ -984,11 +1000,12 @@ fn fresh_invocation<W: EventAiWorld>(
     } else {
         deterministic.rotate_left(11)
     };
-    let branch = if matches!(
-        &rule.selection,
-        InstructionSelection::RandomOne
-            | InstructionSelection::CommandLists(super::CommandLists { random: true, .. })
-    ) {
+    let branch = if matches!(&rule.selection, InstructionSelection::RandomOne)
+        || rule
+            .selection
+            .lists()
+            .is_some_and(|(lists, _)| lists.random)
+    {
         world.eventai_roll()
     } else {
         linked

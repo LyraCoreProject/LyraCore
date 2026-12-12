@@ -1978,3 +1978,53 @@ fn an_unscripted_creature_keeps_the_same_cycle_state_and_effects() {
     assert_eq!(baseline.casts(), with_catalogue.casts());
     assert_eq!(baseline.effects(), with_catalogue.effects());
 }
+
+#[test]
+fn a_failed_command_condition_skips_only_its_step_unless_marked_to_abort() {
+    for (held, abort, expected) in [
+        (false, false, vec![8]),
+        (false, true, vec![]),
+        (true, true, vec![7, 8]),
+    ] {
+        let mut rule = condition_rule(509_03036, EventCondition::TargetRooted);
+        rule.execution = ExecutionPolicy::ScriptEvent(ScriptEventPolicy {
+            not_casting: false,
+            check_result: false,
+            predicate: EventPredicate::Always,
+        });
+        rule.selection = InstructionSelection::GuardedLists(GuardedLists {
+            lists: CommandLists {
+                ends: vec![2],
+                abort_on_failure: if abort { vec![0] } else { vec![] },
+                random: false,
+            },
+            conditions: vec![2428, 0],
+        });
+        for emote_id in [7, 8] {
+            rule.instructions
+                .push(CreatureInstruction::Emote(EmoteInstruction {
+                    emote_id,
+                    target: InstructionTarget::CurrentOpponent,
+                }));
+        }
+        let subject = EventAiSubject::Entry(ENTRY);
+        let definition = EventAiDefinition {
+            subject,
+            revision: normalized_revision(subject, std::slice::from_ref(&rule)),
+            rules: vec![rule],
+        };
+        let mut scenario = world().rooted(TARGET).eventai_native_definition(definition);
+        if held {
+            scenario = scenario.eventai_condition_held(2428, Some(TARGET));
+        }
+        fire(&mut scenario);
+        assert_eq!(
+            scenario
+                .eventai_emotes()
+                .iter()
+                .map(|event| event.2)
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}

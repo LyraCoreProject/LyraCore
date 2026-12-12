@@ -46,6 +46,7 @@ struct Compiled {
     instructions: Vec<String>,
     ends: Vec<u32>,
     aborts: Vec<u32>,
+    guards: Vec<u32>,
     texts: BTreeSet<u32>,
     summons: BTreeMap<u32, crate::load::Row>,
     templates: BTreeSet<u64>,
@@ -628,7 +629,7 @@ impl Source {
             let Ok((_, compiled)) = self.compile_event(event, templates, &scripts) else {
                 continue;
             };
-            if !compiled.aborts.is_empty() {
+            if !compiled.aborts.is_empty() || compiled.guards.iter().any(|&id| id != 0) {
                 continue;
             }
             let mut mask = 0;
@@ -686,7 +687,17 @@ impl Source {
                         .and_then(Option::as_deref)
                         != Some("always")
                 {
-                    return Err(format!("command-condition:{}", command.condition));
+                    // ScriptCommandStartDirect resolves script targets before evaluating
+                    // conditions. Only the unchanged actor and invoker pair is available here.
+                    if command.target != 0
+                        || command.flags & !8 != 0
+                        || !self.evaluable.contains(&command.condition)
+                    {
+                        return Err(format!("command-condition:{}", command.condition));
+                    }
+                    compiled.guards.push(command.condition);
+                } else {
+                    compiled.guards.push(0);
                 }
                 let instruction = if command.kind == 37 {
                     self.encounter_command(event.entry, command)?
@@ -717,8 +728,13 @@ impl Source {
         {
             return Err("command-list-budget".into());
         }
+        let guards = if compiled.guards.iter().any(|&id| id != 0) {
+            format!(":{}", joined(&compiled.guards))
+        } else {
+            String::new()
+        };
         let rule = format!(
-            "{},{},{},{},{},lists:{}:{}:{},script:{}:{}:{},{}",
+            "{},{},{},{},{},lists:{}:{}:{}{guards},script:{}:{}:{},{}",
             event.id,
             trigger,
             event.chance,
@@ -1414,6 +1430,30 @@ mod tests {
                 .collect::<Vec<_>>(),
             [1, 2, 3]
         );
+    }
+
+    #[test]
+    fn a_command_guard_is_not_promoted_to_an_event_condition() {
+        let mut source = source();
+        let mut gated = step(44, [1, 0, 0, 0]);
+        gated.condition = 2428;
+        source
+            .scripts
+            .insert(10, vec![gated, step(44, [2, 0, 0, 0])]);
+        let templates = HashSet::from([100]);
+        let compile = |source: &Source| {
+            source.compile_event(
+                &event([10, 0, 0]),
+                &templates,
+                &delayed::Scripts::compile(source, &templates),
+            )
+        };
+        assert!(compile(&source).is_err());
+        source.evaluable.insert(2428);
+        assert!(compile(&source)
+            .unwrap()
+            .0
+            .contains("lists:0:2::2428.0,script:0:0:always"));
     }
 
     #[test]

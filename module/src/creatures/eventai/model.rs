@@ -282,6 +282,23 @@ pub enum InstructionSelection {
     All,
     RandomOne,
     CommandLists(CommandLists),
+    GuardedLists(GuardedLists),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
+pub struct GuardedLists {
+    pub lists: CommandLists,
+    pub conditions: Vec<u32>,
+}
+
+impl InstructionSelection {
+    pub(super) fn lists(&self) -> Option<(&CommandLists, &[u32])> {
+        match self {
+            Self::CommandLists(lists) => Some((lists, &[])),
+            Self::GuardedLists(guarded) => Some((&guarded.lists, &guarded.conditions)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
