@@ -847,6 +847,61 @@ fn festival_wear(shard: &Standalone) -> Wear {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_event_display_wins_at_spawn_and_restores_the_next_model_on_stop() {
+    let (shard, at) = realm("game-event-display");
+    let wolf = wolf_guid(DRESSED_WOLF);
+    let own = 5_301_000u32;
+    let first = own + 1;
+    let second = own + 2;
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET display_id = {own}, scale = 1.5 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    for (event, model, scale) in [(FESTIVAL, first, 0.5), (FESTIVAL + 1, second, 2.0)] {
+        shard.insert_row(
+            "game_display_combat_reach",
+            &[
+                ("display_id", &model),
+                ("display_scale", &scale),
+                ("combat_reach", &1.5),
+            ],
+        );
+        shard.insert_row(
+            "game_event",
+            &[("event_entry", &event), ("length_mins", &1u32)],
+        );
+        shard.insert_row(
+            "game_event_creature_data",
+            &[
+                ("data_id", &u64::from(event)),
+                ("spawn_guid", &wolf),
+                ("event_entry", &event),
+                ("display_id", &model),
+            ],
+        );
+    }
+    let check = |model: u32, scale: f32| {
+        let rows = shard.query_rows(&format!(
+            "SELECT entry, display_id, native_display_id, scale_x FROM game_world_entity WHERE guid = {wolf}"
+        ));
+        assert_eq!(number::<u32>(&rows[0], "entry"), TEST_WOLF_ENTRY);
+        assert_eq!(number::<u32>(&rows[0], "display_id"), model);
+        assert_eq!(number::<u32>(&rows[0], "native_display_id"), model);
+        assert_eq!(number::<f32>(&rows[0], "scale_x"), scale);
+    };
+    shard.assert_call("debug_event_start", &[&(FESTIVAL + 1).to_string()]);
+    import_wolves(&shard, &at, &[DRESSED_WOLF]);
+    settle(&shard);
+    check(second, 2.0);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    check(first, 0.5);
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    check(second, 2.0);
+    shard.assert_call("debug_event_stop", &[&(FESTIVAL + 1).to_string()]);
+    check(own, 1.5);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_end_spell_waits_for_a_real_stop() {
     let (shard, at) = realm("game-event-end-spell");
     let wolf = wolf_guid(DRESSED_WOLF);
@@ -908,21 +963,28 @@ fn a_corpse_changes_template_and_equipment_without_returning_to_life() {
     festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
     let wolf = wolf_guid(DRESSED_WOLF);
     dress_for_festival(&shard, wolf);
+    let model = 5_301_003u32;
+    shard.assert_sql(&format!(
+        "UPDATE game_event_creature_data SET display_id = {model} WHERE data_id = 1"
+    ));
     import_wolves(&shard, &at, &[DRESSED_WOLF]);
     settle(&shard);
     shard.assert_call(
         "debug_kill_creature",
         &[&CHARACTER.to_string(), &wolf.to_string()],
     );
-    let assert_dead = || {
+    let assert_dead = |in_costume: bool| {
         let rows = shard.query_rows(&format!(
-            "SELECT dead, health FROM game_world_entity WHERE guid = {wolf}"
+            "SELECT dead, health, native_display_id, display_id FROM game_world_entity WHERE guid = {wolf}"
         ));
         assert_eq!(rows[0]["dead"], "true");
         assert_eq!(rows[0]["health"], "0");
+        for column in ["native_display_id", "display_id"] {
+            assert_eq!(number::<u32>(&rows[0], column) == model, in_costume);
+        }
     };
     shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
-    assert_dead();
+    assert_dead(true);
     assert_eq!(
         wear(&shard, wolf),
         Wear {
@@ -931,7 +993,7 @@ fn a_corpse_changes_template_and_equipment_without_returning_to_life() {
         }
     );
     shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
-    assert_dead();
+    assert_dead(false);
     assert_eq!(wear(&shard, wolf), own_wear());
     shard.assert_call("debug_advance_roll_batch", &["2400"]);
     assert_eq!(wear(&shard, wolf), own_wear());

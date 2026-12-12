@@ -1562,8 +1562,8 @@ out of patch 1.12.
 guid or, for a pooled placement tied to an event's absence, its pool point's guid; its event; and
 `while_inactive` for a negative vmangos id. `game_event_pool` names a top-level GameObject pool that
 rolls only while its event runs. `game_event_quest` ties a quest to its event.
-`game_event_creature_data` holds a vmangos `game_event_creature_data` row: the template, the three
-virtual equipment item entries and the start and end spells a creature spawn's source guid takes
+`game_event_creature_data` holds a vmangos `game_event_creature_data` row: the template, display,
+three virtual equipment item entries and the start and end spells a creature spawn's source guid takes
 for its event, each 0 when the row leaves it as it is. `game_event_mail` holds a vmangos
 `game_event_mail` row, `game_event_started` each event this Shard has started and not yet
 stopped, and `game_event_mailing` the letters of one event start still to send. No Package claims
@@ -1601,18 +1601,21 @@ for running events and for stops. An initially inactive event casts no end spell
 marker survives an import and distinguishes a stop from an already inactive event. The pass
 brings each creature of the row's spawn and its copies to the data it wears now
 (`module/src/creatures/event_data.rs`). A creature wears the rows of its running events: the
-template and equipment of the first row, in source guid then event order, that names one, and the
-start spell of each. A changed template is taken in place, as vmangos `Creature::UpdateEntry` takes
-it, with a newly chosen model and the same share of its health and its new template's equipment.
+first template, first display and first equipment named in source guid then event order, and the
+start spell of each. An event display overrides the template model for both the native and visible
+display. A valid alternate gender has an equal chance to appear at the primary display's scale.
+When the last display override ends, the creature rolls its current template's model again.
+A changed template is taken in place, as vmangos `Creature::UpdateEntry` takes it, with
+a newly chosen model and the same share of its health and its new template's equipment.
 The equipment shows through `game_encounter_equip`; when no running row names one, the stopped
 event's equipment comes off for the creature's template equipment. Equipment something else gave
 the creature stays, unless the event also changes its template: a template change takes the new
 template's equipment, as vmangos `Creature::UpdateEntry` does, so it replaces script or Package
 equipment too. As the event starts its row's start spell is cast
 on the creature, triggered. As it stops, that spell's auras come off unless another running event
-shares the start spell, and the end spell is cast. A corpse changes template and equipment in
+shares the start spell, and the end spell is cast. A corpse changes template, display and equipment in
 place, keeping zero health and its despawn time. `insert_creature_entity` gives each creature
-entering the world the data its spawn wears, the template and equipment before insertion and
+entering the world the data its spawn wears, the template, display and equipment before insertion and
 the start spells after, so a respawn or an Instance copy comes in its event's data. See the
 deliberate deviations in `conformance/features/world/game_events.toml`.
 

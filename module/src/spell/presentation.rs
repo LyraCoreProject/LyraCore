@@ -110,6 +110,9 @@ fn base_scale(ctx: &ReducerContext, unit: &WorldEntity) -> Option<f32> {
             return Some(scale);
         }
     }
+    if let Some(scale) = crate::creatures::event_data::display_scale(ctx, unit) {
+        return Some(scale);
+    }
     Some(crate::creatures::catalogue::native_scale(
         ctx,
         &template,
