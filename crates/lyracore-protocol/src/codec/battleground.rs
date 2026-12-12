@@ -200,9 +200,10 @@ pub fn build_client_control_update(mover_guid: u64, allow_move: bool) -> (u16, V
     (SMSG_CLIENT_CONTROL_UPDATE_OPCODE, body)
 }
 
-/// The group list vmangos sends a Character that left its raid and holds no other Group.
+/// The group list vmangos sends a Character that left its Group and holds no other.
 pub fn build_group_list_empty() -> (u16, Vec<u8>) {
-    (SMSG_GROUP_LIST_OPCODE, vec![0; 24])
+    // Type, own flags, member count 0 and leader 0; vmangos adds loot fields only with members.
+    (SMSG_GROUP_LIST_OPCODE, vec![0; 14])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -360,6 +361,6 @@ mod tests {
         assert_eq!(build_battleground_player_left(5).0, 0x02ED);
         assert_eq!(build_battlefield_result(true), (0x023F, Vec::new()));
         assert_eq!(build_battlefield_result(false), (0x0240, Vec::new()));
-        assert_eq!(build_group_list_empty(), (0x007D, vec![0; 24]));
+        assert_eq!(build_group_list_empty(), (0x007D, vec![0; 14]));
     }
 }

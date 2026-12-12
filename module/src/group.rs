@@ -891,12 +891,29 @@ fn led_group_of(ctx: &ReducerContext, guid: u64) -> Result<(GroupMember, Group),
     Ok((m, group))
 }
 
+/// In join order, as vmangos lists them.
 pub(crate) fn members_of(ctx: &ReducerContext, group_id: u64) -> Vec<GroupMember> {
-    ctx.db
+    let mut members: Vec<_> = ctx
+        .db
         .game_group_member()
         .by_group()
         .filter(&group_id)
-        .collect()
+        .collect();
+    members.sort_unstable_by_key(|member| member.id);
+    members
+}
+
+/// The Player Flags bit of a Group leader, vmangos `Player::UpdateGroupLeaderFlag`. Derived
+/// from the Group so entry, Transfer and the World Shard mirror cannot leave it stale.
+pub(crate) fn leader_flag(ctx: &ReducerContext, character_guid: u64) -> u32 {
+    let leads = group_of(ctx, character_guid)
+        .and_then(|member| ctx.db.game_group().group_id().find(member.group_id))
+        .is_some_and(|group| group.leader_guid == character_guid);
+    if leads {
+        lyracore_shared::constants::player_flags::GROUP_LEADER
+    } else {
+        0
+    }
 }
 
 pub(crate) fn bounded_roster(
@@ -1231,6 +1248,8 @@ impl JoinPlan {
                     owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     raid_slot: RaidSlot::default().wire(),
                 });
+                // vmangos `Group::Create` first lists the leader alone.
+                push_list_to_all(ctx, group.group_id);
                 let invites = ctx.db.game_group_invite();
                 let pending: Vec<GroupInvite> = invites
                     .iter()
@@ -1418,6 +1437,8 @@ fn set_leader_on(
     group.leader_guid = target_guid;
     ctx.db.game_group().group_id().update(group);
     crate::instance::hand_runs_to_leader(ctx, member.group_id, Some(actor_guid));
+    crate::native::health::leader_flag_changed(ctx, actor_guid);
+    crate::native::health::leader_flag_changed(ctx, target_guid);
     announce_leader(ctx, member.group_id, target_guid);
     push_list_to_all(ctx, member.group_id);
     Ok(RosterChange::Changed)
@@ -1604,7 +1625,16 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
             if let Some(survivor) = survivor {
                 crate::instance::hand_run_to_survivor(ctx, group_id, survivor);
             }
-            crate::native::health::group_changed(ctx, all_guids.iter().copied());
+            match departure {
+                Departure::Left => {
+                    crate::native::health::group_changed(ctx, all_guids.iter().copied());
+                }
+                Departure::Kicked => {
+                    for r in &remaining {
+                        crate::native::health::leader_flag_changed(ctx, r.character_guid);
+                    }
+                }
+            }
             for guid in all_guids {
                 crate::instance::reconcile_instance_removal(ctx, guid);
             }
@@ -1634,10 +1664,13 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
         }
     };
     push_list_to_all(ctx, group_id);
-    crate::native::health::group_changed(
-        ctx,
-        std::iter::once(character_guid).chain(remaining.iter().map(|r| r.character_guid)),
-    );
+    // vmangos `BroadcastGroupUpdate` runs for a member that leaves, not for one removed.
+    if departure == Departure::Left {
+        crate::native::health::group_changed(
+            ctx,
+            std::iter::once(character_guid).chain(remaining.iter().map(|r| r.character_guid)),
+        );
+    }
     crate::instance::reconcile_instance_removal(ctx, character_guid);
     if let Some(bucket) = rematch {
         if let Err(reason) = crate::meeting_stone::match_bucket(ctx, bucket) {

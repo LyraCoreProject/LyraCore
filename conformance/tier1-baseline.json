@@ -925,6 +925,14 @@
       "data": []
     },
     {
+      "scenario": "party_status",
+      "behavior": "party_status",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "dfaf6af201db3ae02356303f7ccd22a7f79691c1ee72e5e048d5babc9a770f13",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "pet_debug_controls",
       "behavior": "pet_debug_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

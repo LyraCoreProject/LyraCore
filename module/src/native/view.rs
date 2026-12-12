@@ -110,7 +110,11 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         player_bytes: e.player_bytes,
         player_bytes_2: e.player_bytes_2,
         player_bytes_3: e.player_bytes_3,
-        player_flags: e.player_flags,
+        player_flags: if e.is_player() {
+            e.player_flags | crate::group::leader_flag(ctx, e.guid)
+        } else {
+            e.player_flags
+        },
         xp: e.xp,
         next_level_xp: e.next_level_xp,
         money: e.money,

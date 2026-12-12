@@ -288,7 +288,7 @@ pub(super) fn request(
                 codec::build_member_stats(
                     MemberStatsPacket::Full,
                     target,
-                    codec::full_update_mask(&stats),
+                    codec::GroupUpdateMask::FULL,
                     None,
                     &stats,
                 )
