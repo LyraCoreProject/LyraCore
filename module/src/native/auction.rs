@@ -24,7 +24,7 @@ use crate::{
 enum Query {
     Browse(codec::AuctionBrowseRequest),
     Owner(u32),
-    Bidder(u32),
+    Bidder(u32, Vec<u32>),
 }
 
 pub(super) fn browse(
@@ -38,11 +38,11 @@ pub(super) fn browse(
     if crate::peer::realm_shard(ctx).is_some() {
         return super::realm_auction::browse(ctx, connection, guid, request.auctioneer_guid, body);
     }
-    let (rows, total) = auctions::auction_house_for_interaction(ctx, guid, request.auctioneer_guid)
-        .map_or_else(
-            || (Vec::new(), 0),
-            |house| page(ctx, guid, house.id, Query::Browse(request)),
-        );
+    let Some(house) = auctions::auction_house_for_interaction(ctx, guid, request.auctioneer_guid)
+    else {
+        return Ok(());
+    };
+    let (rows, total) = page(ctx, guid, house.id, Query::Browse(request));
     Ok(super::send(
         ctx,
         connection,
@@ -113,7 +113,12 @@ pub(super) fn receive(
             else {
                 return Ok(());
             };
-            let (rows, total) = page(ctx, guid, house.id, Query::Bidder(request.start_from_page));
+            let (rows, total) = page(
+                ctx,
+                guid,
+                house.id,
+                Query::Bidder(request.start_from_page, request.outbid_item_ids),
+            );
             ServerOpcodeMessage::SMSG_AUCTION_BIDDER_LIST_RESULT(Box::new(
                 codec::build_auction_bidder_list_result(
                     &rows,
@@ -136,6 +141,23 @@ pub(super) fn receive(
                         },
                     ),
                     "auction price exceeds client limit",
+                )
+                .into());
+            }
+            if request.buyout != 0 && request.starting_bid > request.buyout {
+                // No Auction exists yet to supply the higher bidder fields.
+                return Err(Rollback::reply(
+                    command(
+                        0,
+                        Action::Started {
+                            result2: ResultTwo::ErrHigherBid {
+                                auction_outbid3: 0,
+                                higher_bidder2: Guid::new(0),
+                                new_bid2: 0,
+                            },
+                        },
+                    ),
+                    "auction starting bid exceeds buyout",
                 )
                 .into());
             }
@@ -328,7 +350,7 @@ fn page_for(
     query: Query,
 ) -> (Vec<codec::AuctionView>, u32) {
     let guid = viewer.guid;
-    let (rows, offset) = match &query {
+    let (mut rows, offset) = match &query {
         Query::Browse(request) => (
             ctx.db.game_auction().iter().collect::<Vec<_>>(),
             request.offset,
@@ -337,14 +359,22 @@ fn page_for(
             ctx.db.game_auction().by_owner().filter(guid).collect(),
             *offset,
         ),
-        Query::Bidder(offset) => (
-            ctx.db
+        Query::Bidder(offset, refresh) => {
+            // vmangos counts refreshes in request order, even repeats, before current bids.
+            let mut bids = ctx
+                .db
                 .game_auction()
                 .by_highest_bidder()
                 .filter(guid)
-                .collect(),
-            *offset,
-        ),
+                .collect::<Vec<_>>();
+            bids.sort_unstable_by_key(|row| row.id);
+            let rows = refresh
+                .iter()
+                .filter_map(|id| ctx.db.game_auction().id().find(*id))
+                .chain(bids)
+                .collect();
+            (rows, *offset)
+        }
     };
     let proficiency = codec::learned_proficiency(viewer.class, &viewer.learned);
     let name = if let Query::Browse(request) = &query {
@@ -353,46 +383,48 @@ fn page_for(
         String::new()
     };
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    let mut rows = rows
-        .into_iter()
-        .filter(|row| {
-            if market_of(row.house) != market_of(house)
-                || row.expires_at.to_micros_since_unix_epoch() <= now
-            {
-                return false;
-            }
-            let Query::Browse(request) = &query else {
-                return true;
-            };
-            ctx.db
-                .game_item_template()
-                .entry()
-                .find(row.item_entry)
-                .is_some_and(|item| {
-                    (name.is_empty() || item.name.to_lowercase().contains(&name))
-                        && request
-                            .minimum_level
-                            .is_none_or(|minimum| item.required_level >= minimum)
+    rows.retain(|row| {
+        if market_of(row.house) != market_of(house)
+            || row.expires_at.to_micros_since_unix_epoch() <= now
+        {
+            return false;
+        }
+        let Query::Browse(request) = &query else {
+            return true;
+        };
+        ctx.db
+            .game_item_template()
+            .entry()
+            .find(row.item_entry)
+            .is_some_and(|item| {
+                const CHEST: u32 = 5;
+                const ROBE: u8 = 20;
+                request.minimum_level.is_none_or(|minimum| {
+                    item.required_level >= minimum
                         && request
                             .maximum_level
                             .is_none_or(|maximum| item.required_level <= maximum)
-                        && request
-                            .inventory_type
-                            .is_none_or(|wanted| u32::from(item.inventory_type) == wanted)
-                        && request
-                            .item_class
-                            .is_none_or(|wanted| u32::from(item.class) == wanted)
-                        && request
-                            .item_subclass
-                            .is_none_or(|wanted| u32::from(item.subclass) == wanted)
-                        && request.quality.is_none_or(|wanted| item.quality == wanted)
-                        && (!request.usable_only
-                            || (u32::from(item.required_level) <= viewer.level
-                                && proficiency.can_equip(item.class, item.subclass)))
-                })
-        })
-        .collect::<Vec<_>>();
-    rows.sort_by_key(|row| row.id);
+                }) && request.inventory_type.is_none_or(|wanted| {
+                    u32::from(item.inventory_type) == wanted
+                        || (wanted == CHEST && item.inventory_type == ROBE)
+                }) && request
+                    .item_class
+                    .is_none_or(|wanted| u32::from(item.class) == wanted)
+                    && request
+                        .item_subclass
+                        .is_none_or(|wanted| u32::from(item.subclass) == wanted)
+                    && request.quality.is_none_or(|wanted| item.quality >= wanted)
+                    && (!request.usable_only
+                        || (u32::from(item.required_level) <= viewer.level
+                            && proficiency.can_equip(item.class, item.subclass)))
+                    && (name.is_empty() || item.name.to_lowercase().contains(&name))
+            })
+    });
+    match query {
+        Query::Browse(_) => rows.sort_unstable_by_key(|row| (row.buyout, row.id)),
+        Query::Owner(_) => rows.sort_unstable_by_key(|row| row.id),
+        Query::Bidder(..) => {}
+    }
     let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
     (
         rows.into_iter()
@@ -493,6 +525,26 @@ pub(super) fn bid_refusal(id: u32, refusal: &BidRefusal) -> ServerOpcodeMessage 
     command(id, Action::BidPlaced { result })
 }
 
+// Older Worlds sent only the offset. Any following words are refresh IDs.
+pub(super) fn bidder_body(offset: u32, refresh: Vec<u32>) -> Vec<u8> {
+    std::iter::once(offset)
+        .chain(refresh)
+        .flat_map(u32::to_le_bytes)
+        .collect()
+}
+
+fn bidder_query(body: &[u8]) -> Result<Query, String> {
+    let (words, remainder) = body.as_chunks::<4>();
+    let (offset, refresh) = words.split_first().ok_or("missing bidder offset")?;
+    if !remainder.is_empty() {
+        return Err("invalid bidder refresh IDs".into());
+    }
+    Ok(Query::Bidder(
+        u32::from_le_bytes(*offset),
+        refresh.iter().copied().map(u32::from_le_bytes).collect(),
+    ))
+}
+
 pub(super) fn realm_page(
     ctx: &ReducerContext,
     viewer: &Viewer,
@@ -502,14 +554,10 @@ pub(super) fn realm_page(
 ) -> Result<ServerOpcodeMessage, String> {
     let query = match kind {
         0 => Query::Browse(codec::decode_auction_browse(body).map_err(|error| error.to_string())?),
-        1 | 2 => {
-            let offset = u32::from_le_bytes(body.try_into().map_err(|_| "invalid Listing offset")?);
-            if kind == 1 {
-                Query::Owner(offset)
-            } else {
-                Query::Bidder(offset)
-            }
-        }
+        1 => Query::Owner(u32::from_le_bytes(
+            body.try_into().map_err(|_| "invalid Listing offset")?,
+        )),
+        2 => bidder_query(body)?,
         _ => return Err("unknown Listing query".into()),
     };
     let (rows, total) = page_for(ctx, viewer, house, query);
@@ -530,6 +578,22 @@ pub(super) fn realm_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn realm_bidder_queries_preserve_offsets_and_ordered_refresh_ids() {
+        for ids in [vec![], vec![19, 7, 19]] {
+            let body = bidder_body(50, ids.clone());
+            if ids.is_empty() {
+                assert_eq!(body, 50u32.to_le_bytes());
+            }
+            let Query::Bidder(offset, refresh) = bidder_query(&body).unwrap() else {
+                panic!("expected bidder query");
+            };
+            assert_eq!(offset, 50);
+            assert_eq!(refresh, ids);
+            assert!(bidder_query(&body[1..]).is_err());
+        }
+    }
 
     #[test]
     fn a_listing_vmangos_refuses_for_the_item_answers_the_inventory_pair() {

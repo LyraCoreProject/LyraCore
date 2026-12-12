@@ -451,20 +451,6 @@ fn query(
         return Ok(());
     }
     let Some(house) = auctions::auction_house_for_interaction(ctx, guid, auctioneer) else {
-        if kind == 0 {
-            super::send(
-                ctx,
-                connection,
-                ServerOpcodeMessage::SMSG_AUCTION_LIST_RESULT(Box::new(
-                    lyracore_protocol::codec::build_auction_list_result(
-                        &[],
-                        0,
-                        crate::time::now(ctx).to_micros_since_unix_epoch(),
-                    ),
-                )),
-                false,
-            )?;
-        }
         return Ok(());
     };
     send_query(ctx, connection, guid, house.id, kind, body)
@@ -545,7 +531,7 @@ pub(super) fn receive(
             guid,
             request.auctioneer.guid(),
             2,
-            request.start_from_page.to_le_bytes().to_vec(),
+            wire::bidder_body(request.start_from_page, request.outbid_item_ids),
         ),
         C::CMSG_AUCTION_SELL_ITEM(request) => {
             if ctx
