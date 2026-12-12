@@ -1748,6 +1748,12 @@ applied in the same Durable Request survives.
 | 9 | `HOSTILE_ACTION_RECEIVED_CANCELS` 0x1 | a unit not friendly to it launches a travelling spell at it, hit or miss, or lands a spell on it that deals damage |
 | 10 | `ATTACKING_CANCELS` 0x1000 | the unit completes a cast that is not triggered, of another spell whose first effect aims at enemies (`CAST_FLAG_AIMS_AT_ENEMIES`), with the stealth and invisibility exceptions of bit 8 |
 | 11 | `ACTION_CANCELS_LATE` 0x10000 | the unit completes a cast that is not triggered, of another spell, with the same exceptions |
+| 12 | `ANIM_CANCELS` 0x20 | the Character makes an allowed stand state request, even for its current posture |
+| 13 | `STANDING_CANCELS` 0x40000 | the Character stands up by request or after damage |
+
+An allowed stand state request also ends a channel whose `channel_interrupt_flags` holds 0x20.
+Reimport `spell` with `--dbc` to populate bits 12 and 13 on existing Shards. Older rows keep their
+previous flags.
 
 Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
 requests whose vmangos handler does it: gossip hello and option, quest giver hello, vendor list,

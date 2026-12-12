@@ -265,8 +265,9 @@ fn proc_header_fields(flags: u32, chance: u32, charges: u32) -> (u32, u8, u8) {
 }
 
 // In `game_spell.aura_interrupt` bit order; read docs/schema.md#aura-interrupt-bits before a change.
-const AURA_INTERRUPT_FLAGS: [u32; 12] = [
+const AURA_INTERRUPT_FLAGS: [u32; 14] = [
     0x2, 0x8, 0x8000, 0x2_0000, 0x8_0000, 0x10_0000, 0x20_0000, 0x400, 0x4, 0x1, 0x1000, 0x1_0000,
+    0x20, 0x4_0000,
 ];
 
 fn aura_interrupt_bits(raw: u32) -> u16 {
@@ -5942,7 +5943,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn aura_interrupt_keeps_the_twelve_flags_the_module_acts_on() {
+    fn aura_interrupt_keeps_the_flags_the_module_acts_on() {
         assert_eq!(aura_interrupt_bits(0x2), 1);
         assert_eq!(aura_interrupt_bits(0x8), 2);
         assert_eq!(aura_interrupt_bits(0xa), 3);
@@ -5952,6 +5953,9 @@ pub(crate) mod tests {
         assert_eq!(aura_interrupt_bits(0x1), 0x200);
         assert_eq!(aura_interrupt_bits(0x1000), 0x400);
         assert_eq!(aura_interrupt_bits(0x1_0000), 0x800);
+        assert_eq!(aura_interrupt_bits(0x20), 0x1000);
+        assert_eq!(aura_interrupt_bits(0x4_0000), 0x2000);
+        assert_eq!(aura_interrupt_bits(0x4_0028), 0x3002);
         assert_eq!(aura_interrupt_bits(0x2_8002), 0b1101);
         assert_eq!(aura_interrupt_bits(0x80), 0);
         assert_eq!(aura_interrupt_bits(0x40_0000), 0);

@@ -1116,6 +1116,7 @@ pub(crate) fn apply_set_sheathed(
 
 // The states a client may pick: stand, sit, sleep, kneel.
 const PLAYER_STAND_STATES: [u8; 4] = [0, 1, 3, 8];
+const UNIT_FLAG_PREVENT_ANIM: u32 = 0x2000_0000;
 
 /// The stand state is the low byte of `unit_bytes_1`.
 const STAND_STATE_MASK: u32 = 0xFF;
@@ -1125,32 +1126,44 @@ const STAND_STATE_DEAD: u32 = 7;
 // No alive check: the client sits a released ghost.
 pub(crate) fn apply_set_stand_state(
     ctx: &ReducerContext,
-    mut actor: WorldEntity,
+    actor: WorldEntity,
     state: u8,
 ) -> Result<(), String> {
     if !PLAYER_STAND_STATES.contains(&state) {
         return Err(format!("invalid stand state {state}"));
     }
-    let packed = (actor.unit_bytes_1 & !STAND_STATE_MASK) | u32::from(state);
-    if packed == actor.unit_bytes_1 {
+    if actor.unit_flags & UNIT_FLAG_PREVENT_ANIM != 0 {
         return Ok(());
     }
-    actor.unit_bytes_1 = packed;
-    actor.update(ctx);
+    // A repeated request still interrupts. Removing Auras can change the actor's flags.
+    crate::spell::interrupt_on_animation(ctx, actor.guid);
+    let actor = crate::helpers::live_entity(ctx, actor.guid)?;
+    set_stand_state(ctx, actor, u32::from(state));
     Ok(())
+}
+
+fn set_stand_state(ctx: &ReducerContext, mut actor: WorldEntity, state: u32) {
+    let packed = (actor.unit_bytes_1 & !STAND_STATE_MASK) | state;
+    if packed == actor.unit_bytes_1 {
+        return;
+    }
+    actor.unit_bytes_1 = packed;
+    let actor = actor.update(ctx);
+    if actor.is_standing_up() {
+        crate::spell::break_auras_on_standing(ctx, actor.guid);
+    }
 }
 
 // The client does not stand itself when hit.
 pub(crate) fn stand_up_on_damage(ctx: &ReducerContext, target_guid: u64) {
     let entities = ctx.db.game_world_entity();
-    let Some(mut target) = entities.guid().find(target_guid) else {
+    let Some(target) = entities.guid().find(target_guid) else {
         return;
     };
     if !target.is_player() || target.mount_display_id != 0 || target.is_standing_up() {
         return;
     }
-    target.unit_bytes_1 &= !STAND_STATE_MASK;
-    target.update(ctx);
+    set_stand_state(ctx, target, STAND_STATE_STAND);
 }
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
