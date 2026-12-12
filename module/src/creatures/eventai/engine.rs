@@ -88,6 +88,7 @@ pub(crate) trait EventAiWorld {
         language: u8,
         message: String,
     ) -> bool;
+    fn eventai_create_item(&mut self, player: u64, item: super::relay::ScriptItem);
     fn eventai_play_sound(&mut self, source: u64, id: u32, playback: super::SoundPlayback) -> bool;
     fn eventai_deliver_sound(&mut self, source_guid: u64, sound_id: u32, chat_type: u8);
     fn eventai_deliver_emote(&mut self, source_guid: u64, emote_id: u32, target_guid: u64) -> bool;
@@ -628,6 +629,16 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         | CreatureInstruction::RandomPhaseRange(_) => {
             execute_phase(world, context, instruction, linked_choice)
         }
+        CreatureInstruction::CreateItem(create) => {
+            let Some(player) =
+                super::combat::unit_target(world, context, create.target, None, linked_choice)
+                    .filter(|&guid| world.eventai_unit(guid).is_some_and(|unit| unit.is_player))
+            else {
+                return ActionResult::Refused;
+            };
+            world.eventai_create_item(player, create.item);
+            ActionResult::Applied
+        }
         CreatureInstruction::AssistUnit(_)
         | CreatureInstruction::AddThreat(_)
         | CreatureInstruction::AttackStart(_)
@@ -1116,6 +1127,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
             random_target(emote.target)
         }
+        CreatureInstruction::CreateItem(create) => random_target(create.target),
         CreatureInstruction::PlaySound(play) => random_target(play.target),
         CreatureInstruction::MapEvent(event) => random_target(event.target),
         CreatureInstruction::RandomEmote(_) => true,
@@ -1770,6 +1782,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
             message,
         )
         .is_ok()
+    }
+
+    fn eventai_create_item(&mut self, player: u64, item: super::relay::ScriptItem) {
+        item.store(self.ctx, player);
     }
 
     fn eventai_play_sound(&mut self, source: u64, id: u32, playback: super::SoundPlayback) -> bool {

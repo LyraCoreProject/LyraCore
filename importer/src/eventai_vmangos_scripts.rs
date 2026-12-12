@@ -672,6 +672,7 @@ impl Compiling<'_> {
                 ))
             }
             16 => Ok(format!("play-sound:{a}:{b}")),
+            17 => source.create_item(c),
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
             19 => source.equipment(c),
             20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
@@ -779,7 +780,7 @@ impl Compiling<'_> {
         }?;
         match c.kind {
             // Object commands check their own participants. TERMINATE_SCRIPT only searches.
-            9 | 11..=13 | 16 | 31 | 54 | 61..=66 | 69 | 76 | 80..=82 | 87 | 89 => {}
+            9 | 11..=13 | 16 | 17 | 31 | 54 | 61..=66 | 69 | 76 | 80..=82 | 87 | 89 => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             5 | 8 | 10 | 35 | 70 | 73 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 83 => return Err(self.refused("source-kind")),
@@ -1304,6 +1305,32 @@ mod tests {
     }
 
     #[test]
+    fn both_compilers_check_the_item_and_keep_the_full_amount() {
+        let mut source = source();
+        source.items.insert(7586);
+        let direct = |command: &Command| {
+            source.compile_command(command, &mut Default::default(), &HashSet::new())
+        };
+        let mut command = step(17, [7586, 2, 0, 0]);
+        assert_eq!(direct(&command).unwrap(), "create-item:7586:2:provided");
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, command.clone()).unwrap(),
+            "source>optional-selected,create-item:7586:2"
+        );
+        command.flags = SWAP_INITIAL;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::QuestStart, command).unwrap(),
+            "selected>source,create-item:7586:2"
+        );
+        for (entry, count, error) in [(7586, 0, "amount"), (42, 1, "missing-item")] {
+            let command = step(17, [entry, count, 0, 0]);
+            let expected = format!("command:17:{error}");
+            assert_eq!(direct(&command).unwrap_err(), expected);
+            assert_eq!(compiled(&source, &[command]).unwrap_err(), expected);
+        }
+    }
+
+    #[test]
     fn both_compilers_keep_sound_flags_separate_from_script_flags() {
         let source = source();
         let mut object = step(16, [5780, 3, 0, 0]);
@@ -1704,7 +1731,7 @@ mod tests {
             manifest["scripts"]["quest_end_scripts"]["unsupported"][0],
             serde_json::json!({
                 "id": 9,
-                "reason": format!("script:{relay_id}:command:17:parameters"),
+                "reason": format!("script:{relay_id}:command:17:missing-item"),
             })
         );
     }

@@ -84,6 +84,10 @@ tests = [
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_signed_equipment_slots_and_check_items", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "equipment_distinguishes_clear_keep_and_equip", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "a_failed_command_condition_skips_only_its_step_unless_marked_to_abort", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_check_the_item_and_keep_the_full_amount", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "create_item_requires_an_entry_and_a_positive_amount", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "create_item_only_grants_to_a_player", rung = "unit" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "create_item_uses_either_player_and_continues_after_a_refused_grant", rung = "durable_module" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_sound_flags_separate_from_script_flags", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "sound_keeps_the_player_selector_separate_from_the_source", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "sound_checks_the_player_before_distance_and_zone_precedence", rung = "unit" },
@@ -201,7 +205,7 @@ symbol = "instruction"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, by a model of the compiler run over the pinned SQLite source because local importer runs were paused; the next creature-ai Compatibility Manifest confirms the counts. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 WaypointMovementGenerator.cpp, GameObject.cpp GameObject::Use, LootHandler.cpp and SpellEffects.cpp Spell::EffectSendEvent."
 
 [[known_gaps]]
-description = "A quest, gossip or generic script is refused whole for a command the compiler does not translate. Before map event support, a snapshot of refused rows included scripted map events (61 to 66 and 69, 47), start waypoints (60, 38 before command 60 support), summon GameObject (76, 33), GameObject animation (89, 24), movement type (20, 21 before idle and random movement support), meeting stone queue (36, 19), field set (2, 10), create item (17, 9) and 24 rarer commands; also a Character or GameObject acting, target types other than 0, 10, 11, 13 and 14, a search from the Character and a command condition the shared evaluator cannot answer. Before idle and random movement support, a model of the compiler over the pinned SQLite source kept quest_start_scripts 63 of 99 scripts, quest_end_scripts 157 of 224, gossip_scripts 277 of 380 and generic_scripts 311 of 701. A Respawn GameObject naming a spawn that is not a summoned spawn, 8 quest_end_scripts rows, refuses its script; vmangos shows such a spawn early when it waits for its respawn, and otherwise does nothing."
+description = "A quest, gossip or generic script is refused whole for a command the compiler does not translate. Before map event support, a snapshot of refused rows included scripted map events (61 to 66 and 69, 47), start waypoints (60, 38 before command 60 support), summon GameObject (76, 33), GameObject animation (89, 24), movement type (20, 21 before idle and random movement support), meeting stone queue (36, 19), field set (2, 10), create item (17, 9 before command 17 support) and 24 rarer commands; also a Character or GameObject acting, target types other than 0, 10, 11, 13 and 14, a search from the Character and a command condition the shared evaluator cannot answer. Before idle and random movement support, a model of the compiler over the pinned SQLite source kept quest_start_scripts 63 of 99 scripts, quest_end_scripts 157 of 224, gossip_scripts 277 of 380 and generic_scripts 311 of 701. A Respawn GameObject naming a spawn that is not a summoned spawn, 8 quest_end_scripts rows, refuses its script; vmangos shows such a spawn early when it waits for its respawn, and otherwise does nothing."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot over the scripts quest_template, gossip_menu_option and gossip_menu name; docs/data-ingestion.md#script-tables lists what is translated. The kept counts come from a model of the compiler, because local importer runs were paused; the next creature-ai Compatibility Manifest confirms them."
@@ -297,10 +301,10 @@ symbol = "object_command"
 evidence = "World Source 46417908, patch 10. Of 200 rows, 189 target a spawn, eight search by entry and generic scripts 1589103, 1589203 and 175266 provide no selector. Movement script 1439202 swaps the final participants. See vmangos d9173eca Map::ScriptCommand_ActivateGameObject and GameObject::Use."
 
 [[known_gaps]]
-description = "Script command 17 (SCRIPT_COMMAND_CREATE_ITEM) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 10 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers translate command 17. The delayed script tables omit spell_scripts, so spell 11513 still cannot grant the Full Leaden Collection Phial through its script. Other commands or conditions can still prevent a script from running."
+path = "crates/lyracore-shared/src/eventai.rs"
+symbol = "ScriptTable"
+evidence = "World Source 46417908, patch 10. Eight gossip_scripts rows, quest_start_scripts 8995 and spell_scripts 11513 each grant one item. All ten entries exist. vmangos d9173eca ScriptMgr.cpp checks prototype and amount. Map::ScriptCommand_CreateItem prefers the player target, then the player source. Player::StoreNewItemInInventorySlot silently declines a grant that cannot fit."
 
 [[known_gaps]]
 description = "Both compilers translate command 19 for creatures. EventAI presentation skips dead creatures and non-guardian pets. Equipment changes update virtual items and displays only. Combat effects of virtual equipment remain a creature_world_behavior gap."

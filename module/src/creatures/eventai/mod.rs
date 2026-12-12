@@ -73,12 +73,12 @@ pub(crate) use model::{
     SummonInstruction, SummonLocation, TargetRangeCondition, ThrowAiEventInstruction, TimeWindow,
     TurnTo, WalkingMode,
 };
+pub(crate) use model::{
+    CreateItemInstruction, MapEventCommand, MapEventInstruction, ObjectCommand,
+    PlaySoundInstruction, ScriptSound, SoundPlayback,
+};
 #[cfg(test)]
 pub(crate) use model::{GuardedLists, RespawnInstruction, StartWaypoints};
-pub(crate) use model::{
-    MapEventCommand, MapEventInstruction, ObjectCommand, PlaySoundInstruction, ScriptSound,
-    SoundPlayback,
-};
 pub(crate) use presentation::{
     CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride, ScriptDisplay,
     ScriptDisplayAction,

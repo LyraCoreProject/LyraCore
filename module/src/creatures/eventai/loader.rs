@@ -1,5 +1,5 @@
 use crate::gameobject::script::{animation_id, ObjectSummon, SpawnAnimation};
-use crate::{game_gameobject, game_gameobject_template, CreatureAiDefinition};
+use crate::{game_gameobject, game_gameobject_template, game_item_template, CreatureAiDefinition};
 use std::collections::HashSet;
 
 use spacetimedb::{reducer, ReducerContext, Table};
@@ -116,6 +116,15 @@ fn validate_definition_dependencies(
             let rule_id = rule.source_rule_id;
             for instruction in &rule.instructions {
                 let start = match instruction {
+                    CreatureInstruction::CreateItem(create) => {
+                        let entry = create.item.entry;
+                        if ctx.db.game_item_template().entry().find(entry).is_none() {
+                            return Err(format!(
+                                "EventAI rule {rule_id} needs item template {entry}"
+                            ));
+                        }
+                        continue;
+                    }
                     CreatureInstruction::Presentation(
                         CreaturePresentationInstruction::SetEquipment(equipment),
                     ) => {
@@ -874,6 +883,12 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
             id: animation_id(id)?,
             spawn: parse_u64(spawn)?,
         })),
+        ["create-item", entry, count, target] => Ok(CreatureInstruction::CreateItem(
+            super::CreateItemInstruction {
+                item: super::relay::ScriptItem::parse(entry, count)?,
+                target: parse_target(target)?,
+            },
+        )),
         ["play-sound", id, flags, target] => Ok(CreatureInstruction::PlaySound(
             super::PlaySoundInstruction {
                 sound: super::ScriptSound {
@@ -1388,7 +1403,7 @@ fn parse_spawn_at_actor(
     })
 }
 
-fn nonzero_u32(value: &str, label: &str) -> Result<u32, String> {
+pub(super) fn nonzero_u32(value: &str, label: &str) -> Result<u32, String> {
     let value = parse_u32(value)?;
     if value == 0 {
         return Err(format!("{label} must be nonzero"));
@@ -1828,6 +1843,24 @@ mod tests {
             assert_eq!(sight.require_non_hostile, flag == "1");
         }
         assert!(parse_event("ooc-los:2:50:0:always").is_err());
+    }
+
+    #[test]
+    fn create_item_requires_an_entry_and_a_positive_amount() {
+        assert_eq!(
+            parse_instruction("create-item:7586:2:provided"),
+            Ok(CreatureInstruction::CreateItem(
+                super::super::CreateItemInstruction {
+                    item: super::super::relay::ScriptItem {
+                        entry: 7586,
+                        count: 2
+                    },
+                    target: InstructionTarget::ProvidedTarget,
+                }
+            ))
+        );
+        assert!(parse_instruction("create-item:0:1:provided").is_err());
+        assert!(parse_instruction("create-item:7586:0:provided").is_err());
     }
 
     #[test]

@@ -453,6 +453,33 @@ pub enum RelayInstruction {
     CloseDoor(RelayObjectTimer),
     ResetDoorOrButton,
     GameObject(GameObjectCommand),
+    CreateItem(ScriptItem),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptItem {
+    pub entry: u32,
+    pub count: u32,
+}
+
+impl ScriptItem {
+    pub(super) fn parse(entry: &str, count: &str) -> Result<Self, String> {
+        Ok(Self {
+            entry: super::loader::nonzero_u32(entry, "item entry")?,
+            count: super::loader::nonzero_u32(count, "item amount")?,
+        })
+    }
+
+    pub(super) fn store(self, ctx: &ReducerContext, player: u64) {
+        // Map::ScriptCommand_CreateItem continues silently if the whole grant cannot fit.
+        let _ = crate::items::exchange_items(
+            ctx,
+            player,
+            &[],
+            &[(self.entry, self.count)],
+            crate::items::ItemPush::FROM_NPC,
+        );
+    }
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -900,6 +927,21 @@ fn validate_definition_dependencies(
                         step,
                         "faction_template",
                         faction.faction_template,
+                    ));
+                }
+                RelayInstruction::CreateItem(item)
+                    if ctx
+                        .db
+                        .game_item_template()
+                        .entry()
+                        .find(item.entry)
+                        .is_none() =>
+                {
+                    return Err(missing_dependency(
+                        definition,
+                        step,
+                        "item_template",
+                        item.entry,
                     ));
                 }
                 RelayInstruction::SetEquipment(equipment) => {
@@ -1405,6 +1447,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["custom-anim", id] => Ok(RelayInstruction::CustomAnimation(
             crate::gameobject::script::animation_id(id)?,
         )),
+        ["create-item", entry, count] => Ok(RelayInstruction::CreateItem(ScriptItem::parse(
+            entry, count,
+        )?)),
         ["play-sound", id, flags] => Ok(RelayInstruction::PlaySound(super::ScriptSound {
             sound_id: parse_u32(id)?,
             flags: parse_u32(flags)?,
@@ -2159,6 +2204,20 @@ fn apply_leaf_for_pair(
         }
         RelayInstruction::MapEvent(event) => {
             event.execute(ctx, guid, target_guid);
+            Ok(())
+        }
+        RelayInstruction::CreateItem(item) => {
+            let player = [target_guid, guid]
+                .into_iter()
+                .find(|&id| {
+                    ctx.db
+                        .game_world_entity()
+                        .guid()
+                        .find(id)
+                        .is_some_and(|unit| unit.is_player())
+                })
+                .ok_or("relay create-item requires a player target or source")?;
+            item.store(ctx, player);
             Ok(())
         }
         RelayInstruction::PlaySound(sound) => {
