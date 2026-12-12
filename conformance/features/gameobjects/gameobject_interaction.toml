@@ -59,10 +59,10 @@ symbol = "use_resolved_gameobject"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
 
 [[known_gaps]]
-description = "Uncovered: no scenario sends CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE (0x00B2), which vmangos marks unhandled; it needs the silent scenario form. Chairs, goobers, chests, buttons with linked traps, quest gameobjects and auto-close are not compared either."
+description = "The recordings show a seated Character, a goober activation, a quest offer and a spell that despawns a chest. Opening a chest for loot, buttons with linked traps, automatic closing and the silent response to CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE remain unverified."
 path = "module/src/native/mod.rs"
 symbol = "receive"
-evidence = "https://github.com/LyraCoreProject/wire-harness/pull/61"
+evidence = "wire-harness 46d6173 gameobject_chair, gameobject_goober, gameobject_questgiver and gameobject_chest. See also https://github.com/LyraCoreProject/wire-harness/pull/61"
 
 [[known_gaps]]
 description = "A door use sends LyraCore's whole gameobject value set (entry, scale, display, flags, position, facing and type) in more than one values update, and the first one still carries GAMEOBJECT_STATE 1; vmangos sends one update with GAMEOBJECT_FLAGS 33, GAMEOBJECT_STATE 0, GAMEOBJECT_DYN_FLAGS 0 and GAMEOBJECT_ANIMPROGRESS 100."

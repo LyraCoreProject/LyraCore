@@ -7,11 +7,19 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
+  "quest_alive_condition",
   "quest_cave_mushrooms_turn",
   "quest_creature_credit",
+  "quest_dalin_projection",
   "quest_demon_seed_hall",
+  "quest_keeshan",
+  "quest_keeshan_respawn",
   "quest_lore_event",
+  "quest_morrison",
   "quest_progress",
+  "quest_pyrewood",
+  "quest_ruul_door",
+  "quest_spectral_lockbox",
 ]
 prerequisites = []
 
