@@ -548,7 +548,12 @@ pub(crate) fn check_postage(
 ) -> Result<u32, MailRefusal> {
     let sender = crate::helpers::acting_entity_by_guid(ctx, sender_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
-    let cost = lyracore_shared::mail::total_cost(money).ok_or(MailRefusal::NotEnoughMoney)?;
+    let Some(cost) = lyracore_shared::mail::total_cost(money) else {
+        spacetimedb::log::warn!(
+            "[MailCheck] Character {sender_guid} attempted to send {money} copper, overflowing postage"
+        );
+        return Err(MailRefusal::NotEnoughMoney);
+    };
     if sender.money < cost {
         return Err(MailRefusal::NotEnoughMoney);
     }
@@ -624,6 +629,11 @@ pub(crate) fn apply_send(
     }
     let item = detach_item(ctx, sender_guid, mail.item_guid)?;
     debit_purse(ctx, sender_guid, cost, MailRefusal::NotEnoughMoney)?;
+    if mail.cod > 0 && item.is_empty() {
+        spacetimedb::log::warn!(
+            "[MailCheck] Character {sender_guid} attempted to send COD mail without an item"
+        );
+    }
     // HandleSendMailCallback delays valuables even between alts. Only returns compare Accounts.
     let delay_secs = if item.is_empty() && mail.money == 0 {
         0
