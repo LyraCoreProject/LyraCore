@@ -19,6 +19,7 @@ HARNESS = 'https://github.com/LyraCoreProject/wire-harness/blob'
 # Build 5875. Only these specific command responses use the listed outcome codes.
 # (field, successes, refusals). Never generalize "result != 0" to other packets.
 RESULTS = {
+    64: ('reason', set(), {1}),            # transfer aborted because the instance is full
     127: ('result', {0}, {1, 6}),          # party command
     147: ('result', {0}, {5, 8, 9}),       # guild command
     274: ('reason', set(), {1, 7, 20, 23}),  # inventory change failure
@@ -42,6 +43,8 @@ RETURN_FIELDS = {253: 'flags', 290: 'factions', 297: 'buttons'}
 
 
 def outcome(request, opcode, path, value):
+    if opcode == 64 and request != 'MSG_MOVE_WORLDPORT_ACK':
+        return None
     if opcode == 306 and request == 'CMSG_CAST_SPELL':
         # Casts require the matching launch reply, never just a triggered spell.
         return None
