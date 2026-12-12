@@ -48,10 +48,10 @@ symbol = "operator_set_creature_waypoints"
 evidence = "module/src/operator_content.rs WaypointPoint holds x, y and z; the World Source detail lives in game_creature_waypoint wait_ms, orientation, wander_yd and script_id."
 
 [[known_gaps]]
-description = "Awake idle formation members follow a moving leader in their own Instance. Distant members lack catch-up teleportation, exact path clipping and final facing. The Core does not keep the group awake outside active cells or reset members to their slots on evade."
+description = "Formation movement and evade resets lack exact ground and walk-hit clipping from the leader to the slot. The Core does not keep the group awake outside active cells."
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "follow_formation"
-evidence = "Of 5781 creature_groups rows, formations imports retained same-map groups with option 0x01. Compare vmangos src/game/CreatureGroups.cpp AddMember and ComputeRelativePosition, src/game/Movement/WaypointMovementGenerator.cpp PatrolMovementGenerator::StartMove and GetResetPosition, and src/game/Objects/Creature.cpp AddToWorld. Cycle test a_formation_rotates_with_the_leader_and_arrives_on_its_clock covers a straight patrol."
+evidence = "Of 5781 creature_groups rows, formations imports retained same-map groups with option 0x01. Compare vmangos src/game/CreatureGroups.cpp AddMember and ComputeRelativePosition, src/game/Movement/WaypointMovementGenerator.cpp PatrolMovementGenerator::StartMove and GetResetPosition, and src/game/Objects/Creature.cpp AddToWorld. ObjectDefines.h sets DEFAULT_VISIBILITY_DISTANCE to 100 yards. Cycle tests formation_catch_up_measures_three_dimensions_to_the_drawn_leader, formation_member_turns_on_landing_even_after_the_leader_stops and formation_evade_samples_the_slot_once_even_when_already_at_spawn cover catch-up, final facing and the evade destination."
 
 [[known_gaps]]
 description = "creatures.level-zero full-world 5, alliance-single 0: unplaced level-zero templates have no stat lookup and are omitted"

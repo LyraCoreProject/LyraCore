@@ -75,10 +75,7 @@ pub(crate) fn moving_leg<'a>(
     leg: Option<&'a CreatureSpline>,
 ) -> Option<&'a CreatureSpline> {
     leg.filter(|leg| {
-        leg.dur_ms > 0
-            && !leg.facing
-            && leg.map_id == unit.map_id
-            && leg.instance_id == unit.instance_id
+        leg.dur_ms > 0 && leg.map_id == unit.map_id && leg.instance_id == unit.instance_id
     })
 }
 

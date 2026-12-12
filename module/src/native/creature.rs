@@ -21,10 +21,10 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
     if ![start.x, start.y, start.z].into_iter().all(f32::is_finite) {
         return None;
     }
-    if row.facing {
-        if !row.facing_angle.is_finite() {
-            return None;
-        }
+    if row.facing && !row.facing_angle.is_finite() {
+        return None;
+    }
+    if row.facing && row.dur_ms == 0 {
         return lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_MONSTER_MOVE(
             Box::new(codec::build_monster_move_facing(
                 row.guid,
@@ -100,17 +100,22 @@ fn packet(row: &CreatureSpline, replay_at: Option<u64>) -> Option<Packet> {
     {
         return None;
     }
-    lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_MONSTER_MOVE(Box::new(
-        codec::build_monster_move(
-            row.guid,
-            start,
-            destination,
-            duration_ms,
-            row.spline_id,
-            row.run && duration_ms != 0,
-        ),
-    )))
-    .ok()
+    let mut movement = codec::build_monster_move(
+        row.guid,
+        start,
+        destination,
+        duration_ms,
+        row.spline_id,
+        row.run && duration_ms != 0,
+    );
+    if row.facing {
+        movement.move_type =
+            lyracore_protocol::messages::vanilla::SMSG_MONSTER_MOVE_MonsterMoveType::FacingAngle {
+                angle: row.facing_angle,
+            };
+    }
+    lyracore_protocol::world::encode(&ServerOpcodeMessage::SMSG_MONSTER_MOVE(Box::new(movement)))
+        .ok()
 }
 
 fn current(ctx: &ReducerContext, row: &CreatureSpline) -> bool {
@@ -344,6 +349,22 @@ mod tests {
         assert_eq!(word(&stop.body, 23), 0);
         assert_eq!(point(&stop.body, 31), [0.0, 0.0, 0.0]);
         assert!(packet(&row, Some(row.start_micros)).is_none());
+    }
+
+    #[test]
+    fn formation_facing_keeps_the_destination_and_remaining_duration() {
+        let row = CreatureSpline {
+            facing: true,
+            facing_angle: 1.5,
+            ..leg()
+        };
+        for (now, duration) in [(None, 2000), (Some(row.start_micros + 500_000), 1500)] {
+            let packet = packet(&row, now).unwrap();
+            assert_eq!(packet.body[18], 4);
+            assert_eq!(f32::from_bits(word(&packet.body, 19)), 1.5);
+            assert_eq!(word(&packet.body, 27), duration);
+            assert_eq!(point(&packet.body, 35), [10.0, 0.0, 0.0]);
+        }
     }
 
     #[test]

@@ -17,6 +17,7 @@ pub(crate) struct Course {
     back_off_from: u64,
     inform_point: Option<u32>,
     held_until_landed: bool,
+    final_facing: Option<f32>,
 }
 
 impl Course {
@@ -29,6 +30,7 @@ impl Course {
             back_off_from: 0,
             inform_point: None,
             held_until_landed: false,
+            final_facing: None,
         }
     }
 
@@ -49,6 +51,11 @@ impl Course {
     /// Stamps `leg_ends_ms`, so the creature's idle passes leave the leg alone until it lands.
     pub(crate) fn held_until_landed(mut self, held: bool) -> Self {
         self.held_until_landed = held;
+        self
+    }
+
+    pub(crate) fn final_facing(mut self, angle: Option<f32>) -> Self {
+        self.final_facing = angle;
         self
     }
 
@@ -120,6 +127,8 @@ pub(crate) fn begin(ctx: &ReducerContext, mover: &mut WorldEntity, course: Cours
         .map_or((x, y), |point| (point.x, point.y));
     CreatureSpline {
         run: course.run,
+        facing: course.final_facing.is_some(),
+        facing_angle: course.final_facing.unwrap_or_default(),
         path: course.path,
         back_off_from: course.back_off_from,
         inform_point: course.inform_point,
@@ -465,6 +474,11 @@ pub(crate) fn halt_at(
 pub(crate) fn face(ctx: &ReducerContext, mover: &mut WorldEntity, orientation: f32) {
     place_where_rendered(ctx, mover);
     mover.orientation = orientation;
+    park_facing(ctx, mover, orientation);
+}
+
+/// A formation catch-up parks at the new position without sampling the replaced leg.
+pub(crate) fn park_facing(ctx: &ReducerContext, mover: &WorldEntity, orientation: f32) {
     CreatureSpline {
         facing: true,
         facing_angle: orientation,

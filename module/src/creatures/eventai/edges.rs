@@ -5,6 +5,8 @@ use spacetimedb::{table, Table};
 
 use super::mobility::game_creature_ai_summon_origin;
 use super::{EventAiRequest, EventCondition, EventContext, EventKind};
+use crate::creatures::cycle::{formation_slot, Home, Point};
+use crate::creatures::tick::CreaturePathPoint;
 use crate::encounter::{blackrock_depths, EncounterSignal};
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
@@ -31,6 +33,9 @@ pub struct CreatureAiReturningHome {
     /// Whether the creature takes a rest state back on arrival.
     #[default(false)]
     pub rests: bool,
+    /// PatrolMovementGenerator samples the leader once when the member evades.
+    #[default(None::<CreaturePathPoint>)]
+    pub formation_reset: Option<CreaturePathPoint>,
 }
 
 /// A creature that is home after an evade.
@@ -423,6 +428,27 @@ pub(crate) fn on_combat_stop(ctx: &ReducerContext, guid: u64) {
     }
 }
 
+fn formation_home(ctx: &ReducerContext, member: &WorldEntity) -> Option<Home> {
+    let (slot, leader) = crate::creatures::patrol::formation(ctx, member)?;
+    if super::movement::intent_of(ctx, member).is_some_and(|intent| intent.idle_active) {
+        return None;
+    }
+    let leader = crate::pass::unit(ctx, leader?)?;
+    let pos = crate::world::position(ctx, &leader);
+    let mut at = formation_slot(
+        Point {
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+        },
+        pos.orientation,
+        slot.distance,
+        slot.angle,
+    );
+    at.z = crate::terrain::snap_z(ctx, member.map_id, member.instance_id, at.x, at.y, at.z);
+    Some(Home::fixed(at))
+}
+
 /// Returns the arrival of a creature that evaded at home; the caller passes it to
 /// `eventai_arrived_home` once the creature is reset.
 pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Option<HomeArrival> {
@@ -440,12 +466,13 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
         (creature.target_guid != 0).then_some(creature.target_guid),
         false,
     );
-    let home = crate::creatures::patrol::return_point(ctx, creature_guid)?;
+    let formation = formation_home(ctx, &creature);
+    let home = formation.or_else(|| crate::creatures::patrol::return_point(ctx, creature_guid))?;
     let rests = creature.has_trait(lyracore_shared::constants::creature_traits::RESTS);
     if crate::creatures::patrol::can_stay(ctx, &creature, home) {
         return Some(HomeArrival { rests });
     }
-    await_arrival(ctx, creature_guid, rests);
+    await_arrival(ctx, creature_guid, rests, formation.map(|home| home.at));
     None
 }
 
@@ -473,16 +500,21 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     {
         eventai_arrived_home(ctx, creature.guid, HomeArrival { rests });
     } else {
-        await_arrival(ctx, creature.guid, rests);
+        await_arrival(ctx, creature.guid, rests, None);
     }
 }
 
-fn await_arrival(ctx: &ReducerContext, creature_guid: u64, rests: bool) {
+fn await_arrival(ctx: &ReducerContext, creature_guid: u64, rests: bool, formation: Option<Point>) {
     let returning = ctx.db.game_creature_ai_returning_home();
     if returning.creature_guid().find(creature_guid).is_none() {
         returning.insert(CreatureAiReturningHome {
             creature_guid,
             rests,
+            formation_reset: formation.map(|at| CreaturePathPoint {
+                x: at.x,
+                y: at.y,
+                z: at.z,
+            }),
         });
     }
 }
