@@ -24,3 +24,15 @@ description = "Not yet compared field by field with guild_membership; the implem
 path = "module/src/native/guild.rs"
 symbol = "request"
 evidence = "guild_membership step nine_leaves; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:371 WorldSession::HandleGuildLeaveOpcode"
+
+[[known_gaps]]
+description = "The guild master and all nine signers each receive an extra SMSG_GUILD_COMMAND_RESULT when the founder turns in the charter."
+path = "module/src/guild/petition.rs"
+symbol = "turn_in"
+evidence = "guild_membership step turn_in, ten extra copies of packet 147 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:400-474 and src/game/Guild/Guild.cpp:103."
+
+[[known_gaps]]
+description = "The Module resends unchanged guild fields. The founder gets redundant rank updates at creation and disband, and members get redundant guild ID updates on rank changes."
+path = "module/src/native/guild.rs"
+symbol = "membership_changed"
+evidence = "guild_membership steps turn_in and disband, packet 169 field_192, and guild_authority steps promote_one, demote_one and hand_over, field_191 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GuildHandler.cpp:267,315,408,427."

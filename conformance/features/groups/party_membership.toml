@@ -54,3 +54,9 @@ description = "A successful leave is not answered. vmangos sends the leaver SMSG
 path = "module/src/native/party.rs"
 symbol = "CommandReply::packet"
 evidence = "party_membership step second_leaves, party_status step leave; vmangos d9173eca src/game/Handlers/GroupHandler.cpp:318 WorldSession::HandleGroupDisbandOpcode"
+
+[[known_gaps]]
+description = "When the third member joins or rejoins, the leader sees that member before the second member in SMSG_GROUP_LIST. The Golden Trace lists them in join order."
+path = "module/src/group.rs"
+symbol = "members_of"
+evidence = "party_membership steps third_accepts and third_rejoins, packet 125, members.0 and members.1 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Group/Group.cpp:1344 Group::SendUpdate."

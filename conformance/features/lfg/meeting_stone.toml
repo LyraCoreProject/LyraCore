@@ -31,3 +31,9 @@ description = "Not yet compared field by field with meeting_stone; the implement
 path = "module/src/native/meeting_stone.rs"
 symbol = "receive"
 evidence = "meeting_stone step join_alone; vmangos d9173eca src/game/LFG/LFGHandler.cpp:31 HandleMeetingStoneJoinOpcode (Opcodes.cpp:754)"
+
+[[known_gaps]]
+description = "A solo Character who asks for queue information just after joining sees area 719 and status 1. vmangos checks for a saved offline queue and replies with area 0 and status 5 in this case."
+path = "module/src/native/meeting_stone.rs"
+symbol = "receive"
+evidence = "meeting_stone step info_alone, SMSG_MEETINGSTONE_SETQUEUE (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/LFG/LFGHandler.cpp:102 and src/game/LFG/LFGQueue.cpp:480 RestoreOfflinePlayer."

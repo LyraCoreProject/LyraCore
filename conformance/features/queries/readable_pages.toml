@@ -49,3 +49,15 @@ description = "Not yet compared field by field with readable_pages; the implemen
 path = "module/src/native/query.rs"
 symbol = "page_text"
 evidence = "readable_pages steps read, pages, missing_page, no_text; vmangos d9173eca src/game/Handlers/QueryHandler.cpp:263 HandlePageTextQueryOpcode; src/game/Handlers/ItemHandler.cpp:417 HandleReadItemOpcode"
+
+[[known_gaps]]
+description = "SMSG_READ_ITEM_OK contains the item GUID once. vmangos writes it twice. The harness cannot decode the shorter reply."
+path = "crates/lyracore-protocol/src/codec/item.rs"
+symbol = "build_read_item_ok_raw"
+evidence = "readable_pages step read, packet_decode for packet 174 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Server/Packets/Item.cpp:159-168 ReadItemOk::AppendBodyTo."
+
+[[known_gaps]]
+description = "A page query with only the page ID gets no page responses. The Module requires an object GUID, which vmangos accepts as optional."
+path = "module/src/native/query.rs"
+symbol = "page_text"
+evidence = "readable_pages steps pages and missing_page, four chain replies and one missing-page reply absent, packet 91 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Server/Packets/Query.cpp:21-28 and src/game/Handlers/QueryHandler.cpp:263."

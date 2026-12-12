@@ -41,3 +41,15 @@ description = "Not yet compared field by field with guild_roster; the implemente
 path = "module/src/native/guild.rs"
 symbol = "roster"
 evidence = "guild_roster step public_note; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:492 WorldSession::HandleGuildSetPublicNoteOpcode"
+
+[[known_gaps]]
+description = "The ten founding members appear in a different order from the Golden Trace after a note change and when a member requests the roster."
+path = "module/src/native/guild.rs"
+symbol = "roster_lines"
+evidence = "guild_roster steps public_note, officer_note and member_roster, packet 138, members list order (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Guild/Guild.cpp:803 SendGuildRoster."
+
+[[known_gaps]]
+description = "Before the guild buys an emblem, a guild query reports zero for both styles and all three colors. vmangos reports -1 for all five fields."
+path = "module/src/guild/mod.rs"
+symbol = "create_guild"
+evidence = "guild_roster step guild_query, packet 85, also guild_authority step edit_rank (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Guild/Guild.cpp:86-90."

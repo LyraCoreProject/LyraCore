@@ -28,3 +28,9 @@ evidence = "raid_management step convert; vmangos d9173eca src/game/Handlers/Gro
 path = "module/tests/raid_lockout.rs"
 function = "a_boss_kill_locks_the_raid_inside_to_its_run_until_the_maps_reset"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "When the leader converts a party to a raid, the success result follows the roster update. vmangos sends the result first."
+path = "module/src/native/party.rs"
+symbol = "receive"
+evidence = "raid_management step convert, leader packet 127 at index 1 instead of 0 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GroupHandler.cpp:460-478 HandleGroupRaidConvertOpcode."
