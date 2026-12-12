@@ -1113,7 +1113,11 @@ pub fn reap_instances(ctx: &ReducerContext, _schedule: InstanceReaperSchedule) {
     }
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     let reap_after = empty_reap_micros(hosts_instance_populations(ctx));
-    let occupied = occupied_instances(ctx);
+    // A reset can succeed as soon as the last Character leaves. Keep the map until
+    // the pet pass has moved its pet to the destination or dismissed it.
+    let occupied = occupied_by(ctx, |e| {
+        e.is_player() || crate::creatures::pet_power::is_character_pet(e)
+    });
     let mut reaped = 0usize;
     for mut inst in instances {
         match occupancy_action(
@@ -1145,11 +1149,15 @@ pub fn reap_instances(ctx: &ReducerContext, _schedule: InstanceReaperSchedule) {
 }
 
 pub(crate) fn occupied_instances(ctx: &ReducerContext) -> HashSet<u64> {
+    occupied_by(ctx, |e| e.is_player())
+}
+
+fn occupied_by(ctx: &ReducerContext, counts: impl Fn(&crate::WorldEntity) -> bool) -> HashSet<u64> {
     let mut occupied: HashSet<u64> = ctx
         .db
         .game_world_entity()
         .iter()
-        .filter(|e| e.is_player() && e.instance_id != 0)
+        .filter(|e| e.instance_id != 0 && counts(e))
         .map(|e| e.instance_id)
         .collect();
     occupied.extend(crate::native::instance_shard::occupied(ctx));
@@ -1292,11 +1300,20 @@ pub(crate) struct ResetBinding {
     pub world: Option<spacetimedb::Identity>,
 }
 
+/// The Instances a solo reset asks about. vmangos `Player::ResetInstances` passes over the map the
+/// Character is on.
 pub(crate) fn reset_bindings(ctx: &ReducerContext, guid: u64) -> Vec<ResetBinding> {
+    let here = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .map(|entity| entity.map_id);
     ctx.db
         .game_instance_binding()
         .by_character()
         .filter(guid)
+        .filter(|binding| Some(binding.map_id) != here)
         .map(|binding| ResetBinding {
             map: binding.map_id,
             instance: binding.instance_id,

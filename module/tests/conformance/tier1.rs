@@ -707,6 +707,65 @@ fn seed_cinematic_world(shard: &Standalone, _: &wire_client::scenario::Scenario)
     Ok(())
 }
 
+/// The Stockade with its entrance and exit triggers. The destinations are the Reference Server's;
+/// the trigger shapes are fixture values around the recorded positions.
+fn seed_instance_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    #[expect(
+        clippy::approx_constant,
+        reason = "preserve the recorded Stockade entrance orientation"
+    )]
+    const STOCKADE_ORIENTATION: f64 = 6.28319;
+    for (id, map_type, name) in [(0, 0, "Eastern Kingdoms"), (34, 1, "Stormwind Stockade")] {
+        shard.insert_row(
+            "game_map",
+            &[("id", &id), ("map_type", &map_type), ("name", &name)],
+        );
+    }
+    for (trigger, from, at, to, target, o) in [
+        (
+            101,
+            0,
+            (-8761.85, 848.557, 87.8052),
+            34,
+            (48.9849, 0.483882, -16.3942),
+            STOCKADE_ORIENTATION,
+        ),
+        (
+            503,
+            34,
+            (48.9849, 0.483882, -16.3942),
+            0,
+            (-8766.11, 845.499, 87.9952),
+            3.83972,
+        ),
+    ] {
+        shard.insert_row(
+            "game_area_trigger",
+            &[
+                ("id", &trigger),
+                ("map_id", &from),
+                ("x", &at.0),
+                ("y", &at.1),
+                ("z", &at.2),
+                ("radius", &10.0),
+            ],
+        );
+        shard.insert_row(
+            "game_areatrigger_teleport",
+            &[
+                ("trigger_id", &trigger),
+                ("target_map", &to),
+                ("x", &target.0),
+                ("y", &target.1),
+                ("z", &target.2),
+                ("o", &o),
+                ("name", &"Stormwind Stockade"),
+            ],
+        );
+    }
+    Ok(())
+}
+
 fn seed_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     for statement in super::quest_world::STATEMENTS {
         shard.assert_sql(statement);
@@ -992,6 +1051,8 @@ golden_trace_tests! {
         run_scenario("quest_debug_controls", |_, _| Ok(()), None);
     fn quest_sharing_matches_its_golden_trace() =
         run_multi_scenario("quest_sharing", seed_barrens_quest_world);
+    fn instance_reset_matches_its_golden_trace() =
+        run_multi_scenario("instance_reset", seed_instance_world);
     fn quest_log_matches_its_golden_trace() =
         run_scenario("quest_log", seed_quest_world, None);
     fn vendor_transactions_matches_its_golden_trace() =

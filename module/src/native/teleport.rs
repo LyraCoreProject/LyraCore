@@ -5,7 +5,7 @@ use lyracore_protocol::{
         SMSG_NOTIFICATION,
     },
 };
-use spacetimedb::{ReducerContext, SpacetimeType, Table};
+use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType, Table};
 
 use super::{game_native_player, transfer::Departure, NativePlayer, NativeWorldConnection};
 use crate::{game_character, game_world_entity, peer::OversizedMessage, world::TeleportEvent};
@@ -161,17 +161,56 @@ pub(crate) fn changed(
             ),
         ))])
     };
+    let far = event.cross_map || aboard.is_some();
     let result = messages
         .map_err(|error| error.to_string())
         .and_then(|messages| {
+            // vmangos `Player::TeleportTo` stops combat before a far teleport.
+            if far {
+                super::send(
+                    ctx,
+                    player.connection_id,
+                    ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
+                    false,
+                )?;
+            }
             for message in messages {
                 super::send(ctx, player.connection_id, message, false)?;
+            }
+            if far {
+                saved_instances(ctx, player.connection_id, event.mover_guid);
             }
             Ok(())
         });
     if let Err(error) = result {
         spacetimedb::log::error!("native teleport failed for {}: {error}", event.mover_guid);
         super::disconnect(ctx, player.connection_id);
+    }
+}
+
+/// vmangos `Player::SendSavedInstances`, which follows `SMSG_NEW_WORLD`: whether the Character is
+/// saved to a raid, then each saved map.
+fn saved_instances(ctx: &ReducerContext, connection_id: ConnectionId, guid: u64) {
+    let mut maps: Vec<u32> = crate::raid_lockout::locked_runs(ctx, guid)
+        .into_iter()
+        .map(|(map, _)| map)
+        .collect();
+    maps.sort_unstable();
+    super::send_raw(
+        ctx,
+        connection_id,
+        codec::SMSG_UPDATE_INSTANCE_OWNERSHIP_OPCODE,
+        u32::from(!maps.is_empty()).to_le_bytes().to_vec(),
+        false,
+    );
+    for map in maps {
+        super::send_raw(
+            ctx,
+            connection_id,
+            codec::SMSG_UPDATE_LAST_INSTANCE_OPCODE,
+            map.to_le_bytes().to_vec(),
+            false,
+        );
     }
 }
 

@@ -874,6 +874,14 @@
       ]
     },
     {
+      "scenario": "instance_reset",
+      "behavior": "instance_reset",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "ae6e04e9acbd3b212e7395bfdf43722412a5a85129f812a3a34127873a128d62",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "item_controls",
       "behavior": "item_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
