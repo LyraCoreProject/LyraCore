@@ -26,8 +26,8 @@ TABLES = (
 
 # The EventAI compiler emits instructions or Relay starts for these kinds.
 HANDLED = {
-    0, 1, 2, 4, 7, 8, 10, 14, 15, 16, 18, 22, 23, 25, 26, 28, 33, 37, 39, 42, 43, 44,
-    45, 46, 47, 49, 50, 51, 52, 56, 59,
+    0, 1, 2, 4, 7, 8, 10, 12, 13, 14, 15, 16, 18, 22, 23, 25, 26, 28, 33, 37, 39, 42, 43, 44,
+    45, 46, 47, 49, 50, 51, 52, 56, 59, 87,
     # The delayed instruction compiler and Module Relay also handle these kinds.
     3, 9, 11, 21, 27, 31, 35,
 }

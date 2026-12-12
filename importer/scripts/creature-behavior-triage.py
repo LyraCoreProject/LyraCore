@@ -45,7 +45,7 @@ GAP_PATH = 'importer/src/world_import_creatures.rs'
 COMMAND_KINDS = {
     'speech': {0},
     'despawn or emote': {1, 18, 28, 48},
-    'presentation or state': {2, 4, 13, 14, 19, 21, 22, 23, 24, 27, 34, 35, 51, 81, 84, 86, 88},
+    'presentation or state': {2, 4, 12, 13, 14, 19, 21, 22, 23, 24, 27, 34, 35, 51, 81, 84, 86, 87, 88},
     'movement or combat controls': {3, 20, 25, 26, 33, 42, 43, 49, 52, 59, 60, 67, 73, 77},
     'quest credit': {7, 8, 83},
     'summons': {10, 56},

@@ -309,7 +309,7 @@ fn parties(
         }
         13 => {
             searches_from_source()?;
-            if !source.world.gameobject_templates.contains(&first) {
+            if !source.world.object_types.contains_key(&first) {
                 return Err(format!("target:13:template:{first}"));
             }
             target = Party::Found {
@@ -319,7 +319,7 @@ fn parties(
         }
         14 => {
             unused(second)?;
-            if !source.world.gameobject_spawns.contains(&first) {
+            if !source.world.gameobject_spawns.contains_key(&first) {
                 return Err(format!("target:14:spawn:{first}"));
             }
             target = Party::Found {
@@ -352,6 +352,38 @@ fn parties(
         target = actor.clone();
     }
     Ok((actor, target))
+}
+
+/// Direct EventAI has no participant pair on the wire. Keep the same object selector
+/// as a delayed command, including when the final swap puts the object first.
+pub(super) fn direct_object_command(
+    source: &Source,
+    imported: &HashSet<u64>,
+    command: &Command,
+) -> Result<String, String> {
+    let (actor, target) = parties(source, imported, roles(ScriptTable::Generic), command)?;
+    let compiling = Compiling {
+        source,
+        imported,
+        command,
+        actor: &actor,
+        target: &target,
+    };
+    let instruction = compiling.object_command()?;
+    if command.kind == 12 && command.target == 0 && command.flags & (SWAP_INITIAL | SWAP_FINAL) == 0
+    {
+        return Ok(instruction);
+    }
+    let selector = match (&actor, &target) {
+        (Party::Source(_), Party::Found { subject, .. })
+        | (Party::Found { subject, .. }, Party::Source(_))
+            if command.kind != 12 =>
+        {
+            subject
+        }
+        _ => return Err(compiling.refused("participants")),
+    };
+    Ok(format!("{instruction}:{selector}"))
 }
 
 fn compile_script(
@@ -566,6 +598,7 @@ impl Compiling<'_> {
             9 => self.respawn_gameobject(),
             10 => self.summon(script),
             11 => self.open_door(),
+            12 | 13 | 87 => self.object_command(),
             14 if b == 0 && source.spells.contains(&a) => {
                 Ok(format!("creature-control:remove-aura:{a}"))
             }
@@ -683,8 +716,8 @@ impl Compiling<'_> {
             _ => Err(self.refused("parameters")),
         }?;
         match c.kind {
-            // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
-            9 | 11 | 16 | 31 | 54 | 61..=66 | 69 | 76 | 89 => {}
+            // Object commands check their own participants. TERMINATE_SCRIPT only searches.
+            9 | 11..=13 | 16 | 31 | 54 | 61..=66 | 69 | 76 | 87 | 89 => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             5 | 8 | 10 | 35 | 70 | 73 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 83 => return Err(self.refused("source-kind")),
@@ -719,6 +752,57 @@ impl Compiling<'_> {
             crate::world_import::go_guid(door),
             secs.max(3)
         ))
+    }
+
+    fn object_command(&self) -> Result<String, String> {
+        use lyracore_shared::constants::go_type;
+        let c = self.command;
+        if c.kind == 12 {
+            let [door, seconds, ..] = c.longs;
+            if !self.source.world.doors.contains(&door) {
+                return Err(self.refused("door"));
+            }
+            return Ok(format!(
+                "close-door:{}:{}",
+                crate::world_import::go_guid(door),
+                seconds.max(3)
+            ));
+        }
+        let world = &self.source.world;
+        let entry = match c.target {
+            13 => Some(c.target_params[0]),
+            14 => world.gameobject_spawns.get(&c.target_params[0]).copied(),
+            _ => None,
+        };
+        let Some(&(kind, spell)) = entry.and_then(|entry| world.object_types.get(&entry)) else {
+            return Err(self.refused("object"));
+        };
+        let (object, user) = if self.target.kind() == Kind::GameObject {
+            (self.target, self.actor)
+        } else {
+            (self.actor, self.target)
+        };
+        if !matches!(
+            object,
+            Party::Found {
+                kind: Kind::GameObject,
+                ..
+            }
+        ) {
+            return Err(self.refused("object"));
+        }
+        if c.kind == 87 && matches!(kind, go_type::DOOR | go_type::BUTTON) {
+            return Ok("reset-door-or-button".into());
+        }
+        if c.kind == 13 && user.kind().is_unit() {
+            match kind {
+                go_type::DOOR | go_type::BUTTON | go_type::GOOBER => {}
+                go_type::TRAP if spell != 0 && self.source.spells.contains(&spell) => {}
+                _ => return Err(self.refused("object-type")),
+            }
+            return Ok("activate-object:use".into());
+        }
+        Err(self.refused("participants"))
     }
 
     /// vmangos `Map::ScriptCommand_MoveTo`; docs/data-ingestion.md#script-tables has what is kept.
@@ -1588,6 +1672,56 @@ mod tests {
     }
 
     #[test]
+    fn both_compilers_keep_the_door_timer_and_object_selectors() {
+        let mut source = placed();
+        source.world.doors.insert(15576);
+        source.world.object_types.insert(170353, (1, 0));
+        source.world.object_types.insert(179557, (6, 42));
+        source.world.gameobject_spawns.insert(251493, 179557);
+        let door = crate::world_import::go_guid(15576);
+        let trap = crate::world_import::go_guid(251493);
+        let direct = |command: &Command| {
+            source.compile_command(command, &mut Default::default(), &HashSet::new())
+        };
+        for secs in [0, 7200] {
+            let close = step(12, [15576, secs, 0, 0]);
+            let wire = format!("close-door:{door}:{}", secs.max(3));
+            assert_eq!(direct(&close), Ok(wire.clone()));
+            assert_eq!(
+                compiled_for(&source, ScriptTable::GameObject, close),
+                Ok(format!("source>optional-selected,{wire}"))
+            );
+        }
+        for (kind, wire) in [(13, "activate-object:use"), (87, "reset-door-or-button")] {
+            let hologram = aimed(kind, [0; 4], (13, [170353, 10]), 0);
+            let nearby = "nearby-gameobject:170353:10";
+            assert_eq!(direct(&hologram), Ok(format!("{wire}:{nearby}")));
+            assert_eq!(
+                compiled_for(&source, ScriptTable::Gossip, hologram),
+                Ok(format!("source>{nearby},{wire}"))
+            );
+        }
+        let swapped = aimed(13, [0; 4], (14, [251493, 0]), SWAP_FINAL);
+        assert_eq!(
+            direct(&swapped),
+            Ok(format!("activate-object:use:gameobject-guid:{trap}"))
+        );
+        assert_eq!(
+            compiled_for(&source, ScriptTable::CreatureMovement, swapped),
+            Ok(format!("gameobject-guid:{trap}>source,activate-object:use"))
+        );
+        for refused in [
+            step(12, [700, 3, 0, 0]),
+            step(13, [0; 4]),
+            aimed(13, [0; 4], (14, [700, 0]), TARGET_SELF),
+            aimed(87, [0; 4], (14, [251493, 0]), 0),
+        ] {
+            assert!(direct(&refused).is_err());
+            assert!(compiled_for(&source, ScriptTable::Generic, refused).is_err());
+        }
+    }
+
+    #[test]
     fn each_table_starts_its_scripts_from_its_own_source() {
         let mut source = source();
         source.world.summoned_gameobjects.insert(900);
@@ -1671,8 +1805,8 @@ mod tests {
     fn placed() -> Source {
         let mut source = source();
         source.world.creature_spawns.insert(900, 100);
-        source.world.gameobject_spawns.insert(700);
-        source.world.gameobject_templates.insert(180);
+        source.world.gameobject_spawns.insert(700, 180);
+        source.world.object_types.insert(180, (1, 0));
         source
     }
 

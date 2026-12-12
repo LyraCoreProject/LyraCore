@@ -839,6 +839,7 @@ pub enum CreatureInstruction {
     SetCommandState(crate::creatures::pet::ScriptPetCommand),
     MapEvent(MapEventInstruction),
     CombatStop(InstructionTarget),
+    Object(ObjectCommand),
     SummonObject(crate::gameobject::script::ObjectSummon),
     CustomAnimation(crate::gameobject::script::SpawnAnimation),
     AssistUnit(InstructionTarget),
@@ -852,6 +853,13 @@ pub enum CreatureInstruction {
 pub struct RespawnInstruction {
     pub spawn_guid: u64,
     pub even_alive: bool,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObjectCommand {
+    CloseDoor(super::relay::RelayObjectTimer),
+    Activate(super::relay::RelaySubject),
+    Reset(super::relay::RelaySubject),
 }
 
 /// One turn (command 35), independent of the persistent facing intent.

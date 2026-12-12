@@ -1314,6 +1314,10 @@ fn reset_deadline(now: u64, kind: u8, auto_close: u32, lifetime: u64) -> u64 {
     if seconds == 0 && kind != go_type::GOOBER {
         return lifetime;
     }
+    activation_deadline(now, seconds, lifetime)
+}
+
+fn activation_deadline(now: u64, seconds: u32, lifetime: u64) -> u64 {
     let reset = (now / 1_000_000 + u64::from(seconds) + 1) * 1_000_000;
     if lifetime == 0 {
         reset
@@ -1322,11 +1326,16 @@ fn reset_deadline(now: u64, kind: u8, auto_close: u32, lifetime: u64) -> u64 {
     }
 }
 
+// A door can start open. Its activated state is then closed until the next reset.
+fn resting_state(flags: u32) -> u8 {
+    u8::from(flags & go_activation::START_OPEN != 0)
+}
+
 fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &GameObjectTemplate) {
     if object.animation_progress != 0 || template.data1 & go_activation::CONSUMABLE != 0 {
         crate::native::object::despawn_anim(ctx, object.guid);
     }
-    object.state = 0;
+    object.state = resting_state(template.data1);
     object.respawn_at_micros = 0;
     if summoned_only(ctx, &object) {
         hide(ctx, object);
@@ -1376,7 +1385,7 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         .find(object.template_entry);
     if let Some(template) = template.as_ref().filter(|template| {
         !object.despawned
-            && object.state == 1
+            && object.state != resting_state(template.data1)
             && matches!(
                 template.type_id,
                 go_type::DOOR | go_type::BUTTON | go_type::GOOBER
@@ -1477,16 +1486,17 @@ fn hide(ctx: &ReducerContext, mut object: GameObject) {
     close_loot_windows(ctx, object.guid);
     // Hiding cancels the activation timer. A later event or summon must not
     // reveal a permanently active object.
-    if object.state == 1
-        && object.respawn_at_micros != 0
-        && ctx
-            .db
-            .game_gameobject_template()
-            .entry()
-            .find(object.template_entry)
-            .is_some_and(|t| matches!(t.type_id, go_type::DOOR | go_type::BUTTON | go_type::GOOBER))
+    if let Some(template) = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry)
+        .filter(|t| {
+            object.respawn_at_micros != 0
+                && matches!(t.type_id, go_type::DOOR | go_type::BUTTON | go_type::GOOBER)
+        })
     {
-        object.state = 0;
+        object.state = resting_state(template.data1);
     }
     object.despawned = true;
     object.respawn_at_micros = 0;
@@ -1608,36 +1618,93 @@ pub(crate) fn summon_from_relay(
     Ok(())
 }
 
-/// vmangos `Map::ScriptCommand_OpenDoor`: opens closed door `spawn_guid` for `secs`.
-pub(crate) fn open_door_from_relay(
+fn relay_object(
     ctx: &ReducerContext,
-    (map_id, instance_id): (u32, u64),
-    spawn_guid: u64,
-    secs: u32,
-) -> Result<(), String> {
-    let guid = spawn_in(ctx, spawn_guid, instance_id);
-    let mut door = ctx
+    scope: (u32, u64),
+    guid: u64,
+) -> Result<(GameObject, GameObjectTemplate), String> {
+    let object = ctx
         .db
         .game_gameobject()
         .guid()
         .find(guid)
-        .filter(|door| !door.despawned && door.map_id == map_id && door.instance_id == instance_id)
-        .ok_or_else(|| format!("relay door {spawn_guid} is not on this map"))?;
-    let is_door = ctx
+        .filter(|object| !object.despawned && (object.map_id, object.instance_id) == scope)
+        .ok_or_else(|| format!("relay gameobject {guid} is not on this map"))?;
+    let template = ctx
         .db
         .game_gameobject_template()
         .entry()
-        .find(door.template_entry)
-        .is_some_and(|template| template.type_id == go_type::DOOR);
-    if !is_door {
+        .find(object.template_entry)
+        .ok_or_else(|| format!("relay gameobject {guid} has no template"))?;
+    Ok((object, template))
+}
+
+/// vmangos `Map::ScriptCommand_OpenDoor`: opens closed door `spawn_guid` for `secs`.
+pub(crate) fn open_door_from_relay(
+    ctx: &ReducerContext,
+    scope: (u32, u64),
+    spawn_guid: u64,
+    secs: u32,
+) -> Result<(), String> {
+    let (mut door, template) = relay_object(ctx, scope, spawn_in(ctx, spawn_guid, scope.1))?;
+    if template.type_id != go_type::DOOR {
         return Err(format!("relay gameobject {spawn_guid} is not a door"));
     }
     if door.state != 0 {
         return Err(format!("relay door {spawn_guid} is already open"));
     }
-    door.state = 1;
-    door.respawn_at_micros = now_micros(ctx) + u64::from(secs) * 1_000_000;
-    door.update(ctx);
+    if activate_door_or_button(&mut door.state, template.data1) {
+        door.respawn_at_micros = now_micros(ctx) + u64::from(secs) * 1_000_000;
+        door.update(ctx);
+    }
+    Ok(())
+}
+
+/// CloseDoor uses the same restore delay for the named door and an optional target button.
+/// GameObject::Update checks the timer only on templates with automatic reset enabled.
+pub(crate) fn close_door_from_relay(
+    ctx: &ReducerContext,
+    scope: (u32, u64),
+    spawn_guid: u64,
+    secs: u32,
+    target: u64,
+) -> Result<(), String> {
+    let (door, template) = relay_object(ctx, scope, spawn_in(ctx, spawn_guid, scope.1))?;
+    if template.type_id != go_type::DOOR || door.state == 0 {
+        return Err(format!("relay gameobject {spawn_guid} is not an open door"));
+    }
+    let use_object = |mut object: GameObject, template: GameObjectTemplate| {
+        if activate_door_or_button(&mut object.state, template.data1) {
+            if template.data0 >> 16 != 0 {
+                object.respawn_at_micros =
+                    activation_deadline(now_micros(ctx), secs.max(3), object.respawn_at_micros);
+            }
+            object.update(ctx);
+        }
+    };
+    use_object(door, template);
+    if is_gameobject_guid(target) {
+        if let Ok((button, template)) = relay_object(ctx, scope, target) {
+            if template.type_id == go_type::BUTTON {
+                use_object(button, template);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn reset_from_relay_in(
+    ctx: &ReducerContext,
+    scope: (u32, u64),
+    guid: u64,
+) -> Result<(), String> {
+    let (object, template) = relay_object(ctx, scope, guid)?;
+    if !matches!(template.type_id, go_type::DOOR | go_type::BUTTON) {
+        return Err(format!("relay gameobject {guid} is not a door or button"));
+    }
+    if object.state != resting_state(template.data1) {
+        reset_activation(ctx, object, &template);
+    }
     Ok(())
 }
 
@@ -1985,7 +2052,7 @@ pub(crate) fn request_use_gameobject(
     go_guid: u64,
 ) -> Result<(), crate::actor::ActionRefusal> {
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid)?;
-    use_resolved_gameobject(ctx, caster_guid, go, tmpl).map_err(Into::into)
+    use_resolved_gameobject(ctx, caster_guid, go, tmpl, false).map_err(Into::into)
 }
 
 pub(crate) fn apply_use_gameobject(
@@ -1994,7 +2061,7 @@ pub(crate) fn apply_use_gameobject(
     go_guid: u64,
 ) -> Result<(), String> {
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid).map_err(String::from)?;
-    use_resolved_gameobject(ctx, caster_guid, go, tmpl)
+    use_resolved_gameobject(ctx, caster_guid, go, tmpl, false)
 }
 
 fn use_resolved_gameobject(
@@ -2002,10 +2069,11 @@ fn use_resolved_gameobject(
     caster_guid: u64,
     mut go: GameObject,
     tmpl: GameObjectTemplate,
+    scripted: bool,
 ) -> Result<(), String> {
     // HandleGameObjectUseOpcode checks the template flags before scripts and hooks.
     const GO_FLAG_NO_INTERACT: u32 = 0x10;
-    if tmpl.flags & GO_FLAG_NO_INTERACT != 0 {
+    if !scripted && tmpl.flags & GO_FLAG_NO_INTERACT != 0 {
         return Err("gameobject is not interactive".to_string());
     }
     if tmpl.type_id == go_type::GENERIC {
@@ -2022,29 +2090,34 @@ fn use_resolved_gameobject(
     match tmpl.type_id {
         go_type::CHEST => use_chest(ctx, caster_guid, go, &tmpl)?,
         go_type::GOOBER => {
-            if locked_shut(ctx, go.guid, tmpl.lock_id) {
+            if !scripted && locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
             }
             if crate::instance::blackwing_lair::use_egg(ctx, &mut go) {
                 go.update(ctx);
                 return Ok(());
             }
-            if let Some(start) = ctx
-                .db
-                .game_gameobject_script_start()
-                .entry()
-                .find(tmpl.entry)
-            {
-                if start.quest_id != 0
-                    && !crate::quest::quest_is_incomplete(ctx, caster_guid, start.quest_id)
+            if scripted && !crate::helpers::live_entity(ctx, caster_guid)?.is_player() {
+                // Creature users only activate the goober. Player users also run its quest/event.
+                script = None;
+            } else {
+                if let Some(start) = ctx
+                    .db
+                    .game_gameobject_script_start()
+                    .entry()
+                    .find(tmpl.entry)
                 {
-                    return Ok(());
+                    if start.quest_id != 0
+                        && !crate::quest::quest_is_incomplete(ctx, caster_guid, start.quest_id)
+                    {
+                        return Ok(());
+                    }
+                    if start.event_id != 0 {
+                        script = Some((ScriptTable::Event, start.event_id));
+                    }
                 }
-                if start.event_id != 0 {
-                    script = Some((ScriptTable::Event, start.event_id));
-                }
+                crate::quest::on_gameobject_cast(ctx, caster_guid, go.template_entry, 0);
             }
-            crate::quest::on_gameobject_cast(ctx, caster_guid, go.template_entry, 0);
             if tmpl.data1 & go_activation::CUSTOM_ANIM != 0 {
                 crate::native::object::custom_anim(ctx, go.guid, 0);
             }
@@ -2088,7 +2161,8 @@ fn use_resolved_gameobject(
             }
         }
         go_type::DOOR | go_type::BUTTON => {
-            if locked_shut(ctx, go.guid, tmpl.lock_id)
+            if !scripted
+                && locked_shut(ctx, go.guid, tmpl.lock_id)
                 && (tmpl.type_id != go_type::DOOR
                     || !carries_door_keys(ctx, caster_guid, tmpl.lock_id))
             {
@@ -2098,7 +2172,7 @@ fn use_resolved_gameobject(
                 return Err("its battleground opens it".to_string());
             }
             // UseDoorOrButton skips reactivation, but GameObject::Use still starts the script.
-            if activate_door_or_button(&mut go.state) {
+            if activate_door_or_button(&mut go.state, tmpl.data1) {
                 go.respawn_at_micros = reset_deadline(
                     now_micros(ctx),
                     tmpl.type_id,
@@ -2256,7 +2330,7 @@ pub(crate) fn despawn_from_relay(ctx: &ReducerContext, go_guid: u64) -> Result<(
     Ok(())
 }
 
-pub(crate) fn activate_trap_from_relay(
+pub(crate) fn activate_from_relay(
     ctx: &ReducerContext,
     source_guid: u64,
     go_guid: u64,
@@ -2267,21 +2341,15 @@ pub(crate) fn activate_trap_from_relay(
         .guid()
         .find(source_guid)
         .filter(|entity| !entity.dead)
-        .ok_or_else(|| format!("relay trap user {source_guid} is unavailable"))?;
-    let object = ctx
-        .db
-        .game_gameobject()
-        .guid()
-        .find(go_guid)
-        .filter(|object| object.map_id == source.map_id && object.instance_id == source.instance_id)
-        .ok_or_else(|| format!("relay trap {go_guid} is unavailable"))?;
-    let template = ctx
-        .db
-        .game_gameobject_template()
-        .entry()
-        .find(object.template_entry)
-        .filter(|template| template.type_id == go_type::TRAP)
-        .ok_or_else(|| format!("relay object {go_guid} is not a trap"))?;
+        .ok_or_else(|| format!("relay object user {source_guid} is unavailable"))?;
+    let (object, template) = relay_object(ctx, (source.map_id, source.instance_id), go_guid)?;
+    match template.type_id {
+        go_type::DOOR | go_type::BUTTON | go_type::GOOBER => {
+            return use_resolved_gameobject(ctx, source_guid, object, template, true);
+        }
+        go_type::TRAP => {}
+        _ => return Err(format!("unsupported relay gameobject {go_guid}")),
+    }
     let trap = ctx
         .db
         .game_gameobject_trap()
@@ -2350,11 +2418,11 @@ pub(crate) fn clear_relay_trap_cooldowns_for_instance(ctx: &ReducerContext, inst
     }
 }
 
-fn activate_door_or_button(state: &mut u8) -> bool {
-    if *state != 0 {
+fn activate_door_or_button(state: &mut u8, flags: u32) -> bool {
+    if *state != resting_state(flags) {
         return false;
     }
-    *state = 1;
+    *state ^= 1;
     true
 }
 
@@ -2543,10 +2611,23 @@ mod tests {
     #[test]
     fn using_an_active_door_or_button_again_leaves_it_open() {
         let mut state = 0;
-        assert!(activate_door_or_button(&mut state));
+        assert!(activate_door_or_button(&mut state, 0));
         assert_eq!(state, 1);
-        assert!(!activate_door_or_button(&mut state));
+        assert!(!activate_door_or_button(&mut state, 0));
         assert_eq!(state, 1);
+    }
+
+    #[test]
+    fn an_initially_open_door_closes_once_and_resets_open() {
+        let flags = go_activation::START_OPEN;
+        let mut state = 1;
+        assert!(activate_door_or_button(&mut state, flags));
+        assert_eq!(state, 0);
+        assert!(!activate_door_or_button(&mut state, flags));
+        assert_eq!(state, 0);
+        assert_eq!(activation_deadline(1_900_000, 3, 0), 5_000_000);
+        assert_eq!(resting_state(flags), 1);
+        assert_eq!(resting_state(0), 0);
     }
 
     #[test]

@@ -150,7 +150,7 @@ pub struct RelayDelay {
     pub delay_ms: u32,
 }
 /// A world GameObject spawn a script names, and for how long the command holds it.
-#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RelayObjectTimer {
     pub gameobject_guid: u64,
     pub secs: u32,
@@ -450,6 +450,8 @@ pub enum RelayInstruction {
     AddThreat,
     SummonObject(crate::gameobject::script::ObjectSummon),
     CustomAnimation(u32),
+    CloseDoor(RelayObjectTimer),
+    ResetDoorOrButton,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -840,7 +842,7 @@ fn validate_definition_dependencies(
                     ));
                 }
                 RelayInstruction::ActivateObject(_) => {
-                    validate_trap_dependency(ctx, definition, step)?;
+                    validate_activation_dependency(ctx, definition, step)?;
                 }
                 _ => {}
             }
@@ -854,12 +856,17 @@ fn validate_definition_dependencies(
     Ok(())
 }
 
-fn validate_trap_dependency(
+fn validate_activation_dependency(
     ctx: &ReducerContext,
     definition: &RelayDefinition,
     step: &RelayStep,
 ) -> Result<(), String> {
-    let entry = match step.participants.target {
+    let object = if step.participants.target.is_gameobject() {
+        step.participants.target
+    } else {
+        step.participants.source
+    };
+    let entry = match object {
         RelaySubject::NearbyGameObject(nearby) => nearby.entry,
         RelaySubject::GameObjectGuid(guid) => ctx
             .db
@@ -885,8 +892,20 @@ fn validate_trap_dependency(
         .game_gameobject_template()
         .entry()
         .find(entry)
-        .filter(|template| template.type_id == lyracore_shared::constants::go_type::TRAP)
-        .ok_or_else(|| missing_dependency(definition, step, "trap_template", entry))?;
+        .ok_or_else(|| missing_dependency(definition, step, "gameobject_template", entry))?;
+    use lyracore_shared::constants::go_type;
+    match template.type_id {
+        go_type::DOOR | go_type::BUTTON | go_type::GOOBER => return Ok(()),
+        go_type::TRAP => {}
+        _ => {
+            return Err(missing_dependency(
+                definition,
+                step,
+                "usable_gameobject",
+                entry,
+            ))
+        }
+    }
     let trap = ctx
         .db
         .game_gameobject_trap()
@@ -1066,14 +1085,12 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
             "relay {relay_id} step {} has no emote",
             step.source_order
         )),
-        RelayInstruction::ActivateObject(_)
-            if !matches!(
-                step.participants.target,
-                RelaySubject::GameObjectGuid(_) | RelaySubject::NearbyGameObject(_)
-            ) =>
+        RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton
+            if !step.participants.target.is_gameobject()
+                && !step.participants.source.is_gameobject() =>
         {
             Err(format!(
-                "relay {relay_id} step {} activate-object needs a typed gameobject target",
+                "relay {relay_id} step {} needs a typed gameobject participant",
                 step.source_order
             ))
         }
@@ -1179,7 +1196,13 @@ fn parse_step(encoded: &str) -> Result<RelayStep, String> {
     })
 }
 
-fn parse_subject(encoded: &str) -> Result<RelaySubject, String> {
+impl RelaySubject {
+    pub(super) fn is_gameobject(self) -> bool {
+        matches!(self, Self::GameObjectGuid(_) | Self::NearbyGameObject(_))
+    }
+}
+
+pub(super) fn parse_subject(encoded: &str) -> Result<RelaySubject, String> {
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
         ["source"] => Ok(RelaySubject::Source),
@@ -1477,6 +1500,8 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         ["notify-encounter", "blackrock-depths-tomb-of-seven", "begin"] => {
             Ok(RelayInstruction::BeginTombOfSeven)
         }
+        ["close-door", guid, secs] => timer(guid, secs).map(RelayInstruction::CloseDoor),
+        ["reset-door-or-button"] => Ok(RelayInstruction::ResetDoorOrButton),
         ["open-door", guid, secs] => timer(guid, secs).map(RelayInstruction::OpenDoor),
         ["skip-unless", condition] => parse_u32(condition)
             .map(|condition_id| RelayInstruction::SkipUnless(RelayCondition { condition_id })),
@@ -2381,8 +2406,24 @@ fn apply_leaf_for_pair(
                 change.operation,
             )
         }
-        RelayInstruction::ActivateObject(_) => {
-            crate::gameobject::activate_trap_from_relay(ctx, guid, target_guid)
+        RelayInstruction::CloseDoor(timer) => crate::gameobject::close_door_from_relay(
+            ctx,
+            (run.map_id, run.instance_id),
+            timer.gameobject_guid,
+            timer.secs,
+            target_guid,
+        ),
+        RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton => {
+            let (user, object) = if crate::gameobject::is_gameobject_guid(target_guid) {
+                (guid, target_guid)
+            } else {
+                (target_guid, guid)
+            };
+            if matches!(instruction, RelayInstruction::ResetDoorOrButton) {
+                crate::gameobject::reset_from_relay_in(ctx, (run.map_id, run.instance_id), object)
+            } else {
+                crate::gameobject::activate_from_relay(ctx, user, object)
+            }
         }
         RelayInstruction::SetActive(active) => {
             super::mobility::set_active_object(ctx, guid, active.enabled)
@@ -2876,6 +2917,52 @@ fn nearby_gameobjects(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby)
     let Ok(center) = search_center(ctx, run) else {
         return Vec::new();
     };
+    objects_in_range(ctx, (run.map_id, run.instance_id), center, nearby)
+}
+
+pub(super) fn direct_object_command(
+    ctx: &ReducerContext,
+    source: u64,
+    command: super::ObjectCommand,
+) -> Result<(), String> {
+    use super::ObjectCommand;
+    let actor = crate::helpers::live_entity(ctx, source)?;
+    let scope = (actor.map_id, actor.instance_id);
+    let selector = match command {
+        ObjectCommand::CloseDoor(timer) => {
+            return crate::gameobject::close_door_from_relay(
+                ctx,
+                scope,
+                timer.gameobject_guid,
+                timer.secs,
+                0,
+            );
+        }
+        ObjectCommand::Activate(selector) | ObjectCommand::Reset(selector) => selector,
+    };
+    let guid = match selector {
+        RelaySubject::GameObjectGuid(spawn) => crate::gameobject::spawn_in(ctx, spawn, scope.1),
+        RelaySubject::NearbyGameObject(nearby) => {
+            objects_in_range(ctx, scope, crate::world::position(ctx, &actor), nearby)
+                .into_iter()
+                .next()
+                .ok_or("missing nearby gameobject")?
+        }
+        _ => return Err("expected gameobject selector".into()),
+    };
+    if matches!(command, ObjectCommand::Reset(_)) {
+        crate::gameobject::reset_from_relay_in(ctx, scope, guid)
+    } else {
+        crate::gameobject::activate_from_relay(ctx, source, guid)
+    }
+}
+
+fn objects_in_range(
+    ctx: &ReducerContext,
+    (map, instance): (u32, u64),
+    center: crate::world::Position,
+    nearby: RelayNearby,
+) -> Vec<u64> {
     let radius = nearby.radius_yd as f32;
     let radius_sq = radius * radius;
     let (gx0, gx1, gy0, gy1) =
@@ -2888,7 +2975,7 @@ fn nearby_gameobjects(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby)
             candidates.extend(
                 objects
                     .by_cell()
-                    .filter((run.map_id, run.instance_id, cell))
+                    .filter((map, instance, cell))
                     .filter(|object| !object.despawned && object.template_entry == nearby.entry)
                     .map(|object| {
                         (
@@ -3568,6 +3655,23 @@ mod tests {
             )],
         )]);
         assert!(validate_definition_graph(&graph).is_ok());
+    }
+
+    #[test]
+    fn object_steps_keep_the_timer_and_accept_a_final_swap() {
+        assert_eq!(
+            parse_instruction("close-door:55:7200"),
+            Ok(RelayInstruction::CloseDoor(RelayObjectTimer {
+                gameobject_guid: 55,
+                secs: 7200,
+            }))
+        );
+        for wire in ["activate-object:use", "reset-door-or-button"] {
+            let mut object = step(0, parse_instruction(wire).unwrap());
+            assert!(validate_step_capability(1, &object).is_err());
+            object.participants.source = RelaySubject::GameObjectGuid(55);
+            assert!(validate_step_capability(1, &object).is_ok());
+        }
     }
 
     #[test]
