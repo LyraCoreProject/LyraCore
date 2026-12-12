@@ -794,7 +794,7 @@ impl Compiling<'_> {
             41 => {}
             34 if self.target.kind() == Kind::Creature => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
+            1 | 5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
@@ -2155,6 +2155,15 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn a_reveler_can_emote_from_the_original_relay_target() {
+        let mut command = step(1, [1, 0, 0, 0]);
+        command.flags = 1;
+        assert!(compiled_for(&source(), ScriptTable::Generic, command)
+            .unwrap()
+            .contains("emote:1"));
     }
 
     #[test]

@@ -556,6 +556,22 @@ pub(super) fn target<W: EventAiWorld>(
         return Some(SpellCastTarget::CasterArea);
     }
     let target_guid = match target_policy {
+        InstructionTarget::NearbyRelaySource { entry, radius } => {
+            let radius = radius as f32;
+            let mut nearby: Vec<_> = world
+                .eventai_units_near(&creature, radius)
+                .into_iter()
+                .filter(|unit| {
+                    unit.guid != creature.guid
+                        && !unit.is_player
+                        && unit.entry == entry
+                        && distance_sq(&creature, unit) <= radius * radius
+                })
+                .map(|unit| unit.guid)
+                .collect();
+            nearby.sort_unstable();
+            pick(choice, &nearby)
+        }
         InstructionTarget::MapEventTarget(event) => world.eventai_map_target(&creature, event),
         InstructionTarget::CurrentOpponent => context.current_target_guid,
         InstructionTarget::SelfActor => Some(context.creature_guid),

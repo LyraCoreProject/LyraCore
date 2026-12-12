@@ -1407,9 +1407,20 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
             if catalogue_version == 0 {
                 return Err("start-relay needs a nonzero catalogue version".to_string());
             }
+            let target = if let Some(params) = target.strip_prefix("nearby-source.") {
+                let (entry, radius) = params
+                    .split_once('.')
+                    .ok_or("missing relay search radius")?;
+                InstructionTarget::NearbyRelaySource {
+                    entry: nonzero_u32(entry, "relay source entry")?,
+                    radius: nonzero_u32(radius, "relay search radius")?,
+                }
+            } else {
+                parse_target(target)?
+            };
             Ok(CreatureInstruction::StartRelay(StartRelayInstruction {
                 relay_ids,
-                target: parse_target(target)?,
+                target,
                 catalogue_version,
             }))
         }

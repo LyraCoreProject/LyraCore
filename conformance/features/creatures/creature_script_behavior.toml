@@ -43,6 +43,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "a_reveler_starts_the_relay_from_another_living_reveler_in_its_instance", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "reveler_relay_selects_a_nearby_source_before_swapping", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "a_reveler_can_emote_from_the_original_relay_target", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "a_charge_condition_checks_the_selected_enemy_instead_of_the_current_victim", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "direct_cast_guards_keep_their_selected_unit_and_abort_bit", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "object_removal_uses_the_final_source_and_rejects_a_player", rung = "unit" },

@@ -906,11 +906,17 @@ fn execute_guarded_instruction<W: EventAiWorld>(
             else {
                 return ActionResult::Refused;
             };
+            let (source, target) = match start.target {
+                super::InstructionTarget::NearbyRelaySource { .. } => {
+                    (selected, context.creature_guid)
+                }
+                _ => (context.creature_guid, selected),
+            };
             if relay_id != 0
                 && world.eventai_start_relay(
                     relay_id,
-                    context.creature_guid,
-                    selected,
+                    source,
+                    target,
                     linked_choice,
                     start.catalogue_version,
                 )

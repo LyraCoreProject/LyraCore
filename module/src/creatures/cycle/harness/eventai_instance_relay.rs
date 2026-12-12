@@ -299,3 +299,43 @@ fn object_commands_keep_the_creature_as_the_user_without_an_invoker() {
     fire(&mut world);
     assert_eq!(world.eventai_door_commands, [(CREATURE, command)]);
 }
+
+#[test]
+fn a_reveler_starts_the_relay_from_another_living_reveler_in_its_instance() {
+    let instruction = CreatureInstruction::StartRelay(StartRelayInstruction {
+        relay_ids: vec![1569406],
+        target: InstructionTarget::NearbyRelaySource {
+            entry: ENTRY,
+            radius: 25,
+        },
+        catalogue_version: 1,
+    });
+    let point = |z| Point { x: 0.0, y: 0.0, z };
+    for include_partner in [false, true] {
+        let mut world = Scenario::new(1_000_000)
+            .creature(CREATURE, point(0.0))
+            .entry(CREATURE, ENTRY)
+            .creature(8702, point(1.0))
+            .entry(8702, ENTRY + 1)
+            .creature(8703, point(26.0))
+            .entry(8703, ENTRY)
+            .creature(8704, point(1.0))
+            .entry(8704, ENTRY)
+            .in_instance(8704, 5)
+            .eventai_native_definition(definition(instruction.clone()));
+        if include_partner {
+            world = world.creature(8705, point(10.0)).entry(8705, ENTRY);
+        }
+        fire(&mut world);
+        let starts = world.eventai_relay_starts.borrow();
+        if include_partner {
+            assert_eq!(starts.len(), 1);
+            assert_eq!(
+                (starts[0].0, starts[0].1, starts[0].2),
+                (1569406, 8705, CREATURE)
+            );
+        } else {
+            assert!(starts.is_empty());
+        }
+    }
+}
