@@ -1556,19 +1556,10 @@ fn the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death()
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_timed_quest_that_expires_offline_reports_failure_once_on_return() {
     const SMSG_QUESTUPDATE_FAILEDTIMER: u16 = 0x197;
-    let (shard, guid, _) = fixture("quest-timer-return");
-    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    shard.insert_row(
-        "game_quest_template",
-        &[
-            ("entry", &QUEST),
-            ("quest_level", &2),
-            ("title", &"Timed quest"),
-            ("zone_or_sort", &12),
-            ("limit_time", &1u32),
-        ],
-    );
-    let connection = enter(&shard, guid);
+    let (shard, connection, guid, giver) = stage("quest-timer-return");
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET limit_time = 1 WHERE entry = {QUEST}"
+    ));
     grant_quest(&shard, guid, QUEST);
     drop(connection);
     assert!(lyracore_test_support::poll_until(
@@ -1594,6 +1585,9 @@ fn a_timed_quest_that_expires_offline_reports_failure_once_on_return() {
     assert_eq!(offline["deadline_micros"], "1800000001000000");
 
     let mut returning = enter(&shard, guid);
+    let replies = choose_reward(&mut returning, giver);
+    assert!(!opcodes(&replies).contains(&SMSG_QUESTGIVER_QUEST_COMPLETE));
+    assert_eq!(attempt()["deadline_micros"], "1800000001000000");
     returning
         .call("debug_advance_roll_batch", json!([40]))
         .unwrap();
