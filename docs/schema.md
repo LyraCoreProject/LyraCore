@@ -1554,6 +1554,11 @@ its rows keep `condition_id` and every opener is checked. One fill reads each lo
 items, Auras, skills, quests and reputation at most once, whatever the number of rows; a fill with
 no conditional row reads nothing.
 
+Script command 54 writes an unsigned value to `game_saved_variable` by `variable_id`.
+Condition 11 reads the same value across every map and instance on the Shard. An absent key
+reads as zero. The pinned World Source has no initial `variables` rows. The table belongs to
+gameplay and survives content replacement.
+
 ### Game events
 
 `module/src/game_events.rs` runs vmangos Game Events for spawns, creature data, quests, vendor

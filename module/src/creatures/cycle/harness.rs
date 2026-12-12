@@ -269,6 +269,7 @@ struct Scenario {
     eventai_react_states: RefCell<HashMap<u64, CreatureReactState>>,
     eventai_pet_orders: RefCell<HashMap<u64, PetOrder>>,
     eventai_encounter_notifications: RefCell<Vec<(u64, NotifyEncounterInstruction)>>,
+    eventai_variables: Vec<crate::saved_variable::SavedVariable>,
     eventai_map_events: Vec<(u64, u64, eventai::MapEventCommand)>,
     eventai_relay_starts: RefCell<Vec<(u32, u64, u64, u64)>>,
     eventai_next_summon: Cell<u64>,
@@ -2808,6 +2809,10 @@ impl EventAiWorld for Scenario {
             .borrow_mut()
             .push((source_guid, notification));
         true
+    }
+
+    fn eventai_set_variable(&mut self, variable: crate::saved_variable::SavedVariable) {
+        self.eventai_variables.push(variable);
     }
 
     fn eventai_map_event(&mut self, source: u64, target: u64, command: eventai::MapEventCommand) {

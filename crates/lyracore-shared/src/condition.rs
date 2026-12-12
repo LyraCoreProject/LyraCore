@@ -20,6 +20,7 @@ pub enum ConditionKind {
     QuestRewarded,
     QuestTaken,
     ArgentDawnCommission,
+    SavedVariable,
     ActiveGameEvent,
     RaceClass,
     Level,
@@ -78,6 +79,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (8, ConditionKind::QuestRewarded),
     (9, ConditionKind::QuestTaken),
     (10, ConditionKind::ArgentDawnCommission),
+    (11, ConditionKind::SavedVariable),
     (12, ConditionKind::ActiveGameEvent),
     (14, ConditionKind::RaceClass),
     (15, ConditionKind::Level),
@@ -156,6 +158,7 @@ impl ConditionKind {
             | Self::Any
             | Self::All
             | Self::Always
+            | Self::SavedVariable
             | Self::ActiveGameEvent
             | Self::LocalTime
             | Self::Unsupported(_) => Needs::Nothing,
@@ -327,6 +330,10 @@ pub trait ConditionFacts {
     fn subject(&mut self, who: Subject) -> Option<SubjectFacts>;
     /// The map the check runs on, else the source's, else the target's.
     fn map_id(&mut self) -> Option<u32>;
+    /// Missing keys read as zero. None means the store is unavailable.
+    fn saved_variable(&mut self, _index: u32) -> Option<u32> {
+        None
+    }
     fn map_event_active(&mut self, _source: Subject, _event: u32) -> Option<bool> {
         None
     }
@@ -791,6 +798,11 @@ fn leaf<F: ConditionFacts + ?Sized>(
             }
         }
         K::ArgentDawnCommission => fact(kind, facts.facts.argent_dawn_commission(target))?,
+        K::SavedVariable => compare(
+            i64::from(fact(kind, facts.facts.saved_variable(a))?),
+            signed_b,
+            c,
+        ),
         K::ActiveGameEvent => fact(kind, facts.facts.game_event_running(a))?,
         K::RaceClass => {
             let character = target_facts(facts)?;
@@ -903,6 +915,8 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
     let valid = match row.kind {
         K::Not => a != 0,
         K::Any | K::All | K::ObjectFits | K::MapEventTargets => a != 0 && b != 0,
+        // VAR_WE_STAGE is bounded by WAR_EFFORT_STAGE_COMPLETE.
+        K::SavedVariable => c <= 2 && (a != 30050 || b <= 12),
         K::MapEventActive => a != 0,
         K::MapEventData => a != 0 && d <= 2,
         K::ObjectLootState => a <= 3,

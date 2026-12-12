@@ -70,6 +70,14 @@ impl ConditionFacts for Facts {
         Some(1)
     }
 
+    fn saved_variable(&mut self, index: u32) -> Option<u32> {
+        Some(match index {
+            30050 => 7,
+            1 => u32::MAX,
+            _ => 0,
+        })
+    }
+
     fn map_event_active(&mut self, _: Subject, event: u32) -> Option<bool> {
         Some(event == 4021)
     }
@@ -183,6 +191,7 @@ fn stored_codes_keep_existing_realm_meanings() {
         (6, ConditionKind::Team),
         (8, ConditionKind::QuestRewarded),
         (9, ConditionKind::QuestTaken),
+        (11, ConditionKind::SavedVariable),
         (12, ConditionKind::ActiveGameEvent),
         (14, ConditionKind::RaceClass),
         (15, ConditionKind::Level),
@@ -196,6 +205,38 @@ fn stored_codes_keep_existing_realm_meanings() {
         assert_eq!(ConditionKind::from_code(code), kind);
         assert_eq!(kind.code(), code);
     }
+}
+
+#[test]
+fn saved_variables_compare_unsigned_values_to_signed_operands_without_subjects() {
+    let mut facts = Facts {
+        source: None,
+        target: None,
+        ..Facts::default()
+    };
+    let mut check = row(ConditionKind::SavedVariable, 0, 0);
+    assert!(usable_without_character(1, |_| Some(check)));
+    for (index, operand, comparison, expected) in [
+        (0, 0, 0, true),
+        (30050, 7, 1, true),
+        (30050, 7, 2, true),
+        (30050, 8, 1, false),
+        (30050, 6, 2, false),
+        (1, u32::MAX, 0, false),
+        (1, i32::MAX as u32, 1, true),
+        (30056, u32::MAX, 2, false),
+    ] {
+        check.values = [index, operand, comparison, 0];
+        assert_eq!(evaluate(1, &mut facts, |_| Some(check)), Ok(expected));
+    }
+    check.flags = flag::REVERSE_RESULT;
+    for values in [[30050, 13, 0, 0], [30050, u32::MAX, 1, 0], [1, 0, 3, 0]] {
+        check.values = values;
+        assert_eq!(validate(1, |_| Some(check)), Err(Unavailable::Operands(11)));
+    }
+    check.values = [30050, 12, 0, 0];
+    assert_eq!(evaluate(1, &mut facts, |_| Some(check)), Ok(true));
+    assert!(evaluate(1, &mut NoFacts, |_| Some(check)).is_err());
 }
 
 #[test]

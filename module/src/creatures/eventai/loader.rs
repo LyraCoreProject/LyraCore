@@ -807,6 +807,12 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 distance_after_start: parse_bool(distance)?,
             }))
         }
+        ["set-variable", index, value] => Ok(CreatureInstruction::SetVariable(
+            crate::saved_variable::SavedVariable {
+                variable_id: parse_u32(index)?,
+                value: parse_u32(value)?,
+            },
+        )),
         ["map-event", fields @ .., target] => {
             Ok(CreatureInstruction::MapEvent(super::MapEventInstruction {
                 command: parse_map_event(fields)?,
@@ -1591,6 +1597,19 @@ pub fn debug_verify_eventai_revision_fixture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_variable_operands_are_unsigned_and_allow_zero() {
+        assert_eq!(
+            parse_instruction("set-variable:0:4294967295").unwrap(),
+            CreatureInstruction::SetVariable(crate::saved_variable::SavedVariable {
+                variable_id: 0,
+                value: u32::MAX,
+            })
+        );
+        assert!(parse_instruction("set-variable:0:-1").is_err());
+        assert!(parse_instruction("set-variable:1").is_err());
+    }
 
     #[test]
     fn map_event_commands_keep_their_operand_order_and_target() {

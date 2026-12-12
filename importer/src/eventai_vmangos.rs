@@ -1164,6 +1164,7 @@ impl Source {
                 "lethal-floor:{}",
                 if a == 1 { "on" } else { "off" }
             )),
+            54 if actor => Ok(format!("set-variable:{a}:{b}")),
             // Command 55 acts only on the source, even when the target is the opponent.
             55 if c.target <= 1 => self.creature_spells(c),
             56 if c.target <= 1 => Ok(format!("remove-guardians:{a}")),
@@ -1488,6 +1489,9 @@ mod tests {
             [309, 12, 1, 0, 0, 0, 1],
             [26, 12, 2, 5, 0, 0, 0],
             [27, -2, 110, 309, 0, 0, 0],
+            [1383, 11, 30050, 7, 1, 0, 0],
+            [1384, 11, 30050, 11, 2, 0, 0],
+            [1385, -1, 1383, 1384, 0, 0, 0],
             [28, 34, 1, 0, 0, 0, 0],
         ];
         let rows: Vec<Vec<_>> = values
@@ -1520,7 +1524,7 @@ mod tests {
         }
         assert_eq!(predicates[&110].as_deref(), Some("event.2"));
         assert_eq!(predicates[&309].as_deref(), Some("not-event.1"));
-        for id in [24, 26, 27] {
+        for id in [24, 26, 27, 1383, 1384, 1385] {
             assert_eq!(predicates[&id], Some(format!("condition.{id}")));
         }
         assert_eq!(predicates[&28], None);

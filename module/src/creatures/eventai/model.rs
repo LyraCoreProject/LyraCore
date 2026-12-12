@@ -838,6 +838,7 @@ pub enum CreatureInstruction {
     SetCommandState(crate::creatures::pet::ScriptPetCommand),
     MapEvent(MapEventInstruction),
     CombatStop(InstructionTarget),
+    SetVariable(crate::saved_variable::SavedVariable),
     /// Zero names the actor. A nonzero GUID names the authored spawn in its instance.
     RespawnCreature(RespawnInstruction),
 }
