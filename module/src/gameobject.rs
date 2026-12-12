@@ -1984,6 +1984,19 @@ pub(crate) fn apply_use_gameobject(
     use_resolved_gameobject(ctx, caster_guid, go, tmpl)
 }
 
+pub(crate) fn use_picked_chest(
+    ctx: &ReducerContext,
+    guid: u64,
+    target: u64,
+) -> Result<bool, crate::actor::ActionRefusal> {
+    let (object, template) = reachable_go(ctx, guid, target)?;
+    if template.type_id != go_type::CHEST {
+        return Ok(false);
+    }
+    use_resolved_gameobject(ctx, guid, object, template)?;
+    Ok(true)
+}
+
 fn use_resolved_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,

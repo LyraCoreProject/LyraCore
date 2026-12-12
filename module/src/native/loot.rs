@@ -309,6 +309,20 @@ pub(super) fn release_source(ctx: &ReducerContext, looter_guid: u64, source: u64
     }
 }
 
+pub(super) fn show_chest(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    target: u64,
+    loot_type: u8,
+) {
+    let items = items(ctx, target, guid);
+    let money = crate::loot::purse(ctx, target);
+    if !items.is_empty() || money != 0 {
+        show(ctx, connection, guid, target, loot_type, money, &items);
+    }
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -363,19 +377,7 @@ pub(super) fn receive(
             super::actor(ctx, guid)?;
             let target = c.guid.guid();
             crate::gameobject::request_use_gameobject(ctx, guid, target)?;
-            let items = items(ctx, target, guid);
-            let money = crate::loot::purse(ctx, target);
-            if !items.is_empty() || money != 0 {
-                show(
-                    ctx,
-                    connection,
-                    guid,
-                    target,
-                    codec::LOOT_TYPE_CORPSE,
-                    money,
-                    &items,
-                );
-            }
+            show_chest(ctx, connection, guid, target, codec::LOOT_TYPE_CORPSE);
             Ok(())
         }
         ClientOpcodeMessage::CMSG_LOOT_MONEY => {

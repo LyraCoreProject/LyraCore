@@ -9,7 +9,8 @@ use lyracore_shared::spell::taxonomy::{
 use lyracore_test_support::{actor, Field, ReducerConnection, Standalone};
 use wow_world_messages::vanilla::{
     ClientMessage, SpellCastTargets, SpellCastTargets_SpellCastTargetFlags,
-    SpellCastTargets_SpellCastTargetFlags_Item, CMSG_CAST_SPELL,
+    SpellCastTargets_SpellCastTargetFlags_Gameobject, SpellCastTargets_SpellCastTargetFlags_Item,
+    CMSG_CAST_SPELL,
 };
 use wow_world_messages::Guid;
 
@@ -553,16 +554,21 @@ impl Stage {
     }
 
     fn pick(&mut self, item: u64) -> Vec<(u16, Vec<u8>)> {
+        self.pick_target(SpellCastTargets_SpellCastTargetFlags::new_item(
+            SpellCastTargets_SpellCastTargetFlags_Item::Item {
+                item: Guid::new(item),
+            },
+        ))
+    }
+
+    fn pick_target(
+        &mut self,
+        target_flags: SpellCastTargets_SpellCastTargetFlags,
+    ) -> Vec<(u16, Vec<u8>)> {
         let mut frame = Vec::new();
         CMSG_CAST_SPELL {
             spell: PICK_LOCK,
-            targets: SpellCastTargets {
-                target_flags: SpellCastTargets_SpellCastTargetFlags::new_item(
-                    SpellCastTargets_SpellCastTargetFlags_Item::Item {
-                        item: Guid::new(item),
-                    },
-                ),
-            },
+            targets: SpellCastTargets { target_flags },
         }
         .write_unencrypted_client(&mut Cursor::new(&mut frame))
         .unwrap();
@@ -811,6 +817,30 @@ fn picking_a_lockbox_opens_it_for_good_and_raises_lockpicking() {
     let reopened = window(&stage.open(slot), lockbox);
     assert_eq!(reopened[8], 1, "CMSG_OPEN_ITEM opens as a corpse");
     assert_eq!(window_money(&reopened), LOCKBOX_COPPER);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn picking_a_chest_opens_its_loot_window_without_a_second_use() {
+    let mut stage = stage("item-loot-pick-chest");
+    stage.lockbox(90);
+    let chest = stage.spawn_chest(
+        COIN_CHEST,
+        &[
+            ("lock_id", &LOCKBOX_LOCK),
+            ("money_min", &CHEST_COPPER),
+            ("money_max", &CHEST_COPPER),
+        ],
+    );
+    let packets = stage.pick_target(SpellCastTargets_SpellCastTargetFlags::new_gameobject(
+        SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
+            gameobject: Guid::new(chest),
+        },
+    ));
+    let picked = window(&packets, chest);
+    assert_eq!(picked[8], 2);
+    assert_eq!(window_money(&picked), CHEST_COPPER);
+    assert_eq!(stage.lockpicking(), "91");
 }
 
 #[test]

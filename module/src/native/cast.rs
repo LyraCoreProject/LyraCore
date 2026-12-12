@@ -170,21 +170,21 @@ fn refuse_before_start(
     Ok(())
 }
 
-/// Picks the lock at once, or `true` when a battleground's object takes a timed cast instead.
+/// A battleground's timed opening has no immediate GameObject to use.
 fn open_lock(
     ctx: &ReducerContext,
     caster: &crate::WorldEntity,
     spell: u32,
     targets: &SpellCastTargets,
-) -> Result<bool, CastGateRefusal> {
+) -> Result<Option<u64>, CastGateRefusal> {
     let object = match targets.target_flags.get_gameobject() {
         Some(GoTarget::Gameobject { gameobject }) => gameobject.guid(),
         Some(GoTarget::ObjectUnk { object_unk }) => object_unk.guid(),
         None => return Err("pick_lock: no GameObject target in cast".to_string().into()),
     };
     match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
-        Some(started) => started.map(|()| true),
-        None => crate::gameobject::apply_pick_lock(ctx, caster.guid, object).map(|()| false),
+        Some(started) => started.map(|()| None),
+        None => crate::gameobject::apply_pick_lock(ctx, caster.guid, object).map(|()| Some(object)),
     }
 }
 
@@ -250,7 +250,7 @@ pub(super) fn receive(
         .iter()
         .any(|row| row.kind == E_ENCHANT_ITEM_TEMPORARY || (names_item && row.kind == E_OPEN_LOCK));
     let targets_item = !casts_on_item && names_item;
-    let mut timed_opening = false;
+    let mut picked = None;
     if matches!(route, Route::Ordinary)
         && header.as_ref().is_none_or(|row| row.cast_time_ms == 0)
         && !effects.iter().any(|row| row.kind == E_NEXT_SWING)
@@ -294,7 +294,7 @@ pub(super) fn receive(
             )?),
             Route::Fish => Ok(crate::professions::apply_fish(ctx, guid)?),
             Route::OpenLock => {
-                open_lock(ctx, &caster, spell, &request.targets).map(|timed| timed_opening = timed)
+                open_lock(ctx, &caster, spell, &request.targets).map(|object| picked = object)
             }
             Route::Ordinary => {
                 if casts_on_item {
@@ -351,7 +351,7 @@ pub(super) fn receive(
     match route {
         Route::Ordinary => {}
         // The timed cast's own events send its START, and its GO when it completes.
-        Route::OpenLock if timed_opening => {}
+        Route::OpenLock if picked.is_none() => {}
         Route::Ranged => {
             let ammo = crate::combat::equipped_ranged_weapon(ctx, guid)
                 .filter(|weapon| matches!(weapon.3, 2 | 3 | 18))
@@ -391,6 +391,17 @@ pub(super) fn receive(
                 ))),
                 false,
             )?;
+        }
+    }
+    if let Some(object) = picked {
+        if crate::gameobject::use_picked_chest(ctx, guid, object)? {
+            super::loot::show_chest(
+                ctx,
+                connection,
+                guid,
+                object,
+                codec::LOOT_TYPE_PICKPOCKETING,
+            );
         }
     }
     Ok(())
