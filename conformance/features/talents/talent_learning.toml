@@ -85,3 +85,9 @@ description = "The price of a talent reset never falls with time. vmangos reduce
 path = "module/src/talent.rs"
 symbol = "do_reset_talents"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GetResetTalentsCost and Player::UpdateResetTalentsMultiplier. respec_cost_copper reads only the reset count."
+
+[[known_gaps]]
+description = "CMSG_LEARN_TALENT ignores the requested rank and buys the next rank even on a repeated request if points remain. vmangos rejects a rank already known and allows a higher rank when the player can pay the difference."
+path = "module/src/native/trainer.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/SkillHandler.cpp:34 passes requested_rank to Objects/Player.cpp:20683 Player::LearnTalent. The Module passes only the talent ID to do_learn_talent."

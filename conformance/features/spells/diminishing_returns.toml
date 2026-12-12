@@ -30,3 +30,27 @@ description = "Repeated hostile stuns on creatures and pets never diminish. vman
 path = "module/src/spell/stacking.rs"
 symbol = "dr_category_for_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEntry.h GetDiminishingReturnsGroupType and Objects/Unit.cpp Unit::ApplyDiminishingToDuration. dr_category_for_effect excludes non-player targets."
+
+[[known_gaps]]
+description = "A triggered root and a directly cast root advance the same counter. vmangos tracks triggered and controlled roots separately."
+path = "module/src/spell/stacking.rs"
+symbol = "dr_category_for_mechanic"
+evidence = "vmangos d9173eca src/game/Spells/SpellEntry.cpp:281 SpellEntry::GetDiminishingReturnsGroup and SpellEntry.h:52 GetDiminishingReturnsGroupType. The Module maps every M_ROOT to DR_CAT_ROOT without a trigger argument."
+
+[[known_gaps]]
+description = "Warlock Fear shares the general fear counter. vmangos gives Warlock Fear and Seduction (6358) a joint counter separate from other fears."
+path = "module/src/spell/stacking.rs"
+symbol = "dr_category_for_mechanic"
+evidence = "vmangos d9173eca src/game/Spells/SpellEntry.cpp:281 SpellEntry::GetDiminishingReturnsGroup and SpellEntry.h:52 GetDiminishingReturnsGroupType. The Module selects solely by mechanic with no family or spell ID."
+
+[[known_gaps]]
+description = "Repeated sleep, silence, disarm, freeze, banish and horror effects have no dedicated diminishing returns on Characters. vmangos assigns each mechanic its own player group and groups knockout with sap."
+path = "module/src/spell/stacking.rs"
+symbol = "dr_category_for_mechanic"
+evidence = "vmangos d9173eca src/game/Spells/SpellEntry.cpp:281 SpellEntry::GetDiminishingReturnsGroup and SpellEntry.h:52 GetDiminishingReturnsGroupType. Only stun, root, fear, polymorph and charm have counters."
+
+[[known_gaps]]
+description = "Frost Shock does not advance the controlled root counter against a Character. vmangos explicitly puts this slow in the controlled root group."
+path = "module/src/spell/stacking.rs"
+symbol = "dr_category_for_effect"
+evidence = "vmangos d9173eca src/game/Spells/SpellEntry.cpp:281 SpellEntry::GetDiminishingReturnsGroup and SpellEntry.h:52 GetDiminishingReturnsGroupType. The Module requires an A_CONTROL mechanic and has no Frost Shock family override."

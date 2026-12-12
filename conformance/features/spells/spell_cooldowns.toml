@@ -30,3 +30,15 @@ description = "An ordinary spellbook cast starts no shared category cooldown, so
 path = "module/src/spell/cast/resolve.rs"
 symbol = "record_spell_cooldown"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::AddCooldown. resolve_in_pass passes only cooldown_ms and new cooldown rows have category zero."
+
+[[known_gaps]]
+description = "Preparation (14185) leaves Rogue abilities on cooldown. vmangos clears Rogue family cooldowns with positive recovery time."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_delegating_effect"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:838 Spell::EffectDummy calls RemoveSomeCooldown. The scripted effect dispatch has no Preparation handler."
+
+[[known_gaps]]
+description = "Cold Snap (12472) leaves Frost spells on cooldown. vmangos clears Mage family cooldowns with a Frost school bit and positive recovery time."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_delegating_effect"
+evidence = "vmangos d9173eca src/scripts/spells/spell_mage.cpp:21 MageColdSnapScript::OnEffectExecute. The Module has no corresponding cooldown reset in its scripted effect dispatch."
