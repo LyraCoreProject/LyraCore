@@ -1151,6 +1151,12 @@ pub(crate) fn apply_set_stand_state(
     Ok(())
 }
 
+pub(crate) fn sit_in_chair(ctx: &ReducerContext, actor: WorldEntity, height: u32) {
+    const SIT_LOW_CHAIR: u32 = 4;
+    let height = if height <= 2 { height } else { 0 };
+    set_stand_state(ctx, actor, SIT_LOW_CHAIR + height);
+}
+
 fn set_stand_state(ctx: &ReducerContext, mut actor: WorldEntity, state: u32) {
     let packed = (actor.unit_bytes_1 & !STAND_STATE_MASK) | state;
     if packed == actor.unit_bytes_1 {

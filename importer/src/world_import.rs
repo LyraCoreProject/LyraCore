@@ -90,6 +90,7 @@ pub(crate) const GO_DOOR: u8 = 0;
 pub(crate) const GO_BUTTON: u8 = 1;
 const GO_QUESTGIVER: u8 = lyracore_shared::constants::go_type::QUESTGIVER;
 const GO_CHEST: u8 = 3;
+const GO_CHAIR: u8 = lyracore_shared::constants::go_type::CHAIR;
 const GO_GOOBER: u8 = 10;
 const GO_MEETINGSTONE: u8 = lyracore_shared::constants::go_type::MEETINGSTONE;
 const GO_SUMMONING_RITUAL: u8 = lyracore_shared::constants::go_type::SUMMONING_RITUAL;
@@ -130,7 +131,7 @@ fn go_template_row(
         GO_CHEST => (0, data1, 0, chest_respawn_secs, 0, data0),
         GO_GOOBER => (meta.auto_close, meta.activation, 0, 0, 0, data0),
         GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, 0, 0, data1),
-        8 => (data0, data1, 0, 0, 0, 0),
+        GO_CHAIR | 8 => (data0, data1, 0, 0, 0, 0),
         _ => (0, 0, 0, 0, 0, 0),
     };
     Row::new()
@@ -1965,13 +1966,14 @@ fn collect_gameobject_spawns(
             let disp: u32 = row.number(got::DISPLAY_ID)?;
             let name = row.text(got::NAME)?.trim().to_string();
             let data0: u32 = row.number(got::DATA0)?;
-            let data1 = if matches!(
-                stored_type,
-                GO_CHEST | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | 8
-            ) {
-                row.number(got::DATA1)?
-            } else {
-                0
+            let data1 = match stored_type {
+                GO_CHEST | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | 8 => row.number(got::DATA1)?,
+                // ObjectMgr::CheckAndFixGOChairHeightId defaults invalid heights to low.
+                GO_CHAIR => match row.number::<i64>(got::DATA1)? {
+                    height @ 0..=2 => height as u32,
+                    _ => 0,
+                },
+                _ => 0,
             };
             use lyracore_shared::constants::go_activation::{
                 CONSUMABLE, CUSTOM_ANIM, DESPAWN, START_OPEN,

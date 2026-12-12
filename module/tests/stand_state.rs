@@ -66,6 +66,41 @@ fn a_player_sits_and_stands_but_cannot_pick_a_server_state() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_chair_seats_the_player_within_three_yards_of_the_nearest_slot() {
+    let shard = spawned("chair-use");
+    let upper = unit_bytes_1(&shard) & !0xff;
+    refused(&shard, "6", "invalid stand state");
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            "990007", "7", "0", "5", "0", "100", "100", "100", "2", "0", "0", "0",
+        ],
+    );
+    shard.assert_sql("UPDATE game_gameobject_template SET size = 2 WHERE entry = 990007");
+    shard.assert_sql("UPDATE game_world_entity SET map_id = 0, x = 100, y = 104, z = 104, orientation = 1 WHERE guid = 1");
+    let args = ["1", "990007"];
+    support::refused(
+        &shard,
+        "debug_use_gameobject_entry",
+        &args,
+        "chair out of range",
+    );
+    assert_eq!(unit_bytes_1(&shard), upper);
+
+    // Exactly three yards above the end seat, five yards from the bench center.
+    shard.assert_sql("UPDATE game_world_entity SET z = 103 WHERE guid = 1");
+    shard.assert_call("debug_use_gameobject_entry", &args);
+    let rows =
+        shard.query_rows("SELECT x, y, z, orientation FROM game_world_entity WHERE guid = 1");
+    let pose = ["x", "y", "z", "orientation"].map(|field| number::<f32>(&rows[0], field));
+    assert_eq!(pose, [100.0, 104.0, 100.0, 0.0]);
+    assert_eq!(unit_bytes_1(&shard), upper | 6);
+    set_stand_state(&shard, "0");
+    assert_eq!(unit_bytes_1(&shard), upper);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn damage_stands_a_seated_player() {
     let standalone = spawned("stand-on-damage");
     let upper_bytes = unit_bytes_1(&standalone) & !0xFF;

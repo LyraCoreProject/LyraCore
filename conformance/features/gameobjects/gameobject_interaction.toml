@@ -17,7 +17,13 @@ scenarios = [
 ]
 deliberate_deviations = []
 prerequisites = []
-tests = [{ path = "module/src/gameobject.rs", function = "interaction_range_expands_rotated_bounds_and_uses_center_for_unbounded_gates", rung = "unit" }, { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "gate_changes_preserve_template_flags_and_send_only_the_activation_fields", rung = "unit" }]
+tests = [
+    { path = "module/src/gameobject.rs", function = "interaction_range_expands_rotated_bounds_and_uses_center_for_unbounded_gates", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "gate_changes_preserve_template_flags_and_send_only_the_activation_fields", rung = "unit" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "chairs_keep_slots_and_size_and_default_invalid_heights_to_low", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "chair_slots_follow_facing_and_ties_choose_the_later_slot", rung = "unit" },
+    { path = "module/tests/stand_state.rs", function = "a_chair_seats_the_player_within_three_yards_of_the_nearest_slot", rung = "durable_module" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -53,16 +59,10 @@ symbol = "receive"
 evidence = "wire-harness 46d6173 gameobject_chair, gameobject_goober, gameobject_questgiver and gameobject_chest. See also https://github.com/LyraCoreProject/wire-harness/pull/61"
 
 [[known_gaps]]
-description = "Lever visibility uses the standard eye height instead of the Character’s current collision height."
+description = "Lever and chair visibility use the standard eye height instead of the Character’s current collision height."
 path = "module/src/gameobject.rs"
 symbol = "reachable_go"
-evidence = "LyraCore 867dc2487 reachable_go and the BUTTON arm at gameobject.rs:1838-1847 check distance, locks and battleground ownership without checking sight. vmangos d9173eca GameObject.cpp:1441-1449 checks IsWithinLOSInMap."
-
-[[known_gaps]]
-description = "Using a chair with CMSG_GAMEOBJ_USE leaves the Character standing in place. vmangos moves the Character to the nearest chair slot and sets the sitting pose for its height."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "LyraCore 867dc2487 gameobject.rs:1801-1857 has no chair arm. vmangos d9173eca GameObject.cpp:1515-1533 handles ordinary use of type 7 independently of the obsolete chair opcode."
+evidence = "reachable_go uses LOS_EYE_HEIGHT for static sight checks. vmangos d9173eca GameObject.cpp:1441-1449,1515-1533 calls IsWithinLOSInMap for levers and chairs."
 
 [[known_gaps]]
 description = "Using a goober with a page or gossip menu does not show that page or menu. vmangos shows the page first or opens gossip if there is no page."
