@@ -1,5 +1,5 @@
 use lyracore_protocol::messages::vanilla::CMSG_WHO;
-use lyracore_shared::faction;
+use lyracore_shared::{faction, guild::Script};
 
 const MAX_ZONES: usize = 10;
 const MAX_SEARCH_STRINGS: usize = 4;
@@ -27,11 +27,24 @@ pub(crate) struct WhoFilter<'a> {
     pub search_strings: &'a [String],
 }
 
+// Who lowercases only the Latin and Cyrillic letters in the game's name alphabet.
+fn who_lowercase(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    text.chars()
+        .map(|c| {
+            if Script::Latin.holds(c) || Script::Cyrillic.holds(c) {
+                c.to_lowercase().next().unwrap_or(c)
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 fn name_matches(filter: &str, value: &str) -> bool {
-    filter.is_empty()
-        || value
-            .to_ascii_lowercase()
-            .contains(&filter.to_ascii_lowercase())
+    filter.is_empty() || who_lowercase(value).contains(&who_lowercase(filter))
 }
 
 fn search_strings_match(strings: &[String], candidate: &WhoCandidate) -> bool {
@@ -220,13 +233,36 @@ mod tests {
     }
 
     #[test]
-    fn a_non_empty_guild_filter_matches_nobody_before_the_guild_workstream() {
-        let (mut filter, candidate) = baseline();
-        filter.guild_name = "Anything";
-        assert!(
-            !matches(&filter, &candidate),
-            "candidate.guild_name is always empty today"
-        );
+    fn who_matches_accented_player_and_guild_substrings_across_case() {
+        let (mut filter, mut candidate) = baseline();
+        candidate.name = "Élodie";
+        candidate.guild_name = "Straße";
+        filter.name = "élO";
+        filter.guild_name = "AẞE";
+        assert!(matches(&filter, &candidate));
+
+        filter.name = "elo";
+        assert!(!matches(&filter, &candidate));
+        filter.name = "";
+        filter.guild_name = "ASSE";
+        assert!(!matches(&filter, &candidate));
+        filter.guild_name = "AẞE";
+        candidate.guild_name = "";
+        assert!(!matches(&filter, &candidate));
+    }
+
+    #[test]
+    fn who_search_terms_use_the_same_case_rules_for_names_guilds_and_areas() {
+        let (mut filter, mut candidate) = baseline();
+        candidate.name = "Ёлка";
+        candidate.guild_name = "Ābele";
+        candidate.zone_name = "Forêt";
+        let terms = ["ёлК".to_owned(), "ābe".to_owned(), "RÊT".to_owned()];
+        for term in &terms {
+            filter.search_strings = std::slice::from_ref(term);
+            assert!(matches(&filter, &candidate), "{term}");
+        }
+        assert!(!name_matches("ω", "Ω"));
     }
 
     #[test]
