@@ -326,3 +326,33 @@ fn a_two_handed_weapon_moves_the_off_hand_item_to_a_free_slot() {
         ONE_HANDER.to_string()
     );
 }
+
+// vmangos Player::CanUnequipItem: in combat only weapons, projectiles, shields, held items and
+// relics come off.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn armor_stays_on_in_combat_and_a_shield_comes_off() {
+    const CHEST: u32 = FIXTURE_REINS;
+    const SHIELD: u32 = FIXTURE_BLADE;
+    let shard = fixture("inventory-combat-unequip");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 4, subclass = 0, inventory_type = 5 WHERE entry = {CHEST}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 4, subclass = 6, inventory_type = 14 WHERE entry = {SHIELD}"
+    ));
+    shard.assert_call("debug_grant_item", &["1", &CHEST.to_string(), "1"]);
+    shard.assert_call("debug_grant_item", &["1", &SHIELD.to_string(), "1"]);
+    shard.assert_call("gw_move_item", &[ACTOR, "23", "4"]);
+    shard.assert_call("gw_move_item", &[ACTOR, "24", "16"]);
+    shard.assert_sql("UPDATE game_world_entity SET combat_active = true WHERE guid = 1");
+
+    assert_refused(
+        &shard,
+        "gw_move_item",
+        &[ACTOR, "4", "25"],
+        "item:not_in_combat",
+    );
+    shard.assert_call("gw_move_item", &[ACTOR, "16", "26"]);
+    assert_eq!(slot_of(&shard, SHIELD), ["26"]);
+}
