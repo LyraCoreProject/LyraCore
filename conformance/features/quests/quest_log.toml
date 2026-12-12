@@ -1,15 +1,19 @@
 schema_version = 1
 id = "quest_log"
 system = "quests"
-scope = "A Character can reorder and abandon quests in its quest log. Leaving the log destroys the quest's source item and, of each required item with quest bonding, every copy the Character carries, wears or banks; a required item without it stays."
+scope = "A Character can reorder and abandon quests in its quest log. Abandonment keeps a matching starter, skips removal below the required quantity and replaces a distinct source item with its starter. Separate cleanup removes every carried, worn or banked copy of each quest-bonded required item."
 requests = ["0x0193", "0x0194"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_log"]
-deliberate_deviations = []
 prerequisites = []
+known_gaps = []
 tests = [
+    { path = "module/tests/conformance/quest_availability.rs", function = "abandoning_replaces_a_different_source_item_with_the_consumed_starter", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "a_flying_character_can_move_and_abandon_a_quest", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "abandoning_keeps_the_starter_when_it_is_the_source_item", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_turn_in.rs", function = "abandoning_counts_banked_source_items_but_removes_only_carried_copies", rung = "durable_module" },
     { path = "module/tests/native_conformance.rs", function = "quest_slots_survive_reconnect_and_reuse_only_the_abandoned_slot", rung = "durable_module" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "abandoning_a_quest_whose_source_item_is_worn_removes_the_item_and_its_stats", rung = "durable_module" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "abandoning_a_quest_destroys_its_quest_bonded_required_items_in_bags_and_bank", rung = "durable_module" },
@@ -24,20 +28,8 @@ symbol = "Player::RemoveQuestAtSlot"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "Abandoning a quest removes its source item even when that item starts the same quest. vmangos leaves it in place unless the separate quest-bonded objective cleanup removes it."
-path = "module/src/quest.rs"
-symbol = "take_source_item"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13052-13070,13717-13722 Player::RemoveQuestAtSlot passes true to TakeOrReplaceQuestStartItems. quest.rs:2372-2385 never checks StartQuest."
-
-[[known_gaps]]
-description = "When fewer than the required source items remain across bags and bank, abandoning takes the remaining carried copies. vmangos skips source removal unless the full count is present."
-path = "module/src/quest.rs"
-symbol = "take_source_item"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13735-13742 Player::TakeOrReplaceQuestStartItems checks HasItemCount before destruction. quest.rs:2379-2382 takes the smaller of available and required counts."
-
-[[known_gaps]]
-description = "A Character in taxi flight cannot swap quest log slots or abandon an ordinary quest. vmangos processes both requests during flight."
-path = "module/src/native/quest.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:319-331 WorldSession::HandleQuestLogSwapQuest and HandleQuestLogRemoveQuest check no flight state. Objects/Player.cpp:13045-13079 Player::RemoveQuestAtSlot checks the slot and item removal. At e5550d70a native/quest.rs:737-754 calls native/mod.rs:1048-1051 actor, which rejects flight in taxi.rs:1325-1334."
+[[deliberate_deviations]]
+id = "duplicate_quest_starters"
+result = "If multiple item templates start the same quest, LyraCore restores the lowest item ID. The Reference Server keeps the first entry encountered in an unordered map."
+reason = "ObjectMgr reports duplicates as invalid data. A stable tie break keeps the result independent of index iteration order."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/ObjectMgr.cpp"

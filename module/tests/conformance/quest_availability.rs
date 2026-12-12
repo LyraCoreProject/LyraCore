@@ -1,7 +1,7 @@
 // Quest availability and giver marks against vmangos d9173eca: Player::CanTakeQuest,
 // Player::CanSeeStartQuest, WorldSession::GetDialogStatus and GameEventMgr::UpdateEventQuests.
 use lyracore_package_delta::{
-    fixture_ids::{FIXTURE_BLADE, SCENARIO_QUESTGIVER_ENTRY},
+    fixture_ids::{FIXTURE_BLADE, FIXTURE_JERKY, SCENARIO_QUESTGIVER_ENTRY},
     packed_spell_effect_id,
 };
 use lyracore_shared::constants::npc_flags;
@@ -1060,4 +1060,102 @@ fn each_beached_object_grants_one_fresh_copy_even_when_the_source_item_is_owned(
         ));
         assert_eq!(items.len(), copies);
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn abandoning_keeps_the_starter_when_it_is_the_source_item() {
+    let mut stage = item_offer("quest-abandon-starter");
+    require(
+        &stage,
+        FIRST,
+        &format!("src_item = {FIXTURE_BLADE}, src_item_count = 1"),
+    );
+    accepted(&mut stage, FIRST);
+    request(&mut stage.connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![0]);
+    assert!(!has_quest(&stage, FIRST));
+    assert!(starter_present(&stage));
+    accepted(&mut stage, FIRST);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flying_character_can_move_and_abandon_a_quest() {
+    const CMSG_QUESTLOG_SWAP_QUEST: u32 = 0x193;
+    let mut stage = stage("quest-log-flight");
+    offer(&stage, FIRST, 1, 1);
+    accepted(&mut stage, FIRST);
+    stage.shard.insert_row(
+        "game_active_taxi_flight",
+        &[
+            ("character_guid", &stage.guid),
+            ("path_id", &5090102),
+            ("source_node_id", &5090100),
+            ("destination_node_id", &5090101),
+            ("mount_display_id", &1147),
+            ("fare", &25),
+            ("started_micros", &1_800_000_000_000_000i64),
+        ],
+    );
+    request(&mut stage.connection, CMSG_QUESTLOG_SWAP_QUEST, vec![0, 3]);
+    request(&mut stage.connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![0]);
+    assert!(has_quest(&stage, FIRST));
+    request(&mut stage.connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![3]);
+    assert!(!has_quest(&stage, FIRST));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn accepting_a_pvp_quest_flags_the_character_and_starts_the_countdown() {
+    use lyracore_shared::constants::unit_flags;
+    let mut stage = stage("quest-pvp-accept");
+    offer(&stage, FIRST, 60, 60);
+    require(&stage, FIRST, "quest_type = 41");
+    let flagged = |stage: &Stage| {
+        let entity = stage.shard.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {}",
+            stage.guid
+        ));
+        entity[0]["unit_flags"].parse::<u32>().unwrap() & unit_flags::PVP != 0
+    };
+    refused(&mut stage, FIRST, dont_have_req());
+    assert!(!flagged(&stage));
+    require(&stage, FIRST, "min_level = 1");
+    accepted(&mut stage, FIRST);
+    assert!(flagged(&stage));
+    assert_eq!(
+        stage
+            .shard
+            .query_rows(&format!(
+                "SELECT scheduled_id FROM game_pvp_flag_timer WHERE character_guid = {}",
+                stage.guid
+            ))
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn abandoning_replaces_a_different_source_item_with_the_consumed_starter() {
+    let mut stage = item_offer("quest-abandon-restore-starter");
+    require(
+        &stage,
+        FIRST,
+        &format!("src_item = {FIXTURE_JERKY}, src_item_count = 1"),
+    );
+    accepted(&mut stage, FIRST);
+    assert!(!starter_present(&stage));
+    let only_item = |stage: &Stage| {
+        let items = stage.shard.query_rows(&format!(
+            "SELECT entry FROM game_item_instance WHERE owner_guid = {}",
+            stage.guid
+        ));
+        assert_eq!(items.len(), 1);
+        items[0]["entry"].parse::<u32>().unwrap()
+    };
+    assert_eq!(only_item(&stage), FIXTURE_JERKY);
+    request(&mut stage.connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![0]);
+    assert!(!has_quest(&stage, FIRST));
+    assert_eq!(only_item(&stage), FIXTURE_BLADE);
 }

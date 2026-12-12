@@ -776,7 +776,7 @@ pub(super) fn receive(
             choose_reward(ctx, connection, guid, q.guid.guid(), q.quest_id, q.reward)?
         }
         ClientOpcodeMessage::CMSG_QUESTLOG_SWAP_QUEST(q) => {
-            super::actor(ctx, guid)?;
+            super::settled_actor(ctx, guid)?;
             if q.slot1 == q.slot2
                 || usize::from(q.slot1) >= MAX_QUEST_LOG_SIZE
                 || usize::from(q.slot2) >= MAX_QUEST_LOG_SIZE
@@ -791,7 +791,7 @@ pub(super) fn receive(
             Vec::new()
         }
         ClientOpcodeMessage::CMSG_QUESTLOG_REMOVE_QUEST(q) => {
-            super::actor(ctx, guid)?;
+            super::settled_actor(ctx, guid)?;
             if let Some(slot) = super::view::quests(ctx, guid)
                 .into_iter()
                 .find(|slot| slot.slot == q.slot)
@@ -841,6 +841,26 @@ fn refresh_states(ctx: &ReducerContext, guid: u64, quests: &[u32]) {
     }
 }
 
+pub(crate) fn failed(ctx: &ReducerContext, quest: &CharacterQuest) {
+    let message = if quest.deadline_micros != 0 {
+        ServerOpcodeMessage::SMSG_QUESTUPDATE_FAILEDTIMER(codec::build_questupdate_failedtimer(
+            quest.quest_entry,
+        ))
+    } else {
+        ServerOpcodeMessage::SMSG_QUESTUPDATE_FAILED(
+            lyracore_protocol::messages::vanilla::SMSG_QUESTUPDATE_FAILED {
+                quest_id: quest.quest_entry,
+            },
+        )
+    };
+    super::send_to_character(
+        ctx,
+        quest.character_guid,
+        message,
+        super::EncodeFailure::Panic,
+    );
+}
+
 pub(crate) fn changed(
     ctx: &ReducerContext,
     old: Option<&CharacterQuest>,
@@ -884,19 +904,6 @@ pub(crate) fn changed(
             messages.push(ServerOpcodeMessage::SMSG_QUESTUPDATE_COMPLETE(
                 codec::build_questupdate_complete(row.quest_entry),
             ));
-        }
-        if !old.failed && row.failed {
-            messages.push(if old.deadline_micros != 0 {
-                ServerOpcodeMessage::SMSG_QUESTUPDATE_FAILEDTIMER(
-                    codec::build_questupdate_failedtimer(row.quest_entry),
-                )
-            } else {
-                ServerOpcodeMessage::SMSG_QUESTUPDATE_FAILED(
-                    lyracore_protocol::messages::vanilla::SMSG_QUESTUPDATE_FAILED {
-                        quest_id: row.quest_entry,
-                    },
-                )
-            });
         }
         for message in messages {
             super::send_to_character(

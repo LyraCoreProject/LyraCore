@@ -1704,6 +1704,10 @@ fn apply_accept_effects(
             );
         }
     }
+    const QUEST_TYPE_PVP: u32 = 41;
+    if tmpl.quest_type == QUEST_TYPE_PVP {
+        crate::pvp::accepted_pvp_quest(ctx, character_guid);
+    }
     crate::hooks::fire_on_quest_accept(
         ctx,
         &crate::hooks::QuestAcceptPayload {
@@ -2849,7 +2853,8 @@ pub(crate) fn debug_force_expire(
     Ok(())
 }
 
-/// Marks the attempt failed. A repeatable quest without a timer then leaves the log.
+/// Player::FailQuest sends a failure notice even for an untimed repeatable quest,
+/// which leaves the log without ever getting a failed slot.
 fn fail_quest(ctx: &ReducerContext, mut cq: CharacterQuest) {
     let leaves_log = ctx
         .db
@@ -2857,13 +2862,15 @@ fn fail_quest(ctx: &ReducerContext, mut cq: CharacterQuest) {
         .entry()
         .find(cq.quest_entry)
         .is_some_and(|tmpl| tmpl.repeatable && tmpl.limit_time == 0);
+    crate::native::quest::failed(ctx, &cq);
+    if leaves_log && take_source_item(ctx, cq.character_guid, cq.quest_entry, true).is_ok() {
+        remove_from_log(ctx, cq);
+        return;
+    }
+    // A refused removal still ends the attempt.
     cq.failed = true;
     cq.deadline_micros = 0;
-    let cq = cq.update(ctx);
-    if leaves_log {
-        // A refused removal leaves the attempt in the log as failed.
-        let _ = remove_from_log(ctx, cq);
-    }
+    cq.update(ctx);
 }
 
 pub(crate) fn apply_abandon_quest(
@@ -2876,7 +2883,9 @@ pub(crate) fn apply_abandon_quest(
     if cq.rewarded {
         return Err("cannot abandon a completed quest".into());
     }
-    remove_from_log(ctx, cq)
+    take_source_item(ctx, player_guid, quest_entry, true)?;
+    remove_from_log(ctx, cq);
+    Ok(())
 }
 
 // vmangos Player::RemoveQuestAtSlot (1.12.1): leaving the log destroys quest-bonded required items.
@@ -2905,15 +2914,83 @@ fn take_source_item(
     ctx: &ReducerContext,
     player_guid: u64,
     quest_entry: u32,
+    restore_starter: bool,
 ) -> Result<(), crate::Refusal> {
-    if let Some(tmpl) = ctx.db.game_quest_template().entry().find(quest_entry) {
-        if tmpl.src_item != 0 {
-            let available = crate::items::item_count(ctx, player_guid, tmpl.src_item);
-            let count = available.min(tmpl.src_item_count.max(1));
-            crate::items::remove_items(ctx, player_guid, tmpl.src_item, count)?;
+    let Some(quest) = ctx.db.game_quest_template().entry().find(quest_entry) else {
+        return Ok(());
+    };
+    let entry = quest.src_item;
+    if entry == 0 {
+        return Ok(());
+    }
+    let Some(item) = ctx.db.game_item_template().entry().find(entry) else {
+        return Ok(());
+    };
+    // Player::RemoveQuestAtSlot keeps a matching starter. Losing a skill does not.
+    if restore_starter && item.start_quest == quest_entry {
+        return Ok(());
+    }
+    // TakeOrReplaceQuestStartItems checks ownership including the bank, then destroys
+    // only carried copies. A partial stack alone is left intact.
+    let required = quest.src_item_count.max(1);
+    let offered = crate::trade::offered_items(ctx, player_guid);
+    let mut owned = 0u32;
+    let mut carried = 0u32;
+    for row in ctx
+        .db
+        .game_item_instance()
+        .by_owner_guid()
+        .filter(player_guid)
+        .filter(|row| row.entry == entry && !offered.contains(&row.guid))
+    {
+        if crate::items::is_carried_slot(row.slot) {
+            carried = carried.saturating_add(row.stack_count);
+        } else if !crate::items::is_bank_slot(row.slot) {
+            continue;
         }
+        owned = owned.saturating_add(row.stack_count);
+    }
+    if owned < required {
+        return Ok(());
+    }
+    if carried != 0 {
+        crate::items::remove_items(ctx, player_guid, entry, carried.min(required))?;
+    }
+    if restore_starter {
+        replace_quest_starter(ctx, player_guid, quest_entry, required);
     }
     Ok(())
+}
+
+fn replace_quest_starter(ctx: &ReducerContext, player_guid: u64, quest_entry: u32, count: u32) {
+    // ObjectMgr reports duplicate starters as bad data. Resolve ties deterministically.
+    let Some(starter) = ctx
+        .db
+        .game_item_template()
+        .by_start_quest()
+        .filter(quest_entry)
+        .map(|item| item.entry)
+        .min()
+    else {
+        return;
+    };
+    // Player::AddItem failure does not undo the abandonment.
+    if crate::items::grant_item_as(
+        ctx,
+        player_guid,
+        starter,
+        count,
+        None,
+        crate::items::ItemPush::FROM_NPC,
+    )
+    .is_err()
+    {
+        let _ = crate::chat::emit_system_message(
+            ctx,
+            player_guid,
+            "You don't have any space in your bags.".to_string(),
+        );
+    }
 }
 
 /// vmangos `Player::SetSkill` on a lost skill: every quest of the Character that requires the
@@ -2935,7 +3012,7 @@ pub(crate) fn forget_quests_requiring_skill(ctx: &ReducerContext, guid: u64, ski
         .collect();
     for row in requiring {
         if !row.rewarded {
-            if let Err(refusal) = take_source_item(ctx, guid, row.quest_entry) {
+            if let Err(refusal) = take_source_item(ctx, guid, row.quest_entry, false) {
                 spacetimedb::log::warn!(
                     "quest {} kept its source item for character {guid}: {refusal}",
                     row.quest_entry
@@ -2946,9 +3023,8 @@ pub(crate) fn forget_quests_requiring_skill(ctx: &ReducerContext, guid: u64, ski
     }
 }
 
-fn remove_from_log(ctx: &ReducerContext, mut cq: CharacterQuest) -> Result<(), crate::Refusal> {
+fn remove_from_log(ctx: &ReducerContext, mut cq: CharacterQuest) {
     let (player_guid, quest_entry) = (cq.character_guid, cq.quest_entry);
-    take_source_item(ctx, player_guid, quest_entry)?;
     destroy_quest_bonded_required_items(ctx, player_guid, quest_entry);
     if CharacterQuestRetake::clear(ctx, player_guid, quest_entry) {
         cq.rewarded = true;
@@ -2956,9 +3032,8 @@ fn remove_from_log(ctx: &ReducerContext, mut cq: CharacterQuest) -> Result<(), c
         cq.deadline_micros = 0;
         cq.update(ctx);
     } else {
-        crate::quest::CharacterQuest::delete(ctx, cq.id);
+        CharacterQuest::delete(ctx, cq.id);
     }
-    Ok(())
 }
 
 #[cfg(feature = "debug_reducers")]

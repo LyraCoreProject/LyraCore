@@ -144,7 +144,7 @@ pub(crate) fn request_grant_item(
     grant_item_as(ctx, player_guid, item_entry, count, property, push)
 }
 
-fn grant_item_as(
+pub(crate) fn grant_item_as(
     ctx: &ReducerContext,
     player_guid: u64,
     item_entry: u32,

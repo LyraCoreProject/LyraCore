@@ -55,6 +55,7 @@ const PLAYER_XP: u16 = 716;
 const PLAYER_NEXT_LEVEL_XP: u16 = 717;
 const PLAYER_QUEST_LOG_1_1: u16 = 198;
 const PLAYER_QUEST_LOG_1_2: u16 = 199;
+const PLAYER_QUEST_LOG_1_3: u16 = 200;
 const QUEST_STATE_COMPLETE: u32 = 1;
 const FACTION: u32 = 72;
 const INVENTORY_FULL_REASON: u32 = 4;
@@ -1491,7 +1492,7 @@ fn abandoning_a_quest_destroys_its_quest_bonded_required_items_in_bags_and_bank(
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn failing_a_repeatable_untimed_quest_destroys_its_quest_bonded_required_items() {
-    let (shard, _connection, guid, _giver) = stage("quest-fail-bonded-items");
+    let (shard, mut connection, guid, _giver) = stage("quest-fail-bonded-items");
     seed_quest(&shard, ABANDON_QUEST, FIXTURE_REINS, true);
     shard.assert_sql(&format!(
         "UPDATE game_quest_template SET repeatable = true, limit_time = 0 WHERE entry = {ABANDON_QUEST}"
@@ -1502,10 +1503,23 @@ fn failing_a_repeatable_untimed_quest_destroys_its_quest_bonded_required_items()
     grant(&shard, guid, FIXTURE_REINS, 1, 23);
     grant_quest(&shard, guid, ABANDON_QUEST);
 
-    shard.assert_call(
-        "debug_expire_quest",
-        &[&guid.to_string(), &ABANDON_QUEST.to_string()],
-    );
+    connection.drain_packets();
+    connection
+        .call("debug_expire_quest", json!([guid, ABANDON_QUEST]))
+        .unwrap();
+    const SMSG_QUESTUPDATE_FAILED: u16 = 0x196;
+    let replies = delivered(&mut connection);
+    assert!(replies.contains(&(
+        SMSG_QUESTUPDATE_FAILED,
+        ABANDON_QUEST.to_le_bytes().to_vec()
+    )));
+    let updates = character_updates(&replies, guid);
+    assert!(updates
+        .iter()
+        .any(|fields| fields.get(&PLAYER_QUEST_LOG_1_1) == Some(&0)));
+    assert!(updates
+        .iter()
+        .all(|fields| fields.get(&PLAYER_QUEST_LOG_1_3) != Some(&1)));
 
     assert!(item_slots(&shard, guid, FIXTURE_REINS).is_empty());
     assert!(shard
@@ -1907,4 +1921,59 @@ fn a_timed_quest_that_expires_offline_reports_failure_once_on_return() {
     let expired = attempt();
     assert_eq!(expired["failed"], "true");
     assert_eq!(expired["deadline_micros"], "0");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn abandoning_counts_banked_source_items_but_removes_only_carried_copies() {
+    let (shard, mut connection, guid, _) = stage("quest-abandon-partial-source");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_stack = 1 WHERE entry = {FIXTURE_REINS}"
+    ));
+    grant(&shard, guid, FIXTURE_REINS, 1, 23);
+    grant_quest(&shard, guid, QUEST);
+    // Simulate one source item already consumed.
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET src_item = {FIXTURE_REINS}, src_item_count = 2 WHERE entry = {QUEST}"
+    ));
+    request(&mut connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![0]);
+    assert_eq!(item_slots(&shard, guid, FIXTURE_REINS), ["23"]);
+
+    grant(&shard, guid, FIXTURE_REINS, 1, 39);
+    grant_quest(&shard, guid, QUEST);
+    request(&mut connection, CMSG_QUESTLOG_REMOVE_QUEST, vec![0]);
+    assert_eq!(item_slots(&shard, guid, FIXTURE_REINS), ["39"]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_quest_log_sends_the_deadline_then_the_failed_state_and_timer() {
+    const CMSG_QUESTGIVER_ACCEPT_QUEST: u32 = 0x189;
+    const QUEST_STATE_FAIL: u32 = 2;
+    let (shard, mut connection, guid, giver) = stage("quest-log-deadline");
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET limit_time = 90 WHERE entry = {OBJECTIVE_QUEST}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_quest SET role = 0 WHERE quest_entry = {OBJECTIVE_QUEST}"
+    ));
+    let accepted = quest_request(
+        &mut connection,
+        CMSG_QUESTGIVER_ACCEPT_QUEST,
+        giver,
+        OBJECTIVE_QUEST,
+        None,
+    );
+    let timer = |replies: &[(u16, Vec<u8>)]| {
+        character_updates(replies, guid)
+            .into_iter()
+            .find_map(|fields| fields.get(&PLAYER_QUEST_LOG_1_3).copied())
+    };
+    assert_eq!(timer(&accepted), Some(1_800_000_090));
+    connection
+        .call("debug_expire_quest", json!([guid, OBJECTIVE_QUEST]))
+        .unwrap();
+    let failed = delivered(&mut connection);
+    assert_eq!(log_slot_state(&failed, guid), Some(QUEST_STATE_FAIL));
+    assert_eq!(timer(&failed), Some(1));
 }

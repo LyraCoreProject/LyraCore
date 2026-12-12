@@ -7,7 +7,11 @@ use crate::{game_pending_cast, game_spell};
 pub const ALL_PLAYABLE_CLASS_MASK: u32 = 0x5df;
 pub const ALL_PLAYABLE_RACE_MASK: u32 = 0xff;
 
-#[table(accessor = game_item_template, public)]
+#[table(
+    accessor = game_item_template,
+    public,
+    index(accessor = by_start_quest, btree(columns = [start_quest]))
+)]
 pub struct ItemTemplate {
     #[primary_key]
     pub entry: u32,
