@@ -180,3 +180,22 @@ class CreatureScriptBreadthTests(unittest.TestCase):
         self.assertEqual(evidence(7), [(11, 28, 42, 71, 2)])
         db.execute('INSERT INTO creature_ai_scripts SELECT * FROM creature_ai_scripts WHERE id=71')
         self.assertEqual(evidence(7), [])
+
+    def test_reflection_needs_combat_and_an_absent_aura_before_the_self_cast(self):
+        subject = (0xF130 << 48) | (8923 << 24) | 19
+        pull = packet('pull', 306, caster=PLAYER, spell=7295,
+                      hits=[{'type': 'guid', 'value': subject}])
+        attack = packet('pull', 323, attacker=subject, victim=PLAYER)
+        reflect = packet('pull', 306, caster=subject, spell=9941,
+                         hits=[{'type': 'guid', 'value': subject}])
+
+        def observed(*packets):
+            return ai_breadth._missing_aura_cast(trace('eventai_reflection', *packets),
+                                                PLAYER, subject, subject, 9941)
+
+        self.assertTrue(observed(pull, attack, reflect))
+        self.assertFalse(observed(attack, pull, reflect))
+        aura = {'guid': {'value': subject}, 'values': {'value': {'field_47': {'value': 9941}}}}
+        active = packet('opening', 169, objects=[{'value': aura}])
+        self.assertFalse(observed(active, pull, attack, reflect))
+        self.assertTrue(observed(pull, attack, reflect, active))
