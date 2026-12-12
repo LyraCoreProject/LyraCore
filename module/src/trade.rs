@@ -12,11 +12,15 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlayerInteractionDenied {
     ActorDead,
+    ActorStunned,
+    ActorLogout,
     ActorFlying,
     NoTarget,
     TargetNotPlayer,
     TargetDead,
     TargetFlying,
+    TargetStunned,
+    TargetLogout,
     DifferentPartition,
     OutOfRange,
 }
@@ -26,9 +30,17 @@ fn player_interaction_gate(
     target: Option<&WorldEntity>,
     position_of: impl Fn(&WorldEntity) -> Position,
     in_flight: impl Fn(&WorldEntity) -> bool,
+    stunned: impl Fn(u64) -> bool,
+    logging_out: impl Fn(u64) -> bool,
 ) -> Result<(), PlayerInteractionDenied> {
     if actor.dead {
         return Err(PlayerInteractionDenied::ActorDead);
+    }
+    if stunned(actor.guid) {
+        return Err(PlayerInteractionDenied::ActorStunned);
+    }
+    if logging_out(actor.guid) {
+        return Err(PlayerInteractionDenied::ActorLogout);
     }
     if in_flight(actor) {
         return Err(PlayerInteractionDenied::ActorFlying);
@@ -47,6 +59,12 @@ fn player_interaction_gate(
     }
     if !crate::helpers::in_same_partition(target, actor.map_id, actor.instance_id) {
         return Err(PlayerInteractionDenied::DifferentPartition);
+    }
+    if stunned(target.guid) {
+        return Err(PlayerInteractionDenied::TargetStunned);
+    }
+    if logging_out(target.guid) {
+        return Err(PlayerInteractionDenied::TargetLogout);
     }
     if position_of(actor).dist_sq(&position_of(target))
         > crate::npc_interaction::INTERACTION_RANGE_SQ
@@ -184,6 +202,10 @@ pub(crate) fn gate_refusal_kind(denied: PlayerInteractionDenied) -> u8 {
             event_kind::NO_TARGET
         }
         PlayerInteractionDenied::TargetDead => event_kind::TARGET_DEAD,
+        PlayerInteractionDenied::ActorStunned => event_kind::YOU_STUNNED,
+        PlayerInteractionDenied::ActorLogout => event_kind::YOU_LOGOUT,
+        PlayerInteractionDenied::TargetStunned => event_kind::TARGET_STUNNED,
+        PlayerInteractionDenied::TargetLogout => event_kind::TARGET_LOGOUT,
         PlayerInteractionDenied::ActorFlying
         | PlayerInteractionDenied::TargetFlying
         | PlayerInteractionDenied::DifferentPartition
@@ -218,11 +240,8 @@ pub(crate) fn apply_initiate_trade(
     actor: WorldEntity,
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    if target_guid == actor.guid {
-        push_trade_event(ctx, actor.guid, event_kind::NO_TARGET, target_guid);
-        return Ok(());
-    }
-    let target = crate::helpers::acting_entity_by_guid(ctx, target_guid);
+    let target = crate::helpers::acting_entity_by_guid(ctx, target_guid)
+        .filter(|target| target.guid != actor.guid);
     let friendly = ctx.db.game_faction_template().count() == 0
         || target.as_ref().is_none_or(|t| {
             crate::faction::is_friendly(ctx, actor.faction_template, t.faction_template)
@@ -239,6 +258,9 @@ pub(crate) fn apply_initiate_trade(
             target.as_ref(),
             |unit| crate::world::position(ctx, unit),
             |unit| crate::taxi::is_in_flight(ctx, unit.guid),
+            // Logout sets the visible STUNNED flag without applying a stun aura.
+            |guid| crate::spell::is_stunned(ctx, guid),
+            |guid| crate::native::logout::is_logging_out(ctx, guid),
         ),
         target_ignores_initiator,
         friendly,
@@ -799,6 +821,9 @@ fn run_trade_commit(
         partner.as_ref(),
         |unit| crate::world::position(ctx, unit),
         |unit| crate::taxi::is_in_flight(ctx, unit.guid),
+        // Stun and logout only block invitations.
+        |_| false,
+        |_| false,
     ) {
         push_trade_event(ctx, acceptor.guid, gate_refusal_kind(denied), partner_guid);
         let session = reset_accepts(ctx, session);
@@ -966,14 +991,51 @@ mod tests {
         actor: &WorldEntity,
         target: Option<&WorldEntity>,
     ) -> Result<(), PlayerInteractionDenied> {
-        player_interaction_gate(actor, target, Position::stored, |_| false)
+        player_interaction_gate(
+            actor,
+            target,
+            Position::stored,
+            |_| false,
+            |_| false,
+            |_| false,
+        )
+    }
+
+    #[test]
+    fn stun_and_logout_refusals_name_the_affected_trader_in_check_order() {
+        let actor = player_at(1, 0.0);
+        let partner = player_at(2, 3.0);
+        let refusal = |stunned, logging_out, flying| {
+            player_interaction_gate(
+                &actor,
+                Some(&partner),
+                Position::stored,
+                |unit| unit.guid == flying,
+                |guid| guid == stunned,
+                |guid| guid == logging_out,
+            )
+            .map_err(gate_refusal_kind)
+        };
+        assert_eq!(refusal(1, 1, 1), Err(event_kind::YOU_STUNNED));
+        assert_eq!(refusal(2, 1, 1), Err(event_kind::YOU_LOGOUT));
+        assert_eq!(refusal(2, 2, 2), Err(event_kind::TARGET_TO_FAR));
+        assert_eq!(refusal(2, 2, 0), Err(event_kind::TARGET_STUNNED));
+        assert_eq!(refusal(0, 2, 0), Err(event_kind::TARGET_LOGOUT));
+        assert_eq!(refusal(0, 0, 0), Ok(()));
     }
 
     #[test]
     fn a_flying_character_neither_opens_a_trade_nor_is_asked_into_one() {
         let (actor, partner) = (player_at(1, 0.0), player_at(2, 3.0));
         let with_flyer = |flyer: u64, target: Option<&WorldEntity>| {
-            player_interaction_gate(&actor, target, Position::stored, |unit| unit.guid == flyer)
+            player_interaction_gate(
+                &actor,
+                target,
+                Position::stored,
+                |unit| unit.guid == flyer,
+                |_| false,
+                |_| false,
+            )
         };
         assert_eq!(
             with_flyer(1, None),
