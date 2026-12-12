@@ -50,17 +50,6 @@ pub(crate) fn charge(
         return Some(0);
     };
     let mut payer = ctx.db.game_world_entity().guid().find(attacker.guid)?;
-    // vmangos casts a queued strike at the swing, so the swing spends its charged modifiers.
-    let modifier_charges = crate::spell::ModifierCharges::used_by(
-        ctx,
-        &payer,
-        strike,
-        crate::spell::ModifiedCast {
-            began_at: crate::time::now(ctx),
-            pays_cost: true,
-            rolls_crit: true,
-        },
-    );
     let cost = crate::spell::spell_cost(ctx, &payer, strike);
     if payer.refuses_short_cost_in(strike.power_type)
         && payer.spendable_power(strike.power_type) < cost
@@ -82,7 +71,6 @@ pub(crate) fn charge(
     }
     crate::spell::charge_spell_cost(ctx, &mut payer, strike, cost);
     payer.update(ctx);
-    modifier_charges.spend(ctx);
     Some(cost)
 }
 

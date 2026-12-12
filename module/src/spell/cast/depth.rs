@@ -9,6 +9,7 @@ struct ResolvingSpell {
     spell_id: u32,
     raised_by_proc: bool,
     raising_spell: u32,
+    reserved_modifiers: Vec<(u64, Timestamp)>,
 }
 
 #[derive(Default)]
@@ -73,7 +74,7 @@ thread_local! {
 }
 
 /// One spell resolving on the call stack; dropping it ends the link.
-pub(super) struct TriggerLink;
+pub(in crate::spell) struct TriggerLink;
 
 impl TriggerLink {
     /// Refuses the spell when it would resolve past the Trigger Depth or the nested budget.
@@ -94,8 +95,36 @@ impl TriggerLink {
                 spell_id,
                 raised_by_proc,
                 raising_spell,
+                reserved_modifiers: Vec::new(),
             });
             Ok(Self)
+        })
+    }
+
+    /// Keep the cast's modifiers visible to its own effects while its children resolve.
+    pub(in crate::spell) fn reserve_modifiers(&self, rows: Vec<(u64, Timestamp)>) {
+        RESOLVING.with_borrow_mut(|resolving| {
+            let current = resolving.stack.last_mut().expect("active cast");
+            current.reserved_modifiers = rows;
+        });
+    }
+
+    // Player::IsAffectedBySpellmod excludes a modifier once other casts took all its charges.
+    pub(in crate::spell) fn modifier_available(
+        reducer: Timestamp,
+        id: u64,
+        applied_at: Timestamp,
+        charges: u8,
+    ) -> bool {
+        RESOLVING.with_borrow_mut(|resolving| {
+            let stack = &resolving.in_reducer(reducer).stack;
+            let reserved = stack
+                .iter()
+                .rev()
+                .skip(1)
+                .filter(|cast| cast.reserved_modifiers.contains(&(id, applied_at)))
+                .count();
+            reserved < usize::from(charges)
         })
     }
 
@@ -146,6 +175,24 @@ mod tests {
 
     fn reducer(offset_micros: i64) -> Timestamp {
         Timestamp::from_micros_since_unix_epoch(REDUCER_MICROS + offset_micros)
+    }
+
+    #[test]
+    fn nested_casts_can_only_use_unreserved_modifier_charges() {
+        let at = reducer(30);
+        let parent = TriggerLink::enter(at, 1, false, 0).unwrap();
+        parent.reserve_modifiers(vec![(7, at)]);
+        assert!(TriggerLink::modifier_available(at, 7, at, 1));
+        let child = TriggerLink::enter(at, 2, false, 0).unwrap();
+        assert!(!TriggerLink::modifier_available(at, 7, at, 1));
+        assert!(TriggerLink::modifier_available(at, 7, reducer(31), 1));
+        assert!(TriggerLink::modifier_available(at, 7, at, 2));
+        child.reserve_modifiers(vec![(7, at)]);
+        let grandchild = TriggerLink::enter(at, 3, false, 0).unwrap();
+        assert!(!TriggerLink::modifier_available(at, 7, at, 2));
+        drop(grandchild);
+        drop(child);
+        assert!(TriggerLink::modifier_available(at, 7, at, 1));
     }
 
     #[test]

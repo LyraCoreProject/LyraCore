@@ -191,26 +191,14 @@ fn resolve_in_pass(
         ..
     } = *request;
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
-    let _link = TriggerLink::enter(ctx.timestamp, spell_id, false, 0)?;
+    let link = TriggerLink::enter(ctx.timestamp, spell_id, false, 0)?;
 
     let mut caster = crate::helpers::live_entity(ctx, caster_guid)
         .map_err(|_| format!("caster {caster_guid} not in world"))?;
 
     check_cast_gates(ctx, &caster, spell, request, GateRun::Resolve(phase))?;
-    let pays_cost = caster.pays_cost_in(hdr.power_type)
-        && !request.is_item_cast()
-        && !queues_next_swing(effects);
-    let modifier_charges = crate::spell::ModifierCharges::used_by(
-        ctx,
-        &caster,
-        hdr,
-        crate::spell::ModifiedCast {
-            began_at,
-            pays_cost,
-            rolls_crit: crate::spell::rolls_modified_crit(hdr, effects),
-        },
-    );
-
+    let queued = queues_next_swing(effects);
+    let pays_cost = caster.pays_cost_in(hdr.power_type) && !request.is_item_cast() && !queued;
     let reagents = CastReagents::of(ctx, &caster, request, CastOrigin::Direct(phase));
     let cast_item = request
         .cast_item
@@ -225,6 +213,18 @@ fn resolve_in_pass(
         .is_some_and(|craft| craft.used_up_item.is_some());
     // The GO precedes the cost, dismount and effect packets, so the client releases its cast slot.
     let mut launched = launch_cast(ctx, spell, request, CastOrigin::Direct(phase));
+    // A queued strike takes its modifiers at the swing, after it rolls all its targets.
+    let modifier_charges = (!queued).then(|| {
+        let charges = crate::spell::ModifierCharges::used_by(ctx, &caster, hdr, || {
+            crate::spell::ModifiedCast {
+                began_at,
+                pays_cost,
+                rolls_crit: launched.targets.reads_crit_modifier(),
+            }
+        });
+        charges.reserve(&link);
+        charges
+    });
     // Charge the live row, so the cost write keeps whatever the target pass wrote.
     if let Ok(live) = crate::helpers::live_entity(ctx, caster_guid) {
         caster = live;
@@ -262,7 +262,10 @@ fn resolve_in_pass(
         craft,
         launched,
     );
-    modifier_charges.spend(ctx);
+    if let Some(charges) = modifier_charges {
+        link.reserve_modifiers(Vec::new());
+        charges.spend(ctx);
+    }
     // An item target is no unit, so its OPEN_LOCK effect lands outside the target pass.
     crate::items::unlock_item_target(
         ctx,
@@ -300,7 +303,7 @@ fn resolve_in_pass(
     }
 
     // A queued strike starts its cooldown when its swing fires.
-    if !queues_next_swing(effects) {
+    if !queued {
         start_spell_cooldown(ctx, caster_guid, spell_id, hdr.cooldown_ms);
     }
 
@@ -1182,6 +1185,34 @@ impl<'a> CastTargets<'a> {
     /// vmangos `m_targetNum > 1`: the unit is not the first the cast reached.
     fn is_secondary(&self, t: u64) -> bool {
         self.units.first().is_some_and(|&first| first != t)
+    }
+
+    // Spell::AddUnitTarget rolls a separate crit even on a magic miss. A weapon hit
+    // supplies its own crit outcome.
+    fn reads_crit_modifier(&self) -> bool {
+        let hdr = &self.spell.header;
+        if !crate::spell::rolls_modified_crit(hdr, &self.spell.effects) {
+            return false;
+        }
+        if !matches!(
+            hdr.damage_class,
+            crate::spell::proc::DAMAGE_CLASS_MELEE | crate::spell::proc::DAMAGE_CLASS_RANGED
+        ) {
+            return !self.units.is_empty();
+        }
+        self.units.iter().any(|&guid| {
+            self.ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(guid)
+                .is_some_and(|unit| {
+                    crate::spell::weapon_reads_crit(
+                        self.roll(guid),
+                        unit.is_player() && !unit.is_standing_up(),
+                    )
+                })
+        })
     }
 
     /// The crit a weapon roll decided for the target, or `None` when its hit rolls its own crit.
