@@ -141,6 +141,31 @@ path = "module/src/spell/cast/encounter.rs"
 function = "decimate_preserves_five_percent_and_thundercrash_has_a_damage_floor"
 rung = "unit"
 
+[[tests]]
+path = "module/src/spell/cast/random_item.rs"
+function = "fish_and_elixir_use_player_only_self_casts"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/random_item.rs"
+function = "boomerang_and_scorpid_triggers_require_independent_zero_rolls"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/random_item.rs"
+function = "holiday_candy_and_mistletoe_choose_the_correct_caster"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/random_item.rs"
+function = "scripted_item_hits_trigger_or_spend_the_matching_aura"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/targeting.rs"
+function = "trinket_auras_start_full_and_ordinary_auras_start_at_one"
+rung = "unit"
+
 [[known_gaps]]
 description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
 path = "importer/src/vmangos_spell.rs"
@@ -1895,42 +1920,6 @@ symbol = "check_item_target"
 evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_heavy_armor_kit at 20 (HeavyArmorKitScript). The item target check covers temporary enchants only."
 
 [[known_gaps]]
-description = "Deviate Fish (8063) omits the random self-cast of 8064, 8065, 8066, 8067, 8068 or 8070."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_deviate_fish at 37 (DeviateFishScript). The dummy effect imports with script_id zero."
-
-[[known_gaps]]
-description = "Cooked Deviate Fish (8213) omits the build 5875 choice between ninja (8219 or 8220) and pirate (8221 or 8222), with the spell chosen by player gender."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_cooked_deviate_fish at 68 (CookedDeviateFishScript). The dummy effect imports with script_id zero."
-
-[[known_gaps]]
-description = "Noggenfogger Elixir (16589) omits its random self-cast of skeleton (16591, 60%), shrink (16595, 20%) or slow fall (16593, 20%)."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_noggenfogger_elixir at 106 (NoggenfoggerElixirScript). The dummy effect imports with script_id zero."
-
-[[known_gaps]]
-description = "Linken's Boomerang (15712) lacks the separate 1-in-31 and 1-in-11 rolls for triggers 15752 and 15753 respectively."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_linkens_boomerang at 146 (LinkensBoomerangScript). Both effects map to E_TRIGGER without the independent zero-roll checks."
-
-[[known_gaps]]
-description = "Scorpid Surprise (6410) lacks the 1-in-11 chance gate on its poison trigger 6411."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_scorpid_surprise at 171 (ScorpidSurpriseScript). Effect index 1 maps to E_TRIGGER without the urand(0, 10) check."
-
-[[known_gaps]]
-description = "Brittle Armor (29284) and Mercurial Shield (29286) omit their triggered casts of 24575 and 26464 respectively on the unit hit."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/spells/spell_item.cpp spell_brittle_armor_dummy at 192 (BrittleArmorDummyScript), spell_mercurial_shield_dummy at 210 (MercurialShieldDummyScript). The dummy effect imports with script_id zero."
-
-[[known_gaps]]
 description = "Gnomish Death Ray (13278) fails to start 13493, which rolls 100–500 damage, counts damage only during that channel and on natural expiry fires the total as 13279 at the current target."
 path = "importer/src/spell.rs"
 symbol = "push_spell_effect_rows"
@@ -2394,12 +2383,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1166. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Hallow’s End Candy (24930) omits the random self-cast from 24924–24927. Create Heart Candy (26678) skips its choice among 26668 and 26670–26676."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1174 and Spell::EffectScriptEffect lines 4364. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Reindeer Transformation (25860) does not replace a mount with 25859 at run speed rate 2 or higher and 25858 below it. Black Qiraji Battle Tank (26656) omits mount removal and the item cast of 26655 on mountable maps or 25863 elsewhere."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2428,12 +2411,6 @@ description = "Stalagg and Feugen Tesla effects (28098, 28110) omit shock 28099 
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1266, 1267. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Destroy Rocket Boots (8897) and Breath of Sargeras (28352) skip their triggered casts of 8893 and 28342 on the target respectively."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1292 and Spell::EffectScriptEffect lines 4323. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Aura of Frost (23185) and Aura of Nature (25044) omit target self-casts 25043 for mark 25040 and 23186 for mark 23182, bandage and stealth removal and forcing the target to stand."
@@ -2490,12 +2467,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 3811. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Brittle Armor (24590), Unstable Power (24660) and Mercurial Shield (26465) do not consume one stack of 24575, 24659 and 26464 respectively."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 3829, 3832, 4055. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Trick or Treat (24751) skips 24755 and the even choice between 24714 and 24715. Trick (24714) lacks its eight-way self-disguise. Costume spells 24717–24720 and 24737 omit gender-specific or random disguises on out-of-combat players."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2518,12 +2489,6 @@ description = "Drain Mana omits the cast of 25671 from 25754 or 26559 and 25755 
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 3997, 3998, 4004, 4005, 4010, 4011. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
-description = "Mistletoe (26004) omits target self-cast 26005. Mistletoe (26218) skips the random cast of 26206 or 26207 on a player."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4016, 4032. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
 description = "Rotate Trigger (26137) does not make the target cast 26009 or 26136 on itself at random."
@@ -2782,12 +2747,6 @@ description = "Sleep visuals 6606, 16093 and 14915 lack the 500 ms delayed sleep
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:2033-2047. Core c16fa4b8f importer/src/spell_kind.rs:146-187 maps Dummy to A_FLAG. The form and rod exceptions in importer/src/spell.rs:1410,1547 do not cover these spells. "
-
-[[known_gaps]]
-description = "Brittle Armor 24575, Unstable Power 24659, Restless Strength 24662 and Mercurial Shield 26464 start at one stack instead of their maxima of 10, 12, 20 and 10."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:6696-6706. Build 5875 spell_template StackAmount values. Core c16fa4b8f targeting.rs:1519 initializes every new row to one. This concerns the child itself, independent of missing casts or consumption."
 
 [[known_gaps]]
 description = "Talisman of Ascendance 28200 lacks its six-charge initialization. Zero imported charges leave its proc unlimited by charges."

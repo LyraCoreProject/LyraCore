@@ -221,16 +221,41 @@ pub(crate) fn dispel_target(
     }
     select(&mut holders, priority, points, roll);
 
+    remove_stacks(
+        ctx,
+        target_guid,
+        holders
+            .into_iter()
+            .map(|holder| (holder.successes, holder.rows)),
+    )
+}
+
+/// Unit::RemoveAuraHolderFromStack for a trinket proc. All effects lose one stack together.
+pub(super) fn consume_stack(ctx: &ReducerContext, target: u64, spell: u32) {
+    let rows = auras_on(ctx, target)
+        .filter(|a| a.spell_id == spell)
+        .collect();
+    remove_stacks(ctx, target, [(1, rows)]);
+}
+
+fn remove_stacks(
+    ctx: &ReducerContext,
+    target_guid: u64,
+    holders: impl IntoIterator<Item = (u8, Vec<Aura>)>,
+) -> u32 {
     let mut removed = 0;
     let mut depleted = Vec::new();
     let mut projections = AuraProjections::default();
-    for holder in holders.into_iter().filter(|holder| holder.successes > 0) {
-        removed += u32::from(holder.successes);
-        for mut row in holder.rows {
-            if row.stacks <= holder.successes {
+    for (count, rows) in holders {
+        if count == 0 || rows.is_empty() {
+            continue;
+        }
+        removed += u32::from(count);
+        for mut row in rows {
+            if row.stacks <= count {
                 depleted.push(row);
             } else {
-                row.stacks -= holder.successes;
+                row.stacks -= count;
                 projections =
                     projections.union(AuraProjections::of(row.spell_id, row.eff_kind, row.eff_p0));
                 row.update(ctx);
