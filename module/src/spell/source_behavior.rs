@@ -145,6 +145,39 @@ pub(crate) fn single_target_auras_across(ctx: &ReducerContext, unit: u64) -> Vec
         .collect()
 }
 
+/// vmangos HunterWyvernStingScript::OnAfterApply runs on every removal of effect zero.
+pub(super) fn wyvern_sting_removed(ctx: &ReducerContext, aura: &Aura) {
+    let damage = match aura.spell_id {
+        19386 => 24131,
+        24132 => 24134,
+        24133 => 24135,
+        _ => return,
+    };
+    if aura.effect_id != lyracore_package_delta::packed_spell_effect_id(aura.spell_id, 0) {
+        return;
+    }
+    let Some(caster) = ctx.db.game_world_entity().guid().find(aura.caster_guid) else {
+        return;
+    };
+    if !caster.is_player() {
+        return;
+    }
+    if let Err(err) = super::cast_aura_triggered(
+        ctx,
+        aura.spell_id,
+        caster.guid,
+        damage,
+        caster.level as u8,
+        aura.target_guid,
+        0,
+    ) {
+        log::info!(
+            "Wyvern Sting: failed to cast {damage} on {}: {err}",
+            aura.target_guid
+        );
+    }
+}
+
 /// vmangos `RemoveAurasAtReset`; a template may keep its positive Auras.
 pub(crate) fn remove_auras_on_evade(ctx: &ReducerContext, unit: u64) {
     let spells = ctx.db.game_spell();
