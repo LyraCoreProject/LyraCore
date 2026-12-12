@@ -141,6 +141,7 @@ fn a_cast_item_traded_away_mid_cast_interrupts_the_cast_at_once() {
     use_item(&shard, &slot);
     shard.assert_call("gw_set_trade_item", &[&actor(PLAYER), "0", &slot]);
     assert_eq!(pending_casts(&shard).len(), 1, "an offer keeps the cast");
+    support::expire_trade_delay(&shard);
     shard.assert_call("gw_accept_trade", &[&actor(&other)]);
     shard.assert_call("gw_accept_trade", &[&actor(PLAYER)]);
 

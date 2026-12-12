@@ -9,6 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/tests/trade_bag_items.rs", function = "each_accept_checks_both_purses_and_a_short_offer_can_be_retried", rung = "durable_module" },
+    { path = "module/tests/trade_bag_items.rs", function = "offer_edits_delay_both_accepts_until_the_next_clock_second", rung = "durable_module" },
+    { path = "module/src/trade.rs", function = "gold_after_checks_the_net_balance_against_the_player_cap", rung = "unit" },
+    { path = "module/src/trade.rs", function = "initiate_verdict_names_each_refusal_and_holds_the_check_order", rung = "unit" },
     { path = "module/tests/trade_bag_items.rs", function = "busy_and_ignore_cancel_pending_and_open_trades_for_both_characters", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_quest_item_with_quest_bonding_is_soulbound_and_cannot_be_traded_or_mailed", rung = "durable_module" },
@@ -61,112 +65,16 @@ reason = "The partner accepted a specific item. An offered item that leaves or c
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L308-L338"
 
 [[known_gaps]]
-description = "A Character who tries to trade with itself gets TRADE_STATUS_NO_TARGET. vmangos answers TRADE_STATUS_BUSY."
-path = "module/src/trade.rs"
-symbol = "apply_initiate_trade"
-evidence = "direct_trade trade_self. Source comparison at 867dc2487 against vmangos d9173eca TradeHandler.cpp 604-607."
-
-[[known_gaps]]
 description = "Empty trade slots all carry slot number zero. vmangos numbers each slot from 0 through 6."
 path = "crates/lyracore-protocol/src/codec/trade.rs"
 symbol = "trade_offer_extended"
 evidence = "direct_trade offer_item, offer_money and counter_offer, opcode 289 slots 1-6 on modified 6f1ecce66. Default slots at 867dc2487. vmangos d9173eca TradeHandler.cpp 65-68."
 
 [[known_gaps]]
-description = "Changing an item or money offer sends the extended trade window to both Characters. vmangos sends the offer only to the partner."
-path = "module/src/trade.rs"
-symbol = "push_offer_events"
-evidence = "direct_trade offer_item, offer_money and counter_offer, extra opcode 289 on modified 6f1ecce66. At 867dc2487 both OFFER_SELF and OFFER_PARTNER are sent. vmangos d9173eca TradeData.cpp SetItem, SetMoney and Update."
-
-[[known_gaps]]
-description = "A changed offer before either Character accepts sends no BACK_TO_TRADE status. vmangos sends one to the offerer and two to the partner."
-path = "module/src/trade.rs"
-symbol = "reset_accepts"
-evidence = "direct_trade offer_item, offer_money and counter_offer, three missing opcode 288 replies each on modified 6f1ecce66. At 867dc2487 reset_accepts returns early. vmangos d9173eca TradeHandler.cpp 678 and 723, TradeData.cpp SetAccepted."
-
-[[known_gaps]]
-description = "The trade window can show more money than the offerer holds. vmangos ignores such an offer."
-path = "module/src/trade.rs"
-symbol = "apply_set_trade_gold"
-evidence = "Source comparison at 867dc2487, apply_set_trade_gold stores the amount before the Trade Commit checks funds. vmangos d9173eca TradeHandler.cpp 666-681."
-
-[[known_gaps]]
 description = "A traded item that moves intact receives a new GUID. vmangos moves the same item to the partner."
 path = "module/src/trade.rs"
 symbol = "run_trade_commit"
 evidence = "direct_trade complete, GUID mapping differs on fields 536 and 537 on modified 6f1ecce66. At 867dc2487 run_trade_commit reserves new GUIDs. vmangos d9173eca TradeHandler.cpp MoveItems and Player.cpp 10564 MoveItemToInventory."
-
-[[known_gaps]]
-description = "When the second Character accepts, the first misses TRADE_STATUS_TRADE_ACCEPT before TRADE_STATUS_TRADE_COMPLETE."
-path = "module/src/trade.rs"
-symbol = "apply_accept_trade"
-evidence = "direct_trade complete, missing opcode 288 on modified 6f1ecce66. At 867dc2487 the second accept goes straight to run_trade_commit. vmangos d9173eca TradeHandler.cpp 422 and 526-527."
-
-[[known_gaps]]
-description = "Accepting in the same clock second as a money offer can advance the trade. vmangos answers BACK_TO_TRADE because it measures the 200 ms delay in whole seconds."
-path = "module/src/trade.rs"
-symbol = "apply_accept_trade"
-evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:245-258,657-658,666-681 HandleAcceptTradeOpcode, HandleInitiateTradeOpcode and HandleSetTradeGoldOpcode."
-
-[[known_gaps]]
-description = "The first acceptance tells the partner TRADE_ACCEPT even after the two Characters move out of range. vmangos checks range on each acceptance and tells the acceptor the target is too far away."
-path = "module/src/trade.rs"
-symbol = "apply_accept_trade"
-evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:269-276 HandleAcceptTradeOpcode. LyraCore checks distance in run_trade_commit after both accept."
-
-[[known_gaps]]
-description = "A trade invitation to a Character who ignores the initiator is refused immediately. vmangos sends the invitation and reports IGNORE_YOU when the target sends CMSG_IGNORE_TRADE."
-path = "module/src/trade.rs"
-symbol = "initiate_verdict"
-evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:44-47 HandleIgnoreTradeOpcode and :567-664 HandleInitiateTradeOpcode."
-
-[[known_gaps]]
-description = "An invitation between otherwise eligible Characters 11 yards apart fails as too far away. LyraCore uses the 10-yard NPC interaction range and vmangos allows a center distance of 11.11 yards."
-path = "module/src/trade.rs"
-symbol = "player_interaction_gate"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L640-L644 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/ObjectDefines.h#L27"
-
-[[known_gaps]]
-description = "A Character already in a Trade Session who invites another eligible nearby Character receives BUSY. vmangos silently ignores another initiation by a Character who already has a trade."
-path = "module/src/trade.rs"
-symbol = "initiate_verdict"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L567-L571"
-
-[[known_gaps]]
-description = "Only the invited Character can open a pending trade, and repeating Begin after opening does nothing. vmangos sends OPEN_WINDOW to both Characters whenever either sends Begin with trade data."
-path = "module/src/trade.rs"
-symbol = "apply_begin_trade"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L542-L550"
-
-[[known_gaps]]
-description = "When a recipient has no room for a nonstackable item, LyraCore removes the Trade Session and offers. vmangos clears both accepts and leaves the offers available for another attempt."
-path = "module/src/trade.rs"
-symbol = "run_trade_commit"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 830-840 call remove_session on InventoryFull. TradeHandler.cpp 425-459 WorldSession::HandleAcceptTradeOpcode resets both accepts and returns before moving items."
-
-[[known_gaps]]
-description = "If an offerer spends the promised money before the second acceptance, LyraCore closes the trade for both Characters. vmangos tells the short Character and clears only that Character's acceptance, leaving the trade open."
-path = "module/src/trade.rs"
-symbol = "run_trade_commit"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 841-851 remove the session on GoldShort. TradeHandler.cpp 278-292 WorldSession::HandleAcceptTradeOpcode calls SetAccepted(false, true) only on the short side. TradeData.cpp 129-140 sends BACK_TO_TRADE to its partner."
-
-[[known_gaps]]
-description = "Clearing an already empty valid trade slot leaves the partner's acceptance intact. vmangos clears that acceptance and sends the partner BACK_TO_TRADE even when the slot was empty."
-path = "module/src/trade.rs"
-symbol = "apply_clear_trade_item"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 456-480 return when no row was removed. TradeHandler.cpp 729-746 WorldSession::HandleClearTradeItemOpcode calls his_trade->SetAccepted(false) before TradeData.cpp 69-75 SetItem checks for an unchanged slot."
-
-[[known_gaps]]
-description = "Repeating an unchanged affordable gold offer leaves the partner accepted. vmangos clears the partner's acceptance and refreshes both modification times before checking whether the amount changed."
-path = "module/src/trade.rs"
-symbol = "apply_set_trade_gold"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 484-501 return on current == copper. TradeHandler.cpp 666-682 WorldSession::HandleSetTradeGoldOpcode resets his_trade before TradeData.cpp 110-111 SetMoney returns."
-
-[[known_gaps]]
-description = "A trade that raises a normal Character's balance from 2147483646 to 2147483647 copper passes the money check. vmangos sends TRADE_CANCELED to the acceptor and stops before transfer."
-path = "module/src/trade.rs"
-symbol = "gold_after"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 595-612 accept any final u32 balance. TradeHandler.cpp 294-301 WorldSession::HandleAcceptTradeOpcode checks both GetMaxMoney values. Player.cpp 14201-14207 and Player.h 656 set the ordinary cap to 0x7FFFFFFF minus one."
 
 [[known_gaps]]
 description = "A trade invitation can open between otherwise eligible Characters when either Account would be trial-restricted. vmangos answers the inviter with TRADE_STATUS_TRIAL_ACCOUNT."
@@ -179,3 +87,9 @@ description = "A mutually accepted Trade leaves no dedicated two-party transacti
 path = "module/src/trade.rs"
 symbol = "run_trade_commit"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 623-651 and 786-918 commit or refuse and publish trade events without an offer audit record. Handlers/TradeHandler.cpp:330-345 calls Objects/TradeData.cpp:48-62 FillTransactionLog for both sides. World.cpp:3151-3178 World::LogTransaction writes logs_transactions when configured."
+
+[[known_gaps]]
+description = "On insufficient funds or inventory space the server preserves the session, but the codec sends a CloseWindow error where vmangos sends a notification."
+path = "crates/lyracore-protocol/src/codec/trade.rs"
+symbol = "build_trade_event"
+evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:278-292,431-454 HandleAcceptTradeOpcode sends LANG_NOT_ENOUGH_GOLD or the two free slot notifications."

@@ -5,8 +5,7 @@ use lyracore_shared::trade::event_kind;
 use crate::world::Position;
 
 use crate::{
-    game_character_contact, game_faction_template, game_item_instance, game_item_template,
-    game_world_entity, WorldEntity,
+    game_faction_template, game_item_instance, game_item_template, game_world_entity, WorldEntity,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +23,8 @@ pub(crate) enum PlayerInteractionDenied {
     DifferentPartition,
     OutOfRange,
 }
+
+const TRADE_DISTANCE: f32 = 11.11;
 
 fn player_interaction_gate(
     actor: &WorldEntity,
@@ -66,9 +67,7 @@ fn player_interaction_gate(
     if logging_out(target.guid) {
         return Err(PlayerInteractionDenied::TargetLogout);
     }
-    if position_of(actor).dist_sq(&position_of(target))
-        > crate::npc_interaction::INTERACTION_RANGE_SQ
-    {
+    if position_of(actor).dist_sq(&position_of(target)) > TRADE_DISTANCE * TRADE_DISTANCE {
         return Err(PlayerInteractionDenied::OutOfRange);
     }
     Ok(())
@@ -89,6 +88,10 @@ pub struct TradeSession {
     pub initiator_gold: u32,
     pub target_gold: u32,
     pub created_at: Timestamp,
+    #[default(0u64)]
+    pub initiator_accept_after: u64,
+    #[default(0u64)]
+    pub target_accept_after: u64,
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_trade_session(ctx, character_guid) {
@@ -213,26 +216,25 @@ pub(crate) fn gate_refusal_kind(denied: PlayerInteractionDenied) -> u8 {
     }
 }
 
-pub(crate) fn initiate_verdict(
+fn initiate_verdict(
     gate: Result<(), PlayerInteractionDenied>,
-    target_ignores_initiator: bool,
     friendly: bool,
-    initiator_busy: bool,
     target_busy: bool,
 ) -> Result<(), u8> {
-    if let Err(denied) = gate {
-        return Err(gate_refusal_kind(denied));
+    use PlayerInteractionDenied as D;
+    match gate {
+        Err(
+            denied @ (D::ActorDead
+            | D::ActorStunned
+            | D::ActorLogout
+            | D::ActorFlying
+            | D::NoTarget
+            | D::TargetNotPlayer),
+        ) => Err(gate_refusal_kind(denied)),
+        _ if target_busy => Err(event_kind::BUSY),
+        Ok(()) | Err(D::OutOfRange) if !friendly => Err(event_kind::WRONG_FACTION),
+        result => result.map_err(gate_refusal_kind),
     }
-    if target_ignores_initiator {
-        return Err(event_kind::IGNORE_YOU);
-    }
-    if !friendly {
-        return Err(event_kind::WRONG_FACTION);
-    }
-    if initiator_busy || target_busy {
-        return Err(event_kind::BUSY);
-    }
-    Ok(())
 }
 
 pub(crate) fn apply_initiate_trade(
@@ -240,18 +242,14 @@ pub(crate) fn apply_initiate_trade(
     actor: WorldEntity,
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    let target = crate::helpers::acting_entity_by_guid(ctx, target_guid)
-        .filter(|target| target.guid != actor.guid);
+    if session_involving(ctx, actor.guid).is_some() {
+        return Ok(());
+    }
+    let target = crate::helpers::acting_entity_by_guid(ctx, target_guid);
     let friendly = ctx.db.game_faction_template().count() == 0
         || target.as_ref().is_none_or(|t| {
             crate::faction::is_friendly(ctx, actor.faction_template, t.faction_template)
         });
-    let target_ignores_initiator = ctx
-        .db
-        .game_character_contact()
-        .by_owner()
-        .filter(&target_guid)
-        .any(|c| c.is_ignore && c.target_guid == actor.guid);
     let verdict = initiate_verdict(
         player_interaction_gate(
             &actor,
@@ -262,10 +260,8 @@ pub(crate) fn apply_initiate_trade(
             |guid| crate::spell::is_stunned(ctx, guid),
             |guid| crate::native::logout::is_logging_out(ctx, guid),
         ),
-        target_ignores_initiator,
         friendly,
-        session_involving(ctx, actor.guid).is_some(),
-        session_involving(ctx, target_guid).is_some(),
+        actor.guid == target_guid || session_involving(ctx, target_guid).is_some(),
     );
     match verdict {
         Err(kind) => push_trade_event(ctx, actor.guid, kind, target_guid),
@@ -280,6 +276,8 @@ pub(crate) fn apply_initiate_trade(
                 initiator_gold: 0,
                 target_gold: 0,
                 created_at: crate::time::now(ctx),
+                initiator_accept_after: 0,
+                target_accept_after: 0,
             });
             push_trade_event(ctx, target_guid, event_kind::BEGIN_TRADE, actor.guid);
         }
@@ -315,7 +313,12 @@ fn touch_session(ctx: &ReducerContext, mut session: TradeSession) -> TradeSessio
     ctx.db.game_trade_session().id().update(session)
 }
 
-fn push_offer_events(ctx: &ReducerContext, session: &TradeSession, offerer_guid: u64) {
+fn push_offer_events(
+    ctx: &ReducerContext,
+    session: &TradeSession,
+    offerer_guid: u64,
+    refresh_owner: bool,
+) {
     let slots = ctx.db.game_trade_slot();
     let mut views = Vec::new();
     for row in slots.by_session().filter(&session.id).collect::<Vec<_>>() {
@@ -356,13 +359,16 @@ fn push_offer_events(ctx: &ReducerContext, session: &TradeSession, offerer_guid:
     } else {
         session.initiator_guid
     };
-    push_trade_event_payload(
-        ctx,
-        offerer_guid,
-        event_kind::OFFER_SELF,
-        partner,
-        payload.clone(),
-    );
+    // External item writes also refresh the owner's window, since they did not edit the offer.
+    if refresh_owner {
+        push_trade_event_payload(
+            ctx,
+            offerer_guid,
+            event_kind::OFFER_SELF,
+            partner,
+            payload.clone(),
+        );
+    }
     push_trade_event_payload(
         ctx,
         partner,
@@ -373,12 +379,8 @@ fn push_offer_events(ctx: &ReducerContext, session: &TradeSession, offerer_guid:
 }
 
 fn reset_accepts(ctx: &ReducerContext, mut session: TradeSession) -> TradeSession {
-    if !mutation_clears_accepts(session.initiator_accepted, session.target_accepted) {
-        return session;
-    }
     session.initiator_accepted = false;
     session.target_accepted = false;
-    let session = ctx.db.game_trade_session().id().update(session);
     push_trade_event(
         ctx,
         session.initiator_guid,
@@ -394,11 +396,37 @@ fn reset_accepts(ctx: &ReducerContext, mut session: TradeSession) -> TradeSessio
     session
 }
 
+// The 200 ms guard in HandleAcceptTradeOpcode measures elapsed time in whole seconds.
+fn delay_accepts(ctx: &ReducerContext, session: &mut TradeSession) {
+    session.initiator_accept_after = crate::time::now_secs(ctx) + 1;
+    session.target_accept_after = session.initiator_accept_after;
+}
+
+// TradeHandler resets the partner before TradeData checks whether the offer changed.
+fn edit_offer(ctx: &ReducerContext, mut session: TradeSession, owner: u64, changed: bool) {
+    let partner = if owner == session.initiator_guid {
+        session.target_accepted = false;
+        session.target_guid
+    } else {
+        session.initiator_accepted = false;
+        session.initiator_guid
+    };
+    push_trade_event(ctx, partner, event_kind::BACK_TO_TRADE, owner);
+    delay_accepts(ctx, &mut session);
+    if changed {
+        session = reset_accepts(ctx, session);
+    }
+    let session = touch_session(ctx, session);
+    if changed {
+        push_offer_events(ctx, &session, owner, false);
+    }
+}
+
 fn refresh_offer(ctx: &ReducerContext, owner_guid: u64) {
-    if let Some(session) = session_involving(ctx, owner_guid).filter(|session| session.open) {
+    if let Some(session) = session_involving(ctx, owner_guid) {
         let session = reset_accepts(ctx, session);
         let session = touch_session(ctx, session);
-        push_offer_events(ctx, &session, owner_guid);
+        push_offer_events(ctx, &session, owner_guid, true);
     }
 }
 
@@ -433,7 +461,7 @@ pub(crate) fn apply_set_trade_item(
     trade_slot: u8,
     inv_slot: u8,
 ) -> Result<(), crate::Refusal> {
-    let Some(session) = session_involving(ctx, actor.guid).filter(|s| s.open) else {
+    let Some(session) = session_involving(ctx, actor.guid) else {
         return Ok(());
     };
     let trade_slot_valid = trade_slot <= WILL_NOT_BE_TRADED_SLOT;
@@ -469,9 +497,7 @@ pub(crate) fn apply_set_trade_item(
         trade_slot,
         item_guid: inst.guid,
     });
-    let session = reset_accepts(ctx, session);
-    let session = touch_session(ctx, session);
-    push_offer_events(ctx, &session, actor.guid);
+    edit_offer(ctx, session, actor.guid, true);
     Ok(())
 }
 
@@ -480,11 +506,11 @@ pub(crate) fn apply_clear_trade_item(
     actor: WorldEntity,
     trade_slot: u8,
 ) -> Result<(), crate::Refusal> {
-    let Some(session) = session_involving(ctx, actor.guid).filter(|s| s.open) else {
+    let Some(session) = session_involving(ctx, actor.guid) else {
         return Ok(());
     };
     if trade_slot > WILL_NOT_BE_TRADED_SLOT {
-        return Err(format!("bad trade slot {trade_slot}").into());
+        return Ok(());
     }
     let slots = ctx.db.game_trade_slot();
     let mut removed = false;
@@ -494,12 +520,7 @@ pub(crate) fn apply_clear_trade_item(
             removed = true;
         }
     }
-    if !removed {
-        return Ok(());
-    }
-    let session = reset_accepts(ctx, session);
-    let session = touch_session(ctx, session);
-    push_offer_events(ctx, &session, actor.guid);
+    edit_offer(ctx, session, actor.guid, removed);
     Ok(())
 }
 
@@ -508,25 +529,20 @@ pub(crate) fn apply_set_trade_gold(
     actor: WorldEntity,
     copper: u32,
 ) -> Result<(), crate::Refusal> {
-    let Some(mut session) = session_involving(ctx, actor.guid).filter(|s| s.open) else {
+    let Some(mut session) = session_involving(ctx, actor.guid) else {
         return Ok(());
     };
+    if copper > actor.money {
+        return Ok(());
+    }
     let current = if actor.guid == session.initiator_guid {
-        session.initiator_gold
+        &mut session.initiator_gold
     } else {
-        session.target_gold
+        &mut session.target_gold
     };
-    if current == copper {
-        return Ok(());
-    }
-    if actor.guid == session.initiator_guid {
-        session.initiator_gold = copper;
-    } else {
-        session.target_gold = copper;
-    }
-    let session = reset_accepts(ctx, session);
-    let session = touch_session(ctx, session);
-    push_offer_events(ctx, &session, actor.guid);
+    let changed = *current != copper;
+    *current = copper;
+    edit_offer(ctx, session, actor.guid, changed);
     Ok(())
 }
 
@@ -534,19 +550,12 @@ pub(crate) fn apply_begin_trade(
     ctx: &ReducerContext,
     actor: WorldEntity,
 ) -> Result<(), crate::Refusal> {
-    let sessions = ctx.db.game_trade_session();
-    let Some(mut session) = sessions
-        .by_target()
-        .filter(&actor.guid)
-        .next()
-        .filter(|s| !s.open)
-    else {
+    let Some(mut session) = session_involving(ctx, actor.guid) else {
         return Ok(());
     };
     session.open = true;
-    session.created_at = crate::time::now(ctx);
     let (initiator, target) = (session.initiator_guid, session.target_guid);
-    sessions.id().update(session);
+    touch_session(ctx, session);
     push_trade_event(ctx, initiator, event_kind::OPEN_WINDOW, target);
     push_trade_event(ctx, target, event_kind::OPEN_WINDOW, initiator);
     Ok(())
@@ -582,82 +591,97 @@ pub(crate) fn apply_ignore_trade(
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CommitSide {
-    pub guid: u64,
-    pub gold_offered: u32,
-    pub gold_balance: u32,
-    /// Whether this side can store what the other offers.
-    pub has_room: bool,
+const MAX_MONEY: u32 = 0x7fff_fffe;
+
+fn gold_after(balance: u32, outgoing: u32, incoming: u32) -> Option<u32> {
+    balance
+        .checked_sub(outgoing)?
+        .checked_add(incoming)
+        .filter(|&sum| sum <= MAX_MONEY)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CommitRefusal {
-    GoldShort { side: u64 },
-    GoldOverflow { side: u64 },
+#[derive(Debug)]
+enum CommitRefusal {
     InventoryFull { side: u64 },
     OfferGone { side: u64, item_guid: u64 },
-}
-
-pub(crate) fn gold_after(balance: u32, outgoing: u32, incoming: u32) -> Option<u32> {
-    if outgoing > balance {
-        return None;
-    }
-    u32::try_from(balance as u64 - outgoing as u64 + incoming as u64).ok()
-}
-
-pub(crate) fn commit_verdict(a: &CommitSide, b: &CommitSide) -> Result<(), CommitRefusal> {
-    for side in [a, b] {
-        if side.gold_offered > side.gold_balance {
-            return Err(CommitRefusal::GoldShort { side: side.guid });
-        }
-    }
-    for (side, other) in [(a, b), (b, a)] {
-        if gold_after(side.gold_balance, side.gold_offered, other.gold_offered).is_none() {
-            return Err(CommitRefusal::GoldOverflow { side: side.guid });
-        }
-        if !side.has_room {
-            return Err(CommitRefusal::InventoryFull { side: side.guid });
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn mutation_clears_accepts(initiator_accepted: bool, target_accepted: bool) -> bool {
-    initiator_accepted || target_accepted
 }
 
 pub(crate) fn apply_accept_trade(
     ctx: &ReducerContext,
     actor: WorldEntity,
 ) -> Result<(), crate::Refusal> {
-    let Some(mut session) = session_involving(ctx, actor.guid).filter(|s| s.open) else {
+    let Some(mut session) = session_involving(ctx, actor.guid) else {
         return Ok(());
     };
-    let i_am_initiator = actor.guid == session.initiator_guid;
-    if i_am_initiator {
+    let initiator = actor.guid == session.initiator_guid;
+    let (partner_guid, mine, theirs, accept_after) = if initiator {
+        (
+            session.target_guid,
+            session.initiator_gold,
+            session.target_gold,
+            &mut session.initiator_accept_after,
+        )
+    } else {
+        (
+            session.initiator_guid,
+            session.target_gold,
+            session.initiator_gold,
+            &mut session.target_accept_after,
+        )
+    };
+    let now = crate::time::now_secs(ctx);
+    if now < *accept_after {
+        push_trade_event(ctx, actor.guid, event_kind::BACK_TO_TRADE, partner_guid);
+        return Ok(());
+    }
+    *accept_after = now + 1;
+    if initiator {
         session.initiator_accepted = true;
     } else {
         session.target_accepted = true;
     }
-    let partner = if i_am_initiator {
-        session.target_guid
-    } else {
-        session.initiator_guid
-    };
-    // vmangos HandleAcceptTradeOpcode keeps the accept, answers only the accepting player and
-    // leaves the trade open.
-    if offers_untradeable(ctx, &session) {
+    // The reference keeps the accept on range, cap and tradeability refusals.
+    let partner = crate::helpers::acting_entity_by_guid(ctx, partner_guid);
+    if let Err(denied) = player_interaction_gate(
+        &actor,
+        partner.as_ref(),
+        |unit| crate::world::position(ctx, unit),
+        |unit| crate::taxi::is_in_flight(ctx, unit.guid),
+        |_| false,
+        |_| false,
+    ) {
         touch_session(ctx, session);
-        push_trade_event(ctx, actor.guid, event_kind::TRADE_CANCELED, partner);
+        push_trade_event(ctx, actor.guid, gate_refusal_kind(denied), partner_guid);
         return Ok(());
     }
-    if session.initiator_accepted && session.target_accepted {
-        return Ok(run_trade_commit(ctx, session, &actor)?);
+    let partner = partner.expect("gate passed, partner present");
+    for (side, offered, other) in [(&actor, mine, partner.guid), (&partner, theirs, actor.guid)] {
+        if offered > side.money {
+            if side.guid == session.initiator_guid {
+                session.initiator_accepted = false;
+            } else {
+                session.target_accepted = false;
+            }
+            touch_session(ctx, session);
+            push_trade_event(ctx, side.guid, event_kind::GOLD_FAIL_SELF, other);
+            push_trade_event(ctx, other, event_kind::BACK_TO_TRADE, side.guid);
+            return Ok(());
+        }
     }
-    let me = actor.guid;
-    touch_session(ctx, session);
-    push_trade_event(ctx, partner, event_kind::TRADE_ACCEPT, me);
+    if gold_after(actor.money, mine, theirs).is_none()
+        || gold_after(partner.money, theirs, mine).is_none()
+        || offers_untradeable(ctx, &session)
+    {
+        touch_session(ctx, session);
+        push_trade_event(ctx, actor.guid, event_kind::TRADE_CANCELED, partner.guid);
+        return Ok(());
+    }
+    push_trade_event(ctx, partner.guid, event_kind::TRADE_ACCEPT, actor.guid);
+    if session.initiator_accepted && session.target_accepted {
+        run_trade_commit(ctx, session, &actor, &partner, mine, theirs)?;
+    } else {
+        touch_session(ctx, session);
+    }
     Ok(())
 }
 
@@ -675,7 +699,7 @@ pub(crate) fn apply_unaccept_trade(
     ctx: &ReducerContext,
     actor: WorldEntity,
 ) -> Result<(), crate::Refusal> {
-    let Some(mut session) = session_involving(ctx, actor.guid).filter(|s| s.open) else {
+    let Some(mut session) = session_involving(ctx, actor.guid) else {
         return Ok(());
     };
     // Clear even after rollback because the client can still believe it accepted.
@@ -731,25 +755,6 @@ fn offer_to_commit(
     Ok(items)
 }
 
-fn commit_side(
-    ctx: &ReducerContext,
-    session: &TradeSession,
-    entity: &WorldEntity,
-    offered: &[crate::ItemInstance],
-    incoming: &[crate::ItemInstance],
-) -> CommitSide {
-    CommitSide {
-        guid: entity.guid,
-        gold_offered: if entity.guid == session.initiator_guid {
-            session.initiator_gold
-        } else {
-            session.target_gold
-        },
-        gold_balance: entity.money,
-        has_room: crate::items::can_receive(ctx, entity.guid, offered, incoming),
-    }
-}
-
 struct Leaving {
     spent_charges: u32,
     enchantment: Option<crate::items::temporary_enchantment::PausedEnchantment>,
@@ -794,38 +799,21 @@ fn run_trade_commit(
     ctx: &ReducerContext,
     session: TradeSession,
     acceptor: &WorldEntity,
+    partner: &WorldEntity,
+    mine: u32,
+    theirs: u32,
 ) -> Result<(), String> {
-    let partner_guid = if acceptor.guid == session.initiator_guid {
-        session.target_guid
-    } else {
-        session.initiator_guid
-    };
-    let partner = crate::helpers::acting_entity_by_guid(ctx, partner_guid);
-    if let Err(denied) = player_interaction_gate(
-        acceptor,
-        partner.as_ref(),
-        |unit| crate::world::position(ctx, unit),
-        |unit| crate::taxi::is_in_flight(ctx, unit.guid),
-        // Stun and logout only block invitations.
-        |_| false,
-        |_| false,
-    ) {
-        push_trade_event(ctx, acceptor.guid, gate_refusal_kind(denied), partner_guid);
-        let session = reset_accepts(ctx, session);
-        touch_session(ctx, session);
-        return Ok(());
-    }
-    let partner = partner.expect("gate passed, partner present");
-
     let verdict = offer_to_commit(ctx, &session, acceptor.guid).and_then(|acceptor_items| {
         let partner_items = offer_to_commit(ctx, &session, partner.guid)?;
-        let acceptor_side = commit_side(ctx, &session, acceptor, &acceptor_items, &partner_items);
-        let partner_side = commit_side(ctx, &session, &partner, &partner_items, &acceptor_items);
-        commit_verdict(&acceptor_side, &partner_side)?;
-        Ok((
-            (acceptor_side, acceptor_items),
-            (partner_side, partner_items),
-        ))
+        for (side, outgoing, incoming) in [
+            (acceptor.guid, &acceptor_items, &partner_items),
+            (partner.guid, &partner_items, &acceptor_items),
+        ] {
+            if !crate::items::can_receive(ctx, side, outgoing, incoming) {
+                return Err(CommitRefusal::InventoryFull { side });
+            }
+        }
+        Ok((acceptor_items, partner_items))
     });
     match verdict {
         Err(CommitRefusal::OfferGone { side, item_guid }) => {
@@ -838,7 +826,6 @@ fn run_trade_commit(
             Ok(())
         }
         Err(CommitRefusal::InventoryFull { side }) => {
-            remove_session(ctx, &session);
             let (full, other) = if side == acceptor.guid {
                 (acceptor.guid, partner.guid)
             } else {
@@ -846,20 +833,12 @@ fn run_trade_commit(
             };
             push_trade_event(ctx, full, event_kind::INV_FULL_SELF, other);
             push_trade_event(ctx, other, event_kind::INV_FULL_PARTNER, full);
+            let mut session = reset_accepts(ctx, session);
+            delay_accepts(ctx, &mut session);
+            touch_session(ctx, session);
             Ok(())
         }
-        Err(CommitRefusal::GoldShort { side }) | Err(CommitRefusal::GoldOverflow { side }) => {
-            remove_session(ctx, &session);
-            let (failed, other) = if side == acceptor.guid {
-                (acceptor.guid, partner.guid)
-            } else {
-                (partner.guid, acceptor.guid)
-            };
-            push_trade_event(ctx, failed, event_kind::GOLD_FAIL_SELF, other);
-            push_trade_event(ctx, other, event_kind::GOLD_FAIL_PARTNER, failed);
-            Ok(())
-        }
-        Ok(((acceptor_side, acceptor_items), (partner_side, partner_items))) => {
+        Ok((acceptor_items, partner_items)) => {
             // Reserve incoming GUIDs before removing outgoing rows so identities cannot be reused.
             let mut partner_guids =
                 crate::items::allocate_item_guids(ctx, acceptor_items.len() + partner_items.len())?;
@@ -887,7 +866,7 @@ fn run_trade_commit(
                 .zip(partner_guids)
                 .zip(acceptor_leaving)
             {
-                deliver_item(ctx, &partner, inst, guid, leaving)?;
+                deliver_item(ctx, partner, inst, guid, leaving)?;
             }
             for ((inst, guid), leaving) in partner_items
                 .iter()
@@ -901,23 +880,15 @@ fn run_trade_commit(
                 .guid()
                 .find(acceptor.guid)
                 .ok_or("trade commit: acceptor vanished mid-transaction")?;
-            acceptor_row.money = gold_after(
-                acceptor_row.money,
-                acceptor_side.gold_offered,
-                partner_side.gold_offered,
-            )
-            .ok_or("trade commit: gold arithmetic refused")?;
+            acceptor_row.money = gold_after(acceptor_row.money, mine, theirs)
+                .ok_or("trade commit: gold arithmetic refused")?;
             acceptor_row.update(ctx);
             let mut partner_row = entities
                 .guid()
                 .find(partner.guid)
                 .ok_or("trade commit: partner vanished mid-transaction")?;
-            partner_row.money = gold_after(
-                partner_row.money,
-                partner_side.gold_offered,
-                acceptor_side.gold_offered,
-            )
-            .ok_or("trade commit: gold arithmetic refused")?;
+            partner_row.money = gold_after(partner_row.money, theirs, mine)
+                .ok_or("trade commit: gold arithmetic refused")?;
             partner_row.update(ctx);
 
             push_trade_event(ctx, acceptor.guid, event_kind::TRADE_COMPLETE, partner.guid);
@@ -1083,9 +1054,9 @@ mod tests {
             Err(PlayerInteractionDenied::DifferentPartition)
         );
 
-        let at_boundary = player_at(2, crate::npc_interaction::INTERACTION_RANGE_SQ.sqrt());
+        let at_boundary = player_at(2, TRADE_DISTANCE);
         assert_eq!(gate(&actor, Some(&at_boundary)), Ok(()));
-        let mut past_boundary = player_at(2, crate::npc_interaction::INTERACTION_RANGE_SQ.sqrt());
+        let mut past_boundary = player_at(2, TRADE_DISTANCE);
         past_boundary.z = 1.0;
         assert_eq!(
             gate(&actor, Some(&past_boundary)),
@@ -1094,62 +1065,12 @@ mod tests {
     }
 
     #[test]
-    fn gold_after_refuses_underflow_and_the_u32_cap_exactly() {
-        assert_eq!(gold_after(100, 30, 5), Some(75));
-        assert_eq!(gold_after(100, 100, 0), Some(0), "empty the purse exactly");
-        assert_eq!(gold_after(100, 101, 0), None, "offering more than held");
-        assert_eq!(
-            gold_after(u32::MAX - 10, 0, 10),
-            Some(u32::MAX),
-            "landing exactly on the cap is legal"
-        );
-        assert_eq!(
-            gold_after(u32::MAX - 10, 0, 11),
-            None,
-            "one past the cap refuses"
-        );
-        assert_eq!(
-            gold_after(u32::MAX, u32::MAX, u32::MAX),
-            Some(u32::MAX),
-            "full swap at the cap stays in range"
-        );
-    }
-
-    #[test]
-    fn commit_verdict_names_the_refusing_side_for_each_floor_check() {
-        let side = |guid, gold_offered, gold_balance, has_room| CommitSide {
-            guid,
-            gold_offered,
-            gold_balance,
-            has_room,
-        };
-
-        let a = side(1, 50, 100, true);
-        let b = side(2, 0, 20, true);
-        assert_eq!(commit_verdict(&a, &b), Ok(()));
-
-        assert_eq!(
-            commit_verdict(&side(1, 101, 100, true), &b),
-            Err(CommitRefusal::GoldShort { side: 1 })
-        );
-        assert_eq!(
-            commit_verdict(&a, &side(2, 21, 20, true)),
-            Err(CommitRefusal::GoldShort { side: 2 })
-        );
-
-        assert_eq!(
-            commit_verdict(&side(1, 50, 100, true), &side(2, 0, u32::MAX - 49, true)),
-            Err(CommitRefusal::GoldOverflow { side: 2 })
-        );
-
-        assert_eq!(
-            commit_verdict(&side(1, 0, 0, false), &side(2, 0, 0, true)),
-            Err(CommitRefusal::InventoryFull { side: 1 })
-        );
-        assert_eq!(
-            commit_verdict(&a, &side(2, 0, 20, false)),
-            Err(CommitRefusal::InventoryFull { side: 2 })
-        );
+    fn gold_after_checks_the_net_balance_against_the_player_cap() {
+        assert_eq!(gold_after(100, 101, 100), None);
+        assert_eq!(gold_after(MAX_MONEY - 1, 0, 1), Some(MAX_MONEY));
+        assert_eq!(gold_after(MAX_MONEY, 0, 1), None);
+        assert_eq!(gold_after(MAX_MONEY, 10, 10), Some(MAX_MONEY));
+        assert_eq!(gold_after(u32::MAX, 0, 1), None);
     }
 
     #[test]
@@ -1197,64 +1118,30 @@ mod tests {
     #[test]
     fn initiate_verdict_names_each_refusal_and_holds_the_check_order() {
         use PlayerInteractionDenied as D;
-        let ok: Result<(), D> = Ok(());
-
-        assert_eq!(initiate_verdict(ok, false, true, false, false), Ok(()));
-
+        assert_eq!(initiate_verdict(Ok(()), true, false), Ok(()));
         assert_eq!(
-            initiate_verdict(Err(D::ActorDead), false, true, false, false),
+            initiate_verdict(Err(D::ActorDead), false, true),
             Err(event_kind::YOU_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::NoTarget), false, true, false, false),
+            initiate_verdict(Err(D::NoTarget), false, true),
             Err(event_kind::NO_TARGET)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetNotPlayer), false, true, false, false),
-            Err(event_kind::NO_TARGET)
+            initiate_verdict(Err(D::TargetDead), false, true),
+            Err(event_kind::BUSY)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetDead), false, true, false, false),
+            initiate_verdict(Err(D::TargetDead), false, false),
             Err(event_kind::TARGET_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::DifferentPartition), false, true, false, false),
-            Err(event_kind::TARGET_TO_FAR)
-        );
-        assert_eq!(
-            initiate_verdict(Err(D::OutOfRange), false, true, false, false),
-            Err(event_kind::TARGET_TO_FAR)
-        );
-
-        assert_eq!(
-            initiate_verdict(ok, true, true, false, false),
-            Err(event_kind::IGNORE_YOU)
-        );
-
-        assert_eq!(
-            initiate_verdict(ok, false, false, false, false),
+            initiate_verdict(Err(D::OutOfRange), false, false),
             Err(event_kind::WRONG_FACTION)
         );
         assert_eq!(
-            initiate_verdict(ok, false, true, true, false),
-            Err(event_kind::BUSY)
-        );
-        assert_eq!(
-            initiate_verdict(ok, false, true, false, true),
-            Err(event_kind::BUSY)
-        );
-
-        assert_eq!(
-            initiate_verdict(Err(D::ActorDead), true, false, true, true),
-            Err(event_kind::YOU_DEAD)
-        );
-        assert_eq!(
-            initiate_verdict(ok, true, false, true, true),
-            Err(event_kind::IGNORE_YOU)
-        );
-        assert_eq!(
-            initiate_verdict(ok, false, false, true, true),
-            Err(event_kind::WRONG_FACTION)
+            initiate_verdict(Err(D::OutOfRange), true, false),
+            Err(event_kind::TARGET_TO_FAR)
         );
     }
 }

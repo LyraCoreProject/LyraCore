@@ -769,6 +769,7 @@ fn review_purchase_into_an_offered_stack_updates_the_offer_and_clears_acceptance
     shard.assert_call("gw_initiate_trade", &[&actor, &other]);
     shard.assert_call("gw_begin_trade", &[&partner]);
     shard.assert_call("gw_set_trade_item", &[&actor, "0", "30"]);
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
     shard.assert_call("gw_accept_trade", &[&actor]);
     assert_eq!(
         shard.query_rows("SELECT initiator_accepted FROM game_trade_session")[0]

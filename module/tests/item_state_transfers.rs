@@ -196,6 +196,7 @@ fn an_opened_item_can_be_neither_offered_nor_traded_at_accept() {
     );
     f.open(&offered);
 
+    support::expire_trade_delay(&f.shard);
     f.shard.assert_call("gw_accept_trade", &[ACTOR]);
     assert_eq!(
         (f.canceled("1"), f.canceled(&f.other)),
@@ -291,6 +292,7 @@ fn a_traded_item_keeps_its_spent_charges_under_its_new_guid() {
     f.shard.assert_call("gw_begin_trade", &[&partner]);
     f.shard
         .assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
+    support::expire_trade_delay(&f.shard);
     f.shard.assert_call("gw_accept_trade", &[ACTOR]);
     f.shard.assert_call("gw_accept_trade", &[&partner]);
 
@@ -508,6 +510,7 @@ fn a_traded_gift_stays_wrapped_under_its_new_guid() {
     f.shard.assert_call("gw_begin_trade", &[&partner]);
     f.shard
         .assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
+    support::expire_trade_delay(&f.shard);
     f.shard.assert_call("gw_accept_trade", &[ACTOR]);
     f.shard.assert_call("gw_accept_trade", &[&partner]);
 

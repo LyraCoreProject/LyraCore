@@ -277,6 +277,7 @@ fn a_commit_whose_offered_item_is_gone_or_reowned_cancels_and_moves_no_gold() {
     for (round, removal) in removals.iter().enumerate() {
         let item = f.grant_at(FIXTURE_JERKY, 23);
         f.offer_for_gold(23);
+        support::expire_trade_delay(&f.shard);
         f.shard.assert_call("gw_accept_trade", &[ACTOR]);
         f.shard.assert_sql(&removal.replace("{item}", &item));
 
@@ -328,6 +329,7 @@ impl Fixture {
         assert_eq!(stacks.len(), 1, "the jerky is one stack: {stacks:?}");
         let slot: u8 = support::number(&stacks[0], "slot");
         self.offer_for_gold(slot);
+        support::expire_trade_delay(&self.shard);
         self.shard.assert_call("gw_accept_trade", &[ACTOR]);
         assert_eq!(self.accepts(), (true, false));
         slot

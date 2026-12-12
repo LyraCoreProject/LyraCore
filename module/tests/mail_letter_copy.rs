@@ -249,6 +249,7 @@ fn a_traded_plain_letter_keeps_its_text() {
     shard.assert_call("gw_initiate_trade", &[&actor(1), &partner.to_string()]);
     shard.assert_call("gw_begin_trade", &[&actor(partner)]);
     shard.assert_call("gw_set_trade_item", &[&actor(1), "0", &letter_slot]);
+    support::expire_trade_delay(&shard);
     shard.assert_call("gw_accept_trade", &[&actor(1)]);
     shard.assert_call("gw_accept_trade", &[&actor(partner)]);
 

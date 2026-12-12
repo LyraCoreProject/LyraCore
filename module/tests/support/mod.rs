@@ -11,6 +11,13 @@ pub use lyracore_test_support::*;
 use serde_json::json;
 use wire_client::decode;
 
+/// Skip the trade delay without advancing unrelated timers in inventory and cast fixtures.
+pub fn expire_trade_delay(shard: &Standalone) {
+    shard.assert_sql(
+        "UPDATE game_trade_session SET initiator_accept_after = 0, target_accept_after = 0",
+    );
+}
+
 pub const LEG_YD: f32 = 20.0;
 
 /// The SATS JSON identity of `database`; `st_module` stores it as a u256 that SQL prints in decimal.

@@ -115,6 +115,7 @@ fn trade_remints_for_each_recipient_before_deleting_outgoing_items() {
     shard.assert_call("gw_begin_trade", &[second]);
     shard.assert_call("gw_set_trade_item", &[first, "0", "23"]);
     shard.assert_call("gw_set_trade_item", &[second, "0", "23"]);
+    support::expire_trade_delay(&shard);
     shard.assert_call("gw_accept_trade", &[first]);
     let items_before = shard.query_rows("SELECT * FROM game_item_instance");
     let session_before = shard.query_rows("SELECT * FROM game_trade_session");
