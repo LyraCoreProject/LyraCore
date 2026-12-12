@@ -14,12 +14,12 @@ files, and players connect with an unmodified client.
 ### Requirements
 - A World of Warcraft 1.12.1 client, build 5875. None is distributed here.
 - [Rust](https://rust-lang.org/tools/install/) through rustup. `rust-toolchain.toml` pins 1.97.1, and rustup installs it on the first `cargo` call.
-- The SpacetimeDB CLI, exactly version 2.14.0. `module/Cargo.toml` pins it, and `lyracore preflight` refuses any other version. `install.sh` offers to install it.
+- The SpacetimeDB CLI, exactly version 2.14.0. `module/Cargo.toml` pins it, and `lyracore preflight` refuses any other version. `install.sh --source` offers to install it.
 - A Linux or macOS machine or container. On Windows, use WSL2 with Ubuntu; see [`docs/windows.md`](docs/windows.md).
 
 ### Installing
 ```bash
-curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh
+curl -sSfL https://raw.githubusercontent.com/LyraCoreProject/LyraCore/main/install.sh | sh -s -- --source
 cd LyraCore
 ```
 The script puts the LyraCore folder in your current directory and a launcher for the

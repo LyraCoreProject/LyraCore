@@ -82,7 +82,7 @@ class InstallerPrerequisiteTests(unittest.TestCase):
             for name in ("sed", "head"):
                 (tools / name).symlink_to(shutil.which(name))
             result = subprocess.run(
-                ["/bin/sh", str(INSTALLER), "--yes"],
+                ["/bin/sh", str(INSTALLER), "--source", "--yes"],
                 cwd=root,
                 env={**os.environ, "HOME": str(home), "PATH": str(tools)},
                 text=True,
@@ -141,6 +141,125 @@ class InstallerPrerequisiteTests(unittest.TestCase):
                 self.assertIn("missing prerequisite(s): python3", result.stderr)
                 self.assertIn(install, result.stderr)
                 self.assertNotIn("TEST: clone reached", result.stdout)
+
+
+
+VERSION = "0.1.0-alpha.1"
+ARCHIVE = f"lyracore-{VERSION}-linux-x86_64"
+
+
+class ReleaseInstallTests(unittest.TestCase):
+    """`install.sh` without --source: the Official Release, with no toolchain."""
+
+    def install(self, *args, platform="Linux", tamper=False, existing_launcher=None):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        served = root / "served"
+        release = served / ARCHIVE
+        (release / "bin").mkdir(parents=True)
+        launcher = release / "bin" / "lyracore"
+        launcher.write_text("#!/bin/sh\necho release launcher\n")
+        launcher.chmod(0o755)
+        subprocess.run(["tar", "-czf", f"{ARCHIVE}.tar.gz", ARCHIVE], cwd=served, check=True)
+        digest = subprocess.run(["sha256sum", f"{ARCHIVE}.tar.gz"], cwd=served, check=True,
+                                capture_output=True, text=True).stdout
+        if tamper:
+            digest = "0" * 64 + digest[64:]
+        (served / f"{ARCHIVE}.tar.gz.sha256").write_text(digest)
+
+        tools = root / "tools"
+        tools.mkdir()
+        calls = root / "calls"
+        fakes = {
+            "uname": f'case "$1" in -s) echo {platform};; *) echo x86_64;; esac',
+            # Serves the archive and a GitHub API answer; records every URL it is asked for.
+            "curl": f"""
+out=''
+for arg; do
+case $prev in -o) out=$arg ;; esac
+prev=$arg
+done
+url=$arg
+echo "$url" >> {shlex.quote(str(calls))}
+case $url in
+*api.github.com*) printf '[\\n  {{\\n    "tag_name": "v{VERSION}",\\n' ;;
+*) cp "{served}/${{url##*/}}" "$out" ;;
+esac""",
+            "git": 'echo "TEST: clone reached"; exit 1',
+            "cargo": "exit 99",
+            "spacetime": "exit 99",
+        }
+        for name, body in fakes.items():
+            path = tools / name
+            path.write_text("#!/bin/sh\n" + body + "\n")
+            path.chmod(0o755)
+        home = root / "home"
+        if existing_launcher is not None:
+            (home / ".local/bin").mkdir(parents=True)
+            (home / ".local/bin/lyracore").write_text(existing_launcher)
+        else:
+            home.mkdir()
+        result = subprocess.run(
+            ["/bin/sh", str(INSTALLER), *args],
+            cwd=root,
+            env={**os.environ, "HOME": str(home),
+                 "PATH": f"{tools}:{os.environ['PATH']}"},
+            text=True,
+            capture_output=True,
+            timeout=20,
+        )
+        self.assertNotIn("TEST: clone reached", result.stdout)
+        self.assertFalse((root / "LyraCore").exists())
+        link = home / ".local/bin/lyracore"
+        installed = home / ".local/share/lyracore/releases" / ARCHIVE
+        requested = calls.read_text().splitlines() if calls.exists() else []
+        return result, link, installed, requested
+
+    def test_the_default_installs_the_newest_release_and_links_it(self):
+        result, link, installed, requested = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.resolve(), (installed / "bin/lyracore").resolve())
+        self.assertIn("lyracore init my-realm", result.stdout)
+        self.assertTrue(requested[0].startswith("https://api.github.com/"))
+        self.assertIn(
+            f"https://github.com/LyraCoreProject/LyraCore/releases/download/v{VERSION}/{ARCHIVE}.tar.gz",
+            requested,
+        )
+
+    def test_version_picks_a_release_without_asking_github_for_the_newest(self):
+        result, link, _, requested = self.install("--version", f"v{VERSION}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(link.is_symlink())
+        self.assertFalse(any("api.github.com" in url for url in requested))
+
+    def test_a_wrong_digest_installs_nothing(self):
+        result, link, installed, _ = self.install(tamper=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("SHA-256", result.stderr)
+        self.assertFalse(link.exists())
+        self.assertFalse(installed.exists())
+
+    def test_another_platform_is_pointed_at_the_source_without_a_download(self):
+        result, link, _, requested = self.install(platform="Darwin")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no Official Release for Darwin", result.stderr)
+        self.assertIn("sh -s -- --source", result.stderr)
+        self.assertEqual(requested, [])
+        self.assertFalse(link.exists())
+
+    def test_the_source_launcher_is_never_replaced(self):
+        result, link, _, requested = self.install(existing_launcher="#!/bin/sh\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("install.sh --source", result.stderr)
+        self.assertFalse(link.is_symlink())
+        self.assertFalse(any(url.endswith(".tar.gz") for url in requested))
+
+    def test_version_belongs_to_the_release_install_only(self):
+        result, _, _, requested = self.install("--source", "--version", VERSION)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--version picks a Release", result.stderr)
+        self.assertEqual(requested, [])
 
 
 if __name__ == "__main__":
