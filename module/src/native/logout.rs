@@ -207,7 +207,11 @@ pub(super) fn show_player_field_bytes(ctx: &ReducerContext, guid: u64) {
 /// Takes the Character out of the world and returns its World Session to Character selection.
 fn finish(ctx: &ReducerContext, connection: NativeWorldConnection) -> Result<(), String> {
     let (connection_id, server_seed) = (connection.connection_id, connection.server_seed);
-    let NativeWorldState::InWorld(NativeActive { account_id, .. }) = connection.state else {
+    let NativeWorldState::InWorld(NativeActive {
+        account_id,
+        character_guid,
+    }) = connection.state
+    else {
         return Err("invalid world state".into());
     };
     super::world::leave(ctx, connection_id, CharacterDeparture::Logout);
@@ -219,6 +223,7 @@ fn finish(ctx: &ReducerContext, connection: NativeWorldConnection) -> Result<(),
             ..connection
         });
     if crate::peer::realm_shard(ctx).is_none() {
+        super::preferences::remember_logout(ctx, connection_id, character_guid);
         for message in codec::logout_sequence() {
             super::send(ctx, connection_id, message, false)?;
         }
