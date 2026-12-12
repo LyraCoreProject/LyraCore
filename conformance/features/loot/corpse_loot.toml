@@ -51,3 +51,15 @@ description = "Uncovered: the scenario never shows the LOOTABLE dynamic flag. vm
 path = "module/src/loot/mod.rs"
 symbol = "refresh_lootable"
 evidence = "https://github.com/LyraCoreProject/wire-harness/pull/58"
+
+[[known_gaps]]
+description = "Only beasts can be skinned. vmangos marks eligible corpses skinnable from the skinning loot table regardless of creature type."
+path = "module/src/professions.rs"
+symbol = "skin_corpse"
+evidence = "vmangos d9173eca src/game/Objects/Creature.cpp:2274–2277 and Spells/Spell.cpp:5940–5950. Of 896 patch-10 templates with a positive skinning loot ID, 270 are not beasts, including 130 dragonkin (World Source 46417908)."
+
+[[known_gaps]]
+description = "The Module requires 10 × (target level − 1) Skinning skill. vmangos requires 10 × (target level − 10) below skill 100 and 5 × target level from skill 100 onward. A level 20 target requires 190 here and 100 in vmangos."
+path = "module/src/professions.rs"
+symbol = "required_skinning"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:5952–5956 Spell::CheckCast, SPELL_EFFECT_SKINNING."
