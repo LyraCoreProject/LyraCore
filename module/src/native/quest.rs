@@ -928,7 +928,6 @@ fn log_ids(ctx: &ReducerContext, guid: u64) -> Vec<(u16, u32)> {
 /// Sends `viewer` quest ids of `owner`'s log, the only part of it vmangos shows the Group
 /// (`UF_FLAG_GROUP_ONLY`), while `viewer` has `owner` in view.
 fn send_log_ids(ctx: &ReducerContext, owner: u64, viewer: u64, ids: &[(u16, u32)]) {
-    use codec::update_mask::{quest_log_field, UpdateMaskValues};
     let in_view = ctx
         .db
         .game_aoi_grant()
@@ -939,12 +938,17 @@ fn send_log_ids(ctx: &ReducerContext, owner: u64, viewer: u64, ids: &[(u16, u32)
     if !in_view || super::is_world_porting(ctx, viewer) {
         return;
     }
+    let (opcode, body) = log_id_values(owner, ids);
+    super::send_raw_to_character(ctx, viewer, opcode, body);
+}
+
+pub(super) fn log_id_values(owner: u64, ids: &[(u16, u32)]) -> (u16, Vec<u8>) {
+    use codec::update_mask::{quest_log_field, UpdateMaskValues};
     let mut changes = UpdateMaskValues::new();
     for &(slot, id) in ids {
         changes.set_u32(quest_log_field(slot, 0), id);
     }
-    let (opcode, body) = codec::build_values_update_raw(owner, &changes);
-    super::send_raw_to_character(ctx, viewer, opcode, body);
+    codec::build_values_update_raw(owner, &changes)
 }
 
 /// vmangos `Group::AddMember`: the joiner and each member see each other's quest ids.
@@ -961,12 +965,17 @@ pub(crate) fn party_joined(ctx: &ReducerContext, joiner: u64) {
     }
 }
 
+pub(super) fn party_log_ids(ctx: &ReducerContext, owner: u64, viewer: u64) -> Vec<(u16, u32)> {
+    if owner != viewer && crate::group::same_group(ctx, owner, viewer) {
+        log_ids(ctx, owner)
+    } else {
+        Vec::new()
+    }
+}
+
 /// The quest ids that follow a CREATE of a Group member.
 pub(super) fn show_party_log(ctx: &ReducerContext, owner: u64, viewer: u64) {
-    if !group_mates(ctx, owner).contains(&viewer) {
-        return;
-    }
-    let ids = log_ids(ctx, owner);
+    let ids = party_log_ids(ctx, owner, viewer);
     if !ids.is_empty() {
         send_log_ids(ctx, owner, viewer, &ids);
     }
