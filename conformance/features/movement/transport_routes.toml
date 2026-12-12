@@ -30,3 +30,15 @@ description = "After a map crossing aboard a Transport, LyraCore omits the heart
 path = "module/src/native/world.rs"
 symbol = "enter_character"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L205-L217"
+
+[[known_gaps]]
+description = "Curved Transport legs can have different travel times. LyraCore measures each Catmull-Rom segment with 20 straight chords, while vmangos uses three to compute the distances between stops."
+path = "module/src/transport/timetable.rs"
+symbol = "segment_length"
+evidence = "Core c16fa4b8f lines 12, 129–180 and 324–338 use ARC_STEPS = 20 and feed the lengths into Timetable::build for acceleration and braking. vmangos d9173eca src/game/Transports/TransportMgr.cpp:198–205 takes DistFromPrev from initLengths in src/game/Movement/spline/spline.impl.h:79–89. spline.h:61 sets STEPS_PER_SEGMENT to 3 for spline.cpp:159–176 SplineBase::SegLengthCatmullRom."
+
+[[known_gaps]]
+description = "An animated elevator does not carry a stationary Passenger along its route on the server. vmangos updates the Passenger’s position as the elevator moves between animation nodes."
+path = "module/src/transport/mod.rs"
+symbol = "passenger_moved"
+evidence = "Source reading at c16fa4b8f. passenger_moved resolves boarding through find and entry_of, which accepts only MO_TRANSPORT guids. importer/src/transport.rs catalogue admits only type 15 taxi routes. module/src/world/plausibility.rs:263 explicitly distinguishes elevator riders. At vmangos d9173eca src/game/Maps/Map.cpp:568 LoadElevatorTransports loads GAMEOBJECT_TYPE_TRANSPORT entries by map. src/game/Transports/Transport.cpp:383-435 ElevatorTransport::Create and Update use TransportMgr.h GetTransportAnimInfo and GetPrevAnimNode/GetNextAnimNode to interpolate the elevator position and call UpdatePassengerPositions."

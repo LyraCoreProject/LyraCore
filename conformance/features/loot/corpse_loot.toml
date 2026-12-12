@@ -93,3 +93,9 @@ description = "An otherwise eligible Character flagged PLAYER_FLAGS_NO_PLAY_TIME
 path = "module/src/native/loot.rs"
 symbol = "receive"
 evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:357-363 WorldSession::HandleLootOpcode. The Module checks death, reach and access in module/src/loot/mod.rs:960-1056."
+
+[[known_gaps]]
+description = "Closing a fully looted, non-skinnable creature corpse leaves its removal deadline unchanged. With the shipped looted decay rate of zero, vmangos uses one third of the respawn delay after looting. It caps this by the remaining corpse timer for short respawns and can extend the timer for long respawns."
+path = "module/src/native/loot.rs"
+symbol = "release_source"
+evidence = "Core c16fa4b8f module/src/native/loot.rs:301-310 calls loot/rolls.rs:687 release_designated_rows for creatures without revising the despawn_at set in combat/death.rs:178. vmangos d9173eca src/game/Handlers/LootHandler.cpp:577-585 calls Creature::AllLootRemovedFromCorpse in src/game/Objects/Creature.cpp:3355-3390 when the body is empty. src/mangosd/mangosd.conf.dist.in:1542 selects the respawn-based branch."

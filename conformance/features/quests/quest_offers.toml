@@ -85,3 +85,9 @@ description = "A status query for a creature GUID that no longer resolves receiv
 path = "module/src/native/quest.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:36-45 WorldSession::HandleQuestgiverStatusQueryOpcode returns when the giver is absent. At e5550d70a native/quest.rs:645-651 always builds the reply and quest.rs:745-753 returns no relations for a missing giver."
+
+[[known_gaps]]
+description = "Quest lists always say 'Greetings.' with no emote. vmangos sends the giver's localized greeting, emote and delay when configured, otherwise the supplied fallback. Creature 823 has a custom greeting and emote 1."
+path = "module/src/native/quest.rs"
+symbol = "menu"
+evidence = "vmangos d9173eca src/game/Server/Packets/Quest.cpp:254 QuestGiverQuestList::AppendBodyTo looks up quest_greeting by entry and giver type. module/src/native/quest.rs:343 menu passes a constant title and crates/lyracore-protocol/src/codec/quest.rs:264 build_quest_list writes both emote fields as zero."

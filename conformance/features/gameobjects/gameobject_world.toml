@@ -291,3 +291,33 @@ description = "Reopening a partially looted world chest and keeping its Loot Win
 path = "module/src/gameobject.rs"
 symbol = "respawn_timer_elapsed"
 evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:505-513 WorldSession::DoLootRelease and src/game/Objects/GameObject.cpp:590-596 GameObject::Update."
+
+[[known_gaps]]
+description = "An ordinary environmental trap such as Campfire (2061) does not cast its spell when a player comes within its trigger radius. vmangos searches for a nearby player while the trap is ready and starts a cooldown after triggering."
+path = "module/src/gameobject.rs"
+symbol = "GameObjectTrap"
+evidence = "Source reading at c16fa4b8f. GameObjectTrap stores spell and cooldown but no radius. activate_trap_from_relay needs a script, module/src/hunter_trap.rs run_pass scans HunterTrap rows and module/src/battleground/battle.rs take_buffs handles battleground buffs. vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::Update GO_READY uses AnyPlayerInObjectRangeCheck for environmental traps. The immutable patch-10 gameobject_template and gameobject dump has a placed entry 2061 with data2 2, data3 7897 and data4 0."
+
+[[known_gaps]]
+description = "A fishing bobber lacks its timed bite and missed-catch notifications. vmangos activates the bobber, plays sound 3355 and sends its animation. If it expires unused, the owner’s channel ends and the owner receives SMSG_FISH_NOT_HOOKED."
+path = "module/src/gameobject.rs"
+symbol = "respawn_timer_elapsed"
+evidence = "Source reading at c16fa4b8f. respawn_timer_elapsed handles spawn visibility, temporary objects, chests and respawn without a fishing timer or owner notification. vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::Update lines 359–382 and 414–426 handle GAMEOBJECT_TYPE_FISHINGNODE before any use request."
+
+[[known_gaps]]
+description = "Observers miss SMSG_GAMEOBJECT_RESET_STATE when a default spawn with a slow-open lock returns."
+path = "module/src/gameobject.rs"
+symbol = "respawn"
+evidence = "Source reading at c16fa4b8f. respawn clears loot and unlock state and updates the object with no lock-specific packet. vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::Update lines 448–453 adds the object with a temporary spawn animation delay and calls SendGameObjectReset when lock Index[1] is LOCKTYPE_SLOW_OPEN. SendGameObjectReset broadcasts the guid."
+
+[[known_gaps]]
+description = "A ready chest with a collision model cannot block a line of sight ray. vmangos enables the model while the chest is ready and disables it as its loot state changes."
+path = "module/src/go_collider.rs"
+symbol = "register"
+evidence = "Source reading at c16fa4b8f. register accepts only doors and buttons for the dynamic ray query in module/src/vmap.rs ray. vmangos d9173eca src/game/vmap/GameObjectModel.cpp GameObjectModel::construct admits eligible chest displays with valid bounds and models. src/game/Objects/GameObject.cpp AddToWorld inserts the model and UpdateCollisionState tests GO_READY for chests."
+
+[[known_gaps]]
+description = "A quest chest that has loot for the viewer lacks the activation flag on CREATE. A change in quest eligibility also fails to refresh that flag while the chest stays in view."
+path = "crates/lyracore-protocol/src/codec/update_object.rs"
+symbol = "sent_fields"
+evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1180-1231 GameObject::ActivateToQuest checks quest loot. Objects/Object.cpp:645-687,910-935 writes GO_DYNFLAG_LO_ACTIVATE and Objects/Player.cpp:19608-19634 refreshes visible objects when eligibility changes. Core c16fa4b8f codec/gameobject.rs:60-96,131-142 supplies no quest flag, codec/update_object.rs:245-255 inserts zero and native/visibility.rs:221-231,310-313 clones a shared object CREATE."

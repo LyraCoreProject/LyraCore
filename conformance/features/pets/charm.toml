@@ -258,3 +258,9 @@ rung = "unit"
 path = "crates/lyracore-protocol/src/codec/pet.rs"
 function = "a_charm_bar_carries_what_is_left_of_the_charm"
 rung = "codec"
+
+[[known_gaps]]
+description = "On returning control after Eyes of the Beast in a battleground, the Module uses a 533-yard dismissal threshold. The shipped vmangos configuration sets the battleground grid activation distance to 180 yards, so a pet 250 yards away on the same map is beyond the reference range."
+path = "module/src/combat/inactive_grid.rs"
+symbol = "grid_activation_distance"
+evidence = "Core c16fa4b8f module/src/spell/charm/mod.rs:379-395 mover_returned uses inactive_grid.rs:110-117 for maps including 489 and 529. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:879-885 checks the distance from src/game/Maps/Map.cpp:2468-2473 BattleGroundMap::InitVisibilityDistance. src/game/World.cpp:872-881 reads Visibility.Distance.BG from src/mangosd/mangosd.conf.dist.in:2600. This configuration difference is independent of bounding radii."

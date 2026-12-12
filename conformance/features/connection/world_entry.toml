@@ -90,3 +90,27 @@ description = "Login omits SMSG_ITEM_TIME_UPDATE for carried items with remainin
 path = "module/src/native/world.rs"
 symbol = "replay_item_details"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:19189-19190 SendInitialPacketsAfterAddToMap and 11916-11920 SendItemDurations call Objects/Item.cpp:1096-1106 Item::SendTimeUpdate. LyraCore e5550d70a module/src/native/world.rs:279-314 replays item fields, enchantment timers and bag contents only."
+
+[[known_gaps]]
+description = "The Module processes a logout request while a Character is waiting to acknowledge a cross-map teleport on the same Shard. vmangos skips the request while the Character is out of the world."
+path = "module/src/native/world.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:2078 and Maps/Map.cpp:1216-1227 remove the player from the world. Server/Protocol/Opcodes.cpp:156 assigns CMSG_LOGOUT_REQUEST to STATUS_LOGGEDIN on the world queue and Server/WorldSession.cpp:567-579 checks IsInWorld. Core c16fa4b8f native/teleport.rs:81-113 marks WorldPort on the existing player. native/world.rs:373-383,680-681 admits logout before acknowledgment and calls native/logout.rs:40-58 request."
+
+[[known_gaps]]
+description = "Losing the socket logs an in-world Character out immediately. With ForceLogoutDelay enabled by default, vmangos saves the Character and keeps it in the world for up to two minutes after the connection drops."
+path = "module/src/native/mod.rs"
+symbol = "end_connection"
+evidence = "LyraCore c16fa4b8f native/mod.rs:565-614 calls native/world.rs:316-346 leave on close, removing the live Character. vmangos d9173eca src/game/Server/WorldSession.cpp:433-449,495-498,663-669 ForcePlayerLogoutDelay and World.cpp:810. Applies to a non-bot on a running server."
+
+[[known_gaps]]
+description = "A saved home bind inside an instance or at invalid coordinates survives login. vmangos replaces it with the starting location for the Character’s race and class and stores the corrected bind."
+path = "module/src/character.rs"
+symbol = "apply_player_login"
+evidence = "LyraCore c16fa4b8f character.rs:496-555 uses stored home fields for fallback without validating the bind. vmangos d9173eca src/game/Objects/Player.cpp:14727,16090-16135 Player::_LoadHomeBind checks map coordinates and rejects instanceable maps."
+
+[[known_gaps]]
+description = "On a single Shard, login looks up the full player GUID from CMSG_PLAYER_LOGIN. If bits 32–47 are set and the upper 16 bits are zero, vmangos clears bits 32–47 before lookup. LyraCore fails login when only the low 32-bit Character exists on the account."
+path = "module/src/native/world.rs"
+symbol = "enter"
+evidence = "vmangos d9173eca src/game/Server/Packets/Character.h:69-75 and Character.cpp:26-29 read an ObjectGuid. src/game/ObjectGuid.cpp:180-185,206-211 ClampPlayerGuid applies ObjectGuid.h:153-167,223-234 before Handlers/CharacterHandler.cpp:370-382 starts login. Core c16fa4b8f module/src/native/mod.rs:808-811 routes local login to native/world.rs:30-66, which passes the decoded u64 to helpers.rs:18-19 character_by_guid for exact lookup."

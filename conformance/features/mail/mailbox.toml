@@ -66,3 +66,15 @@ description = "Deleting a known pending non-COD letter before delivery fails and
 path = "module/src/mail.rs"
 symbol = "apply_delete"
 evidence = "Static comparison at e5550d70a against vmangos d9173eca. Line 741 calls delivered_mail, which filters by delivery time. MailHandler.cpp 469-489 WorldSession::HandleMailDelete checks COD but no delivery time. MasterPlayer.cpp 312-320 MasterPlayer::GetMail matches by ID alone."
+
+[[known_gaps]]
+description = "For offline recipients, several expired letters can all return to their senders before the next vmangos mail sweep. LyraCore schedules each letter separately. The running vmangos server checks after more than 30 minutes since the last pass, defers while queries are pending and selects only the configured batch, five letters by default."
+path = "module/src/mail_timer.rs"
+symbol = "fire_mail_timer"
+evidence = "vmangos d9173eca src/game/World.cpp:695,1252-1269,1893 CharactersDatabaseWorkerThread calls src/game/ObjectMgr.cpp:7029-7044 ObjectMgr::ReturnOrDeleteOldMails(true) with an ordered LIMIT. At c16fa4b8f mail_timer.rs:68-103,174-210 arms and expires by mail ID with no shared sweep or batch limit. This applies between restarts even when every recipient is offline."
+
+[[known_gaps]]
+description = "A letter can keep an attachment whose item template disappeared. vmangos logs the lost entry and stack count for recovery and deletes the attachment and item records when it loads the mailbox."
+path = "module/src/native/mail.rs"
+symbol = "view"
+evidence = "LyraCore c16fa4b8f native/mail.rs:303-317 forwards the saved item entry and count even when template lookup fails, defaulting maximum durability to zero. vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:508-509 and Chat/MasterPlayer.cpp:225-241 MasterPlayer::LoadMailedItems."

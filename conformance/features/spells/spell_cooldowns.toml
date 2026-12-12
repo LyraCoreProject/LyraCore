@@ -78,3 +78,21 @@ description = "A ranged-slot spell that resets combat timers starts recovery wit
 path = "module/src/spell/cast/resolve.rs"
 symbol = "resolve_in_pass"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:22197 Player::AddCooldown adds UNIT_FIELD_RANGEDATTACKTIME for SPELL_ATTR_USES_RANGED_SLOT without SPELL_ATTR_EX2_DO_NOT_RESET_COMBAT_TIMERS. resolve_in_pass uses the imported cooldown and start_spell_cooldown skips zero."
+
+[[known_gaps]]
+description = "A spell with a positive recovery time in category 351 does not start a global cooldown from that category in the Module. vmangos applies the recovery time to the global category when the spell category has SCF_COOLDOWN_IS_GLOBAL, independently of the spell's StartRecoveryTime."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "start_global_cooldown"
+evidence = "Static rule comparison, no spell frequency claim. At c16fa4b8f importer/src/spell.rs:889,1006 takes the global duration and category from start recovery fields. resolve.rs:494 and 3106-3129 keep spell recovery separate. vmangos d9173eca src/game/Objects/Player.cpp:22243-22253 and Spells/SpellDefines.h:1309 apply flag 2, set on SpellCategory.dbc row 351."
+
+[[known_gaps]]
+description = "Explosive Sheep (4050) does not add the creating spell’s cooldown to the player owner. Jubling Cooldown (23853) does not add the cooldown for spell 23851 and item 19462 to its target."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_delegating_effect"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 1085 and Spell::EffectScriptEffect lines 3745. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
+
+[[known_gaps]]
+description = "The initial spell list reports item ID zero for every remaining cooldown. vmangos saves and restores the source item ID and sends it with an unexpired item cooldown on login."
+path = "module/src/native/book.rs"
+symbol = "cooldowns"
+evidence = "LyraCore c16fa4b8f native/world.rs:131 uses native/book.rs:14-44 with item_id fixed at zero. vmangos d9173eca src/game/Objects/Player.cpp:3994-4023 Player::_SaveSpellCooldowns, :3940-3980 Player::_LoadSpellCooldowns and :3452 Player::SendInitialSpells."

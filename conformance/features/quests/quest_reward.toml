@@ -248,3 +248,15 @@ description = "Walking out of a creature quest giver’s interaction range befor
 path = "module/src/quest.rs"
 symbol = "turn_in_offered_quest"
 evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:239-275 WorldSession::HandleQuestgiverChooseRewardOpcode resolves the creature via Objects/Player.cpp:21094-21116 Player::GetObjectByTypeMask. At e5550d70a quest.rs:1777,826-832 calls serving_npc and npc_interaction.rs:271-273 rejects the distance."
+
+[[known_gaps]]
+description = "With a double GM XP rate and a quest worth 100 XP before that rate, a living Character below the cap gains 200 XP but sees 100 in SMSG_LOG_XPGAIN. vmangos logs 200 with a double personal rate."
+path = "module/src/quest.rs"
+symbol = "turn_in_offered_quest"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13136-13139 Player::RewardQuest calls GiveXP, which applies GetPersonalXpRate before SendLogXPGain at 3008-3041. Core c16fa4b8f sends XpEvent with payout.xp before module/src/xp.rs grant_xp multiplies by gm::xprate_bp."
+
+[[known_gaps]]
+description = "Login leaves an eligible missing quest reward spell unlearned. vmangos checks rewarded quests for a RewSpellCast that teaches a missing spell and casts it again subject to profession rank and specialization checks."
+path = "module/src/character.rs"
+symbol = "apply_player_login"
+evidence = "LyraCore c16fa4b8f character.rs:604-630 rebuilds starting spells, skills, talents and passives without replaying rewarded quests. quest.rs:1653,1896-1936 casts the reward at turn-in. vmangos d9173eca src/game/Objects/Player.cpp:15793-15797 Player::_LoadQuestStatus and :19292-19361 Player::LearnQuestRewardedSpells."
