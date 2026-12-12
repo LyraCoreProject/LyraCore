@@ -133,3 +133,33 @@ id = "stock_zero_delay"
 result = "A computed flagged restock interval of zero is floored to one second."
 reason = "The maintainer agreed to preserve restock without reproducing the Reference Server's division by zero."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
+
+[[known_gaps]]
+description = "A regular CMSG_BUY_ITEM with no inventory space returns SMSG_BUY_FAILED with CantCarryMore. vmangos sends the inventory error from CanStoreNewItem through SendEquipError."
+path = "module/src/native/economy.rs"
+symbol = "purchase_failed"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L18454-L18462"
+
+[[known_gaps]]
+description = "For a known item and an absent vendor, CMSG_BUY_ITEM returns CantFindItem with the requested vendor GUID. vmangos returns BUY_ERR_DISTANCE_TOO_FAR with a zero vendor GUID."
+path = "module/src/native/economy.rs"
+symbol = "purchase_failed"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L18361-L18374"
+
+[[known_gaps]]
+description = "Selling a missing item GUID at a valid vendor returns SMSG_SELL_ITEM with CantSellItem. vmangos silently ignores the sale when GetItemByGuid finds nothing."
+path = "module/src/native/economy.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L459-L462"
+
+[[known_gaps]]
+description = "A Character can sell an otherwise saleable item while its Loot Window is open. vmangos refuses the sale with SELL_ERR_CANT_SELL_ITEM while the item is the current loot target."
+path = "module/src/items/economy.rs"
+symbol = "apply_item_sell_count"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L485-L490"
+
+[[known_gaps]]
+description = "Listing vendor offers removes Feign Death, but a direct sale or buyback request at a valid vendor does not. vmangos clears Feign Death on both requests before looking up the item or buyback slot."
+path = "module/src/native/economy.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L447-L459 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L618-L630"

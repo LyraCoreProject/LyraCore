@@ -33,3 +33,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "CMSG_TELEPORT_TO_UNIT returns a command refusal for every name up to 12 bytes, even for a privileged Account. vmangos dispatches .goname through the command handler, which permits ticketmasters and higher by default."
+path = "module/src/native/unavailable.rs"
+symbol = "raw_responses"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1038-1045 HandleTeleportToUnitOpcode and src/game/Chat/Chat.cpp:1236."

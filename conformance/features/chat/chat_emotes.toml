@@ -48,3 +48,15 @@ description = "An animated text emote leaves channels and Auras active when vman
 path = "module/src/chat.rs"
 symbol = "apply_send_emote"
 evidence = "Source comparison only. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:736-737 interrupts channels and removes Auras before playing the animation."
+
+[[known_gaps]]
+description = "A text emote targeting an offline character can include that character’s stored name. vmangos resolves the target on the sender’s map and sends an empty name for an absent player."
+path = "module/src/native/chat.rs"
+symbol = "text_emote"
+evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:689-701 EmoteChatBuilder and 743 HandleTextEmoteOpcode, Maps/Map.cpp:2719-2723 GetPlayer and 2766-2772 GetUnit. Module helpers.rs character_by_guid reads the stored character."
+
+[[known_gaps]]
+description = "All listeners receive the base creature name in a targeted text emote. vmangos looks up the creature name for each listener’s locale."
+path = "module/src/native/chat.rs"
+symbol = "text_emote"
+evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:687-699 EmoteChatBuilder and 745-748 HandleTextEmoteOpcode"

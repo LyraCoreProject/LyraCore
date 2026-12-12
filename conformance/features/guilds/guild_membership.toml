@@ -36,3 +36,21 @@ description = "The Module resends unchanged guild fields. The founder gets redun
 path = "module/src/native/guild.rs"
 symbol = "membership_changed"
 evidence = "guild_membership steps turn_in and disband, packet 169 field_192, and guild_authority steps promote_one, demote_one and hand_over, field_191 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GuildHandler.cpp:267,315,408,427."
+
+[[known_gaps]]
+description = "When the invitee ignores the inviter, the Module silently drops the guild invitation. vmangos returns ERR_GUILD_IGNORING_YOU_S to the inviter."
+path = "module/src/guild/membership.rs"
+symbol = "invite"
+evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:100-104 HandleGuildInviteOpcode"
+
+[[known_gaps]]
+description = "A GM can create a guild through CMSG_GUILD_CREATE in the Module. vmangos registers this opcode as STATUS_NEVER and discards it even for a GM."
+path = "module/src/native/guild.rs"
+symbol = "request"
+evidence = "vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:210 CMSG_GUILD_CREATE, Server/WorldSession.cpp:609-611 STATUS_NEVER. Module guild/mod.rs gm_create accepts a nonzero GM level."
+
+[[known_gaps]]
+description = "For a guild invitation to an unknown player the Module echoes the original mixed case and vmangos returns the normalized name."
+path = "module/src/native/guild.rs"
+symbol = "request"
+evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:74-83 HandleGuildInviteOpcode"

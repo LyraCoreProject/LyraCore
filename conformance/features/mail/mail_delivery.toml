@@ -81,3 +81,27 @@ description = "An item sent to another Character on the same Account arrives imm
 path = "module/src/mail.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:404-417 HandleSendMailCallback. Mail/Mail.cpp:267-290 SendReturnToSender applies the Account check on returns."
+
+[[known_gaps]]
+description = "A second return request for already returned, delivered Character Mail fails and leaves the letter in place. vmangos accepts the request and sends it back again when the sender still exists. The client normally hides this action."
+path = "module/src/mail.rs"
+symbol = "plan_return"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L500-L547"
+
+[[known_gaps]]
+description = "A return request for delivered creature Mail fails and keeps the letter. vmangos removes the letter without forwarding it and replies MAIL_OK. The client normally hides this action."
+path = "module/src/mail.rs"
+symbol = "plan_return"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L500-L547"
+
+[[known_gaps]]
+description = "Mail deletes the original item and stores a snapshot without its GUID. Collecting an intact attachment into an empty slot allocates a new GUID. vmangos transfers the original item to the recipient."
+path = "module/src/mail.rs"
+symbol = "detach_item"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L385-L393 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L660-L665"
+
+[[known_gaps]]
+description = "An otherwise tradeable, non-conjured item with a remaining lifetime passes the attachment checks. vmangos refuses it with MAIL_ERR_INTERNAL_ERROR when ITEM_FIELD_DURATION is nonzero."
+path = "module/src/mail.rs"
+symbol = "detach_item"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L301-L311"
