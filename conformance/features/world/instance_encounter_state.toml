@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = []
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -19,11 +18,27 @@ symbol = "instance_blackwing_lair::Load"
 [real_client]
 status = "unverified"
 
+[[tests]]
+path = "module/src/instance/blackwing_lair.rs"
+function = "blackwing_guards_require_three_distinct_drakes"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/raid_lockout.rs"
+function = "lashlayers_door_stays_open_across_restart_until_raid_reset"
+rung = "durable_module"
+
 [[known_gaps]]
-description = "A saved Instance has no scripted boss progress to restore when the party returns."
+description = "Blackwing Lair saves Broodlord Lashlayer, Firemaw, Ebonroc and Flamegor. The remaining boss completions and their door changes are missing."
+path = "module/src/instance/blackwing_lair.rs"
+symbol = "boss"
+evidence = "vmangos d9173eca blackwing_lair.h defines eight boss slots. instance_blackwing_lair.cpp SetData, OnObjectCreate and Load also handle progress for Razorgore, Vaelastrasz, Chromaggus and Nefarian. LyraCore persists four DONE bits per run, opens Lashlayer’s door and suppresses respawns for those bosses and the corresponding guard groups."
+
+[[known_gaps]]
+description = "Dire Maul does not count surviving guards for Gordok Tribute or record the final count when the tribute chest appears."
 path = "module/src/instance.rs"
 symbol = "GameInstance"
-evidence = "Source comparison at vmangos d9173eca and LyraCore 46b8d343. Blackwing Lair Save and Load persist encounter state. Dire Maul instance_dire_maul.cpp OnCreatureDeath also tracks Gordok Tribute progress. GameInstance stores the run and its lifetime without encounter state."
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:149-171,332-349. OnCreatureDeath reports five possible deaths before completion. SetData decrements the guard count and snapshots it at DONE. The run stores only Blackwing Lair completion flags."
 
 [[known_gaps]]
 description = "Opening the first Stratholme gauntlet gate does not start the 45-minute Baron run. The party misses the Ultimatum countdown and the failure sequence that opens the cage and kills Ysida."
