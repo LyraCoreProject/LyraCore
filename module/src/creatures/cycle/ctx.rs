@@ -1076,6 +1076,7 @@ impl CastSink for CtxWorld<'_> {
 fn list_slot(row: &CreatureSpellListSlot) -> ListSlot {
     ListSlot {
         spell_id: row.spell_id,
+        range_index: row.range_index,
         probability: row.probability,
         target: SlotTarget::of(row.cast_target, row.target_param_1, row.target_param_2),
         cast_flags: row.cast_flags,
@@ -1084,36 +1085,144 @@ fn list_slot(row: &CreatureSpellListSlot) -> ListSlot {
     }
 }
 
-/// vmangos `SpellEntry::IsTargetInRange` for one spell.
-#[derive(Clone, Copy)]
+/// vmangos `SpellEntry::IsTargetInRange`. A self-only spell can reach through a trigger.
 enum SpellReach {
-    /// A friend search measures its own radius.
-    Unchecked,
-    /// A spell with no range reaches its first effect radius; 0 reaches the caster alone.
+    Anywhere,
     Radius(f32),
     Melee,
-    Yards(f32),
+    Yards(std::ops::Range<f32>),
+    Triggers(Vec<SpellReach>),
+}
+
+impl SpellReach {
+    fn of(index: u32, max_yd: u32) -> Self {
+        // Build 5875 SpellRange.dbc. Index 0 denotes a legacy slot or a triggered spell
+        // for which the spell catalogue supplies only the maximum.
+        match (index, max_yd) {
+            (2, _) | (0, 5) => Self::Melee,
+            (13, _) | (0, 50_000) => Self::Anywhere,
+            _ => {
+                let min_yd = match index {
+                    54 => 5.0,
+                    74 | 94 | 95 | 114 => 8.0,
+                    8..=10 | 38 => 10.0,
+                    136 => 30.0,
+                    _ => 0.0,
+                };
+                Self::Yards(min_yd..max_yd as f32)
+            }
+        }
+    }
+
+    // Walk each trigger once, including in cycles. An effect radius takes precedence
+    // over all triggers on the same spell, regardless of effect order.
+    fn self_only(
+        spell_id: u32,
+        max_range: impl Fn(u32) -> Option<u32>,
+        effects: impl Fn(u32) -> Vec<(u8, f32, u32)>,
+    ) -> Self {
+        let mut pending = vec![spell_id];
+        let mut seen = HashSet::new();
+        let mut reaches = Vec::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if id != spell_id {
+                match max_range(id) {
+                    None => continue,
+                    Some(0) => {}
+                    Some(max) => {
+                        reaches.push(Self::of(0, max));
+                        continue;
+                    }
+                }
+            }
+            let effects = effects(id);
+            if let Some(&(_, radius, _)) = effects
+                .iter()
+                .filter(|(_, radius, _)| *radius > 0.0)
+                .min_by_key(|(index, _, _)| *index)
+            {
+                reaches.push(Self::Radius(radius));
+            } else {
+                pending.extend(
+                    effects
+                        .into_iter()
+                        .map(|(_, _, id)| id)
+                        .filter(|&id| id != 0),
+                );
+            }
+        }
+        Self::Triggers(reaches)
+    }
+
+    fn includes(&self, distance_yd: f32, caster: &MeleeBody, target: &MeleeBody) -> bool {
+        match self {
+            Self::Anywhere => true,
+            Self::Radius(radius) => distance_yd <= *radius,
+            Self::Melee => {
+                // CanReachWithMeleeSpellAttack ignores the auto-attack height limit.
+                let reach = crate::combat::reach::melee_reach_yd(caster, target);
+                let (dx, dy) = (caster.x - target.x, caster.y - target.y);
+                dx * dx + dy * dy < reach * reach
+            }
+            Self::Yards(range) => range.contains(&distance_yd),
+            Self::Triggers(spells) => spells
+                .iter()
+                .any(|spell| spell.includes(distance_yd, caster, target)),
+        }
+    }
+}
+
+// SpellAuras.cpp sets AURA_STATE_FROZEN for Frost stuns and roots. Stuns already
+// satisfy cannot_react, so only the Frost root adds a candidate.
+fn frozen_root(kind: u8, mechanic: i32, school: impl FnOnce() -> u8) -> bool {
+    const FROST: u8 = 1 << 4;
+    kind == crate::spell::A_CONTROL && mechanic == crate::spell::M_ROOT && school() & FROST != 0
+}
+
+// DoSummonGuardian creates a Pet(GUARDIAN_PET). A totem or a charmed creature
+// also has an owner but lacks both the owner's pet guid and a guardian record.
+fn is_list_pet(guid: u64, owner: u64, guardian: impl FnOnce() -> bool) -> bool {
+    owner != 0 && (guid == pet::pet_guid_for(owner) || guardian())
+}
+
+fn selectable_for_attack(flags: u32) -> bool {
+    use constants::unit_flags::{NOT_SELECTABLE, TAXI_FLIGHT};
+    const SPAWNING: u32 = 0x0000_0002;
+    const NOT_ATTACKABLE_1: u32 = 0x0000_0080;
+    const NON_ATTACKABLE_2: u32 = 0x0001_0000;
+    flags & (SPAWNING | NOT_ATTACKABLE_1 | NON_ATTACKABLE_2 | TAXI_FLIGHT | NOT_SELECTABLE) == 0
 }
 
 impl CtxWorld<'_> {
-    fn spell_reach(&self, spell_id: u32) -> SpellReach {
-        // SpellRange.dbc "Combat Range".
-        const MELEE_RANGE_YD: u32 = 5;
-        match self.list_spell_range_yd(spell_id) {
-            0 => SpellReach::Radius(
+    fn spell_reach(&self, slot: &ListSlot) -> SpellReach {
+        let max_yd = self.list_spell_range_yd(slot.spell_id);
+        if max_yd != 0 {
+            return SpellReach::of(slot.range_index, max_yd);
+        }
+
+        SpellReach::self_only(
+            slot.spell_id,
+            |id| {
+                self.ctx
+                    .db
+                    .game_spell()
+                    .spell_id()
+                    .find(id)
+                    .map(|spell| spell.range_yd)
+            },
+            |id| {
                 self.ctx
                     .db
                     .game_spell_effect()
                     .by_spell()
-                    .filter(&spell_id)
-                    .map(|effect| (effect.effect_index, effect.radius_yd))
-                    .filter(|(_, radius_yd)| *radius_yd > 0.0)
-                    .min_by_key(|(index, _)| *index)
-                    .map_or(0.0, |(_, radius_yd)| radius_yd),
-            ),
-            MELEE_RANGE_YD => SpellReach::Melee,
-            range_yd => SpellReach::Yards(range_yd as f32),
-        }
+                    .filter(&id)
+                    .map(|effect| (effect.effect_index, effect.radius_yd, effect.trigger_spell))
+                    .collect()
+            },
+        )
     }
 
     /// `unit` as `caster` sees it.
@@ -1122,7 +1231,7 @@ impl CtxWorld<'_> {
         caster: &WorldEntity,
         victim: u64,
         unit: &WorldEntity,
-        reach: SpellReach,
+        reach: Option<&SpellReach>,
     ) -> ListUnit {
         let ctx = self.ctx;
         let distance_yd = self
@@ -1149,40 +1258,45 @@ impl CtxWorld<'_> {
                     .by_creature()
                     .filter(&unit.guid)
                     .any(|threat| threat.source_guid == victim));
+        let stance = match crate::combat::relation(ctx, caster, unit) {
+            crate::combat::Relation::Hostile => Stance::Hostile,
+            crate::combat::Relation::Neutral => Stance::Neutral,
+            crate::combat::Relation::Friendly | crate::combat::Relation::SelfUnit => {
+                Stance::Friendly
+            }
+        };
         ListUnit {
             guid: unit.guid,
-            stance: match crate::combat::relation(ctx, caster, unit) {
-                crate::combat::Relation::Hostile => Stance::Hostile,
-                crate::combat::Relation::Neutral => Stance::Neutral,
-                crate::combat::Relation::Friendly | crate::combat::Relation::SelfUnit => {
-                    Stance::Friendly
-                }
-            },
+            stance,
             is_character: unit.is_player(),
             is_game_master: unit.godmode,
             is_totem: !unit.is_player() && crate::combat::is_totem(ctx, unit),
-            is_pet: !unit.is_player() && unit.owner_guid != 0,
-            is_character_pet: !unit.is_player() && unit.has_character_owner(),
+            is_pet: !unit.is_player()
+                && is_list_pet(unit.guid, unit.owner_guid, || {
+                    crate::creatures::guardian::is_guardian(ctx, unit.guid)
+                }),
             power_type: unit.power_type(),
             distance_yd,
             in_melee_reach,
             in_spell_range: unit.guid == caster.guid
-                || match reach {
-                    SpellReach::Unchecked => true,
-                    SpellReach::Radius(radius_yd) => {
-                        radius_yd > 0.0 && combat_distance_yd <= radius_yd
-                    }
-                    SpellReach::Melee => in_melee_reach,
-                    SpellReach::Yards(range_yd) => combat_distance_yd < range_yd,
-                },
+                || reach.is_none_or(|spell| {
+                    spell.includes(combat_distance_yd, &caster_body, &unit_body)
+                }),
             in_combat: unit.unit_flags & constants::unit_flags::IN_COMBAT != 0
                 || crate::combat::is_engaged(ctx, unit.guid),
             selectable,
-            attackable: !unit.dead && selectable && crate::combat::may_harm(ctx, caster, unit),
+            attackable: !unit.dead
+                && selectable_for_attack(unit.unit_flags)
+                && stance != Stance::Friendly,
             missing_health_pct: missing_health_pct(unit.health, unit.max_health),
-            controlled: crate::spell::cannot_react(ctx, unit.guid)
-                || (crate::spell::charm::may_be_held(unit)
-                    && crate::spell::charm::is_charmed(ctx, unit.guid)),
+            controlled: reach.is_none()
+                && (crate::spell::cannot_react(ctx, unit.guid)
+                    || crate::spell::charm::runs_pet_ai(ctx, unit)
+                    || crate::spell::auras_on(ctx, unit.guid).any(|aura| {
+                        frozen_root(aura.eff_kind, aura.eff_p0, || {
+                            crate::spell::spell_school_mask(ctx, aura.spell_id)
+                        })
+                    })),
             fights_victim,
         }
     }
@@ -1287,16 +1401,16 @@ impl SpellListSink for CtxWorld<'_> {
     fn list_caster_is_casting(&self, guid: u64) -> bool {
         crate::spell::is_non_melee_spell_casting(self.ctx, guid)
     }
-    fn list_threat(&self, caster: u64, spell_id: u32) -> Vec<ListUnit> {
+    fn list_threat(&self, caster: u64, slot: &ListSlot) -> Vec<ListUnit> {
         let entities = self.ctx.db.game_world_entity();
         let Some(caster) = entities.guid().find(caster) else {
             return Vec::new();
         };
-        let reach = self.spell_reach(spell_id);
+        let reach = self.spell_reach(slot);
         crate::threat::ranked(self.ctx, caster.guid)
             .into_iter()
             .filter_map(|(source, _)| entities.guid().find(source))
-            .map(|source| self.list_unit(&caster, 0, &source, reach))
+            .map(|source| self.list_unit(&caster, 0, &source, Some(&reach)))
             .collect()
     }
     fn list_units_near(&self, caster: &ListCaster, radius_yd: u32) -> Vec<ListUnit> {
@@ -1314,7 +1428,7 @@ impl SpellListSink for CtxWorld<'_> {
         )
         .iter()
         .filter(|other| !other.dead)
-        .map(|other| self.list_unit(&unit, caster.victim, other, SpellReach::Unchecked))
+        .map(|other| self.list_unit(&unit, caster.victim, other, None))
         .filter(|other| other.distance_yd <= radius_yd as f32)
         .collect()
     }
@@ -1886,5 +2000,101 @@ impl CreatureWorld for CtxWorld<'_> {
     }
     fn pass_timer(&self, pass: &'static str) -> Option<super::PassTimer> {
         self.profile.then(|| super::PassTimer::start(pass))
+    }
+}
+
+#[cfg(test)]
+mod spell_target_tests {
+    use super::*;
+
+    fn body(x: f32, z: f32) -> MeleeBody {
+        MeleeBody {
+            x,
+            y: 0.0,
+            z,
+            combat_reach: 1.5,
+            is_character: false,
+            moving: false,
+        }
+    }
+
+    #[test]
+    fn a_threat_spell_includes_its_minimum_but_excludes_its_maximum() {
+        for (index, min, max) in [(54, 5.0, 30), (95, 8.0, 25), (9, 10.0, 30), (136, 30.0, 80)] {
+            let reach = SpellReach::of(index, max);
+            let within =
+                |distance| reach.includes(distance, &body(0.0, 0.0), &body(distance + 3.0, 0.0));
+            assert!(!within(min - 0.01));
+            assert!(within(min));
+            assert!(within(max as f32 - 0.01));
+            assert!(!within(max as f32));
+        }
+    }
+
+    #[test]
+    fn combat_range_ignores_height_but_an_ordinary_five_yard_spell_does_not() {
+        let (caster, target) = (body(0.0, 0.0), body(1.0, 10.0));
+        assert!(!in_melee_reach(&caster, &target));
+        assert!(SpellReach::of(2, 5).includes(7.05, &caster, &target));
+        assert!(!SpellReach::of(12, 5).includes(7.05, &caster, &target));
+        assert!(SpellReach::of(13, 50_000).includes(60_000.0, &caster, &target));
+    }
+
+    #[test]
+    fn a_self_only_spell_uses_the_first_radius_before_following_triggers() {
+        let reach = SpellReach::self_only(
+            21909,
+            |id| match id {
+                21868 => Some(0),
+                42 => Some(30),
+                _ => None,
+            },
+            |id| match id {
+                21909 => vec![(0, 0.0, 21868), (1, 0.0, 21909), (2, 0.0, 404)],
+                21868 => vec![(2, 20.0, 0), (0, 0.0, 42), (1, 10.0, 0)],
+                _ => unreachable!(),
+            },
+        );
+        let within =
+            |distance| reach.includes(distance, &body(0.0, 0.0), &body(distance + 3.0, 0.0));
+        assert!(within(10.0));
+        assert!(!within(10.01));
+
+        let ranged = SpellReach::self_only(
+            1,
+            |id| match id {
+                2 => Some(15),
+                3 => Some(30),
+                _ => None,
+            },
+            |_| vec![(0, 0.0, 2), (1, 0.0, 3)],
+        );
+        assert!(ranged.includes(29.0, &body(0.0, 0.0), &body(32.0, 0.0)));
+        assert!(!ranged.includes(30.0, &body(0.0, 0.0), &body(33.0, 0.0)));
+    }
+
+    #[test]
+    fn pets_and_guardians_pass_the_pet_flag_but_ownership_alone_does_not() {
+        let owner = 7;
+        assert!(is_list_pet(pet::pet_guid_for(owner), owner, || false));
+        assert!(is_list_pet(88, owner, || true));
+        assert!(!is_list_pet(88, owner, || false));
+        assert!(!is_list_pet(88, 0, || false));
+    }
+
+    #[test]
+    fn only_frost_roots_add_controlled_friends() {
+        use crate::spell::{A_CONTROL, M_ROOT};
+        assert!(frozen_root(A_CONTROL, M_ROOT, || 0x10));
+        assert!(!frozen_root(A_CONTROL, M_ROOT, || 0x08));
+        assert!(!frozen_root(0, M_ROOT, || 0x10));
+    }
+
+    #[test]
+    fn threat_selection_rejects_spawn_unattackable_taxi_and_unselectable_flags() {
+        assert!(selectable_for_attack(constants::unit_flags::IN_COMBAT));
+        for flag in [0x2, 0x80, 0x10000, 0x100000, 0x2000000] {
+            assert!(!selectable_for_attack(flag));
+        }
     }
 }

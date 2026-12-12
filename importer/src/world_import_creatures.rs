@@ -1165,6 +1165,7 @@ fn spell_list_slot(
     list: u32,
     slot: u8,
     spell: u32,
+    range_index: u32,
     source: &Row,
     findings: &mut Findings,
 ) -> Result<Option<crate::load::Row>> {
@@ -1218,7 +1219,8 @@ fn spell_list_slot(
             .with("initial_max_ms", initial.1)
             .with("repeat_min_ms", repeat.0)
             .with("repeat_max_ms", repeat.1)
-            .with("script_id", script),
+            .with("script_id", script)
+            .with("range_index", range_index),
     ))
 }
 
@@ -1229,11 +1231,11 @@ fn casts(
     plan: &mut DumpPlan,
     findings: &mut Findings,
 ) -> Result<()> {
-    let ids = dump
-        .columns("spell_template", &["entry"])?
+    let ranges = dump
+        .columns("spell_template", &["entry", "rangeIndex"])?
         .iter()
-        .map(|r| r.number::<u32>("entry"))
-        .collect::<Result<HashSet<_>>>()?;
+        .map(|r| Ok((r.number::<u32>("entry")?, r.number::<u32>("rangeIndex")?)))
+        .collect::<Result<HashMap<_, _>>>()?;
     let lists = dump.rows("creature_spells")?;
     let lists = lists
         .iter()
@@ -1259,15 +1261,22 @@ fn casts(
             if spell == 0 {
                 continue;
             }
-            if !ids.contains(&spell) {
+            let Some(&range_index) = ranges.get(&spell) else {
                 finding(
                     findings,
                     "creatures.missing-spell",
                     format!("{entry}:{spell}"),
                 );
                 continue;
-            }
-            list_slots.extend(spell_list_slot(list, slot, spell, spells, findings)?);
+            };
+            list_slots.extend(spell_list_slot(
+                list,
+                slot,
+                spell,
+                range_index,
+                spells,
+                findings,
+            )?);
         }
         if !list_slots.is_empty() {
             links.push(
@@ -2692,7 +2701,7 @@ pub(crate) mod tests {
             .join(",");
         connection
             .execute_batch(&format!(
-                "CREATE TABLE spell_template (entry INTEGER, build INTEGER DEFAULT 5875, PRIMARY KEY(entry,build));
+                "CREATE TABLE spell_template (entry INTEGER, build INTEGER DEFAULT 5875, rangeIndex INTEGER DEFAULT 54, PRIMARY KEY(entry,build));
                  INSERT INTO spell_template (entry) VALUES (116),(133),(2136);
                  CREATE TABLE creature_template (entry INTEGER, patch INTEGER DEFAULT 0, spell_list_id INTEGER DEFAULT 0, PRIMARY KEY(entry,patch));
                  INSERT INTO creature_template (entry,spell_list_id) VALUES (100,1000),(101,1000),(102,0),(103,1001);
@@ -2771,6 +2780,7 @@ pub(crate) mod tests {
             ("repeat_min_ms", 10_000),
             ("repeat_max_ms", 15_000),
             ("script_id", 7621),
+            ("range_index", 54),
         ];
         for (column, value) in expected {
             assert_eq!(int(&slots[0], column), value, "{column}");

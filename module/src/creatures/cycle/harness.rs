@@ -3114,7 +3114,7 @@ impl SpellListSink for Scenario {
     fn list_caster_is_casting(&self, _guid: u64) -> bool {
         false
     }
-    fn list_threat(&self, _caster: u64, _spell_id: u32) -> Vec<ListUnit> {
+    fn list_threat(&self, _caster: u64, _slot: &ListSlot) -> Vec<ListUnit> {
         Vec::new()
     }
     fn list_units_near(&self, _caster: &ListCaster, _radius_yd: u32) -> Vec<ListUnit> {

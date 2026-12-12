@@ -2089,7 +2089,8 @@ A Spell List is a vmangos `creature_spells` row. The public `game_creature_spell
 (`module/src/creatures/spawn.rs`) links a creature template to its list, and the public
 `game_creature_spell_list_slot` holds one row per slot, keyed `list_id * 8 + slot - 1`, with the
 slot's probability, target type and two parameters, cast flags, first and repeat delay ranges in
-milliseconds and script id. `lyracore_shared::creature_spell_list` names the flags and reads the
+milliseconds, script id and SpellRange.dbc index. Reimport `casts` to populate `range_index` on
+older slots. `lyracore_shared::creature_spell_list` names the flags and reads the
 target. Only the `casts` Import Family writes both tables; Package Deltas and the Operator Content
 API cannot. The private `game_creature_spell_list_state` (`module/src/creatures/spell_list.rs`)
 holds one row per fighting creature: the list it runs, when its next pass is due, when each slot
@@ -2140,11 +2141,14 @@ Targets follow vmangos `GetTargetByType` with the caster as the provided target:
 the victim (1), the threat list by rank, chance or distance with the select flags of
 `Creature::MeetsSelectAttackingRequirement` (2 to 7), the owner (8, 9) and friends within the
 slot's radius, else the spell's range, else 30 yards: any (16), injured (17, 18), lacking an Aura
-(19, 20) or unable to react (21). The last three search creatures only, never a Character or a
-Character's pet, as the vmangos grid search does. A threat target must be in the spell's range as
-vmangos `SpellEntry::IsTargetInRange` measures it, by the distance less both combat reaches: in
-Melee Reach for a 5-yard spell, inside the first effect radius for a spell with no range, and the
-caster alone when such a spell has no radius. A GameObject target (13 to 15, 29) is never a unit,
+(19, 20) or charmed, frozen or unable to react (21). Types 19 to 21 search the creature grid,
+which excludes Characters and Pets. Guardians count as Pets in both this search and
+`SELECT_FLAG_PET`. Totems and charmed creatures do not become Pets through ownership.
+
+Threat targets follow vmangos `SpellEntry::IsTargetInRange`. Ordinary ranges include the minimum
+and exclude the maximum, measured after subtracting both combat reaches. Combat range uses
+horizontal Melee Reach. A self-only spell reaches through its first effect radius or, when it has
+none, through any triggered spell. A GameObject target (13 to 15, 29) is never a unit,
 so the slot never casts, as in vmangos. The Module resolves no other type and such a slot never
 casts. The Module stores a slot's `script_id` and runs nothing for it: vmangos starts a
 `creature_spells_scripts` script after the cast, and no Relay Definition carries those scripts.
