@@ -187,7 +187,12 @@ fn open_lock(
     };
     match crate::battleground::start_opening(ctx, caster.guid, spell, caster.level as u8, object) {
         Some(started) => started.map(|()| true),
-        None => crate::gameobject::apply_pick_lock(ctx, caster.guid, object).map(|()| false),
+        None => {
+            if let Some(entry) = crate::gameobject::unlock_gameobject(ctx, caster.guid, object)? {
+                crate::quest::on_gameobject_cast(ctx, caster.guid, entry, spell);
+            }
+            Ok(false)
+        }
     }
 }
 

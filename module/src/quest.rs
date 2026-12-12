@@ -307,6 +307,7 @@ pub struct QuestEventRequirement {
 
 #[table(
     accessor = game_quest_cast_objective,
+    index(accessor = by_spell, btree(columns = [spell_id])),
     index(accessor = by_quest, btree(columns = [quest_entry]))
 )]
 pub struct QuestCastObjective {
@@ -1954,12 +1955,11 @@ fn credit_objective(
     target_entry: u32,
     spell_id: u32,
 ) {
-    let kind_is_raid_gated = spell_id == 0
-        && matches!(
-            kind,
-            objective_kind::KILL_CREATURE | objective_kind::USE_GAMEOBJECT
-        );
-    let in_raid = kind_is_raid_gated && crate::group::in_raid(ctx, character_guid);
+    // Player::KilledMonsterCredit checks raid eligibility. CastedCreatureOrGO also
+    // handles ordinary GameObject use (spell zero) and has no such check.
+    let is_kill = kind == objective_kind::KILL_CREATURE && spell_id == 0;
+    let in_raid = is_kill && crate::group::in_raid(ctx, character_guid);
+    let is_cast = spell_id != 0 || kind == objective_kind::USE_GAMEOBJECT;
     // vmangos credits only an incomplete quest, so a failed one in the log takes none.
     let active: Vec<CharacterQuest> = ctx
         .db
@@ -1976,27 +1976,32 @@ fn credit_objective(
         {
             continue;
         }
-        let mut changed = false;
-        for obj in ctx
+        let matches = ctx
             .db
             .game_quest_objective()
             .by_quest()
             .filter(&cq.quest_entry)
-        {
-            if obj.kind != kind
-                || obj.target_entry != target_entry
-                || !objective_matches_spell(ctx, cq.quest_entry, obj.obj_index, spell_id)
-            {
-                continue;
+            .filter(|obj| {
+                obj.kind == kind
+                    && obj.target_entry == target_entry
+                    && objective_matches_spell(ctx, cq.quest_entry, obj.obj_index, spell_id)
+            });
+        let mut changed = false;
+        let mut advance = |obj: QuestObjective| {
+            if let Some(have) = cq.counts.get_mut(usize::from(obj.obj_index)) {
+                if *have < obj.required_count {
+                    *have += 1;
+                    changed = true;
+                }
             }
-            let idx = obj.obj_index as usize;
-            let Some(have) = cq.counts.get(idx).copied() else {
-                continue;
-            };
-            if have < obj.required_count {
-                cq.counts[idx] = have + 1;
-                changed = true;
+        };
+        // CastedCreatureOrGO stops at the first matching slot, even if it is full.
+        if is_cast {
+            if let Some(first) = matches.min_by_key(|obj| obj.obj_index) {
+                advance(first);
             }
+        } else {
+            matches.for_each(advance);
         }
         if changed {
             cq.update(ctx);
@@ -2266,13 +2271,52 @@ pub(crate) fn on_creature_killed(ctx: &ReducerContext, killer_guid: u64, creatur
     );
 }
 
-pub(crate) fn on_gameobject_used(ctx: &ReducerContext, player_guid: u64, go_entry: u32) {
+pub(crate) fn on_creature_spell_hit(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    target_guid: u64,
+    spell_id: u32,
+) {
+    // Most spell hits cannot advance any quest. Avoid walking the caster's log for them.
+    if ctx
+        .db
+        .game_quest_cast_objective()
+        .by_spell()
+        .filter(spell_id)
+        .next()
+        .is_none()
+    {
+        return;
+    }
+    let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
+        return;
+    };
+    if target.is_player() || crate::creatures::pet_power::is_character_pet(&target) {
+        return;
+    }
+    if let Some(character) = crate::loot::tag::controlling_character(ctx, caster_guid) {
+        credit_objective(
+            ctx,
+            character,
+            objective_kind::KILL_CREATURE,
+            target.entry,
+            spell_id,
+        );
+    }
+}
+
+pub(crate) fn on_gameobject_cast(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    go_entry: u32,
+    spell_id: u32,
+) {
     credit_objective(
         ctx,
         player_guid,
         objective_kind::USE_GAMEOBJECT,
         go_entry,
-        0,
+        spell_id,
     );
 }
 

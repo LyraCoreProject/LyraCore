@@ -260,13 +260,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
     }
     if let Some(spell) = spell.as_ref().filter(|_| landed) {
         let hdr = &spell.header;
-        crate::creatures::eventai_on_spell_hit(
-            ctx,
-            impact.caster_guid,
-            impact.target_guid,
-            hdr.spell_id,
-            u32::from(hdr.school_mask),
-        );
+        super::resolve::on_unit_hit(ctx, impact.caster_guid, impact.target_guid, hdr);
         logs.log_each(ctx, impact.caster_guid, hdr);
     }
 }

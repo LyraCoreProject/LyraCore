@@ -9,7 +9,8 @@ use lyracore_shared::spell::taxonomy::{
 use lyracore_test_support::{actor, Field, ReducerConnection, Standalone};
 use wow_world_messages::vanilla::{
     ClientMessage, SpellCastTargets, SpellCastTargets_SpellCastTargetFlags,
-    SpellCastTargets_SpellCastTargetFlags_Item, CMSG_CAST_SPELL,
+    SpellCastTargets_SpellCastTargetFlags_Gameobject, SpellCastTargets_SpellCastTargetFlags_Item,
+    CMSG_CAST_SPELL,
 };
 use wow_world_messages::Guid;
 
@@ -553,16 +554,21 @@ impl Stage {
     }
 
     fn pick(&mut self, item: u64) -> Vec<(u16, Vec<u8>)> {
+        self.pick_target(SpellCastTargets_SpellCastTargetFlags::new_item(
+            SpellCastTargets_SpellCastTargetFlags_Item::Item {
+                item: Guid::new(item),
+            },
+        ))
+    }
+
+    fn pick_target(
+        &mut self,
+        target_flags: SpellCastTargets_SpellCastTargetFlags,
+    ) -> Vec<(u16, Vec<u8>)> {
         let mut frame = Vec::new();
         CMSG_CAST_SPELL {
             spell: PICK_LOCK,
-            targets: SpellCastTargets {
-                target_flags: SpellCastTargets_SpellCastTargetFlags::new_item(
-                    SpellCastTargets_SpellCastTargetFlags_Item::Item {
-                        item: Guid::new(item),
-                    },
-                ),
-            },
+            targets: SpellCastTargets { target_flags },
         }
         .write_unencrypted_client(&mut Cursor::new(&mut frame))
         .unwrap();
@@ -791,6 +797,65 @@ fn opening_a_lockbox_that_needs_lockpicking_answers_item_locked() {
             "SELECT source_guid FROM game_loot_money WHERE source_guid = {lockbox}"
         ))
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective() {
+    let mut stage = stage("quest-open-lock");
+    let _ = stage.lockbox(60);
+    let chest = stage.spawn_chest(QUEST_CHEST, &[("lock_id", &LOCKBOX_LOCK)]);
+    let character = stage.character.to_string();
+    stage.shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &JERKY_QUEST),
+            ("quest_level", &1),
+            ("title", &"Open the chest"),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &JERKY_QUEST),
+            ("quest_entry", &JERKY_QUEST),
+            (
+                "kind",
+                &lyracore_shared::quest::objective_kind::USE_GAMEOBJECT,
+            ),
+            ("target_entry", &QUEST_CHEST),
+            ("required_count", &2),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_quest_cast_objective",
+        &[
+            ("id", &JERKY_QUEST),
+            ("quest_entry", &JERKY_QUEST),
+            ("spell_id", &PICK_LOCK),
+        ],
+    );
+    stage
+        .shard
+        .assert_call("debug_grant_quest", &[&character, &JERKY_QUEST.to_string()]);
+    let cast = |stage: &mut Stage| {
+        stage.pick_target(SpellCastTargets_SpellCastTargetFlags::new_gameobject(
+            SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
+                gameobject: Guid::new(chest),
+            },
+        ));
+        stage.shard.query_rows(&format!(
+            "SELECT counts FROM game_character_quest WHERE quest_entry = {JERKY_QUEST}"
+        ))[0]["counts"]
+            .clone()
+    };
+    assert_eq!(cast(&mut stage), "0", "Lockpicking is below 70");
+    stage.shard.assert_call(
+        "debug_set_skill",
+        &[&character, &LOCKPICKING.to_string(), "90"],
+    );
+    assert_eq!(cast(&mut stage), "1");
+    assert_eq!(cast(&mut stage), "1", "the lock is already open");
 }
 
 #[test]
