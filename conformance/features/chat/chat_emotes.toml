@@ -42,3 +42,9 @@ description = "Text emotes reach 25 yards. The Reference Realm's configuration u
 path = "crates/lyracore-shared/src/chat.rs"
 symbol = "TEXT_EMOTE_RANGE_YD"
 evidence = "Not exercised. vmangos d9173eca src/game/World.cpp:558."
+
+[[known_gaps]]
+description = "An animated text emote leaves channels and Auras active when vmangos interrupts them for AURA_INTERRUPT_ANIM_CANCELS."
+path = "module/src/chat.rs"
+symbol = "apply_send_emote"
+evidence = "Source comparison only. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:736-737 interrupts channels and removes Auras before playing the animation."
