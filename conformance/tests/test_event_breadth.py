@@ -30,6 +30,14 @@ def trace(scenario, packet, kind='golden'):
 
 
 class EventBreadthTests(unittest.TestCase):
+    def test_elwynn_faire_opens_for_a_week_from_first_monday_in_even_months(self):
+        for date, active in [('2026-12-06', False), ('2026-12-07', True),
+                             ('2026-12-13', True), ('2026-12-14', False),
+                             ('2027-01-04', False), ('2027-02-01', True)]:
+            with self.subTest(date=date):
+                midnight = events.datetime.fromisoformat(date).replace(tzinfo=events.timezone.utc)
+                self.assertEqual(events._elwynn_open(midnight.timestamp()), active)
+
     def test_envoy_rotation_must_agree_across_possible_server_offsets(self):
         db = Mock()
         db.execute.return_value.fetchall.side_effect = lambda: [
