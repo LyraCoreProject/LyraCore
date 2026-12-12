@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
+    { path = "module/tests/trade_bag_items.rs", function = "busy_and_ignore_cancel_pending_and_open_trades_for_both_characters", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_quest_item_with_quest_bonding_is_soulbound_and_cannot_be_traded_or_mailed", rung = "durable_module" },
     { path = "module/tests/trade_bag_items.rs", function = "an_equipped_weapon_is_offered_and_taken_off_at_the_trade_commit", rung = "durable_module" },
@@ -141,12 +142,6 @@ description = "Only the invited Character can open a pending trade, and repeatin
 path = "module/src/trade.rs"
 symbol = "apply_begin_trade"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L542-L550"
-
-[[known_gaps]]
-description = "When the invited Character answers Busy or Ignore, only the initiator receives the status. vmangos sends it to both Characters. It also cancels an open trade on either request, which LyraCore ignores once the window opens."
-path = "module/src/trade.rs"
-symbol = "decline_proposal"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L44-L52 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L11582-L11599"
 
 [[known_gaps]]
 description = "When a recipient has no room for a nonstackable item, LyraCore removes the Trade Session and offers. vmangos clears both accepts and leaves the offers available for another attempt."
