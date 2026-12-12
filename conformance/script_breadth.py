@@ -1,9 +1,10 @@
 """Database script command breadth in the patch-10 World Source."""
 
 from collections import defaultdict
+from hashlib import sha256
 from struct import pack, unpack
 
-from ai_breadth import event_commands, field, fixture_entry, golden, opening_units
+from ai_breadth import cast_hit, event_commands, field, fixture_entry, golden, opening_units, unit_field
 
 
 KEY = 'db_script_commands'
@@ -408,7 +409,261 @@ def quest_command_evidence(connection, trace):
         yield from _facing_moves(connection, trace, 947, 3583, (15952.0, 16540.0, 200.0), 35)
 
 
+def _keever_script(db, packets, subject, initial):
+    # The five-second timer spans opening and idle. The same nested script
+    # produces a unique line and a change to the main-hand virtual item.
+    rows = db.execute('''
+        SELECT s.id, s.rowid, t.id, t.rowid, b.male_text, b.language_id,
+               g.rowid, i.display_id, i.class, i.subclass, i.material, i.inventory_type
+        FROM creature_ai_events e
+        JOIN creature_ai_scripts s ON s.id = e.action1_script
+        JOIN generic_scripts t ON t.id = s.datalong
+        JOIN broadcast_text b ON b.entry = t.dataint
+        JOIN generic_scripts g ON g.id = t.id
+        JOIN item_template i ON i.entry = g.dataint
+        WHERE e.creature_id = 5734 AND e.event_type = 1 AND e.event_chance = 100
+          AND e.event_param1 = 5000 AND e.event_param2 = 5000
+          AND e.condition_id = 0 AND e.event_inverse_phase_mask = 0
+          AND s.command = 39 AND s.dataint = 100 AND s.datalong2 = 0
+          AND s.delay = 0 AND s.condition_id = 0 AND s.target_type = 0 AND s.data_flags = 0
+          AND t.command = 0 AND t.datalong = 0 AND t.dataint2 = 0
+          AND t.delay = 0 AND t.condition_id = 0 AND t.target_type = 0 AND t.data_flags = 0
+          AND g.command = 19 AND g.datalong = 0 AND g.dataint = 2199
+          AND g.delay = 0 AND g.condition_id = 0 AND g.target_type = 0 AND g.data_flags = 4
+          AND i.patch = (SELECT max(patch) FROM item_template WHERE entry = i.entry AND patch <= 10)
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    script, start, nested, talk, line, language, equip, display, *info = rows[0]
+    digest = sha256(line.encode()).hexdigest()
+    spoken = False
+    for p in packets:
+        if p['checkpoint'] != 'idle':
+            continue
+        if (p['opcode'] == 150 and field(p, 'guid') == subject and field(p, 'target') == 0
+                and field(p, 'kind') == 11 and field(p, 'language') == language
+                and field(p, 'text') == digest):
+            spoken = True
+        if spoken and p['opcode'] == 169:
+            for obj in field(p, 'objects') or ():
+                unit = obj['value']
+                values = unit.get('values', {}).get('value', {})
+                if (unit.get('guid', {}).get('value') == subject
+                        and unit_field(initial, 37) == unit_field(initial, 40) == 0
+                        and unit_field(values, 37) == display
+                        and unit_field(values, 40) == int.from_bytes(bytes(info), 'little')):
+                    yield 39, row_id('creature_ai_scripts', script, start)
+                    yield 0, row_id('generic_scripts', nested, talk)
+                    yield 19, row_id('generic_scripts', nested, equip)
+                    return
+
+
+def _pamela_doll(db, trace, player):
+    giver, _ = _opening_creature(trace, 10926, tuple(map(_wire_float, (1454, -3594.62, 86.95))))
+    if not giver:
+        return
+    rows = db.execute('''
+        SELECT s.id, s.rowid, g.guid, g.id, g.position_x, g.position_y, g.position_z,
+               g.orientation, b.female_text
+        FROM quest_template q
+        JOIN creature_involvedrelation r ON r.quest = q.entry
+        JOIN quest_end_scripts s ON s.id = q.CompleteScript
+        JOIN gameobject g ON g.guid = s.datalong
+        JOIN quest_end_scripts t ON t.id = s.id AND t.command = 0 AND t.delay = 1
+        JOIN broadcast_text b ON b.entry = t.dataint
+        WHERE q.entry = 5149 AND r.id = 10926 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch = (SELECT max(patch) FROM quest_template WHERE entry = 5149 AND patch <= 10)
+          AND s.command = 9 AND s.datalong2 = 20 AND s.delay = 0 AND s.condition_id = 0
+          AND s.target_type = 0 AND s.data_flags = 0 AND g.map = 0
+          AND g.spawntimesecsmin < 0 AND 10 BETWEEN g.patch_min AND g.patch_max
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    script, row, spawn, entry, x, y, z, angle, line = rows[0]
+    guid = (0xF110 << 48) | (entry << 24) | spawn
+    if guid in dict(opening_units(trace)):
+        return
+    rewarded = created = False
+    for p in trace['packets']:
+        if p['checkpoint'] != 'reward':
+            continue
+        if p['opcode'] == 401 and field(p, 'entry') == 5149:
+            rewarded = True
+        if rewarded and p['opcode'] == 169:
+            for obj in field(p, 'objects') or ():
+                unit = obj['value']
+                if _field(unit, 'guid') != guid:
+                    continue
+                movement = _field(unit, 'movement', {})
+                values = _field(unit, 'values', {})
+                created = (_field(unit, 'kind') == 3 and _field(unit, 'object_type') == 5
+                           and unit_field(values, 3) == entry
+                           and unit_field(values, 0) == guid & 0xffffffff
+                           and unit_field(values, 1) == guid >> 32
+                           and _point(_field(movement, 'position', {})) == tuple(map(_wire_float, (x, y, z)))
+                           and _field(movement, 'orientation') == _wire_float(angle))
+        if (created and p['opcode'] == 150 and field(p, 'guid') == giver
+                and field(p, 'kind') == 11 and field(p, 'target') == player
+                and field(p, 'text') == sha256(line.encode()).hexdigest()):
+            yield 9, row_id('quest_end_scripts', script, row)
+            return
+
+
+def linked_script_evidence(db, trace):
+    header = trace['header']
+    player = header.get('character_guid')
+    scenario = header['scenario']
+    if not golden(trace) or not player:
+        return
+    if scenario == 'quest_pamela_doll' and header.get('behavior') == 'quest_reward':
+        yield from _pamela_doll(db, trace, player)
+        return
+    entry = {'eventai_keever': 5734, 'eventai_phase_lasher': 13196}.get(scenario)
+    if not entry or header.get('behavior') != 'creature_script_behavior':
+        return
+    units = dict(opening_units(trace))
+    subjects = [guid for guid in units if fixture_entry(guid, entry)]
+    if player not in units or len(subjects) != 1:
+        return
+    subject, = subjects
+    initial = units[subject]['values']['value']
+    if unit_field(initial, 3) != entry or unit_field(initial, 22) <= 0:
+        return
+    if db.execute('''
+        SELECT ai_name, script_name FROM creature_template
+        WHERE entry = ? AND patch <= 10 ORDER BY patch DESC LIMIT 1
+    ''', (entry,)).fetchone() != ('EventAI', ''):
+        return
+    if entry == 5734:
+        yield from _keever_script(db, trace['packets'], subject, initial)
+    else:
+        yield from _phase_lasher(db, trace['packets'], subject, player)
+
+
+def _phase_lasher(db, packets, subject, player):
+    # Inverse mask 61 excludes phase zero and admits only one of phases 0..5.
+    # The only unmasked phase increment is aggro. The random switch requires
+    # phase one already and cannot occur before ten seconds in combat.
+    rows = db.execute('''
+        SELECT s.id, s.rowid, c.id, c.rowid
+        FROM creature_ai_events a
+        JOIN creature_ai_scripts s ON s.id = a.action1_script
+        JOIN creature_ai_events r ON r.creature_id = a.creature_id
+        JOIN creature_ai_scripts c ON c.id = r.action1_script
+        WHERE a.creature_id = 13196 AND a.event_type = 4 AND a.event_chance = 100
+          AND a.event_inverse_phase_mask = 0 AND a.condition_id = 0
+          AND s.command = 44 AND s.datalong = 1 AND s.datalong2 = 1
+          AND s.delay = 0 AND s.target_type = 0 AND s.data_flags = 0 AND s.condition_id = 0
+          AND r.event_type = 9 AND r.event_inverse_phase_mask = 61
+          AND r.event_chance = 100 AND r.condition_id = 0
+          AND r.event_param1 = 0 AND r.event_param2 = 30
+          AND c.command = 15 AND c.datalong = 17228 AND c.datalong2 = 0
+          AND c.delay = 0 AND c.target_type = 1 AND c.data_flags = 8 AND c.condition_id = 0
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    phase, phase_row, volley, volley_row = rows[0]
+    hit = aggro = started = False
+    for p in packets:
+        if p['checkpoint'] != 'pull':
+            continue
+        hit |= cast_hit(p, player, 13138, subject)
+        aggro |= (hit and p['opcode'] == 323 and field(p, 'attacker') == subject
+                  and field(p, 'victim') == player)
+        started |= (aggro and p['opcode'] == 305 and field(p, 'caster') == subject
+                    and field(p, 'spell') == 17228
+                    and _field(field(p, 'targets') or {}, 'unit') == player)
+        if (started and cast_hit(p, subject, 17228, player)
+                and 0 <= p.get('received_after_ms', 10000) < 10000):
+            yield 44, row_id('creature_ai_scripts', phase, phase_row)
+            yield 15, row_id('creature_ai_scripts', volley, volley_row)
+            return
+
+
+def _opening_object(trace, entry, position):
+    objects = []
+    for guid, unit in opening_units(trace):
+        values = _field(unit, 'values', {})
+        movement = _field(unit, 'movement', {})
+        if (guid >> 24 == (0xF110 << 24) | entry and _field(unit, 'object_type') == 5
+                and _field(values, 'field_3') == entry and _field(values, 'field_14') == 1
+                and _field(values, 'field_0') == guid & 0xffffffff
+                and _field(values, 'field_1') == guid >> 32
+                and _point(_field(movement, 'position', {})) == position):
+            objects.append((guid, _field(values, 'field_9', 0)))
+    return objects[0] if len(objects) == 1 else (None, None)
+
+
+def hologram_evidence(db, trace):
+    header = trace['header']
+    if (header['scenario'] != 'gossip_holograms' or header.get('behavior') != 'gossip_menu'
+            or not golden(trace) or not header.get('character_guid')
+            # The reviewed dialogue timing rules out a 30-second automatic reset.
+            or header.get('scenario_sha256') != '7f35c6fcb4263c3b1c49545401f9786ff51109534c74134fbfbc2f5e2c0527ae'):
+        return
+    keeper, _ = _opening_creature(trace, 7172, (16202, 16500, 500))
+    trogg, tflags = _opening_object(trace, 142488, (16204, 16500, 500))
+    dwarf, dflags = _opening_object(trace, 170353, (16206, 16500, 500))
+    if not (keeper and trogg and dwarf) or tflags != 32 or dflags != 32:
+        return
+    rows = db.execute('''
+        SELECT s.id, s.command, s.target_param1, s.rowid
+        FROM gossip_menu_option o
+        JOIN gossip_menu m ON m.entry = o.menu_id
+        JOIN gossip_menu n ON n.entry = o.action_menu_id
+        JOIN gossip_scripts s ON s.id = o.action_script_id
+        JOIN gameobject_template g ON g.entry = s.target_param1
+        WHERE o.id = 0 AND o.condition_id = 0 AND o.action_script_id = o.menu_id
+          AND o.menu_id IN (569, 571) AND o.action_menu_id = o.menu_id + 1
+          AND m.text_id = o.menu_id + 518 AND n.text_id = m.text_id + 1
+          AND s.condition_id = 0 AND s.delay = 0 AND s.target_type = 13
+          AND s.target_param2 = 10 AND s.data_flags = 0
+          AND g.type = 1 AND g.flags = 0 AND g.data2 = 1966080
+          AND g.patch = (SELECT max(patch) FROM gameobject_template WHERE entry = g.entry AND patch <= 10)
+    ''').fetchall()
+    keys = {(script, cmd, entry): row_id('gossip_scripts', script, row)
+            for script, cmd, entry, row in rows}
+    if len(keys) != len(rows):
+        return
+    # Both buttons reset automatically after 30 seconds. The switch is a
+    # second scripted option only 1.05 seconds after the first activation.
+    pages = []
+    changes = []
+    resets = []
+    for packet in trace['packets']:
+        step = packet['checkpoint']
+        if packet['opcode'] == 381:
+            if field(packet, 'guid') != keeper:
+                return
+            pages.append((step, field(packet, 'text_id')))
+        if packet['opcode'] == 533:
+            resets.append((step, field(packet, 'guid')))
+        if packet['opcode'] != 169 or step == 'opening':
+            continue
+        for obj in field(packet, 'objects') or ():
+            unit = obj['value']
+            guid = _field(unit, 'guid')
+            if guid not in (trogg, dwarf):
+                continue
+            values = _field(unit, 'values', {})
+            if _field(unit, 'kind') != 0:
+                return
+            changes.append((step, guid, _field(values, 'field_9'), _field(values, 'field_14')))
+    steps = ['hello', *(f'page_{i}' for i in range(2, 10)), 'trogg', 'page_11', 'dwarf']
+    if pages != list(zip(steps, range(1079, 1091))) or resets != [('dwarf', trogg)]:
+        return
+    if (changes[:1] != [('trogg', trogg, tflags | 1, 0)] or len(changes) != 3
+            or set(changes[1:]) != {('dwarf', trogg, 0, 1), ('dwarf', dwarf, dflags | 1, 0)}):
+        return
+    expected = ((569, 13, 142488), (571, 87, 142488), (571, 13, 170353))
+    if all(key in keys for key in expected):
+        for key in expected:
+            yield key[1], keys[key]
+
+
 def trace_evidence(connection, trace):
+    yield from hologram_evidence(connection, trace)
+    yield from linked_script_evidence(connection, trace)
     yield from quest_command_evidence(connection, trace)
     if not golden(trace):
         return
