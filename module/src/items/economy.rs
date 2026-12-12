@@ -14,8 +14,8 @@ use super::tables::{
 
 use crate::npc_interaction::{NpcRefusal, NpcService};
 
-// Prices are in copper.
-const BANK_SLOT_PRICES: [u32; 6] = [1_000, 10_000, 100_000, 250_000, 250_000, 250_000];
+// BankBagSlotPrices.dbc rows 1 through 6, in copper.
+const BANK_SLOT_PRICES: [u32; 6] = [1_000, 10_000, 100_000, 250_000, 500_000, 1_000_000];
 
 pub(crate) const MAX_BANK_BAG_SLOTS: u8 = BANK_SLOT_PRICES.len() as u8;
 
@@ -74,41 +74,71 @@ pub(crate) fn apply_buy_bank_slot(
     Ok(())
 }
 
-/// The offers `vendor` shows `character_guid`, in list order: vmangos `IsVendorItemVisible`, which
-/// the list and a purchase both ask, and which shows a GM every offer.
-pub(crate) fn vendor_offers(
+fn purchase_rank(
     ctx: &ReducerContext,
-    character_guid: u64,
+    character: u64,
     vendor: &crate::WorldEntity,
-) -> Vec<(NpcVendor, ItemTemplate)> {
-    let mut game_master = None;
-    let mut check = None;
+    item: &ItemTemplate,
+) -> u32 {
+    use crate::game_faction_template;
+    let faction = if item.required_reputation_faction != 0 {
+        item.required_reputation_faction
+    } else {
+        ctx.db
+            .game_faction_template()
+            .id()
+            .find(vendor.faction_template)
+            .map_or(0, |row| row.faction)
+    };
+    let standing = crate::reputation::reputation(ctx, character, faction).unwrap_or(0);
+    u32::from(crate::reputation::reputation_rank(standing))
+}
+
+/// vmangos IsVendorItemVisible. Only SendListInventory limits the number of visible offers.
+pub(crate) fn vendor_offers<'a>(
+    ctx: &'a ReducerContext,
+    character: &'a crate::WorldEntity,
+    vendor: &'a crate::WorldEntity,
+) -> impl Iterator<Item = (NpcVendor, ItemTemplate)> + 'a {
+    use lyracore_shared::race_class::{mask_admits, ZeroMask};
+
     let mut offers: Vec<_> = ctx
         .db
         .game_npc_vendor()
         .by_vendor()
         .filter(vendor.entry)
-        .filter(|offer| {
-            offer.condition_id == 0
-                || *game_master
-                    .get_or_insert_with(|| crate::auth::is_game_master(ctx, character_guid))
-                || check
-                    .get_or_insert_with(|| {
-                        crate::condition::Check::for_character(ctx, character_guid)
-                            .source(crate::condition::Party::Unit(vendor.guid))
-                    })
-                    .holds(offer.condition_id)
-        })
-        .filter_map(|offer| {
-            ctx.db
-                .game_item_template()
-                .entry()
-                .find(offer.item_entry)
-                .map(|template| (offer, template))
-        })
         .collect();
-    offers.sort_by_key(|(offer, _)| (offer.slot, offer.id));
-    offers
+    offers.sort_by_key(|offer| (offer.slot, offer.id));
+    let game_master = crate::auth::is_game_master(ctx, character.guid);
+    let mut vendor_rank = None;
+    let mut check = crate::condition::Check::for_character(ctx, character.guid)
+        .source(crate::condition::Party::Unit(vendor.guid));
+    offers.into_iter().filter_map(move |offer| {
+        let item = ctx.db.game_item_template().entry().find(offer.item_entry)?;
+        if !game_master {
+            if item.bonding == super::rules::bonding::BIND_ON_PICKUP
+                && !mask_admits(item.allowed_class, character.class(), ZeroMask::AdmitsNone)
+            {
+                return None;
+            }
+            if !mask_admits(item.allowed_race, character.race(), ZeroMask::AdmitsNone) {
+                return None;
+            }
+            // An explicit faction restricts purchase only on the 1.12 client.
+            if item.required_reputation_faction == 0
+                && item.required_reputation_rank > 0
+                && *vendor_rank
+                    .get_or_insert_with(|| purchase_rank(ctx, character.guid, vendor, &item))
+                    < item.required_reputation_rank
+            {
+                return None;
+            }
+            if offer.condition_id != 0 && !check.holds(offer.condition_id) {
+                return None;
+            }
+        }
+        Some((offer, item))
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -456,31 +486,19 @@ pub(crate) fn apply_buy_item_to(
     let (mut character, vendor) =
         crate::npc_interaction::gate(ctx, character_guid, vendor_guid, NpcService::Vendor)?;
     let lots = count.max(1);
-    let offer = vendor_offers(ctx, character_guid, &vendor)
-        .into_iter()
-        .find(|(offer, _)| offer.item_entry == item_entry)
-        .map(|(offer, _)| offer)
+    let (index, (offer, _)) = vendor_offers(ctx, &character, &vendor)
+        .enumerate()
+        .find(|(_, (offer, _))| offer.item_entry == item_entry)
         .ok_or_else(|| "vendor does not sell that item".to_string())?;
     let total_count = lots.saturating_mul(tmpl.buy_count.max(1));
     let available = super::vendor_stock::available(ctx, vendor_guid, &offer, &tmpl);
     if offer.restock_seconds != 0 && offer.max_count != 0 && available < total_count {
         return Err(BuyRefusal::SoldOut);
     }
-    if tmpl.required_reputation_rank != 0 {
-        use crate::game_faction_template;
-        let faction = if tmpl.required_reputation_faction != 0 {
-            tmpl.required_reputation_faction
-        } else {
-            ctx.db
-                .game_faction_template()
-                .id()
-                .find(vendor.faction_template)
-                .map_or(0, |faction| faction.faction)
-        };
-        let standing = crate::reputation::reputation(ctx, character_guid, faction).unwrap_or(0);
-        if u32::from(crate::reputation::reputation_rank(standing)) < tmpl.required_reputation_rank {
-            return Err(BuyRefusal::Reputation);
-        }
+    if tmpl.required_reputation_rank != 0
+        && purchase_rank(ctx, character_guid, &vendor, &tmpl) < tmpl.required_reputation_rank
+    {
+        return Err(BuyRefusal::Reputation);
     }
     // vmangos `BuyItemFromVendor`: a rank item needs the rank held now and its required level.
     if tmpl.required_honor_rank != 0
@@ -511,16 +529,23 @@ pub(crate) fn apply_buy_item_to(
         plan.grant(ctx, &tmpl, total_count, false, None)?;
         None
     };
-    crate::native::economy::purchase_started(ctx, character_guid, vendor_guid, item_entry, lots);
+    let remaining = if offer.max_count == 0 {
+        u32::MAX
+    } else {
+        available.saturating_sub(total_count)
+    };
+    crate::native::economy::purchase_started(
+        ctx,
+        character_guid,
+        vendor_guid,
+        index as u32 + 1,
+        remaining,
+        lots,
+    );
     // A commit failure must roll back payment, stock debit and the queued reply.
     character.money = character.money.saturating_sub(cost);
     character.update(ctx);
-    super::vendor_stock::purchase(
-        ctx,
-        vendor_guid,
-        &offer,
-        available.saturating_sub(total_count),
-    );
+    super::vendor_stock::purchase(ctx, vendor_guid, &offer, remaining);
     let committed = if let Some(slot) = last_slot {
         plan.commit_purchase(ctx, slot, total_count)
     } else {
@@ -646,7 +671,7 @@ mod tests {
     fn the_bank_slot_ladder_charges_the_six_vanilla_rungs_in_order() {
         assert_eq!(
             BANK_SLOT_PRICES,
-            [1_000, 10_000, 100_000, 250_000, 250_000, 250_000]
+            [1_000, 10_000, 100_000, 250_000, 500_000, 1_000_000]
         );
     }
 

@@ -435,6 +435,14 @@ pub(super) fn create(
     sent
 }
 
+pub(crate) fn refresh_player_flags(ctx: &ReducerContext, guid: u64) {
+    if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+        let flags = super::view::player_flags(ctx, &unit);
+        let (opcode, body) = codec::build_player_flags_values(guid, Some(flags), None);
+        broadcast(ctx, guid, opcode, body, false);
+    }
+}
+
 pub(super) fn broadcast(
     ctx: &ReducerContext,
     guid: u64,
@@ -577,6 +585,17 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 broadcast(ctx, new.guid, opcode, body, exclude_self);
                 continue;
             }
+            Update::PlayerFlags => {
+                let (opcode, body) = codec::build_player_flags_values(
+                    new.guid,
+                    (old.player_flags != new.player_flags)
+                        .then(|| super::view::player_flags(ctx, new)),
+                    (old.unit_bytes_1 != new.unit_bytes_1)
+                        .then(|| codec::client_unit_bytes_1(new.unit_bytes_1, new.unit_bytes_0)),
+                );
+                broadcast(ctx, new.guid, opcode, body, false);
+                continue;
+            }
             Update::Health => {
                 super::health::send(ctx, new);
                 continue;
@@ -640,6 +659,7 @@ enum Update {
         exclude_self: bool,
     },
     Health,
+    PlayerFlags,
     ModelExtents,
 }
 
@@ -793,13 +813,7 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         out.push(values(m));
     }
     if is_player && (old.player_flags != new.player_flags || old.unit_bytes_1 != new.unit_bytes_1) {
-        let m = codec::build_player_flags_values(
-            new.guid,
-            (old.player_flags != new.player_flags).then_some(new.player_flags),
-            (old.unit_bytes_1 != new.unit_bytes_1)
-                .then(|| codec::client_unit_bytes_1(new.unit_bytes_1, new.unit_bytes_0)),
-        );
-        out.push(values(m));
+        out.push(Update::PlayerFlags);
     }
     if old.run_speed_mult_bp != new.run_speed_mult_bp {
         const BASE_RUN_SPEED: f32 = 7.0;

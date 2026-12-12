@@ -1114,7 +1114,7 @@ pub fn gw_bind_home(
         innkeeper_guid,
         crate::npc_interaction::NpcService::Innkeeper,
     )?;
-    crate::character::set_home(ctx, actor_guid);
+    crate::character::set_home(ctx, actor_guid)?;
     Ok(())
 }
 
@@ -1323,7 +1323,8 @@ pub fn gw_set_faction_at_war(
     require_operator(ctx)?;
     let actor_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
     let player = actor(ctx, actor_guid)?;
-    crate::reputation::apply_set_faction_at_war(ctx, player, reputation_index, at_war)
+    crate::reputation::apply_set_faction_at_war(ctx, player, reputation_index, at_war);
+    Ok(())
 }
 
 #[reducer]
@@ -1335,6 +1336,11 @@ pub fn gw_set_watched_faction(
     require_operator(ctx)?;
     let actor_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
     acting_entity_by_guid(ctx, actor_guid).ok_or_else(|| "mover not in world".to_string())?;
+    if !(-1..=63).contains(&reputation_index) {
+        return Err(format!(
+            "invalid watched reputation index {reputation_index}"
+        ));
+    }
     crate::reputation::apply_set_watched_faction(ctx, actor_guid, reputation_index)
 }
 

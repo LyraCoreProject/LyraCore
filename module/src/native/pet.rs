@@ -580,6 +580,34 @@ pub(crate) fn changed(
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
+    // The World Entity sends the rename flag separately from the name timestamp.
+    if let Some(old) = previous.filter(|old| {
+        old.live_pet_guid == row.live_pet_guid
+            && old.pet_id == row.pet_id
+            && old.owner_guid == row.owner_guid
+            && old.creature_entry == row.creature_entry
+            && old.level == row.level
+            && old.pet_xp == row.pet_xp
+            && old.next_level_xp == row.next_level_xp
+            && old.happiness == row.happiness
+            && old.loyalty_level == row.loyalty_level
+    }) {
+        if old.name_timestamp != row.name_timestamp {
+            let (opcode, body) =
+                codec::build_pet_name_timestamp(row.live_pet_guid, row.name_timestamp);
+            super::visibility::broadcast_aoi(
+                ctx,
+                NativeAoi {
+                    layer: WORLD_ENTITY,
+                    entity_guid: row.live_pet_guid,
+                    exclude_connection: None,
+                },
+                opcode,
+                body,
+            );
+        }
+        return;
+    }
     let owner = super::world_session(ctx, row.owner_guid);
     if owner.is_some()
         && ctx

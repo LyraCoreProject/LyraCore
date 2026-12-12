@@ -2419,7 +2419,7 @@ impl GateCheck<'_> {
             }
             CastGate::RangedWeapon => {
                 if caster.is_player() && is_ranged_weapon_strike(hdr, effects) {
-                    check_ranged_weapon(ctx, caster.guid, spell_id)?;
+                    check_ranged_weapon(ctx, caster.guid, hdr)?;
                 }
                 Ok(())
             }
@@ -3352,21 +3352,42 @@ fn is_ranged_weapon_strike(hdr: &Spell, effects: &[SpellEffect]) -> bool {
 fn check_ranged_weapon(
     ctx: &ReducerContext,
     caster_guid: u64,
-    spell_id: u32,
+    spell: &Spell,
 ) -> Result<(), CastGateRefusal> {
     use crate::items::weapon_subclass as ws;
+    const SPELL_ATTR_NEED_EXOTIC_AMMO: u32 = 0x08;
+    const ITEM_FLAG_EXOTIC: u32 = 0x08;
+    let spell_id = spell.spell_id;
     match crate::combat::equipped_ranged_weapon(ctx, caster_guid) {
         None | Some((_, _, _, ws::WAND)) => Err(CastGateRefusal::other(
             CastRefusalReason::Unreported,
             format!("spell {spell_id} needs a ranged weapon (caster {caster_guid})"),
         )),
-        Some((_, _, _, launcher @ (ws::BOW | ws::GUN | ws::CROSSBOW)))
-            if crate::combat::find_ammo(ctx, caster_guid, launcher).is_none() =>
-        {
-            Err(CastGateRefusal::other(
-                CastRefusalReason::NoAmmo,
-                format!("spell {spell_id} needs ammo (caster {caster_guid})"),
-            ))
+        Some((_, _, _, launcher @ (ws::BOW | ws::GUN | ws::CROSSBOW))) => {
+            // CheckItems tests the selected template before compatibility and stack count.
+            if spell.attributes & SPELL_ATTR_NEED_EXOTIC_AMMO != 0 {
+                let chosen = crate::client_state::ammo(ctx, caster_guid);
+                if chosen != 0
+                    && ctx
+                        .db
+                        .game_item_template()
+                        .entry()
+                        .find(chosen)
+                        .is_some_and(|ammo| ammo.item_flags & ITEM_FLAG_EXOTIC == 0)
+                {
+                    return Err(CastGateRefusal::other(
+                        CastRefusalReason::NeedExoticAmmo,
+                        format!("spell {spell_id} needs exotic ammo (caster {caster_guid})"),
+                    ));
+                }
+            }
+            if crate::combat::find_ammo(ctx, caster_guid, launcher).is_none() {
+                return Err(CastGateRefusal::other(
+                    CastRefusalReason::NoAmmo,
+                    format!("spell {spell_id} needs ammo (caster {caster_guid})"),
+                ));
+            }
+            Ok(())
         }
         Some(_) => Ok(()),
     }

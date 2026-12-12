@@ -187,14 +187,17 @@ fn player_field_bytes(
 
 /// PLAYER_FIELD_BYTES as the Character's own client holds it now.
 pub(super) fn held_player_field_bytes(ctx: &ReducerContext, guid: u64) -> codec::PlayerFieldBytes {
-    let logging_out = super::world_session(ctx, guid).is_some_and(|session| {
+    player_field_bytes(ctx, guid, is_logging_out(ctx, guid))
+}
+
+pub(crate) fn is_logging_out(ctx: &ReducerContext, guid: u64) -> bool {
+    super::world_session(ctx, guid).is_some_and(|session| {
         ctx.db
             .game_native_logout()
             .connection_id()
             .find(session.connection_id)
             .is_some()
-    });
-    player_field_bytes(ctx, guid, logging_out)
+    })
 }
 
 /// Sends the Character's own client PLAYER_FIELD_BYTES, which keeps the bit of a pending logout.
@@ -207,7 +210,11 @@ pub(super) fn show_player_field_bytes(ctx: &ReducerContext, guid: u64) {
 /// Takes the Character out of the world and returns its World Session to Character selection.
 fn finish(ctx: &ReducerContext, connection: NativeWorldConnection) -> Result<(), String> {
     let (connection_id, server_seed) = (connection.connection_id, connection.server_seed);
-    let NativeWorldState::InWorld(NativeActive { account_id, .. }) = connection.state else {
+    let NativeWorldState::InWorld(NativeActive {
+        account_id,
+        character_guid,
+    }) = connection.state
+    else {
         return Err("invalid world state".into());
     };
     super::world::leave(ctx, connection_id, CharacterDeparture::Logout);
@@ -219,6 +226,7 @@ fn finish(ctx: &ReducerContext, connection: NativeWorldConnection) -> Result<(),
             ..connection
         });
     if crate::peer::realm_shard(ctx).is_none() {
+        super::preferences::remember_logout(ctx, connection_id, character_guid);
         for message in codec::logout_sequence() {
             super::send(ctx, connection_id, message, false)?;
         }

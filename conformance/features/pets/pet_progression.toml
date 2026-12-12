@@ -1,7 +1,7 @@
 schema_version = 1
 id = "pet_progression"
 system = "pets"
-scope = "A Hunter pet earns experience and levels. Happiness and care affect loyalty and whether the pet stays with its owner."
+scope = "A Hunter pet earns experience and levels. Death costs up to 333,000 happiness outside battlegrounds and none inside. A late care update applies one happiness loss and restarts the 7.5-second timer. Happiness and care affect loyalty and whether the pet stays with its owner."
 requests = []
 replies = ["0x00A9", "0x02AF"]
 dependencies = []
@@ -9,7 +9,13 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["hunter_pet_happiness"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/creatures/pet_care.rs", function = "late_care_takes_one_tick_and_restarts_the_full_interval", rung = "unit" },
+    { path = "module/src/creatures/pet_care.rs", function = "happiness_loss_depends_on_loyalty_and_increases_by_half_in_combat", rung = "unit" },
+    { path = "module/tests/hunter_pet.rs", function = "battleground_death_keeps_happiness_but_still_marks_the_pet_dead", rung = "durable_module" },
+    { path = "module/tests/hunter_pet.rs", function = "pet_care_rearms_after_each_happiness_loss", rung = "durable_module" },
+    { path = "module/tests/hunter_pet.rs", function = "a_dead_pet_answers_neither_call_pet_nor_world_entry", rung = "durable_module" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -23,19 +29,13 @@ status = "unverified"
 description = "A Hunter pet gains or loses loyalty every 7.5 seconds with happiness decay. vmangos updates loyalty on a separate 12-second timer."
 path = "module/src/creatures/pet_care.rs"
 symbol = "update_care"
-evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::RegenerateAll. update_care applies both changes for each CARE_INTERVAL_MICROS."
+evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::RegenerateAll. update_care calls update_pet_loyalty_from_care on each happiness tick."
 
 [[known_gaps]]
 description = "A rebellious Hunter pet stays with its owner when a loyalty loss takes it below zero. vmangos sends SMSG_PET_BROKEN and deletes the pet."
 path = "module/src/creatures/pet_progression.rs"
 symbol = "loyalty_after_delta"
 evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::ModifyLoyalty. loyalty_after_delta clamps the pet to level one with zero points."
-
-[[known_gaps]]
-description = "A Hunter pet loses a band of happiness when it dies in a battleground. vmangos exempts battleground deaths."
-path = "module/src/creatures/pet_care.rs"
-symbol = "on_pet_death"
-evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::SetDeathState. on_pet_death subtracts HAPPINESS_BAND without checking the map."
 
 [[known_gaps]]
 description = "Feed Pet consumes food even when the pet is out of range or behind an obstruction. vmangos reports SPELL_FAILED_OUT_OF_RANGE or SPELL_FAILED_LINE_OF_SIGHT and keeps the food."
@@ -72,12 +72,6 @@ description = "At Best Friend, a gain that would exceed 39,500 loyalty points fi
 path = "module/src/creatures/pet_progression.rs"
 symbol = "loyalty_after_delta"
 evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::ModifyLoyalty returns before adding an excessive gain. loyalty_after_delta adds it and clamps progress to the ceiling."
-
-[[known_gaps]]
-description = "A delayed care update can charge several happiness losses using the pet's current combat state. vmangos charges at most one loss per update and restarts the 7.5-second timer."
-path = "module/src/creatures/pet_care.rs"
-symbol = "update_care"
-evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::RegenerateAll resets m_happinessTimer after one LooseHappiness call. update_care samples IN_COMBAT once and loops over care_intervals_due."
 
 [[known_gaps]]
 description = "Changing Rate.Loyalty away from 1 scales positive care and kill bonuses in vmangos. The Module uses fixed gains. Neither scales losses."

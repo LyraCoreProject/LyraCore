@@ -213,8 +213,6 @@ fn admit(
             CMSG_MESSAGECHAT_ChatType::Say
                 | CMSG_MESSAGECHAT_ChatType::Yell
                 | CMSG_MESSAGECHAT_ChatType::Emote
-                | CMSG_MESSAGECHAT_ChatType::Afk
-                | CMSG_MESSAGECHAT_ChatType::Dnd
         ),
         ClientOpcodeMessage::CMSG_TEXT_EMOTE(_) => true,
         _ => false,

@@ -3,13 +3,12 @@ id = "home_binding"
 system = "inns"
 scope = "A Character can bind its hearthstone at an innkeeper."
 requests = ["0x01B5", "0x0154", "0x0156"]
-replies = []
+replies = ["0x0155", "0x0158", "0x017E"]
 dependencies = []
-required_rungs = ["tier1", "conformance_audit", "real_client"]
+required_rungs = ["codec", "tier1", "conformance_audit", "real_client"]
 scenarios = ["home_binding"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -27,31 +26,23 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "LyraCore never sends SMSG_BINDPOINTUPDATE when an innkeeper binds the Character; it sends it only at login."
-path = "module/src/character.rs"
-symbol = "set_home"
-evidence = "Scenario home_binding step bind; vmangos d9173eca src/game/Handlers/NPCHandler.cpp:479 HandleBinderActivateOpcode and :496 SendBindPoint."
-
-[[known_gaps]]
 description = "LyraCore does not cast the bind spell 3286, so the bind sends no SMSG_SPELL_GO and no SMSG_SPELLLOGEXECUTE."
 path = "module/src/native/gossip.rs"
 symbol = "receive"
 evidence = "Scenario home_binding step bind; vmangos d9173eca src/game/Handlers/NPCHandler.cpp:496 SendBindPoint."
 
 [[known_gaps]]
-description = "A bind request to an innkeeper 30 yards away gets a system message and SMSG_GOSSIP_COMPLETE. vmangos sends no reply."
-path = "module/src/native/gossip.rs"
-symbol = "interaction_refusal"
-evidence = "home_binding, too_far, innkeeper 6740. The survey at af56e35f5 with local changes has unexpected 0x0096 and 0x017E. See vmangos d9173eca NPCHandler.cpp:479 HandleBinderActivateOpcode and the Golden Trace at harness 050b2854."
+description = "After binding in a subarea, the next login can report the enclosing zone in SMSG_BINDPOINTUPDATE instead of the area sent at bind time."
+path = "module/src/native/view.rs"
+symbol = "entity"
+evidence = "At cfc05ca16, character.rs set_home stores the zone, native/view.rs:140 forwards it and codec/entity.rs:789 uses it for the login packet. vmangos d9173eca SpellEffects.cpp:5885 and Player.cpp:21038,19119 save and resend the bind area."
 
-[[known_gaps]]
-description = "SMSG_PLAYERBOUND reports the Character's zone where vmangos reports the area at the bind point."
-path = "module/src/native/gossip.rs"
-symbol = "receive"
-evidence = "home_binding, bind, 0x0158 area. The survey at af56e35f5 with local changes reports 12 at the offshore fixture where the Golden Trace at harness 050b2854 reports 0. See vmangos d9173eca SpellEffects.cpp:5876 EffectBind and LyraCore 867dc2487 CMSG_BINDER_ACTIVATE."
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/char.rs"
+function = "bind_point_update_keeps_the_position_map_and_zero_area"
+rung = "codec"
 
-[[known_gaps]]
-description = "An accessible innkeeper on an instanceable map can set a Character’s home there. vmangos refuses to bind on any instanceable map and leaves gossip open."
-path = "module/src/character.rs"
-symbol = "set_home"
-evidence = "vmangos d9173eca src/game/Handlers/NPCHandler.cpp:496 WorldSession::SendBindPoint returns before casting or closing gossip on an instanceable map. module/src/native/gossip.rs receive calls set_home after the Innkeeper gate, which checks the shared partition but does not exclude instanceable maps."
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/char.rs"
+function = "player_bound_is_the_innkeeper_guid_then_the_area"
+rung = "codec"

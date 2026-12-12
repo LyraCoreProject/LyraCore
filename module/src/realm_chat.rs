@@ -245,21 +245,20 @@ pub(crate) fn whisper_lines(
         speaker_guid,
         chat_kind::WHISPER_INFORM,
         target.guid,
-        chat_tag::NONE,
+        match target.away_kind {
+            chat_kind::AFK => chat_tag::AFK,
+            chat_kind::DND => chat_tag::DND,
+            _ => chat_tag::NONE,
+        },
         message,
     ));
     if matches!(target.away_kind, chat_kind::AFK | chat_kind::DND) {
-        let reply = if target.away_message.is_empty() {
-            crate::away::default_reply(target.away_kind).to_string()
-        } else {
-            target.away_message
-        };
         lines.push(to(
             speaker_guid,
             target.away_kind,
             target.guid,
             chat_tag::NONE,
-            reply,
+            target.away_message,
         ));
     }
     if target.ignores_speaker {
@@ -508,21 +507,18 @@ mod tests {
             whisper_lines(SPEAKER, whisper(1, 0x14, "brb food", false)),
             Ok(vec![
                 line(0x06, SPEAKER, 2, "meet me at the gate", TARGET),
-                line(0x07, TARGET, 0, "meet me at the gate", SPEAKER),
+                line(0x07, TARGET, 1, "meet me at the gate", SPEAKER),
                 line(0x14, TARGET, 0, "brb food", SPEAKER),
             ])
         );
     }
 
     #[test]
-    fn an_away_target_without_text_replies_with_the_default() {
+    fn an_away_target_without_text_sends_an_empty_reply() {
         let lines = whisper_lines(SPEAKER, whisper(1, 0x14, "", false)).unwrap();
-        assert_eq!(
-            lines[2],
-            line(0x14, TARGET, 0, "Away from Keyboard", SPEAKER)
-        );
+        assert_eq!(lines[2], line(0x14, TARGET, 0, "", SPEAKER));
         let lines = whisper_lines(SPEAKER, whisper(1, 0x15, "", false)).unwrap();
-        assert_eq!(lines[2], line(0x15, TARGET, 0, "Do not Disturb", SPEAKER));
+        assert_eq!(lines[2], line(0x15, TARGET, 0, "", SPEAKER));
     }
 
     #[test]
@@ -541,7 +537,7 @@ mod tests {
         assert_eq!(
             whisper_lines(SPEAKER, whisper(1, 0x15, "busy", true)),
             Ok(vec![
-                line(0x07, TARGET, 0, "meet me at the gate", SPEAKER),
+                line(0x07, TARGET, 2, "meet me at the gate", SPEAKER),
                 line(0x15, TARGET, 0, "busy", SPEAKER),
                 line(0x16, TARGET, 0, "Target", SPEAKER),
             ])

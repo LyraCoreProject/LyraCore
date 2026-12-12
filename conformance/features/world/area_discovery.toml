@@ -30,9 +30,3 @@ description = "A living Character crossing a cell boundary during cinematic play
 path = "module/src/world/placement.rs"
 symbol = "explore"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:1472-1498,6089-6101 Player::CinematicStart sets m_currentCinematicEntry, Player::CheckAreaExploreAndOutdoor waits for it to clear and Player::CinematicEnd checks again. CellCrossing::explore calls check_area_exploration without tracking playback."
-
-[[known_gaps]]
-description = "A discovery that raises the Character's level sends exploration experience, level-up information and then the XP log. vmangos sends the XP log first, then level-up information, then exploration experience."
-path = "module/src/exploration.rs"
-symbol = "check_area_exploration"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:6194-6198 Player::CheckAreaExploreAndOutdoor calls GiveXP before SendExplorationExperience. GiveXP at 3008 logs before GiveLevel. Core c16fa4b8f calls native::progression::explored, grant_xp and XpEvent::send in that order. module/src/native/progression.rs sends all three directly."

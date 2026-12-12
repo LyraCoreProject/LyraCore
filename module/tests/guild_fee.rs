@@ -56,6 +56,13 @@ fn the_guild_leader_pays_ten_gold_and_every_refusal_keeps_the_copper() {
         &shard,
         "debug_guild_fee_purchase",
         &[&payer, &request],
+        "guild:npc_refused",
+    );
+    make_tabard_designer(&shard, &vendor);
+    refused(
+        &shard,
+        "debug_guild_fee_purchase",
+        &[&payer, &request],
         "guild:not_in_guild",
     );
     assert_eq!(purse(&shard), 150_000);
@@ -66,11 +73,10 @@ fn the_guild_leader_pays_ten_gold_and_every_refusal_keeps_the_copper() {
     refused(
         &shard,
         "debug_guild_fee_purchase",
-        &[&payer, &request],
+        &[&payer, &emblem_request("0")],
         "guild:npc_refused",
     );
     assert_eq!(purse(&shard), 150_000);
-    make_tabard_designer(&shard, &vendor);
 
     shard.assert_call("debug_guild_fee_purchase", &[&payer, &request]);
     assert_eq!(purse(&shard), 50_000);
@@ -88,7 +94,7 @@ fn the_guild_leader_pays_ten_gold_and_every_refusal_keeps_the_copper() {
     assert_eq!(emblem, ["11", "12", "3", "14", "15"]);
     let tabard_events =
         shard.query_rows("SELECT * FROM game_guild_event WHERE kind = 9 AND recipient_guid = 0");
-    assert_eq!(tabard_events.len(), 1);
+    assert!(tabard_events.is_empty());
 
     refused(
         &shard,

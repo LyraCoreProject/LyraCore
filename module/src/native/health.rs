@@ -74,19 +74,28 @@ pub(crate) fn send(ctx: &ReducerContext, unit: &WorldEntity) {
     }
 }
 
-/// Resends the health of `characters` and their pets after their group changed.
-/// vmangos Group::BroadcastGroupUpdate does this for every member and controlled unit.
+/// Refresh health, faction and player flags for group members and their controlled units.
 pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<Item = u64>) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
+    use codec::update_mask::{idx, UpdateMaskValues};
     let entities = ctx.db.game_world_entity();
     for guid in characters {
-        if let Some(character) = entities.guid().find(guid) {
-            send(ctx, &character);
-        }
-        for pet in entities.by_owner_guid().filter(guid) {
-            send(ctx, &pet);
+        let character = entities.guid().find(guid);
+        for unit in character
+            .into_iter()
+            .chain(entities.by_owner_guid().filter(guid))
+            .chain(crate::spell::charm::commanded_character(ctx, guid))
+        {
+            let mut fields = UpdateMaskValues::new();
+            fields.set_u32(idx::UNIT_FACTIONTEMPLATE, unit.faction_template);
+            if unit.is_player() {
+                fields.set_u32(idx::PLAYER_FLAGS, super::view::player_flags(ctx, &unit));
+            }
+            let (opcode, body) = codec::build_values_update_raw(unit.guid, &fields);
+            super::visibility::broadcast(ctx, unit.guid, opcode, body, false);
+            send(ctx, &unit);
         }
     }
 }

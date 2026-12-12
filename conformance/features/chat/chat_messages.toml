@@ -39,12 +39,6 @@ symbol = "whisper"
 evidence = "Scenario chat_messages, step whisper_unknown. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:400-413 (normalizePlayerName, then SendPlayerNotFoundNotice)."
 
 [[known_gaps]]
-description = "SMSG_MESSAGECHAT WHISPER_INFORM always carries chat tag NONE. vmangos sends the receiver's chat tag, so it differs when the receiver is AFK or DND."
-path = "module/src/realm_chat.rs"
-symbol = "whisper_lines"
-evidence = "Scenario chat_messages, step whisper (neither is AFK or DND there, so the trace matches). vmangos d9173eca src/game/Chat/MasterPlayerChat.cpp:54."
-
-[[known_gaps]]
 description = "Say and text emotes reach 25 yards. The Reference Realm's configuration sets ListenRange.Say to 40; the vmangos code default is 25. Needs a decision on which one LyraCore follows."
 path = "module/src/native/chat.rs"
 symbol = "speech"
@@ -55,24 +49,6 @@ description = "The Module drops say, yell and free-form emote messages during ta
 path = "module/src/native/chat.rs"
 symbol = "admit"
 evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:330-389 HandleChatMessageOpcode checks level and life state without a taxi restriction."
-
-[[known_gaps]]
-description = "Sending only spaces while already DND turns DND off in the Module. vmangos treats the nonempty text as a replacement reply and leaves DND active."
-path = "module/src/away.rs"
-symbol = "next_away"
-evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:221-243 and 632-646 HandleChatMessageOpcode skips normal chat sanitization for DND. Module chat.rs normalized_message trims the text."
-
-[[known_gaps]]
-description = "A rider cannot set AFK or DND during a taxi flight. vmangos accepts DND and permits AFK outside combat during flight."
-path = "module/src/native/chat.rs"
-symbol = "admit"
-evidence = "Static comparison at e5550d70a module/src/native/chat.rs:193 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:611-646."
-
-[[known_gaps]]
-description = "Activating AFK or DND with an empty message supplies Away from Keyboard or Do not Disturb as the whisper reply. vmangos stores the empty text and sends that empty string in the automatic reply."
-path = "module/src/away.rs"
-symbol = "next_away"
-evidence = "Static comparison at e5550d70a module/src/away.rs:43 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:616-640, src/game/Chat/MasterPlayerChat.cpp:58-69, src/game/Chat/Chat.cpp:2598-2600."
 
 [[known_gaps]]
 description = "A same-faction whisper to online staff goes through without checking whether the recipient accepts whispers. vmangos answers an ordinary sender with player-not-found when the staff recipient declines whispers from that sender."

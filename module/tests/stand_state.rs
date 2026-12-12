@@ -1,5 +1,7 @@
 mod support;
 
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_CHANNELED, T_SELF};
 use support::{actor, number, Standalone};
 
 const CHARACTER: u64 = 1;
@@ -75,5 +77,101 @@ fn damage_stands_a_seated_player() {
         unit_bytes_1(&standalone),
         upper_bytes,
         "the hit stands the sleeper"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura() {
+    const ANIMATION: u32 = 5_143_701;
+    const SEATED: u32 = 5_143_702;
+    const CHANNEL: u32 = 5_143_703;
+    let shard = spawned("stand-interrupt");
+    set_stand_state(&shard, "1");
+    for (spell, aura_interrupt, channel_interrupt_flags, cast_flags) in [
+        (ANIMATION, 0x1000u16, 0u32, 0),
+        (SEATED, 0x2000, 0, 0),
+        (CHANNEL, 0, 0x20, CAST_FLAG_CHANNELED),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &format!("Stand state fixture {spell}")),
+                ("cost", &0),
+                ("duration_ms", &60_000),
+                ("cast_flags", &cast_flags),
+                ("is_negative", &false),
+                ("gcd_ms", &0),
+                ("range_yd", &30),
+                ("aura_interrupt", &aura_interrupt),
+                ("channel_interrupt_flags", &channel_interrupt_flags),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("effect_index", &0),
+                ("kind", &A_MOD_HEALTH_REGEN_PCT),
+                ("target", &T_SELF),
+                ("period_ms", &1_000),
+            ],
+        );
+        shard.assert_call(
+            "debug_force_cast",
+            &[&CHARACTER.to_string(), &spell.to_string()],
+        );
+    }
+    let held = || {
+        let mut ids: Vec<u32> = shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_aura WHERE target_guid = {CHARACTER}"
+            ))
+            .iter()
+            .map(|row| number(row, "spell_id"))
+            .filter(|id| [ANIMATION, SEATED, CHANNEL].contains(id))
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(held(), [ANIMATION, SEATED, CHANNEL]);
+    let flags: u32 = number(
+        &shard.query_rows(&format!(
+            "SELECT unit_flags FROM game_world_entity WHERE guid = {CHARACTER}"
+        ))[0],
+        "unit_flags",
+    );
+    let set_flags = |value: u32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET simulation_indexed = false, unit_flags = {value} \
+             WHERE guid = {CHARACTER}"
+        ));
+    };
+    set_flags(flags | 0x2000_0000);
+    set_stand_state(&shard, "0");
+    assert_eq!(unit_bytes_1(&shard) & 0xff, 1);
+    assert_eq!(held(), [ANIMATION, SEATED, CHANNEL]);
+
+    set_flags(flags);
+    set_stand_state(&shard, "1");
+    assert_eq!(held(), [SEATED], "repeating sit interrupts animation");
+    set_stand_state(&shard, "8");
+    assert_eq!(held(), [SEATED], "kneeling is not standing");
+    set_stand_state(&shard, "0");
+    assert!(held().is_empty());
+
+    set_stand_state(&shard, "1");
+    shard.assert_call(
+        "debug_force_cast",
+        &[&CHARACTER.to_string(), &SEATED.to_string()],
+    );
+    assert_eq!(held(), [SEATED]);
+    shard.assert_call("debug_apply_damage", &[&CHARACTER.to_string(), "10", "0"]);
+    assert_eq!(unit_bytes_1(&shard) & 0xff, 0);
+    assert!(
+        held().is_empty(),
+        "damage stands the Character and ends the seated Aura"
     );
 }

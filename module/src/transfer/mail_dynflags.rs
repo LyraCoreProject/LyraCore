@@ -4,20 +4,33 @@ use spacetimedb::ReducerContext;
 
 use super::transport::{decode_rows, encode_rows, TableRows};
 use crate::mail::{game_mail_dynflags, Mail, MailDynFlags};
+use crate::mail_timer::{game_mail_read_deadline, MailReadDeadline};
 
+const DEADLINES: &str = "game_mail_read_deadline";
 const TABLE: &str = "game_mail_dynflags";
 
-/// Adds an entry only when a departing Mail has dynflags, as `mail_text` does for Item Text.
+/// Optional Mail state follows the letter across a change of Mail ID.
 pub(super) fn export(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Result<(), String> {
     let Some(mail) = payload.iter().find(|entry| entry.table == "game_mail") else {
         return Ok(());
     };
     let mut outcome = Ok(());
-    let rows: Vec<MailDynFlags> = decode_rows::<Mail>(&mail.rows, &mut outcome)
-        .into_iter()
+    let letters = decode_rows::<Mail>(&mail.rows, &mut outcome);
+    outcome?;
+    let deadlines: Vec<_> = letters
+        .iter()
+        .filter_map(|mail| ctx.db.game_mail_read_deadline().mail_id().find(mail.id))
+        .collect();
+    if !deadlines.is_empty() {
+        payload.push(TableRows {
+            table: DEADLINES.into(),
+            rows: encode_rows(deadlines)?,
+        });
+    }
+    let rows: Vec<MailDynFlags> = letters
+        .iter()
         .filter_map(|mail| ctx.db.game_mail_dynflags().mail_id().find(mail.id))
         .collect();
-    outcome?;
     if !rows.is_empty() {
         payload.push(TableRows {
             table: TABLE.into(),
@@ -27,27 +40,43 @@ pub(super) fn export(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Resu
     Ok(())
 }
 
-/// Mail ids change on arrival, so flagged rows arrive here and not through the `game_mail` arm.
+/// Restore optional state under each new Mail ID before the regular transfer loop.
 pub(super) fn import(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Result<(), String> {
-    let Some(index) = payload.iter().position(|entry| entry.table == TABLE) else {
-        return Ok(());
+    let mut take = |table: &str| {
+        payload
+            .iter()
+            .position(|entry| entry.table == table)
+            .map(|index| payload.remove(index).rows)
+            .unwrap_or_default()
     };
-    let entry = payload.remove(index);
+    let flags = take(TABLE);
+    let limits = take(DEADLINES);
+    if flags.is_empty() && limits.is_empty() {
+        return Ok(());
+    }
     let mail = payload
         .iter_mut()
         .find(|entry| entry.table == "game_mail")
-        .ok_or("Transfer carries Mail dynflags without Mail")?;
+        .ok_or("Transfer carries Mail state without Mail")?;
     let mut outcome = Ok(());
-    let mut dynflags: BTreeMap<u64, _> = decode_rows::<MailDynFlags>(&entry.rows, &mut outcome)
+    let mut dynflags: BTreeMap<u64, _> = decode_rows::<MailDynFlags>(&flags, &mut outcome)
         .into_iter()
         .map(|row| (row.mail_id, row.dynflags))
+        .collect();
+    let mut deadlines: BTreeMap<_, _> = decode_rows::<MailReadDeadline>(&limits, &mut outcome)
+        .into_iter()
+        .map(|row| (row.mail_id, row.expires))
         .collect();
     let letters = decode_rows::<Mail>(&mail.rows, &mut outcome);
     outcome?;
     mail.rows.clear();
     for letter in letters {
         let attached = dynflags.remove(&letter.id);
-        crate::mail::receive_letter(ctx, letter, attached);
+        let deadline = deadlines.remove(&letter.id);
+        let received = crate::mail::receive_letter(ctx, letter, attached);
+        if let Some(expires) = deadline {
+            crate::mail_timer::set_deadline(ctx, &received, expires);
+        }
     }
     Ok(())
 }

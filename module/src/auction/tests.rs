@@ -164,7 +164,7 @@ fn new_bid_and_expired_notices_address_the_owner() {
             item_entry: 1234,
             random_property_id: 56,
             bid: 107,
-            out_bid: 6,
+            out_bid: 5,
             bidder_guid: 9,
         }
     );
@@ -777,7 +777,7 @@ fn replayed_bid_expiry_mails_the_exact_item_and_imported_rate_proceeds_once() {
                 item_entry: 25,
                 random_property_id: 117,
                 bid: 0,
-                out_bid: 11,
+                out_bid: 10,
                 bidder_guid: 8,
             },
             AuctionNoticeDraft {
@@ -788,7 +788,7 @@ fn replayed_bid_expiry_mails_the_exact_item_and_imported_rate_proceeds_once() {
                 item_entry: 25,
                 random_property_id: 117,
                 bid: 201,
-                out_bid: 11,
+                out_bid: 10,
                 bidder_guid: 0,
             },
         ],
@@ -815,35 +815,46 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
 
     let bid = BidAuction {
         highest_bidder_guid: 9,
-        highest_bid: 101,
+        highest_bid: 199,
         ..active
     };
-    assert_eq!(minimum_next_bid(bid), Ok(107));
+    assert_eq!(minimum_next_bid(bid), Ok(204));
     assert_eq!(
         decide_bid(
             Some(bid),
             BidRequest {
-                offer: 101,
+                offer: 199,
                 ..request
             },
             1_000
         ),
         BidDecision::HigherBid {
             bidder_guid: 9,
-            current_bid: 101,
-            minimum_increment: 6,
+            current_bid: 199,
+            minimum_increment: 5,
         }
     );
     assert_eq!(
         decide_bid(
             Some(bid),
             BidRequest {
-                offer: 106,
+                offer: 203,
                 ..request
             },
             1_000
         ),
         BidDecision::BidIncrement
+    );
+    assert_eq!(
+        decide_bid(
+            Some(bid),
+            BidRequest {
+                offer: 204,
+                ..request
+            },
+            1_000
+        ),
+        accepted_active(204, 4, 9, 199)
     );
     assert_eq!(
         decide_bid(

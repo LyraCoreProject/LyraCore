@@ -115,3 +115,28 @@ fn a_member_who_leaves_hears_no_uninvite() {
 
     assert_eq!(heard(&realm, LEAVER), [DESTROYED]);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn disband_cancels_only_invitations_to_that_party() {
+    let realm = start("group-disband-invites");
+    let [leader, first, second, alice, bob, other, carol] = [
+        509_6130, 509_6131, 509_6132, 509_6133, 509_6134, 509_6135, 509_6136,
+    ];
+    for guid in [leader, first, second, alice, bob, other, carol] {
+        stage(&realm, guid);
+    }
+    stage_group(&realm, leader, &[first, second]);
+    for (sender, target) in [(leader, alice), (leader, bob), (other, carol)] {
+        realm.assert_call("gw_group_invite", &[&session(sender), &target.to_string()]);
+    }
+
+    let pending = || realm.query_rows("SELECT target_guid FROM game_group_invite");
+    realm.assert_call("gw_group_leave", &[&session(first)]);
+    assert_eq!(pending().len(), 3);
+
+    realm.assert_call("gw_group_leave", &[&session(second)]);
+    let remaining = pending();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["target_guid"], carol.to_string());
+}

@@ -3058,3 +3058,77 @@ fn a_reconnect_on_the_last_taxi_segment_lands_on_the_next_tick() {
         ))
         .is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_taxi_passenger_can_share_a_quest_with_a_nearby_member() {
+    use lyracore_shared::quest::QUEST_FLAG_SHARABLE;
+
+    const QUEST: u32 = 5_096_200;
+    const MEMBER: u64 = 5_096_201;
+    let (shard, guid, _) = fixture("taxi-quest-share");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let mut connection = enter(&shard, guid);
+    let position = &shard.query_rows(&format!(
+        "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}"
+    ))[0];
+    shard.assert_call(
+        "debug_stage_meeting_stone_character",
+        &[
+            &MEMBER.to_string(),
+            &MEMBER.to_string(),
+            "1",
+            "1",
+            "18",
+            &position["map_id"],
+            &position["x"],
+            &position["y"],
+            &position["z"],
+        ],
+    );
+    shard.assert_call(
+        "debug_stage_meeting_stone_group",
+        &[&guid.to_string(), &json!([MEMBER]).to_string(), "false"],
+    );
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &QUEST),
+            ("quest_level", &18),
+            ("title", &"Shared quest"),
+            ("zone_or_sort", &12),
+        ],
+    );
+    shard.insert_row(
+        "game_quest_flags",
+        &[("quest_entry", &QUEST), ("flags", &QUEST_FLAG_SHARABLE)],
+    );
+    shard.assert_call(
+        "debug_grant_quest",
+        &[&guid.to_string(), &QUEST.to_string()],
+    );
+    shard.insert_row(
+        "game_active_taxi_flight",
+        &[
+            ("character_guid", &guid),
+            ("path_id", &5090102),
+            ("source_node_id", &5090100),
+            ("destination_node_id", &5090101),
+            ("mount_display_id", &1147),
+            ("fare", &25),
+            ("started_micros", &1_800_000_000_000_000u64),
+        ],
+    );
+    connection
+        .call(
+            "native_world_receive",
+            json!([0x019du32, QUEST.to_le_bytes()]),
+        )
+        .unwrap();
+    let offers = shard.query_rows(&format!(
+        "SELECT sharer_guid, quest_entry FROM game_quest_share WHERE receiver_guid = {MEMBER}"
+    ));
+    assert_eq!(offers.len(), 1);
+    assert_eq!(offers[0]["sharer_guid"], guid.to_string());
+    assert_eq!(offers[0]["quest_entry"], QUEST.to_string());
+}

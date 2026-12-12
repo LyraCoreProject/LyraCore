@@ -8,7 +8,9 @@ dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["party_membership"]
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/group_uninvite.rs", function = "disband_cancels_only_invitations_to_that_party", rung = "durable_module" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -114,9 +116,3 @@ description = "The Module sweeps unanswered party invitations older than two min
 path = "module/src/group.rs"
 symbol = "sweep_expired"
 evidence = "module/src/lib.rs:301 INVITE_TTL_MICROS and module/src/gc.rs:39 reap_movement_events. vmangos d9173eca src/game/Group/Group.cpp:259-309 Group::AddInvite and Group::RemoveInvite, Handlers/GroupHandler.cpp:153-195 WorldSession::HandleGroupAcceptOpcode."
-
-[[known_gaps]]
-description = "Disbanding a party leaves its outstanding invitation rows behind. The Realm Shard can resend an invitation to the dissolved party on reconnect, but acceptance fails. vmangos clears all invitations on disband."
-path = "module/src/group.rs"
-symbol = "remove_member"
-evidence = "module/src/native/realm_party.rs:463-474 record_presence and module/src/group.rs:1170-1178 plan_join. vmangos d9173eca src/game/Group/Group.cpp:543-609 Group::Disband and 301-309 Group::RemoveAllInvites."

@@ -153,13 +153,15 @@ fn refreshed_pet_health(
     (health, new_max)
 }
 
-fn refresh_live_level(ctx: &ReducerContext, pet: &HunterPet, level: u32) {
+fn refresh_live_level(ctx: &ReducerContext, pet: &HunterPet, owner_flags: u32) {
+    let level = pet.level;
     let Some(mut live) = super::pet_of(ctx, pet.owner_guid) else {
         return;
     };
     if !eligible_live_pet(pet.pet_id, super::live_pet_kind(ctx, live.guid), live.dead) {
         return;
     }
+    live.unit_flags = super::hunter_pet::inherit_control(live.unit_flags, owner_flags);
     let kind = super::PetKind::Hunter { pet_id: pet.pet_id };
     if super::pet_stats::take_level(ctx, &mut live, kind, level) {
         live.update(ctx);
@@ -240,7 +242,7 @@ pub(crate) fn award_hunter_pet_kill_progression(
     pet.loyalty_progress = loyalty.1;
     pet.loyalty_updated_at = crate::time::now(ctx);
     if level_changed {
-        refresh_live_level(ctx, &pet, next.level);
+        refresh_live_level(ctx, &pet, owner.unit_flags);
     }
     ctx.db.game_hunter_pet().pet_id().update(pet.clone());
     super::publish_hunter_pet_protocol(ctx, &pet, live.guid);

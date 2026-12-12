@@ -322,6 +322,61 @@ fn a_granted_stack_never_tops_up_an_equipped_thrown_stack() {
     assert_eq!(held(&shard, FIXTURE_BLADE), [(17, 50), (23, 20)]);
 }
 
+fn spawn_banker(shard: &Standalone) -> u64 {
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &SCENARIO_VENDOR_ENTRY.to_string(), "1"],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {BANKER} WHERE entry = {SCENARIO_VENDOR_ENTRY}"
+    ));
+    let bankers = shard.query_rows(&format!(
+        "SELECT guid FROM game_world_entity WHERE entry = {SCENARIO_VENDOR_ENTRY}"
+    ));
+    number(&bankers[0], "guid")
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn fifth_and_sixth_bank_bag_slots_require_and_deduct_the_full_price() {
+    let (shard, mut wire) = stage("bank-slot-prices");
+    let banker = spawn_banker(&shard);
+    let state = || {
+        let rows = shard.query_rows(
+            "SELECT money, bank_bag_slots, player_bytes_2 FROM game_world_entity WHERE guid = 1",
+        );
+        let player = &rows[0];
+        (
+            number::<u32>(player, "money"),
+            number::<u8>(player, "bank_bag_slots"),
+            number::<u32>(player, "player_bytes_2").to_le_bytes()[2],
+        )
+    };
+    shard.assert_call("debug_set_money", &["1", "361000"]);
+    for _ in 0..4 {
+        wire.call("debug_buy_bank_slot", json!([1, banker]))
+            .unwrap();
+    }
+    assert_eq!(state(), (0, 4, 4));
+
+    for (slot, price) in [(5, 500_000_u32), (6, 1_000_000)] {
+        shard.assert_call("debug_set_money", &["1", &(price - 1).to_string()]);
+        let error = wire
+            .call("debug_buy_bank_slot", json!([1, banker]))
+            .unwrap_err();
+        assert!(
+            error.contains(&format!("[1] not enough money (need {price})")),
+            "{error}"
+        );
+        assert_eq!(state(), (price - 1, slot - 1, slot - 1));
+
+        shard.assert_call("debug_set_money", &["1", &price.to_string()]);
+        wire.call("debug_buy_bank_slot", json!([1, banker]))
+            .unwrap();
+        assert_eq!(state(), (0, slot, slot));
+    }
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn bank_and_bags_top_up_partial_stacks_when_no_slot_is_empty() {
@@ -339,13 +394,7 @@ fn bank_and_bags_top_up_partial_stacks_when_no_slot_is_empty() {
     shard.assert_sql(
         "UPDATE game_item_instance SET stack_count = 15 WHERE owner_guid = 1 AND slot = 123",
     );
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &["1", &SCENARIO_VENDOR_ENTRY.to_string(), "1"],
-    );
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET npc_flags = {BANKER} WHERE entry = {SCENARIO_VENDOR_ENTRY}"
-    ));
+    spawn_banker(&shard);
 
     shard.assert_call("debug_auto_bank_item", &["1", &BANK_SLOT.to_string()]);
     assert_eq!(

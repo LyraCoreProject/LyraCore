@@ -23,6 +23,7 @@ const INTERRUPT_FLAG_DAMAGE_CANCELS: u32 = 0x10;
 const CHANNEL_INTERRUPT_DAMAGE_CANCELS: u32 = 0x02;
 const CHANNEL_INTERRUPT_ACTION_CANCELS: u32 = 0x04;
 const CHANNEL_INTERRUPT_MOVING_CANCELS: u32 = 0x08;
+const CHANNEL_INTERRUPT_ANIM_CANCELS: u32 = 0x20;
 const CHANNEL_INTERRUPT_INTERACTING_CANCELS: u32 = 0x400;
 const CHANNEL_INTERRUPT_DAMAGE_DELAYS: u32 = 0x4000;
 const PREVENTION_TYPE_SILENCE: u8 = 1;
@@ -52,7 +53,7 @@ pub struct Spell {
     pub dispel_type: u8,
     pub mechanic: u8,
     pub max_stacks: u8,      // Zero and one both mean non-stacking.
-    pub aura_interrupt: u16, // Bits 0, 1 and 2 mean break on damage, movement and shapeshifting.
+    pub aura_interrupt: u16, // Packed bits in docs/schema.md#aura-interrupt-bits.
     pub attributes: u32,
     pub spell_level: u8,
     pub max_level: u8,
@@ -162,6 +163,10 @@ impl Spell {
     pub(crate) fn channel_ends_on_movement(&self) -> bool {
         self.cast_ends_on_movement()
             || self.channel_interrupt_flags & CHANNEL_INTERRUPT_MOVING_CANCELS != 0
+    }
+
+    pub(crate) fn channel_ends_on_animation(&self) -> bool {
+        self.channel_interrupt_flags & CHANNEL_INTERRUPT_ANIM_CANCELS != 0
     }
 
     /// vmangos `InterruptSpellsWithChannelFlags(AURA_INTERRUPT_INTERACTING_CANCELS)`.

@@ -427,6 +427,10 @@ pub(super) fn receive(
     if opcode == codec::CMSG_AUCTION_LIST_ITEMS_OPCODE {
         return super::auction::browse(ctx, connection.connection_id, guid, body);
     }
+    // vmangos ignores stable revival, which the typed decoder does not recognize.
+    if opcode == codec::CMSG_STABLE_REVIVE_PET_OPCODE {
+        return Ok(());
+    }
     if opcode == codec::CMSG_BATTLEFIELD_JOIN_OPCODE {
         return super::battleground::join_raw(ctx, connection.connection_id, guid, body);
     }
@@ -614,9 +618,13 @@ pub(super) fn receive(
             response
         }
         ClientOpcodeMessage::CMSG_INSPECT(request) => {
-            let entity = crate::helpers::live_entity(ctx, guid)?;
-            crate::inspect::apply_inspect(ctx, entity, request.guid.guid())?;
-            ServerOpcodeMessage::SMSG_INSPECT(codec::build_inspect_response(request.guid.guid()))
+            let target = request.guid.guid();
+            let inspector = select_target(ctx, guid, target)?;
+            // A refused inspection still commits the selection for the inspector and viewers.
+            if crate::inspect::apply_inspect(ctx, inspector, target).is_err() {
+                return Ok(());
+            }
+            ServerOpcodeMessage::SMSG_INSPECT(codec::build_inspect_response(target))
         }
         ClientOpcodeMessage::CMSG_ATTACKSWING(request) => {
             return super::combat::attack(ctx, guid, request.guid.guid())
@@ -712,15 +720,27 @@ pub(super) fn receive(
             return Ok(());
         }
         ClientOpcodeMessage::CMSG_SET_SELECTION(selection) => {
-            let mut entity = crate::helpers::live_entity(ctx, guid)?;
-            entity.target_guid = selection.target.guid();
-            entity.update(ctx);
+            select_target(ctx, guid, selection.target.guid())?;
             return Ok(());
         }
         _ => return Ok(()),
     };
     Ok(super::send(ctx, connection.connection_id, response, false)?)
 }
+
+fn select_target(
+    ctx: &ReducerContext,
+    guid: u64,
+    target_guid: u64,
+) -> Result<crate::WorldEntity, String> {
+    let mut entity = crate::helpers::live_entity(ctx, guid)?;
+    if entity.target_guid == target_guid {
+        return Ok(entity);
+    }
+    entity.target_guid = target_guid;
+    Ok(entity.update(ctx))
+}
+
 fn movement_receipt(
     ctx: &ReducerContext,
     guid: u64,

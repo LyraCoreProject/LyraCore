@@ -430,7 +430,7 @@ pub fn build_quest_query_response_raw(d: &QuestDetailView) -> (u16, Vec<u8>) {
     (SMSG_QUEST_QUERY_RESPONSE_OPCODE, body)
 }
 
-/// `experience` and `money` are the granted payout; `money` is signed like the offer.
+/// The completion popup shows the reward at the resulting level. Money is signed like the offer.
 pub fn build_quest_complete(
     d: &QuestDetailView,
     experience: u32,

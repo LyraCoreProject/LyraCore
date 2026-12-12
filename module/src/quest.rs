@@ -85,9 +85,9 @@ pub(crate) const MAX_QUEST_LOG_SIZE: usize = 20;
 pub(crate) const QUEST_REWARD_CHOICES_COUNT: u32 = 6;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct QuestPayout {
-    pub(crate) money: u32,
-    pub(crate) xp: Option<u32>,
+struct QuestPayout {
+    money: u32,
+    xp: Option<u32>,
 }
 
 fn quest_payout(
@@ -109,20 +109,6 @@ fn quest_payout(
             xp: Some(rated_xp(xp)),
         }
     }
-}
-
-pub(crate) fn turn_in_payout(
-    ctx: &ReducerContext,
-    level: u32,
-    tmpl: &QuestTemplate,
-) -> QuestPayout {
-    quest_payout(
-        level,
-        tmpl.quest_level,
-        tmpl.reward_xp,
-        tmpl.reward_money_max_level,
-        |xp| crate::xp::rated_xp(ctx, xp),
-    )
 }
 
 #[table(
@@ -678,6 +664,12 @@ fn holds_required_money(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
 }
 
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
+    // A shared timer can reach zero before the next quest timer pass.
+    if cq.deadline_micros > 0
+        && cq.deadline_micros <= crate::time::now(ctx).to_micros_since_unix_epoch()
+    {
+        return false;
+    }
     if !holds_required_money(ctx, cq) {
         return false;
     }
@@ -1358,7 +1350,17 @@ pub(crate) fn accept_offered_quest(
     if log_full(ctx, player_guid, existing.as_ref()) {
         return Err(AcceptQuestRefusal::LogFull);
     }
-    let deadline_micros = accept_deadline(ctx, &tmpl);
+    let deadline_micros = match giver {
+        GiverKind::Party(sharer_guid) if tmpl.limit_time != 0 => {
+            let sharer = character_quest_row(ctx, sharer_guid, quest_entry)
+                .ok_or_else(|| QUEST_NOT_OFFERED.to_string())?;
+            share::inherited_deadline(
+                crate::time::now(ctx).to_micros_since_unix_epoch(),
+                sharer.deadline_micros,
+            )
+        }
+        _ => accept_deadline(ctx, &tmpl),
+    };
     apply_accept_effects(
         ctx,
         player_guid,
@@ -1627,6 +1629,8 @@ impl From<TurnInRefusal> for ActionRefusal {
 /// What vmangos `Player::RewardQuest` does after it sends the completion; the caller runs it.
 #[must_use]
 pub(crate) struct RewardAftermath {
+    /// The original quest XP below the cap. At the cap the popup shows bonus money instead.
+    pub(crate) completion_xp: Option<u32>,
     giver: GiverKind,
     giver_guid: u64,
     character_guid: u64,
@@ -1815,7 +1819,13 @@ pub(crate) fn turn_in_offered_quest(
     if let Some(reward) = choice {
         rewards.insert(0, reward);
     }
-    let payout = turn_in_payout(ctx, player.level, &tmpl);
+    let payout = quest_payout(
+        player.level,
+        tmpl.quest_level,
+        tmpl.reward_xp,
+        tmpl.reward_money_max_level,
+        |xp| crate::xp::rated_xp(ctx, xp),
+    );
     // Packages can catch a Refusal; resolve every item Gate before the infallible quest effects.
     crate::items::exchange_items(
         ctx,
@@ -1837,20 +1847,21 @@ pub(crate) fn turn_in_offered_quest(
         .saturating_add(payout.money);
     // vmangos `GiveXP` gives a dead Character none.
     if let Some(xp) = payout.xp.filter(|&xp| xp > 0 && !player.dead) {
-        crate::xp::XpEvent::send(
-            ctx,
-            player_guid,
-            crate::xp::XpEvent {
-                id: 0,
-                recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-                killed_guid: 0,
-                total_exp: xp,
-                created_at: crate::time::now(ctx),
-                is_kill: false,
-                rested_bonus: 0,
-            },
-        );
-        crate::xp::grant_xp(ctx, &mut player, xp);
+        crate::xp::grant_xp_with_notice(ctx, &mut player, xp, |granted| {
+            crate::xp::XpEvent::send(
+                ctx,
+                player_guid,
+                crate::xp::XpEvent {
+                    id: 0,
+                    recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+                    killed_guid: 0,
+                    total_exp: granted,
+                    created_at: crate::time::now(ctx),
+                    is_kill: false,
+                    rested_bonus: 0,
+                },
+            );
+        });
     }
     // Keep rewarded repeatable rows because later quests read them as prerequisite evidence.
     // The log slot goes before the cost is paid, so paying it sends no slot update for this quest.
@@ -1863,8 +1874,11 @@ pub(crate) fn turn_in_offered_quest(
         cq.update(ctx);
     }
     CharacterQuestRetake::clear(ctx, player_guid, quest_entry);
+    // SendQuestReward checks the level after GiveXP, even when this reward reached the cap.
+    let completion_xp = payout.xp.filter(|_| player.level < crate::xp::LEVEL_CAP);
     player.update(ctx);
     Ok(RewardAftermath {
+        completion_xp,
         giver,
         giver_guid,
         character_guid: player_guid,
@@ -2280,12 +2294,14 @@ pub(crate) fn on_areatrigger_entered(ctx: &ReducerContext, player_guid: u64, tri
 
 crate::game_tick_pass!(fn quest_timer_pass(ctx) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    // A deadline of 0 means untimed; timed deadlines are positive.
+    // Keep an offline deadline until world entry so the failure reaches the returning player.
+    let entities = ctx.db.game_world_entity();
     let expired: Vec<CharacterQuest> = ctx
         .db
         .game_character_quest()
         .by_active_deadline()
         .filter((false, false, 1i64..=now))
+        .filter(|q| entities.guid().find(q.character_guid).is_some())
         .filter(|q| !crate::transfer::is_in_transit(ctx, q.character_guid))
         .collect();
     for cq in expired {

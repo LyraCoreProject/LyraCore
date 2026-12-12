@@ -164,34 +164,25 @@ pub(super) fn edit_rank(
 ) -> Result<(), GuildRefusal> {
     let actor = member(ctx, actor_guid).ok_or(GuildRefusal::NotInGuild)?;
     require_leader(ctx, actor_guid, actor.guild_id)?;
-    let Some(mut rank) = ctx
+    if !fits_length(&edit.name, MAX_RANK_NAME) {
+        return Err(GuildRefusal::TooLong);
+    }
+    if let Some(mut rank) = ctx
         .db
         .game_guild_rank()
         .by_guild()
         .filter(actor.guild_id)
         .find(|rank| rank.rank_id == edit.rank_id)
-    else {
-        return Ok(());
-    };
-    if !fits_length(&edit.name, MAX_RANK_NAME) {
-        return Err(GuildRefusal::TooLong);
+    {
+        rank.name = edit.name;
+        rank.rights = if edit.rank_id == LEADER_RANK {
+            rights::ALL
+        } else {
+            edit.rights
+        };
+        ctx.db.game_guild_rank().id().update(rank);
     }
-    rank.name = edit.name;
-    rank.rights = if edit.rank_id == LEADER_RANK {
-        rights::ALL
-    } else {
-        edit.rights
-    };
-    ctx.db.game_guild_rank().id().update(rank);
-    push_event(
-        ctx,
-        actor.guild_id,
-        0,
-        event_kind::ROSTER_REFRESH,
-        0,
-        0,
-        Vec::new(),
-    );
+    refresh_ranks(ctx, &actor);
     Ok(())
 }
 
@@ -217,24 +208,22 @@ pub(super) fn add_rank(
         name: name.to_string(),
         rights: rights::GCHATLISTEN | rights::GCHATSPEAK,
     });
-    push_event(
-        ctx,
-        actor.guild_id,
-        0,
-        event_kind::ROSTER_REFRESH,
-        0,
-        0,
-        Vec::new(),
-    );
+    refresh_ranks(ctx, &actor);
     Ok(())
 }
 
 pub(super) fn delete_rank(ctx: &ReducerContext, actor_guid: u64) -> Result<(), GuildRefusal> {
     let actor = member(ctx, actor_guid).ok_or(GuildRefusal::NotInGuild)?;
     require_leader(ctx, actor_guid, actor.guild_id)?;
-    let existing = super::ranks(ctx, actor.guild_id);
+    delete_lowest_rank(ctx, actor.guild_id);
+    refresh_ranks(ctx, &actor);
+    Ok(())
+}
+
+fn delete_lowest_rank(ctx: &ReducerContext, guild_id: u32) {
+    let existing = super::ranks(ctx, guild_id);
     if existing.len() <= MIN_RANKS {
-        return Err(GuildRefusal::RanksAtLimit);
+        return;
     }
     let lowest = existing
         .last()
@@ -245,7 +234,7 @@ pub(super) fn delete_rank(ctx: &ReducerContext, actor_guid: u64) -> Result<(), G
         .db
         .game_guild_member()
         .by_guild()
-        .filter(actor.guild_id)
+        .filter(guild_id)
         .collect::<Vec<_>>()
     {
         if row.rank_id == deleted_rank_id {
@@ -254,14 +243,17 @@ pub(super) fn delete_rank(ctx: &ReducerContext, actor_guid: u64) -> Result<(), G
         }
     }
     ctx.db.game_guild_rank().id().delete(deleted_row_id);
+}
+
+// Even a missing rank or a deletion at the minimum refreshes the editor's query and every roster.
+fn refresh_ranks(ctx: &ReducerContext, actor: &GuildMember) {
     push_event(
         ctx,
         actor.guild_id,
         0,
         event_kind::ROSTER_REFRESH,
-        0,
+        actor.character_guid,
         0,
         Vec::new(),
     );
-    Ok(())
 }

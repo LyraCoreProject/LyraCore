@@ -140,7 +140,7 @@ def check(host, worlds, character, received):
     host.sql(f'UPDATE game_world_entity SET faction_template = 120 WHERE guid = {remote_npc}', west)
     assert page(bidder, remote_npc) == ([], 0)
     bid(bidder, remote_npc, identifier, 100)
-    result(bidder, identifier, 2, 4)
+    result(bidder, 0, 2, 4)
     assert money(west, buyer) == 10000
     host.sql(f'UPDATE game_world_entity SET faction_template = 12 WHERE guid = {remote_npc}', west)
     bid(seller, npc, identifier, 100)
@@ -154,7 +154,7 @@ def check(host, worlds, character, received):
     assert page(bidder, remote_npc, 0x264) == ([identifier], 1)
     assert any(struct.unpack_from('<I', body)[0] == identifier for _, body in received(seller, 0x25f))
     bid(rival, npc, identifier, 105)
-    result(rival, identifier, 2, extra=struct.pack('<I', 6))
+    result(rival, identifier, 2, extra=struct.pack('<I', 5))
     received(bidder, 0x25e)
     host.wait_until(lambda: host.rows(f'SELECT money FROM game_mail WHERE recipient_guid = {buyer}', west) == [[100]], 'displaced bid did not refund remotely')
     bid(bidder, remote_npc, identifier, 700)
@@ -165,7 +165,7 @@ def check(host, worlds, character, received):
     host.wait_until(lambda: host.rows(f'SELECT item_entry,item_durability,item_enchant_id,random_property_id FROM game_mail WHERE recipient_guid = {buyer} AND item_entry != 0', west) == [[ITEM, 17, 7745, 1900]], 'won item changed in delivery')
     host.wait_until(lambda: host.rows(f'SELECT money FROM game_mail WHERE recipient_guid = {competitor}', east) == [[105]], 'displaced buyout bid was lost')
     bid(bidder, remote_npc, identifier, 700)
-    result(bidder, identifier, 2, 4)
+    result(bidder, 0, 2, 4)
     assert money(west, buyer) == 9400
 
     cancelled = listing()

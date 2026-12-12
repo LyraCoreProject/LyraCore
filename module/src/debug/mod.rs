@@ -539,7 +539,7 @@ pub fn debug_set_ammo(ctx: &ReducerContext, character_guid: u64, item: u32) -> R
 
 #[reducer]
 pub fn debug_bind_home(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
-    crate::character::set_home(ctx, character_guid);
+    crate::character::set_home(ctx, character_guid)?;
     Ok(())
 }
 

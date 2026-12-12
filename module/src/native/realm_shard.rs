@@ -887,7 +887,9 @@ pub(super) fn route_selection(
         _ => None,
     };
     let creating = match &message {
-        ClientOpcodeMessage::CMSG_CHAR_CREATE(request) => Some(request.name.clone()),
+        ClientOpcodeMessage::CMSG_CHAR_CREATE(request) => {
+            Some(super::character::checked_name(&request.name)?)
+        }
         _ => None,
     };
     let world = match message {

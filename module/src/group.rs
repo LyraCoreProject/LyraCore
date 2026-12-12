@@ -1278,6 +1278,18 @@ impl JoinPlan {
     }
 }
 
+fn clear_group_invites(ctx: &ReducerContext, group_id: u64) {
+    let invites = ctx.db.game_group_invite();
+    let pending: Vec<_> = invites
+        .iter()
+        .filter(|invite| invite.group_id == group_id)
+        .map(|invite| invite.id)
+        .collect();
+    for id in pending {
+        invites.id().delete(id);
+    }
+}
+
 fn decline_invite_on(ctx: &ReducerContext, decliner_guid: u64) -> Result<(), GroupOpError> {
     let invites = ctx.db.game_group_invite();
     let invite = invites
@@ -1388,6 +1400,7 @@ pub(crate) fn valid_loot_threshold(threshold: u8) -> bool {
 fn raid_convert_on(ctx: &ReducerContext, actor_guid: u64) -> Result<RosterChange, GroupOpError> {
     let (member, mut group) = led_group_of(ctx, actor_guid)?;
     if group_kind_of(&group) == GroupKind::Raid {
+        push_list_to_all(ctx, member.group_id);
         return Ok(RosterChange::Unchanged);
     }
     group.group_type = GroupKind::Raid.wire();
@@ -1420,6 +1433,8 @@ fn set_leader_on(
     crate::instance::hand_runs_to_leader(ctx, member.group_id, Some(actor_guid));
     announce_leader(ctx, member.group_id, target_guid);
     push_list_to_all(ctx, member.group_id);
+    crate::native::visibility::refresh_player_flags(ctx, actor_guid);
+    crate::native::visibility::refresh_player_flags(ctx, target_guid);
     Ok(RosterChange::Changed)
 }
 
@@ -1600,6 +1615,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
             }
             crate::meeting_stone::party_disbanded(ctx, group_id, &all_guids);
             clear_target_icons(ctx, group_id);
+            clear_group_invites(ctx, group_id);
             ctx.db.game_group().group_id().delete(group_id);
             if let Some(survivor) = survivor {
                 crate::instance::hand_run_to_survivor(ctx, group_id, survivor);
@@ -1812,9 +1828,12 @@ pub(crate) fn apply_action(
                 }
             }
         }
-        if let SetLeader(target) = action {
+        if let SetLeader(target) | SetAssistant { target, .. } = action {
             if !is_online(ctx, target, Online::SessionOrBody) {
-                return Err(logged(GroupRefusal::TargetOffline.into(), "group leader"));
+                return Err(logged(
+                    GroupRefusal::TargetOffline.into(),
+                    "group leadership",
+                ));
             }
         }
         if let Accept { .. } = action {

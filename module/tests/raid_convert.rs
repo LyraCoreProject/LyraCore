@@ -121,14 +121,24 @@ fn a_converted_raid_takes_members_past_five_into_the_next_subgroup() {
     }
 
     let revision_converted = roster_revision(&realm);
-    let lists = lists_pushed_by(&realm, || {
-        group_op(&realm, RAID_CONVERT, 1, 0);
-        realm.assert_call("realm_group_op", &["5", &actor("1"), "0", "0", "2", "0"]);
-    });
+    let refreshed = lists_pushed_by(&realm, || group_op(&realm, RAID_CONVERT, 1, 0));
+    let mut recipients: Vec<_> = refreshed.iter().map(|(guid, _)| *guid).collect();
+    recipients.sort_unstable();
     assert_eq!(
-        lists[0].1.loot_method, 0,
-        "a second convert pushed a LIST of its own"
+        recipients,
+        [1, 2],
+        "a second conversion refreshes every member"
     );
+    assert!(refreshed
+        .iter()
+        .all(|(_, list)| list.kind == GroupKind::Raid));
+    assert_eq!(
+        roster_revision(&realm),
+        revision_converted,
+        "a roster refresh changes no membership or raid settings"
+    );
+
+    realm.assert_call("realm_group_op", &["5", &actor("1"), "0", "0", "2", "0"]);
     assert_eq!(
         roster_revision(&realm),
         revision_converted + 1,

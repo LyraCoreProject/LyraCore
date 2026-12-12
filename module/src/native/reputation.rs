@@ -34,9 +34,9 @@ pub(super) fn receive(
             }
             let index =
                 u32::from_le_bytes(body[..4].try_into().expect("checked faction index length"));
-            super::actor(ctx, guid)
+            super::settled_actor(ctx, guid)
                 .map_err(String::from)
-                .and_then(|actor| {
+                .map(|actor| {
                     crate::reputation::apply_set_faction_at_war(ctx, actor, index, body[4] != 0)
                 })
         }
@@ -57,7 +57,7 @@ pub(super) fn receive(
                 body.try_into()
                     .map_err(|_| "invalid watched faction request")?,
             );
-            super::actor(ctx, guid)
+            super::settled_actor(ctx, guid)
                 .map_err(String::from)
                 .and_then(|_| crate::reputation::apply_set_watched_faction(ctx, guid, index))
         }
