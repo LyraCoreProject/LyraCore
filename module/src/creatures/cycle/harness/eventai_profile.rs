@@ -369,6 +369,90 @@ fn archer_actions_disable_melee_and_draw_the_ranged_weapon() {
 }
 
 #[test]
+fn an_initial_pulse_picks_a_nearby_player_only_if_the_creature_has_no_victim() {
+    let far = TARGET + 1;
+    for (nearby, engaged, expected) in [
+        (false, false, None),
+        (true, false, Some(TARGET)),
+        (true, true, Some(far)),
+    ] {
+        let mut scenario = world()
+            .player(far, point(2_000.0))
+            .tweak(CREATURE, |unit| unit.map_id = 36)
+            .tweak_player(far, |unit| unit.map_id = 36)
+            .tweak_player(TARGET, |unit| {
+                unit.map_id = 36;
+                if !nearby {
+                    unit.at = point(1500.0);
+                }
+            })
+            .eventai_native_definition(definition(
+                EventAiSubject::Entry(ENTRY),
+                705,
+                InstructionSelection::All,
+                vec![CreatureInstruction::ZoneCombat],
+            ));
+        if engaged {
+            scenario = scenario.attacking(CREATURE, far);
+        }
+        dispatch(&mut scenario, CREATURE);
+        assert_eq!(scenario.eventai_victim(CREATURE), expected);
+        assert_eq!(scenario.threat.borrow().get(&(CREATURE, far)), Some(&0));
+    }
+}
+
+#[test]
+fn a_zone_refresh_skips_engaged_players_and_never_picks_a_victim() {
+    let idle = TARGET + 1;
+    let pet = TARGET + 2;
+    let mut scenario = world()
+        .creature(ALLY, point(5.0))
+        .attacking(ALLY, TARGET)
+        .player(idle, point(1.0))
+        .pet(pet, idle, point(2.0))
+        .tweak(pet, |unit| unit.map_id = 36)
+        .tweak(CREATURE, |unit| unit.map_id = 36)
+        .tweak(ALLY, |unit| unit.map_id = 36)
+        .tweak_player(TARGET, |unit| unit.map_id = 36)
+        .tweak_player(idle, |unit| unit.map_id = 36)
+        .eventai_native_definition(definition(
+            EventAiSubject::Entry(ENTRY),
+            703,
+            InstructionSelection::All,
+            vec![CreatureInstruction::ZoneCombatRefresh],
+        ));
+    dispatch(&mut scenario, CREATURE);
+    assert_eq!(scenario.threat.borrow().get(&(CREATURE, idle)), Some(&0));
+    assert_eq!(scenario.threat.borrow().get(&(CREATURE, pet)), Some(&0));
+    assert!(!scenario.threat.borrow().contains_key(&(CREATURE, TARGET)));
+    assert_eq!(scenario.eventai_victim(CREATURE), None);
+}
+
+#[test]
+fn a_script_calls_for_help_against_its_victim_even_when_the_invoker_differs() {
+    let victim = TARGET + 1;
+    for fighting in [false, true] {
+        let mut scenario = world()
+            .creature(ALLY, point(3.0))
+            .entry(ALLY, ENTRY + 1)
+            .player(victim, point(4.0))
+            .eventai_native_definition(definition(
+                EventAiSubject::Entry(ENTRY),
+                704,
+                InstructionSelection::All,
+                vec![CreatureInstruction::CallForHelp(CallForHelpInstruction {
+                    radius_yd: 5,
+                })],
+            ));
+        if fighting {
+            scenario = scenario.attacking(CREATURE, victim);
+        }
+        dispatch(&mut scenario, CREATURE);
+        assert_eq!(scenario.eventai_victim(ALLY), fighting.then_some(victim));
+    }
+}
+
+#[test]
 fn a_zone_combat_pulse_keeps_distant_instance_members_in_combat() {
     let far = TARGET + 1;
     let other_instance = TARGET + 2;

@@ -111,7 +111,8 @@ pub(crate) trait EventAiWorld {
         creature_guid: u64,
         operation: super::MovementOperation,
     ) -> bool;
-    fn eventai_engage_assist(&mut self, creature_guid: u64, victim_guid: u64);
+    fn eventai_victim(&self, creature_guid: u64) -> Option<u64>;
+    fn eventai_call_for_help(&mut self, creature_guid: u64, victim_guid: u64, radius: f32);
     fn eventai_claim_summon_sequence(&mut self, lifetime_ms: u32) -> u64;
     fn eventai_release_summon_sequence(&mut self, sequence: u64);
     fn eventai_place_summon(
@@ -135,7 +136,7 @@ pub(crate) trait EventAiWorld {
     ) -> bool;
     fn eventai_set_spell_list(&mut self, creature_guid: u64, list: u32) -> bool;
     fn eventai_set_auto_attack(&mut self, creature_guid: u64, enabled: bool) -> bool;
-    fn eventai_combat_candidates(&self, creature_guid: u64) -> Vec<EventAiUnit>;
+    fn eventai_zone_players(&self, creature_guid: u64) -> Vec<(EventAiUnit, Option<u64>)>;
     fn eventai_engage_without_threat(&mut self, creature_guid: u64, target_guid: u64);
     fn eventai_set_sheath(&mut self, creature_guid: u64, state: u8) -> bool;
     fn eventai_set_stand_state(&mut self, creature_guid: u64, stand_state: u8) -> bool;
@@ -643,7 +644,12 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         CreatureInstruction::SetAutoAttack(enabled) => {
             action_outcome(world.eventai_set_auto_attack(context.creature_guid, *enabled))
         }
-        CreatureInstruction::ZoneCombat => super::combat::zone_combat(world, context.creature_guid),
+        CreatureInstruction::ZoneCombat => {
+            super::combat::zone_combat(world, context.creature_guid, true)
+        }
+        CreatureInstruction::ZoneCombatRefresh => {
+            super::combat::zone_combat(world, context.creature_guid, false)
+        }
         CreatureInstruction::SetSheath(state) => {
             action_outcome(world.eventai_set_sheath(context.creature_guid, *state))
         }
@@ -1009,6 +1015,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetSpellList(_)
         | CreatureInstruction::SetAutoAttack(_)
         | CreatureInstruction::ZoneCombat
+        | CreatureInstruction::ZoneCombatRefresh
         | CreatureInstruction::SetSheath(_)
         | CreatureInstruction::EmptyTextNoEffect
         | CreatureInstruction::MissingTextTemplateNoEffect(_)
@@ -1769,8 +1776,17 @@ impl EventAiWorld for DatabaseWorld<'_> {
         }
     }
 
-    fn eventai_engage_assist(&mut self, creature_guid: u64, victim_guid: u64) {
-        crate::combat::arm_creature_engagement(self.ctx, creature_guid, victim_guid, true);
+    fn eventai_victim(&self, creature_guid: u64) -> Option<u64> {
+        self.ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(creature_guid)
+            .map(|fight| fight.target_guid)
+    }
+
+    fn eventai_call_for_help(&mut self, creature_guid: u64, victim_guid: u64, radius: f32) {
+        crate::creatures::call_for_help(self.ctx, creature_guid, victim_guid, Some(radius));
     }
 
     fn eventai_claim_summon_sequence(&mut self, lifetime_ms: u32) -> u64 {
@@ -1856,7 +1872,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
             .is_some_and(|entity| crate::world::apply_set_sheathed(self.ctx, entity, state).is_ok())
     }
 
-    fn eventai_combat_candidates(&self, creature_guid: u64) -> Vec<EventAiUnit> {
+    fn eventai_zone_players(&self, creature_guid: u64) -> Vec<(EventAiUnit, Option<u64>)> {
         let entities = self.ctx.db.game_world_entity();
         let Some(creature) = entities.guid().find(creature_guid) else {
             return Vec::new();
@@ -1872,7 +1888,18 @@ impl EventAiWorld for DatabaseWorld<'_> {
                     && target.instance_id == creature.instance_id
                     && crate::combat::may_harm(self.ctx, &creature, target)
             })
-            .map(|target| unit_of(self.ctx, &target))
+            .map(|target| {
+                let pet = crate::creatures::pet_of(self.ctx, target.guid)
+                    .filter(|pet| {
+                        !pet.dead
+                            && !pet.godmode
+                            && pet.map_id == creature.map_id
+                            && pet.instance_id == creature.instance_id
+                            && crate::combat::may_harm(self.ctx, &creature, pet)
+                    })
+                    .map(|pet| pet.guid);
+                (unit_of(self.ctx, &target), pet)
+            })
             .collect()
     }
 

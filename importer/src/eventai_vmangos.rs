@@ -949,8 +949,8 @@ impl Source {
             26 => Ok(format!("attack-start:{target}")),
             28 if actor && a <= 8 => Ok(format!("set-stand-state:{a}")),
             33 if actor => Ok("evade:0".into()),
-            42 if actor && a <= 1 => Ok(format!("auto-attack:{a}")),
-            43 if actor && a <= 1 => Ok(format!("combat-movement:{a}")),
+            42 if c.target <= 1 && a <= 1 => Ok(format!("auto-attack:{a}")),
+            43 if c.target <= 1 && a <= 1 => Ok(format!("combat-movement:{a}")),
             44 if actor && a < 32 && b <= 2 => Ok(match b {
                 0 => format!("phase:{a}"),
                 1 => format!("phase-inc-checked:{a}"),
@@ -983,18 +983,17 @@ impl Source {
                 compiled.texts.insert(1150);
                 Ok("flee:1150".into())
             }
-            49 if actor && a == 1 => Ok("zone-combat".into()),
-            50 if actor && c.position[0] >= 0.0 && c.position[0].fract() == 0.0 => {
-                Ok(format!("help:{}", c.position[0]))
-            }
-            51 if actor && a <= 2 => Ok(format!("sheath:{a}")),
-            52 if actor && b == 0 && a <= 1 => Ok(format!(
+            49 if c.target <= 1 && a == 1 => Ok("zone-combat".into()),
+            49 if c.target <= 1 && a == 0 => Ok("zone-combat-refresh".into()),
+            50 if c.target <= 1 => Ok(format!("help:{}", c.help_radius()?)),
+            51 if c.target <= 1 && a <= 2 => Ok(format!("sheath:{a}")),
+            52 if c.target <= 1 && b == 0 && a <= 1 => Ok(format!(
                 "lethal-floor:{}",
                 if a == 1 { "on" } else { "off" }
             )),
             // Command 55 acts only on the source, even when the target is the opponent.
             55 if c.target <= 1 => self.creature_spells(c),
-            56 if actor => Ok(format!("remove-guardians:{a}")),
+            56 if c.target <= 1 => Ok(format!("remove-guardians:{a}")),
             59 if actor && a <= 2 => Ok(format!(
                 "set-react-state:{}",
                 ["passive", "defensive", "aggressive"][a as usize]
@@ -1050,6 +1049,14 @@ fn compile_summon(
 }
 
 impl Command {
+    fn help_radius(&self) -> std::result::Result<u32, String> {
+        let radius = self.position[0];
+        if radius.fract() != 0.0 || !(0.0..u32::MAX as f32).contains(&radius) {
+            return Err("command:50:parameters".into());
+        }
+        Ok(radius as u32)
+    }
+
     fn target(&self) -> std::result::Result<&'static str, String> {
         if self.target_params != [0, 0] {
             return Err(format!("target:{}:parameters", self.target));

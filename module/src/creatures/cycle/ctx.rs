@@ -456,6 +456,43 @@ impl MotionSink for CtxWorld<'_> {
     }
 }
 
+pub(crate) fn home_of(ctx: &ReducerContext, guid: u64) -> Option<Home> {
+    let authored_idle = eventai::movement::intent(ctx, guid).filter(|intent| intent.idle_active);
+    if let Some(intent) = authored_idle
+        .as_ref()
+        .filter(|intent| intent.idle == AuthoredIdleMovement::RandomAroundCurrentPosition)
+    {
+        return Some(Home {
+            at: Point {
+                x: intent.anchor_x,
+                y: intent.anchor_y,
+                z: intent.anchor_z,
+            },
+            wanders: true,
+            wander_yd: 0.0,
+        });
+    }
+    let authored_home = authored_idle
+        .is_some_and(|intent| intent.idle == AuthoredIdleMovement::RandomAroundHomePosition);
+    ctx.db
+        .game_creature_spawn()
+        .guid()
+        .find(guid)
+        .map(|spawn| Home {
+            at: Point {
+                x: spawn.x,
+                y: spawn.y,
+                z: spawn.z,
+            },
+            wanders: authored_home || spawn.movement_type == crate::creatures::MOVEMENT_RANDOM,
+            wander_yd: if authored_home {
+                0.0
+            } else {
+                spawn.wander_distance
+            },
+        })
+}
+
 impl IdleSink for CtxWorld<'_> {
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64> {
         use crate::creatures::eventai::edges::game_creature_ai_returning_home;
@@ -585,42 +622,7 @@ impl IdleSink for CtxWorld<'_> {
             .map_or(super::WANDER_RADIUS, |intent| intent.random_radius_yd)
     }
     fn home_of(&self, guid: u64) -> Option<Home> {
-        let authored_idle =
-            eventai::movement::intent(self.ctx, guid).filter(|intent| intent.idle_active);
-        if let Some(intent) = authored_idle
-            .as_ref()
-            .filter(|intent| intent.idle == AuthoredIdleMovement::RandomAroundCurrentPosition)
-        {
-            return Some(Home {
-                at: Point {
-                    x: intent.anchor_x,
-                    y: intent.anchor_y,
-                    z: intent.anchor_z,
-                },
-                wanders: true,
-                wander_yd: 0.0,
-            });
-        }
-        let authored_home = authored_idle
-            .is_some_and(|intent| intent.idle == AuthoredIdleMovement::RandomAroundHomePosition);
-        self.ctx
-            .db
-            .game_creature_spawn()
-            .guid()
-            .find(guid)
-            .map(|spawn| Home {
-                at: Point {
-                    x: spawn.x,
-                    y: spawn.y,
-                    z: spawn.z,
-                },
-                wanders: authored_home || spawn.movement_type == crate::creatures::MOVEMENT_RANDOM,
-                wander_yd: if authored_home {
-                    0.0
-                } else {
-                    spawn.wander_distance
-                },
-            })
+        home_of(self.ctx, guid)
     }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
         crate::creatures::patrol::return_point(self.ctx, guid)
@@ -1789,9 +1791,7 @@ impl PursuitSink for CtxWorld<'_> {
     }
     fn call_for_help(&mut self, guid: u64, victim: u64) {
         self.combat_rows.forget();
-        crate::creatures::call_for_help(self.ctx, guid, victim, |neighbour| {
-            self.home_of(neighbour).is_some_and(|home| home.wanders)
-        });
+        crate::creatures::call_for_help(self.ctx, guid, victim, None);
     }
 }
 

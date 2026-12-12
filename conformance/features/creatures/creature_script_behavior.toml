@@ -43,6 +43,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "an_initial_pulse_picks_a_nearby_player_only_if_the_creature_has_no_victim", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_source_combat_switches_pulse_and_help_radius", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "relay_and_eventai_combat_controls_decode_to_the_same_instructions", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_zone_refresh_skips_engaged_players_and_never_picks_a_victim", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_script_calls_for_help_against_its_victim_even_when_the_invoker_differs", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_spell_list_weights_and_clear_on_a_miss", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "a_spell_list_step_needs_one_choice_per_percentile_including_clears", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_spell_list_action_changes_only_the_acting_creature", rung = "unit" },

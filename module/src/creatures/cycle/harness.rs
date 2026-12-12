@@ -2204,14 +2204,31 @@ impl EventAiWorld for Scenario {
         true
     }
 
-    fn eventai_engage_assist(&mut self, creature_guid: u64, victim_guid: u64) {
-        if !self
-            .fights
+    fn eventai_victim(&self, creature_guid: u64) -> Option<u64> {
+        self.fights
             .borrow()
             .iter()
-            .any(|fight| fight.attacker == creature_guid)
-        {
-            EngageSink::engage(self, creature_guid, victim_guid, Pull::Assisted);
+            .find(|fight| fight.attacker == creature_guid)
+            .map(|fight| fight.victim)
+    }
+
+    fn eventai_call_for_help(&mut self, creature_guid: u64, victim_guid: u64, radius: f32) {
+        let caller = self.eventai_unit(creature_guid).unwrap();
+        for helper in self.eventai_units_near(&caller, radius) {
+            let dx = helper.x - caller.x;
+            let dy = helper.y - caller.y;
+            let dz = helper.z - caller.z;
+            if helper.guid != caller.guid
+                && !helper.is_player
+                && !helper.dead
+                && helper.owner_guid == 0
+                && !self.eventai_is_engaged(helper.guid)
+                && self.eventai_factions_friendly(caller.faction_template, helper.faction_template)
+                && dx * dx + dy * dy + dz * dz <= radius * radius
+                && self.eventai_line_of_sight(&caller, &helper)
+            {
+                EngageSink::engage(self, helper.guid, victim_guid, Pull::Assisted);
+            }
         }
     }
 
@@ -2376,7 +2393,7 @@ impl EventAiWorld for Scenario {
             .insert(creature_guid, state);
         true
     }
-    fn eventai_combat_candidates(&self, creature_guid: u64) -> Vec<EventAiUnit> {
+    fn eventai_zone_players(&self, creature_guid: u64) -> Vec<(EventAiUnit, Option<u64>)> {
         let Some(creature) = self.eventai_unit(creature_guid) else {
             return Vec::new();
         };
@@ -2391,6 +2408,21 @@ impl EventAiWorld for Scenario {
                         creature.faction_template,
                         target.faction_template,
                     )
+            })
+            .map(|target| {
+                let pet = self
+                    .pet_owners
+                    .borrow()
+                    .iter()
+                    .find_map(|(&pet, &owner)| (owner == target.guid).then_some(pet))
+                    .and_then(|guid| self.eventai_unit(guid))
+                    .filter(|pet| {
+                        !pet.dead
+                            && pet.map_id == creature.map_id
+                            && pet.instance_id == creature.instance_id
+                    })
+                    .map(|pet| pet.guid);
+                (target, pet)
             })
             .collect()
     }

@@ -1093,23 +1093,18 @@ fn call_for_help<W: EventAiWorld>(
     context: &EventContext,
     radius: u32,
 ) -> ActionResult {
-    let Some(caller) = world.eventai_unit(context.creature_guid) else {
+    let Some(caller) = world
+        .eventai_unit(context.creature_guid)
+        .filter(|unit| !unit.dead && !unit.is_player)
+    else {
         return ActionResult::Refused;
     };
-    let Some(victim) = world.eventai_unit(context.current_target_guid.unwrap_or(0)) else {
-        return ActionResult::Refused;
-    };
-    for helper in world.eventai_units_near(&caller, radius as f32) {
-        if helper.guid == caller.guid
-            || helper.is_player
-            || helper.dead
-            || !world.eventai_factions_friendly(caller.faction_template, helper.faction_template)
-            || distance_yd(&caller, &helper) > radius as f32
-            || world.eventai_is_engaged(helper.guid)
-        {
-            continue;
+    // ScriptCommand_CallForHelp succeeds even when Creature::CallForHelp has no victim.
+    // The selected script target may be someone else entirely.
+    if radius > 0 && caller.owner_guid == 0 {
+        if let Some(victim) = world.eventai_victim(caller.guid) {
+            world.eventai_call_for_help(caller.guid, victim, radius as f32);
         }
-        world.eventai_engage_assist(helper.guid, victim.guid);
     }
     ActionResult::Applied
 }
@@ -1130,7 +1125,11 @@ fn distance_sq(first: &EventAiUnit, second: &EventAiUnit) -> f32 {
     dx * dx + dy * dy + dz * dz
 }
 
-pub(super) fn zone_combat<W: EventAiWorld>(world: &mut W, creature_guid: u64) -> ActionResult {
+pub(super) fn zone_combat<W: EventAiWorld>(
+    world: &mut W,
+    creature_guid: u64,
+    initial: bool,
+) -> ActionResult {
     let Some(creature) = world
         .eventai_unit(creature_guid)
         .filter(|unit| !unit.dead && !unit.is_player)
@@ -1140,13 +1139,31 @@ pub(super) fn zone_combat<W: EventAiWorld>(world: &mut W, creature_guid: u64) ->
     if !crate::instance::is_dungeon_map(creature.map_id) {
         return ActionResult::Applied;
     }
-    let mut targets = world.eventai_combat_candidates(creature_guid);
-    targets.sort_by(|first, second| compare_distance(&creature, first, second));
-    for target in &targets {
-        world.eventai_engage_without_threat(creature_guid, target.guid);
+    let targets = world.eventai_zone_players(creature_guid);
+    // Creature::SetInCombatWithZone limits only the opening AttackStart to one grid.
+    if initial && world.eventai_victim(creature_guid).is_none() {
+        if let Some(target) = targets
+            .iter()
+            .map(|(player, _)| player)
+            .filter(|target| {
+                distance_yd(&creature, target) <= lyracore_shared::terrain::ADT_SIZE
+                    && world.eventai_factions_hostile(
+                        creature.faction_template,
+                        target.faction_template,
+                    )
+            })
+            .min_by(|first, second| compare_distance(&creature, first, second))
+        {
+            world.eventai_start_attack(creature_guid, target.guid);
+        }
     }
-    if let Some(target) = targets.first() {
-        world.eventai_engage_assist(creature_guid, target.guid);
+    for (target, pet) in targets {
+        if initial || !world.eventai_is_engaged(target.guid) {
+            world.eventai_engage_without_threat(creature_guid, target.guid);
+            if let Some(pet) = pet {
+                world.eventai_engage_without_threat(creature_guid, pet);
+            }
+        }
     }
     ActionResult::Applied
 }
