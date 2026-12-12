@@ -499,7 +499,7 @@ pub(crate) fn tame_creature(
         &caster,
         &template,
         hunter_pet,
-        crate::world::position(ctx, &target).pose(),
+        Some(crate::world::position(ctx, &target).pose()),
         None,
     );
     if let Some(live) = super::pet_of(ctx, caster.guid) {
@@ -814,8 +814,7 @@ pub(super) fn materialize_beside(
         );
         return;
     };
-    let at = crate::world::position(ctx, owner).pose();
-    materialize(ctx, owner, &template, pet, at, revive_percent);
+    materialize(ctx, owner, &template, pet, None, revive_percent);
 }
 
 /// Builds every live Hunter pet; Revive Pet passes `revive_percent`, others restore saved vitals.
@@ -824,9 +823,10 @@ fn materialize(
     owner: &WorldEntity,
     template: &CreatureTemplate,
     mut pet: HunterPet,
-    at: [f32; 4],
+    tame_at: Option<[f32; 4]>,
     revive_percent: Option<u32>,
 ) {
+    let at = tame_at.unwrap_or_else(|| crate::world::position(ctx, owner).pose());
     let mut live = super::pet::build_pet_entity(ctx, owner, template, at);
     // vmangos `Pet::InitStatsForLevel` and `Pet::LoadPetFromDB`: the owner may abandon the pet, and
     // rename it until it has once.
@@ -853,6 +853,27 @@ fn materialize(
         live.display_id = pet.display_id;
         live.native_display_id = pet.display_id;
         live.scale_x = super::catalogue::native_scale(ctx, template, pet.display_id);
+    }
+    if tame_at.is_none() && crate::transport::passenger(ctx, owner.guid).is_none() {
+        // vmangos Pet::LoadPetFromDB places the pet two yards beyond both radii, to the left.
+        let distance = 2.0
+            + super::presentation::model_extents(ctx, owner).bounding_radius
+            + super::presentation::model_extents(ctx, &live).bounding_radius;
+        let [x, y, z, facing] = at;
+        let (sin, cos) = facing.sin_cos();
+        let dest = (x - distance * sin, y + distance * cos);
+        let (x, y) = crate::nav::nav_step(
+            ctx,
+            owner.map_id,
+            owner.instance_id,
+            (x, y),
+            dest,
+            distance,
+            0.0,
+            z,
+        );
+        live.place(x, y, z, crate::world::MoveClock::Unchanged)
+            .unexplored();
     }
     let pet_guid = live.guid;
     super::spawn::insert_creature_entity(ctx, live);

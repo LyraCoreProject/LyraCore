@@ -42,6 +42,8 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3,flags) VALUES (32,29,0,0,0,28,0,0,0,0,0,0,0,16)",
     "DELETE FROM game_faction_template WHERE id = 58",
     "INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3,flags) VALUES (58,7,8,0,0,0,0,0,0,0,0,0,0,1)",
+    "DELETE FROM game_display_combat_reach WHERE display_id = 53",
+    "INSERT INTO game_display_combat_reach (display_id,combat_reach,display_scale,bounding_radius) VALUES (53,1.5,1.0,0.347)",
     "DELETE FROM game_start_position WHERE race_class = 771",
     "INSERT INTO game_start_position (race_class,race,class,map_id,zone_id,x,y,z,orientation,display_id) VALUES (771,3,3,0,1,-6240.32,331.033,382.758,6.17716,53)",
     "DELETE FROM game_start_item WHERE race_class = 771",
