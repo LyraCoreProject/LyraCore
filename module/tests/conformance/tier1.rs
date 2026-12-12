@@ -464,29 +464,38 @@ fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenari
         &["0", &super::taxi_route::terrain_cells()],
     );
     seed_start_outfits(shard, &BTreeSet::from([1]))?;
-    seed_human_spirit(shard);
+    use lyracore_shared::spell::taxonomy::{A_MOD_STAT_PCT, STAT_SPI};
+    seed_warrior_racial(
+        shard,
+        1,
+        20598,
+        "The Human Spirit",
+        A_MOD_STAT_PCT,
+        STAT_SPI,
+    );
     Ok(())
 }
 
-/// The human racial passive The Human Spirit, which the debug seed links without its spell rows.
-fn seed_human_spirit(shard: &Standalone) {
-    use lyracore_shared::spell::taxonomy::{A_MOD_STAT_PCT, SPELL_ATTR_PASSIVE, STAT_SPI};
-
-    shard.assert_sql("DELETE FROM game_createinfo_spell WHERE spell_id = 20598");
+/// Both fixtures need the imported 5% passive as well as the starting spell link.
+fn seed_warrior_racial(shard: &Standalone, race: u8, spell: u32, name: &str, kind: u8, stat: u8) {
+    use lyracore_shared::spell::taxonomy::{SPELL_ATTR_PASSIVE, T_SELF};
+    shard.assert_sql(&format!(
+        "DELETE FROM game_createinfo_spell WHERE spell_id = {spell}"
+    ));
     shard.insert_row(
         "game_createinfo_spell",
         &[
-            ("id", &5090908),
-            ("race", &1),
+            ("id", &(5_090_907 + u32::from(race))),
+            ("race", &race),
             ("class", &1),
-            ("spell_id", &20598),
+            ("spell_id", &spell),
         ],
     );
     shard.insert_row(
         "game_spell",
         &[
-            ("spell_id", &20598),
-            ("name", &"The Human Spirit"),
+            ("spell_id", &spell),
+            ("name", &name),
             ("school_mask", &1),
             ("max_stacks", &1),
             ("attributes", &SPELL_ATTR_PASSIVE),
@@ -496,11 +505,15 @@ fn seed_human_spirit(shard: &Standalone) {
     shard.insert_row(
         "game_spell_effect",
         &[
-            ("id", &82392),
-            ("spell_id", &20598),
-            ("kind", &A_MOD_STAT_PCT),
+            (
+                "id",
+                &lyracore_package_delta::packed_spell_effect_id(spell, 0),
+            ),
+            ("spell_id", &spell),
+            ("kind", &kind),
+            ("target", &T_SELF),
             ("base_points", &5),
-            ("p_0", &STAT_SPI),
+            ("p_0", &stat),
         ],
     );
 }
@@ -826,6 +839,14 @@ fn seed_corpse_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
 
 fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     seed_statements(shard, super::barrens_quest_world::STATEMENTS)?;
+    seed_warrior_racial(
+        shard,
+        6,
+        20550,
+        "Endurance",
+        lyracore_shared::spell::taxonomy::A_INERT,
+        0,
+    );
     // The Forgotten Pools, whose discovery the reference Character is paid for at login.
     shard.assert_call(
         "debug_put_terrain_cells",
