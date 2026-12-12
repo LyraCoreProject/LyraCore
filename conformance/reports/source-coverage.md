@@ -58,7 +58,7 @@ repository path in a Behavior TOML. This includes optional code and server inter
 | `game/Mail` | 2 | 2 |
 | `game/Maps` | 14 | 4 |
 | `game/Maps/Pool` | 1 | 1 |
-| `game/Movement` | 15 | 3 |
+| `game/Movement` | 15 | 4 |
 | `game/Movement/spline` | 5 | 0 |
 | `game/Objects` | 29 | 9 |
 | `game/OutdoorPvP` | 3 | 3 |
@@ -67,9 +67,9 @@ repository path in a Behavior TOML. This includes optional code and server inter
 | `game/Server` | 3 | 1 |
 | `game/Server/Packets` | 28 | 2 |
 | `game/Server/Protocol` | 1 | 1 |
-| `game/Spells` | 8 | 5 |
+| `game/Spells` | 8 | 6 |
 | `game/Threat` | 2 | 1 |
-| `game/Transports` | 2 | 0 |
+| `game/Transports` | 2 | 1 |
 | `game/vmap` | 9 | 0 |
 | `realmd` | 5 | 0 |
 | `scripts` | 2 | 0 |
