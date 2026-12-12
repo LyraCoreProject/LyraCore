@@ -90,6 +90,8 @@ pub(crate) const GO_DOOR: u8 = 0;
 pub(crate) const GO_BUTTON: u8 = 1;
 const GO_QUESTGIVER: u8 = lyracore_shared::constants::go_type::QUESTGIVER;
 const GO_CHEST: u8 = 3;
+const GO_TRAP: u8 = lyracore_shared::constants::go_type::TRAP;
+const GO_SPELL_FOCUS: u8 = 8;
 const GO_CHAIR: u8 = lyracore_shared::constants::go_type::CHAIR;
 const GO_GOOBER: u8 = 10;
 const GO_CAMERA: u8 = lyracore_shared::constants::go_type::CAMERA;
@@ -132,11 +134,14 @@ fn go_template_row(
                 .expect("classify_go_type only returns GO_GATHER for a GATHER_NODES entry");
             (item, req, skill, GATHER_RESPAWN_SECS, gray, 0)
         }
+        GO_TRAP => (meta.trap_charges, meta.activation, 0, 0, 0, 0),
         GO_CHEST => (0, data1, 0, chest_respawn_secs, 0, data0),
         GO_GOOBER => (meta.auto_close, meta.activation, 0, 0, 0, data0),
         GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, 0, 0, data1),
         GO_CAMERA => (0, data1, 0, 0, 0, data0),
-        GO_CHAIR | 8 | GO_AUCTIONHOUSE | GO_GUARDPOST | GO_MINI_GAME => (data0, data1, 0, 0, 0, 0),
+        GO_CHAIR | GO_SPELL_FOCUS | GO_AUCTIONHOUSE | GO_GUARDPOST | GO_MINI_GAME => {
+            (data0, data1, 0, 0, 0, 0)
+        }
         _ => (0, 0, 0, 0, 0, 0),
     };
     Row::new()
@@ -1813,6 +1818,7 @@ struct GoMeta {
     data1: u32,
     auto_close: u32,
     activation: u32,
+    trap_charges: u32,
     trap_spell_id: u32,
     trap_cooldown_secs: u32,
     meeting_stone_area_id: u32,
@@ -1976,9 +1982,8 @@ fn collect_gameobject_spawns(
             let name = row.text(got::NAME)?.trim().to_string();
             let data0: u32 = row.number(got::DATA0)?;
             let data1 = match stored_type {
-                GO_CHEST | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | GO_CAMERA | GO_GUARDPOST | 8 => {
-                    row.number(got::DATA1)?
-                }
+                GO_CHEST | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | GO_CAMERA | GO_GUARDPOST
+                | GO_SPELL_FOCUS => row.number(got::DATA1)?,
                 // ObjectMgr::CheckAndFixGOChairHeightId defaults invalid heights to low.
                 GO_CHAIR => match row.number::<i64>(got::DATA1)? {
                     height @ 0..=2 => height as u32,
@@ -1989,7 +1994,16 @@ fn collect_gameobject_spawns(
             use lyracore_shared::constants::go_activation::{
                 CONSUMABLE, CUSTOM_ANIM, DESPAWN, START_OPEN,
             };
-            let mut activation = 0;
+            // GameObject::HasCustomAnim applies to both trap and goober use.
+            let mut activation = if matches!(stored_type, GO_TRAP | GO_GOOBER)
+                && matches!(
+                    disp,
+                    2570 | 3071..=3074 | 4392 | 4472 | 4491 | 6785 | 6747 | 6871
+                ) {
+                CUSTOM_ANIM
+            } else {
+                0
+            };
             let auto_close = match stored_type {
                 GO_DOOR | GO_BUTTON => {
                     if data0 != 0 {
@@ -2013,27 +2027,21 @@ fn collect_gameobject_spawns(
                     if row.number::<u32>("data11")? != 0 {
                         activation |= DESPAWN;
                     }
-                    // GameObject::HasCustomAnim and GameObject::Use.
-                    if matches!(
-                        disp,
-                        2570 | 3071..=3074 | 4392 | 4472 | 4491 | 6785 | 6747 | 6871
-                    ) || (delay >= 0x10000 && row.number::<u32>("data4")? != 0)
-                    {
+                    if delay >= 0x10000 && row.number::<u32>("data4")? != 0 {
                         activation |= CUSTOM_ANIM;
                     }
                     delay
                 }
                 _ => 0,
             };
-            let trap_spell_id = if raw_type == 6 {
-                row.number(got::DATA3)?
+            let (trap_spell_id, trap_charges, trap_cooldown_secs) = if stored_type == GO_TRAP {
+                (
+                    row.number(got::DATA3)?,
+                    row.number("data4")?,
+                    row.number(got::DATA5)?,
+                )
             } else {
-                0
-            };
-            let trap_cooldown_secs = if raw_type == 6 {
-                row.number(got::DATA5)?
-            } else {
-                0
+                (0, 0, 0)
             };
             let meeting_stone_area_id = if raw_type == u32::from(GO_MEETINGSTONE) {
                 row.number(got::DATA2)?
@@ -2063,10 +2071,12 @@ fn collect_gameobject_spawns(
             };
             let script_start = GoScriptStart {
                 script_name: row.text("script_name")?.trim().to_owned(),
-                linked_trap: if stored_type == GO_CHEST {
-                    positive("data7")?
-                } else {
-                    0
+                linked_trap: match stored_type {
+                    GO_BUTTON => positive(got::DATA3)?,
+                    GO_CHEST | GO_GATHER => positive("data7")?,
+                    GO_SPELL_FOCUS => positive(got::DATA2)?,
+                    GO_GOOBER => positive("data12")?,
+                    _ => 0,
                 },
                 event_id: match stored_type {
                     GO_CAMERA | GO_GOOBER => positive(got::DATA2)?,
@@ -2101,6 +2111,7 @@ fn collect_gameobject_spawns(
                     data1,
                     auto_close,
                     activation,
+                    trap_charges,
                     trap_spell_id,
                     trap_cooldown_secs,
                     meeting_stone_area_id,

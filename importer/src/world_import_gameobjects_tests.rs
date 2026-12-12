@@ -22,6 +22,7 @@ fn gameobject_source() -> WorldSource {
         ("data9", "INTEGER DEFAULT 0"),
         ("data17", "INTEGER DEFAULT 0"),
         ("data11", "INTEGER DEFAULT 0"),
+        ("data12", "INTEGER DEFAULT 0"),
         ("data6", "INTEGER"),
         ("size", "REAL"),
         ("script_name", "TEXT"),
@@ -279,6 +280,27 @@ fn named_object_uses_keep_the_script_and_chest_trap_entry() {
     let rows = inserted_rows(&gameobject_plan(&source), "game_gameobject_script_start");
     assert!(rows.contains("(5090042,0,0,0,false,'go_warpwood_pod',11)"));
     assert!(rows.contains("(5090043,0,0,0,false,'go_silithyste',0)"));
+}
+
+#[test]
+fn linked_traps_use_the_column_for_each_source_type() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET type=1,data3=11 WHERE entry=7;
+         UPDATE gameobject_template SET type=8,data2=12 WHERE entry=5090042;
+         UPDATE gameobject_template SET data12=13 WHERE entry=5090043;
+         UPDATE gameobject_template SET data7=14 WHERE entry=1731;
+         UPDATE gameobject_template SET type=6,displayId=3071,data3=99,data4=1,data5=4 WHERE entry=36727",
+    );
+    let plan = gameobject_plan(&source);
+    let rows = inserted_rows(&plan, "game_gameobject_script_start");
+    assert!(rows.contains("(7,0,0,0,false,'',11)"));
+    assert!(rows.contains("(5090042,0,0,0,false,'',12)"));
+    assert!(rows.contains("(5090043,0,0,0,false,'',13)"));
+    assert!(rows.contains("(1731,0,0,0,false,'',14)"));
+    assert!(loaded_tuples(&plan).contains("(36727,6,3071,'Summoning Portal',1,4,"));
+    assert!(inserted_rows(&plan, "game_gameobject_trap").contains("(36727,99,4)"));
 }
 
 #[test]
