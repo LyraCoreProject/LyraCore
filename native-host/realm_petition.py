@@ -123,6 +123,11 @@ def check(host, worlds, character, received):
         expected = (0x1c1, struct.pack('<QQI', charter, signer, 0))
         assert expected in received(client, 0x1c1)
         assert expected in received(owner, 0x1c1)
+        if index == 0:
+            client.send(0x1c0, struct.pack('<QB', charter, 0))
+            assert (0x1c1, struct.pack('<QQI', charter, signer, 1)) in received(client, 0x1c1)
+            invite = struct.pack('<I', 1) + b'Petone\0' + struct.pack('<I', 5)
+            assert (0x93, invite) in received(owner, 0x93)
         if index == 7:
             owner.send(0x1c4, struct.pack('<Q', charter))
             assert received(owner, 0x1c5) == [(0x1c5, struct.pack('<I', 4))]

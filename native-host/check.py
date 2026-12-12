@@ -1028,7 +1028,7 @@ def check_petitions(host):
     assert command(0, '1', 6) in buy('1')
     assert money() == 150000
     assert not host.rows(f'SELECT petition_id FROM game_guild_petition WHERE owner_guid = {guid}')
-    buy(npc=peer_guid)
+    assert not any(op == 0x93 for op, _ in buy('1', npc=peer_guid))
     assert money() == 150000
     host.call('debug_set_money', [guid, 999])
     client.collect()
@@ -1048,6 +1048,8 @@ def check_petitions(host):
     client.send(0x1be, struct.pack('<Q', charter))
     expected = (0x1bf, struct.pack('<QQIB', charter, guid, petition_id, 0))
     assert expected in client.collect()
+    peer.send(0x1be, struct.pack('<Q', charter))
+    assert not any(op == 0x1bf for op, _ in peer.collect())
     client.send(0x1c6, struct.pack('<IQ', petition_id, charter))
     response = next(body for opcode, body in client.collect() if opcode == 0x1c7)
     assert response.startswith(struct.pack('<IQ', petition_id, guid) + b'Native Charter\0')
@@ -1063,8 +1065,8 @@ def check_petitions(host):
     assert (0x1c2, struct.pack('<Q', peer_guid)) in client.collect()
     expected = sign(peer, peer_guid, charter)
     assert expected in client.collect()
-    expected = sign(peer, peer_guid, charter, 1)
-    assert expected in client.collect()
+    sign(peer, peer_guid, charter, 1)
+    assert [p for p in client.collect() if p[0] in (0x93, 0x1c1)] == [command(1, 'Peer', 5)]
     peer.send(0x2c1, struct.pack('<Q', charter) + b'Forbidden name\0')
     assert not any(opcode == 0x2c1 for opcode, _ in peer.collect())
     client.send(0x2c1, struct.pack('<Q', charter) + b'1\0')
@@ -1102,7 +1104,8 @@ def check_petitions(host):
     peer.send(0x3d, struct.pack('<Q', alternate))
     peer.collect()
     client.collect()
-    assert sign(peer, alternate, charter, 1) in client.collect()
+    sign(peer, alternate, charter, 1)
+    assert [p for p in client.collect() if p[0] in (0x93, 0x1c1)] == [command(1, 'Peeralt', 5)]
     assert len(host.rows(f'SELECT signer_guid FROM game_guild_petition_signature WHERE petition_id = {petition_id}')) == 1
     peer.send(0x4b)
     peer.collect()
@@ -1116,6 +1119,8 @@ def check_petitions(host):
         extras.append((world, signer))
         assert sign(world, signer, charter) in client.collect()
     assert len(host.rows(f'SELECT signer_guid FROM game_guild_petition_signature WHERE petition_id = {petition_id}')) == 9
+    client.send(0x1c0, struct.pack('<QB', charter, 0))
+    assert not any(op in (0x93, 0x1c1) for op, _ in client.collect())
     peer.send(0x1c4, struct.pack('<Q', charter))
     assert not any(opcode == 0x1c5 for opcode, _ in peer.collect())
     assert current() == [petition_id, charter]
@@ -1134,6 +1139,8 @@ def check_petitions(host):
     assert not host.rows(f'SELECT petition_id FROM game_guild_petition WHERE owner_guid = {guid}')
     assert not host.rows(f'SELECT signer_guid FROM game_guild_petition_signature WHERE petition_id = {petition_id}')
     assert not host.rows(f'SELECT guid FROM game_item_instance WHERE guid = {charter}')
+    client.send(0x1c3, struct.pack('<QQ', charter, peer_guid))
+    assert command(1, 'Native', 3) in client.collect()
     emblem(peer, vendor, 3)
     host.call('debug_set_money', [guid, 99999])
     client.collect()
