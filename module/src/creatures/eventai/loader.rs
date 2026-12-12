@@ -513,8 +513,10 @@ fn parse_event(encoded: &str) -> Result<EventCondition, String> {
         ["target-casting"] => Ok(EventCondition::TargetCasting),
         ["target-rooted"] => Ok(EventCondition::TargetRooted),
         ["script-event", id, data] => Ok(EventCondition::OnScriptEvent(
-            parse_u32(id)?,
-            parse_u32(data)?,
+            super::model::ScriptEventCondition {
+                id: parse_u32(id)?,
+                data: parse_u32(data)?,
+            },
         )),
         ["hit-by-aura", aura] => {
             let aura = parse_u32(aura)?;
