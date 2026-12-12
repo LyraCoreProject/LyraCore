@@ -118,6 +118,9 @@ pub fn build_friend_status_raw(
         body.extend_from_slice(&online.zone_id.to_le_bytes());
         body.extend_from_slice(&u32::from(online.level).to_le_bytes());
         body.extend_from_slice(&u32::from(online.class).to_le_bytes());
+    } else if matches!(result, FriendResult::AddedOnline | FriendResult::Online) {
+        // GetFriendInfo reports offline when the viewer cannot see the details.
+        body.extend_from_slice(&[0; 13]);
     }
     (SMSG_FRIEND_STATUS_OPCODE, body)
 }
