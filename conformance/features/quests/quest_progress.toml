@@ -269,7 +269,7 @@ symbol = "with_module_credit_quests"
 evidence = "conformance/vmangos-port-census/event-credit-m4.md: the 39 quests of the C++ spell effect category less the 33 now gated; module/src/spell/cast/resolve.rs check_target_faction for 2561; no item_template on-use slot names 23658, 24101-24108 or 26394 in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source, counted by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 BattleGroundAV.h and SpellEffects.cpp."
 
 [[known_gaps]]
-description = "Not yet compared field by field with quest_progress; the implementer measures it with tier 1."
-path = "module/src/native/quest.rs"
-symbol = "receive"
-evidence = "quest_progress steps missing_prerequisite, accept, unexplored, explore, turn_in, accept_next; vmangos d9173eca src/game/Handlers/QuestHandler.cpp:107 HandleQuestgiverAcceptQuestOpcode, :239 HandleQuestgiverChooseRewardOpcode, :383 HandleQuestgiverCompleteQuest"
+description = "Discovering an area pays 45 + 5 x its level as the base experience. vmangos reads the base from the World Source table exploration_basexp: 90 at level 12, where LyraCore uses 105."
+path = "module/src/xp.rs"
+symbol = "explore_base_xp"
+evidence = "quest_progress step turn_in, field_716: 485 expected, 498 measured, after the near teleport to The Forgotten Pools; vmangos d9173eca src/game/Objects/Player.cpp Player::CheckAreaExploreAndOutdoor and ObjectMgr::GetBaseXP."

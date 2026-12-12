@@ -793,7 +793,7 @@ fn relocate(
     let was_aboard = crate::transport::passenger(ctx, player_guid).is_some();
     crate::transport::leave(ctx, player_guid);
 
-    let destination_zone = crate::terrain::zone_id_at(ctx, map_id, x, y);
+    let destination_area = crate::terrain::area_at(ctx, map_id, x, y);
 
     if cross_map {
         persist_entity(ctx, &e, false);
@@ -808,13 +808,16 @@ fn relocate(
             return Ok(());
         };
         e.map_id = map_id;
-        // A teleport takes the destination zone below; it explores nothing.
         e.place(x, y, z, MoveClock::Unchanged).unexplored();
         e.orientation = o;
         e.movement_flags = 0;
         e.instance_id = instance_id;
-        if let Some(zone) = destination_zone {
-            e.zone_id = zone;
+        if let Some(area) = &destination_area {
+            e.zone_id = crate::terrain::zone_of(area);
+            // vmangos runs the exploration check on near teleport, even within one grid cell.
+            if !cross_map && !e.dead && !e.is_flying() {
+                crate::exploration::check_area_exploration(ctx, &mut e, area);
+            }
         }
         if let Some(aboard) = &aboard {
             crate::transport::reboard(ctx, aboard.passenger.clone());
@@ -835,8 +838,8 @@ fn relocate(
         c.z = z;
         c.orientation = o;
         c.pending_instance_id = instance_id;
-        if let Some(zone) = destination_zone {
-            c.zone_id = zone;
+        if let Some(area) = &destination_area {
+            c.zone_id = crate::terrain::zone_of(area);
         }
         chars.guid().update(c);
     }

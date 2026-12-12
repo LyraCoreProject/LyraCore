@@ -140,6 +140,18 @@ pub(crate) fn request_grant_item(
     count: u32,
     property: Option<u32>,
 ) -> Result<(), ActionRefusal> {
+    let push = super::ItemPush::LOOTED;
+    grant_item_as(ctx, player_guid, item_entry, count, property, push)
+}
+
+fn grant_item_as(
+    ctx: &ReducerContext,
+    player_guid: u64,
+    item_entry: u32,
+    count: u32,
+    property: Option<u32>,
+    push: super::ItemPush,
+) -> Result<(), ActionRefusal> {
     let _ = crate::helpers::live_entity(ctx, player_guid).map_err(|_| {
         ActionRefusal::new(
             crate::actor::ActionRefusalKind::MissingActor,
@@ -157,7 +169,7 @@ pub(crate) fn request_grant_item(
                 format!("no such item {item_entry}"),
             )
         })?;
-    store_item_typed(ctx, player_guid, &tmpl, count.max(1), false, property)
+    store_item_typed(ctx, player_guid, &tmpl, count.max(1), false, property, push)
 }
 
 #[cfg_attr(not(has_packages), allow(dead_code))]
@@ -168,7 +180,8 @@ pub(crate) fn request_profile_item(
     target_count: u32,
 ) -> Result<u32, ActionRefusal> {
     profile_item_target_admitted(target_count)?;
-    request_missing_items(ctx, player_guid, item_entry, target_count)
+    let push = super::ItemPush::LOOTED;
+    request_missing_items(ctx, player_guid, item_entry, target_count, push)
 }
 
 /// Grants what the owner's stacks, bank included, lack of `target_count`; returns that amount.
@@ -177,6 +190,7 @@ pub(crate) fn request_missing_items(
     player_guid: u64,
     item_entry: u32,
     target_count: u32,
+    push: super::ItemPush,
 ) -> Result<u32, ActionRefusal> {
     let owned = ctx
         .db
@@ -190,7 +204,7 @@ pub(crate) fn request_missing_items(
     if missing == 0 {
         return Ok(0);
     }
-    request_grant_item(ctx, player_guid, item_entry, missing, None)?;
+    grant_item_as(ctx, player_guid, item_entry, missing, None, push)?;
     Ok(missing)
 }
 
@@ -216,13 +230,14 @@ fn store_item_typed(
     count: u32,
     force_soulbound: bool,
     preselected_property: Option<u32>,
+    push: super::ItemPush,
 ) -> Result<(), ActionRefusal> {
     if count == 0 {
         return Ok(());
     }
     let mut plan = super::exchange::ItemStoragePlan::read(ctx, player_guid);
     plan.grant(ctx, tmpl, count, force_soulbound, preselected_property)?;
-    plan.commit(ctx)
+    plan.commit_with_source(ctx, push)
 }
 
 pub(crate) enum StoreRefusal {

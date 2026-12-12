@@ -619,7 +619,7 @@ values come from the read-only World Source snapshot at database commit
 `464179081673cfd240f7ffe7f0daf96bca0b5a70` and the 1.12 client DBCs (areas, faction templates,
 reputation index), converted as the importer converts them. All quest, area, creature and item names
 and text are fixture-authored. Creature combat values are inert placeholders. The terrain under The
-Forgotten Pools is one flat cell, so that the Character's login discovers the area as it does on the
+Forgotten Pools is one flat cell, so that the Character's near teleport discovers the area as it does on the
 Reference Server.
 
 ## Inventory, trade and auction data

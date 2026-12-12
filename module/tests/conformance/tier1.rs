@@ -820,7 +820,7 @@ fn seed_corpse_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
 
 fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     seed_statements(shard, super::barrens_quest_world::STATEMENTS)?;
-    // The Forgotten Pools, whose discovery the reference Character is paid for at login.
+    // The Reference Server awards discovery on the near teleport to The Forgotten Pools.
     shard.assert_call(
         "debug_put_terrain_cells",
         &[
@@ -967,6 +967,8 @@ golden_trace_tests! {
         run_scenario("quest_offers", seed_quest_world, None);
     fn quest_debug_controls_matches_its_golden_trace() =
         run_scenario("quest_debug_controls", |_, _| Ok(()), None);
+    fn quest_progress_matches_its_golden_trace() =
+        run_scenario("quest_progress", seed_barrens_quest_world, None);
     fn quest_sharing_matches_its_golden_trace() =
         run_multi_scenario("quest_sharing", seed_barrens_quest_world);
     fn quest_log_matches_its_golden_trace() =
