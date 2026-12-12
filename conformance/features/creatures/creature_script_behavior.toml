@@ -74,10 +74,10 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.encounter; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "eventai.event full-world 75, alliance-single 10: source event triggers cannot be translated"
+description = "eventai.event full-world 75, alliance-single 10: source event triggers cannot be translated The patch-10 source has no importer trigger arm for MOVEMENT_INFORM (29, 21 rows), LEAVE_COMBAT (30, 5 rows), SCRIPT (31, 11 rows), GROUP_MEMBER_DIED (32, 1 rows), VICTIM_ROOTED (33, 36 rows), HIT_BY_AURA (34, 1 rows), STEALTH_ALERT (35, 2 rows)."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.event; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Compatibility Manifest eventai.event; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70. Raw source row counts use creature_ai_events.event_type at World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70. vmangos d9173eca CreatureEventAI.h EventAI_Type and importer Event::compile."
 
 [[known_gaps]]
 description = "eventai.flee-fixed-duration: source fixed flee duration is absent"
@@ -98,10 +98,10 @@ symbol = "instruction"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, by a model of the compiler run over the pinned SQLite source because local importer runs were paused; the next creature-ai Compatibility Manifest confirms the counts. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 WaypointMovementGenerator.cpp, GameObject.cpp GameObject::Use, LootHandler.cpp and SpellEffects.cpp Spell::EffectSendEvent."
 
 [[known_gaps]]
-description = "A quest, gossip or generic script is refused whole for a command the compiler does not translate. In the scripts quests and gossip name these are, by rows: scripted map events (61 to 66 and 69, 47), start waypoints (60, 38), summon GameObject (76, 33), GameObject animation (89, 24), movement type (20, 21), meeting stone queue (36, 19), set equipment keeping a slot (19, 12), field set (2, 10), create item (17, 9) and 24 rarer commands; also a Character or GameObject acting, target types other than 0, 10, 11, 13 and 14, a search from the Character, flag 16 and a command condition the shared evaluator cannot answer. By a model of the compiler over the pinned SQLite source it keeps quest_start_scripts 63 of 99 scripts, quest_end_scripts 157 of 224, gossip_scripts 277 of 380 and generic_scripts 311 of 701. A Respawn GameObject naming a spawn that is not a summoned spawn, 8 quest_end_scripts rows, refuses its script; vmangos shows such a spawn early when it waits for its respawn, and otherwise does nothing."
+description = "A quest, gossip or generic script is refused whole for a command the compiler does not translate. In the scripts quests and gossip name these are, by rows: scripted map events (61 to 66 and 69, 47), start waypoints (60, 38), summon GameObject (76, 33), GameObject animation (89, 24), movement type (20, 21), meeting stone queue (36, 19), set equipment keeping a slot (19, 12), field set (2, 10), create item (17, 9) and 24 rarer commands; also a Character or GameObject acting, target types other than 0, 10, 11, 13 and 14, a search from the Character, flag 16 and a command condition the shared evaluator cannot answer. By a model of the compiler over the pinned SQLite source it keeps quest_start_scripts 63 of 99 scripts, quest_end_scripts 157 of 224, gossip_scripts 277 of 380 and generic_scripts 311 of 701. A Respawn GameObject naming a spawn that is not a summoned spawn, 8 quest_end_scripts rows, refuses its script; vmangos shows such a spawn early when it waits for its respawn, and otherwise does nothing. The importer has no translation arm for these command kinds across the full patch-10 snapshot: CREATE_ITEM (17, 10 rows), SET_EQUIPMENT (19, 55 rows), MOVEMENT (20, 218 rows), MEETINGSTONE (36, 19 rows), SET_INST_DATA64 (38, 7 rows), START_WAYPOINTS (60, 126 rows), START_MAP_EVENT (61, 89 rows), END_MAP_EVENT (62, 32 rows), ADD_MAP_EVENT_TARGET (63, 72 rows), SET_MAP_EVENT_DATA (65, 6 rows), SEND_MAP_EVENT (66, 6 rows), EDIT_MAP_EVENT (69, 37 rows), SUMMON_OBJECT (76, 68 rows), PLAY_CUSTOM_ANIM (89, 83 rows)."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
-evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot over the scripts quest_template, gossip_menu_option and gossip_menu name; docs/data-ingestion.md#script-tables lists what is translated. The kept counts come from a model of the compiler, because local importer runs were paused; the next creature-ai Compatibility Manifest confirms them."
+evidence = "Row counts of the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot over the scripts quest_template, gossip_menu_option and gossip_menu name; docs/data-ingestion.md#script-tables lists what is translated. The kept counts come from a model of the compiler, because local importer runs were paused; the next creature-ai Compatibility Manifest confirms them. Counts use all eleven script command tables in the patch-10 World Source at 464179081673cfd240f7ffe7f0daf96bca0b5a70. Command IDs follow vmangos d9173eca ScriptCommands.h."
 
 [[known_gaps]]
 description = "A script MOVE_TO differs from vmangos in four ways; the kept quest and gossip scripts hold 98 move rows in 30 scripts. MOVE_PATHFINDING (58 rows, 19 scripts) follows a Route Path only when navigation finds one that arrives at the point within 112 yd, and otherwise the move is one straight leg; vmangos builds its own path and stops where an incomplete one ends. So the move always ends at the point, which is what MOVE_FORCE_DESTINATION (47 rows, 15 scripts) asks and more than the 11 pathfinding rows without it ask. SF_MOVETO_FORCED (47 rows, 15 scripts) changes nothing: the Module moves a living creature whether or not it is rooted or stunned, where vmangos moves such a creature only with the flag. SF_MOVETO_POINT_MOVEGEN (10 rows, 4 scripts) changes nothing: every scripted leg holds against the creature's idle movement until it lands, and none reports arrival at a point, so a nonzero point id refuses its script (none in a script that otherwise imports). MOVE_STRAIGHT_PATH refuses its script too (3 rows in the seven tables, none in a script that otherwise imports). The final facing is stored when the leg starts."
@@ -164,7 +164,7 @@ symbol = "compile_command"
 evidence = "conformance/vmangos-port-census/creature-ai.md: source display commands."
 
 [[known_gaps]]
-description = "Not yet compared field by field with creature_script_behavior; the implementer measures it with tier 1. Only the receive-emote talk event is recorded, not the other events, conditions and commands."
+description = "The creature_script_behavior Golden Trace records the receive-emote trigger and TALK response. Other EventAI triggers still need recordings."
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "eventai_on_receive_emote"
 evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
@@ -174,3 +174,51 @@ description = "A Character with UNIT_FLAG_PREVENT_ANIM can still trigger a creat
 path = "module/src/native/chat.rs"
 symbol = "receive"
 evidence = "Source comparison. The wave step does not exercise this flag. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:713 HandleTextEmoteOpcode checks UNIT_FLAG_PREVENT_ANIM. LyraCore receive and apply_send_emote omit that check."
+
+[[known_gaps]]
+description = "Spell, aura and combat commands refused by the EventAI and delayed-script compilers: INTERRUPT_CASTS (5, 5 rows), MODIFY_THREAT (29, 24 rows), DEAL_DAMAGE (48, 8 rows), CREATURE_SPELLS (55, 18 rows), ASSIST_UNIT (72, 4 rows), COMBAT_STOP (73, 12 rows), ADD_AURA (74, 7 rows), ADD_THREAT (75, 7 rows), SET_PVP (86, 1 rows)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Counts use all eleven script command tables in the patch-10 World Source at 464179081673cfd240f7ffe7f0daf96bca0b5a70. Command IDs follow vmangos d9173eca ScriptCommands.h. EventAI compile_command and delayed instruction both fall through to refusal."
+
+[[known_gaps]]
+description = "Door and other GameObject commands refused by the EventAI and delayed-script compilers: CLOSE_DOOR (12, 1 rows), ACTIVATE_OBJECT (13, 200 rows), REMOVE_OBJECT (41, 57 rows), SET_GO_STATE (80, 35 rows), DESPAWN_GAMEOBJECT (81, 28 rows), LOAD_GAMEOBJECT_SPAWN (82, 35 rows), RESET_DOOR_OR_BUTTON (87, 9 rows)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Counts use all eleven script command tables in the patch-10 World Source at 464179081673cfd240f7ffe7f0daf96bca0b5a70. Command IDs follow vmangos d9173eca ScriptCommands.h. EventAI compile_command and delayed instruction both fall through to refusal."
+
+[[known_gaps]]
+description = "Movement, transport and creature presentation commands refused by the EventAI and delayed-script compilers: TELEPORT_TO (6, 10 rows), MOUNT_TO_ENTRY_OR_MODEL (24, 17 rows), SEND_TAXI_PATH (30, 2 rows), SET_HOME_POSITION (34, 86 rows), SET_DEFAULT_MOVEMENT (67, 4 rows), SET_FLY (77, 9 rows), FOLLOW_ESCORT (93, 6 rows)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Counts use all eleven script command tables in the patch-10 World Source at 464179081673cfd240f7ffe7f0daf96bca0b5a70. Command IDs follow vmangos d9173eca ScriptCommands.h. EventAI compile_command and delayed instruction both fall through to refusal."
+
+[[known_gaps]]
+description = "Script flow, delivery and state commands refused by the EventAI and delayed-script compilers: TERMINATE_CONDITION (32, 5 rows), SET_SERVER_VARIABLE (54, 7 rows), START_SCRIPT_FOR_ALL (68, 35 rows), SEND_SCRIPT_EVENT (85, 12 rows), SET_COMMAND_STATE (88, 11 rows), START_SCRIPT_ON_GROUP (90, 14 rows), START_SCRIPT_ON_ZONE (92, 5 rows)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Counts use all eleven script command tables in the patch-10 World Source at 464179081673cfd240f7ffe7f0daf96bca0b5a70. Command IDs follow vmangos d9173eca ScriptCommands.h. EventAI compile_command and delayed instruction both fall through to refusal."
+
+[[known_gaps]]
+description = "Quest and gossip commands refused by the EventAI and delayed-script compilers: FAIL_QUEST (70, 22 rows), QUEST_CREDIT (83, 11 rows), SET_GOSSIP_MENU (84, 13 rows)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Counts use all eleven script command tables in the patch-10 World Source at 464179081673cfd240f7ffe7f0daf96bca0b5a70. Command IDs follow vmangos d9173eca ScriptCommands.h. EventAI compile_command and delayed instruction both fall through to refusal."
+
+[[known_gaps]]
+description = "Creature spawn and group commands refused by the EventAI and delayed-script compilers: RESPAWN_CREATURE (71, 29 rows), JOIN_CREATURE_GROUP (78, 13 rows), LEAVE_CREATURE_GROUP (79, 7 rows), LOAD_CREATURE_SPAWN (91, 19 rows)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Counts use all eleven script command tables in the patch-10 World Source at 464179081673cfd240f7ffe7f0daf96bca0b5a70. Command IDs follow vmangos d9173eca ScriptCommands.h. EventAI compile_command and delayed instruction both fall through to refusal."
+
+[[known_gaps]]
+description = "Sound commands refused by the EventAI and delayed-script compilers: PLAY_SOUND (16, 74 rows)."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "Counts use all eleven script command tables in the patch-10 World Source at 464179081673cfd240f7ffe7f0daf96bca0b5a70. Command IDs follow vmangos d9173eca ScriptCommands.h. EventAI compile_command and delayed instruction both fall through to refusal."
+
+[[known_gaps]]
+description = "The area-trigger and spell script tables have no Relay import or table dispatch. The patch-10 source has 2 areatrigger_scripts command rows and 40 spell_scripts command rows. The mount_flourish Golden Trace records command 15 in spell_scripts 5784 as the follow-on cast of 31725."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "Scripts::compile"
+evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadAreaTriggerScripts, ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."
