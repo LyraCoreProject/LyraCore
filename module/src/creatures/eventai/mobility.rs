@@ -282,6 +282,7 @@ fn default_state(ctx: &ReducerContext, creature_guid: u64) -> CreatureAiState {
         active_object: false,
         react_state: 2,
         melee_enabled: true,
+        original_ai_entry: 0,
     }
 }
 

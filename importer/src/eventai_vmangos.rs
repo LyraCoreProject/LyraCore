@@ -272,7 +272,7 @@ pub(crate) fn include_required_templates(
         let kind = row.number::<u32>("command")?;
         let value = row.number::<u32>("datalong")?;
         let entry = match kind {
-            10 => Some(value),
+            10 | 27 => Some(value),
             23 if row.number::<u32>("datalong2")? == 0 => Some(value),
             15 if value == 5200 => guardian,
             _ => None,
@@ -929,14 +929,20 @@ impl Source {
             }
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
             22 if actor && a != 0 && b == 0 && no_extra => Ok(format!("faction:{a}")),
-            23 if actor
-                && a != 0
-                && b == 0
-                && !super::fixture_id(a)
-                && templates.contains(&u64::from(a)) =>
+            23 | 27
+                if actor
+                    && a != 0
+                    && b == 0
+                    && !super::fixture_id(a)
+                    && templates.contains(&u64::from(a)) =>
             {
                 compiled.templates.insert(u64::from(a));
-                Ok(format!("display-template:{a}"))
+                let instruction = if c.kind == 27 {
+                    "update-creature-template"
+                } else {
+                    "display-template"
+                };
+                Ok(format!("{instruction}:{a}"))
             }
             25 if actor && a <= 1 => Ok(format!(
                 "walking:{}",
@@ -1400,10 +1406,10 @@ mod tests {
         connection.execute_batch("CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
             INSERT INTO creature_ai_events VALUES (100,10,0,0),(101,11,0,0),(636,12,0,0),(999,13,0,0);
-            INSERT INTO creature_ai_scripts VALUES (10,23,101,0),(11,15,5200,4),(12,23,5099001,0),(12,10,103,0),(13,23,102,0);").unwrap();
+            INSERT INTO creature_ai_scripts VALUES (10,23,101,0),(11,15,5200,4),(12,23,5099001,0),(12,10,103,0),(12,27,104,0),(13,23,102,0);").unwrap();
         let mut entries = HashSet::from([100]);
         include_required_templates(&source, &mut entries).unwrap();
-        assert_eq!(entries, HashSet::from([100, 101, 103, 636]));
+        assert_eq!(entries, HashSet::from([100, 101, 103, 104, 636]));
     }
 
     #[test]
@@ -1629,6 +1635,31 @@ mod tests {
                 .unwrap(),
             "phase:3"
         );
+    }
+
+    #[test]
+    fn spell_hit_updates_the_actor_only_with_an_importable_template() {
+        let mut source = source();
+        let mut hit = event([10, 0, 0]);
+        hit.kind = 8;
+        hit.params = [23359, u32::MAX, 0, 0];
+        hit.flags = 1;
+        source.events.push(hit);
+        let entries = HashSet::from([100]);
+        let templates = HashSet::from([100, 14604, 5_099_001]);
+        source.scripts.insert(10, vec![step(27, [14604, 0, 0, 0])]);
+        let (plan, _) = source.assemble(&entries, &templates);
+        assert_eq!(plan.forced_template_entries, BTreeSet::from([14604]));
+        assert!(plan.definition_rows[0].contains("update-creature-template:14604"));
+
+        for entry in [0, 14603, 5_099_001] {
+            source.scripts.insert(10, vec![step(27, [entry, 0, 0, 0])]);
+            assert!(source
+                .assemble(&entries, &templates)
+                .0
+                .definition_rows
+                .is_empty());
+        }
     }
 
     #[test]

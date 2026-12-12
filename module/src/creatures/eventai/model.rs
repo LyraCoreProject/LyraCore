@@ -680,6 +680,7 @@ pub enum CreatureInstruction {
     /// Command 55, indexed by the percentile roll. Zero clears the list.
     SetSpellList(Vec<u32>),
     ZoneCombatRefresh,
+    UpdateCreatureTemplate(u32),
 }
 
 impl CreatureInstruction {

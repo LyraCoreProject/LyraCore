@@ -57,6 +57,33 @@ fn dispatch(scenario: &mut Scenario, creature_guid: u64) {
 }
 
 #[test]
+fn update_entry_keeps_the_original_ai_and_its_phase() {
+    let original = definition(
+        EventAiSubject::Entry(ENTRY),
+        1,
+        InstructionSelection::All,
+        vec![
+            CreatureInstruction::UpdateCreatureTemplate(GUARDIAN_ENTRY),
+            CreatureInstruction::SetPhase(SetPhaseInstruction { phase: 1 }),
+        ],
+    );
+    let mut scenario = world()
+        .eventai_template(GUARDIAN_ENTRY)
+        .eventai_native_definition(original);
+    let before = scenario.eventai_definition(CREATURE);
+    dispatch(&mut scenario, CREATURE);
+    assert_eq!(
+        scenario.eventai_unit(CREATURE).unwrap().entry,
+        GUARDIAN_ENTRY
+    );
+    assert_eq!(
+        scenario.eventai_definition(CREATURE).revision,
+        before.revision
+    );
+    assert_eq!(scenario.eventai_creature_state(CREATURE).phase, 1);
+}
+
+#[test]
 fn profile_actions_reach_their_named_world_owners() {
     let instructions = vec![
         CreatureInstruction::RandomEmote(RandomEmoteInstruction {

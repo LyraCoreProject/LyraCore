@@ -14,7 +14,7 @@ use super::{
 };
 use crate::creatures::ai::{rout_close_ms, rout_window_open};
 use crate::creatures::TickScope;
-use crate::{game_creature_ai_definition, game_creature_spawn};
+use crate::{game_creature_ai_definition, game_creature_ai_state, game_creature_spawn};
 
 #[derive(Clone, Copy)]
 pub(super) struct CycleContexts {
@@ -752,7 +752,15 @@ fn compose_definition(
 ) -> EventAiDefinition {
     let definitions = ctx.db.game_creature_ai_definition();
     let mut rows = Vec::with_capacity(2);
-    rows.extend(entry_definition(creature.entry));
+    let ai_entry = ctx
+        .db
+        .game_creature_ai_state()
+        .creature_guid()
+        .find(creature.guid)
+        .map(|state| state.original_ai_entry)
+        .filter(|entry| *entry != 0)
+        .unwrap_or(creature.entry);
+    rows.extend(entry_definition(ai_entry));
     let source_guid = ctx
         .db
         .game_creature_spawn()
