@@ -2,7 +2,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::SCENARIO_VENDOR_ENTRY;
-use lyracore_shared::constants::gossip_option;
+use lyracore_shared::constants::{gossip_condition, gossip_option, npc_flags, player_flags};
 use lyracore_shared::eventai::gossip_script_scope;
 use serde_json::json;
 use support::{ReducerConnection, Standalone};
@@ -12,6 +12,9 @@ const GOSSIP_SELECT_OPTION: u32 = 0x17c;
 const GOSSIP_MESSAGE: u16 = 0x17d;
 const GOSSIP_COMPLETE: u16 = 0x17e;
 const GOSSIP_POI: u16 = 0x224;
+const BATTLEFIELD_LIST: u16 = 0x23d;
+const AUCTION_HELLO: u16 = 0x255;
+const LIST_STABLED_PETS: u16 = 0x26f;
 const GOSSIP_NPC_FLAG: u32 = 1;
 const ENTRY_OPTION: u32 = 5_130_001;
 const PROFILE_OPTION: u32 = 5_130_002;
@@ -131,9 +134,16 @@ fn gossip_packets(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> V
         .iter()
         .filter_map(|packet| {
             let opcode = packet.opcode?;
-            [GOSSIP_MESSAGE, GOSSIP_COMPLETE, GOSSIP_POI]
-                .contains(&opcode)
-                .then(|| (opcode, packet.body.clone()))
+            [
+                GOSSIP_MESSAGE,
+                GOSSIP_COMPLETE,
+                GOSSIP_POI,
+                BATTLEFIELD_LIST,
+                AUCTION_HELLO,
+                LIST_STABLED_PETS,
+            ]
+            .contains(&opcode)
+            .then(|| (opcode, packet.body.clone()))
         })
         .collect()
 }
@@ -310,4 +320,205 @@ fn only_a_closing_option_credits_non_event_talk_objectives() {
     assert_eq!(opcodes(&choose_first(&mut wire, npc)), [GOSSIP_COMPLETE]);
     assert_eq!(count(normal), 1);
     assert_eq!(count(event), 0);
+}
+
+fn service(shard: &Standalone, npc: u64, flag: u32, action: u32) {
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+        flag | npc_flags::GOSSIP
+    ));
+    shard.insert_row(
+        "game_gossip_option",
+        &[
+            ("row_id", &ENTRY_OPTION),
+            ("entry", &SCENARIO_VENDOR_ENTRY),
+            ("text", &"Service"),
+            ("action", &action),
+        ],
+    );
+}
+
+fn empty_options(packets: &[(u16, Vec<u8>)]) {
+    assert_eq!(opcodes(packets), [GOSSIP_MESSAGE]);
+    assert_eq!(&packets[0].1[12..16], &0u32.to_le_bytes());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spirit_guide_prepares_the_menu_again_for_a_ghost() {
+    let (shard, mut wire, npc) = stage("gossip-spirit-guide");
+    service(
+        &shard,
+        npc,
+        npc_flags::SPIRITGUIDE,
+        gossip_option::SPIRITGUIDE,
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true, health = 0, player_flags = {} WHERE guid = 1",
+        player_flags::GHOST
+    ));
+    assert_eq!(first_label(&hello(&mut wire, npc)), "Service");
+    shard.assert_sql(&format!(
+        "UPDATE game_gossip_option SET text = 'Again' WHERE row_id = {ENTRY_OPTION}"
+    ));
+    assert_eq!(first_label(&choose_first(&mut wire, npc)), "Again");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_stable_option_offers_only_a_hunter_their_pets() {
+    let (shard, mut wire, npc) = stage("gossip-stable");
+    service(
+        &shard,
+        npc,
+        npc_flags::STABLEMASTER,
+        gossip_option::STABLEPET,
+    );
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 257 WHERE guid = 1");
+    empty_options(&hello(&mut wire, npc));
+    shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 769 WHERE guid = 1");
+    assert_eq!(first_label(&hello(&mut wire, npc)), "Service");
+    let mut body = npc.to_le_bytes().to_vec();
+    body.extend([0, 0]);
+    assert_eq!(choose_first(&mut wire, npc), [(LIST_STABLED_PETS, body)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_auctioneer_option_opens_the_creatures_auction_house() {
+    let (shard, mut wire, npc) = stage("gossip-auction-house");
+    service(
+        &shard,
+        npc,
+        npc_flags::AUCTIONEER,
+        gossip_option::AUCTIONEER,
+    );
+    shard.insert_row("game_faction_template", &[("id", &5_130_100)]);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = 5130100 WHERE guid = {npc} OR guid = 1"
+    ));
+    if shard
+        .query_rows("SELECT id FROM game_auction_house WHERE id = 7")
+        .is_empty()
+    {
+        shard.insert_row(
+            "game_auction_house",
+            &[
+                ("id", &7),
+                ("deposit_rate", &15),
+                ("consignment_rate", &5),
+                ("name", &"Neutral"),
+            ],
+        );
+    }
+    assert_eq!(first_label(&hello(&mut wire, npc)), "Service");
+    let mut body = npc.to_le_bytes().to_vec();
+    body.extend(7u32.to_le_bytes());
+    assert_eq!(choose_first(&mut wire, npc), [(AUCTION_HELLO, body)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_battlemaster_offers_the_list_only_at_the_battleground_level() {
+    use lyracore_shared::battleground::{WARSONG_GULCH, WARSONG_GULCH_MAP};
+    let (shard, mut wire, npc) = stage("gossip-battlemaster");
+    service(
+        &shard,
+        npc,
+        npc_flags::BATTLEMASTER,
+        gossip_option::BATTLEFIELD,
+    );
+    shard.insert_row(
+        "game_battlemaster",
+        &[
+            ("creature_entry", &SCENARIO_VENDOR_ENTRY),
+            ("kind", &WARSONG_GULCH),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "DELETE FROM game_battleground_template WHERE kind = {WARSONG_GULCH}"
+    ));
+    shard.insert_row(
+        "game_battleground_template",
+        &[
+            ("kind", &WARSONG_GULCH),
+            ("map_id", &WARSONG_GULCH_MAP),
+            ("min_level", &10),
+            ("max_level", &60),
+        ],
+    );
+    shard.assert_sql("UPDATE game_character SET level = 9 WHERE guid = 1");
+    empty_options(&hello(&mut wire, npc));
+    shard.assert_sql("UPDATE game_character SET level = 10 WHERE guid = 1");
+    assert_eq!(first_label(&hello(&mut wire, npc)), "Service");
+    let mut body = npc.to_le_bytes().to_vec();
+    body.extend(WARSONG_GULCH_MAP.to_le_bytes());
+    body.extend([0; 5]);
+    assert_eq!(choose_first(&mut wire, npc), [(BATTLEFIELD_LIST, body)]);
+}
+
+fn level_ten_option(shard: &Standalone, action: u32, target: u32) {
+    shard.insert_row(
+        "game_gossip_option",
+        &[
+            ("row_id", &ENTRY_OPTION),
+            ("entry", &SCENARIO_VENDOR_ENTRY),
+            ("text", &"Directions"),
+            ("action", &action),
+            ("action_menu_id", &target),
+            ("cond_type", &gossip_condition::LEVEL),
+            ("cond_value_1", &10),
+            ("cond_value_2", &1),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_displayed_option_keeps_its_condition_result_until_the_next_menu() {
+    let (shard, mut wire, npc) = stage("gossip-prepared-condition");
+    level_ten_option(&shard, gossip_option::GOSSIP, MENU);
+    menu_with_option(&shard, MENU, "The bank", 0);
+    shard.assert_sql("UPDATE game_world_entity SET level = 10 WHERE guid = 1");
+    assert_eq!(first_label(&hello(&mut wire, npc)), "Directions");
+    shard.assert_sql("UPDATE game_world_entity SET level = 9 WHERE guid = 1");
+    assert_eq!(first_label(&choose_first(&mut wire, npc)), "The bank");
+    empty_options(&hello(&mut wire, npc));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_giver_condition_controls_the_list_without_a_clickable_line() {
+    let (shard, mut wire, npc) = stage("gossip-quest-list");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+        npc_flags::GOSSIP | npc_flags::QUESTGIVER
+    ));
+    level_ten_option(&shard, gossip_option::QUESTGIVER, 0);
+    let quest = 5_130_104;
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &quest),
+            ("quest_level", &10),
+            ("title", &"An errand"),
+        ],
+    );
+    shard.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &quest),
+            ("creature_entry", &SCENARIO_VENDOR_ENTRY),
+            ("quest_entry", &quest),
+            ("role", &0),
+        ],
+    );
+    for (level, quests) in [(9, 0u32), (10, 1)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET level = {level} WHERE guid = 1"
+        ));
+        let packets = hello(&mut wire, npc);
+        empty_options(&packets);
+        assert_eq!(&packets[0].1[16..20], &quests.to_le_bytes());
+    }
 }

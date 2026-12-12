@@ -295,6 +295,12 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
                 &option(900, 4, 2, 0, 0, 2, 0, 0),
                 &option(900, 9, 1, 0, 0, 1, 1, 601),
                 &option(0, 0, 1, 0, 0, 1, 0, 0),
+                &option(901, 1, 2, 0, 7, 2, 0, 0),
+                &option(901, 2, 7, 0, 1, 64, 0, 0),
+                &option(901, 3, 12, 0, 1, 2048, 0, 0),
+                &option(901, 4, 13, 0, 1, 4096, 0, 0),
+                &option(901, 5, 14, 0, 1, 8192, 0, 0),
+                &option(901, 6, 15, 0, 1, 16384, 0, 0),
             ],
         },
         FixtureTable {
@@ -573,4 +579,29 @@ pub(crate) fn sample_loads() -> Vec<TableLoad> {
     let source = source_with_scripts(&[([900, 2], 40)], &[([900, 69], 42)]);
     let accepted = BTreeSet::from([40, 42].map(|script| (ScriptTable::Gossip, script)));
     plan_with_scripts(&source, &args, &accepted).unwrap().loads
+}
+
+#[test]
+fn service_options_and_the_quest_list_keep_their_source_conditions() {
+    let args = crate::cli::world_import_args([
+        "--dump",
+        "fixture.sqlite",
+        "--family",
+        "gossip",
+        "--world-profile",
+        "full-world",
+    ]);
+    let plan = plan_with_scripts(&source(), &args, &BTreeSet::new()).unwrap();
+    let rows = crate::load::loaded_text(&plan.loads, "game_gossip_menu_profile_option");
+    for (action, condition) in [(2, 7), (7, 1), (12, 1), (13, 1), (14, 1)] {
+        assert!(
+            rows.iter().any(|row| row.contains(&format!(
+                "action={action},action_menu_id=0,cond_type=7,cond_value_1={condition},"
+            ))),
+            "{action} missing from {rows:?}"
+        );
+    }
+    assert!(rows
+        .iter()
+        .any(|row| row.contains("action=15,action_menu_id=0,cond_type=3,")));
 }

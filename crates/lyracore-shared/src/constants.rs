@@ -339,11 +339,14 @@ pub mod gossip_option {
     pub const TAXI: u32 = 4;
     pub const TRAINER: u32 = 5;
     pub const SPIRITHEALER: u32 = 6;
+    pub const SPIRITGUIDE: u32 = 7;
     pub const INNKEEPER: u32 = 8;
     pub const BANKER: u32 = 9;
     pub const PETITIONER: u32 = 10;
     pub const TABARDDESIGNER: u32 = 11;
     pub const BATTLEFIELD: u32 = 12;
+    pub const AUCTIONEER: u32 = 13;
+    pub const STABLEPET: u32 = 14;
     // The dump encodes talent reset as GOSSIP; the importer reclassifies its option text.
     pub const UNLEARNTALENTS: u32 = 16;
     pub const UNLEARNPETSKILLS: u32 = 17;
