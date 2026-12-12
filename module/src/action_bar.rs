@@ -117,6 +117,53 @@ fn button_change(
     }
 }
 
+// MasterPlayer::LoadActions checks template existence without a live player.
+// Learning and passive restrictions apply only when assigning a new button.
+fn saved_action_valid(
+    button: u8,
+    action: u32,
+    action_type: u8,
+    spell_exists: impl FnOnce(u32) -> bool,
+    item_exists: impl FnOnce(u32) -> bool,
+) -> bool {
+    button < ACTION_BUTTONS
+        && action <= 0x00ff_ffff
+        && match action_type {
+            ACTION_BUTTON_SPELL => spell_exists(action),
+            ACTION_BUTTON_ITEM => item_exists(action),
+            _ => true,
+        }
+}
+
+pub(crate) fn saved_actions(
+    ctx: &ReducerContext,
+    guid: u64,
+    fresh_login: bool,
+) -> Vec<(u8, u32, u8)> {
+    let actions = ctx.db.game_player_action();
+    let mut saved = Vec::new();
+    let mut stale = Vec::new();
+    for row in actions.by_character().filter(guid) {
+        if fresh_login
+            && !saved_action_valid(
+                row.button,
+                row.action,
+                row.action_type,
+                |id| ctx.db.game_spell().spell_id().find(id).is_some(),
+                |id| ctx.db.game_item_template().entry().find(id).is_some(),
+            )
+        {
+            stale.push(row.id);
+        } else {
+            saved.push((row.button, row.action, row.action_type));
+        }
+    }
+    for id in stale {
+        actions.id().delete(id);
+    }
+    saved
+}
+
 pub(crate) fn apply_set_action_button(
     ctx: &ReducerContext,
     character: crate::WorldEntity,
@@ -175,6 +222,18 @@ pub(crate) fn apply_set_action_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_buttons_require_their_own_template_but_macros_survive() {
+        let valid = |slot, id, kind| saved_action_valid(slot, id, kind, |s| s == 100, |i| i == 200);
+        assert!(valid(119, 100, ACTION_BUTTON_SPELL));
+        assert!(!valid(119, 200, ACTION_BUTTON_SPELL));
+        assert!(valid(0, 200, ACTION_BUTTON_ITEM));
+        assert!(!valid(0, 100, ACTION_BUTTON_ITEM));
+        assert!(valid(0, 0, ACTION_BUTTON_MACRO));
+        assert!(!valid(120, 0, ACTION_BUTTON_MACRO));
+        assert!(!valid(0, 0x0100_0000, ACTION_BUTTON_CMACRO));
+    }
 
     fn change(button: u8, action: u32, action_type: u8) -> ButtonChange {
         button_change(

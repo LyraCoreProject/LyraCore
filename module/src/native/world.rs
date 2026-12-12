@@ -2,7 +2,6 @@ use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage};
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
-use crate::action_bar::game_player_action;
 use crate::aoi::game_aoi_grant;
 use crate::character::CharacterDeparture;
 use crate::game_world_entity;
@@ -107,13 +106,8 @@ pub(super) fn enter_character(
         .map(|skill| skill.view(ctx))
         .collect::<Vec<_>>();
     let reputations = crate::reputation::initial_factions(ctx, guid);
-    let actions = ctx
-        .db
-        .game_player_action()
-        .by_character()
-        .filter(guid)
-        .map(|action| (action.button, action.action, action.action_type))
-        .collect::<Vec<_>>();
+    let actions =
+        crate::action_bar::saved_actions(ctx, guid, entry == crate::character::WorldEntry::Login);
     let messages = codec::login_sequence_messages(
         &entity,
         &learned,
