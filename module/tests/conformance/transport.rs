@@ -8,7 +8,7 @@ use lyracore_test_support::{
 use serde::Deserialize;
 use serde_json::json;
 use wire_client::runner::{MultiTransport, Transport};
-use wire_client::scenario::{FixtureVerb, Observation, QuestState, Scenario};
+use wire_client::scenario::{FixtureVerb, Observation, Position, QuestState, Scenario};
 
 use super::properties::{self, Batch, CreateContext, Packet, Projection};
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
@@ -49,6 +49,7 @@ impl OperatorTransport {
             &scenario.fixtures[0],
         )?;
         let fixtures = prepare_fixtures(shard, guid, &scenario.fixtures[1..], at)?;
+        let at = login_position(shard, guid, at);
         let mut transport = Self::connect(shard, guid, fixtures)?;
         let items = verify_opening(&transport.opening, guid, &scenario.fixtures)?;
         transport.fixtures.extend(items);
@@ -290,6 +291,11 @@ pub(super) fn prepare_character(
         "debug_spawn_player_entity",
         &[&guid.to_string()],
     );
+    place_character(shard, shard_name, guid, at);
+    Ok(guid)
+}
+
+fn place_character(shard: &Standalone, shard_name: &str, guid: u64, at: &Position) {
     shard.assert_call_database(
         shard_name,
         "debug_teleport",
@@ -302,14 +308,48 @@ pub(super) fn prepare_character(
             &at.orientation.to_string(),
         ],
     );
-    Ok(guid)
+}
+
+// The reference GM spawns nearby fixtures before the Character logs back in. Only the
+// Character passes through MariaDB's FLOAT text conversion (my_gcvt, FLT_DIG significant
+// digits) and Player::LoadFromDB's Field::GetFloat before the opening packets.
+fn login_position(shard: &Standalone, guid: u64, at: &Position) -> Position {
+    let original = [at.x, at.y, at.z, at.orientation];
+    let saved = original.map(saved_coordinate);
+    let [x, y, z, orientation] = saved;
+    let position = Position {
+        map: at.map,
+        x,
+        y,
+        z,
+        orientation,
+    };
+    if saved != original {
+        place_character(shard, shard.shard_name(), guid, &position);
+    }
+    position
+}
+
+fn saved_coordinate(value: f32) -> f32 {
+    format!("{value:.5e}")
+        .parse()
+        .expect("formatted coordinate")
+}
+
+#[test]
+fn fixture_login_preserves_six_significant_digits_at_every_magnitude() {
+    assert_eq!(saved_coordinate(-10_515.46), -10_515.5);
+    assert_eq!(saved_coordinate(-1_261.65), -1_261.65);
+    assert_eq!(saved_coordinate(253.0858), 253.086);
+    assert_eq!(saved_coordinate(0.001234567), 0.00123457);
+    assert_eq!(saved_coordinate(0.0), 0.0);
 }
 
 fn prepare_fixtures(
     shard: &Standalone,
     guid: u64,
     verbs: &[FixtureVerb],
-    at: &wire_client::scenario::Position,
+    at: &Position,
 ) -> Result<BTreeMap<String, u64>> {
     let mut fixtures = BTreeMap::new();
     for fixture in verbs {
@@ -445,7 +485,7 @@ fn spawn_fixture(
     id: &str,
     entry: u32,
     offset: f32,
-    at: &wire_client::scenario::Position,
+    at: &Position,
 ) -> Result<BTreeMap<String, String>> {
     let query = if reducer == "debug_spawn_gameobject_at_feet" {
         format!("SELECT * FROM game_gameobject WHERE template_entry = {entry}")
@@ -817,6 +857,7 @@ impl<'a> MultiOperatorTransport<'a> {
             let guid =
                 prepare_character(shard, shard.shard_name(), &account, &character.fixtures[0])?;
             let fixtures = prepare_fixtures(shard, guid, &character.fixtures[1..], at)?;
+            let at = login_position(shard, guid, at);
             // Resolve rest before logout so peer CREATE uses the persisted flag.
             shard.assert_call(
                 "debug_check_rest_at",
