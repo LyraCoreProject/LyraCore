@@ -339,7 +339,10 @@ pub(super) fn request(
             )
         }
         G::Leader { name } => {
-            target_name = name;
+            let Some(successor) = successor_name(&name) else {
+                return Ok(None);
+            };
+            target_name = successor;
             (
                 GuildOp::SetLeader {
                     target_guid: named_member(ctx, guid, &target_name),
@@ -476,6 +479,28 @@ fn refused(
         _ => return None,
     };
     Some(command(cmd, name, result))
+}
+
+fn successor_name(name: &str) -> Option<String> {
+    if name.is_empty() || name.chars().count() > 15 {
+        return None;
+    }
+    let mut normalized = String::with_capacity(name.len());
+    for (index, letter) in name.chars().enumerate() {
+        // Player names use a limited Latin and Cyrillic case table.
+        let cased = matches!(letter, 'A'..='Z' | 'a'..='z' | 'À'..='Ö' | 'Ø'..='ö' | 'ø'..='þ'
+            | 'Ā'..='į' | 'А'..='я' | 'Ё' | 'ё' | 'ẞ');
+        if !cased {
+            normalized.push(letter);
+        } else if index != 0 {
+            normalized.extend(letter.to_lowercase());
+        } else if letter == 'ß' {
+            normalized.push('ẞ');
+        } else {
+            normalized.extend(letter.to_uppercase());
+        }
+    }
+    Some(normalized)
 }
 
 fn named_member(ctx: &ReducerContext, actor: u64, name: &str) -> u64 {
@@ -833,4 +858,19 @@ pub(super) fn parse_create(text: &str) -> Option<(Option<&str>, &str)> {
     };
     let name = quoted.strip_prefix('"')?.strip_suffix('"')?;
     (!name.is_empty() && !name.contains('"')).then_some((leader, name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::successor_name;
+
+    #[test]
+    fn leadership_requests_normalize_names_before_lookup_and_refusal() {
+        assert_eq!(successor_name("bOB").as_deref(), Some("Bob"));
+        assert_eq!(successor_name("ßÉTA").as_deref(), Some("ẞéta"));
+        assert_eq!(successor_name("ёЖ").as_deref(), Some("Ёж"));
+        assert_eq!(successor_name(""), None);
+        assert!(successor_name(&"é".repeat(15)).is_some());
+        assert_eq!(successor_name(&"é".repeat(16)), None);
+    }
 }
