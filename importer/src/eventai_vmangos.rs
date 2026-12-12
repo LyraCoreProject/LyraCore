@@ -87,6 +87,7 @@ pub(crate) struct ScriptWorld {
     /// The imported spawns of `gameobject_spawns` that show only while a script summons them.
     pub(crate) summoned_gameobjects: BTreeSet<u32>,
     pub(crate) doors: BTreeSet<u32>,
+    pub(crate) gameobject_templates: BTreeSet<u32>,
     /// Template entry to object type and trap spell, for scripted uses.
     pub(crate) object_types: BTreeMap<u32, (u8, u32)>,
 }
@@ -952,6 +953,9 @@ impl Source {
         }
         if matches!(c.kind, 12 | 13 | 87) {
             return delayed::direct_object_command(self, templates, c);
+        }
+        if matches!(c.kind, 80..=82) {
+            return delayed::eventai_gameobject(self, templates, c);
         }
         // The practicing guard stops itself, then the victim captured for the same action.
         if c.kind == 73 && c.target == 0 && c.target_params == [0, 0] {

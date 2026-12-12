@@ -1036,7 +1036,7 @@ pub(crate) fn create_instance(
                 && g.guid & crate::gameobject::POOL_TAG == 0
                 && g.guid & GO_COPY_BAND == 0
                 && !crate::gameobject::script::is_summon(g.guid)
-                && (crate::gameobject::summoned_only_spawn(ctx, g.guid)
+                && (crate::gameobject::starts_hidden(ctx, g.guid)
                     || molten_core::is_rune_object(map_id, g.template_entry)
                     || ctx
                         .db
@@ -1072,7 +1072,7 @@ pub(crate) fn create_instance(
             animation_progress: src.animation_progress,
             respawn_min_secs: src.respawn_min_secs,
             respawn_max_secs: src.respawn_max_secs,
-            despawned: crate::gameobject::summoned_only_spawn(ctx, src.guid),
+            despawned: crate::gameobject::starts_hidden(ctx, src.guid),
         }
         .insert(ctx);
         crate::gameobject::link_copy(ctx, &copy, src.guid);

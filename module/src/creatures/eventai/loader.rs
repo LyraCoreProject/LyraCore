@@ -740,6 +740,13 @@ pub(super) fn parse_map_event(fields: &[&str]) -> Result<super::MapEventCommand,
 
 #[allow(clippy::too_many_lines)]
 fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
+    if let Some(action) = encoded.strip_prefix("gameobject:") {
+        return Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::GameObject(super::relay::EventAiGameObject::parse(
+                action,
+            )?),
+        ));
+    }
     let fields: Vec<&str> = encoded.split(':').collect();
     match fields.as_slice() {
         ["speak", mode, target, ids] => {
@@ -2049,6 +2056,28 @@ mod tests {
         );
         assert!(parse_instruction("start-relay:9989:self").is_err());
         assert!(parse_instruction("start-relay:9989:self:0").is_err());
+    }
+
+    #[test]
+    fn gameobject_commands_keep_the_nearby_selector_and_validate_the_actor() {
+        use crate::creatures::eventai::relay::{
+            EventAiGameObject, GameObjectCommand, RelayNearby, RelaySubject,
+        };
+        assert_eq!(
+            parse_instruction("gameobject:nearby-gameobject:149433:100>set-go-state:0").unwrap(),
+            CreatureInstruction::Presentation(CreaturePresentationInstruction::GameObject(
+                EventAiGameObject {
+                    subject: RelaySubject::NearbyGameObject(RelayNearby {
+                        entry: 149433,
+                        radius_yd: 100
+                    }),
+                    command: GameObjectCommand::SetState(1),
+                }
+            ))
+        );
+        assert!(parse_instruction("gameobject:source>set-go-state:0").is_err());
+        assert!(parse_instruction("gameobject:source>despawn-go:0:0").is_err());
+        assert!(parse_instruction("gameobject:source>load-gameobject:55").is_ok());
     }
 
     #[test]

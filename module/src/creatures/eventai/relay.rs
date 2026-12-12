@@ -452,6 +452,119 @@ pub enum RelayInstruction {
     CustomAnimation(u32),
     CloseDoor(RelayObjectTimer),
     ResetDoorOrButton,
+    GameObject(GameObjectCommand),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GameObjectCommand {
+    SetState(u8),
+    Despawn(RelayObjectTimer),
+    Load(u64),
+}
+
+impl GameObjectCommand {
+    pub(super) fn parse(fields: &[&str]) -> Result<Self, String> {
+        match fields {
+            // The Module stores closed/open as 0/1. The client uses READY/ACTIVE as 1/0.
+            ["set-go-state", "0"] => Ok(Self::SetState(1)),
+            ["set-go-state", "1"] => Ok(Self::SetState(0)),
+            ["set-go-state", "2"] => Ok(Self::SetState(2)),
+            ["despawn-go", spawn, seconds] => Ok(Self::Despawn(RelayObjectTimer {
+                gameobject_guid: parse_u64(spawn)?,
+                secs: parse_u32(seconds)?,
+            })),
+            ["load-gameobject", spawn] => {
+                let guid = parse_u64(spawn)?;
+                if guid == 0 {
+                    return Err("load-gameobject needs a spawn".into());
+                }
+                Ok(Self::Load(guid))
+            }
+            _ => Err("invalid gameobject command".into()),
+        }
+    }
+
+    fn named_spawn(self) -> Option<u64> {
+        match self {
+            Self::Load(guid) => Some(guid),
+            Self::Despawn(timer) if timer.gameobject_guid != 0 => Some(timer.gameobject_guid),
+            _ => None,
+        }
+    }
+
+    fn apply(
+        self,
+        ctx: &ReducerContext,
+        scope: (u32, u64),
+        source: u64,
+        target: u64,
+    ) -> Result<(), String> {
+        let objects = ctx.db.game_gameobject();
+        let object = match self.named_spawn() {
+            Some(spawn) => objects
+                .guid()
+                .find(crate::gameobject::spawn_in(ctx, spawn, scope.1)),
+            None => objects
+                .guid()
+                .find(target)
+                .or_else(|| objects.guid().find(source)),
+        };
+        let mut object = object
+            .filter(|go| (go.map_id, go.instance_id) == scope)
+            .ok_or("script gameobject is missing on this map")?;
+        match self {
+            Self::Load(spawn) => crate::gameobject::load_from_script(ctx, spawn, object),
+            _ if object.despawned => return Err("script gameobject already despawned".into()),
+            Self::SetState(state) => {
+                object.state = state;
+                object.update(ctx);
+            }
+            Self::Despawn(timer) => {
+                crate::gameobject::deactivate_from_script(ctx, object, timer.secs)
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EventAiGameObject {
+    pub subject: RelaySubject,
+    pub command: GameObjectCommand,
+}
+
+impl EventAiGameObject {
+    pub(super) fn parse(action: &str) -> Result<Self, String> {
+        let (subject, command) = action.split_once('>').ok_or("missing gameobject command")?;
+        let subject = parse_subject(subject)?;
+        let command = GameObjectCommand::parse(&command.split(':').collect::<Vec<_>>())?;
+        match subject {
+            RelaySubject::GameObjectGuid(_) | RelaySubject::NearbyGameObject(_) => {}
+            RelaySubject::Source if command.named_spawn().is_some() => {}
+            _ => return Err("expected a gameobject selector".into()),
+        }
+        Ok(Self { subject, command })
+    }
+
+    pub(crate) fn apply(
+        self,
+        ctx: &ReducerContext,
+        creature: &crate::WorldEntity,
+    ) -> Result<(), String> {
+        let scope = (creature.map_id, creature.instance_id);
+        let target = match self.subject {
+            RelaySubject::Source => 0,
+            RelaySubject::GameObjectGuid(guid) => crate::gameobject::spawn_in(ctx, guid, scope.1),
+            RelaySubject::NearbyGameObject(nearby) => {
+                objects_in_range(ctx, scope, crate::world::position(ctx, creature), nearby)
+                    .into_iter()
+                    .next()
+                    .ok_or("no nearby gameobject")?
+            }
+            _ => return Err("invalid EventAI gameobject selector".into()),
+        };
+        self.command.apply(ctx, scope, creature.guid, target)
+    }
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1494,6 +1607,9 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         })
     };
     Some(match fields {
+        ["set-go-state" | "despawn-go" | "load-gameobject", ..] => {
+            GameObjectCommand::parse(fields).map(RelayInstruction::GameObject)
+        }
         ["respawn-gameobject", guid, secs] => {
             timer(guid, secs).map(RelayInstruction::RespawnGameObject)
         }
@@ -2376,6 +2492,9 @@ fn apply_leaf_for_pair(
             }
             Ok(())
         }
+        RelayInstruction::GameObject(command) => {
+            command.apply(ctx, (run.map_id, run.instance_id), guid, target_guid)
+        }
         RelayInstruction::DespawnGameObject(_) => {
             crate::gameobject::despawn_from_relay(ctx, target_guid)
         }
@@ -2798,11 +2917,16 @@ fn resolve_subject(
             .next()
             .map(|guid| vec![guid])
             .ok_or_else(|| format!("relay nearby creature {} is missing", nearby.entry)),
-        RelaySubject::NearbyGameObject(nearby) => nearby_gameobjects(ctx, run, nearby)
-            .into_iter()
-            .next()
-            .map(|guid| vec![guid])
-            .ok_or_else(|| format!("relay nearby gameobject {} is missing", nearby.entry)),
+        RelaySubject::NearbyGameObject(nearby) => objects_in_range(
+            ctx,
+            (run.map_id, run.instance_id),
+            search_center(ctx, run)?,
+            nearby,
+        )
+        .into_iter()
+        .next()
+        .map(|guid| vec![guid])
+        .ok_or_else(|| format!("relay nearby gameobject {} is missing", nearby.entry)),
         RelaySubject::AllNearbyCreatures(nearby) => {
             let guids = nearby_creatures(ctx, run, nearby);
             (!guids.is_empty())
@@ -2911,13 +3035,6 @@ fn nearest_first(mut candidates: Vec<(f32, u64)>) -> Vec<u64> {
     candidates.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     candidates.dedup_by_key(|candidate| candidate.1);
     candidates.into_iter().map(|(_, guid)| guid).collect()
-}
-
-fn nearby_gameobjects(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby) -> Vec<u64> {
-    let Ok(center) = search_center(ctx, run) else {
-        return Vec::new();
-    };
-    objects_in_range(ctx, (run.map_id, run.instance_id), center, nearby)
 }
 
 pub(super) fn direct_object_command(
@@ -4030,6 +4147,29 @@ mod tests {
         let threat = parse_step("7000,0,2,nearby-creature:16013:30>source,add-threat").unwrap();
         assert_eq!(threat.participants.target, RelaySubject::Source);
         assert_eq!(threat.instruction, RelayInstruction::AddThreat);
+    }
+
+    #[test]
+    fn gameobject_commands_translate_client_states_and_keep_spawn_timers() {
+        for (client, stored) in [(0, 1), (1, 0), (2, 2)] {
+            assert_eq!(
+                parse_instruction(&format!("set-go-state:{client}")).unwrap(),
+                RelayInstruction::GameObject(GameObjectCommand::SetState(stored))
+            );
+        }
+        assert_eq!(
+            parse_instruction("despawn-go:55:41").unwrap(),
+            RelayInstruction::GameObject(GameObjectCommand::Despawn(RelayObjectTimer {
+                gameobject_guid: 55,
+                secs: 41
+            }))
+        );
+        assert_eq!(
+            parse_instruction("load-gameobject:55").unwrap(),
+            RelayInstruction::GameObject(GameObjectCommand::Load(55))
+        );
+        assert!(parse_instruction("set-go-state:3").is_err());
+        assert!(parse_instruction("load-gameobject:0").is_err());
     }
 
     #[test]
