@@ -1,7 +1,7 @@
 schema_version = 1
 id = "action_buttons"
 system = "actions"
-scope = "A Character can set and clear action button assignments."
+scope = "A Character can assign a learned non-passive spell, an item with a template or a macro to any of 120 action buttons. An empty packed value clears the slot. Invalid assignments leave the button unchanged."
 requests = ["0x0128"]
 replies = []
 dependencies = []
@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["action_buttons"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -19,17 +18,26 @@ symbol = "WorldSession::HandleSetActionButtonOpcode"
 [real_client]
 status = "unverified"
 
+[[tests]]
+path = "module/src/action_bar.rs"
+function = "only_learned_non_passive_spells_and_existing_items_can_replace_a_button"
+rung = "unit"
+
+[[tests]]
+path = "module/src/action_bar.rs"
+function = "clearing_a_button_is_distinct_from_assigning_macro_zero"
+rung = "unit"
+
+[[tests]]
+path = "module/src/action_bar.rs"
+function = "invalid_button_numbers_types_and_oversized_actions_are_ignored"
+rung = "unit"
+
 [[known_gaps]]
 description = "Not yet compared field by field with action_buttons; the implementer measures it with tier 1. The Golden Trace holds SMSG_ACTION_BUTTONS twice on the re-login."
 path = "module/src/native/trainer.rs"
 symbol = "receive"
 evidence = "action_buttons steps set_spell to out_of_range, relogin; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:377 HandleSetActionButtonOpcode; src/game/Chat/MasterPlayer.cpp:324 MasterPlayer::SendInitialActionButtons"
-
-[[known_gaps]]
-description = "After reconnect, the action bar retains an unknown spell on button 23 and an invalid action type on button 24. vmangos rejects both assignments."
-path = "module/src/action_bar.rs"
-symbol = "apply_set_action_button"
-evidence = "action_buttons steps unknown_spell, bad_type and relogin, SMSG_ACTION_BUTTONS (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/MiscHandler.cpp:885-912 and src/game/Objects/Player.cpp:5900."
 
 [[known_gaps]]
 description = "On reconnect the Character receives one SMSG_ACTION_BUTTONS packet. The Golden Trace has two."
@@ -42,24 +50,6 @@ description = "After a Character clears every assignment, the next login fills t
 path = "crates/lyracore-protocol/src/codec/entity.rs"
 symbol = "login_sequence_messages"
 evidence = "vmangos d9173eca src/game/Chat/MasterPlayer.cpp:324-337 SendInitialActionButtons. Module passes the saved rows at native/world.rs:110-121 and falls back to known spells at codec/entity.rs:714-725."
-
-[[known_gaps]]
-description = "Assigning a learned passive spell or an item with no template overwrites the previous button. vmangos rejects each assignment and keeps the previous button."
-path = "module/src/action_bar.rs"
-symbol = "apply_set_action_button"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:885-912 and Objects/Player.cpp:5900-5932 IsActionButtonDataValid. Module writes nonzero actions at action_bar.rs:88-113 without either check."
-
-[[known_gaps]]
-description = "A macro with index zero clears the button. vmangos keeps the macro because its type makes the packed value nonzero and only an entirely zero value clears a button."
-path = "module/src/action_bar.rs"
-symbol = "apply_set_action_button"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:885-912, Objects/Player.h:137 and Chat/MasterPlayer.cpp:339-350. Module separates the type at native/trainer.rs:136-145 and checks only action == 0 at action_bar.rs:91."
-
-[[known_gaps]]
-description = "Assignments beyond the 120 action slots are stored in the Module even though the login packet omits them. vmangos rejects those assignments before saving."
-path = "module/src/action_bar.rs"
-symbol = "apply_set_action_button"
-evidence = "vmangos d9173eca src/game/Objects/Player.h:166 and Objects/Player.cpp:5900-5904. Module writes the button at action_bar.rs:85-113 and filters by array length only at codec/entity.rs:714-719."
 
 [[known_gaps]]
 description = "When a previously valid spell or item template disappears, login still sends its saved button assignment. vmangos revalidates saved rows on load, marks the stale assignment deleted and sends an empty slot."
