@@ -211,7 +211,6 @@ pub enum EventCondition {
     OnSummoned(CreatureEntryCondition),
     TargetPower(PercentageCondition),
     OnReachedHome,
-    OnScriptEvent(u32, u32),
     OnReceiveEmote(ReceiveEmoteCondition),
     CreatureAura(AuraStackCondition),
     TargetAura(AuraStackCondition),
@@ -232,6 +231,13 @@ pub enum EventCondition {
     OnGroupMemberDied(GroupDeathCondition),
     OnMovementInform(MovementInform),
     OnLeaveCombat,
+    OnScriptEvent(ScriptEventCondition),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptEventCondition {
+    pub id: u32,
+    pub data: u32,
 }
 
 impl EventCondition {
@@ -263,7 +269,7 @@ impl EventCondition {
             Self::OnSummoned(_) => EventKind::OnSummoned,
             Self::TargetPower(_) => EventKind::TargetPower,
             Self::OnReachedHome => EventKind::OnReachedHome,
-            Self::OnScriptEvent(_, _) => EventKind::OnScriptEvent,
+            Self::OnScriptEvent(_) => EventKind::OnScriptEvent,
             Self::OnReceiveEmote(_) => EventKind::OnReceiveEmote,
             Self::CreatureAura(_) => EventKind::CreatureAura,
             Self::TargetAura(_) => EventKind::TargetAura,
