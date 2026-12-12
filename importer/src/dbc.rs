@@ -1382,10 +1382,14 @@ pub(crate) mod tests {
     }
 
     fn mount_source(rows: &str) -> crate::world_source::WorldSource {
-        mount_source_with_spells(rows, "")
+        taxi_source(rows, "", "")
     }
 
-    fn mount_source_with_spells(rows: &str, spells: &str) -> crate::world_source::WorldSource {
+    fn taxi_source(
+        rows: &str,
+        spells: &str,
+        transitions: &str,
+    ) -> crate::world_source::WorldSource {
         crate::world_source::fixture_sql(&format!(
             "CREATE TABLE creature_template (entry INTEGER PRIMARY KEY, patch INTEGER DEFAULT 10,
                 display_id1 INTEGER, display_id2 INTEGER, display_id3 INTEGER, display_id4 INTEGER);
@@ -1396,7 +1400,8 @@ pub(crate) mod tests {
                 PRIMARY KEY (entry, build));
              INSERT INTO spell_template VALUES (1,5875,0,0,0,0,0,0){spells};
              CREATE TABLE taxi_path_transitions (in_path INTEGER, out_path INTEGER,
-                in_node INTEGER, out_node INTEGER, build_min INTEGER);"
+                in_node INTEGER, out_node INTEGER, build_min INTEGER);
+             {transitions}"
         ))
     }
 
@@ -1411,6 +1416,8 @@ pub(crate) mod tests {
     const SOURCE_NODE: &str =
         "id=10,client_node_id=10,map_id=0,x=10,y=2,z=3,name='O''Ryan''s Source'";
 
+    const MOUNTS: &str = "(1100,295,0,0,0),(1101,1147,0,0,0),(2200,295,0,0,0),(2201,1147,0,0,0)";
+
     fn catalogue_with_mounts(
         nodes: &DbcTaxiNodes,
         paths: &DbcTaxiPath,
@@ -1420,7 +1427,7 @@ pub(crate) mod tests {
             nodes,
             paths,
             points,
-            &mount_source("(1100,295,0,0,0),(1101,1147,0,0,0),(2200,295,0,0,0),(2201,1147,0,0,0)"),
+            &mount_source(MOUNTS),
             &HashSet::from([295, 1147]),
         )
     }
@@ -1489,9 +1496,10 @@ pub(crate) mod tests {
             taxi_path_row(72, 40, 20, 10),
             taxi_path_row(73, 40, 10, 10),
         ]);
-        let source = mount_source_with_spells(
+        let source = taxi_source(
             "(1100,295,0,0,0),(1101,1147,0,0,0)",
             ",(2,5875,123,0,0,71,0,0),(3,5875,0,0,123,0,0,72),(4,5875,5,0,0,73,0,0)",
+            "",
         );
         let catalogue = super::taxi_catalogue(
             &nodes,
@@ -2224,7 +2232,17 @@ pub(crate) mod tests {
 
     /// One load of every table the client catalogue builds, each with rows.
     pub(crate) fn sample_loads() -> Vec<TableLoad> {
-        let (nodes, paths, points) = synthetic_taxi_catalogue();
+        let (nodes, mut paths, mut points) = synthetic_taxi_catalogue();
+        paths.rows.push(taxi_path_row(71, 20, 10, 125));
+        points.rows.extend([
+            taxi_point_row(711, 71, 0, 20.0, 0, 0),
+            taxi_point_row(712, 71, 1, 10.0, 0, 0),
+        ]);
+        let source = taxi_source(
+            MOUNTS,
+            "",
+            "INSERT INTO taxi_path_transitions VALUES (70,71,1,0,5875);",
+        );
         let mut loads = vec![
             auction_houses(&DbcAuctionHouse {
                 rows: vec![auction_house_row(
@@ -2281,9 +2299,15 @@ pub(crate) mod tests {
             .0,
         ];
         loads.extend(
-            catalogue_with_mounts(&nodes, &paths, &points)
-                .unwrap()
-                .loads,
+            super::taxi_catalogue(
+                &nodes,
+                &paths,
+                &points,
+                &source,
+                &HashSet::from([295, 1147]),
+            )
+            .unwrap()
+            .loads,
         );
         loads.extend(source::tests::sample_loads());
         loads
