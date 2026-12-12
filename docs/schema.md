@@ -2172,7 +2172,8 @@ imports the `casts` family as it imports its other world data.
 `orientation` it turns to while it waits (100 keeps its facing), `wander_yd` and the
 `creature_movement_scripts` `script_id` an arrival starts. The importer writes a special path's
 points as points the patrol walks through. `game_creature_patrol` holds the waypoint a patroller
-last reached, which is where it returns to after combat, and the end of a wander at that point.
+last reached, which is where it returns after combat. While wandering there it also keeps the
+expiry time and the number of steps left before the next long rest.
 A wait is a hold on `leg_ends_ms`, so a waiting patrol reads nothing.
 
 ### Pet autocast

@@ -48,12 +48,6 @@ symbol = "operator_set_creature_waypoints"
 evidence = "module/src/operator_content.rs WaypointPoint holds x, y and z; the World Source detail lives in game_creature_waypoint wait_ms, orientation, wander_yd and script_id."
 
 [[known_gaps]]
-description = "A patrol that wanders at a waypoint rests 4 to 10 seconds at one wander decision in six. vmangos RandomMovementGenerator takes 0 to 8 steps, or 0 to 2 within 1 yd, between rests, and starts its first step after 1 second."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "wander_at_waypoint"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 RandomMovementGenerator.cpp _setRandomLocation and Initialize."
-
-[[known_gaps]]
 description = "creatures.formation full-world 5781, alliance-single 5781: formation movement is absent"
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -210,10 +204,10 @@ symbol = "forgo_rest"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Totem::Create calls LoadCreatureAddon, Pet::Create calls LoadDefaultAuras for a MINI_PET alone and Spell::EffectSummonGuardian calls LoadCreatureAddon; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template rows of type 11 with auras, and spell_template effect 97 (Summon Critter) entries joined to creature_template.auras, by query."
 
 [[known_gaps]]
-description = "The Reference Server evades a creature however its fight ends: it removes Auras, sends the creature home and on arrival restores its rest state and runs its reached-home event. Where the Module's threat pass or a script does not evade a creature, because its victims die or leave or its combat time runs out, only a creature with a rest state returns as an evading creature does and runs the arrival. No creature runs the rest of an evade there (the OnEvade script event, Aura removal), and a creature with no rest state gets no reached-home event. A returning creature on a Route Path or under a script's movement goes to its spawn point, as after any Module evade, where the Reference Server returns it to the point that movement left."
+description = "The Reference Server evades a creature however its fight ends: it removes Auras, sends the creature home and on arrival restores its rest state and runs its reached-home event. Where the Module's threat pass or a script does not evade a creature, because its victims die or leave or its combat time runs out, only a creature with a rest state or a reached spawn waypoint returns and runs the arrival. No creature runs the rest of an evade there (the OnEvade script event, Aura removal), and other creatures get no reached-home event. A returning creature on a Route Path or under a script's movement goes to its spawn point, as after any Module evade, where the Reference Server returns it to the point that movement left."
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "eventai_on_left_combat"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::OnLeaveCombat calls CreatureAI::EnterEvadeMode, which calls RemoveAurasAtReset and MotionMaster::MoveTargetedHome; HomeMovementGenerator::_setTargetLocation takes the current movement's reset position, else the spawn point, and Finalize calls LoadCreatureAddon(true) and JustReachedHome. module/src/creatures/eventai/edges.rs eventai_on_left_combat writes the returning-home row alone; module/src/creatures/cycle/ctx.rs return_home_of reads the spawn row."
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::OnLeaveCombat calls CreatureAI::EnterEvadeMode, which calls RemoveAurasAtReset and MotionMaster::MoveTargetedHome; HomeMovementGenerator::_setTargetLocation takes the current movement's reset position, else the spawn point, and Finalize calls LoadCreatureAddon(true) and JustReachedHome. module/src/creatures/eventai/edges.rs eventai_on_left_combat handles resters and patrollers. module/src/creatures/patrol.rs return_point reads the last reached spawn waypoint or the spawn row."
 
 [[known_gaps]]
 description = "A creature with no spawn row, such as a script summon or a guardian, loses its mount, stand state and emote state in combat and never takes them back, and one that takes another template in place keeps the Auras of the one it left."
@@ -4958,18 +4952,6 @@ description = "Pulling one member of a linked pair does not propagate combat thr
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "vmangos d9173eca creature_linking (16239,16238,3) sets both aggro directions in src/game/Group/CreatureLinkingMgr.h:57-58. src/game/Objects/Unit.cpp:5955 dispatches aggro. CreatureLinkingMgr.cpp:421,468-472,524-540 enters combat on the master or starts the idle follower attacking. Core c16fa4b8f plan:1336-1366 reports creature_groups formations but imports no creature_linking edges. No GUID-specific handling for either spawn appears in module/src."
-
-[[known_gaps]]
-description = "A mobile creature returning to a fixed spawn can trigger reached-home effects while still 15 yards away. vmangos sends it to the spawn and waits for its home movement to finish."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "return_home"
-evidence = "Core c16fa4b8f module/src/creatures/ai.rs:149 sets RETURN_LEASH_SQ to 225. cycle/mod.rs:1761–1773 accepts that horizontal distance immediately, cycle/ctx.rs:697–700 calls eventai_on_reached_home and eventai/edges.rs:297–304 consumes the return row. vmangos d9173eca src/game/Movement/HomeMovementGenerator.h:35–47 and HomeMovementGenerator.cpp:45–88 select the respawn point without a generator reset point, launch or teleport, and gate Finalize on spline completion."
-
-[[known_gaps]]
-description = "A random wanderer returning from combat uses a fixed 15-yard arrival radius instead of its own wander radius. For example, 20 yards from spawn inside a 30-yard wander radius, LyraCore tries to move it back while vmangos accepts its current position."
-path = "module/src/creatures/patrol.rs"
-symbol = "return_point"
-evidence = "Core c16fa4b8f module/src/creatures/cycle/ctx.rs:598–604 uses patrol.rs:115–127, which falls back to spawn coordinates for a non-patroller. cycle/mod.rs:1761–1773 and ai.rs:149 use 225 squared yards. vmangos d9173eca src/game/Movement/MotionMaster.cpp:372–397,685–712 retains the default generator during home initialization. HomeMovementGenerator.cpp:51–56 asks it for a reset point. RandomMovementGenerator.h:29–38,49 and RandomMovementGenerator.cpp:131–143 choose the current position inside the wander radius."
 
 [[known_gaps]]
 description = "A moving stealthed Character just outside detection range misses the warning from an eligible hostile creature. The creature should send an alert, stop, face the Character and remain distracted for five seconds, with ten seconds between warnings."

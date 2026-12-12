@@ -247,10 +247,7 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     );
     let home = crate::creatures::patrol::return_point(ctx, creature_guid)?;
     let rests = creature.has_trait(lyracore_shared::constants::creature_traits::RESTS);
-    let at = crate::world::position(ctx, &creature);
-    let (dx, dy) = (home.x - at.x, home.y - at.y);
-    // vmangos HomeMovementGenerator arrives next update; within the leash this arrives at once.
-    if dx * dx + dy * dy <= crate::creatures::ai::RETURN_LEASH_SQ {
+    if crate::creatures::patrol::can_stay(ctx, &creature, home) {
         return Some(HomeArrival { rests });
     }
     await_arrival(ctx, creature_guid, rests);
@@ -270,7 +267,17 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
             .guid()
             .find(creature.guid)
             .is_some();
-    if rests || crate::creatures::patrol::left_its_path(ctx, creature.guid) {
+    if !rests && !crate::creatures::patrol::left_its_path(ctx, creature.guid) {
+        return;
+    }
+    if super::movement::returning_home(ctx, creature.guid) {
+        return;
+    }
+    if crate::creatures::patrol::return_point(ctx, creature.guid)
+        .is_some_and(|home| crate::creatures::patrol::can_stay(ctx, creature, home))
+    {
+        eventai_arrived_home(ctx, creature.guid, HomeArrival { rests });
+    } else {
         await_arrival(ctx, creature.guid, rests);
     }
 }

@@ -747,7 +747,7 @@ fn a_creature_whose_fight_lapses_walks_home_and_rests_again() {
         (0, SHEATH_MELEE, 0, 0),
         "its combat time has not run out"
     );
-    // The idle walk has it near home by the lapse, so its returning-home row lasts one firing.
+    // The return begins when combat lapses and ends when the wolf reaches its spawn.
     for _ in 0..15 {
         if pose(&shard, wolf).3 == MOUNT_DISPLAY {
             break;

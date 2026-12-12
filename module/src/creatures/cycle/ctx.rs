@@ -451,6 +451,23 @@ impl MotionSink for CtxWorld<'_> {
 }
 
 impl IdleSink for CtxWorld<'_> {
+    fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64> {
+        use crate::creatures::eventai::edges::game_creature_ai_returning_home;
+        let entities = self.ctx.db.game_world_entity();
+        self.ctx
+            .db
+            .game_creature_ai_returning_home()
+            .iter()
+            .map(|row| row.creature_guid)
+            .filter(|guid| !active.contains(guid) && scope.slice().owns(*guid))
+            .filter(|guid| {
+                entities
+                    .guid()
+                    .find(*guid)
+                    .is_some_and(|unit| scope.covers(unit.instance_id))
+            })
+            .collect()
+    }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let waypoints = self.ctx.db.game_creature_waypoint();
         active
@@ -600,11 +617,7 @@ impl IdleSink for CtxWorld<'_> {
             })
     }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
-        crate::creatures::patrol::return_point(self.ctx, guid).map(|at| Home {
-            at,
-            wanders: false,
-            wander_yd: 0.0,
-        })
+        crate::creatures::patrol::return_point(self.ctx, guid)
     }
     fn engaged(&self, guid: u64) -> bool {
         crate::combat::is_engaged(self.ctx, guid)

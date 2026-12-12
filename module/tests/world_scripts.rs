@@ -98,7 +98,6 @@ fn a_patroller_walks_back_to_the_waypoint_where_it_left_its_path() {
     );
     let at = entity(&shard, wolf);
     let (x, y, z): (f32, f32, f32) = (number(&at, "x"), number(&at, "y"), number(&at, "z"));
-    // Beyond the 15 yd leash of the fight at the Character's feet, so the way back is a walk.
     let second = (x + 30.0, y);
     for (id, ahead, wait_ms) in [(FIRST_POINT, 20.0f32, 0u32), (SECOND_POINT, 30.0, HOUR_MS)] {
         shard.insert_row(
@@ -148,11 +147,9 @@ fn a_patroller_walks_back_to_the_waypoint_where_it_left_its_path() {
         }
     }
     let (dx, dy) = home_leg.expect("vmangos Creature::OnLeaveCombat takes a patroller home");
-    // The walk home stops once home is inside the 15 yd leash, so it ends short of the point.
     assert!(
-        (dx - second.0).hypot(dy - second.1) < (dx - x).hypot(dy - y),
-        "the walk home heads for the waypoint it last reached, {second:?}, not its spawn \
-         ({x}, {y}); it ended at ({dx}, {dy})"
+        (dx - second.0).hypot(dy - second.1) < 0.01,
+        "the final home leg ends at the last waypoint {second:?}, got ({dx}, {dy})"
     );
     assert!(
         !returning_home(&shard, wolf),
