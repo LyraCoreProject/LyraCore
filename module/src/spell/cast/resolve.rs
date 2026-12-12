@@ -355,8 +355,7 @@ impl CastOrigin {
         self.is_triggered() && !(matches!(self, Self::Trap) && self.can_trigger(hdr))
     }
 
-    /// vmangos `Spell::IsNeedSendToClient`: a periodic trigger's cast sends SMSG_SPELL_START and
-    /// SMSG_SPELL_GO only when its spell has a visual, channels or travels.
+    /// vmangos `Spell::IsNeedSendToClient` gates a periodic trigger's GO.
     fn sends_launch(self, hdr: &Spell) -> bool {
         match self {
             Self::Unseen => false,
@@ -1166,7 +1165,13 @@ fn launch_cast<'a>(
     };
     // A queued strike sends its GO when its swing fires.
     if !queues_next_swing(&spell.effects) && origin.sends_launch(hdr) {
-        crate::native::spell::cast_launch(ctx, &row, request.dest, &targets.go_units());
+        crate::native::spell::cast_launch(
+            ctx,
+            &row,
+            request.dest,
+            &targets.go_units(),
+            origin.is_triggered(),
+        );
     }
     Launched { targets, row }
 }

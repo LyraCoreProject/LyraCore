@@ -173,6 +173,7 @@ pub mod unit_flags {
     pub const NOT_SELECTABLE: u32 = 0x0200_0000;
     /// vmangos `UNIT_FLAG_POSSESSED`: a Character's client moves the unit.
     pub const POSSESSED: u32 = 0x0100_0000;
+    pub const STUNNED: u32 = 0x0004_0000;
     pub const IN_COMBAT: u32 = 0x0008_0000;
     pub const TAXI_FLIGHT: u32 = 0x0010_0000;
 }

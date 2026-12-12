@@ -45,6 +45,11 @@ pub(crate) fn refuses_self_cast(spell: &Spell, spells: &[Spell]) -> bool {
         && !is_positive_spell(spell, spells)
 }
 
+/// vmangos `IsPositiveEffect` is false for effect `index`, which targets the caster.
+pub(crate) fn is_negative_at_caster(spell: &Spell, index: usize, spells: &[Spell]) -> bool {
+    !is_positive_effect(spell, index, true, spells)
+}
+
 fn is_explicitly_selected_unit_target(target: i32) -> bool {
     matches!(
         target,

@@ -831,6 +831,10 @@ fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scena
     Ok(())
 }
 
+fn seed_duel_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::duel_world::STATEMENTS)
+}
+
 fn seed_gameobject_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     seed_statements(shard, super::gameobject_world::STATEMENTS)
 }
@@ -992,6 +996,8 @@ golden_trace_tests! {
         run_multi_scenario("channel_membership", seed_social_world);
     fn corpse_loot_matches_its_golden_trace() =
         run_scenario("corpse_loot", seed_corpse_world, None);
+    fn duel_response_matches_its_golden_trace() =
+        run_multi_scenario("duel_response", seed_duel_world);
     fn faction_debug_controls_matches_its_golden_trace() =
         run_scenario("faction_debug_controls", |_, _| Ok(()), None);
     fn faction_preferences_matches_its_golden_trace() =

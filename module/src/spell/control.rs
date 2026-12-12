@@ -200,6 +200,35 @@ pub(crate) fn is_stunned(ctx: &ReducerContext, unit_guid: u64) -> bool {
     has_control_mechanic(ctx, unit_guid, M_STUN)
 }
 
+fn stuns(aura: &Aura) -> bool {
+    aura.eff_kind == A_CONTROL && aura.eff_p1 & SOURCE_AURA_MASK == AURA_MOD_STUN
+}
+
+/// UNIT_FLAG_STUNNED lasts from the first stun until the last one ends.
+pub(crate) fn stun_auras_changed(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    now: &[Aura],
+    changed: &[&Aura],
+) {
+    const STUNNED: u32 = lyracore_shared::constants::unit_flags::STUNNED;
+    if !changed.iter().any(|aura| stuns(aura)) {
+        return;
+    }
+    let Some(mut unit) = ctx.db.game_world_entity().guid().find(unit_guid) else {
+        return;
+    };
+    let flags = if now.iter().any(stuns) {
+        unit.unit_flags | STUNNED
+    } else {
+        unit.unit_flags & !STUNNED
+    };
+    if flags != unit.unit_flags {
+        unit.unit_flags = flags;
+        unit.update(ctx);
+    }
+}
+
 pub(crate) fn is_disarmed(ctx: &ReducerContext, unit_guid: u64) -> bool {
     auras_on(ctx, unit_guid).any(|a| a.eff_kind == A_DISARM)
 }
@@ -210,8 +239,7 @@ const AURA_MOD_STUN: i32 = 12;
 
 /// vmangos `UNIT_STATE_STUNNED`: a stun Aura of any mechanic, Gouge's among them.
 pub(crate) fn holds_stun_aura(ctx: &ReducerContext, unit_guid: u64) -> bool {
-    auras_on(ctx, unit_guid)
-        .any(|a| a.eff_kind == A_CONTROL && a.eff_p1 & SOURCE_AURA_MASK == AURA_MOD_STUN)
+    auras_on(ctx, unit_guid).any(|a| stuns(&a))
 }
 
 /// vmangos UNIT_STATE_CAN_NOT_REACT: stunned, confused or fleeing. LyraCore keeps no feigned state.

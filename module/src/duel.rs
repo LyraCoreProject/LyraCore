@@ -377,7 +377,7 @@ fn push_event(
             .map(|character| character.name)
             .unwrap_or_default(),
     };
-    crate::native::duel::event(ctx, &event);
+    crate::native::duel::event(ctx, &event, duel);
 }
 
 fn push_both(ctx: &ReducerContext, duel: &Duel, kind: u8) {
@@ -413,7 +413,8 @@ pub(crate) fn request_duel(
         instance_id: initiator.instance_id,
         flag_x: (initiator_at.x + challenged_at.x) * 0.5,
         flag_y: (initiator_at.y + challenged_at.y) * 0.5,
-        flag_z: (initiator_at.z + challenged_at.z) * 0.5,
+        // vmangos `Spell::EffectDuel` places the flag at the caster's height.
+        flag_z: initiator_at.z,
         flag_orientation: initiator_at.orientation,
         state: state::REQUESTED,
         countdown_deadline_micros: 0,
@@ -428,6 +429,14 @@ pub(crate) fn request_duel(
     };
     duel.flag_guid = flag_guid;
     let duel = ctx.db.game_duel().id().update(duel);
+    #[cfg(feature = "conformance_test_fixture")]
+    crate::native::debug::record_birth(
+        ctx,
+        duel.flag_guid,
+        duel.map_id,
+        duel.instance_id,
+        lyracore_shared::spatial::cell_id_at(duel.flag_x, duel.flag_y),
+    );
     push_both(ctx, &duel, event_kind::REQUESTED);
 }
 
