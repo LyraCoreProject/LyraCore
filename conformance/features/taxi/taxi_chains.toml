@@ -19,12 +19,6 @@ symbol = "WorldSession::HandleActivateTaxiExpressOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "LyraCore resends every Aura field of a unit when one Aura changes, zeros included, where vmangos sends only the changed fields. A client sees the same Auras."
-path = "module/src/native/aura.rs"
-symbol = "sync"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
-
-[[known_gaps]]
 description = "vmangos sends SMSG_UPDATE_AURA_DURATION for Honorless Target twice on arrival; LyraCore sends it once."
 path = "module/src/pvp.rs"
 symbol = "landed"
