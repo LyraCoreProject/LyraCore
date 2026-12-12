@@ -447,88 +447,69 @@ fn revive(ctx: &ReducerContext, character_guid: u64) {
     }
 }
 
-/// Accepts an invitation. Returns whether the Character's queue place is used up.
+/// A refused teleport must roll back the whole answer, including any departure or taxi stop.
 pub(super) fn admit(
     ctx: &ReducerContext,
     battleground: &Battleground,
     template: &BattlegroundTemplate,
     group: &BattlegroundQueueGroup,
     row: &BattlegroundQueuePlayer,
-) -> bool {
+) -> Result<bool, crate::actor::ActionRefusal> {
     let guid = row.character_guid;
-    let (Some(side), false) = (Side::from_index(group.side), super::participates(ctx, guid)) else {
-        return false;
+    let Some(side) = Side::from_index(group.side) else {
+        return Ok(false);
     };
     let Some(start) = start_position(ctx, template, side) else {
         spacetimedb::log::error!(
             "battleground type {} has no start position for its {side:?} side",
             template.kind
         );
-        return false;
+        return Ok(false);
     };
-    // The teleport Gate admits only a Character with a place in the battleground.
-    let player = ctx
-        .db
-        .game_battleground_player()
-        .insert(BattlegroundPlayer {
-            character_guid: guid,
-            instance_id: battleground.instance_id,
-            side: side.index(),
-            raid_slot: RaidSlot::default().wire(),
-            queue_slot: row.queue_slot,
-            entered: false,
-            entered_micros: 0,
-            awaits_resurrection: false,
-            killing_blows: 0,
-            honorable_kills: 0,
-            deaths: 0,
-            bonus_honor: 0,
-            objective_1: 0,
-            objective_2: 0,
-            return_map: row.return_map,
-            return_x: row.return_x,
-            return_y: row.return_y,
-            return_z: row.return_z,
-            return_o: row.return_o,
-        });
-    // vmangos `HandleBattleFieldPortOpcode` ends a taxi flight; the teleport Gate refuses a flyer.
-    crate::taxi::end_flight(ctx, guid);
-    if let Err(refusal) =
-        crate::world::teleport_gate(ctx, guid, battleground.map_id, battleground.instance_id)
-    {
-        spacetimedb::log::warn!("battleground entry of {guid} refused: {refusal}");
-        ctx.db
-            .game_battleground_player()
-            .character_guid()
-            .delete(guid);
-        return false;
-    }
+    let player = BattlegroundPlayer {
+        character_guid: guid,
+        instance_id: battleground.instance_id,
+        side: side.index(),
+        raid_slot: RaidSlot::default().wire(),
+        queue_slot: row.queue_slot,
+        entered: false,
+        entered_micros: 0,
+        awaits_resurrection: false,
+        killing_blows: 0,
+        honorable_kills: 0,
+        deaths: 0,
+        bonus_honor: 0,
+        objective_1: 0,
+        objective_2: 0,
+        return_map: row.return_map,
+        return_x: row.return_x,
+        return_y: row.return_y,
+        return_z: row.return_z,
+        return_o: row.return_o,
+    };
     revive(ctx, guid);
+    crate::taxi::end_flight(ctx, guid);
     notify::status(
         ctx,
         guid,
         &inside_status(battleground, &player, now_micros(ctx)),
     );
+    // HandleBattleFieldPortOpcode clears the old slot after announcing the new one.
+    // RemovePlayerAtLeave(false, true) neither returns the Character nor marks it Deserter.
+    depart(ctx, guid, Departure::Removed, false);
+    ctx.db.game_battleground_player().insert(player);
     crate::away::end_afk(ctx, guid);
     let pose = [start.x, start.y, start.z, start.o];
-    if let Err(refusal) = crate::world::teleport(
+    crate::world::teleport(
         ctx,
         guid,
         battleground.map_id,
         battleground.instance_id,
         pose,
-    ) {
-        spacetimedb::log::warn!("battleground entry of {guid} refused: {refusal}");
-        ctx.db
-            .game_battleground_player()
-            .character_guid()
-            .delete(guid);
-        notify::status_none(ctx, guid, row.queue_slot);
-        return true;
-    }
+    )?;
     // A Character with a World Session arrives when its client has loaded the map.
     arrived(ctx, guid);
-    true
+    Ok(true)
 }
 
 fn roster(ctx: &ReducerContext, instance_id: u64, side: u8) -> RosterPayload {

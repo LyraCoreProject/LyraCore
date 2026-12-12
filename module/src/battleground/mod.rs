@@ -167,15 +167,16 @@ pub(crate) fn answer_invitation(
     character_guid: u64,
     map_id: u32,
     enter: bool,
-) {
+) -> Result<(), crate::actor::ActionRefusal> {
     let Some(kind) = shared::kind_of_map(map_id) else {
-        return;
+        return Ok(());
     };
     if enter {
-        queue::accept(ctx, character_guid, kind);
+        queue::accept(ctx, character_guid, kind)?;
     } else {
         queue::leave(ctx, character_guid, kind, true);
     }
+    Ok(())
 }
 
 /// CMSG_LEAVE_BATTLEFIELD, as vmangos `HandleLeaveBattlefieldOpcode`.
