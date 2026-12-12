@@ -766,8 +766,13 @@ fn offer_resurrection(
     shard.assert_call("debug_spawn_player_entity", &[&healer]);
     let target = entity(shard);
     shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {}, y = {}, z = {} WHERE guid = {healer}",
-        target["x"], target["y"], target["z"]
+        "UPDATE game_world_entity SET map_id = {}, instance_id = {}, x = {}, y = {}, z = {}, \
+         orientation = 1.25 WHERE guid = {healer}",
+        target["map_id"],
+        target["instance_id"],
+        number::<f32>(&target, "x") + 3.0,
+        target["y"],
+        target["z"]
     ));
     insert_spell(shard, spell, "Resurrection", &[effect]);
     shard.assert_sql(&format!(
@@ -787,6 +792,12 @@ fn the_first_resurrection_offer_survives_release_and_keeps_its_amounts() {
     shard.assert_call("debug_set_health", &["1", "0"]);
     set_resurrection_vitals(&shard, 100, 80);
     let first = offer_resurrection(&shard, "Healer", 5090002, (E_RESURRECT, 50, 0, P_NONE));
+    let cast_at = shard
+        .query_rows(&format!(
+            "SELECT x,y,z,orientation FROM game_world_entity WHERE guid = {first}"
+        ))
+        .remove(0);
+    shard.assert_call("debug_teleport", &[&first, "0", "600", "100", "30", "2"]);
     shard.assert_call("debug_repop", &["1"]);
     assert_ghost(&shard, true);
     offer_resurrection(&shard, "Second", 5090003, (E_RESURRECT, 90, 0, P_NONE));
@@ -802,11 +813,60 @@ fn the_first_resurrection_offer_survives_release_and_keeps_its_amounts() {
     shard.assert_call("debug_resurrect_response", &["1", "true"]);
     assert_alive(&shard);
     let revived = entity(&shard);
+    for axis in ["x", "y", "z", "orientation"] {
+        assert_eq!(revived[axis], cast_at[axis], "{axis}");
+    }
     assert_eq!(revived["health"], "50");
     assert_eq!(revived["power"], "30");
     assert!(shard
         .query_rows("SELECT target_guid FROM game_resurrect_request WHERE target_guid = 1")
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_offer_from_a_lost_dungeon_run_returns_the_ghost_to_the_entrance() {
+    let shard = fixture("ghost-lost-run", 1);
+    shard.insert_row(
+        "game_map",
+        &[
+            ("id", &36),
+            ("internal_name", &"Fixture"),
+            ("name", &"Deadmines"),
+            ("map_type", &1),
+        ],
+    );
+    shard.insert_row("game_area_trigger", &[("id", &5098010), ("radius", &5)]);
+    shard.insert_row(
+        "game_areatrigger_teleport",
+        &[
+            ("trigger_id", &5098010),
+            ("target_map", &36),
+            ("x", &10),
+            ("y", &20),
+            ("z", &30),
+            ("o", &2.0),
+            ("name", &"Entrance"),
+        ],
+    );
+    shard.assert_call("debug_teleport", &["1", "36", "100", "200", "30", "0"]);
+    shard.assert_call("debug_create_fixture_instance", &["1"]);
+    let run = entity(&shard)["instance_id"].clone();
+    shard.assert_call("debug_set_health", &["1", "0"]);
+    offer_resurrection(&shard, "Healer", 5090002, (E_RESURRECT, 50, 0, P_NONE));
+    shard.assert_call("debug_repop", &["1"]);
+    assert_eq!(entity(&shard)["map_id"], "0");
+    shard.assert_sql("DELETE FROM game_instance_binding WHERE character_guid = 1");
+    shard.assert_call("debug_resurrect_response", &["1", "true"]);
+    assert_alive(&shard);
+    let revived = entity(&shard);
+    assert_eq!(revived["map_id"], "36");
+    assert_ne!(revived["instance_id"], run);
+    assert_ne!(revived["instance_id"], "0");
+    assert_eq!(
+        ["x", "y", "z", "orientation"].map(|axis| number::<f32>(&revived, axis)),
+        [10.0, 20.0, 30.0, 2.0]
+    );
 }
 
 #[test]
@@ -829,6 +889,62 @@ fn accepting_resurrection_restores_native_form() {
     assert!(shard
         .query_rows("SELECT guid FROM game_corpse WHERE owner_guid = 1 AND is_bones = false")
         .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spirit_healer_returns_a_distant_ghost_to_the_graveyard_near_its_corpse() {
+    use lyracore_shared::terrain::cell_index;
+
+    let shard = fixture("ghost-healer-placement", 1);
+    let area = 5098000;
+    shard.insert_row("game_area", &[("id", &area), ("name", &"Fixture")]);
+    let cells = [100.0, 500.0].map(|x| {
+        support::flat_terrain_cell(
+            cell_index(x).unwrap(),
+            cell_index(200.0).unwrap(),
+            30.0,
+            area,
+        )
+    });
+    support::put_terrain_cells(&shard, 0, &cells);
+    // The closest graveyard horizontally is on a cliff above the corpse.
+    for (id, x, z, o) in [
+        (5098001, 100, 300, 2.0),
+        (5098002, 110, 30, 1.5),
+        (5098003, 510, 30, 0.0),
+    ] {
+        shard.insert_row(
+            "game_graveyard",
+            &[
+                ("id", &id),
+                ("x", &x),
+                ("y", &200),
+                ("z", &z),
+                ("o", &o),
+                ("name", &"Graveyard"),
+            ],
+        );
+        shard.insert_row(
+            "game_graveyard_zone",
+            &[("row_id", &id), ("safe_loc_id", &id), ("zone_id", &area)],
+        );
+    }
+    for (death, ghost, expected) in [
+        ("100", "500", [110.0, 200.0, 30.0, 1.5]),
+        ("500", "100", [510.0, 200.0, 30.0, 2.5]),
+        ("100", "100", [100.0, 200.0, 30.0, 2.5]),
+        ("900", "500", [500.0, 200.0, 30.0, 2.5]),
+    ] {
+        shard.assert_call("debug_teleport", &["1", "0", death, "200", "30", "0"]);
+        release(&shard);
+        shard.assert_call("debug_teleport", &["1", "0", ghost, "200", "30", "2.5"]);
+        shard.assert_call("debug_spirit_healer_res", &["1"]);
+        assert_alive(&shard);
+        let row = entity(&shard);
+        let pose = ["x", "y", "z", "orientation"].map(|axis| number::<f32>(&row, axis));
+        assert_eq!(pose, expected, "death at {death}, ghost at {ghost}");
+    }
 }
 
 const SPIRIT_HEALER_OPTION: u32 = 509_6740;

@@ -13,6 +13,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/ghost.rs", function = "an_offer_from_a_lost_dungeon_run_returns_the_ghost_to_the_entrance", rung = "durable_module" },
+    { path = "module/tests/ghost.rs", function = "a_spirit_healer_returns_a_distant_ghost_to_the_graveyard_near_its_corpse", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "the_first_resurrection_offer_survives_release_and_keeps_its_amounts", rung = "durable_module" },
     { path = "module/tests/ghost.rs", function = "accepting_resurrection_restores_native_form", rung = "durable_module" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_ghost_revives_at_the_entrance_of_the_map_holding_its_corpse", rung = "durable_module" },
@@ -60,10 +62,10 @@ symbol = "revive_ghost_bound_for_corpse_map"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
 [[known_gaps]]
-description = "A Spirit Healer resurrects the Character where its ghost stands. vmangos then moves it to the graveyard nearest its corpse when that is not the one nearest the ghost, and that teleport casts Honorless Target in a PvP-enforced area."
+description = "On a split Realm, a Spirit Healer revives the Character in place when its corpse or the destination graveyard is on another Shard."
 path = "module/src/ghost.rs"
-symbol = "do_spirit_healer_res"
-evidence = "At d9173eca, NPCHandler.cpp WorldSession::SendSpiritResurrect calls Player::TeleportTo with the corpse's closest graveyard when it differs from the ghost's. do_spirit_healer_res writes no position. The pinned World Source places 78 Spirit Healers, 39 on each of maps 0 and 1."
+symbol = "spirit_healer_destination"
+evidence = "At d9173eca, NPCHandler.cpp WorldSession::SendSpiritResurrect moves the Character to its corpse's graveyard if different. The local lookup cannot see another Shard's corpse and skips destinations requiring Transfer."
 
 [[known_gaps]]
 description = "Releasing spirit to a graveyard on another Shard discards a pending resurrection offer. vmangos lets the ghost accept the offer after release."
@@ -72,10 +74,10 @@ symbol = "freeze_live_entity"
 evidence = "The source Shard clears the request when it freezes the Character for Transfer. At d9173eca, Player.cpp BuildPlayerRepop preserves the request and MiscHandler.cpp HandleResurrectResponseOpcode accepts a matching offer while dead."
 
 [[known_gaps]]
-description = "Accepting a Character's resurrection revives where the dead Character lies or its ghost stands. vmangos teleports it to where the resurrector cast from, so Honorless Target and anything else the place decides can differ."
+description = "Accepting a Character's resurrection restores life before the client acknowledges the teleport. For a map change the Character also revives before leaving the original map."
 path = "module/src/spell/scheduler.rs"
 symbol = "do_resurrect_response"
-evidence = "At d9173eca, SpellEffects.cpp Spell::EffectResurrect stores the caster's position with SetResurrectRequestData, and Player.cpp Player::ResurrectUsingRequestData teleports there when the resurrector is a Player. game_resurrect_request holds no position."
+evidence = "At d9173eca, Player.cpp Player::ResurrectUsingRequestData schedules DELAYED_RESURRECT_PLAYER when teleporting. LyraCore finishes resurrection in the response transaction so a map change can persist the offered vitals before removing the live entity."
 
 [[known_gaps]]
 description = "A dead Character that has not released comes back alive with 1 health after a map change, because no column stores an unreleased death. This reaches a body that a Transport carries to another map (5 of the 8 Transports a Character can board), that Instance Removal sends home, or that moves to another Shard. vmangos keeps it dead."

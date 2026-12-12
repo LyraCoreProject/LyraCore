@@ -687,12 +687,13 @@ pub(crate) fn bind_character(
     });
 }
 
-/// Refuses before it changes anything, so a refused entry leaves bindings and runs as they were.
-pub(crate) fn resolve_or_create_instance(
-    ctx: &ReducerContext,
-    character_guid: u64,
-    target_map: u32,
-) -> Result<u64, EntryRefusal> {
+struct DungeonEntry {
+    route: InstanceRoute,
+    party_id: u64,
+    stale_binding: Option<u64>,
+}
+
+fn dungeon_entry(ctx: &ReducerContext, character_guid: u64, target_map: u32) -> DungeonEntry {
     let group = crate::group::group_of(ctx, character_guid);
     let locked = crate::raid_lockout::locked_run(ctx, character_guid, target_map)
         .filter(|id| live_instance_for(ctx, *id, target_map).is_some());
@@ -714,16 +715,41 @@ pub(crate) fn resolve_or_create_instance(
         .as_ref()
         .and_then(|g| party_run(ctx, g.group_id, target_map));
     let route = route_instance(locked, bound, party_live);
+    DungeonEntry {
+        route,
+        party_id: group.map_or(0, |g| g.group_id),
+        stale_binding: own_binding.filter(|_| bound.is_none()).map(|b| b.id),
+    }
+}
+
+/// Inspect the binding before choosing a resurrection destination. An exit needs no admission.
+pub(crate) fn bound_run(ctx: &ReducerContext, guid: u64, map: u32) -> Option<u64> {
+    match dungeon_entry(ctx, guid, map).route {
+        InstanceRoute::Locked(id) | InstanceRoute::Own(id) | InstanceRoute::Party(id) => Some(id),
+        InstanceRoute::Create => None,
+    }
+}
+
+/// Refuses before it changes anything, so a refused entry leaves bindings and runs as they were.
+pub(crate) fn resolve_or_create_instance(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    target_map: u32,
+) -> Result<u64, EntryRefusal> {
+    let DungeonEntry {
+        route,
+        party_id,
+        stale_binding,
+    } = dungeon_entry(ctx, character_guid, target_map);
     if let InstanceRoute::Locked(id) | InstanceRoute::Own(id) | InstanceRoute::Party(id) = route {
         if instance_full(ctx, character_guid, target_map, id) {
             return Err(EntryRefusal::Full);
         }
     }
-    if let Some(stale) = own_binding.filter(|_| bound.is_none()) {
-        bindings.id().delete(stale.id);
+    if let Some(id) = stale_binding {
+        ctx.db.game_instance_binding().id().delete(id);
     }
 
-    let party_id = group.as_ref().map(|g| g.group_id).unwrap_or(0);
     let id = match route {
         InstanceRoute::Own(id) => {
             adopt_instance_for_party(ctx, id, party_id);

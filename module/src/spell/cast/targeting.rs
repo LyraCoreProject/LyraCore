@@ -2704,7 +2704,25 @@ fn apply_character_effect(
                     } else {
                         resurrection_percent(&t, points)
                     };
+                    let site = ctx
+                        .db
+                        .game_world_entity()
+                        .guid()
+                        .find(caster_guid)
+                        .filter(WorldEntity::is_player)
+                        .map(|caster| {
+                            let at = crate::world::position(ctx, &caster);
+                            crate::spell::tables::ResurrectionSite {
+                                map_id: caster.map_id,
+                                instance_id: caster.instance_id,
+                                x: at.x,
+                                y: at.y,
+                                z: at.z,
+                                orientation: at.orientation,
+                            }
+                        });
                     ResurrectRequest {
+                        site,
                         health,
                         mana,
                         target_guid,
