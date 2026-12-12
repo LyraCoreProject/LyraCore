@@ -1704,6 +1704,49 @@ impl From<ReachRefusal> for crate::actor::ActionRefusal {
     }
 }
 
+// GameObjectInfo::GetInteractionDistance, build 5875.
+fn interaction_radius(kind: u8) -> f32 {
+    match kind {
+        go_type::QUESTGIVER | 9 | go_type::FLAG_STAND | go_type::FLAG_DROP | 27 => 5.55556,
+        4 => 10.0,       // binder
+        7 | 17 => 100.0, // chair and fishing node
+        12 => 0.0,       // area damage
+        _ => 5.0,
+    }
+}
+
+struct InteractionBounds {
+    min: [f32; 3],
+    max: [f32; 3],
+    rotation: [f32; 4],
+    yaw: f32,
+}
+
+impl InteractionBounds {
+    fn contains(&self, delta: [f32; 3], radius: f32) -> bool {
+        if self.min == [0.0; 3] && self.max == [0.0; 3] {
+            return delta.iter().map(|v| v * v).sum::<f32>() <= radius * radius;
+        }
+        // The model scales, but interaction padding is always in world yards.
+        crate::go_collider::local_point(delta, [0.0; 3], self.rotation, self.yaw, 1.0).is_some_and(
+            |p| (0..3).all(|i| p[i] >= self.min[i] - radius && p[i] <= self.max[i] + radius),
+        )
+    }
+
+    fn sight_target(&self, origin: [f32; 3]) -> [f32; 3] {
+        if self.min == [0.0; 3] && self.max == [0.0; 3] {
+            return [origin[0], origin[1], origin[2] + 1.0];
+        }
+        let [x, y, z, w] = self.rotation;
+        let center = std::array::from_fn(|i| (self.min[i] + self.max[i]) * 0.5);
+        // Applying the inverse transform with a conjugate rotates the center into world space.
+        let offset =
+            crate::go_collider::local_point(center, [0.0; 3], [-x, -y, -z, w], -self.yaw, 1.0)
+                .unwrap_or_default();
+        std::array::from_fn(|i| origin[i] + offset[i])
+    }
+}
+
 fn reachable_go(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -1736,10 +1779,6 @@ fn reachable_go(
         return Err(ReachRefusal::OtherInstance);
     }
     let at = crate::world::position(ctx, &player);
-    let (dx, dy, dz) = (go.x - at.x, go.y - at.y, go.z - at.z);
-    if dx * dx + dy * dy + dz * dz > crate::npc_interaction::INTERACTION_RANGE_SQ {
-        return Err(ReachRefusal::OutOfRange);
-    }
     let tmpl = ctx
         .db
         .game_gameobject_template()
@@ -1751,6 +1790,30 @@ fn reachable_go(
                 format!("no gameobject template {}", go.template_entry),
             ))
         })?;
+    let size = if tmpl.size > 0.0 { tmpl.size } else { 1.0 };
+    let bounds = InteractionBounds {
+        min: [tmpl.bound_min_x, tmpl.bound_min_y, tmpl.bound_min_z].map(|v| v * size),
+        max: [tmpl.bound_max_x, tmpl.bound_max_y, tmpl.bound_max_z].map(|v| v * size),
+        rotation: [go.rotation_0, go.rotation_1, go.rotation_2, go.rotation_3],
+        yaw: go.orientation,
+    };
+    if !bounds.contains(
+        [at.x - go.x, at.y - go.y, at.z - go.z],
+        interaction_radius(tmpl.type_id),
+    ) {
+        return Err(ReachRefusal::OutOfRange);
+    }
+    if tmpl.type_id == go_type::BUTTON
+        && tmpl.display_id == 295
+        && !crate::vmap::static_los_clear(
+            ctx,
+            go.map_id,
+            [at.x, at.y, at.z + lyracore_shared::nav::LOS_EYE_HEIGHT],
+            bounds.sight_target([go.x, go.y, go.z]),
+        )
+    {
+        return Err(ReachRefusal::OutOfRange);
+    }
     Ok((go, tmpl))
 }
 
@@ -2306,6 +2369,28 @@ mod tests {
         assert_eq!(trap_cooldown_secs(0), 4);
         assert_eq!(trap_cooldown_secs(1), 1);
         assert_eq!(trap_cooldown_secs(30), 30);
+    }
+
+    #[test]
+    fn interaction_range_expands_rotated_bounds_and_uses_center_for_unbounded_gates() {
+        let mut bounds = InteractionBounds {
+            min: [0.0; 3],
+            max: [0.0; 3],
+            rotation: [0.0; 4],
+            yaw: std::f32::consts::FRAC_PI_2,
+        };
+        let radius = interaction_radius(go_type::DOOR);
+        assert!(bounds.contains([3.0, 4.0, 0.0], radius));
+        assert!(!bounds.contains([5.25, 0.0, 0.0], radius));
+        assert!(bounds.contains([5.25, 0.0, 0.0], interaction_radius(go_type::QUESTGIVER)));
+        bounds.max = [4.0, 1.0, 2.0];
+        assert!(bounds.contains([0.0, 8.5, 0.0], radius));
+        assert!(!bounds.contains([8.5, 0.0, 0.0], radius));
+        assert!(!bounds.contains([0.0, 0.0, 7.1], radius));
+        let center = bounds.sight_target([10.0, 12.0, 0.0]);
+        for (a, b) in center.into_iter().zip([9.5, 14.0, 1.0]) {
+            assert!((a - b).abs() < 0.0001);
+        }
     }
 
     #[test]
