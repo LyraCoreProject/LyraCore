@@ -41,6 +41,10 @@ pub const MEETING_STONES: &[&str] = &[
     "INSERT INTO game_gameobject_template (entry,type_id,display_id,name,data0,data1,gather_skill_line,respawn_secs,gather_gray,lock_id,size,money_min,money_max) VALUES (178828,23,5494,'Fixture gameobject 178828',24,32,0,0,0,0,1.0,0,0)",
     "DELETE FROM game_meeting_stone WHERE entry = 178828",
     "INSERT INTO game_meeting_stone (entry,min_level,max_level,area_id) VALUES (178828,24,32,719)",
+    "DELETE FROM game_level_stats WHERE race_class_level = 65822",
+    "INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES (65822,1,1,30,62,44,57,24,31)",
+    "DELETE FROM game_class_level_stats WHERE class_level = 286",
+    "INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES (286,1,30,374,0)",
 ];
 pub const PAGES: &[&str] = &[
     "DELETE FROM game_item_template WHERE entry = 745",
