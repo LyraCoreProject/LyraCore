@@ -49,13 +49,29 @@ DUELS = {
 }
 
 
+CHALLENGED_DUELS = {
+    'wisdom_strike': 'd3cb505c969540d838302b0edeca58985ae9d9a485e7454a8df1351947013b8f',
+    'seal_swing': 'b12a3bce50ee3bf71d4b7a28663a40caeb3bdbefca0f2f665506c1ffc325f270',
+    'duel_periodic_break': '5f8a95bb9fcd232dbf032f8deb9429c47e5122b0ec5329d3d6ee129d47b22b75',
+    'cheetah_magic': '6867a53c901fbae1e15317d89434e7f4e4f9a0af93f4ccd207fd77f0a84221b9',
+}
+
+
 def duel_evidence(trace):
     name = trace['header']['scenario']
-    if name not in DUELS or trace['header'].get('scenario_sha256') != DUELS[name]:
+    header = trace['header']
+    if name in CHALLENGED_DUELS:
+        if (header.get('scenario_sha256') != CHALLENGED_DUELS[name]
+                or header.get('characters') != {'challenger': 4, 'challenged': 5}):
+            return
+        # Follow one observer to avoid mixing duplicate broadcasts across recipients.
+        packets = iter(p for p in trace['packets'] if p.get('character') == 'challenged')
+    elif name in DUELS and header.get('scenario_sha256') == DUELS[name]:
+        packets = iter(trace['packets'])
+    else:
         return
-    packets = iter(trace['packets'])
 
-    def observed(step, opcode, **expected):
+    def observed(step, opcode, *, subject=5, **expected):
         for packet in packets:
             if packet['checkpoint'] != step or packet['opcode'] != opcode:
                 continue
@@ -63,13 +79,60 @@ def duel_evidence(trace):
             if opcode == 169:
                 rows = (obj['value'] for obj in fields.get('objects', {}).get('value', []))
                 candidates = (row.get('values', {}).get('value', {}) for row in rows
-                              if row.get('guid', {}).get('value') == 5)
+                              if row.get('guid', {}).get('value') == subject)
             else:
                 candidates = [fields]
             if any(all(row.get(key, {}).get('value') == value for key, value in expected.items())
                    for row in candidates):
                 return True
         return False
+
+    if name == 'cheetah_magic':
+        # 26364 is class MAGIC with neither AUTO_REPEAT nor TREAT_AS_PERIODIC in build 5875.
+        hit = dict(caster=4, target=5, spell=26364, school=3, periodic=0, damage=13)
+        if any(p['checkpoint'] == 'unprotected' and p['opcode'] == 306
+               and p['fields'].get('spell', {}).get('value') == 15571 for p in trace['packets']):
+            return
+        if (observed('unprotected', 592, **hit)
+                and observed('cheetah', 169, field_47=5118)
+                and observed('impact', 592, **hit)
+                and observed('impact', 306, caster=5, spell=15571)
+                and observed('impact', 169, field_79=15571)):
+            yield 0x20000, (name, 5118)
+
+    if name == 'duel_periodic_break':
+        # HandleRemoveByDamageChanceProc uses 25 * victim level - 150, or 100 at level 10.
+        # Corruption ticks after Roots is present. Unroot and slot removal follow the tick.
+        if (observed('corruption', 169, field_79=25311)
+                and observed('roots', 306, caster=4, spell=339)
+                and observed('roots', 794, guid=5)
+                and observed('roots', 169, field_80=339)
+                and observed('roots', 590, caster=4, target=5, spell=25311, aura=3, damage=137)
+                and observed('roots', 772, guid=5)
+                and observed('roots', 169, field_80=0, field_22=94)):
+            yield 0x80000, (name, 339)
+
+    if name == 'seal_swing':
+        # Rank 1 Seal of Righteousness triggers Holy damage 25742 after the white swing.
+        if (observed('seal', 169, subject=4, field_47=21084)
+                and observed('swing', 323, attacker=4, victim=5)
+                and observed('swing', 330, attacker=4, victim=5, spell=0, damage=2)
+                and observed('swing', 592, caster=4, target=5, spell=25742, school=1, damage=1)
+                and observed('swing', 169, field_22=49)):
+            yield 0x4, (name, 21084)
+
+    if name == 'wisdom_strike':
+        # At 20 PPM a 3625 ms attack interval puts the proc chance above 100%.
+        if (observed('seal', 169, subject=4, field_47=20166, field_23=2147)
+                and observed('barkskin', 169, subject=4, field_48=22839, field_126=3625)
+                and observed('strike', 592, caster=4, target=5, spell=2816, damage=196)
+                and observed('strike', 306, caster=4, spell=20168)
+                and observed('strike', 337, caster=4, target=4, spell=20168, power=0, amount=50)
+                and observed('strike', 169, subject=4, field_23=2197)):
+            yield 0x10, (name, 20166)
+
+    if name in CHALLENGED_DUELS:
+        return
 
     if name == 'cheetah_impact':
         # Spell 6560 has damage class zero in build 5875. Compare the same hit

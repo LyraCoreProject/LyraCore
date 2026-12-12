@@ -81,3 +81,28 @@ class InnerFireEvidenceTests(unittest.TestCase):
         self.assertEqual(evidence(aura, first, melee, ranged, second), [])
         self.assertEqual(evidence(aura, melee, update('melee', 18, guid=4)), [])
         self.assertEqual(evidence(aura, melee, first, ranged, update('ranged', 18)), [0x20])
+
+
+class SealProcEvidenceTests(unittest.TestCase):
+    def test_the_trigger_and_damage_must_reach_the_same_observer_in_order(self):
+        def update(step, guid, **fields):
+            values = {key: {'value': value} for key, value in fields.items()}
+            obj = {'guid': {'value': guid}, 'values': {'value': values}}
+            return packet(169, step, objects=[{'value': obj}])
+
+        sample = trace(
+            update('seal', 4, field_47=21084),
+            packet(323, 'swing', attacker=4, victim=5),
+            packet(330, 'swing', attacker=4, victim=5, spell=0, damage=2),
+            packet(592, 'swing', caster=4, target=5, spell=25742, school=1, damage=1),
+            update('swing', 5, field_22=49),
+        )
+        sample['header'].update(scenario='seal_swing', characters={'challenger': 4, 'challenged': 5},
+                                scenario_sha256=proc.CHALLENGED_DUELS['seal_swing'])
+        for p in sample['packets']:
+            p['character'] = 'challenged'
+        self.assertEqual(list(proc.duel_evidence(sample)), [(4, ('seal_swing', 21084))])
+        sample['packets'][3]['character'] = 'challenger'
+        self.assertEqual(list(proc.duel_evidence(sample)), [])
+        sample['packets'][3]['character'] = 'challenged'
+        self.assertEqual(list(proc.duel_evidence(dict(sample, packets=sample['packets'][::-1]))), [])

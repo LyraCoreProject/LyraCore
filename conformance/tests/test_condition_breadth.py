@@ -2,6 +2,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import condition_breadth as conditions
@@ -72,3 +73,21 @@ class ConditionBreadthTests(unittest.TestCase):
             self.assertEqual(covered, {24: (scenario, 4000)})
             trace['header']['scenario_sha256'] = 'changed fixture'
             self.assertEqual(conditions.measure(connection, [trace])[1], {})
+
+    def test_default_greeting_proves_only_unambiguous_higher_priority_failures(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript('''
+            CREATE TABLE gossip_menu (entry, text_id, condition_id);
+            INSERT INTO gossip_menu VALUES (3043, 3755, 0), (3043, 3756, 3756), (3043, 3757, 3757);
+        ''')
+        scenario = 'gossip_world_conditions'
+        guid = (conditions.CREATURE_HIGH_GUID << 48) | (10917 << 24) | 1
+        packet = {'checkpoint': 'instance_data_greeting', 'opcode': conditions.SMSG_GOSSIP_MESSAGE,
+                  'fields': {'guid': {'value': guid}, 'text_id': {'value': 3755}}}
+        traces = {scenario: [{'packets': [packet]}]}
+        with patch.object(conditions, '_creatures', return_value={10917: (3043,)}):
+            self.assertEqual(list(conditions._greeting_evidence(db, traces)),
+                             [(scenario, 3756, False), (scenario, 3757, False)])
+            db.execute('UPDATE gossip_menu SET text_id=3755 WHERE condition_id=3756')
+            self.assertEqual(list(conditions._greeting_evidence(db, traces)), [])
