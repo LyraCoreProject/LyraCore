@@ -468,19 +468,20 @@ impl CreatureSpawn {
         self.respawn_secs = respawn_secs;
     }
 
-    /// One death's delay: a roll across the range, then `RANDOM_RESPAWN_TIME`'s 90 to 110%.
-    pub(crate) fn respawn_delay_secs(&self, roll: u32, spread_roll: u32) -> u32 {
+    /// Looted decay uses the range roll before RANDOM_RESPAWN_TIME adjusts the respawn.
+    pub(crate) fn respawn_delays(&self, roll: u32, spread_roll: u32) -> (u32, u32) {
         let (min, max) = (self.respawn_secs, self.respawn_max_secs);
         let delay = if max > min {
-            min + roll % (max - min + 1)
+            min + (u64::from(roll) % (u64::from(max - min) + 1)) as u32
         } else {
             min
         };
         if self.spawn_flags & constants::creature_spawn_flags::RANDOM_RESPAWN_TIME == 0 {
-            return delay;
+            return (delay, delay);
         }
         let percent = u64::from(90 + spread_roll % 21);
-        u32::try_from(u64::from(delay) * percent / 100).unwrap_or(u32::MAX)
+        let adjusted = u32::try_from(u64::from(delay) * percent / 100).unwrap_or(u32::MAX);
+        (delay, adjusted)
     }
 }
 

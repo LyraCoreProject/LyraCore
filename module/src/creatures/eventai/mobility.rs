@@ -102,7 +102,10 @@ impl SummonDespawn {
             remaining_ms,
             elapsed_ms,
         } = check;
-        let counted = remaining_ms.saturating_sub(elapsed_ms);
+        let mut counted = remaining_ms.saturating_sub(elapsed_ms);
+        if self == Self::Corpse && dead {
+            counted = counted.min(corpse_ms);
+        }
         let stays = |remaining_ms| (remaining_ms != 0).then_some((self, remaining_ms));
         let corpse = |time_ms: u32| Some((Self::Corpse, time_ms.min(corpse_ms).max(1)));
         let out_of_combat = || {
@@ -813,7 +816,11 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
             engaged,
             loot_open: creature.dead
                 && crate::creatures::corpse_loot_is_open(ctx, expiry.creature_guid),
-            corpse_ms: (crate::creatures::corpse_decay_micros(&creature) / 1_000) as u32,
+            corpse_ms: if creature.dead {
+                crate::creatures::corpse_remaining_ms(ctx, creature.guid)
+            } else {
+                0
+            },
             lifetime_ms: expiry.lifetime_ms,
             remaining_ms: expiry.remaining_ms,
             elapsed_ms,
@@ -1000,6 +1007,11 @@ mod tests {
 
         let lies = check(true, false, CORPSE_MS);
         assert_eq!(Corpse.after(lies), Some((Corpse, CORPSE_MS - 500)));
+        let skinned = SummonCheck {
+            corpse_ms: 0,
+            ..lies
+        };
+        assert_eq!(Corpse.after(skinned), None);
         let over = check(true, false, 500);
         assert_eq!(Corpse.after(over), None);
         let rolling = SummonCheck {

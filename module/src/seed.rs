@@ -317,6 +317,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         // Disarm timers for the already-live fixture so due-time scans do not revisit it.
         respawn_at: crate::time::timer_never(ctx),
         despawn_at: crate::time::timer_never(ctx),
+        respawn_secs: 60,
         movement_type: crate::creatures::MOVEMENT_RANDOM,
         ..crate::world_rows::defaulted(chicken_guid)
     });
@@ -396,6 +397,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         orientation: 0.0,
         respawn_at: crate::time::timer_never(ctx),
         despawn_at: crate::time::timer_never(ctx),
+        respawn_secs: 60,
         movement_type: crate::creatures::MOVEMENT_RANDOM,
         ..crate::world_rows::defaulted(wolf_guid)
     });
@@ -419,6 +421,7 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
         orientation: 0.0,
         respawn_at: crate::time::timer_never(ctx),
         despawn_at: crate::time::timer_never(ctx),
+        respawn_secs: 60,
         movement_type: crate::creatures::MOVEMENT_IDLE,
         ..crate::world_rows::defaulted(trainer_guid)
     });

@@ -1,8 +1,7 @@
-use spacetimedb::{ReducerContext, TimeDuration};
+use spacetimedb::ReducerContext;
 
 use crate::{
-    game_aura, game_creature_spawn, game_creature_template, game_spell, game_threat,
-    game_world_entity, WorldEntity,
+    game_aura, game_creature_template, game_spell, game_threat, game_world_entity, WorldEntity,
 };
 
 pub(crate) const RESPAWN_MICROS: i64 = 15_000_000;
@@ -157,7 +156,7 @@ fn kill_creature_with_attribution(
     roll_corpse_loot(ctx, &mut target, target_guid, entitlement.as_ref());
     target.health = 0;
     target.dead = true;
-    let decay_micros = crate::creatures::corpse_decay_micros(&target);
+    crate::creatures::arm_corpse(ctx, &target);
     target.update(ctx);
     crate::creatures::begin_death_dispatch(ctx, target_guid, killer);
     // Snapshot threat before disengage clears the ledger used by death hooks.
@@ -173,13 +172,6 @@ fn kill_creature_with_attribution(
     crate::threat::clear_taunt_lock(ctx, target_guid);
     crate::spell::break_channel(ctx, target_guid);
     crate::spell::remove_auras_on_death(ctx, target_guid);
-    let spawns = ctx.db.game_creature_spawn();
-    if let Some(mut spawn) = spawns.guid().find(target_guid) {
-        spawn.despawn_at = crate::time::now(ctx)
-            .checked_add(TimeDuration::from_micros(decay_micros))
-            .unwrap_or(crate::time::now(ctx));
-        spawns.guid().update(spawn);
-    }
     if let Some(killer_guid) = killer {
         if !is_engaged(ctx, killer_guid) {
             if let Some(mut k) = entities.guid().find(killer_guid) {

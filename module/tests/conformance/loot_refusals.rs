@@ -894,3 +894,66 @@ fn a_quest_item_its_killer_needs_at_the_kill_stays_on_the_corpse() {
     assert_eq!(stage.carried(FIXTURE_JERKY), 1);
     assert_eq!(stage.loot_rows(), 0);
 }
+
+fn corpse_deadline(stage: &Stage) -> i64 {
+    let row = stage
+        .shard
+        .query_rows(&format!(
+            "SELECT despawn_at FROM game_creature_spawn WHERE guid = {}",
+            stage.corpse
+        ))
+        .remove(0);
+    spacetimedb::Timestamp::parse_from_rfc3339(&row["despawn_at"])
+        .unwrap()
+        .to_micros_since_unix_epoch()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn release_shortens_an_empty_corpse_only_after_the_last_item_leaves() {
+    let mut stage = stage("loot-release-decay");
+    let original = corpse_deadline(&stage);
+    stage.open_corpse();
+    stage.release(stage.corpse);
+    assert_eq!(corpse_deadline(&stage), original);
+    stage.open_corpse();
+    request(&mut stage.connection, CMSG_LOOT_MONEY, Vec::new());
+    assert_eq!(stage.corpse_money(), "0");
+    stage.take(0);
+    assert_eq!(stage.loot_rows(), 0);
+    assert_eq!(corpse_deadline(&stage), original);
+    stage.release(stage.corpse);
+    // The fixture respawns after 60 seconds. Releasing it leaves 20 seconds from now.
+    let saved = original - corpse_deadline(&stage);
+    assert!((1..=40_000_000).contains(&saved), "saved {saved} us");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn release_preserves_a_skinnable_body_until_the_skinning_window_closes() {
+    let mut stage = stage("loot-release-skinned");
+    give_wolf_skinning_loot(&stage.shard, 10_000);
+    teach_skinning(&stage.shard, stage.character);
+    let original = corpse_deadline(&stage);
+    stage.open_corpse();
+    request(&mut stage.connection, CMSG_LOOT_MONEY, Vec::new());
+    assert_eq!(stage.corpse_money(), "0");
+    stage.take(0);
+    stage.release(stage.corpse);
+    assert_eq!(corpse_deadline(&stage), original);
+    stage.open_corpse();
+    assert!(is_skinned(&stage));
+    assert_eq!(corpse_deadline(&stage), original);
+    stage.release(stage.corpse);
+    // A maintenance firing can remove the corpse between the release and the query.
+    assert!(
+        corpse_deadline(&stage) < original
+            || stage
+                .shard
+                .query_rows(&format!(
+                    "SELECT guid FROM game_world_entity WHERE guid = {}",
+                    stage.corpse
+                ))
+                .is_empty()
+    );
+}
