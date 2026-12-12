@@ -9,6 +9,7 @@ struct Facts {
     event_running: bool,
     items: u32,
     skill: Option<u16>,
+    nearby: Option<(Subject, Nearby, u32)>,
 }
 
 impl Default for Facts {
@@ -33,6 +34,7 @@ impl Default for Facts {
             event_running: false,
             items: 0,
             skill: None,
+            nearby: None,
         }
     }
 }
@@ -69,6 +71,10 @@ impl ConditionFacts for Facts {
             return Err(Unavailable::MissingQuest(quest));
         }
         Ok(who == Subject::Source && quest == 777)
+    }
+
+    fn nearby(&mut self, who: Subject, candidate: Nearby, radius: u32) -> Option<bool> {
+        Some(self.nearby? == (who, candidate, radius))
     }
 
     fn game_event_running(&mut self, _event: u32) -> Option<bool> {
@@ -254,6 +260,10 @@ fn unsupported_missing_cyclic_and_invalid_conditions_stay_unavailable_under_nega
         row(ConditionKind::Not, 99, 0),
         row(ConditionKind::Not, 2, 0),
         row(ConditionKind::Level, 0, 0),
+        row(ConditionKind::NearbyCreature, 0, 5),
+        row(ConditionKind::NearbyGameObject, 1, u32::MAX),
+        row(ConditionKind::NearbyPlayer, 3, 5),
+        row(ConditionKind::NearbyPlayer, 0, 0),
     ] {
         let rows = HashMap::from([
             (1, row(ConditionKind::Not, 2, 0)),
@@ -423,5 +433,53 @@ fn target_distance_subtracts_both_radii_before_truncating_yards() {
     for (value, op, expected) in [(8, 2, true), (8, 0, true), (9, 1, false), (7, 2, false)] {
         let rows = HashMap::from([(2428, row(ConditionKind::from_code(38), value, op))]);
         assert_eq!(eval(2428, &mut facts, &rows), Ok(expected));
+    }
+}
+
+#[test]
+fn nearby_searches_follow_the_swapped_target_and_reverse_only_known_results() {
+    for (code, values, candidate) in [
+        (
+            20,
+            [500, 0, 0, 0],
+            Nearby::Creature {
+                entry: 500,
+                corpse: false,
+                exclude_self: false,
+            },
+        ),
+        (
+            20,
+            [500, 10, 1, 2],
+            Nearby::Creature {
+                entry: 500,
+                corpse: true,
+                exclude_self: true,
+            },
+        ),
+        (21, [600, 12, 0, 0], Nearby::GameObject(600)),
+        (56, [0, 25, 0, 0], Nearby::AlivePlayer),
+        (56, [1, 25, 0, 0], Nearby::HostilePlayer),
+        (56, [2, 25, 0, 0], Nearby::FriendlyPlayer),
+    ] {
+        let mut facts = Facts::default();
+        let mut condition = Condition {
+            kind: ConditionKind::from_code(code),
+            values,
+            flags: flag::REVERSE_RESULT,
+        };
+        assert_eq!(
+            evaluate(1, &mut facts, |_| Some(condition)),
+            Err(Unavailable::Fact(code))
+        );
+        facts.nearby = Some((Subject::Source, candidate, values[1]));
+        assert_eq!(evaluate(1, &mut facts, |_| Some(condition)), Ok(true));
+        condition.flags |= flag::SWAP_TARGETS;
+        assert_eq!(evaluate(1, &mut facts, |_| Some(condition)), Ok(false));
+        condition.flags = flag::SWAP_TARGETS;
+        assert_eq!(evaluate(1, &mut facts, |_| Some(condition)), Ok(true));
+        facts.source = None;
+        condition.flags |= flag::REVERSE_RESULT;
+        assert_eq!(evaluate(1, &mut facts, |_| Some(condition)), Ok(false));
     }
 }

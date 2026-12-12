@@ -26,6 +26,8 @@ pub enum ConditionKind {
     SourceEntry,
     Spell,
     QuestAvailable,
+    NearbyCreature,
+    NearbyGameObject,
     QuestAbsent,
     ItemWithBank,
     Gender,
@@ -44,6 +46,7 @@ pub enum ConditionKind {
     SpawnGuid,
     LocalTime,
     DistanceToPosition,
+    NearbyPlayer,
     AreaExplored,
     /// A vmangos type the Module has no state for, or a code vmangos does not define.
     Unsupported(i32),
@@ -70,6 +73,8 @@ const CODES: &[(i32, ConditionKind)] = &[
     (16, ConditionKind::SourceEntry),
     (17, ConditionKind::Spell),
     (19, ConditionKind::QuestAvailable),
+    (20, ConditionKind::NearbyCreature),
+    (21, ConditionKind::NearbyGameObject),
     (22, ConditionKind::QuestAbsent),
     (23, ConditionKind::ItemWithBank),
     (27, ConditionKind::Gender),
@@ -88,6 +93,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (52, ConditionKind::SpawnGuid),
     (53, ConditionKind::LocalTime),
     (54, ConditionKind::DistanceToPosition),
+    (56, ConditionKind::NearbyPlayer),
     (59, ConditionKind::AreaExplored),
 ];
 
@@ -156,7 +162,12 @@ impl ConditionKind {
             | Self::InGroup
             | Self::PvpRank
             | Self::AreaExplored => Needs::Target(Character),
-            Self::Gender | Self::IsPlayer | Self::DistanceToPosition => Needs::Target(Object),
+            Self::NearbyCreature
+            | Self::NearbyGameObject
+            | Self::NearbyPlayer
+            | Self::Gender
+            | Self::IsPlayer
+            | Self::DistanceToPosition => Needs::Target(Object),
             Self::SourceEntry | Self::SpawnGuid => Needs::Source(Object),
             Self::DistanceToTarget => Needs::Both,
             Self::AreaId => Needs::Either,
@@ -258,6 +269,20 @@ pub struct SubjectFacts {
     pub player_owned: bool,
 }
 
+/// The candidate selected by a vmangos WorldObject nearest search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Nearby {
+    Creature {
+        entry: u32,
+        corpse: bool,
+        exclude_self: bool,
+    },
+    GameObject(u32),
+    AlivePlayer,
+    HostilePlayer,
+    FriendlyPlayer,
+}
+
 /// The facts one check reads. `None` means the check cannot answer, which makes the condition
 /// unavailable; a subject the check lacks is `subject` returning `None`, which fails the condition.
 /// An implementation reads each kind of fact once per check, whatever the number of rows it gates.
@@ -269,6 +294,9 @@ pub trait ConditionFacts {
         None
     }
     fn position(&mut self, _who: Subject) -> Option<[f32; 3]> {
+        None
+    }
+    fn nearby(&mut self, _who: Subject, _candidate: Nearby, _radius: u32) -> Option<bool> {
         None
     }
     fn zone_and_area(&mut self, _who: Subject) -> Option<(u32, u32)> {
@@ -667,6 +695,24 @@ fn leaf<F: ConditionFacts + ?Sized>(
         K::HealthPercent => compare(target_facts(facts)?.health_percent as i64, signed_a, b),
         K::ManaPercent => compare(target_facts(facts)?.mana_percent as i64, signed_a, b),
         K::InCombat => target_facts(facts)?.in_combat,
+        K::NearbyCreature => {
+            let candidate = Nearby::Creature {
+                entry: a,
+                corpse: c != 0,
+                exclude_self: d != 0,
+            };
+            fact(kind, facts.facts.nearby(target, candidate, b))?
+        }
+        K::NearbyGameObject => fact(kind, facts.facts.nearby(target, Nearby::GameObject(a), b))?,
+        K::NearbyPlayer => {
+            let candidate = match a {
+                0 => Nearby::AlivePlayer,
+                1 => Nearby::HostilePlayer,
+                2 => Nearby::FriendlyPlayer,
+                _ => return Err(Unavailable::Operands(kind.code())),
+            };
+            fact(kind, facts.facts.nearby(target, candidate, b))?
+        }
         K::Alive => target_facts(facts)?.alive,
         K::InGroup => fact(kind, facts.facts.in_group(target))?,
         K::PvpRank => compare(
@@ -742,6 +788,9 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         }
         K::Level => (1..=255).contains(&a) && b <= 2,
         K::Spell => a != 0 && b <= 1,
+        // A zero creature or GameObject radius still tests for overlapping bounds.
+        K::NearbyCreature | K::NearbyGameObject => (a as i32) > 0 && signed_b >= 0,
+        K::NearbyPlayer => a <= 2 && signed_b > 0,
         K::Gender => a <= 1,
         K::HealthPercent | K::ManaPercent => (1..=100).contains(&a) && b <= 2,
         K::PvpRank => a <= 14 && b <= 2,

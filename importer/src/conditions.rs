@@ -132,6 +132,22 @@ mod tests {
     }
 
     #[test]
+    fn nearby_conditions_keep_search_operands_and_validate_inside_compounds() {
+        let rows = read(&conditions(
+            "INSERT INTO conditions VALUES
+            (1,-1,2,3,4,0,0),(2,20,500,10,1,1,3),(3,21,600,0,0,0,0),
+            (4,56,2,25,0,0,0),(5,56,3,25,0,0,1);",
+        ))
+        .unwrap();
+        assert_eq!(unavailable(1, &rows), None);
+        assert_eq!(unavailable(5, &rows), Some(Unavailable::Operands(56)));
+        assert_eq!(
+            rows_of(&rows)[1].text(),
+            "condition_id=2,kind=20,value_1=500,value_2=10,value_3=1,value_4=1,flags=3"
+        );
+    }
+
+    #[test]
     fn every_kind_keeps_its_code_and_signed_values() {
         let rows = read(&conditions("INSERT INTO `conditions` (`condition_entry`, `type`, `value1`, `value2`, `value3`, `value4`) VALUES (1,54,-100,-2,5,30),(2,47,9,1,0,0),(3,1,1234,-1,0,0);")).unwrap();
         assert_eq!(rows[&1].kind, ConditionKind::DistanceToPosition);

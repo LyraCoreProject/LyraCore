@@ -18,6 +18,9 @@ tests = [
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "target_distance_subtracts_both_radii_before_truncating_yards", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "quest_available_reads_takeability_for_the_effective_character", rung = "unit" },
     { path = "module/tests/gossip_conditions.rs", function = "quest_available_checks_acceptance_and_refuses_reversed_recursion", rung = "durable_module" },
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "nearby_searches_follow_the_swapped_target_and_reverse_only_known_results", rung = "unit" },
+    { path = "importer/src/conditions.rs", function = "nearby_conditions_keep_search_operands_and_validate_inside_compounds", rung = "unit" },
+    { path = "module/tests/conditions.rs", function = "a_quest_requires_a_nearby_creature_object_and_other_living_player", rung = "durable_module" },
     { path = "module/tests/gossip_options.rs", function = "only_a_closing_option_credits_non_event_talk_objectives", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/npc.rs", function = "npc_text_update_fills_missing_slots_and_copies_the_present_gender", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "a_conditional_greeting_row_is_imported_and_a_missing_or_unavailable_condition_is_a_finding", rung = "unit" },
@@ -67,18 +70,6 @@ description = "Condition type 18 (Instance script) is unsupported by the shared 
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 20 (Nearby creature) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 28 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 21 (Nearby GameObject) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 11 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
 description = "Condition type 25 (Escort) is unsupported by the shared evaluator."
@@ -159,10 +150,10 @@ symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
-description = "Condition type 56 (Nearby player) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 3 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+description = "A GameObject target cannot check for a nearby hostile or friendly player (condition 56, modes 1 and 2). The Module stores no GameObject faction, so these checks remain unavailable even under negation."
+path = "module/src/condition.rs"
+symbol = "nearby"
+evidence = "vmangos d9173eca src/game/Conditions.cpp:109,619-632 permits a WorldObject target and calls FindNearestHostilePlayer or FindNearestFriendlyPlayer. src/game/Objects/Object.cpp:3173-3192 uses the target's reaction. module/src/gameobject.rs GameObjectTemplate has no faction."
 
 [[known_gaps]]
 description = "Condition type 57 (Creature group member) is unsupported by the shared evaluator."
