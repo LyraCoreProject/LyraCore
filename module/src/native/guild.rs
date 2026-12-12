@@ -339,10 +339,13 @@ pub(super) fn request(
             )
         }
         G::Leader { name } => {
-            target_name = name;
+            let Some(successor) = successor_name(&name) else {
+                return Ok(None);
+            };
+            target_name = successor;
             (
                 GuildOp::SetLeader {
-                    target_guid: named_member(ctx, guid, &target_name),
+                    target_guid: find_member(ctx, guid, |name| name == target_name),
                 },
                 Reply::Membership,
             )
@@ -478,17 +481,43 @@ fn refused(
     Some(command(cmd, name, result))
 }
 
+fn successor_name(name: &str) -> Option<String> {
+    if name.is_empty() || name.chars().count() > 15 {
+        return None;
+    }
+    let mut normalized = String::with_capacity(name.len());
+    for (index, letter) in name.chars().enumerate() {
+        // Player names use a limited Latin and Cyrillic case table.
+        let cased = matches!(letter, 'A'..='Z' | 'a'..='z' | 'À'..='Ö' | 'Ø'..='ö' | 'ø'..='þ'
+            | 'Ā'..='į' | 'А'..='я' | 'Ё' | 'ё' | 'ẞ');
+        if !cased {
+            normalized.push(letter);
+        } else if index != 0 {
+            normalized.extend(letter.to_lowercase());
+        } else if letter == 'ß' {
+            normalized.push('ẞ');
+        } else {
+            normalized.extend(letter.to_uppercase());
+        }
+    }
+    Some(normalized)
+}
+
 fn named_member(ctx: &ReducerContext, actor: u64, name: &str) -> u64 {
+    let key = name.to_lowercase();
+    find_member(ctx, actor, |candidate| candidate.to_lowercase() == key)
+}
+
+fn find_member(ctx: &ReducerContext, actor: u64, matches: impl Fn(&str) -> bool) -> u64 {
     let Some(member) = guild::member(ctx, actor) else {
         return 0;
     };
-    let key = name.to_lowercase();
     let mut found = ctx
         .db
         .game_guild_member()
         .by_guild()
         .filter(member.guild_id)
-        .filter(|member| member.name.to_lowercase() == key);
+        .filter(|member| matches(&member.name));
     match (found.next(), found.next()) {
         (Some(member), None) => member.character_guid,
         _ => 0,
@@ -833,4 +862,20 @@ pub(super) fn parse_create(text: &str) -> Option<(Option<&str>, &str)> {
     };
     let name = quoted.strip_prefix('"')?.strip_suffix('"')?;
     (!name.is_empty() && !name.contains('"')).then_some((leader, name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::successor_name;
+
+    #[test]
+    fn leadership_requests_normalize_names_before_lookup_and_refusal() {
+        assert_eq!(successor_name("bOB").as_deref(), Some("Bob"));
+        assert_eq!(successor_name("ßÉTA").as_deref(), Some("ẞéta"));
+        assert_eq!(successor_name("ёЖ").as_deref(), Some("Ёж"));
+        assert_eq!(successor_name("Ken").as_deref(), Some("Ken"));
+        assert_eq!(successor_name(""), None);
+        assert!(successor_name(&"é".repeat(15)).is_some());
+        assert_eq!(successor_name(&"é".repeat(16)), None);
+    }
 }
