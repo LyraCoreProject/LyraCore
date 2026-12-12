@@ -8,6 +8,8 @@ const MOVEMENT_INFO_BYTES: usize = 28;
 // Optional MovementInfo tails: swim pitch, jump velocity and spline elevation, in bytes.
 const MOVEMENT_TAILS: [(u32, usize); 3] = [(0x0020_0000, 4), (0x2000, 16), (0x0400_0000, 4)];
 pub(super) const HEARTBEAT: u16 = 0x00ee;
+// The furthest map coordinate; the Module drops a movement message past it.
+const MAP_BOUND: f32 = 32.0 * 533.333_3 - 0.5;
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 // The Module's persist drift; the melee leeway assumes its position trails by no more.
 const SAMPLE_DRIFT_YD: f32 = 4.0;
@@ -25,7 +27,7 @@ pub(super) struct Pose {
     y: f32,
 }
 
-/// A movement message the Host may relay: on foot, finite and as long as its flags require.
+/// Only complete, on-foot movement within the map can use the Host relay.
 pub(super) fn pose(opcode: u32, body: &[u8]) -> Option<Pose> {
     let opcode = u16::try_from(opcode).ok()?;
     if !CLIENT_MOTION_OPCODES.contains(&opcode) || body.len() < MOVEMENT_INFO_BYTES {
@@ -43,6 +45,8 @@ pub(super) fn pose(opcode: u32, body: &[u8]) -> Option<Pose> {
     if flags & ON_TRANSPORT != 0
         || body.len() != length
         || (8..24).step_by(4).any(|at| !float(at).is_finite())
+        || float(8).abs() > MAP_BOUND
+        || float(12).abs() > MAP_BOUND
     {
         return None;
     }
@@ -120,6 +124,8 @@ mod tests {
         assert!(pose(0x0ee, &body).is_none());
         assert!(pose(0x0ee, &body[..20]).is_none());
         let (_, body) = movement(0x0ee, 0, 1, f32::NAN);
+        assert!(pose(0x0ee, &body).is_none());
+        let (_, body) = movement(0x0ee, 0, 1, 20_000.0);
         assert!(pose(0x0ee, &body).is_none());
         let (_, body) = movement(0x0c7, 0, 1, 0.0);
         assert!(pose(0x0c7, &body).is_none());

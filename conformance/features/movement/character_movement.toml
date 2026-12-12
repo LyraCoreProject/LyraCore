@@ -63,15 +63,3 @@ path = "module/src/world.rs"
 symbol = "landing_damage"
 evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::UpdateFallInformationIfNeed (20798-20812) clears the fall start on every packet with MOVEFLAG_HOVER or MOVEFLAG_SAFE_FALL. LyraCore reads the Feather Fall and Hover Auras held at the landing and the client's fall time. Whether the 1.12 client restarts its fall time when Feather Fall ends is not verified. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, highest build <= 5875: 14 spells with aura 105, 4 with aura 106."
 needs_real_client = true
-
-[[known_gaps]]
-description = "No Aura that changes physical damage taken scales fall damage, so Shield Wall (871) and Defensive Stance (7376) lower it for nobody. vmangos multiplies fall damage by the Character's SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN Auras for the physical school; 34 spells carry that aura for it."
-path = "module/src/world.rs"
-symbol = "landing_damage"
-evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::HandleFall multiplies by GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, SPELL_SCHOOL_MASK_NORMAL). LyraCore applies A_MOD_DAMAGE_TAKEN in spell/bonuses.rs, which environmental damage does not reach. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, highest build <= 5875: 34 spells with aura 87 and misc value bit 1."
-
-[[known_gaps]]
-description = "vmangos drops a movement packet whose position is off the map. LyraCore's acceptance check tests only that the values are finite and the client time advances."
-path = "module/src/world.rs"
-symbol = "movement_is_accepted"
-evidence = "character_movement step off_map. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:1042 VerifyMovementInfo"
