@@ -428,3 +428,13 @@ rung = "durable_module"
 path = "module/tests/bag_families.rs"
 function = "a_dead_character_can_rearrange_and_destroy_carried_items_but_cannot_swap_gear"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "autostore_distinguishes_any_bag_from_the_backpack_and_merges_before_moving"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "autostore_validates_the_source_then_the_destination_before_unequipping"
+rung = "durable_module"

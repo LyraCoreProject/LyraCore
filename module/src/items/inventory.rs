@@ -671,7 +671,13 @@ pub(crate) fn apply_autostore_item(
     from_slot: u8,
     bag: u8,
 ) -> Result<bool, ItemRefusal> {
-    store_item(ctx, player_guid, from_slot, Room::Bag(bag))
+    // NULL_BAG searches all storage. INVENTORY_SLOT_BAG_0 (255) prefers the backpack.
+    let room = if bag == 0 {
+        Room::Anywhere
+    } else {
+        Room::Bag(bag)
+    };
+    store_item(ctx, player_guid, from_slot, room)
 }
 
 /// Where [`store_item`] looks: vmangos `CanStoreItem` with no bag or a named one, or `CanBankItem`.
@@ -715,6 +721,14 @@ fn store_item(
     room: Room,
 ) -> Result<bool, ItemRefusal> {
     let src = item_in_slot(ctx, player_guid, from_slot).ok_or(ItemRefusal::ItemNotFound)?;
+    // HandleAutoStoreBagItemOpcode validates the destination before bank and unequip checks.
+    let worn = match room {
+        Room::Bag(u8::MAX) | Room::Anywhere | Room::Bank => None,
+        Room::Bag(bag) if is_equipped_bag_slot(bag) => {
+            Some(item_in_slot(ctx, player_guid, bag).ok_or(ItemRefusal::WrongSlot)?)
+        }
+        Room::Bag(_) => return Err(ItemRefusal::WrongSlot),
+    };
     if is_bank_slot(from_slot) || matches!(room, Room::Bank) {
         bank_access(ctx, player_guid)?;
     }
@@ -728,8 +742,19 @@ fn store_item(
         .entry()
         .find(src.entry)
         .ok_or(ItemRefusal::ItemNotFound)?;
-    if let Room::Bag(bag) = room {
-        check_named_bag(ctx, player_guid, &src, &template, bag)?;
+    if let Some(worn) = worn {
+        if worn.guid == src.guid {
+            return Err(refuse(ItemRefusal::Internal, "a bag cannot store itself"));
+        }
+        let bag = ctx
+            .db
+            .game_item_template()
+            .entry()
+            .find(worn.entry)
+            .ok_or(ItemRefusal::Internal)?;
+        if !item_fits_bag(&template, &bag) {
+            return Err(ItemRefusal::WrongBag);
+        }
     }
     let mut owned = owned_items(ctx, player_guid);
     owned.retain(|item| item.guid != src.guid);
@@ -754,40 +779,6 @@ fn store_item(
         move_item(ctx, player_guid, from_slot, to_slot)?;
     }
     Ok(true)
-}
-
-/// vmangos `CanStoreItem` with a named bag: the bag is equipped, is not `src` and takes it.
-fn check_named_bag(
-    ctx: &ReducerContext,
-    player_guid: u64,
-    src: &ItemInstance,
-    template: &crate::ItemTemplate,
-    bag: u8,
-) -> Result<(), ItemRefusal> {
-    if bag == u8::MAX {
-        return Ok(());
-    }
-    if !is_equipped_bag_slot(bag) {
-        return Err(refuse(
-            ItemRefusal::WrongSlot,
-            format!("slot {bag} holds no bag"),
-        ));
-    }
-    let worn = item_in_slot(ctx, player_guid, bag)
-        .ok_or_else(|| refuse(ItemRefusal::WrongSlot, format!("no bag in slot {bag}")))?;
-    if worn.guid == src.guid {
-        return Err(refuse(ItemRefusal::Internal, "a bag cannot store itself"));
-    }
-    let worn = ctx
-        .db
-        .game_item_template()
-        .entry()
-        .find(worn.entry)
-        .ok_or(ItemRefusal::Internal)?;
-    if !item_fits_bag(template, &worn) {
-        return Err(ItemRefusal::WrongBag);
-    }
-    Ok(())
 }
 
 /// Whether `slot` is in the bag a client names: an equipped bag slot, or 255 for the backpack.

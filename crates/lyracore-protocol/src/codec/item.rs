@@ -351,7 +351,30 @@ pub fn build_inventory_refusal(
     item1: u64,
     item2: u64,
 ) -> SMSG_INVENTORY_CHANGE_FAILURE {
-    let (item1, item2, bag_type_subclass) = (Guid::new(item1), Guid::new(item2), 0);
+    inventory_refusal(refusal, item1, item2, 0)
+}
+
+/// HandleAutoStoreBagItemOpcode omits both GUIDs for an invalid destination and
+/// identifies the bag when _CanStoreItem_InBag rejects the item.
+pub fn build_autostore_refusal(
+    refusal: ItemRefusal,
+    item: u64,
+    bag: u8,
+) -> SMSG_INVENTORY_CHANGE_FAILURE {
+    match refusal {
+        ItemRefusal::WrongSlot => build_inventory_refusal(refusal, 0, 0),
+        ItemRefusal::WrongBag | ItemRefusal::Internal => inventory_refusal(refusal, item, 0, bag),
+        _ => build_inventory_refusal(refusal, item, 0),
+    }
+}
+
+fn inventory_refusal(
+    refusal: ItemRefusal,
+    item1: u64,
+    item2: u64,
+    bag_type_subclass: u8,
+) -> SMSG_INVENTORY_CHANGE_FAILURE {
+    let (item1, item2) = (Guid::new(item1), Guid::new(item2));
     match refusal {
         ItemRefusal::Indestructible => SMSG_INVENTORY_CHANGE_FAILURE::CantDropSoulbound {
             item1,
