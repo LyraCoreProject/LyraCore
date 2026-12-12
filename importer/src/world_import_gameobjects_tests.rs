@@ -3,6 +3,16 @@ use crate::standalone_support;
 use crate::world_source::{sqlite_fixture, FixtureTable};
 use rusqlite::types::Value::{Integer as N, Text};
 
+const DISPLAY_BOUNDS_COLUMNS: &[(&str, &str)] = &[
+    ("display_id", "INTEGER"),
+    ("min_x", "REAL"),
+    ("min_y", "REAL"),
+    ("min_z", "REAL"),
+    ("max_x", "REAL"),
+    ("max_y", "REAL"),
+    ("max_z", "REAL"),
+];
+
 fn gameobject_source() -> WorldSource {
     let template_columns = &[
         ("entry", "INTEGER"),
@@ -23,6 +33,7 @@ fn gameobject_source() -> WorldSource {
         ("script_name", "TEXT"),
         ("mingold", "INTEGER"),
         ("maxgold", "INTEGER"),
+        ("flags", "INTEGER DEFAULT 0"),
     ];
     let template = |entry, patch, kind, name: &str| {
         let ritual = kind == 18;
@@ -53,6 +64,7 @@ fn gameobject_source() -> WorldSource {
             ("script_name", Text(String::new())),
             ("mingold", N(if entry == 5090042 { 40 } else { 0 })),
             ("maxgold", N(if entry == 5090042 { 40 } else { 0 })),
+            ("flags", N(if entry == 5090042 { 4 } else { 0 })),
         ]
     };
     let spawn_columns = &[
@@ -99,7 +111,27 @@ fn gameobject_source() -> WorldSource {
             ("animprogress", N(100)),
         ]
     };
+    let bounds = |display_id, min: [i64; 3], max: [i64; 3]| {
+        [
+            ("display_id", N(display_id)),
+            ("min_x", N(min[0])),
+            ("min_y", N(min[1])),
+            ("min_z", N(min[2])),
+            ("max_x", N(max[0])),
+            ("max_y", N(max[1])),
+            ("max_z", N(max[2])),
+        ]
+    };
     sqlite_fixture(&[
+        FixtureTable {
+            name: "gameobject_display_info_addon",
+            columns: DISPLAY_BOUNDS_COLUMNS,
+            key: &["display_id"],
+            rows: &[
+                &bounds(1, [-1, -2, 0], [1, 2, 3]),
+                &bounds(2, [0; 3], [0; 3]),
+            ],
+        },
         FixtureTable {
             name: "pool_template",
             columns: &[

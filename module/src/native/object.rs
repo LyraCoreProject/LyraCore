@@ -52,6 +52,12 @@ pub(super) fn view(
         rotation_3: object.rotation_3,
         animation_progress: Some(object.animation_progress),
         size: template.size,
+        flags: template.use_settings(ctx).flags
+            | if crate::gameobject::in_use(ctx, object.guid) {
+                lyracore_shared::constants::go_flags::IN_USE
+            } else {
+                0
+            },
     })
 }
 

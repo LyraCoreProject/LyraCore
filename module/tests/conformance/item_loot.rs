@@ -954,6 +954,30 @@ fn picking_a_lockbox_opens_it_for_good_and_raises_lockpicking() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn picking_a_chest_opens_its_loot_window_without_a_second_use() {
+    let mut stage = stage("item-loot-pick-chest");
+    stage.lockbox(90);
+    let chest = stage.spawn_chest(
+        COIN_CHEST,
+        &[
+            ("lock_id", &LOCKBOX_LOCK),
+            ("money_min", &CHEST_COPPER),
+            ("money_max", &CHEST_COPPER),
+        ],
+    );
+    let packets = stage.pick_target(SpellCastTargets_SpellCastTargetFlags::new_gameobject(
+        SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
+            gameobject: Guid::new(chest),
+        },
+    ));
+    let picked = window(&packets, chest);
+    assert_eq!(picked[8], 2);
+    assert_eq!(window_money(&picked), CHEST_COPPER);
+    assert_eq!(stage.lockpicking(), "91");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn picking_a_lockbox_above_the_rogues_skill_is_refused() {
     let mut stage = stage("item-loot-pick-lock-low");
     let (lockbox, slot) = stage.lockbox(64);

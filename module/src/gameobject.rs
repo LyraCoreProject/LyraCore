@@ -67,6 +67,43 @@ pub struct GameObjectTemplate {
     pub bound_max_z: f32,
 }
 
+#[table(accessor = game_gameobject_use)]
+pub struct GameObjectUse {
+    #[primary_key]
+    pub entry: u32,
+    pub flags: u32,
+    /// Zero keeps a used door or button activated until an explicit reset.
+    pub auto_close_secs: u32,
+}
+
+impl GameObjectTemplate {
+    pub(crate) fn use_settings(&self, ctx: &ReducerContext) -> GameObjectUse {
+        ctx.db
+            .game_gameobject_use()
+            .entry()
+            .find(self.entry)
+            .unwrap_or(GameObjectUse {
+                entry: self.entry,
+                flags: 0,
+                auto_close_secs: 0,
+            })
+    }
+}
+
+/// The model bounds of a gameobject display, from vmangos `gameobject_display_info_addon`. A use
+/// reaches an object with bounds within its interaction distance of the rotated, scaled box.
+#[table(accessor = game_gameobject_display_bounds)]
+pub struct GameObjectDisplayBounds {
+    #[primary_key]
+    pub display_id: u32,
+    pub min_x: f32,
+    pub min_y: f32,
+    pub min_z: f32,
+    pub max_x: f32,
+    pub max_y: f32,
+    pub max_z: f32,
+}
+
 #[table(accessor = game_gameobject_trap)]
 pub struct GameObjectTrap {
     #[primary_key]
@@ -135,6 +172,14 @@ pub(crate) fn door_or_button_active(ctx: &ReducerContext, guid: u64) -> bool {
 
 #[table(accessor = game_gameobject_unlocked, public)]
 pub struct GameObjectUnlocked {
+    #[primary_key]
+    pub go_guid: u64,
+}
+
+/// A door or button that a use or a script activated: vmangos GO_ACTIVATED, shown with
+/// GO_FLAG_IN_USE. It resets at the object's `respawn_at_micros`, or stays when that is zero.
+#[table(accessor = game_gameobject_in_use)]
+pub struct GameObjectInUse {
     #[primary_key]
     pub go_guid: u64,
 }
@@ -277,6 +322,7 @@ impl GameObject {
         script::forget(ctx, guid);
         ctx.db.game_active_door_or_button().guid().delete(guid);
         let removed = ctx.db.game_gameobject().guid().delete(guid);
+        ctx.db.game_gameobject_in_use().go_guid().delete(guid);
         crate::go_collider::remove(ctx, guid);
         crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
         removed
@@ -407,6 +453,9 @@ pub struct GameObjectCopy {
 crate::outside_table_catalog!(
     game_active_door_or_button,
     game_gameobject_copy,
+    game_gameobject_display_bounds,
+    game_gameobject_in_use,
+    game_gameobject_use,
     game_gameobject_script_start,
     game_gameobject_summoned_spawn
 );
@@ -1471,6 +1520,10 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
             return;
         }
     }
+    if !object.despawned && in_use(ctx, go_guid) {
+        reset_door_or_button(ctx, object);
+        return;
+    }
     if object.despawned || object.state == 1 {
         respawn(ctx, object);
     }
@@ -1958,7 +2011,17 @@ pub(crate) fn usable_go(
     caster_guid: u64,
     go_guid: u64,
 ) -> Result<(GameObject, GameObjectTemplate), crate::actor::ActionRefusal> {
-    reachable_go(ctx, caster_guid, go_guid).map_err(Into::into)
+    let (object, template) = reachable_go(ctx, caster_guid, go_guid)?;
+    // vmangos HandleGameObjectUseOpcode ignores a generic or non-interactable object.
+    const GENERIC: u8 = 5;
+    if template.type_id == GENERIC || template.use_settings(ctx).flags & go_flags::NO_INTERACT != 0
+    {
+        return Err(crate::actor::ActionRefusal::new(
+            crate::actor::ActionRefusalKind::MissingTarget,
+            "gameobject is not interactable",
+        ));
+    }
+    Ok((object, template))
 }
 
 enum ReachRefusal {
@@ -2101,6 +2164,91 @@ fn reachable_go(
     Ok((go, tmpl))
 }
 
+/// vmangos `GameObjectInfo::GetInteractionDistance`. The lock spells (Opening, Pick Lock, Mining,
+/// Herb Gathering) that vmangos measures instead all take range 12, Interact, which is 5 yards too.
+fn interaction_distance(type_id: u8) -> f32 {
+    const TEXT: u8 = 9;
+    const BINDER: u8 = 4;
+    const CHAIR: u8 = 7;
+    const FISHINGNODE: u8 = 17;
+    const AREADAMAGE: u8 = 12;
+    match type_id {
+        go_type::QUESTGIVER | TEXT | go_type::FLAG_STAND | go_type::FLAG_DROP => 5.555_56,
+        BINDER => 10.0,
+        CHAIR | FISHINGNODE => 100.0,
+        AREADAMAGE => 0.0,
+        // INTERACTION_DISTANCE
+        _ => 5.0,
+    }
+}
+
+/// vmangos `GameObject::IsAtInteractDistance`: within the distance of the display's model box,
+/// rotated and scaled as the object is, or of its centre when the display has no bounds.
+fn at_interact_distance(
+    ctx: &ReducerContext,
+    object: &GameObject,
+    template: &GameObjectTemplate,
+    (x, y, z): (f32, f32, f32),
+) -> bool {
+    let radius = interaction_distance(template.type_id);
+    let offset = (x - object.x, y - object.y, z - object.z);
+    let Some(bounds) = ctx
+        .db
+        .game_gameobject_display_bounds()
+        .display_id()
+        .find(template.display_id)
+    else {
+        let (dx, dy, dz) = offset;
+        return (dx * dx + dy * dy + dz * dz).sqrt() <= radius;
+    };
+    let scale = if template.size > 0.0 {
+        template.size
+    } else {
+        1.0
+    };
+    let local = into_object_frame(rotation(object), offset);
+    let inside = |value: f32, min: f32, max: f32| {
+        (min * scale - radius..=max * scale + radius).contains(&value)
+    };
+    inside(local.0, bounds.min_x, bounds.max_x)
+        && inside(local.1, bounds.min_y, bounds.max_y)
+        && inside(local.2, bounds.min_z, bounds.max_z)
+}
+
+/// The quaternion vmangos `GameObject::Create` stores in GAMEOBJECT_ROTATION: the spawn's, with
+/// its last two parts taken from the facing when both are zero (`UpdateRotationFields`).
+fn rotation(object: &GameObject) -> [f32; 4] {
+    let (r2, r3) = if object.rotation_2 == 0.0 && object.rotation_3 == 0.0 {
+        let half = f64::from(object.orientation) / 2.0;
+        (half.sin() as f32, half.cos() as f32)
+    } else {
+        (object.rotation_2, object.rotation_3)
+    };
+    [object.rotation_0, object.rotation_1, r2, r3]
+}
+
+/// `offset` in the frame the unit quaternion `[x, y, z, w]` rotates into the world.
+fn into_object_frame([x, y, z, w]: [f32; 4], (dx, dy, dz): (f32, f32, f32)) -> (f32, f32, f32) {
+    let column = |r0: f32, r1: f32, r2: f32| r0 * dx + r1 * dy + r2 * dz;
+    (
+        column(
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y + z * w),
+            2.0 * (x * z - y * w),
+        ),
+        column(
+            2.0 * (x * y - z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z + x * w),
+        ),
+        column(
+            2.0 * (x * z + y * w),
+            2.0 * (y * z - x * w),
+            1.0 - 2.0 * (x * x + y * y),
+        ),
+    )
+}
+
 pub(crate) fn apply_pick_lock(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -2182,6 +2330,19 @@ pub(crate) fn apply_use_gameobject(
 ) -> Result<(), String> {
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid).map_err(String::from)?;
     use_resolved_gameobject(ctx, caster_guid, go, tmpl, false)
+}
+
+pub(crate) fn use_picked_chest(
+    ctx: &ReducerContext,
+    guid: u64,
+    target: u64,
+) -> Result<bool, crate::actor::ActionRefusal> {
+    let (object, template) = reachable_go(ctx, guid, target)?;
+    if template.type_id != go_type::CHEST {
+        return Ok(false);
+    }
+    use_resolved_gameobject(ctx, guid, object, template)?;
+    Ok(true)
 }
 
 fn use_resolved_gameobject(
