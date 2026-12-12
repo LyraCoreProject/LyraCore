@@ -27,7 +27,7 @@ evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52
 needs_real_client = true
 
 [[known_gaps]]
-description = "Not yet compared field by field with guild_petitions; the implementer measures it with tier 1."
-path = "module/src/native/petition.rs"
-symbol = "receive"
-evidence = "guild_petitions step turn_in; vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:400 WorldSession::HandleTurnInPetitionOpcode"
+description = "A bought charter's item GUID has high word 0x4000_8000. vmangos sends 0x4000_0000: LyraCore item GUIDs set bit 47 to mark their format."
+path = "module/src/items/guids.rs"
+symbol = "FORMAT_BIT"
+evidence = "guild_petitions step buy_charter; vmangos d9173eca src/game/Objects/ObjectGuid.h HIGHGUID_ITEM"
