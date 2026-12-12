@@ -1103,6 +1103,41 @@ fn a_stack_cannot_be_gift_wrapped() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_high_level_chest_releases_without_rolling_loot() {
+    let mut stage = stage("item-loot-chest-level");
+    let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
+    let level: u32 = stage.shard.query_rows(&format!(
+        "SELECT level FROM game_world_entity WHERE guid = {}",
+        stage.character
+    ))[0]["level"]
+        .parse()
+        .unwrap();
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &RESPAWNING_CHEST), ("chest_level", &(level + 11))],
+    );
+    let other = stage.spawn_chest_with_jerky(COIN_CHEST);
+    window(&stage.use_chest(other), other);
+    let before = stage.chest_row(chest);
+    let packets = stage.use_chest(chest);
+    assert!(packets.contains(&release_response(other)));
+    assert!(packets.contains(&release_response(chest)));
+    assert!(!packets
+        .iter()
+        .any(|(opcode, _)| *opcode == SMSG_LOOT_RESPONSE));
+    assert_eq!(stage.open_loot(), "0");
+    assert_eq!(stage.chest_row(chest), before);
+    assert_eq!(stage.loot_rows(chest), 0);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_script_start SET chest_level = {} WHERE entry = {RESPAWNING_CHEST}",
+        level + 10
+    ));
+    window(&stage.use_chest(chest), chest);
+    assert_eq!(stage.jerky_rows(chest), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_chest_with_a_fixed_money_range_shows_that_money() {
     let mut stage = stage("item-loot-chest-money");
     let chest = stage.spawn_chest(

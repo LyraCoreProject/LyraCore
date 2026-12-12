@@ -92,6 +92,10 @@ const GO_QUESTGIVER: u8 = lyracore_shared::constants::go_type::QUESTGIVER;
 const GO_CHEST: u8 = 3;
 const GO_CHAIR: u8 = lyracore_shared::constants::go_type::CHAIR;
 const GO_GOOBER: u8 = 10;
+const GO_CAMERA: u8 = lyracore_shared::constants::go_type::CAMERA;
+const GO_AUCTIONHOUSE: u8 = 20;
+const GO_GUARDPOST: u8 = 21;
+const GO_MINI_GAME: u8 = 27;
 const GO_MEETINGSTONE: u8 = lyracore_shared::constants::go_type::MEETINGSTONE;
 const GO_SUMMONING_RITUAL: u8 = lyracore_shared::constants::go_type::SUMMONING_RITUAL;
 // Synthetic GATHER collides with vanilla FISHINGHOLE type 25; classify raw types first.
@@ -131,7 +135,8 @@ fn go_template_row(
         GO_CHEST => (0, data1, 0, chest_respawn_secs, 0, data0),
         GO_GOOBER => (meta.auto_close, meta.activation, 0, 0, 0, data0),
         GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, 0, 0, data1),
-        GO_CHAIR | 8 => (data0, data1, 0, 0, 0, 0),
+        GO_CAMERA => (0, data1, 0, 0, 0, data0),
+        GO_CHAIR | 8 | GO_AUCTIONHOUSE | GO_GUARDPOST | GO_MINI_GAME => (data0, data1, 0, 0, 0, 0),
         _ => (0, 0, 0, 0, 0, 0),
     };
     Row::new()
@@ -1817,11 +1822,13 @@ struct GoMeta {
     script_start: GoScriptStart,
 }
 
-/// What a use starts: a goober's `data2` event and `data1` quest, or a chest's `data6` event.
+/// Sparse use settings kept separate from the client query fields.
 #[derive(Clone, Copy, Default, PartialEq)]
 struct GoScriptStart {
     event_id: u32,
     quest_id: u32,
+    chest_level: u32,
+    allow_mounted: bool,
 }
 
 // vmangos GameObjectInfo summoningRitual: data0, data1, data2, data3 and data6.
@@ -1967,7 +1974,9 @@ fn collect_gameobject_spawns(
             let name = row.text(got::NAME)?.trim().to_string();
             let data0: u32 = row.number(got::DATA0)?;
             let data1 = match stored_type {
-                GO_CHEST | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | 8 => row.number(got::DATA1)?,
+                GO_CHEST | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | GO_CAMERA | GO_GUARDPOST | 8 => {
+                    row.number(got::DATA1)?
+                }
                 // ObjectMgr::CheckAndFixGOChairHeightId defaults invalid heights to low.
                 GO_CHAIR => match row.number::<i64>(got::DATA1)? {
                     height @ 0..=2 => height as u32,
@@ -2050,16 +2059,28 @@ fn collect_gameobject_spawns(
             let positive = |column| -> Result<u32> {
                 Ok(u32::try_from(row.number::<i64>(column)?).unwrap_or(0))
             };
-            let script_start = match stored_type {
-                GO_GOOBER => GoScriptStart {
-                    event_id: positive(got::DATA2)?,
-                    quest_id: positive(got::DATA1)?,
+            let script_start = GoScriptStart {
+                event_id: match stored_type {
+                    GO_CAMERA | GO_GOOBER => positive(got::DATA2)?,
+                    GO_CHEST => positive(got::DATA6)?,
+                    _ => 0,
                 },
-                GO_CHEST => GoScriptStart {
-                    event_id: positive(got::DATA6)?,
-                    quest_id: 0,
+                quest_id: if stored_type == GO_GOOBER {
+                    positive(got::DATA1)?
+                } else {
+                    0
                 },
-                _ => GoScriptStart::default(),
+                chest_level: if stored_type == GO_CHEST {
+                    positive("data9")?
+                } else {
+                    0
+                },
+                allow_mounted: match stored_type {
+                    GO_QUESTGIVER => row.number::<u32>("data8")? != 0,
+                    9 | 22 => row.number::<u32>(got::DATA3)? != 0, // text and spellcaster
+                    GO_GOOBER => row.number::<u32>("data17")? != 0,
+                    _ => false,
+                },
             };
             Ok(Some((
                 entry,
@@ -2281,7 +2302,9 @@ fn gameobject_template_rows(
                 Row::new()
                     .with("entry", entry)
                     .with("event_id", meta.script_start.event_id)
-                    .with("quest_id", meta.script_start.quest_id),
+                    .with("quest_id", meta.script_start.quest_id)
+                    .with("chest_level", meta.script_start.chest_level)
+                    .with("allow_mounted", meta.script_start.allow_mounted),
             );
         }
     }
@@ -2289,6 +2312,7 @@ fn gameobject_template_rows(
         (GO_DOOR, "DOOR"),
         (GO_BUTTON, "BUTTON"),
         (GO_CHEST, "CHEST"),
+        (GO_CAMERA, "CAMERA"),
         (GO_GOOBER, "GOOBER"),
         (GO_GATHER, "GATHER"),
         (GO_SUMMONING_RITUAL, "RITUAL"),
@@ -3126,7 +3150,7 @@ fn movement_script_roots(dump: &impl TableRows) -> Result<Vec<(ScriptTable, u32)
     Ok(roots)
 }
 
-/// The `event_scripts` a use, a loot or a spell starts: a goober's or chest's event, and every
+/// The `event_scripts` a use, a loot or a spell starts: a camera's, goober's or chest's event, and every
 /// spell's SEND_EVENT effect.
 fn event_script_roots(
     dump: &impl TableRows,
