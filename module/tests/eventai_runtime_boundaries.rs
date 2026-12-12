@@ -53,6 +53,40 @@ fn obsolete_callbacks_leave_replacement_summons_and_living_summons_expire_natura
         .is_empty());
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_eventai_spawn_changes_the_source_creatures_gossip_menu() {
+    let mut shard = Standalone::start("eventai-gossip-menu");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.insert_row(
+        "game_gossip_menu_profile",
+        &[("menu_id", &6931), ("text_id", &8218)],
+    );
+    let definition = lyracore_shared::eventai::encode_definition(
+        &format!("entry:{FLIGHT_MASTER_ENTRY}"),
+        "1,spawn,100,4294967295,once,all,ordinary,set-gossip-menu:6931",
+    );
+    shard.assert_call(
+        "import_creature_ai_definitions",
+        &[&serde_json::to_string(&definition).unwrap()],
+    );
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &FLIGHT_MASTER_ENTRY.to_string(), "2"],
+    );
+    let overrides = shard.query_rows(
+        "SELECT creature_guid FROM game_creature_gossip_menu_override WHERE menu_id = 6931",
+    );
+    assert_eq!(overrides.len(), 1);
+    let guid = &overrides[0]["creature_guid"];
+    let source = shard.query_rows(&format!(
+        "SELECT entry FROM game_world_entity WHERE guid = {guid}"
+    ));
+    assert_eq!(source[0]["entry"], FLIGHT_MASTER_ENTRY.to_string());
+}
+
 // vmangos CreatureEventAI runs the summon script command, which names its own TempSummonType.
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]

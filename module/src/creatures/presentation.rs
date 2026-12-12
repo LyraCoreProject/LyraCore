@@ -384,6 +384,9 @@ pub(crate) fn apply_eventai_instruction(
                 from_template: true,
             });
         }
+        CreaturePresentationInstruction::SetGossipMenu { menu_id } => {
+            return super::set_creature_gossip_menu(ctx, creature_guid, menu_id).is_ok();
+        }
         CreaturePresentationInstruction::ScriptDisplay(change) => display = Some(change),
         CreaturePresentationInstruction::SetNpcFlags { flags } => {
             state.npc_flags = flags;

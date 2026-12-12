@@ -70,6 +70,7 @@ pub(crate) struct Source {
     items: BTreeSet<u32>,
     spell_lists: BTreeSet<u32>,
     factions: BTreeSet<u32>,
+    gossip_menus: BTreeSet<u32>,
     guardian_entries: BTreeMap<u32, u32>,
     world: ScriptWorld,
 }
@@ -509,6 +510,11 @@ impl Source {
             spells,
             items: source
                 .columns("item_template", &["entry"])?
+                .iter()
+                .map(|row| row.number("entry"))
+                .collect::<Result<_>>()?,
+            gossip_menus: source
+                .columns("gossip_menu", &["entry"])?
                 .iter()
                 .map(|row| row.number("entry"))
                 .collect::<Result<_>>()?,
@@ -1092,8 +1098,18 @@ impl Source {
                 "set-react-state:{}",
                 ["passive", "defensive", "aggressive"][a as usize]
             )),
+            84 if c.target <= 1 => self.set_gossip_menu(a),
             _ => Err(unsupported()),
         }
+    }
+
+    fn set_gossip_menu(&self, menu: u32) -> std::result::Result<String, String> {
+        // Zero selects the generic menu in vmangos. Removing an override would
+        // instead restore the creature template's menu.
+        if menu == 0 || !self.gossip_menus.contains(&menu) {
+            return Err("command:84:gossip-menu".into());
+        }
+        Ok(format!("set-gossip-menu:{menu}"))
     }
 }
 
@@ -1419,6 +1435,7 @@ mod tests {
             items: BTreeSet::new(),
             spell_lists: BTreeSet::new(),
             factions: BTreeSet::new(),
+            gossip_menus: BTreeSet::new(),
             world: ScriptWorld::default(),
         }
     }
