@@ -925,6 +925,14 @@
       "data": []
     },
     {
+      "scenario": "party_leadership",
+      "behavior": "party_leadership",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "7c6d373613965d6a2129130c24339b5bdeb87199224d0cc9ab3fbe53d62c479c",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "party_membership",
       "behavior": "party_membership",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

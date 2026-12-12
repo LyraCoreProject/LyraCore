@@ -947,6 +947,8 @@ golden_trace_tests! {
         run_scenario("party_status", seed_social_world, None);
     fn quest_offers_matches_its_golden_trace() =
         run_scenario("quest_offers", seed_quest_world, None);
+    fn party_leadership_matches_its_golden_trace() =
+        run_scenario("party_leadership", seed_social_world, None);
     fn quest_debug_controls_matches_its_golden_trace() =
         run_scenario("quest_debug_controls", |_, _| Ok(()), None);
     fn quest_sharing_matches_its_golden_trace() =
