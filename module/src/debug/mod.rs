@@ -752,6 +752,12 @@ pub fn debug_spawn_gameobject(
             money_min: 0,
             money_max: 0,
             flags: 0,
+            bound_min_x: 0.0,
+            bound_min_y: 0.0,
+            bound_min_z: 0.0,
+            bound_max_x: 0.0,
+            bound_max_y: 0.0,
+            bound_max_z: 0.0,
         },
         map_id,
         [x, y, z],
@@ -837,6 +843,12 @@ pub fn debug_setup_gather_pool(
                 money_min: 0,
                 money_max: 0,
                 flags: 0,
+                bound_min_x: 0.0,
+                bound_min_y: 0.0,
+                bound_min_z: 0.0,
+                bound_max_x: 0.0,
+                bound_max_y: 0.0,
+                bound_max_z: 0.0,
             });
         }
         member_tbl.insert(crate::gameobject::GameObjectPoolMember {

@@ -9,6 +9,7 @@ fn gameobject_source() -> WorldSource {
         ("patch", "INTEGER"),
         ("type", "INTEGER"),
         ("displayId", "INTEGER"),
+        ("flags", "INTEGER DEFAULT 0"),
         ("name", "TEXT"),
         ("data0", "INTEGER"),
         ("data1", "INTEGER"),
@@ -147,6 +148,20 @@ fn gameobject_source() -> WorldSource {
             rows: &[],
         },
         FixtureTable {
+            name: "gameobject_display_info_addon",
+            columns: &[
+                ("display_id", "INTEGER"),
+                ("min_x", "REAL"),
+                ("min_y", "REAL"),
+                ("min_z", "REAL"),
+                ("max_x", "REAL"),
+                ("max_y", "REAL"),
+                ("max_z", "REAL"),
+            ],
+            key: &["display_id"],
+            rows: &[],
+        },
+        FixtureTable {
             name: "gameobject_template",
             columns: template_columns,
             key: &["entry", "patch"],
@@ -212,16 +227,16 @@ fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_st
     let sql = loaded_tuples(&plan);
     assert!(!sql.contains("Old door"));
     assert!(!sql.contains("Fishing hole"));
-    assert!(sql.contains("(5090043,10,1,'Fixture goober',0,0,0,0,0,0,1,0,0)"));
-    assert!(sql.contains("(1731,25,1,'Copper node',2770,1,186,300,100,0,1,0,0)"));
-    assert!(sql.contains("(5090042,3,1,'Fixture mug',0,5090042,0,300,0,0,1,40,40)"));
+    assert!(sql.contains("(5090043,10,1,'Fixture goober',0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0)"));
+    assert!(sql.contains("(1731,25,1,'Copper node',2770,1,186,300,100,0,1,0,0,0,0,0,0,0,0,0)"));
+    assert!(sql.contains("(5090042,3,1,'Fixture mug',0,5090042,0,300,0,0,1,40,40,0,0,0,0,0,0,0)"));
 }
 
 fn chest_template_row(source: &WorldSource) -> String {
     let scope =
         WorldImportScope::canonical(WorldImportProfile::parse("full-world").unwrap()).unwrap();
     let spawns = collect_gameobject_spawns(source, &scope).unwrap();
-    gameobject_template_rows(&spawns, &Default::default())
+    gameobject_template_rows(source, &spawns, &Default::default())
         .unwrap()
         .templates
         .iter()
@@ -238,6 +253,21 @@ fn edit_gameobject_source(source: &WorldSource, sql: &str) {
 }
 
 #[test]
+fn templates_take_unscaled_local_bounds_by_display_id() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET size = 2, flags = 4 WHERE entry = 5090042;
+         INSERT INTO gameobject_display_info_addon VALUES (1,-1.5,-2,-3,4,5,6.25)",
+    );
+
+    assert_eq!(
+        chest_template_row(&source),
+        "(5090042,3,1,'Fixture mug',0,5090042,0,300,0,0,2,40,40,4,-1.5,-2,-3,4,5,6.25)"
+    );
+}
+
+#[test]
 fn a_chest_template_takes_the_smallest_positive_spawn_time_of_its_entry() {
     let source = gameobject_source();
     edit_gameobject_source(
@@ -250,7 +280,7 @@ fn a_chest_template_takes_the_smallest_positive_spawn_time_of_its_entry() {
 
     assert_eq!(
         chest_template_row(&source),
-        "(5090042,3,1,'Fixture mug',0,5090042,0,120,0,0,1,40,40)"
+        "(5090042,3,1,'Fixture mug',0,5090042,0,120,0,0,1,40,40,0,0,0,0,0,0,0)"
     );
 }
 
@@ -327,7 +357,7 @@ fn a_chest_template_with_no_positive_spawn_time_never_respawns() {
 
     assert_eq!(
         chest_template_row(&source),
-        "(5090042,3,1,'Fixture mug',0,5090042,0,0,0,0,1,40,40)"
+        "(5090042,3,1,'Fixture mug',0,5090042,0,0,0,0,1,40,40,0,0,0,0,0,0,0)"
     );
 }
 

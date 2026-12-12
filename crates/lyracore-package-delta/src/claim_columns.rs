@@ -547,6 +547,12 @@ const GAME_GAMEOBJECT_TEMPLATE: &[Column] = &[
     Column { name: "money_min", ty: FieldType::U32, has_default: true },
     Column { name: "money_max", ty: FieldType::U32, has_default: true },
     Column { name: "flags", ty: FieldType::U32, has_default: true },
+    Column { name: "bound_min_x", ty: FieldType::F32, has_default: true },
+    Column { name: "bound_min_y", ty: FieldType::F32, has_default: true },
+    Column { name: "bound_min_z", ty: FieldType::F32, has_default: true },
+    Column { name: "bound_max_x", ty: FieldType::F32, has_default: true },
+    Column { name: "bound_max_y", ty: FieldType::F32, has_default: true },
+    Column { name: "bound_max_z", ty: FieldType::F32, has_default: true },
 ];
 
 const GAME_GAMEOBJECT_TRAP: &[Column] = &[

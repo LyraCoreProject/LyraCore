@@ -50,6 +50,19 @@ pub struct GameObjectTemplate {
     pub money_max: u32,
     #[default(0u32)]
     pub flags: u32,
+    // Unscaled display bounds in local coordinates. All zeros indicate no bounds.
+    #[default(0f32)]
+    pub bound_min_x: f32,
+    #[default(0f32)]
+    pub bound_min_y: f32,
+    #[default(0f32)]
+    pub bound_min_z: f32,
+    #[default(0f32)]
+    pub bound_max_x: f32,
+    #[default(0f32)]
+    pub bound_max_y: f32,
+    #[default(0f32)]
+    pub bound_max_z: f32,
 }
 
 #[table(accessor = game_gameobject_trap)]

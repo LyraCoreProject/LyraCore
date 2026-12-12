@@ -45,6 +45,12 @@ pub fn debug_stage_meeting_stone(
         money_min: 0,
         money_max: 0,
         flags: 0,
+        bound_min_x: 0.0,
+        bound_min_y: 0.0,
+        bound_min_z: 0.0,
+        bound_max_x: 0.0,
+        bound_max_y: 0.0,
+        bound_max_z: 0.0,
     });
     let stones = ctx.db.game_meeting_stone();
     stones.entry().delete(entry);
