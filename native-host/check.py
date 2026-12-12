@@ -773,6 +773,18 @@ def check_guild(host):
         assert offset == len(body)
         return motd, info, rights, members
 
+    def rank_refresh(count, officer_note=''):
+        editor = client.collect()
+        member = peer.collect()
+        assert [op for op, _ in editor if op in (0x55, 0x8a)] == [0x55, 0x8a]
+        assert [op for op, _ in member if op in (0x55, 0x8a)] == [0x8a]
+        rights = roster(editor)[2]
+        assert len(rights) == count
+        peer_roster = roster(member)
+        assert peer_roster[2] == rights
+        assert peer_roster[3][peer_guid][-1] == officer_note
+        return next(body for op, body in editor if op == 0x55), rights
+
     def invite():
         client.send(0x82, b'pEeR\0')
         client.collect()
@@ -882,19 +894,17 @@ def check_guild(host):
     peer.send(0x232, b'Forbidden rank\0')
     assert command(1, '', 8) in peer.collect()
     client.send(0x232, b'New rank\0')
-    assert len(roster(client.collect())[2]) == 6
-    assert roster(peer.collect())[3][peer_guid][-1] == ''
+    rank_refresh(6)
     client.send(0x231, struct.pack('<II', 4, 0x4040) + b'Readers\0')
-    assert len(roster(client.collect())[2]) == 6
-    refreshed = peer.collect()
-    assert [op for op, _ in refreshed if op in (0x55, 0x8a)] == [0x55, 0x8a]
-    assert roster(refreshed)[3][peer_guid][-1] == 'Private officer note'
+    rank_refresh(6, 'Private officer note')
     client.send(0x231, struct.pack('<II', 4, 0x43) + b'Initiate\0')
-    client.collect()
-    assert roster(peer.collect())[3][peer_guid][-1] == ''
+    rank_refresh(6)
     client.send(0x233)
-    assert len(roster(client.collect())[2]) == 5
-    peer.collect()
+    minimum = rank_refresh(5)
+    client.send(0x233)
+    assert rank_refresh(5) == minimum
+    client.send(0x231, struct.pack('<II', 99, 0) + b'Nobody\0')
+    assert rank_refresh(5) == minimum
     client.send(0x8b, b'pEeR\0')
     promoted = client.collect()
     assert event(0, ['Native', 'Peer', 'Member']) in promoted
