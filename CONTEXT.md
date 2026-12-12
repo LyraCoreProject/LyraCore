@@ -601,7 +601,7 @@ _Avoid_: presence, status (unqualified)
 
 **Auto-Reply**:
 The text a whisperer receives from a Character with an Away Status. It lives beside the live entity.
-With none stored, the whisperer gets "Away from Keyboard" or "Do not Disturb".
+An empty Auto-Reply sends an empty string. Spaces in the text are preserved.
 _Avoid_: away message, AFK message
 
 **Chat Channel**:
