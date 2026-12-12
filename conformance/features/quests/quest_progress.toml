@@ -272,4 +272,4 @@ evidence = "conformance/vmangos-port-census/event-credit-m4.md: the 39 quests of
 description = "Not yet compared field by field with quest_progress; the implementer measures it with tier 1."
 path = "module/src/native/quest.rs"
 symbol = "receive"
-evidence = "quest_progress steps missing_prerequisite, accept, unexplored, explore, turn_in, accept_next; vmangos d9173eca src/game/Handlers/QuestHandler.cpp:107 HandleQuestgiverAcceptQuestOpcode, :239 HandleQuestgiverChooseRewardOpcode, :383 HandleQuestgiverCompleteQuest"
+evidence = "quest_progress against vmangos d9173eca, harness 050b2854. The modified working tree at 559c27755 sent field 199 as 16777217 instead of 16777216 at explore, field 716 as 409 XP instead of 485 at turn_in and 0 instead of 1 for the received field of opcode 358 at accept_next. Main 867dc2487 has no Tier 1 test for this scenario. See QuestHandler.cpp:107 HandleQuestgiverAcceptQuestOpcode and :239 HandleQuestgiverChooseRewardOpcode."
