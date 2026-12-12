@@ -317,3 +317,43 @@ fn a_bid_on_a_missing_auction_returns_item_not_found_with_id_zero() {
     );
     assert_eq!(money(&shard, guid), SELLER_MONEY.to_string());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn invalid_listing_prices_and_zero_bids_leave_the_purse_unchanged() {
+    let (shard, guid, _account, auctioneer) = auction_fixture("auction-prices");
+    let mut connection = enter(&shard, guid);
+    for (start, buyout, duration, result) in [
+        (0u32, 2u32, 120u32, None),
+        (1, 2, 0, None),
+        (2_000_000_001, 0, 120, Some(3u32)),
+        (1, 2_000_000_001, 120, Some(3)),
+        (2_000_000_000, 0, 120, Some(4)),
+    ] {
+        let mut sell = auctioneer.to_le_bytes().to_vec();
+        sell.extend(0u64.to_le_bytes());
+        sell.extend(start.to_le_bytes());
+        sell.extend(buyout.to_le_bytes());
+        sell.extend(duration.to_le_bytes());
+        let replies = request(&mut connection, CMSG_AUCTION_SELL_ITEM, sell);
+        let mut results = replies
+            .iter()
+            .filter(|(opcode, _)| *opcode == SMSG_AUCTION_COMMAND_RESULT);
+        if let Some(code) = result {
+            let mut body = vec![0; 8];
+            body.extend(code.to_le_bytes());
+            assert_eq!(results.next(), Some(&(SMSG_AUCTION_COMMAND_RESULT, body)));
+        }
+        assert_eq!(results.next(), None);
+    }
+    let mut bid = auctioneer.to_le_bytes().to_vec();
+    bid.extend(42u32.to_le_bytes());
+    bid.extend(0u32.to_le_bytes());
+    let replies = request(&mut connection, CMSG_AUCTION_PLACE_BID, bid);
+    assert!(replies.contains(&(
+        SMSG_AUCTION_COMMAND_RESULT,
+        vec![0, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0]
+    )));
+    assert_eq!(money(&shard, guid), SELLER_MONEY.to_string());
+    assert!(shard.query_rows("SELECT id FROM game_auction").is_empty());
+}

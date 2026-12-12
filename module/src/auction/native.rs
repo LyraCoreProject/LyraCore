@@ -8,6 +8,7 @@ pub(crate) enum BidRefusal {
         current_bid: u32,
         minimum_increment: u32,
     },
+    BelowStart,
     Increment,
     Own,
 }
@@ -74,15 +75,9 @@ pub(crate) fn bid(
     offer: u32,
 ) -> Result<u32, BidRefusal> {
     let house = auction_house_for_interaction(ctx, bidder_guid, auctioneer_guid)
-        .ok_or(AuctionRefusal::Database)?;
+        .ok_or(AuctionRefusal::ItemNotFound)?;
     let mut bidder = crate::helpers::acting_entity_by_guid(ctx, bidder_guid)
         .ok_or(AuctionRefusal::NotEnoughMoney)?;
-    if offer == 0 || auction_id == 0 {
-        return Err(AuctionRefusal::Database.into());
-    }
-    if bidder.money < offer {
-        return Err(AuctionRefusal::NotEnoughMoney.into());
-    }
     let operation_id = *crate::auth::reserve_guids(ctx, 1, u64::MAX)
         .map_err(|_| AuctionRefusal::Database)?
         .start();
@@ -97,14 +92,18 @@ pub(crate) fn bid(
     let mut market = CtxBidMarket { ctx };
     let auction = market.auction(auction_id);
     let decision = decide_bid(auction, request, market.now_micros());
-    let price = accepted_price(decision)?;
+    let accepted = accepted_bid(decision)?;
+    // The full offer must be affordable even for a raise or an offer above buyout.
+    if bidder.money < offer {
+        return Err(AuctionRefusal::NotEnoughMoney.into());
+    }
     bidder.money = bidder
         .money
-        .checked_sub(price)
+        .checked_sub(accepted.debit)
         .ok_or(AuctionRefusal::Database)?;
     bidder.update(ctx);
     market.apply_decision(request, auction, decision)?;
-    Ok(price)
+    Ok(accepted.price)
 }
 
 pub(crate) fn cancel(
@@ -152,26 +151,24 @@ pub(crate) fn cancel(
     market.apply_decision(request, Some(auction), decision)
 }
 
-pub(super) fn accepted_price(decision: BidDecision) -> Result<u32, BidRefusal> {
-    let price = match decision {
-        BidDecision::Accepted(accepted) => accepted.price,
-        BidDecision::ItemNotFound => return Err(AuctionRefusal::ItemNotFound.into()),
+pub(super) fn accepted_bid(decision: BidDecision) -> Result<BidAcceptance, BidRefusal> {
+    match decision {
+        BidDecision::Accepted(accepted) => Ok(accepted),
+        BidDecision::ItemNotFound => Err(AuctionRefusal::ItemNotFound.into()),
         BidDecision::HigherBid {
             bidder_guid,
             current_bid,
             minimum_increment,
-        } => {
-            return Err(BidRefusal::HigherBid {
-                bidder_guid,
-                current_bid,
-                minimum_increment,
-            })
-        }
-        BidDecision::BidIncrement => return Err(BidRefusal::Increment),
-        BidDecision::BidOwn => return Err(BidRefusal::Own),
+        } => Err(BidRefusal::HigherBid {
+            bidder_guid,
+            current_bid,
+            minimum_increment,
+        }),
+        BidDecision::BelowStart => Err(BidRefusal::BelowStart),
+        BidDecision::BidIncrement => Err(BidRefusal::Increment),
+        BidDecision::BidOwn => Err(BidRefusal::Own),
         BidDecision::Database | BidDecision::Cancelled { .. } => {
-            return Err(AuctionRefusal::Database.into())
+            Err(AuctionRefusal::Database.into())
         }
-    };
-    Ok(price)
+    }
 }

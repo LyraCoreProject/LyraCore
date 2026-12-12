@@ -265,7 +265,7 @@ fn listing_deposit(
         .checked_mul(u64::from(deposit_rate))?
         .checked_mul(multiplier)?
         / 100;
-    u32::try_from(deposit.max(1)).ok()
+    u32::try_from(deposit).ok()
 }
 
 fn seller_proceeds(winning_price: u32, deposit: u32, consignment_rate: u32) -> Option<u32> {
@@ -412,8 +412,9 @@ enum AuctionBidEffect {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct BidAcceptance {
-    price: u32,
+pub(crate) struct BidAcceptance {
+    pub(crate) price: u32,
+    pub(crate) debit: u32,
     effect: AuctionBidEffect,
     displaced_bidder_guid: u64,
     displaced_bid: u32,
@@ -428,6 +429,7 @@ enum BidDecision {
         current_bid: u32,
         minimum_increment: u32,
     },
+    BelowStart,
     BidIncrement,
     BidOwn,
     Database,
@@ -833,51 +835,50 @@ fn decide_bid(auction: Option<BidAuction>, request: BidRequest, now_micros: i64)
     if auction.owner_guid == request.bidder_guid {
         return BidDecision::BidOwn;
     }
+    if request.offer < auction.start_bid {
+        return BidDecision::BelowStart;
+    }
     let is_buyout = auction.buyout != 0 && request.offer >= auction.buyout;
-    let minimum_increment = lyracore_shared::auction::bid_increment(auction.highest_bid);
-    let minimum = if is_buyout {
-        None
-    } else {
-        let Ok(minimum) = minimum_next_bid(auction) else {
-            return BidDecision::Database;
-        };
-        Some(minimum)
-    };
     if auction.highest_bid != 0 && request.offer <= auction.highest_bid {
         return BidDecision::HigherBid {
             bidder_guid: auction.highest_bidder_guid,
             current_bid: auction.highest_bid,
-            minimum_increment,
+            minimum_increment: bid_increment(auction.highest_bid),
         };
     }
-    if is_buyout {
-        if seller_proceeds(auction.buyout, auction.deposit, auction.consignment_rate).is_none() {
+    let (price, effect) = if is_buyout {
+        (auction.buyout, AuctionBidEffect::SettleBuyout)
+    } else {
+        let Ok(minimum) = minimum_next_bid(auction) else {
             return BidDecision::Database;
+        };
+        if request.offer < minimum {
+            return BidDecision::BidIncrement;
         }
-        return BidDecision::Accepted(BidAcceptance {
-            price: auction.buyout,
-            effect: AuctionBidEffect::SettleBuyout,
-            displaced_bidder_guid: auction.highest_bidder_guid,
-            displaced_bid: auction.highest_bid,
-        });
-    }
-    let Some(minimum) = minimum else {
-        return BidDecision::Database;
+        let Some(revision) = auction.revision.checked_add(1) else {
+            return BidDecision::Database;
+        };
+        (request.offer, AuctionBidEffect::RemainActive { revision })
     };
-    if request.offer < minimum {
-        return BidDecision::BidIncrement;
-    }
-    if seller_proceeds(request.offer, auction.deposit, auction.consignment_rate).is_none() {
+    if seller_proceeds(price, auction.deposit, auction.consignment_rate).is_none() {
         return BidDecision::Database;
     }
-    let Some(revision) = auction.revision.checked_add(1) else {
-        return BidDecision::Database;
-    };
+    // The leader's previous bid stays in escrow. Only a different bidder displaces it.
+    let (debit, displaced_bidder_guid, displaced_bid) =
+        if auction.highest_bidder_guid == request.bidder_guid {
+            let Some(increase) = price.checked_sub(auction.highest_bid) else {
+                return BidDecision::Database;
+            };
+            (increase, 0, 0)
+        } else {
+            (price, auction.highest_bidder_guid, auction.highest_bid)
+        };
     BidDecision::Accepted(BidAcceptance {
-        price: request.offer,
-        effect: AuctionBidEffect::RemainActive { revision },
-        displaced_bidder_guid: auction.highest_bidder_guid,
-        displaced_bid: auction.highest_bid,
+        price,
+        debit,
+        effect,
+        displaced_bidder_guid,
+        displaced_bid,
     })
 }
 

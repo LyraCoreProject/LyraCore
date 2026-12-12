@@ -9,6 +9,11 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["auction_house"]
 prerequisites = []
 tests = [
+    { path = "module/src/auction/tests.rs", function = "listing_deposit_uses_the_imported_rate_and_supported_duration_ladder", rung = "unit" },
+    { path = "module/src/auction/tests.rs", function = "seller_proceeds_apply_the_imported_cut_and_return_the_deposit_checked", rung = "unit" },
+    { path = "module/src/auction/tests.rs", function = "the_leader_pays_only_the_increase_without_displacing_their_own_bid", rung = "unit" },
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "invalid_listing_prices_and_zero_bids_leave_the_purse_unchanged", rung = "durable_module" },
+    { path = "module/tests/peer_auction.rs", function = "a_buyout_pays_its_seller_on_another_shard_once_while_the_buyers_answer_waits", rung = "durable_module" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "a_bid_on_a_missing_auction_returns_item_not_found_with_id_zero", rung = "durable_module" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "a_soulbound_quest_bonded_item_cannot_be_listed", rung = "durable_module" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "a_zero_item_guid_answers_the_bare_code_and_a_missing_item_the_inventory_pair", rung = "durable_module" },
@@ -51,24 +56,6 @@ symbol = "seed_inventory_world"
 evidence = "auction_house sell on modified 61d0a64b2, auction:database and no earlier reply named the auction_id. At 867dc2487 auction_house_for_interaction requires faction template 12 and house 1. vmangos d9173eca AuctionHouseHandler.cpp 230."
 
 [[known_gaps]]
-description = "Listing one Linen Cloth for 120 minutes costs at least one copper here. The Golden Trace charges no deposit."
-path = "module/src/auction.rs"
-symbol = "listing_deposit"
-evidence = "auction_house sell, item 2589 sells for 13 copper at a 5% deposit rate. At 867dc2487 listing_deposit applies max(1). vmangos d9173eca AuctionHouseMgr.cpp GetAuctionDeposit."
-
-[[known_gaps]]
-description = "A bid on the seller's own Auction returns the requested Auction ID with the refusal. vmangos returns zero."
-path = "module/src/native/auction.rs"
-symbol = "bid_refusal"
-evidence = "auction_house bid_own, opcode 603 auction = 0. Source comparison at 867dc2487 against vmangos d9173eca AuctionHouseHandler.cpp 459."
-
-[[known_gaps]]
-description = "A bid above the bidder's balance returns a not-enough-money error. vmangos silently ignores an otherwise valid bid above the balance."
-path = "module/src/auction/native.rs"
-symbol = "bid"
-evidence = "Source comparison at 867dc2487, bid and native/auction.rs bid_refusal. vmangos d9173eca AuctionHouseHandler.cpp 497-502."
-
-[[known_gaps]]
 description = "A Character can bid on an offline seller's Auction when both belong to the same Account. vmangos refuses the bid with AUCTION_ERR_BID_OWN."
 path = "module/src/auction.rs"
 symbol = "decide_bid"
@@ -105,12 +92,6 @@ symbol = "page_for"
 evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 781–796."
 
 [[known_gaps]]
-description = "When the highest bidder raises a bid or buys out the Auction, LyraCore debits the full new price and mails the previous bid back. vmangos debits only the difference and sends no refund."
-path = "module/src/auction.rs"
-symbol = "apply_decision"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. auction/native.rs bid subtracts accepted.price. auction.rs 1244-1290 creates refund Mail for every nonzero previous bidder. AuctionHouseHandler.cpp 505-535 WorldSession::HandleAuctionPlaceBid branches on the current bidder for both paths."
-
-[[known_gaps]]
 description = "The local bidder list omits a requested Auction after another Character outbids the viewer. vmangos counts and lists the requested refresh IDs before the viewer's current bids."
 path = "module/src/native/auction.rs"
 symbol = "receive"
@@ -121,18 +102,6 @@ description = "When the sold item has a nonzero Random Property, the winner and 
 path = "module/src/auction.rs"
 symbol = "auction_mail_subject"
 evidence = "Static comparison at e5550d70a against vmangos d9173eca. sale_settlement_mail copies item.random_property_id to both drafts and insert_auction_mail passes it to auction_mail_subject. AuctionHouseMgr.cpp 168 and 214 AuctionHouseMgr::SendAuctionWonMail and SendAuctionSuccessfulMail use the literal :0:."
-
-[[known_gaps]]
-description = "At a valid auctioneer a zero price on a nonzero Auction ID returns a database error on the local bid path. vmangos returns AUCTION_ERR_ITEM_NOT_FOUND with ID zero."
-path = "module/src/auction/native.rs"
-symbol = "bid"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 78-82 reject a zero offer as Database and native/auction.rs bid_refusal retains the ID. AuctionHouseHandler.cpp 426-431 WorldSession::HandleAuctionPlaceBid passes nullptr for a zero price."
-
-[[known_gaps]]
-description = "With a standing bid, an affordable positive bid below the starting price returns HigherBid with the leading bidder's details. vmangos returns AUCTION_ERR_BID_INCREMENT with ID zero."
-path = "module/src/auction.rs"
-symbol = "decide_bid"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 845-852 compare against highest_bid before rejecting a low minimum. AuctionHouseHandler.cpp 474-489 WorldSession::HandleAuctionPlaceBid checks startbid before the standing bid."
 
 [[known_gaps]]
 description = "Another player on a different IP address can see a fresh Listing immediately in local Auction searches. vmangos hides the row until an Auction update more than five minutes after posting."
@@ -157,18 +126,6 @@ description = "At the exact expiry time LyraCore refuses a bid even if the Aucti
 path = "module/src/auction.rs"
 symbol = "active_listing"
 evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 808-818 require expires_micros greater than now. AuctionHouseHandler.cpp 446-454 WorldSession::HandleAuctionPlaceBid uses AuctionHouseMgr.h 126-130 GetAuction, a map lookup. AuctionHouseMgr.cpp 623-641 AuctionHouseObject::Update requires curTime strictly greater than expireTime."
-
-[[known_gaps]]
-description = "Listing an otherwise eligible item with a zero starting bid or zero duration returns a database error. vmangos ignores either request."
-path = "module/src/native/auction.rs"
-symbol = "result_two"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. auction.rs prepare_listing at 1711-1720 and duration_multiplier at 240-247 reject the terms. result_two maps InvalidTerms to ErrDatabase. AuctionHouseHandler.cpp 230-233 WorldSession::HandleAuctionSellItem returns without a result."
-
-[[known_gaps]]
-description = "A Listing with a starting bid of 2000000001 copper, no buyout and a small affordable deposit can be posted here. vmangos refuses with AUCTION_ERR_NOT_ENOUGH_MONEY."
-path = "module/src/auction.rs"
-symbol = "prepare_listing"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 1711-1727 and listing_proceeds_are_representable at 277-284 permit this price when proceeds fit u32. AuctionHouseHandler.cpp 235-241 WorldSession::HandleAuctionSellItem caps both prices at 2000000000."
 
 [[known_gaps]]
 description = "An understocked Auction House stays understocked without new sellers. With AHBot.Enable and valid auctionhousebot rows, vmangos periodically posts ownerless stacks toward the configured house count."
@@ -205,3 +162,9 @@ description = "A local Auction sold at expiry generates Mail and notices without
 path = "module/src/auction.rs"
 symbol = "complete_expiry"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1402-1431 settles the sale and closes the Listing. AuctionHouse/AuctionHouseMgr.cpp:640-661 AuctionHouseObject::Update emits Bid through World.cpp:3151-3178 World::LogTransaction when LogsDB.Transactions is enabled."
+
+[[known_gaps]]
+description = "A cross-shard bid above the bidder's balance gets no reply even when the Auction is missing. vmangos reports the missing Auction first."
+path = "module/src/native/realm_auction.rs"
+symbol = "receive"
+evidence = "The World Shard reserves the full offer before forwarding Request::Bid to the Realm Shard for validation. vmangos d9173eca AuctionHouseHandler.cpp 446-454 checks the Auction before the balance at 497-502."

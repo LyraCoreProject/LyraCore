@@ -113,14 +113,14 @@ pub(crate) fn bid(
     house: u32,
     id: u32,
     offer: u32,
-) -> Result<u32, native::BidRefusal> {
+) -> Result<BidAcceptance, native::BidRefusal> {
     let mut market = CtxBidMarket { ctx };
     let request = bid_request(BidOperation::Bid, operation, guid, id, house, offer);
     let auction = market.auction(id);
     let decision = decide_bid(auction, request, market.now_micros());
-    let price = native::accepted_price(decision)?;
+    let accepted = native::accepted_bid(decision)?;
     market.apply_decision(request, auction, decision)?;
-    Ok(price)
+    Ok(accepted)
 }
 
 pub(crate) fn cancellation_cut(
