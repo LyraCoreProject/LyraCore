@@ -49,10 +49,10 @@ function = "blackwing_doors_distinguish_death_from_creation"
 rung = "unit"
 
 [[known_gaps]]
-description = "Blackwing Lair saves seven boss completions. Razorgore still needs the egg phase before a death can unlock his exit. Fight entrances do not close on engagement or reopen on failure."
+description = "Blackwing Lair fight entrances after Razorgore do not close on engagement or reopen on failure. A recreated Lashlayer exit stays open instead of disappearing."
 path = "module/src/instance/blackwing_lair.rs"
 symbol = "creature_died"
-evidence = "vmangos d9173eca boss_razorgore.cpp:159-169 requires DATA_EGG DONE or calls MortPhaseUn. instance_blackwing_lair.cpp:245-282,606-769 distinguishes door creation from encounter transitions. LyraCore handles completion and door creation only, keeping Lashlayer’s recreated door open where the reference deletes it."
+evidence = "vmangos d9173eca boss_razorgore.cpp:159-169 requires DATA_EGG DONE or calls MortPhaseUn. instance_blackwing_lair.cpp:245-282,606-769 distinguishes door creation from encounter transitions. LyraCore handles all eight completions but only Razorgore has engagement and failure door transitions."
 
 [[known_gaps]]
 description = "Dire Maul does not count surviving guards for Gordok Tribute or record the final count when the tribute chest appears."
@@ -85,10 +85,10 @@ symbol = "EncounterBinding"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/molten_core/instance_molten_core.cpp:718-835 UpdateRune and GOHello_go_rune_MC. LyraCore 9b976670f has no Molten Core rune state or Majordomo spawn guard. The generic use path in module/src/gameobject.rs:1791 cannot associate a rune with its boss."
 
 [[known_gaps]]
-description = "Blackwing Lair does not count destroyed eggs toward the Razorgore phase change. On the thirtieth egg vmangos clears Razorgore’s auras, adjusts his maximum health and casts Warming Flames when he uses the egg."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:59 EGGS_COUNT, 790-806 SetData and 980-1027 go_egg_razAI::OnUse. LyraCore 9b976670f has no Blackwing Lair egg counter or handler for the final egg."
+description = "The thirtieth egg enables Razorgore’s defeat, but the possession path does not clear his auras, adjust his maximum health or cast Warming Flames. An unfinished attempt can retain consumed eggs across a server restart."
+path = "module/src/instance/blackwing_lair.rs"
+symbol = "use_egg"
+evidence = "vmangos d9173eca instance_blackwing_lair.cpp:59,790-806,886-909,980-1027 counts every egg use, applies the final effects only for Razorgore and omits the egg count on load. LyraCore counts consumed copies until failure or raid reset."
 
 [[known_gaps]]
 description = "Blackwing Lair does not distinguish the Red Scepter Shard champion from the rest of the raid when evaluating reward conditions. After a failed attempt vmangos instead allows the letter condition for everyone."

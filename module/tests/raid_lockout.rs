@@ -549,8 +549,36 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     let raider = create_character(&shard, "1", "Raider");
     join(&shard, 1, raider);
     group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            "177807", "10", "5972", "0", "469", "10", "21", "30", "0", "0", "120", "0",
+        ],
+    );
+    // The template fixture above already places one egg.
+    let placements: Vec<_> = (1..30)
+        .map(|i| {
+            support::world_placement(
+                lyracore_package_delta::packed_gameobject_spawn_guid(234786 + i),
+                177807,
+                BLACKWING_LAIR,
+                [10.0, 21.0, 30.0],
+                0,
+            )
+        })
+        .collect();
+    support::load_placements(&shard, "insert", &placements);
+    let eggs = |shard: &Standalone, run: u64| -> Vec<u64> {
+        let rows = shard.query_rows(&format!(
+            "SELECT guid, despawned FROM game_gameobject WHERE template_entry = 177807 AND instance_id = {run}"
+        ));
+        rows.iter()
+            .filter(|row| row["despawned"] == "false")
+            .map(|row| number(row, "guid"))
+            .collect()
+    };
     let doors = [176965, 179364, 179365, 179116, 179117, 176966];
-    for entry in doors {
+    for entry in doors.into_iter().chain([176964]) {
         shard.assert_call(
             "debug_spawn_gameobject",
             &[
@@ -606,13 +634,50 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     let (_, other) = standing(&shard, leader);
     assert_ne!(other, run);
 
-    let mut template = TEST_WOLF_ENTRY;
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET entry = 12435 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let attempt = eggs(&shard, run);
+    assert_eq!(attempt.len(), 30);
+    let mut wire = shard.connect_reducers(&[]);
+    for egg in &attempt[..29] {
+        wire.call("debug_use_gameobject", json!([1, egg])).unwrap();
+    }
+    refused(
+        &shard,
+        "debug_use_gameobject",
+        &["1", &attempt[0].to_string()],
+        "no such gameobject",
+    );
+    assert_eq!(eggs(&shard, run).len(), 1);
+    shard.assert_call("debug_spawn_corpse_at_feet", &["1", "12435", "2"]);
+    assert_eq!(done(&shard, run), 0);
+    assert_eq!(states(&shard, run), [0; 6]);
+    let entrance = shard.query_rows(&format!(
+        "SELECT state FROM game_gameobject WHERE template_entry = 176964 AND instance_id = {run}"
+    ));
+    assert_eq!(entrance[0]["state"], "1");
+    let retry = eggs(&shard, run);
+    assert_eq!(retry.len(), 30);
+    for egg in retry {
+        wire.call("debug_use_gameobject", json!([1, egg])).unwrap();
+    }
+    drop(wire);
+    assert!(eggs(&shard, run).is_empty());
+    assert_eq!(eggs(&shard, other).len(), 30);
+    assert_eq!(eggs(&shard, 0).len(), 30);
+    assert_eq!(done(&shard, run), 0);
+    assert_eq!(states(&shard, run), [0; 6]);
+    shard.assert_call("debug_spawn_corpse_at_feet", &["1", "12435", "2"]);
+    assert_eq!(done(&shard, run), 1);
+    assert_eq!(states(&shard, run), [1, 0, 0, 0, 0, 0]);
+
+    let mut template = 12435;
     for (entry, mask, expected) in [
-        (12435, 0, [0; 6]), // A death alone does not prove the eggs were destroyed.
-        (13020, 2, [1, 1, 0, 0, 0, 0]),
-        (12017, 6, [1, 1, 1, 0, 0, 0]),
-        (14020, 70, [1, 1, 1, 0, 1, 0]),
-        (11583, 198, [1, 1, 1, 0, 1, 1]),
+        (13020, 3, [1, 1, 0, 0, 0, 0]),
+        (12017, 7, [1, 1, 1, 0, 0, 0]),
+        (14020, 71, [1, 1, 1, 0, 1, 0]),
+        (11583, 199, [1, 1, 1, 0, 1, 1]),
     ] {
         shard.assert_sql(&format!(
             "UPDATE game_creature_template SET entry = {entry} WHERE entry = {template}"
@@ -634,7 +699,7 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     enter(&shard, 1, TO_BLACKWING_LAIR);
     assert_eq!(standing(&shard, 1), (BLACKWING_LAIR, run));
-    assert_eq!(done(&shard, run), 198);
+    assert_eq!(done(&shard, run), 199);
     assert_eq!(states(&shard, run), [1, 1, 1, 0, 1, 1]);
 
     shard.assert_call("debug_advance_roll_batch", &["20"]);
@@ -647,5 +712,6 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     assert_eq!(map, BLACKWING_LAIR);
     assert_ne!(fresh, run);
     assert_eq!(done(&shard, fresh), 0);
+    assert_eq!(eggs(&shard, fresh).len(), 30);
     assert_eq!(states(&shard, fresh), [0; 6]);
 }

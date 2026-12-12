@@ -68,6 +68,7 @@ pub(crate) fn finish_death_dispatch(
 }
 
 crate::game_hook!(on_aggro, fn creature_ai_on_aggro(ctx, payload) {
+    crate::instance::blackwing_lair::razorgore_combat(ctx, payload.creature_guid, true);
     evaluate_edge(
         ctx,
         EventKind::OnAggro,
@@ -302,6 +303,7 @@ pub(crate) fn eventai_arrived_home(ctx: &ReducerContext, creature_guid: u64, arr
     if arrival.rests {
         crate::creatures::rest::take_back(ctx, creature_guid);
     }
+    crate::instance::blackwing_lair::razorgore_combat(ctx, creature_guid, false);
     blackrock_depths::boss_event(ctx, creature_guid, EncounterSignal::Fail);
     fire_reached_home(ctx, creature_guid);
 }
