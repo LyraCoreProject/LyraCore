@@ -168,6 +168,13 @@ impl<'a> Check<'a> {
         }
     }
 
+    fn object(&mut self, who: Subject) -> Option<&GameObject> {
+        match self.body(who)? {
+            Body::Object(object) => Some(object),
+            _ => None,
+        }
+    }
+
     fn character(&mut self, who: Subject) -> Option<u64> {
         self.unit(who)
             .filter(|unit| unit.is_player())
@@ -399,6 +406,78 @@ impl ConditionFacts for Check<'_> {
             Body::Object(_) => Some(0.389),
             Body::Gone => None,
         }
+    }
+
+    fn object_spawned(&mut self, who: Subject) -> Option<bool> {
+        Some(!self.object(who)?.despawned)
+    }
+
+    fn object_state(&mut self, who: Subject) -> Option<u8> {
+        use crate::gameobject::game_gameobject_template;
+        let ctx = self.ctx;
+        let object = self.object(who)?;
+        let template = ctx
+            .db
+            .game_gameobject_template()
+            .entry()
+            .find(object.template_entry)?;
+        Some(
+            crate::native::object::activation_fields(
+                object.state,
+                template.type_id,
+                template.flags,
+                template.data1,
+                object.respawn_at_micros != 0,
+            )
+            .0,
+        )
+    }
+
+    fn object_loot_state(&mut self, who: Subject) -> Option<u8> {
+        let object = self.object(who)?;
+        if object.despawned {
+            return None;
+        }
+        Some(if object.state == 0 && object.respawn_at_micros == 0 {
+            1
+        } else {
+            2
+        })
+    }
+
+    fn with_object(
+        &mut self,
+        source: Subject,
+        spawn: u32,
+    ) -> Result<Option<Box<Self>>, Unavailable> {
+        let (map, instance, _) = self
+            .place(source)
+            .or_else(|| {
+                self.place(if source == Subject::Target {
+                    Subject::Source
+                } else {
+                    Subject::Target
+                })
+            })
+            .ok_or(Unavailable::Fact(50))?;
+        if instance != 0 {
+            return Err(Unavailable::Fact(50));
+        }
+        let guid = crate::gameobject::gameobject_guid(u64::from(spawn));
+        let Some(object) = self
+            .ctx
+            .db
+            .game_gameobject()
+            .guid()
+            .find(guid)
+            .filter(|o| (o.map_id, o.instance_id) == (map, instance))
+        else {
+            return Ok(None);
+        };
+        let mut check = Box::new(Self::new(self.ctx).target(Party::Object(guid)));
+        check.parties[1] = self.parties[slot(source)];
+        check.bodies[0] = Some(Body::Object(Box::new(object)));
+        Ok(Some(check))
     }
 
     fn moving(&mut self, who: Subject) -> Option<bool> {

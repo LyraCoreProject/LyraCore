@@ -15,6 +15,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "object_checks_require_a_gameobject_and_restore_the_parent_target", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "sight_requires_both_objects_and_movement_follows_the_swapped_target", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "target_distance_subtracts_both_radii_before_truncating_yards", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "quest_available_reads_takeability_for_the_effective_character", rung = "unit" },
@@ -102,8 +103,6 @@ path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 21 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
-
-
 [[known_gaps]]
 description = "Condition type 44 (Reaction) is unsupported by the shared evaluator."
 path = "crates/lyracore-shared/src/condition.rs"
@@ -115,30 +114,6 @@ description = "Condition type 47 (Map event targets) is unsupported by the share
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 34 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 48 (Object is spawned) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 49 (Object loot state) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 50 (GameObject meets condition) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 55 (GameObject state) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
 description = "A GameObject target cannot check for a nearby hostile or friendly player (condition 56, modes 1 and 2). The Module stores no GameObject faction, so these checks remain unavailable even under negation."
@@ -301,3 +276,9 @@ description = "Sight checks for condition 37 use the shared navigation ray witho
 path = "module/src/condition.rs"
 symbol = "line_of_sight"
 evidence = "vmangos d9173eca Conditions.cpp:445-466 and Object.cpp:1754-1774. Snapshot 46417908 uses 2319 for reversed sight and 981 and 268 for movement."
+
+[[known_gaps]]
+description = "Condition 50 cannot look up a copied GameObject by original spawn GUID inside an instance. Condition 49 distinguishes ready and activated objects but lacks separate not-ready and just-deactivated states."
+path = "module/src/condition.rs"
+symbol = "with_object"
+evidence = "vmangos d9173eca Conditions.cpp:554-568. All seven condition 50 rows in World Source 46417908 reference placed objects on map 0 or 1."

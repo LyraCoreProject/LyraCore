@@ -47,6 +47,35 @@ impl ConditionFacts for Facts {
         }
     }
 
+    fn object_spawned(&mut self, who: Subject) -> Option<bool> {
+        Some(self.subject(who)?.spawn_guid == 40135)
+    }
+
+    fn object_state(&mut self, _: Subject) -> Option<u8> {
+        Some(2)
+    }
+    fn object_loot_state(&mut self, _: Subject) -> Option<u8> {
+        Some(1)
+    }
+
+    fn with_object(
+        &mut self,
+        source: Subject,
+        spawn: u32,
+    ) -> Result<Option<Box<Self>>, Unavailable> {
+        Ok((spawn == 40135).then(|| {
+            Box::new(Self {
+                target: Some(SubjectFacts {
+                    kind: ObjectKind::GameObject,
+                    spawn_guid: spawn,
+                    ..SubjectFacts::default()
+                }),
+                source: self.subject(source),
+                ..Self::default()
+            })
+        }))
+    }
+
     fn line_of_sight(&mut self, source: Subject, target: Subject) -> Option<bool> {
         Some(source != target)
     }
@@ -507,4 +536,35 @@ fn sight_requires_both_objects_and_movement_follows_the_swapped_target() {
     facts.source = None;
     assert_eq!(eval(2319, &mut facts, &rows), Ok(false));
     assert_eq!(eval(268, &mut facts, &rows), Ok(false));
+}
+
+#[test]
+fn object_checks_require_a_gameobject_and_restore_the_parent_target() {
+    let mut facts = Facts::default();
+    let mut rows = HashMap::from([
+        (122, row(ConditionKind::from_code(48), 0, 0)),
+        (123, row(ConditionKind::from_code(49), 1, 0)),
+        (192, row(ConditionKind::from_code(55), 2, 0)),
+        (500, row(ConditionKind::ObjectFits, 40135, 122)),
+        (501, row(ConditionKind::ObjectFits, 40134, 122)),
+        (502, row(ConditionKind::ObjectFits, 40135, 123)),
+        (503, row(ConditionKind::ObjectFits, 40135, 192)),
+        (504, row(ConditionKind::ObjectFits, 40135, 504)),
+        (505, row(ConditionKind::IsPlayer, 0, 0)),
+        (506, row(ConditionKind::All, 500, 505)),
+    ]);
+    for id in [500, 502, 503, 506] {
+        assert_eq!(eval(id, &mut facts, &rows), Ok(true));
+    }
+    for id in [122, 123, 192, 501] {
+        assert_eq!(eval(id, &mut facts, &rows), Ok(false));
+    }
+    assert_eq!(eval(504, &mut facts, &rows), Err(Unavailable::Cycle(504)));
+    assert_eq!(
+        validate(504, |id| rows.get(&id).copied()),
+        Err(Unavailable::Cycle(504))
+    );
+    rows.get_mut(&122).unwrap().flags = flag::REVERSE_RESULT;
+    assert_eq!(eval(500, &mut facts, &rows), Ok(false));
+    assert_eq!(eval(122, &mut facts, &rows), Ok(false));
 }
