@@ -1131,11 +1131,10 @@ fn accept_invite_on(
     invites.id().delete(invite.id);
     let joined = plan.apply(ctx);
     if joined.formed {
-        crate::meeting_stone::party_joined(ctx, joined.group_id, invite.inviter_guid, 0)
-            .map_err(GroupOpError::Invariant)?;
+        crate::meeting_stone::party_joined(ctx, joined.group_id, invite.inviter_guid, 0);
     }
-    crate::meeting_stone::party_joined(ctx, joined.group_id, acceptor_guid, class)
-        .map_err(GroupOpError::Invariant)
+    crate::meeting_stone::party_joined(ctx, joined.group_id, acceptor_guid, class);
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1583,7 +1582,7 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
     );
 
     let group = ctx.db.game_group().group_id().find(group_id);
-    let rematch = match leader_after_removal(
+    match leader_after_removal(
         group.as_ref().map_or(GroupKind::Party, group_kind_of),
         &remaining,
         character_guid,
@@ -1638,28 +1637,15 @@ pub(crate) fn remove_member(ctx: &ReducerContext, character_guid: u64, departure
                     leader_changed = true;
                 }
             }
-            crate::meeting_stone::party_left(
-                ctx,
-                crate::meeting_stone::PartyDeparture {
-                    group_id,
-                    character_guid,
-                    departure,
-                    leader_changed,
-                },
-            )
+            crate::meeting_stone::party_left(ctx, group_id, character_guid, leader_changed);
         }
-    };
+    }
     push_list_to_all(ctx, group_id);
     crate::native::health::group_changed(
         ctx,
         std::iter::once(character_guid).chain(remaining.iter().map(|r| r.character_guid)),
     );
     crate::instance::reconcile_instance_removal(ctx, character_guid);
-    if let Some(bucket) = rematch {
-        if let Err(reason) = crate::meeting_stone::match_bucket(ctx, bucket) {
-            spacetimedb::log::error!("meeting stone pass after {character_guid} left: {reason}");
-        }
-    }
 }
 
 fn announce_leader(ctx: &ReducerContext, group_id: u64, leader_guid: u64) {

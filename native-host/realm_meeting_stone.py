@@ -127,11 +127,15 @@ def check(host, worlds, character, received):
     first.send(0x75, b'Stonewarlock\0')
     host.wait_until(lambda: not host.rows(f'SELECT group_id FROM game_group_member WHERE character_guid = {fifth_guid}'), 'second kick did not reach Realm')
     join(first)
-    status(first, 1581, 1)
+    for client, _, _ in players[:4]:
+        status(client, 1581, 1)
     first.send(0x75, b'Stonemage\0')
     kicked = players[2][1]
-    host.wait_until(lambda: seeker(kicked) and seeker(kicked)[0][3] == 0, 'kicked Seeker did not requeue on Realm')
-    assert not host.rows(f'SELECT group_id FROM game_meeting_stone_party WHERE group_id = {group}')
+    status(players[2][0], 0, 5)
+    for client, _, _ in (players[0], players[1], players[3]):
+        status(client, 1581, 2)
+    assert not seeker(kicked)
+    assert host.rows(f'SELECT area_id,team FROM game_meeting_stone_party WHERE group_id = {group}') == [[0, 0]]
     for client, guid, _ in players:
         client.collect()
         client.send(0x293)
