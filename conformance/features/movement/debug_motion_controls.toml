@@ -26,9 +26,3 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "LyraCore fails MSG_MOVE_TOGGLE_LOGGING, MSG_MOVE_TOGGLE_FALL_LOGGING, MSG_MOVE_SET_RUN_SPEED_CHEAT, MSG_MOVE_SET_RUN_BACK_SPEED_CHEAT, MSG_MOVE_SET_WALK_SPEED_CHEAT, MSG_MOVE_SET_SWIM_SPEED_CHEAT, MSG_MOVE_SET_SWIM_BACK_SPEED_CHEAT, MSG_MOVE_SET_ALL_SPEED_CHEAT, MSG_MOVE_SET_TURN_RATE_CHEAT, CMSG_IGNORE_KNOCKBACK_CHEAT with a reducer error from its world decoder, where vmangos ignores them. `unavailable::intercept` does not list them and `ClientOpcodeMessage` has no variant for them, so on a live Realm the Native Host ends the World Session (`native-host/src/mod.rs` `serve`)."
-path = "module/src/native/mod.rs"
-symbol = "receive"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/debug_motion_controls.toml steps move_toggle_logging, move_toggle_fall_logging, move_set_run_speed_cheat, move_set_run_back_speed_cheat, move_set_walk_speed_cheat, move_set_swim_speed_cheat, move_set_swim_back_speed_cheat, move_set_all_speed_cheat, move_set_turn_rate_cheat, ignore_knockback_cheat; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:277 MSG_MOVE_TOGGLE_LOGGING, 281 MSG_MOVE_TOGGLE_FALL_LOGGING, 285 MSG_MOVE_SET_RUN_SPEED_CHEAT, 287 MSG_MOVE_SET_RUN_BACK_SPEED_CHEAT, 289 MSG_MOVE_SET_WALK_SPEED_CHEAT, 291 MSG_MOVE_SET_SWIM_SPEED_CHEAT, 293 MSG_MOVE_SET_SWIM_BACK_SPEED_CHEAT, 295 MSG_MOVE_SET_ALL_SPEED_CHEAT, 296 MSG_MOVE_SET_TURN_RATE_CHEAT, 925 CMSG_IGNORE_KNOCKBACK_CHEAT (no handler); discarded at src/game/Server/WorldSession.cpp:344 WorldSession::QueueBinaryPacket"
