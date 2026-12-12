@@ -34,6 +34,7 @@ const CMSG_GAMEOBJ_USE: u32 = 0x0b1;
 const CMSG_AUTOSTORE_LOOT_ITEM: u32 = 0x108;
 const CMSG_LOOT_MONEY: u32 = 0x15e;
 const CMSG_LOOT_RELEASE: u32 = 0x15f;
+const SMSG_MONSTER_MOVE: u16 = 0x0dd;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x112;
 const SMSG_LOOT_RESPONSE: u16 = 0x160;
 const SMSG_LOOT_RELEASE_RESPONSE: u16 = 0x161;
@@ -926,10 +927,10 @@ fn a_stack_cannot_be_gift_wrapped() {
     let (jerky, slot) = stage.grant(FIXTURE_JERKY);
     stage.connection.drain_packets();
 
-    assert_eq!(
-        stage.wrap(paper_slot, slot),
-        [inventory_failure(STACKABLE_CANT_BE_WRAPPED, jerky)]
-    );
+    let mut replies = stage.wrap(paper_slot, slot);
+    // A nearby creature can move between the packet drain and the wrapping refusal.
+    replies.retain(|(opcode, _)| *opcode != SMSG_MONSTER_MOVE);
+    assert_eq!(replies, [inventory_failure(STACKABLE_CANT_BE_WRAPPED, jerky)]);
 
     assert_eq!(stage.entry_of(jerky), FIXTURE_JERKY.to_string());
     assert_eq!(stage.held(WRAPPING_PAPER), 1);
