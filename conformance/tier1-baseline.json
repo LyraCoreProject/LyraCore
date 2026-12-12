@@ -875,6 +875,71 @@
       "data": []
     },
     {
+      "scenario": "guild_roster",
+      "behavior": "guild_roster",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "5329e92fc2520b8306de1595b60772a1a22ca205b89f7748ccf930782ceb453e",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "character": "lead",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_1"
+          ]
+        }
+      ],
+      "data": [
+        {
+          "rule": "guild_created_day",
+          "character": "one",
+          "checkpoint": "guild_info",
+          "stream": {
+            "kind": "broadcast",
+            "id": "info"
+          },
+          "opcode": 136,
+          "field_path": [
+            "created_day"
+          ]
+        },
+        {
+          "rule": "guild_created_month",
+          "character": "one",
+          "checkpoint": "guild_info",
+          "stream": {
+            "kind": "broadcast",
+            "id": "info"
+          },
+          "opcode": 136,
+          "field_path": [
+            "created_month"
+          ]
+        },
+        {
+          "rule": "guild_created_year",
+          "character": "one",
+          "checkpoint": "guild_info",
+          "stream": {
+            "kind": "broadcast",
+            "id": "info"
+          },
+          "opcode": 136,
+          "field_path": [
+            "created_year"
+          ]
+        }
+      ]
+    },
+    {
       "scenario": "item_controls",
       "behavior": "item_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
