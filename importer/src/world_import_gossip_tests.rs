@@ -260,11 +260,13 @@ fn source_with_scripts(option_scripts: Scripts<'_>, greeting_scripts: Scripts<'_
                 &condition(1, 24, 10, 0, 0),
                 &condition(2, 24, 9, 2, 0),
                 &condition(3, 24, 9, 2, 1),
-                &condition(4, 47, -100, 0, 0),
+                &condition(4, 999, -100, 0, 0),
                 &condition(5, -3, 4, 0, 0),
                 &condition(6, -2, 1, 5, 0),
                 &condition(7, 9, 800, 2, 0),
                 &condition(8, 12, 12, 0, 1),
+                // MapEventTargets needs a nested condition in value2.
+                &condition(9, 47, -100, 0, 0),
             ],
         },
         FixtureTable {
@@ -358,12 +360,14 @@ fn patch_constants_and_unsupported_predicates_keep_boolean_gates() {
     assert_eq!(evaluate(2), Ok(false));
     assert_eq!(evaluate(3), Ok(true));
     for id in [4, 5, 6] {
-        assert_eq!(evaluate(id), Err(Unavailable::Unsupported(47)));
+        assert_eq!(evaluate(id), Err(Unavailable::Unsupported(999)));
     }
     assert_eq!(conditions[&7].kind, ConditionKind::QuestTaken);
     assert_eq!(evaluate(7), Ok(true));
     assert_eq!(conditions[&8].kind, ConditionKind::ActiveGameEvent);
     assert_eq!(evaluate(8), Ok(false));
+    assert_eq!(conditions[&9].kind, ConditionKind::MapEventTargets);
+    assert_eq!(evaluate(9), Err(Unavailable::Operands(47)));
 }
 
 #[test]
@@ -406,7 +410,7 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
         "gossip.option-input",
         "gossip.condition-kind",
     ] {
-        assert!(manifest.contains(code));
+        assert!(manifest.contains(code), "missing {code} in {manifest}");
     }
 }
 
