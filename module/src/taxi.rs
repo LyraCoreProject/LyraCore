@@ -338,7 +338,9 @@ fn interacting_flight_master(
     if player.dead || player.health == 0 {
         return Err(TaxiGateDenied::PlayerDead);
     }
-    if crate::spell::is_action_blocked(ctx, player.guid) {
+    if crate::spell::is_action_blocked(ctx, player.guid)
+        || crate::spell::feigns_death(ctx, player.guid)
+    {
         return Err(TaxiGateDenied::PlayerLostControl);
     }
     let npc = ctx
@@ -398,6 +400,7 @@ fn source_node_in_reach(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ActivationPlayerState {
     has_active_flight: bool,
+    logging_out: bool,
     money: u32,
     mount_display_id: u32,
     form_blocks_mounting: bool,
@@ -409,6 +412,7 @@ impl ActivationPlayerState {
     fn from_world(ctx: &ReducerContext, player: &WorldEntity) -> Self {
         Self {
             has_active_flight: has_active_flight(ctx, player.guid),
+            logging_out: crate::native::logout::pending(ctx, player.guid),
             money: player.money,
             mount_display_id: player.mount_display_id,
             form_blocks_mounting: crate::form::blocks_mounting(ctx, player.guid),
@@ -423,7 +427,7 @@ impl ActivationPlayerState {
         if self.has_active_flight {
             return Err(TaxiGateDenied::Flying);
         }
-        if self.unit_flags & unit_flags::IN_COMBAT != 0 {
+        if self.logging_out || self.unit_flags & unit_flags::IN_COMBAT != 0 {
             return Err(TaxiGateDenied::PlayerBusy);
         }
         if self.unit_flags & unit_flags::REMOVE_CLIENT_CONTROL != 0 {
@@ -1676,6 +1680,10 @@ pub(crate) fn activate_route(
             .collect::<Result<Vec<_>, _>>()?;
         player_state.validate_can_mount()?;
         source_node_in_reach(&player, crate::world::position(ctx, &player), &nodes[0])?;
+
+        // ActivateTaxiPathTo stops combat and trade even if path or fare validation fails.
+        crate::native::combat::cancel_combat(ctx, character_guid);
+        crate::trade::cancel_trade_for(ctx, character_guid);
         let legs = route_legs(ctx, &nodes)?;
         let (source, destination) = (&nodes[0], &nodes[nodes.len() - 1]);
         let mount_display_id = faction_mount_display(player.race(), source);
@@ -1690,7 +1698,6 @@ pub(crate) fn activate_route(
             .map(|leg| crate::reputation::discounted(leg.fare, fare_modifier))
             .collect();
         player_state.activate(&leg_fares, mount_display_id)?;
-        crate::trade::cancel_trade_for(ctx, character_guid);
 
         // vmangos `ClearTaxiDestinations` drops any unfinished route before the new one.
         delete_onward_legs(ctx, character_guid);
@@ -2094,6 +2101,7 @@ mod tests {
         use lyracore_shared::constants::unit_flags;
         let idle = ActivationPlayerState {
             has_active_flight: false,
+            logging_out: false,
             money: 100,
             mount_display_id: 0,
             form_blocks_mounting: false,
@@ -2373,6 +2381,7 @@ mod tests {
     fn activation_state_machine_mutates_success_and_charges_at_most_once() {
         let mut state = ActivationPlayerState {
             has_active_flight: false,
+            logging_out: false,
             money: 100,
             mount_display_id: 0,
             form_blocks_mounting: false,
@@ -2401,6 +2410,7 @@ mod tests {
     fn activation_state_machine_insufficient_funds_has_no_mutation() {
         let mut state = ActivationPlayerState {
             has_active_flight: false,
+            logging_out: false,
             money: 24,
             mount_display_id: 0,
             form_blocks_mounting: false,

@@ -132,7 +132,32 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/taxi_activation.rs"
-function = "a_take_off_ends_stealth_feign_death_and_the_auras_that_mounting_ends"
+function = "a_take_off_ends_stealth_and_the_auras_that_mounting_ends"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "a_flying_character_can_query_node_status_but_cannot_book_again"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "feign_death_blocks_learning_and_booking_but_allows_node_status"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "pending_logout_refuses_a_flight_before_node_validation_until_cancelled"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "not_enough_money_cancels_combat_before_status_3"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taxi_activation.rs"
+function = "taking_off_cancels_a_trade_and_neither_side_opens_one_during_the_flight"
 rung = "durable_module"
 
 [[known_gaps]]
@@ -171,37 +196,7 @@ symbol = "advance_taxi_flight"
 evidence = "taxi_single_hop__late_observer, flight, actor, passenger_zone_flags_delivery, 0x00A9 field_190. The vmangos d9173eca Golden Trace at harness 050b2854 has 11492 ms. The saved Tier 1 run at 5dccd16f8 with local changes has 10300 ms."
 
 [[known_gaps]]
-description = "A Character short of the fare keeps an open trade after a failed taxi booking. vmangos cancels the trade before checking the fare."
-path = "module/src/taxi.rs"
-symbol = "activate_route"
-evidence = "Source reading at d9173eca. Player.cpp Player::ActivateTaxiPathTo calls TradeCancel(true) before comparing money with totalCost. activate_route calls cancel_trade_for only after ActivationPlayerState::activate succeeds."
-
-[[known_gaps]]
 description = "Taxi takeoff does not dismiss an active pet. vmangos removes the pet before sending the successful booking reply."
 path = "module/src/taxi.rs"
 symbol = "activate_route"
 evidence = "Source reading at d9173eca. Player.cpp Player::ActivateTaxiPathTo calls RemovePet(PET_SAVE_REAGENTS) before SendDoFlight. activate_route breaks takeoff Auras and arm_taxi_flight mounts the rider without removing the pet."
-
-[[known_gaps]]
-description = "A Character feigning death can still query available flight nodes in LyraCore. vmangos refuses the interaction before teaching a node or showing the menu."
-path = "module/src/taxi.rs"
-symbol = "interacting_flight_master"
-evidence = "Source reading at d9173eca. TaxiHandler.cpp WorldSession::HandleTaxiQueryAvailableNodes first calls Player.cpp Player::GetNPCIfCanInteractWith. Player::CanInteractWithNPC excludes UNIT_STATE_CAN_NOT_REACT, which includes UNIT_STATE_FEIGN_DEATH in UnitDefines.h. interacting_flight_master checks is_action_blocked, which omits Feign Death."
-
-[[known_gaps]]
-description = "LyraCore refuses CMSG_TAXINODE_STATUS_QUERY during a taxi flight. vmangos replies with the known status when the creature and its nearest node exist on the map, even in flight."
-path = "module/src/native/taxi.rs"
-symbol = "receive"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TaxiHandler.cpp#L35-L60"
-
-[[known_gaps]]
-description = "A Character waiting for logout can still book a flight in LyraCore if the other booking checks pass. vmangos returns ERR_TAXIPLAYERBUSY while logout is pending."
-path = "module/src/taxi.rs"
-symbol = "validate_can_act"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L17834-L17847"
-
-[[known_gaps]]
-description = "A Character short of the fare misses SMSG_CANCEL_COMBAT before the taxi refusal. LyraCore sends it only on success, while vmangos calls CombatStop before checking the fare."
-path = "module/src/native/taxi.rs"
-symbol = "activate"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L17947-L17960"

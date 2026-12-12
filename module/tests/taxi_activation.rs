@@ -21,6 +21,7 @@ const FLIGHT_YARDS: f32 = 6400.0;
 const MISSING_MASTER: u64 = 0xf130_00ff_ffff_ffff;
 const ACTIVATE_TAXI: u32 = 0x1ad;
 const ACTIVATE_TAXI_EXPRESS: u32 = 0x312;
+const CANCEL_COMBAT: u16 = 0x14e;
 const ACTIVATE_TAXI_REPLY: u16 = 0x1ae;
 const TOGGLE_PVP: u32 = 0x253;
 const TAXI_NODE_STATUS_QUERY: u32 = 0x1aa;
@@ -297,11 +298,17 @@ fn column(shard: &Standalone, table: &str, filter: &str, column: &str) -> String
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_flying_character_gets_no_reply_and_no_second_charge() {
+fn a_flying_character_can_query_node_status_but_cannot_book_again() {
     let (shard, mut wire, master) = stage("taxi-activation-flying", 1000);
     assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
     assert_eq!((flights(&shard), money(&shard)), (1, 1000 - FARE));
 
+    let guid = master.parse().unwrap();
+    assert_eq!(
+        node_status_replies(&mut wire, guid),
+        [known_node_status(guid)]
+    );
+    assert!(node_status_replies(&mut wire, MISSING_MASTER).is_empty());
     assert!(replies(&activate(&mut wire, &master)).is_empty());
     assert_eq!((flights(&shard), money(&shard)), (1, 1000 - FARE));
 }
@@ -370,13 +377,12 @@ fn held_spells(shard: &Standalone, spells: &[u32]) -> Vec<u32> {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_take_off_ends_stealth_feign_death_and_the_auras_that_mounting_ends() {
+fn a_take_off_ends_stealth_and_the_auras_that_mounting_ends() {
     let (shard, mut wire, master) = stage("taxi-activation-auras", 1000);
-    // vmangos SPELL_AURA_MOD_STEALTH is 16 and SPELL_AURA_FEIGN_DEATH 66.
+    // vmangos SPELL_AURA_MOD_STEALTH is 16.
     let fixtures = [
         (ENDS_ON_MOUNT, MOUNT_CANCELS, 0),
         (SNEAK, 0, 16),
-        (PLAY_DEAD, 0, 66),
         (OUTLASTS_FLIGHT, 0, 0),
     ];
     for (spell, aura_interrupt, source_aura) in fixtures {
@@ -388,6 +394,60 @@ fn a_take_off_ends_stealth_feign_death_and_the_auras_that_mounting_ends() {
 
     assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
     assert_eq!(held_spells(&shard, &spells), [OUTLASTS_FLIGHT]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn feign_death_blocks_learning_and_booking_but_allows_node_status() {
+    let (shard, mut wire, master) = stage("taxi-feign-death", 1000);
+    let guid = master.parse().unwrap();
+    insert_node_at_master(
+        &shard,
+        guid,
+        (FIRST_VISIT_NODE, FIRST_VISIT_CLIENT_NODE),
+        true,
+        true,
+    );
+    insert_flag_aura(&shard, PLAY_DEAD, 0, 66);
+    shard.assert_call("debug_force_cast", &["1", &PLAY_DEAD.to_string()]);
+
+    assert!(received_packets(&mut wire, TAXI_QUERY_AVAILABLE_NODES, guid).is_empty());
+    assert!(!learned(&shard, FIRST_VISIT_NODE));
+    assert_eq!(
+        node_status_replies(&mut wire, guid),
+        [node_status(guid, false)]
+    );
+    assert!(replies(&activate(&mut wire, &master)).is_empty());
+    assert_eq!(held_spells(&shard, &[PLAY_DEAD]), [PLAY_DEAD]);
+    assert_unchanged(&shard, "feigning death");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn pending_logout_refuses_a_flight_before_node_validation_until_cancelled() {
+    let (shard, mut wire, master) = stage("taxi-logout", 1000);
+    shard.assert_sql("UPDATE game_account SET gm_level = 0 WHERE id = 1");
+    shard.assert_sql("UPDATE game_world_entity SET player_flags = 0 WHERE guid = 1");
+    wire.call("native_world_receive", json!([0x4b, []]))
+        .unwrap();
+    let guid = master.parse().unwrap();
+    assert!(replies(&express(&mut wire, guid, &[SOURCE_CLIENT_NODE])).is_empty());
+    let packets = activate_nodes(
+        &mut wire,
+        guid,
+        SOURCE_CLIENT_NODE,
+        UNCATALOGUED_CLIENT_NODE,
+    );
+    assert_eq!(replies(&packets), [status(7)]);
+    assert!(!packets
+        .iter()
+        .any(|packet| packet.opcode == Some(CANCEL_COMBAT)));
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(7)]);
+    assert_unchanged(&shard, "pending logout");
+
+    wire.call("native_world_receive", json!([0x4e, []]))
+        .unwrap();
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
 }
 
 #[test]
@@ -841,9 +901,16 @@ fn relog(shard: &Standalone, wire: support::ReducerConnection) -> support::Reduc
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn not_enough_money_gets_status_3() {
+fn not_enough_money_cancels_combat_before_status_3() {
     let (shard, mut wire, master) = stage("taxi-activation-fare", FARE - 1);
-    assert_eq!(replies(&activate(&mut wire, &master)), [status(3)]);
+    let packets = activate(&mut wire, &master);
+    let booking: Vec<_> = packets
+        .iter()
+        .filter_map(|packet| packet.opcode)
+        .filter(|&opcode| matches!(opcode, CANCEL_COMBAT | ACTIVATE_TAXI_REPLY))
+        .collect();
+    assert_eq!(booking, [CANCEL_COMBAT, ACTIVATE_TAXI_REPLY]);
+    assert_eq!(replies(&packets), [status(3)]);
     assert_eq!((flights(&shard), money(&shard)), (0, FARE - 1));
 }
 
@@ -1733,7 +1800,7 @@ fn a_route_needs_the_discounted_money_for_every_leg() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn taking_off_cancels_a_trade_and_neither_side_opens_one_during_the_flight() {
     const INITIATE_TRADE: u32 = 0x116;
-    let (shard, mut wire, master) = stage("taxi-trade", 100);
+    let (shard, mut wire, master) = stage("taxi-trade", FARE - 1);
     shard.clear_schedule("game_event_reaper_schedule");
     shard.assert_call(
         "create_character",
@@ -1764,10 +1831,18 @@ fn taking_off_cancels_a_trade_and_neither_side_opens_one_during_the_flight() {
     wire.call("native_world_receive", initiate.clone()).unwrap();
     assert_eq!(sessions(), 1);
 
-    activate(&mut wire, &master);
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(3)]);
     assert_eq!(sessions(), 0);
     assert_eq!(events("1", event_kind::TRADE_CANCELED), 1);
     assert_eq!(events(&trader, event_kind::TRADE_CANCELED), 1);
+
+    shard.assert_call("debug_set_money", &["1", "100"]);
+    wire.call("native_world_receive", initiate.clone()).unwrap();
+    assert_eq!(sessions(), 1);
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
+    assert_eq!(sessions(), 0);
+    assert_eq!(events("1", event_kind::TRADE_CANCELED), 2);
+    assert_eq!(events(&trader, event_kind::TRADE_CANCELED), 2);
 
     wire.call("native_world_receive", initiate).unwrap();
     assert_eq!(events("1", event_kind::TARGET_TO_FAR), 1);

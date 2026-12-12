@@ -222,14 +222,6 @@ fn activate(
         return Ok(());
     };
     let accepted = reply.accepted && reply.result_code == taxi_protocol::ACTIVATE_OK;
-    if accepted {
-        super::send(
-            ctx,
-            connection,
-            ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
-            false,
-        )?;
-    }
     super::send(
         ctx,
         connection,
@@ -263,7 +255,7 @@ pub(super) fn receive(
 ) -> Result<(), Unhandled> {
     let handled: Result<(), Rollback> = match message {
         ClientOpcodeMessage::CMSG_TAXINODE_STATUS_QUERY(c) => {
-            super::actor(ctx, guid)?;
+            super::settled_actor(ctx, guid)?;
             let reply = crate::taxi::taxi_node_status(ctx, guid, c.guid.guid(), 0);
             if reply.accepted {
                 super::send(
