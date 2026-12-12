@@ -493,6 +493,27 @@ Reference Server candidate; Golden Traces belong in the harness. Commit the impl
 capturing a report for current evidence, then commit only the report and its candidates. Dirty
 captures remain unverified.
 
+## Source and Behavior coverage
+
+The [source inventory](reports/source-coverage.md) checks the request list against the pinned
+vmangos dispatcher and indexes literal script registrations, World Source bindings and C++
+file references. The optional TSV lists individual rows for follow-up. A missing name can
+already have a broader Ledger gap. Check the owning Behavior before adding a finding.
+
+The [Behavior matrix](reports/behavior-coverage.md) links to examples of successful and refused
+requests, interactions, state changes, reconnects and multiplayer observations. Unknown cells
+are recording or classification questions. Only a comparison against LyraCore measures parity.
+
+Regenerate after changing the corresponding source pins, Ledger references or recording links.
+Use a clean vmangos checkout at the commit in the inventory and a wire-harness checkout
+containing the pinned Git revision. Both commands read local files.
+
+```bash
+python3 conformance/source_coverage.py --source /path/to/core --vmangos /path/to/mangos.sqlite \
+  --details "$HOME/.cache/lyracore-scratch/source.tsv" > conformance/reports/source-coverage.md
+python3 conformance/behavior_coverage.py --harness /path/to/wire-harness
+```
+
 ## Opcode coverage
 
 The coverage rules are in [Migration and source evidence](#migration-and-source-evidence).
