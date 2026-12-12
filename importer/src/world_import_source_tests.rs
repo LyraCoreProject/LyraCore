@@ -264,8 +264,8 @@ fn globals_source() -> WorldSource {
              INSERT INTO playercreateinfo_action VALUES (2,1,0,6603,0);
              CREATE TABLE playercreateinfo_item (race INTEGER, class INTEGER, itemid INTEGER, amount INTEGER);
              INSERT INTO playercreateinfo_item VALUES (2,1,117,4);
-             CREATE TABLE areatrigger_teleport (id INTEGER, patch INTEGER, name TEXT, required_condition INTEGER, target_map INTEGER, target_position_x REAL, target_position_y REAL, target_position_z REAL, target_orientation REAL, PRIMARY KEY (id, patch));
-             INSERT INTO areatrigger_teleport VALUES (45,0,' Scarlet Monastery ',0,1,3.5,-4.25,5.75,1.5);
+             CREATE TABLE areatrigger_teleport (id INTEGER, patch INTEGER, name TEXT, message TEXT, required_level INTEGER, required_condition INTEGER, target_map INTEGER, target_position_x REAL, target_position_y REAL, target_position_z REAL, target_orientation REAL, PRIMARY KEY (id, patch));
+             INSERT INTO areatrigger_teleport VALUES (45,0,' Scarlet Monastery ','You must be at least level 20 to enter.',20,0,1,3.5,-4.25,5.75,1.5);
              CREATE TABLE areatrigger_tavern (id INTEGER, patch_min INTEGER, PRIMARY KEY (id, patch_min));
              INSERT INTO areatrigger_tavern VALUES (71,0);
              CREATE TABLE faction (id INTEGER, build INTEGER, team INTEGER, PRIMARY KEY (id, build));
@@ -352,6 +352,13 @@ fn areatrigger_teleports_trim_the_name_and_keep_the_target() {
             "game_areatrigger_teleport"
         ),
         "trigger_id=45,target_map=1,x=3.5,y=-4.25,z=5.75,o=1.5,name='Scarlet Monastery',condition_id=0"
+    );
+    assert_eq!(
+        one_row(
+            &build_areatrigger_requirement(&globals_source()).unwrap(),
+            "game_areatrigger_requirement"
+        ),
+        "trigger_id=45,required_level=20,message='You must be at least level 20 to enter.'"
     );
 }
 

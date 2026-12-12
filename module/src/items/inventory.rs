@@ -737,7 +737,7 @@ pub(crate) fn apply_unequip_item(
 const BACKPACK_SLOT_END: u8 = starter_item::BACKPACK_SLOT_0 + 16;
 
 const BAG_SLOT_START: u8 = 19;
-const BAG_SLOT_END_INCL: u8 = 22;
+pub(crate) const BAG_SLOT_END_INCL: u8 = 22;
 
 // The client's 32 keyring slot fields; a level opens only the first of them.
 const KEYRING_SLOT_START: u8 = 81;

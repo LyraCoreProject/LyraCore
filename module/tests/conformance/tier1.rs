@@ -457,6 +457,13 @@ fn seed_felsteed_world(
     seed_statements(shard, super::movement_world::FELSTEED_STATEMENTS)
 }
 
+fn seed_portal_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_movement_world(shard, scenario)?;
+    // The departing orc's worn items are destroyed with it.
+    seed_start_outfits(shard, &BTreeSet::from([2]))?;
+    seed_statements(shard, super::movement_world::PORTAL_STATEMENTS)
+}
+
 fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_race_displays(shard);
     // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
@@ -990,6 +997,8 @@ golden_trace_tests! {
         run_multi_scenario("character_movement", seed_movement_world);
     fn transport_movement_matches_its_golden_trace() =
         run_multi_scenario("transport_movement", seed_movement_world);
+    fn portal_entry_matches_its_golden_trace() =
+        run_multi_scenario("portal_entry", seed_portal_world);
     fn taxi_single_hop_matches_its_golden_trace() =
         run_scenario("taxi_single_hop", seed_taxi_single_hop_world, None);
     fn taxi_chains_matches_its_golden_trace() =

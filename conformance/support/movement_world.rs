@@ -19,3 +19,10 @@ pub const FELSTEED_STATEMENTS: &[&str] = &[
     "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient) VALUES (990002,5784,0,179,0,0,0.0,0,0,0.0,0,0,0,304,14,0,0,false,0.0,0.0),(990003,5784,1,164,60,1,0.0,0,0,0.0,0,0,0,3,6,0,0,false,0.0,0.0),(990004,5784,2,15,0,0,0.0,0,0,0.0,0,0,0,0,0,0,0,false,0.0,0.0)",
     "INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class) VALUES (304,'Fixture creature 304','',2346,1,1,35,0,0,3,0,0,0,1.0,2000,0,2,1,1,0,0,0,0,0,0,0,0)",
 ];
+
+/// AreaTrigger 2230, Ragefire Chasm's entrance, for `portal_entry`.
+pub const PORTAL_STATEMENTS: &[&str] = &[
+    "INSERT INTO game_area_trigger (id,map_id,x,y,z,radius,box_length,box_width,box_height,box_yaw) VALUES (2230,1,1818.4,-4427.26,-10.4478,0.0,21.69,11.83,21.22,0.576)",
+    "INSERT INTO game_areatrigger_teleport (trigger_id,target_map,x,y,z,o,name,condition_id) VALUES (2230,389,0.797643,-8.23429,-15.5288,4.71239,'Ragefire Chasm - Entrance',0)",
+    "INSERT INTO game_areatrigger_requirement (trigger_id,required_level,message) VALUES (2230,8,'You must be at least level 8 to enter.')",
+];

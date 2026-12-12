@@ -2,6 +2,7 @@ use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::{
     opcodes::ServerOpcodeMessage, Map, RaidInfo, RaidInstanceMessage, TransferAbortReason,
     SMSG_INSTANCE_SAVE_CREATED, SMSG_RAID_INSTANCE_INFO, SMSG_RAID_INSTANCE_MESSAGE,
+    SMSG_UPDATE_LAST_INSTANCE,
 };
 use spacetimedb::{ConnectionId, ReducerContext, ScheduleAt};
 
@@ -121,6 +122,30 @@ pub(super) fn raid_info(
         })),
         false,
     )
+}
+
+/// After a far teleport, send lockout ownership before the list of saved maps.
+pub(super) fn saved_instances(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+) -> Result<(), String> {
+    let saves = crate::raid_lockout::raid_info(ctx, guid);
+    // SMSG_UPDATE_INSTANCE_OWNERSHIP, which the protocol crate does not model.
+    let held = u32::from(!saves.is_empty()).to_le_bytes().to_vec();
+    super::send_raw(ctx, connection, 0x032B, held, false);
+    for map in saves
+        .into_iter()
+        .filter_map(|(map_id, ..)| Map::try_from(map_id).ok())
+    {
+        super::send(
+            ctx,
+            connection,
+            ServerOpcodeMessage::SMSG_UPDATE_LAST_INSTANCE(SMSG_UPDATE_LAST_INSTANCE { map }),
+            false,
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
