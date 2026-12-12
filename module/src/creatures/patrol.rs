@@ -86,6 +86,66 @@ pub struct CreatureFormation {
 
 crate::outside_table_catalog!(game_creature_formation);
 
+const FORMATION_MOVE: u32 = 1;
+const EVADE_TOGETHER: u32 = 4;
+
+impl CreatureFormation {
+    pub(crate) fn moves_in_formation(&self) -> bool {
+        self.options & FORMATION_MOVE != 0
+    }
+
+    // CreatureGroup::OnLeaveCombat visits members in guid order, then the original leader.
+    fn evade_recipients(&self, members: impl Iterator<Item = u64>) -> Vec<u64> {
+        if self.options & EVADE_TOGETHER == 0 {
+            return Vec::new();
+        }
+        let mut recipients: Vec<_> = members
+            .filter(|&guid| guid != self.source_guid && guid != self.leader_guid)
+            .collect();
+        recipients.sort_unstable();
+        if self.source_guid != self.leader_guid {
+            recipients.push(self.leader_guid);
+        }
+        recipients
+    }
+}
+
+#[test]
+fn shared_evade_includes_the_original_leader_last_and_never_the_caller() {
+    let mut slot = CreatureFormation {
+        source_guid: 2,
+        leader_guid: 1,
+        distance: 0.0,
+        angle: 0.0,
+        options: 1,
+    };
+    let peers = |slot: &CreatureFormation| slot.evade_recipients([4, 2, 1, 3].into_iter());
+    assert!(slot.moves_in_formation());
+    assert!(peers(&slot).is_empty());
+    slot.options = 4;
+    assert!(!slot.moves_in_formation());
+    assert_eq!(peers(&slot), [3, 4, 1]);
+    slot.source_guid = 1;
+    slot.options = 5;
+    assert!(slot.moves_in_formation());
+    assert_eq!(peers(&slot), [2, 3, 4]);
+}
+
+pub(crate) fn evade_peers(ctx: &ReducerContext, member: &crate::WorldEntity) -> Vec<u64> {
+    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(member.guid) else {
+        return Vec::new();
+    };
+    let groups = ctx.db.game_creature_formation();
+    let Some(slot) = groups.source_guid().find(super::source_of(&spawn)) else {
+        return Vec::new();
+    };
+    let members = groups
+        .by_leader()
+        .filter(slot.leader_guid)
+        .map(|row| row.source_guid);
+    slot.evade_recipients(members)
+}
+
 /// An absent or stationary leader leaves the member waiting in its formation.
 pub(crate) fn formation(
     ctx: &ReducerContext,
@@ -98,7 +158,7 @@ pub(crate) fn formation(
         .game_creature_formation()
         .source_guid()
         .find(super::source_of(&spawn))
-        .filter(|slot| slot.source_guid != slot.leader_guid && slot.options & 1 != 0)?;
+        .filter(|slot| slot.source_guid != slot.leader_guid && slot.moves_in_formation())?;
     let leader = living_peer(ctx, member, slot.leader_guid);
     Some((slot, leader))
 }

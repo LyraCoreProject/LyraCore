@@ -92,6 +92,30 @@ fn leash_pass(ctx: &ReducerContext) {
 }
 
 pub(crate) fn evade(ctx: &ReducerContext, creature: u64) {
+    // The leash and threat passes choose evaders in batches. An earlier
+    // member may already have reset this creature and cleared its fight.
+    if !is_engaged(ctx, creature) {
+        return;
+    }
+    if let Some(member) = ctx.db.game_world_entity().guid().find(creature) {
+        evade_group_peers(ctx, &member);
+    }
+    evade_one(ctx, creature);
+}
+
+pub(crate) fn evade_group_peers(ctx: &ReducerContext, member: &WorldEntity) {
+    use crate::creatures::patrol::{evade_peers, living_peer};
+
+    // Like CreatureGroup::OnLeaveCombat, enter each peer's evade mode
+    // directly. It must not broadcast the same group event again.
+    for source in evade_peers(ctx, member) {
+        if let Some(guid) = living_peer(ctx, member, source) {
+            evade_one(ctx, guid);
+        }
+    }
+}
+
+fn evade_one(ctx: &ReducerContext, creature: u64) {
     stop_casting_for_evade(ctx, creature);
     disengage(ctx, creature);
     let arrival = crate::creatures::eventai_on_evade(ctx, creature);

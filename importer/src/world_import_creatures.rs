@@ -1534,6 +1534,7 @@ fn formations(
     findings: &mut Findings,
 ) -> Result<TableLoad> {
     const FORMATION_MOVE: u32 = 1;
+    const EVADE_TOGETHER: u32 = 4;
     const INFORM_LEADER: u32 = 0x40;
     const INFORM_MEMBERS: u32 = 0x80;
     let retained: HashMap<_, _> = spawns.iter().map(|s| (s.0, (s.1, s.8))).collect();
@@ -1573,8 +1574,8 @@ fn formations(
             continue;
         }
         // CreatureGroup::AddMember accumulates options across the whole group.
-        *options.entry(leader_guid).or_default() |=
-            row.number::<u32>("flags")? & (FORMATION_MOVE | INFORM_LEADER | INFORM_MEMBERS);
+        *options.entry(leader_guid).or_default() |= row.number::<u32>("flags")?
+            & (FORMATION_MOVE | EVADE_TOGETHER | INFORM_LEADER | INFORM_MEMBERS);
         register(world_guid(entry, member), distance, angle);
     }
     let rows = members
@@ -1829,7 +1830,7 @@ pub(crate) mod tests {
                 match leader {
                     1 => 1,
                     5 => 0xc0,
-                    _ => 0,
+                    _ => 4,
                 }
             );
         }

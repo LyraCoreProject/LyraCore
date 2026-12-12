@@ -6,6 +6,7 @@ use spacetimedb::{table, Table};
 use super::mobility::game_creature_ai_summon_origin;
 use super::{EventAiRequest, EventCondition, EventContext, EventKind};
 use crate::creatures::cycle::{formation_slot, Home, Point};
+use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::tick::CreaturePathPoint;
 use crate::encounter::{blackrock_depths, EncounterSignal};
 use crate::{
@@ -97,9 +98,12 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         return;
     }
     reset_creature_lifecycle(ctx, payload.guid);
-    // Creature::LoadFromDB sets the initial state. OnSpawn scripts may change it.
+    // Creature::LoadFromDB and AddToWorld set the initial state before OnSpawn scripts.
     if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
-        if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0 {
+        if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0
+            || ctx.db.game_creature_formation().source_guid().find(crate::creatures::source_of(&spawn))
+                .is_some_and(|slot| slot.moves_in_formation())
+        {
             let mut state = super::mobility::initial_state(payload.guid, spawn.life_seq);
             state.active_object = true;
             ctx.db.game_creature_ai_state().insert(state);
@@ -136,7 +140,7 @@ crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, paylo
 
 // CreatureGroup::OnMemberDied addresses the original leader before the other members.
 fn notify_group_death(ctx: &ReducerContext, victim: u64, entry: u32) {
-    use crate::creatures::patrol::{game_creature_formation, living_peer};
+    use crate::creatures::patrol::living_peer;
 
     let Some(spawn) = ctx.db.game_creature_spawn().guid().find(victim) else {
         return;
@@ -482,6 +486,7 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
     if creature.dead || !runs_eventai(ctx, creature) {
         return;
     }
+    crate::combat::swing::evade_group_peers(ctx, creature);
     let rests = creature.has_trait(lyracore_shared::constants::creature_traits::RESTS)
         && ctx
             .db

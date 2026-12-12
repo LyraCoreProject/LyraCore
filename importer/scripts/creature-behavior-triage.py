@@ -249,7 +249,9 @@ class World:
         self.quests = latest(connection, 'quest_template', 'entry')
         # A spawn picks one of up to five entries, so its guid belongs to each of them.
         self.entries_of_guid = defaultdict(set)
+        spawn_maps = {}
         for row in connection.execute('SELECT * FROM creature WHERE patch_min <= ? AND ? <= patch_max AND (spawn_flags & 2) = 0', (PATCH, PATCH)):
+            spawn_maps[row['guid']] = row['map']
             for column in ('id', 'id2', 'id3', 'id4', 'id5'):
                 if row[column]:
                     self.entries_of_guid[row['guid']].add(row[column])
@@ -299,10 +301,22 @@ class World:
             for entry in self.entries_of_guid.get(guid, ()):
                 self.addons[entry].append(row)
         self.groups = defaultdict(list)
-        for row in connection.execute('SELECT * FROM creature_groups'):
-            for guid in {row['leader_guid'], row['member_guid']}:
+        group_rows = list(connection.execute('SELECT * FROM creature_groups'))
+        leaders = {
+            row['leader_guid'] for row in group_rows
+            if row['leader_guid'] != row['member_guid'] and row['leader_guid'] in spawn_maps
+            and spawn_maps[row['leader_guid']] == spawn_maps.get(row['member_guid'])
+        }
+        for row in group_rows:
+            leader, member = row['leader_guid'], row['member_guid']
+            # Match formations() and CreatureGroup::AddMember. A self row
+            # contributes no options, even when the leader is retained.
+            if leader == member and leader in leaders:
+                continue
+            retained = leader in leaders and spawn_maps[leader] == spawn_maps.get(member)
+            for guid in {leader, member}:
                 for entry in self.entries_of_guid.get(guid, ()):
-                    self.groups[entry].append((row['leader_guid'], row['flags']))
+                    self.groups[entry].append((leader, row['flags'], retained))
         self.actions = self._actions()
 
     def rule(self, rule):
@@ -580,9 +594,10 @@ def references_for(world, entry, kind):
     for table, key, flag in world.linking.get(entry, []):
         if flag & LINKING_KINDS.get(kind, 0):
             unread.append((table, f'{table} {key} flag {flag:#x}'))
-    for leader, flags in world.groups.get(entry, []):
+    for leader, flags, retained in world.groups.get(entry, []):
         if flags & GROUP_KINDS.get(kind, 0):
-            unread.append(('creature_groups', f'creature_groups leader {leader} flags {flags:#x}'))
+            bucket = read if retained and kind == 'movement or combat controls' else unread
+            bucket.append(('creature_groups', f'creature_groups leader {leader} flags {flags:#x}'))
     if kind == 'flee or help':
         if template['static_flags1'] & STATIC_FLAG_CALLS_GUARDS:
             unread.append(('static flag CALLS_GUARDS', f'creature_template {entry} static_flags1'))
@@ -729,11 +744,11 @@ def write_triage(rows):
         'TotemAI, CritterAI or PetAI, is bucket 2 for every kind. Otherwise a kind is bucket 1 when an',
         'EventAI rule that does it is refused, or when a source LyraCore does not read does it:',
         '`spell_scripts`, `creature_spells_scripts`, `creature_linking`,',
-        '`creature_linking_template`, `creature_groups`, script commands 24 and 55, a spawn\'s own display',
+        '`creature_linking_template`, group assistance or unretained groups, script commands 24 and 55, a spawn\'s own display',
         'or equipment, static flag CALLS_GUARDS or extra flag CAN_ASSIST. It is bucket 0 when only a',
         'source LyraCore compiles does it: an EventAI rule the importer compiles, a script table LyraCore',
         'starts, the creature\'s Spell List (a main ranged spell for movement or combat controls, a summon',
-        'spell for summons), or its rest state. A compiled rule also does the side effects of its commands',
+        'spell for summons), formation movement, shared evade or its rest state. A compiled rule also does the side effects of its commands',
         '(a flee sends its flee text, a cast of a summon spell summons). A main ranged spell counts only',
         'when classic-db EventAI controlled nothing but combat movement and ranged mode, and the flee text',
         'only when classic-db said nothing else, by classic-db ACID at `cd0c426a`. The refusals come from',

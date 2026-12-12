@@ -156,6 +156,15 @@ class EventAiRules(unittest.TestCase):
         refused = ('quest_end_scripts', None, 'generic_scripts', 9467, 15, None)
         self.assertEqual(self.bucket(refused)[:2], (1, ['generic_scripts the importer refuses']))
 
+    def test_retained_group_movement_and_evade_do_not_imply_group_assistance(self):
+        self.world.actions = {}
+        for flags in (1, 4, 15):
+            self.world.groups = {3: [(5, flags, True)]}
+            self.assertEqual(triage.references_for(self.world, 3, 'movement or combat controls')[0], 0)
+        self.assertEqual(triage.references_for(self.world, 3, 'flee or help')[0], 1)
+        self.world.groups = {3: [(5, 4, False)]}
+        self.assertEqual(triage.references_for(self.world, 3, 'movement or combat controls')[0], 1)
+
     def test_a_health_rule_follows_the_manifest(self):
         self.world.actions = {}
         self.world.events = {3: [{'id': 201, 'event_type': 2, 'event_inverse_phase_mask': 0}]}
