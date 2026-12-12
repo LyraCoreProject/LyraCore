@@ -10,6 +10,7 @@ scenarios = ["inn_rest_kill"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/kill_xp.rs", function = "a_kill_spends_capped_rest_and_advances_the_saved_inn_timer", rung = "durable_module" },
     { path = "module/src/xp.rs", function = "a_kill_cannot_refill_spent_rest_from_hours_at_the_cap", rung = "unit" },
 ]
 

@@ -342,7 +342,7 @@ pub(super) fn request(
             target_name = successor;
             (
                 GuildOp::SetLeader {
-                    target_guid: named_member(ctx, guid, &target_name),
+                    target_guid: find_member(ctx, guid, |name| name == target_name),
                 },
                 Reply::Membership,
             )
@@ -485,16 +485,20 @@ fn refused(
 }
 
 fn named_member(ctx: &ReducerContext, actor: u64, name: &str) -> u64 {
+    let key = name.to_lowercase();
+    find_member(ctx, actor, |candidate| candidate.to_lowercase() == key)
+}
+
+fn find_member(ctx: &ReducerContext, actor: u64, matches: impl Fn(&str) -> bool) -> u64 {
     let Some(member) = guild::member(ctx, actor) else {
         return 0;
     };
-    let key = name.to_lowercase();
     let mut found = ctx
         .db
         .game_guild_member()
         .by_guild()
         .filter(member.guild_id)
-        .filter(|member| member.name.to_lowercase() == key);
+        .filter(|member| matches(&member.name));
     match (found.next(), found.next()) {
         (Some(member), None) => member.character_guid,
         _ => 0,
@@ -861,6 +865,7 @@ mod tests {
         assert_eq!(player_name("bOB").as_deref(), Some("Bob"));
         assert_eq!(player_name("ßÉTA").as_deref(), Some("ẞéta"));
         assert_eq!(player_name("ёЖ").as_deref(), Some("Ёж"));
+        assert_eq!(player_name("Ken").as_deref(), Some("Ken"));
         assert_eq!(player_name(""), None);
         assert!(player_name(&"é".repeat(15)).is_some());
         assert_eq!(player_name(&"é".repeat(16)), None);

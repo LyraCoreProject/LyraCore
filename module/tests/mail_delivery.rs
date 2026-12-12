@@ -227,6 +227,12 @@ fn only_the_recipient_can_return_a_delivered_item_again() {
         .success());
     shard.assert_call("realm_mail_return", &[&actor(&sender), &back["id"], "true"]);
     let again = letter(&shard, &recipient, "Again");
+    assert_ne!(sent["id"], back["id"]);
+    assert_ne!(back["id"], again["id"]);
+    assert!(!shard
+        .call("realm_mail_delete", &[&actor(&recipient), &sent["id"]])
+        .status
+        .success());
     assert_eq!(again["sender_guid"], sender);
     assert_eq!(again["check_flags"], "2");
     assert_eq!(again["item_entry"], BLADE);

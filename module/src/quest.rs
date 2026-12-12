@@ -686,6 +686,12 @@ pub(crate) fn quest_collects(ctx: &ReducerContext, quest_entry: u32, entry: u32)
 }
 
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
+    // A shared timer can reach zero before the next quest timer pass.
+    if cq.deadline_micros > 0
+        && cq.deadline_micros <= crate::time::now(ctx).to_micros_since_unix_epoch()
+    {
+        return false;
+    }
     if !holds_required_money(ctx, cq) {
         return false;
     }

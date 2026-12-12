@@ -18,6 +18,18 @@ symbol = "WorldSession::HandleInspectOpcode"
 [real_client]
 status = "unverified"
 
+[[known_gaps]]
+description = "LyraCore refuses inspection across maps or instances even when the two Characters have matching coordinates. vmangos can answer in that case."
+path = "module/src/inspect.rs"
+symbol = "apply_inspect"
+evidence = "At a0cd25fab, apply_inspect requires the same map and instance. vmangos d9173eca MiscHandler.cpp:945–958 looks up a player globally via ObjectMgr.h:635. Object.cpp:1658 compares coordinates and :3753 rules out an attack across maps."
+
+[[known_gaps]]
+description = "Inspection can refuse an otherwise attackable opponent during a cinematic or the brief protection after Vanish. vmangos treats the opponent as untargetable in those cases."
+path = "module/src/inspect.rs"
+symbol = "apply_inspect"
+evidence = "At a0cd25fab, apply_inspect checks neither state and native/environment.rs:20 only sends the cinematic packet. vmangos d9173eca Unit.cpp:6133–6141 checks cinematic state and detection. Player.cpp:6055 starts the cinematic and SpellEffects.cpp:4610 grants one second without detection when no guard is involved."
+
 [[tests]]
 path = "module/src/inspect.rs"
 function = "inspection_requires_an_in_range_player_the_inspector_cannot_attack"

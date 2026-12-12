@@ -3523,7 +3523,7 @@ fn check_ranged_weapon(
             format!("spell {spell_id} needs a ranged weapon (caster {caster_guid})"),
         )),
         Some((_, _, _, launcher @ (ws::BOW | ws::GUN | ws::CROSSBOW))) => {
-            // CheckCast tests the selected template before compatibility and stack count.
+            // CheckItems tests the selected template before compatibility and stack count.
             if spell.attributes & SPELL_ATTR_NEED_EXOTIC_AMMO != 0 {
                 let chosen = crate::client_state::ammo(ctx, caster_guid);
                 if chosen != 0

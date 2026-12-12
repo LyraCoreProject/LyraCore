@@ -443,6 +443,17 @@ fn a_transfer_keeps_a_gift_in_the_inbox_wrapped() {
         .shard
         .query_rows("SELECT expires FROM game_mail_read_deadline");
     assert_eq!(deadline.len(), 1);
+    let timer = || {
+        source.shard.query_rows(&format!(
+            "SELECT scheduled_id, scheduled_at FROM game_mail_timer WHERE mail_id = {sent}"
+        ))
+    };
+    let armed = timer();
+    assert_eq!(armed.len(), 1);
+    source
+        .shard
+        .assert_call("realm_mail_mark_read", &[&actor(&source.other), &sent]);
+    assert_eq!(timer(), armed, "a repeat read keeps the original timer");
     source.shard.assert_call(
         "begin_transfer",
         &[

@@ -27,6 +27,7 @@ tests = [
     { path = "module/src/creatures/pet_care.rs", function = "late_care_takes_one_tick_and_restarts_the_full_interval", rung = "unit" },
     { path = "module/src/creatures/pet_care.rs", function = "happiness_loss_depends_on_loyalty_and_increases_by_half_in_combat", rung = "unit" },
     { path = "module/tests/hunter_pet.rs", function = "battleground_death_keeps_happiness_but_still_marks_the_pet_dead", rung = "durable_module" },
+    { path = "module/tests/hunter_pet.rs", function = "pet_care_rearms_after_each_happiness_loss", rung = "durable_module" },
     { path = "module/tests/hunter_pet.rs", function = "a_dead_pet_answers_neither_call_pet_nor_world_entry", rung = "durable_module" },
 ]
 

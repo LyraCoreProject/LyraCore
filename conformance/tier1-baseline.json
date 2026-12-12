@@ -1458,38 +1458,6 @@
         },
         {
           "rule": "missing_packet",
-          "character": "fellow",
-          "checkpoint": "join",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_190"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "character": "fellow",
-          "checkpoint": "join",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_35"
-          ]
-        },
-        {
-          "rule": "missing_packet",
           "character": "sharer",
           "checkpoint": "join",
           "stream": {
@@ -1498,38 +1466,6 @@
           },
           "opcode": 125,
           "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "character": "sharer",
-          "checkpoint": "join",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_190"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "character": "sharer",
-          "checkpoint": "join",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_35"
-          ]
         }
       ],
       "data": [

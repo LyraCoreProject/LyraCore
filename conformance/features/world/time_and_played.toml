@@ -26,3 +26,9 @@ description = "LyraCore lacks the optional consecutive-play warnings and flag tr
 path = "module/src/character.rs"
 symbol = "played_total_now"
 evidence = "vmangos d9173eca src/game/World.cpp:632 defaults LimitPlayTime to false. Server/WorldSession.cpp:516-518 checks in-world sessions. CheckPlayedTimeLimit at 377-420 advances the warning state using Server/WorldSession.h:139-142 thresholds and sends SMSG_PLAY_TIME_WARNING. LyraCore c16fa4b8f character.rs:762-775 accrues Character time and native/world.rs:696-705 answers played-time queries without consecutive session thresholds or warnings."
+
+[[known_gaps]]
+description = "A played-time query just after a second boundary can count the new second before vmangos updates the Character’s counters."
+path = "module/src/character.rs"
+symbol = "played_total_now"
+evidence = "At 43f223930, played_total_now samples the clock on request. vmangos d9173eca Opcodes.cpp:545 dispatches CMSG_PLAYED_TIME on the map. Map.cpp:953–977 processes sessions before UpdatePlayers. MiscHandler.cpp:935–940 reads the counters that Player.cpp:1266–1275 advances."

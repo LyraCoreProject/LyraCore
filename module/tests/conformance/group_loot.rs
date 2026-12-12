@@ -18,6 +18,7 @@ const CMSG_LOOT: u32 = 0x15d;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x112;
 const SMSG_LOOT_ROLL_WON: u16 = 0x29f;
 const SMSG_LOOT_ROLL: u16 = 0x2a2;
+const SMSG_MONSTER_MOVE: u16 = 0x0dd;
 const SMSG_LOOT_RESPONSE: u16 = 0x160;
 const SMSG_LOOT_REMOVED: u16 = 0x162;
 const SMSG_LOOT_MASTER_LIST: u16 = 0x2a4;
@@ -687,11 +688,13 @@ fn a_character_who_left_the_kill_group_cannot_loot_the_corpse_but_skins_it_once_
     );
     uninvite(&mut stage.connection, second);
 
-    let refused = request(
+    let mut refused = request(
         &mut second_connection,
         CMSG_LOOT,
         stage.corpse.to_le_bytes().into(),
     );
+    // A nearby creature can move while the second connection waits for the refusal.
+    refused.retain(|(opcode, _)| *opcode != SMSG_MONSTER_MOVE);
     assert_loot_error(&refused, stage.corpse, LOOT_ERROR_DIDNT_KILL);
 
     stage.shard.assert_sql(&format!(

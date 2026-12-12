@@ -840,7 +840,6 @@ pub(crate) fn apply_set_faction_at_war(
     let mut declared = flags;
     let standing = row.as_ref().map_or(state.base, |row| row.standing);
     declare_war(&mut declared, standing.saturating_sub(state.base));
-    // vmangos ignores the request for a hidden faction, under peace forced or unchanged.
     if flags & (HIDDEN | INVISIBLE_FORCED) != 0
         || (flags & AT_WAR != 0) == at_war
         || (at_war && declared & AT_WAR == 0)
