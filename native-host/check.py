@@ -5123,13 +5123,21 @@ def check_progression(host):
     assert host.rows(f'SELECT at_war FROM game_player_reputation WHERE character_guid = {guid} AND faction_id = 5090901') == [[True]]
     client.send(0x318, struct.pack('<i', 62))
     assert values(client.collect(), guid)[1261] == 62
-    client.send(0x318, struct.pack('<i', 64))
-    refused = client.collect()
-    assert any(opcode == 0x96 for opcode, _ in refused)
-    assert 1261 not in values(refused, guid)
-    assert host.rows(f'SELECT watched_faction_index FROM game_character WHERE guid = {guid}') == [[62]]
+    for index in (64, -2):
+        client.send(0x318, struct.pack('<i', index))
+        watched = client.collect()
+        assert not any(opcode == 0x96 for opcode, _ in watched)
+        assert values(watched, guid)[1261] == (index & 0xffffffff)
+        assert host.rows(f'SELECT watched_faction_index FROM game_character WHERE guid = {guid}') == [[index]]
     client.send(0x125, struct.pack('<IB', 0xffffffff, 1))
-    assert any(opcode == 0x96 for opcode, _ in client.collect())
+    assert not any(opcode == 0x96 for opcode, _ in client.collect())
+    flags = host.rows(f'SELECT unit_flags FROM game_world_entity WHERE guid = {guid}')[0][0]
+    host.sql(f'UPDATE game_world_entity SET unit_flags = {flags | 0x80000} WHERE guid = {guid}')
+    client.send(0x125, struct.pack('<IB', 0xffffffff, 1))
+    client.send(0x125, struct.pack('<IB', 62, 0))
+    assert not any(opcode == 0x96 for opcode, _ in client.collect())
+    assert host.rows(f'SELECT at_war FROM game_player_reputation WHERE character_guid = {guid} AND faction_id = 5090901') == [[True]]
+    host.sql(f'UPDATE game_world_entity SET unit_flags = {flags} WHERE guid = {guid}')
     assert not any(opcode in (0x124, 0x96) for opcode, _ in peer.collect())
     host.call('debug_set_level', [guid, 10])
     host.sql("INSERT INTO game_talent_tab (tab_id,name,class_mask,race_mask,order_index) VALUES (5090901,'Native talent',1,0,0)")
@@ -5344,7 +5352,9 @@ def check_taxi(host):
     assert (0x96, struct.pack('<BIQI', 7, 0, peer_guid, len(flying_message)) + flying_message + b'\0') in flight_chat
     assert (0x96, struct.pack('<BIQI', 6, 0, guid, len(flying_message)) + flying_message + b'\0') in peer.collect()
     client.send(0x95, struct.pack('<II', 0, 7) + b'Speech while flying\0')
+    client.send(0x318, struct.pack('<i', 19))
     flight_speech = client.collect()
+    assert values(flight_speech, guid)[1261] == 19
     assert not any(opcode == 0x96 for opcode, _ in flight_speech)
     assert not any(opcode == 0x96 for opcode, _ in peer.collect())
     client.send(0x1ad, struct.pack('<QII', flight_master + 1_000_000, 253, 254))
