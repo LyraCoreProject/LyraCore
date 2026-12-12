@@ -270,6 +270,173 @@ def combat_timer_evidence(connection, trace):
     return script_cast_evidence(connection, trace, 'eventai_timer_cat', 2038, 0, 7482, 5759)
 
 
+def unit_field(values, index):
+    return values.get(f'field_{index}', {}).get('value', 0)
+
+
+def cast_hit(packet, caster, spell, target):
+    return (packet['opcode'] == 306 and field(packet, 'caster') == caster
+            and field(packet, 'spell') == spell
+            and field(packet, 'hits') == [{'type': 'guid', 'value': target}])
+
+
+def event_commands(connection, trace):
+    """Yield event type, command, event ID, script ID and row ID for both breadth measures."""
+    if not golden(trace):
+        return
+    scripts = {
+        'creature_script_behavior': (22, 0, wave_evidence),
+        'eventai_ooc_talk': (1, 0, idle_talk_evidence),
+        'eventai_aggro_talk': (4, 0, aggro_talk_evidence),
+        'eventai_hp_rejuvenation': (2, 15, hp_evidence),
+        'eventai_range_corruption': (9, 15, range_evidence),
+        'eventai_timer_cat': (0, 15, combat_timer_evidence),
+    }
+    scenario = trace['header']['scenario']
+    if scenario in scripts:
+        kind, command, evidence = scripts[scenario]
+        match = evidence(connection, trace)
+        if match:
+            yield kind, command, *match
+        return
+
+    header = trace['header']
+    player = header.get('character_guid')
+    if not player or header.get('behavior') != 'creature_script_behavior':
+        return
+    entries = {
+        'eventai_spawn_dorius': 8284,
+        'eventai_emote_taruc': 14859,
+        'eventai_spawn_zumrah': 7271,
+        'eventai_hit_gelk': 12239,
+        'eventai_root_dispel': 9376,
+        'eventai_flee_zalazane': 3205,
+    }
+    entry = entries.get(scenario)
+    if not entry:
+        return
+    units = dict(opening_units(trace))
+    subjects = [guid for guid in units if fixture_entry(guid, entry)]
+    if len(subjects) != 1 or player not in units:
+        return
+    subject, = subjects
+    initial = units[subject]['values']['value']
+    if unit_field(initial, 3) != entry or unit_field(initial, 22) <= 0:
+        return
+
+    def match(kind, command, first, second, arg, arg2=0, arg3=0):
+        rows = connection.execute('''
+            SELECT e.id, s.id, s.rowid
+            FROM creature_ai_events e JOIN creature_ai_scripts s ON s.id=e.action1_script
+            WHERE e.creature_id=? AND e.event_type=? AND e.event_param1=? AND e.event_param2=?
+              AND e.condition_id=0 AND e.event_inverse_phase_mask=0 AND e.event_chance=100
+              AND e.action2_script=0 AND e.action3_script=0
+              AND s.command=? AND s.datalong=? AND s.datalong2=? AND s.datalong3=? AND s.target_type=0
+              AND s.delay=0 AND s.condition_id=0 AND s.data_flags=0
+              AND s.dataint=0 AND s.dataint2=0 AND s.dataint3=0 AND s.dataint4=0
+        ''', (entry, kind, first, second, command, arg, arg2, arg3)).fetchall()
+        if len(rows) == 1:
+            yield kind, command, *rows[0]
+
+    if entry == 8284:
+        # UNIT_FIELD_BYTES_1 low byte. The two immunity flags also exist on
+        # the template, so they cannot establish that command 4 ran.
+        if unit_field(initial, 138) & 255 == 7:
+            yield from match(11, 28, 0, 0, 7)
+        return
+
+    if entry == 14859:
+        if any(p['checkpoint'] == 'idle' and p['opcode'] == 259
+               and field(p, 'guid') == subject and field(p, 'emote') == 7
+               for p in trace['packets']):
+            yield from match(1, 1, 8000, 9000, 7)
+        return
+
+    if entry == 7271:
+        flags = connection.execute('''
+            SELECT static_flags1 FROM creature_template
+            WHERE entry=7271 AND patch<=10 AND ai_name='EventAI'
+            ORDER BY patch DESC LIMIT 1
+        ''').fetchone()
+        if flags and not flags[0] & 0x20 and unit_field(initial, 46) & 0x100:
+            yield from match(11, 4, 0, 0, 46, 256, 1)
+        return
+
+    if entry == 3205:
+        # Creature::DoFlee emits broadcast text 1150. A monster emote has
+        # a sender name but no sender GUID, so also require the targeted hit.
+        source = connection.execute('''
+            SELECT c.name, b.male_text FROM creature_template c
+            JOIN broadcast_text b ON b.entry=1150
+            WHERE c.entry=? AND c.patch<=10 ORDER BY c.patch DESC LIMIT 1
+        ''', (entry,)).fetchone()
+        if not source or unit_field(initial, 22) != 100 or unit_field(initial, 28) != 100:
+            return
+        name, text = source
+        hit = damage = low = emote = False
+        for p in trace['packets']:
+            if p['checkpoint'] != 'pull':
+                continue
+            hit |= cast_hit(p, player, 19136, subject)
+            if not hit:
+                continue
+            if p['opcode'] == 592:
+                damage |= (field(p, 'caster') == player and field(p, 'target') == subject
+                           and field(p, 'spell') == 19136 and field(p, 'damage') == 165)
+            if damage and p['opcode'] == 169:
+                for obj in field(p, 'objects') or ():
+                    unit = obj['value']
+                    if unit.get('guid', {}).get('value') == subject:
+                        health = unit_field(unit.get('values', {}).get('value', {}), 22)
+                        low |= 0 < health <= 15
+            if low and p['opcode'] == 150:
+                emote |= (field(p, 'kind') == 13 and field(p, 'target') == player
+                          and field(p, 'name') == sha256(name.encode()).hexdigest()
+                          and field(p, 'text') == sha256(text.encode()).hexdigest())
+        if low and emote:
+            yield from match(2, 47, 15, 0, 0)
+        return
+
+    if entry == 9376:
+        # Spell 14247 is a dummy effect. Require a prior self-cast and
+        # installation of 13913, then an explicit clear of that same slot.
+        applied = active = hit = False
+        for p in trace['packets']:
+            if p['checkpoint'] == 'opening' and cast_hit(p, subject, 13913, subject):
+                applied = True
+            if p['checkpoint'] == 'dispel' and cast_hit(p, player, 14247, subject):
+                hit = active
+            if p['opcode'] != 169:
+                continue
+            for obj in field(p, 'objects') or ():
+                unit = obj['value']
+                if unit.get('guid', {}).get('value') != subject:
+                    continue
+                fields = unit.get('values', {}).get('value', {})
+                if 'field_47' not in fields:
+                    continue
+                aura = unit_field(fields, 47)
+                if hit and active and p['checkpoint'] == 'dispel' and aura == 0:
+                    yield from match(8, 14, 14247, -1, 13913)
+                    return
+                active = applied and p['checkpoint'] == 'opening' and aura == 13913
+        return
+
+    if entry == 12239:
+        hit = False
+        for p in trace['packets']:
+            if p['checkpoint'] != 'pull':
+                continue
+            hit |= cast_hit(p, player, 21960, subject)
+            if hit and p['opcode'] == 169:
+                for obj in field(p, 'objects') or ():
+                    unit = obj['value']
+                    if (unit.get('guid', {}).get('value') == subject
+                            and unit_field(unit.get('values', {}).get('value', {}), 3) == 13741):
+                        yield from match(8, 27, 21960, -1, 13741)
+                        return
+
+
 def measure(connection, traces):
     users = defaultdict(set)
     for event, kind in connection.execute('SELECT id, event_type FROM creature_ai_events'):
@@ -277,17 +444,9 @@ def measure(connection, traces):
 
     covered = {}
     for trace in traces:
-        match = wave_evidence(connection, trace)
-        if match:
-            example = (trace['header']['scenario'], match[0])
-            covered[22] = min(example, covered.get(22, example))
-
-        for kind, evidence in ((1, idle_talk_evidence), (4, aggro_talk_evidence),
-                               (2, hp_evidence), (0, combat_timer_evidence), (9, range_evidence)):
-            match = evidence(connection, trace)
-            if match:
-                example = (trace['header']['scenario'], match[0])
-                covered[kind] = min(example, covered.get(kind, example))
+        for kind, _, event, _, _ in event_commands(connection, trace):
+            example = (trace['header']['scenario'], event)
+            covered[kind] = min(example, covered.get(kind, example))
 
     return dict(users), covered, HANDLED & users.keys(), {
         kind: NAMES.get(kind, 'unknown') for kind in users

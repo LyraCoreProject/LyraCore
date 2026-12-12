@@ -111,3 +111,39 @@ class CreatureScriptBreadthTests(unittest.TestCase):
             7: ('quest_lore_event', 'gossip_scripts:72@1'),
             15: ('mount_flourish', 'spell_scripts:5784@1'),
         })
+
+    def test_spawn_needs_the_expected_stand_state_and_a_unique_script(self):
+        db = self.connection
+        db.executescript('''
+            ALTER TABLE creature_ai_events ADD COLUMN event_param2 DEFAULT 0;
+            ALTER TABLE creature_ai_events ADD COLUMN event_chance DEFAULT 100;
+            ALTER TABLE creature_ai_events ADD COLUMN condition_id DEFAULT 0;
+            ALTER TABLE creature_ai_events ADD COLUMN event_inverse_phase_mask DEFAULT 0;
+            ALTER TABLE creature_ai_scripts ADD COLUMN datalong2 DEFAULT 0;
+            ALTER TABLE creature_ai_scripts ADD COLUMN datalong3 DEFAULT 0;
+            ALTER TABLE creature_ai_scripts ADD COLUMN condition_id DEFAULT 0;
+            ALTER TABLE creature_ai_scripts ADD COLUMN target_type DEFAULT 0;
+            ALTER TABLE creature_ai_scripts ADD COLUMN data_flags DEFAULT 0;
+            INSERT INTO creature_ai_events
+                (id, creature_id, event_type, event_param1, action1_script, action2_script, action3_script)
+                VALUES (42, 8284, 11, 0, 71, 0, 0);
+            INSERT INTO creature_ai_scripts
+                (id, command, delay, datalong, dataint, dataint2, dataint3, dataint4)
+                VALUES (71, 28, 0, 7, 0, 0, 0, 0);
+        ''')
+
+        def unit(guid, **values):
+            fields = {k: {'value': v} for k, v in values.items()}
+            return {'value': {'guid': {'value': guid}, 'movement': {}, 'values': {'value': fields}}}
+
+        def evidence(state):
+            dorius = unit((0xF130 << 48) | (8284 << 24) | 42, field_3=8284, field_22=100,
+                          field_138=state, field_46=0x100)
+            sample = trace('eventai_spawn_dorius', packet('opening', 169, objects=[unit(PLAYER), dorius]))
+            sample['header']['behavior'] = 'creature_script_behavior'
+            return list(ai_breadth.event_commands(db, sample))
+
+        self.assertEqual(evidence(0), [])
+        self.assertEqual(evidence(7), [(11, 28, 42, 71, 2)])
+        db.execute('INSERT INTO creature_ai_scripts SELECT * FROM creature_ai_scripts WHERE id=71')
+        self.assertEqual(evidence(7), [])
