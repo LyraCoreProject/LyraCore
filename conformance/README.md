@@ -635,6 +635,11 @@ because no scenario fights them.
 
 ## Pet data
 
+The charm scenario uses `support/charm_world.rs` with the same World Source and DBCs as the
+Hunter fixtures. It seeds a dwarf Priest, the two creature templates (1578 and 10956) with
+their models, level stats and faction, and Mind Control (605) with its possession, Bind Sight
+and melee haste effects. Names are fixture-authored.
+
 Tier 1 seeds the pet scenarios from `support/pet_world.rs` on top of `support/transaction_world.rs`
 and `support/character_world.rs`, from the same World Source snapshot and 1.12 client DBCs as the
 S1 data, converted as the importer converts it: the Young Wolf (299), the Stable Master (6749) and

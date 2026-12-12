@@ -20,6 +20,8 @@ mod buy_in_slot;
 mod buyback;
 #[path = "../../conformance/support/character_world.rs"]
 mod character_world;
+#[path = "../../conformance/support/charm_world.rs"]
+mod charm_world;
 #[path = "../../conformance/support/corpse_world.rs"]
 mod corpse_world;
 #[path = "../../conformance/support/faction_world.rs"]
