@@ -709,15 +709,9 @@ pub fn login_sequence_messages(
         })
         .collect();
     let mut action_buttons = [0u32; 120];
-    if !player_actions.is_empty() {
-        for &(button, action, action_type) in player_actions {
-            if (button as usize) < action_buttons.len() {
-                action_buttons[button as usize] = action | ((action_type as u32) << 24);
-            }
-        }
-    } else {
-        for (slot, &id) in known.iter().take(120).enumerate() {
-            action_buttons[slot] = id;
+    for &(button, action, action_type) in player_actions {
+        if (button as usize) < action_buttons.len() {
+            action_buttons[button as usize] = action | ((action_type as u32) << 24);
         }
     }
 

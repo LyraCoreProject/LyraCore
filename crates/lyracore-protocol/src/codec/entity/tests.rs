@@ -770,7 +770,7 @@ fn login_sequence_dedupes_known_spells_and_builds_the_action_bar() {
         &warrior_entity(),
         &[6603, 100, 100, 200],
         &[],
-        &[],
+        &[(0, 6603, 0), (1, 100, 0), (2, 200, 0)],
         WorldEntry::FreshLogin,
         1_781_524_800,
     )
@@ -851,7 +851,11 @@ fn login_sequence_caps_the_action_bar_at_120_slots_but_not_the_spellbook() {
         &warrior_entity(),
         &learned,
         &[],
-        &[],
+        &learned
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (index as u8, *id, 0))
+            .collect::<Vec<_>>(),
         WorldEntry::FreshLogin,
         1_781_524_800,
     )
@@ -881,11 +885,8 @@ fn login_sequence_caps_the_action_bar_at_120_slots_but_not_the_spellbook() {
         120,
         "the action-bar array is fixed at 120 slots"
     );
-    assert_eq!(bar.data[0], 6603, "slot 0 is always the Attack toggle");
-    assert_eq!(
-        bar.data[119], 1118,
-        "slot 119 is the 120th known spell (known[119] = learned[118])"
-    );
+    assert_eq!(bar.data[0], 1000);
+    assert_eq!(bar.data[119], 1119);
 }
 
 #[test]
@@ -934,7 +935,7 @@ fn login_sequence_folds_reputation_by_index_and_ignores_out_of_range_slots() {
 }
 
 #[test]
-fn login_sequence_without_imported_actions_puts_attack_then_known_spells_on_the_bar() {
+fn both_login_packets_preserve_a_cleared_bar_with_known_spells() {
     let msgs = login_sequence_messages(
         &warrior_entity(),
         &[100, 200],
@@ -944,19 +945,15 @@ fn login_sequence_without_imported_actions_puts_attack_then_known_spells_on_the_
         1_781_524_800,
     )
     .unwrap();
-    let bar = msgs
+    let bars: Vec<_> = msgs
         .iter()
-        .find_map(|m| match m {
-            ServerOpcodeMessage::SMSG_ACTION_BUTTONS(b) => Some(b),
+        .filter_map(|message| match message {
+            ServerOpcodeMessage::SMSG_ACTION_BUTTONS(bar) => Some(&bar.data),
             _ => None,
         })
-        .expect("SMSG_ACTION_BUTTONS must be in the sequence");
-    assert_eq!(
-        &bar.data[0..3],
-        &[6603, 100, 200],
-        "Attack + known spells, unpacked (type 0 implicit)"
-    );
-    assert!(bar.data[3..].iter().all(|&b| b == 0));
+        .collect();
+    assert_eq!(bars.len(), 2);
+    assert!(bars.iter().all(|bar| **bar == [0; 120]));
 }
 
 #[test]

@@ -33,20 +33,18 @@ path = "module/src/action_bar.rs"
 function = "invalid_button_numbers_types_and_oversized_actions_are_ignored"
 rung = "unit"
 
+[[tests]]
+path = "module/src/action_bar.rs"
+function = "saved_buttons_require_their_own_template_but_macros_survive"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "both_login_packets_preserve_a_cleared_bar_with_known_spells"
+rung = "unit"
+
 [[known_gaps]]
 description = "Not yet compared field by field with action_buttons; the implementer measures it with tier 1. The Golden Trace holds SMSG_ACTION_BUTTONS twice on the re-login."
 path = "module/src/native/trainer.rs"
 symbol = "receive"
 evidence = "action_buttons steps set_spell to out_of_range, relogin; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:377 HandleSetActionButtonOpcode; src/game/Chat/MasterPlayer.cpp:324 MasterPlayer::SendInitialActionButtons"
-
-[[known_gaps]]
-description = "After a Character clears every assignment, the next login fills the empty bar with known spells. vmangos sends zeros for every unassigned slot."
-path = "crates/lyracore-protocol/src/codec/entity.rs"
-symbol = "login_sequence_messages"
-evidence = "vmangos d9173eca src/game/Chat/MasterPlayer.cpp:324-337 SendInitialActionButtons. Module passes the saved rows at native/world.rs:110-121 and falls back to known spells at codec/entity.rs:714-725."
-
-[[known_gaps]]
-description = "When a previously valid spell or item template disappears, login still sends its saved button assignment. vmangos revalidates saved rows on load, marks the stale assignment deleted and sends an empty slot."
-path = "module/src/native/world.rs"
-symbol = "enter_character"
-evidence = "vmangos d9173eca src/game/Chat/MasterPlayer.cpp:364-386 LoadActions, 339-349 addActionButton and 324-337 SendInitialActionButtons use Objects/Player.cpp:5900-5932 IsActionButtonDataValid. LyraCore e5550d70a module/src/native/world.rs:110-121 collects saved assignments directly and crates/lyracore-protocol/src/codec/entity.rs:714-720 checks only slot bounds."
