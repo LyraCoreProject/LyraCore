@@ -1,4 +1,4 @@
-// Behavior checks for the quest reward spell against vmangos d9173eca Player::RewardQuest.
+// vmangos d9173eca Player::RewardQuest and Player::LearnQuestRewardedSpells.
 use lyracore_package_delta::{
     fixture_ids::{FIXTURE_JERKY, SCENARIO_QUESTGIVER_ENTRY},
     packed_spell_effect_id,
@@ -299,4 +299,118 @@ fn the_quest_completion_is_sent_before_the_reward_spell_casts() {
 
     sent.retain(|opcode| [SMSG_QUESTGIVER_QUEST_COMPLETE, SMSG_SPELL_GO].contains(opcode));
     assert_eq!(sent, [SMSG_QUESTGIVER_QUEST_COMPLETE, SMSG_SPELL_GO]);
+}
+
+fn saved_quest(shard: &Standalone, guid: u64, entry: u32, display: u32, cast: u32, rewarded: bool) {
+    shard.insert_row(
+        "game_quest_template",
+        &[
+            ("entry", &entry),
+            ("quest_level", &2),
+            ("title", &"Saved quest"),
+            ("zone_or_sort", &12),
+            ("reward_spell", &display),
+            ("reward_spell_cast", &cast),
+        ],
+    );
+    shard.assert_call(
+        "debug_grant_quest",
+        &[&guid.to_string(), &entry.to_string()],
+    );
+    if rewarded {
+        shard.assert_sql(&format!(
+            "UPDATE game_character_quest SET rewarded = true WHERE quest_entry = {entry}"
+        ));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn login_recasts_only_rewarded_teachers_with_a_missing_lesson() {
+    let (shard, guid, _) = fixture("quest-reward-recovery");
+    shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    // Quest 6082 teaches Tame Beast, Call Pet and Dismiss Pet through spell 1579.
+    for id in [1515, 883, 2641, 688, 697] {
+        buff(&shard, id, T_SELF);
+    }
+    shard.assert_call("debug_learn_spell", &[&guid.to_string(), "1515"]);
+    spell(
+        &shard,
+        1579,
+        &[
+            (E_LEARN_SPELL, T_TARGET_ALLY, 1515),
+            (E_LEARN_SPELL, T_TARGET_ALLY, 883),
+            (E_LEARN_SPELL, T_TARGET_ALLY, 2641),
+        ],
+    );
+    saved_quest(&shard, guid, 6082, 0, 1579, true);
+    spell(&shard, 7763, &[(E_LEARN_SPELL, T_TARGET_ALLY, 688)]);
+    saved_quest(&shard, guid, 1470, 0, 7763, false);
+    spell(&shard, 11520, &[(E_LEARN_SPELL, T_TARGET_ALLY, 697)]);
+    saved_quest(&shard, guid, QUEST, 11520, 0, true);
+    // The extra Aura would expose a redundant cast of the already-known lesson.
+    spell(
+        &shard,
+        TEACHER,
+        &[
+            (E_LEARN_SPELL, T_TARGET_ALLY, 1515),
+            (A_MOD_STAT, T_SELF, 0),
+        ],
+    );
+    saved_quest(&shard, guid, QUEST + 1, 0, TEACHER, true);
+    buff(&shard, SELF_BUFF, T_SELF);
+    saved_quest(&shard, guid, QUEST + 2, 0, SELF_BUFF, true);
+
+    let _connection = enter(&shard, guid);
+
+    for id in [1515, 883, 2641] {
+        assert!(knows(&shard, guid, id), "missing lesson {id}");
+    }
+    assert!(!knows(&shard, guid, 688));
+    assert!(!knows(&shard, guid, 697));
+    assert!(aura_casters(&shard, guid, TEACHER).is_empty());
+    assert!(aura_casters(&shard, guid, SELF_BUFF).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn login_requires_the_first_rank_and_only_upgrades_a_known_specialization() {
+    let (shard, guid, _) = fixture("quest-reward-ranks");
+    shard.assert_call("debug_spawn_player_entity", &[&guid.to_string()]);
+    // A Weaponsmith can recover Master Swordsmith, but cannot also learn Armorsmith.
+    for (id, previous, first, rank) in [
+        (9787, 9785, 2018, 5),
+        (9788, 9785, 2018, 5),
+        (17039, 9787, 2018, 6),
+        (10140, 10139, 5504, 7),
+    ] {
+        buff(&shard, id, T_SELF);
+        shard.insert_row(
+            "game_spell_chain",
+            &[
+                ("spell_id", &id),
+                ("prev_spell", &previous),
+                ("first_spell", &first),
+                ("rank", &rank),
+            ],
+        );
+    }
+    buff(&shard, 2018, T_SELF);
+    for id in [2018, 9787] {
+        shard.assert_call("debug_learn_spell", &[&guid.to_string(), &id.to_string()]);
+    }
+    for (entry, teacher, lesson) in [
+        (5307, 17042, 17039),
+        (5283, 9790, 9788),
+        (7463, 10143, 10140),
+    ] {
+        spell(&shard, teacher, &[(E_LEARN_SPELL, T_TARGET_ALLY, lesson)]);
+        saved_quest(&shard, guid, entry, 0, teacher, true);
+    }
+
+    let _connection = enter(&shard, guid);
+
+    assert!(knows(&shard, guid, 17039));
+    assert!(!knows(&shard, guid, 9788));
+    assert!(!knows(&shard, guid, 10140));
 }

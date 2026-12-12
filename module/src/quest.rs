@@ -2085,6 +2085,109 @@ fn grant_reputation_rewards(ctx: &ReducerContext, character_guid: u64, tmpl: &Qu
     crate::reputation::gain_reputation(ctx, character_guid, source, &gains);
 }
 
+/// Player::_LoadQuestStatus replays only RewSpellCast, never the display spell fallback.
+pub(crate) fn recover_reward_spells(ctx: &ReducerContext, guid: u64, level: u8) {
+    use crate::spell::{knows_spell, LoadedSpell, E_LEARN_SPELL};
+
+    let quests = ctx.db.game_quest_template();
+    for row in ctx.db.game_character_quest().by_character().filter(guid) {
+        if !row.reward_recorded(ctx) {
+            continue;
+        }
+        let Some(quest) = quests.entry().find(row.quest_entry) else {
+            continue;
+        };
+        let id = quest.reward_spell_cast;
+        if id == 0 {
+            continue;
+        }
+        let Ok(teacher) = LoadedSpell::load(ctx, id) else {
+            continue;
+        };
+        if !teacher.effects.iter().any(|e| {
+            e.kind == E_LEARN_SPELL
+                && e.trigger_spell != 0
+                && !knows_spell(ctx, guid, e.trigger_spell)
+        }) {
+            continue;
+        }
+        // Any missing lesson triggers the cast, but only slot zero gates the whole reward.
+        if let Some(first) = teacher.effects.iter().find(|e| e.effect_index == 0) {
+            if !reward_rank_allowed(ctx, guid, first.trigger_spell) {
+                continue;
+            }
+        }
+        if let Err(reason) = teacher.cast_triggered(ctx, guid, level, guid) {
+            spacetimedb::log::info!(
+                "quest {} login spell {id} for {guid} refused: {reason}",
+                row.quest_entry
+            );
+        }
+    }
+}
+
+fn reward_rank_allowed(ctx: &ReducerContext, guid: u64, taught: u32) -> bool {
+    use crate::spell::knows_spell;
+    use crate::{game_player_spell, game_spell, game_spell_chain};
+
+    let chains = ctx.db.game_spell_chain();
+    let Some(rank) = chains.spell_id().find(taught) else {
+        return true;
+    };
+    if rank.rank <= 1 || knows_spell(ctx, guid, taught) {
+        return true;
+    }
+    if !knows_spell(ctx, guid, rank.first_spell)
+        || ctx.db.game_spell().spell_id().find(taught).is_none()
+    {
+        return false;
+    }
+
+    // The importer folds TRADE_SKILL into E_SCRIPTED. These are the build 5875 ranked
+    // specializations (spell_template effect1 = 47, effect2 = 0 joined to spell_chain).
+    let specialization = |id| {
+        matches!(
+            id,
+            9787 | 9788 | 10656 | 10658 | 10660 | 17039..=17041 | 20219 | 20222
+        )
+    };
+    if !specialization(taught) {
+        return true;
+    }
+    // SpellMgr::IsHighRankOfSpell requires ancestry, not just a larger rank number.
+    for held in ctx.db.game_player_spell().by_character().filter(guid) {
+        if ctx.db.game_spell().spell_id().find(held.spell_id).is_none() {
+            return false;
+        }
+        if !specialization(held.spell_id) {
+            continue;
+        }
+        let Some(known) = chains.spell_id().find(held.spell_id) else {
+            continue;
+        };
+        if known.first_spell != rank.first_spell {
+            continue;
+        }
+        if known.rank == 0 || known.rank >= rank.rank {
+            return false;
+        }
+        let mut previous = rank.prev_spell;
+        for _ in 1..rank.rank {
+            if previous == known.spell_id {
+                break;
+            }
+            let Some(parent) = chains.spell_id().find(previous) else {
+                return false;
+            };
+            previous = parent.prev_spell;
+        }
+        if previous != known.spell_id {
+            return false;
+        }
+    }
+    true
+}
+
 /// A creature ender casts a learn, create-item or `T_TARGET_ALLY` spell; docs/schema.md has why.
 fn cast_reward_spell(
     ctx: &ReducerContext,
