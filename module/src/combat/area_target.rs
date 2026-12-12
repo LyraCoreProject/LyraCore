@@ -131,13 +131,16 @@ pub(crate) fn immune_to_area(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
 }
 
 pub(crate) fn is_totem(ctx: &ReducerContext, unit: &WorldEntity) -> bool {
+    // EffectSummonTotem creates the totem subtype even for a type-10 template (e.g. 14987).
     !unit.is_player()
-        && ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(unit.entry)
-            .is_some_and(|template| template.creature_type == TOTEM_TYPE)
+        && ((unit.owner_guid != 0
+            && crate::creatures::eventai::mobility::totem_slot(ctx, unit.guid).is_some())
+            || ctx
+                .db
+                .game_creature_template()
+                .entry()
+                .find(unit.entry)
+                .is_some_and(|template| template.creature_type == TOTEM_TYPE))
 }
 
 fn reaction(

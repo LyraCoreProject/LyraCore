@@ -166,6 +166,8 @@ effect_kinds! {
     E_TELEPORT_UNITS => TeleportUnits = 0x38,
     // Spell.dbc effect 45 awards the points to the Character target without a kill.
     E_ADD_HONOR => AddHonor = 0x39,
+    // Effects 87–90: p0 is the creature entry, p1 the zero-based elemental slot, points the health.
+    E_SUMMON_TOTEM => SummonTotem = 0x40,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
@@ -388,6 +390,7 @@ mod tests {
         assert_eq!(E_REPUTATION, 0x37);
         assert_eq!(E_TELEPORT_UNITS, 0x38);
         assert_eq!(E_ADD_HONOR, 0x39);
+        assert_eq!(E_SUMMON_TOTEM, 0x40);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

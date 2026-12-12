@@ -34,6 +34,9 @@ pub struct CreatureAiSummonExpiry {
     pub guardian_faction: Option<u32>,
     #[default(SummonDespawn::TimedOrCorpse)]
     pub despawn: SummonDespawn,
+    /// Fire, earth, water or air. The slot belongs to this summon life.
+    #[default(None::<u8>)]
+    pub totem_slot: Option<u8>,
 }
 
 /// What ends a temporary summon: a vmangos `TempSummonType`, ruled by `TemporarySummon::Update`.
@@ -607,6 +610,7 @@ pub(super) fn claim_summon_sequence(ctx: &ReducerContext, lifetime_ms: u32) -> u
             last_checked_ms: crate::time::now_ms(ctx),
             life_seq: 0,
             guardian_faction: None,
+            totem_slot: None,
             despawn: SummonDespawn::TimedOrCorpse,
         })
         .scheduled_id
@@ -627,7 +631,21 @@ pub(super) fn place_summon(
     location: &SummonLocation,
     summoner: &EventAiUnit,
 ) {
-    place_summon_entity(ctx, sequence, guid, entry, location, summoner, None);
+    place_summon_entity(
+        ctx,
+        sequence,
+        guid,
+        entry,
+        location,
+        summoner,
+        SummonKind::Temporary,
+    );
+}
+
+enum SummonKind {
+    Temporary,
+    Guardian(u32),
+    Totem { slot: u8, health: u32 },
 }
 
 fn place_summon_entity(
@@ -637,29 +655,24 @@ fn place_summon_entity(
     entry: u32,
     location: &SummonLocation,
     summoner: &EventAiUnit,
-    guardian_seed: Option<u32>,
+    kind: SummonKind,
 ) {
-    let guardian = guardian_seed.is_some();
+    let guardian_seed = match kind {
+        SummonKind::Guardian(seed) => Some(seed),
+        _ => None,
+    };
     let expiry_table = ctx.db.game_creature_ai_summon_expiry();
     if let Some(mut expiry) = expiry_table.scheduled_id().find(sequence) {
         expiry.creature_guid = guid;
-        expiry.guardian_faction = guardian.then_some(summoner.faction_template);
+        expiry.guardian_faction = guardian_seed.map(|_| summoner.faction_template);
+        if let SummonKind::Totem { slot, .. } = kind {
+            expiry.totem_slot = Some(slot);
+        }
         // Capture the claim id before re-insertion can assign a different lifetime-check id.
         expiry.life_seq = sequence;
         expiry.despawn = location.despawn;
         expiry_table.scheduled_id().update(expiry);
     }
-    ctx.db
-        .game_creature_ai_summon_origin()
-        .insert(CreatureAiSummonOrigin {
-            creature_guid: guid,
-            summoner_guid: summoner.guid,
-            home: Some(CreaturePathPoint {
-                x: location.x,
-                y: location.y,
-                z: location.z,
-            }),
-        });
     let Some(template) = ctx.db.game_creature_template().entry().find(entry) else {
         return;
     };
@@ -682,13 +695,46 @@ fn place_summon_entity(
         guardian_seed.unwrap_or_else(|| ctx.random()),
         summoner.instance_id,
     );
-    if guardian {
+    let mut home = CreaturePathPoint {
+        x: location.x,
+        y: location.y,
+        z: location.z,
+    };
+    if !matches!(kind, SummonKind::Temporary) {
         entity.owner_guid = summoner.guid;
         entity.faction_template = summoner.faction_template;
         if let Some(owner) = ctx.db.game_world_entity().guid().find(summoner.guid) {
             crate::pvp::inherit_flag(&owner, &mut entity);
+            if let SummonKind::Totem { slot, health } = kind {
+                entity.level = owner.level;
+                entity.traits |= lyracore_shared::constants::creature_traits::SESSILE;
+                if health != 0 {
+                    entity.health = health;
+                    entity.max_health = health;
+                }
+                if owner.is_player() {
+                    entity.unit_flags |= lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED;
+                }
+                // CreatureCreatePos::SelectFinalPoint measures the gap between model edges.
+                let distance = 2.0
+                    + crate::combat::reach::bounding_radius(ctx, &owner)
+                    + crate::combat::reach::bounding_radius(ctx, &entity);
+                let angle = totem_angle(location.orientation, slot);
+                home.x += distance * angle.cos();
+                home.y += distance * angle.sin();
+                entity
+                    .place(home.x, home.y, home.z, crate::world::MoveClock::Unchanged)
+                    .unexplored();
+            }
         }
     }
+    ctx.db
+        .game_creature_ai_summon_origin()
+        .insert(CreatureAiSummonOrigin {
+            creature_guid: guid,
+            summoner_guid: summoner.guid,
+            home: Some(home),
+        });
     crate::creatures::insert_creature_entity(ctx, entity);
 }
 
@@ -735,7 +781,7 @@ pub(crate) fn place_temporary_summon(
     entry: u32,
     location: SummonLocation,
 ) -> Result<u64, String> {
-    place_owned_summon(ctx, caster, entry, location, None)
+    place_owned_summon(ctx, caster, entry, location, SummonKind::Temporary)
 }
 
 pub(crate) fn place_guardian(
@@ -745,7 +791,69 @@ pub(crate) fn place_guardian(
     location: SummonLocation,
     level_roll: u32,
 ) -> Result<u64, String> {
-    place_owned_summon(ctx, caster, entry, location, Some(level_roll))
+    place_owned_summon(
+        ctx,
+        caster,
+        entry,
+        location,
+        SummonKind::Guardian(level_roll),
+    )
+}
+
+fn totem_angle(orientation: f32, slot: u8) -> f32 {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+    orientation + FRAC_PI_4 - f32::from(slot) * FRAC_PI_2
+}
+
+pub(crate) fn totem_slot(ctx: &ReducerContext, guid: u64) -> Option<u8> {
+    ctx.db
+        .game_creature_ai_summon_expiry()
+        .creature_guid()
+        .find(guid)?
+        .totem_slot
+}
+
+/// vmangos Spell::EffectSummonTotem removes the previous occupant before template lookup.
+pub(crate) fn summon_totem(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell: &crate::Spell,
+    effect: &crate::SpellEffect,
+    points: i32,
+) -> Result<(), String> {
+    if effect.p0_kind != crate::spell::P_ENTRY || !(0..4).contains(&effect.p1) {
+        return Err("invalid totem definition".to_string());
+    }
+    let caster = crate::helpers::live_entity(ctx, caster_guid)?;
+    let slot = effect.p1 as u8;
+    let old = ctx
+        .db
+        .game_world_entity()
+        .by_owner_guid()
+        .filter(caster_guid)
+        .find(|unit| totem_slot(ctx, unit.guid) == Some(slot));
+    if let Some(old) = old {
+        despawn_temporary_summon(ctx, old.guid);
+    }
+    let at = crate::world::position(ctx, &caster);
+    place_owned_summon(
+        ctx,
+        &caster,
+        effect.p0.max(0) as u32,
+        SummonLocation {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            orientation: at.orientation,
+            lifetime_ms: spell.duration_ms,
+            despawn: SummonDespawn::Timed,
+        },
+        SummonKind::Totem {
+            slot,
+            health: points.max(0) as u32,
+        },
+    )?;
+    Ok(())
 }
 
 fn place_owned_summon(
@@ -753,7 +861,7 @@ fn place_owned_summon(
     caster: &crate::WorldEntity,
     entry: u32,
     location: SummonLocation,
-    guardian_seed: Option<u32>,
+    kind: SummonKind,
 ) -> Result<u64, String> {
     let summoner_guid = caster.guid;
     let summoner = super::engine::unit_of(ctx, caster);
@@ -781,15 +889,7 @@ fn place_owned_summon(
         release_summon_sequence(ctx, sequence);
         return Err(format!("summon guid {guid} is already live"));
     }
-    place_summon_entity(
-        ctx,
-        sequence,
-        guid,
-        entry,
-        &location,
-        &summoner,
-        guardian_seed,
-    );
+    place_summon_entity(ctx, sequence, guid, entry, &location, &summoner, kind);
     super::edges::eventai_on_summoned(ctx, summoner_guid, guid, entry);
     Ok(guid)
 }
@@ -848,16 +948,23 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         crate::creatures::reset_creature_lifecycle(ctx, expiry.creature_guid);
         return;
     };
-    if expiry.guardian_faction.is_some()
+    let totem = expiry.totem_slot.is_some();
+    if (totem || expiry.guardian_faction.is_some())
         && ctx
             .db
             .game_world_entity()
             .guid()
             .find(creature.owner_guid)
             .is_none_or(|owner| {
-                owner.map_id != creature.map_id
+                let visibility = if totem {
+                    lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS
+                } else {
+                    120.0
+                };
+                (totem && (creature.dead || (owner.is_player() && owner.dead)))
+                    || owner.map_id != creature.map_id
                     || owner.instance_id != creature.instance_id
-                    || crate::world::distance_sq(ctx, &owner, &creature) > 120.0 * 120.0
+                    || crate::world::distance_sq(ctx, &owner, &creature) > visibility * visibility
             })
     {
         despawn_temporary_summon(ctx, expiry.creature_guid);
@@ -868,8 +975,9 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
     let elapsed_ms = now_ms
         .saturating_sub(expiry.last_checked_ms)
         .min(u64::from(u32::MAX)) as u32;
-    let engaged =
-        expiry.guardian_faction.is_none() && crate::combat::is_engaged(ctx, expiry.creature_guid);
+    let engaged = !totem
+        && expiry.guardian_faction.is_none()
+        && crate::combat::is_engaged(ctx, expiry.creature_guid);
     let fate = if expiry.guardian_faction.is_none() {
         expiry.despawn.after(SummonCheck {
             dead: creature.dead,
@@ -909,6 +1017,7 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
         last_checked_ms: now_ms,
         life_seq: expiry.life_seq,
         guardian_faction: expiry.guardian_faction,
+        totem_slot: expiry.totem_slot,
         despawn,
     });
     // After the next check is stored: a death command can despawn the summon and drop it.
@@ -1024,6 +1133,20 @@ pub(super) fn set_auto_attack(ctx: &ReducerContext, creature_guid: u64, enabled:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn totem_slots_run_clockwise_from_the_casters_front_left() {
+        use std::f32::consts::FRAC_PI_2;
+        for (slot, x, y) in [
+            (0, -1.0, 1.0),
+            (1, 1.0, 1.0),
+            (2, 1.0, -1.0),
+            (3, -1.0, -1.0),
+        ] {
+            let angle = totem_angle(FRAC_PI_2, slot);
+            assert!(angle.cos() * x > 0.7 && angle.sin() * y > 0.7);
+        }
+    }
 
     #[test]
     fn summon_guids_reuse_the_eventai_band_without_corrupting_entry_bits() {
