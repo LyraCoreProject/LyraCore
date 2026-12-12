@@ -1297,3 +1297,39 @@ description = "An Orgrimmar rifleman’s death within 30 yards of Saurfang does 
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "creature_ai_on_creature_death"
 evidence = "vmangos d9173eca npc_orgrimmar_rifleman at src/scripts/world/world_event_wareffort.cpp:895-905,1108-1117. No matching patch 10 creature_ai_events. template_findings records creatures.script without importing the handler."
+
+[[known_gaps]]
+description = "An EventAI range check measures between centres and includes its upper endpoint. vmangos adds both bounding radii to a positive minimum and to the maximum, and excludes the upper endpoint."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "condition"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::UpdateEventsOn_UpdateAI EVENT_T_RANGE calls src/game/Objects/Object.cpp WorldObject::IsInRange with the default SizeFactor::BoundingRadius in src/game/Objects/Object.h."
+
+[[known_gaps]]
+description = "EventAI checks target mana on the creature cycle. vmangos has a handler for event 18 but leaves it out of the periodic dispatch, so a change in the victim’s mana alone does not trigger that event there."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "condition"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent handles EVENT_T_TARGET_MANA but CreatureEventAI::UpdateEventsOn_UpdateAI omits it. Module CYCLE_KINDS includes TargetPower and importer/src/eventai_vmangos.rs maps 18 to target-power."
+
+[[known_gaps]]
+description = "An EventAI friendly-health event can heal a creature fighting a different enemy. It picks the greatest qualifying deficit among nearby engaged friends. With a victim, vmangos takes the first qualifying friend on that victim’s hostile reference list."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "wounded_friendly"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent EVENT_T_FRIENDLY_HP calls src/game/Objects/Unit.cpp Unit::FindLowestHpFriendlyUnit. This is the EventAI trigger, separate from Spell List slots 17 and 18."
+
+[[known_gaps]]
+description = "An out-of-combat sight event picks the nearest qualifying unit on a cycle. vmangos evaluates the event for each unit presented to MoveInLineOfSight, so a nearer unit need not receive the first invocation."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "condition"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::MoveInLineOfSight and CreatureEventAI::UpdateEventsOn_MoveInLineOfSight pass pWho to ProcessEvent. Module OutOfCombatSight uses min_by."
+
+[[known_gaps]]
+description = "An EventAI timer paused in an excluded phase keeps even its last fraction of an update. In vmangos a timer with no more than the accumulated update time remaining expires even in an excluded phase, so it can fire as soon as the phase permits."
+path = "module/src/creatures/eventai/engine.rs"
+symbol = "evaluate_rule"
+evidence = "vmangos d9173eca src/game/AI/CreatureEventAI.cpp CreatureEventAI::UpdateEventsOn_UpdateAI checks the inverse phase mask only when i.Time exceeds m_EventDiff. Module evaluate_rule shifts the deadline by the full pause."
+
+[[known_gaps]]
+description = "EventAI chooses the lowest GUID among qualifying friends for crowd control and missing-buff events. vmangos takes the first match in grid traversal order, so the chosen friend can differ."
+path = "module/src/creatures/eventai/combat.rs"
+symbol = "friendly_candidate"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::FindFriendlyUnitCC uses UnitSearcher and Unit::FindFriendlyUnitMissingBuff returns the first list entry after VisitGridObjects. src/game/AI/CreatureEventAI.cpp CreatureEventAI::ProcessEvent calls both."

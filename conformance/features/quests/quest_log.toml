@@ -35,3 +35,9 @@ description = "When fewer than the required source items remain across bags and 
 path = "module/src/quest.rs"
 symbol = "take_source_item"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13735-13742 Player::TakeOrReplaceQuestStartItems checks HasItemCount before destruction. quest.rs:2379-2382 takes the smaller of available and required counts."
+
+[[known_gaps]]
+description = "A Character in taxi flight cannot swap quest log slots or abandon an ordinary quest. vmangos processes both requests during flight."
+path = "module/src/native/quest.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:319-331 WorldSession::HandleQuestLogSwapQuest and HandleQuestLogRemoveQuest check no flight state. Objects/Player.cpp:13045-13079 Player::RemoveQuestAtSlot checks the slot and item removal. At e5550d70a native/quest.rs:737-754 calls native/mod.rs:1048-1051 actor, which rejects flight in taxi.rs:1325-1334."

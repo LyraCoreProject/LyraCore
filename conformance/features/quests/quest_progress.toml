@@ -387,3 +387,9 @@ description = "Draw Water Sample (19565) does not summon the three Burning Blade
 path = "module/src/spell/send_event.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/the_barrens.cpp:730–774 event_the_principle_source. Event 5246 has no event_scripts rows at patch 10."
+
+[[known_gaps]]
+description = "When the Character accepts a delivery quest with all required items already in the bank and all other objectives met, the log shows it as incomplete. vmangos counts banked copies on acceptance and still requires carried copies for payment."
+path = "module/src/quest.rs"
+symbol = "quest_is_complete"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12918,13819-13832 Player::AdjustQuestReqItemCount includes bank storage. Handlers/QuestHandler.cpp:197-198 runs CanCompleteQuest using the stored counts at Player.cpp:12626-12633. At e5550d70a quest.rs:680-712 and native/view.rs:261-275 use items/ops.rs:408-417 item_count for carried copies only."

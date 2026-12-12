@@ -60,3 +60,15 @@ description = "All listeners receive the base creature name in a targeted text e
 path = "module/src/native/chat.rs"
 symbol = "text_emote"
 evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:687-699 EmoteChatBuilder and 745-748 HandleTextEmoteOpcode"
+
+[[known_gaps]]
+description = "A living Character can send text emotes while an Aura prevents animation. vmangos drops the request when UNIT_FLAG_PREVENT_ANIM is set."
+path = "module/src/native/chat.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a module/src/native/chat.rs:46 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:711-725, src/game/Spells/SpellAuras.cpp:6808-6809."
+
+[[known_gaps]]
+description = "The Module drops text emotes during taxi flight. vmangos processes a valid text emote for a living rider who can speak and has no animation restriction."
+path = "module/src/native/chat.rs"
+symbol = "admit"
+evidence = "Static comparison at e5550d70a module/src/native/chat.rs:193 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:711-748."

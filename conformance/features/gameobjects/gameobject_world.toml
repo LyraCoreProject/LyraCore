@@ -267,3 +267,27 @@ description = "Scourge Invasion necropolises lack the scripted active state and 
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
 evidence = "vmangos d9173eca src/scripts/world/scourge_invasion.cpp:278-286 scourge_invasion_go_necropolis. LyraCore daa2fe6e9 imports no constructor override for the five necropolis templates including 181154."
+
+[[known_gaps]]
+description = "An emptied mineral vein represented as a chest always despawns. For minSuccessOpens above zero and maxSuccessOpens greater than the minimum, vmangos counts uses, guarantees reopening below the scaled minimum and rolls for another use below the maximum with a Mining skill bonus."
+path = "module/src/gameobject.rs"
+symbol = "chest_emptied"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:438-486 WorldSession::DoLootRelease."
+
+[[known_gaps]]
+description = "A non-consumable chest with chestRestockTime follows the ordinary despawn path when emptied. vmangos keeps it in place, marks it unavailable and restores it to ready after the configured restock interval."
+path = "module/src/gameobject.rs"
+symbol = "chest_emptied"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/GameObject.cpp:381-395 and :629-639 GameObject::Update."
+
+[[known_gaps]]
+description = "A temporarily spawned chest can disappear after the first looter takes its only party-wide quest item. vmangos returns such a chest to ready on release so another quester can use it."
+path = "module/src/gameobject.rs"
+symbol = "chest_loot_released"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:421-426 WorldSession::DoLootRelease and src/game/LootMgr.cpp:465-466 Loot::AddItem. The Module rolls with no recipients in module/src/gameobject.rs:1992-1999 and hides the emptied summon at :1204-1208."
+
+[[known_gaps]]
+description = "Reopening a partially looted world chest and keeping its Loot Window open prevents expiry at the five-minute deadline. vmangos deactivates the chest when the cooldown set on partial release expires, even if a window is open."
+path = "module/src/gameobject.rs"
+symbol = "respawn_timer_elapsed"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:505-513 WorldSession::DoLootRelease and src/game/Objects/GameObject.cpp:590-596 GameObject::Update."

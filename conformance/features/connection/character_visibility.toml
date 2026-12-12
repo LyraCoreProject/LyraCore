@@ -467,3 +467,9 @@ description = "The Module's spatial visibility check hides a stealthed Character
 path = "module/src/aoi.rs"
 symbol = "AoiViewer::sees_entity"
 evidence = "Source comparison with vmangos d9173eca Objects/Unit.cpp:6415–6455 IsVisibleForOrDetect and 6582–6617 CanDetectStealthOf. Creature aggro uses a separate check."
+
+[[known_gaps]]
+description = "Nearby living Characters can see released ghosts outside their raid. A ghost can also see unrelated living Characters far from its corpse and hostile ghosts. vmangos checks raid membership, friendliness between ghosts and a 100-yard radius around the viewer’s corpse for living targets."
+path = "module/src/aoi.rs"
+symbol = "AoiViewer::sees_entity"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:6341-6349 IsVisibleForOrDetect calls Objects/Player.cpp:18709-18742 Player::IsVisibleInGridForPlayer. LyraCore e5550d70a module/src/aoi.rs:74-99,229-247,341-345 filters by cell and concealment. npc_interaction.rs:209-213 excludes players from invisible_to_living."

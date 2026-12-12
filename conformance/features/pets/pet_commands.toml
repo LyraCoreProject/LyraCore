@@ -559,3 +559,33 @@ description = "Teaching a new pet spell refreshes the pet bar once. vmangos send
 path = "module/src/creatures/pet_training.rs"
 symbol = "teach"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectLearnPetSpell and src/game/Objects/Pet.cpp Pet::LearnSpell each call Player::PetSpellInitialize. pet_spell::learn_spell calls bar_changed once and teach then calls sheet_changed."
+
+[[known_gaps]]
+description = "An Aggressive pet searches a fixed ten yards for a non-friendly creature, so it can choose a neutral unit or one behind an obstruction. vmangos requires hostility, line of sight and a level-dependent attack distance, and skips civilians on the vanilla 1.12 build."
+path = "module/src/creatures/pet.rs"
+symbol = "nearest_hostile_near"
+evidence = "vmangos d9173eca src/game/AI/PetAI.cpp PetAI::MoveInLineOfSight and src/game/Objects/Creature.cpp Creature::GetAttackDistance. Module PET_AGGRO_SEEK_YD is 10."
+
+[[known_gaps]]
+description = "Without an attack order a Defensive pet looks only at its owner’s combat target. When choosing a new victim vmangos checks attackers of the pet first, then the owner’s victim and finally attackers of the owner."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "pet_victim"
+evidence = "vmangos d9173eca src/game/AI/PetAI.cpp PetAI::SelectNextTarget returns PSTR_SUCCESS_SELF_ATTACKER, PSTR_SUCCESS_OWNER_VICTIM or PSTR_SUCCESS_OWNER_ATTACKER. Module pet.rs owner_combat_target reads the owner’s own attack or selection."
+
+[[known_gaps]]
+description = "Stay stores the order without stopping an ordinary pet in motion or recording a return point. vmangos stops the pet, idles it and saves the position to return to after displacement."
+path = "module/src/creatures/pet.rs"
+symbol = "apply_pet_command"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp Unit::HandlePetCommand COMMAND_STAY and src/game/AI/PetAI.cpp PetAI::HandleReturnMovement use SaveStayPosition and GetStayPosition."
+
+[[known_gaps]]
+description = "A following pet waits within eight yards and otherwise aims four yards short of the owner along their line of approach. vmangos requests a two-yard follow offset at the pet’s follow angle."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "follow_aim"
+evidence = "vmangos d9173eca src/game/AI/PetAI.cpp PetAI::HandleReturnMovement calls MoveFollow with PET_FOLLOW_DIST from src/game/Objects/Pet.h and GetFollowAngle."
+
+[[known_gaps]]
+description = "Hunter pet focus follows shared four-second clock boundaries. A newly summoned pet that spends focus can regain it before four seconds have passed. vmangos starts a separate four-second countdown for each pet."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "powered_to"
+evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::Pet initializes m_focusTimer to 4000 and Pet::RegenerateAll resets it after a single regeneration. Module combat/tables.rs RegenWindow::steps_of counts elapsed clock boundaries."

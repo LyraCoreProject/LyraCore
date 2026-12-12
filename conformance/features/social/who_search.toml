@@ -30,3 +30,33 @@ description = "A CMSG_WHO sent within 1 second of the previous one is dropped. v
 path = "module/src/native/social.rs"
 symbol = "receive"
 evidence = "Not exercised by scenario who_search. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:228-231 (ReceivedWhoRequest), reset at line 83."
+
+[[known_gaps]]
+description = "Who always filters by the requester’s faction. vmangos lets staff search both factions and extends that access to players when two-side who searches are enabled."
+path = "module/src/native/who.rs"
+symbol = "matches"
+evidence = "Static comparison at e5550d70a module/src/native/who.rs:52 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:106-115."
+
+[[known_gaps]]
+description = "Who can list globally invisible Characters and same-faction staff above the visibility limit. vmangos checks global visibility for every requester and applies the staff limit to ordinary players."
+path = "module/src/native/social.rs"
+symbol = "who_matches"
+evidence = "Static comparison at e5550d70a module/src/native/social.rs:476 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:106-115, src/game/Handlers/MiscHandler.cpp:130-132."
+
+[[known_gaps]]
+description = "A Who zone filter for the requester’s current battleground can include players in other instances of that battleground. vmangos requires a matching instance for that zone."
+path = "module/src/native/who.rs"
+symbol = "matches"
+evidence = "Static comparison at e5550d70a module/src/native/who.rs:52 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:162-178."
+
+[[known_gaps]]
+description = "Who search terms match only the stored area name. vmangos selects the requester’s localized area name before matching terms."
+path = "module/src/native/social.rs"
+symbol = "who_matches"
+evidence = "Static comparison at e5550d70a module/src/native/social.rs:476 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:180-194."
+
+[[known_gaps]]
+description = "Who folds only ASCII letters when matching player and guild names. vmangos lowercases wide strings for both the query and candidate, so accented letters can match across case."
+path = "module/src/native/who.rs"
+symbol = "name_matches"
+evidence = "Static comparison at e5550d70a module/src/native/who.rs:30 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:144-160, src/game/Handlers/MiscHandler.cpp:253-266, src/shared/Util.h:296-326."

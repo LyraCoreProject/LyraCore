@@ -55,3 +55,15 @@ description = "Five solo players can form a party while a lower-GUID solo player
 path = "module/src/meeting_stone/mod.rs"
 symbol = "match_bucket"
 evidence = "vmangos d9173eca src/game/LFG/LFGQueue.cpp:167-184 Update and 282-292 FindInArea, LFG/LFGQueue.h:78 QueuedPlayersMap. Module read_bucket filters by area and team before choosing a leader."
+
+[[known_gaps]]
+description = "Converting a queued party to a raid cancels the meeting stone queue and sends LEAVE_QUEUE to the party. vmangos converts the group without cancelling its queue."
+path = "module/src/group.rs"
+symbol = "raid_convert_on"
+evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:460-477 WorldSession::HandleGroupRaidConvertOpcode and Group/Group.cpp:236-257 Group::ConvertToRaid."
+
+[[known_gaps]]
+description = "When the leader removes an online nonleader from a queued party of at least three, the Module cancels the party queue and queues the removed member solo. vmangos treats the removal as a leave, clears the departing member’s status and keeps the party queued."
+path = "module/src/meeting_stone/mod.rs"
+symbol = "party_left"
+evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:239-242 WorldSession::HandleGroupUninviteGuidOpcode, Objects/Player.cpp:2967-2973 Player::RemoveFromGroup, Group/Group.h:78-79 and Group/Group.cpp:449-492,517-518 Group::RemoveMember."

@@ -234,3 +234,9 @@ description = "Turning in A Broken Trap does not mark the repair complete and re
 path = "module/src/quest.rs"
 symbol = "start_giver_script"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:798-816 go_broken_trap. LyraCore daa2fe6e9 Quest 1193 has no completion script ID. Object rewards lack the exchange of 179485 for 179512."
+
+[[known_gaps]]
+description = "Walking out of a creature quest giver’s interaction range before choosing a reward prevents turn-in. vmangos still pays an eligible living Character if the creature remains on the same map and ends the quest."
+path = "module/src/quest.rs"
+symbol = "turn_in_offered_quest"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:239-275 WorldSession::HandleQuestgiverChooseRewardOpcode resolves the creature via Objects/Player.cpp:21094-21116 Player::GetObjectByTypeMask. At e5550d70a quest.rs:1777,826-832 calls serving_npc and npc_interaction.rs:271-273 rejects the distance."

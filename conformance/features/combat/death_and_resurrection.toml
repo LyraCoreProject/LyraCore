@@ -182,3 +182,9 @@ description = "Resurrection effect 113 treats its health amount as a percentage 
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_character_effect"
 evidence = "LyraCore 9b976670f importer/src/spell_kind.rs:28 maps effects 18 and 113 to E_RESURRECT. spell/cast/targeting.rs:2519-2539 stores only points and spell/scheduler.rs:151-153 applies a percentage to both pools. vmangos d9173eca SpellEffects.cpp:255-264 stores damage and EffectMiscValue separately for a Character and Player.cpp:20103-20114 caps the amounts."
+
+[[known_gaps]]
+description = "A ghost just beyond 39 yards from its corpse cannot reclaim it even when inside the extra reach of the two bounding radii. vmangos adds both radii to the 39-yard limit."
+path = "module/src/corpse.rs"
+symbol = "apply_reclaim_corpse"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:591 WorldSession::HandleReclaimCorpseOpcode uses Objects/Corpse.h:40 CORPSE_RECLAIM_RADIUS with Objects/Object.h:599 IsWithinDistInMap. Objects/Object.cpp:1738 WorldObject::IsWithinDist adds GetSizeFactorForDistance. The Module compares squared 3D distance directly to 1521."

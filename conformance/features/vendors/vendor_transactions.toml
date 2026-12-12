@@ -163,3 +163,15 @@ description = "Listing vendor offers removes Feign Death, but a direct sale or b
 path = "module/src/native/economy.rs"
 symbol = "receive"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L447-L459 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L618-L630"
+
+[[known_gaps]]
+description = "An ordinary Character can buy an otherwise eligible carried item excluded by race or a bind-on-pickup item excluded by class. vmangos refuses the purchase with BUY_ERR_CANT_FIND_ITEM."
+path = "module/src/items/economy.rs"
+symbol = "apply_buy_item_to"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 458-511 select by entry from condition-filtered vendor_offers and check reputation, honor, cost and storage. Player.cpp 18403-18407 Player::BuyItemFromVendor calls IsVendorItemVisible at 18316-18330 before stock checks."
+
+[[known_gaps]]
+description = "For an offer requiring a reputation rank without an explicit faction, an ordinary buyer below the vendor's rank requirement receives ReputationRequire. vmangos returns BUY_ERR_CANT_FIND_ITEM first."
+path = "module/src/items/economy.rs"
+symbol = "apply_buy_item_to"
+evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 469-484 resolve the vendor faction and return Reputation, mapped by native/economy.rs buy_result. Player.cpp 18332-18335 Player::IsVendorItemVisible filters this offer in BuyItemFromVendor at 18403-18407 before its separate rank check."

@@ -61,3 +61,21 @@ description = "A page query with only the page ID gets no page responses. The Mo
 path = "module/src/native/query.rs"
 symbol = "page_text"
 evidence = "readable_pages steps pages and missing_page, four chain replies and one missing-page reply absent, packet 91 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Server/Packets/Query.cpp:21-28 and src/game/Handlers/QueryHandler.cpp:263."
+
+[[known_gaps]]
+description = "Reading an item without a page returns an item-not-found inventory error containing that item’s GUID. vmangos sends the error with both item GUIDs zero."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a module/src/native/inventory.rs:436 with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:419-439, src/game/Objects/Player.cpp:11533-11549."
+
+[[known_gaps]]
+description = "Reading an invalid bag and slot such as 0 and 0 sends SMSG_READ_ITEM_FAILED and an inventory error. vmangos sends only the item-not-found inventory error for that missing position."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a module/src/native/inventory.rs:436 with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:419-439, src/game/Objects/Player.cpp:8473-8484."
+
+[[known_gaps]]
+description = "The Module refuses to read an otherwise usable book during a taxi flight. vmangos checks item usability and returns SMSG_READ_ITEM_OK for an eligible living rider."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "Static comparison at e5550d70a module/src/native/inventory.rs:436 with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:419-435, src/game/Objects/Player.cpp:10026-10097."

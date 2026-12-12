@@ -96,3 +96,9 @@ description = "On a single-world Realm, requesting deletion of a Character that 
 path = "module/src/native/character.rs"
 symbol = "delete"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:345-351 HandleCharDeleteOpcode. Module maps NO_SUCH_CHAR from character.rs:355-360 to the failure reply at native/character.rs:54-65."
+
+[[known_gaps]]
+description = "A starting item quantity larger than one stack is truncated to one stack. vmangos tries to equip the requested copies and stores the remainder in available inventory slots when there is room."
+path = "module/src/items/ops.rs"
+symbol = "grant_starter_item"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:531-543 AddStartingItems and 581-644 StoreNewItemInBestSlots. LyraCore e5550d70a module/src/character.rs:334 and items/ops.rs:35-51,68-104 grant one instance per distinct entry and cap its count at max_stack."

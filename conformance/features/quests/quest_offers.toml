@@ -79,3 +79,9 @@ description = "Accepting another Beached quest requiring the same item does not 
 path = "module/src/quest.rs"
 symbol = "apply_accept_effects"
 evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp:944-968 go_beached_quest. vmangos Player.cpp:12884,12916 runs the callback before source-item top-up. LyraCore daa2fe6e9 request_missing_items only tops up to one for 12289, 12292 or 12242."
+
+[[known_gaps]]
+description = "A status query for a creature GUID that no longer resolves receives SMSG_QUESTGIVER_STATUS with no marker. vmangos sends no reply."
+path = "module/src/native/quest.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:36-45 WorldSession::HandleQuestgiverStatusQueryOpcode returns when the giver is absent. At e5550d70a native/quest.rs:645-651 always builds the reply and quest.rs:745-753 returns no relations for a missing giver."

@@ -155,3 +155,9 @@ description = "Spectators near the Duel flag receive SMSG_DUEL_WINNER even when 
 path = "module/src/native/duel.rs"
 symbol = "event"
 evidence = "LyraCore 9b976670f native/duel.rs:37-54 selects cells around the flag via aoi.rs:326-338. vmangos d9173eca src/game/Objects/Player.cpp:6744-6750 broadcasts from the loser and Objects/Object.cpp:2246-2252,2300-2309 checks the sender’s visibility."
+
+[[known_gaps]]
+description = "A countdown accepted partway through a second must run a full three seconds before the Duel can start. vmangos can start it up to nearly a second earlier, so a cancellation in that interval can count as a forfeit."
+path = "module/src/duel.rs"
+symbol = "accept_duel"
+evidence = "vmangos d9173eca src/game/Handlers/DuelHandler.cpp:30 WorldSession::HandleDuelAcceptedOpcode stores time(nullptr). Objects/Player.cpp:17248 Player::UpdateDuelFlag compares whole seconds against startTimer + 3. The Module adds 3000000 microseconds to the precise acceptance time and tick_duels checks that deadline."

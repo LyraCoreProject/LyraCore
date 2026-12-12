@@ -168,3 +168,27 @@ description = "Imported permanent enchant spells do not apply their enchantment.
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "vmangos d9173eca Spell::EffectEnchantItemPerm writes PERM_ENCHANTMENT_SLOT for effect 53. The importer maps 54 to E_ENCHANT_ITEM_TEMPORARY and leaves 53 on the scripted fallback, so the native permanent enchant route does not receive it."
+
+[[known_gaps]]
+description = "An equippable item can start its on-use spell from the backpack. vmangos requires the item to be equipped when its inventory type is nonzero and otherwise returns EQUIP_ERR_ITEM_NOT_FOUND."
+path = "module/src/items/ops.rs"
+symbol = "apply_item_use_on"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/SpellHandler.cpp:66-72 WorldSession::HandleUseItemOpcode. The later check_cast_item in module/src/spell/cast/resolve.rs:3387 checks carriage, trade and charges."
+
+[[known_gaps]]
+description = "A bind-on-use item that survives use stays unbound. vmangos binds the item before checking the spell target, even when that check then fails."
+path = "module/src/items/ops.rs"
+symbol = "apply_item_use_on"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/SpellHandler.cpp:102-117 WorldSession::HandleUseItemOpcode. The Module binds on grant or equip in module/src/items/rules.rs:98-107."
+
+[[known_gaps]]
+description = "A shapeshifted Character can start a bag item’s spell if the spell itself allows the form. At build 5875 vmangos refuses bag item use with SPELL_FAILED_NO_ITEMS_WHILE_SHAPESHIFTED and exempts equipped items."
+path = "module/src/items/ops.rs"
+symbol = "apply_item_use_on"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/SpellHandler.cpp:114-136 WorldSession::HandleUseItemOpcode."
+
+[[known_gaps]]
+description = "A temporary enchantment on a held item loses time while its owner is logged out and can expire before login. vmangos saves the remaining duration and decrements it during player updates."
+path = "module/src/items/temporary_enchantment.rs"
+symbol = "expire_temporary_enchantment"
+evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:1304, :11619-11652 Player::UpdateEnchantTime and Player::AddEnchantmentDurations, :16698-16700. The Module schedules an absolute expiry in module/src/items/temporary_enchantment.rs:99-110."

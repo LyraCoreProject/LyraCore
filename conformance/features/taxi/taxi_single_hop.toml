@@ -187,3 +187,21 @@ description = "A Character feigning death can still query available flight nodes
 path = "module/src/taxi.rs"
 symbol = "interacting_flight_master"
 evidence = "Source reading at d9173eca. TaxiHandler.cpp WorldSession::HandleTaxiQueryAvailableNodes first calls Player.cpp Player::GetNPCIfCanInteractWith. Player::CanInteractWithNPC excludes UNIT_STATE_CAN_NOT_REACT, which includes UNIT_STATE_FEIGN_DEATH in UnitDefines.h. interacting_flight_master checks is_action_blocked, which omits Feign Death."
+
+[[known_gaps]]
+description = "LyraCore refuses CMSG_TAXINODE_STATUS_QUERY during a taxi flight. vmangos replies with the known status when the creature and its nearest node exist on the map, even in flight."
+path = "module/src/native/taxi.rs"
+symbol = "receive"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TaxiHandler.cpp#L35-L60"
+
+[[known_gaps]]
+description = "A Character waiting for logout can still book a flight in LyraCore if the other booking checks pass. vmangos returns ERR_TAXIPLAYERBUSY while logout is pending."
+path = "module/src/taxi.rs"
+symbol = "validate_can_act"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L17834-L17847"
+
+[[known_gaps]]
+description = "A Character short of the fare misses SMSG_CANCEL_COMBAT before the taxi refusal. LyraCore sends it only on success, while vmangos calls CombatStop before checking the fare."
+path = "module/src/native/taxi.rs"
+symbol = "activate"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L17947-L17960"

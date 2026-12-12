@@ -61,3 +61,27 @@ description = "A GM without the channel moderator flag cannot kick or ban a memb
 path = "module/src/channel.rs"
 symbol = "kick_or_ban"
 evidence = "vmangos d9173eca src/game/Chat/Channel.cpp:195-246 Channel::KickOrBan"
+
+[[known_gaps]]
+description = "A GM in a custom channel without moderator status cannot change the password. vmangos accepts the change and announces it to the channel."
+path = "module/src/channel.rs"
+symbol = "set_password"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:265 with vmangos d9173eca src/game/Chat/Channel.cpp:317-346."
+
+[[known_gaps]]
+description = "The Module requires the moderator flag even for a GM changing another ordinary member’s mute or moderator flag in a custom channel. vmangos permits a GM member to make those changes."
+path = "module/src/channel.rs"
+symbol = "set_mode_flag"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:309 with vmangos d9173eca src/game/Chat/Channel.cpp:348-370, src/game/Chat/Channel.cpp:402-421."
+
+[[known_gaps]]
+description = "A GM member without the moderator flag gets NotModerator when toggling announcements or moderation. vmangos allows either toggle."
+path = "module/src/channel.rs"
+symbol = "toggle"
+evidence = "Static comparison at e5550d70a module/src/channel.rs:473 with vmangos d9173eca src/game/Chat/Channel.cpp:559-590, src/game/Chat/Channel.cpp:594-625."
+
+[[known_gaps]]
+description = "An owner query using different capitalization from the stored channel name echoes the request spelling. vmangos uses the channel’s stored name in the owner notice."
+path = "module/src/native/channel.rs"
+symbol = "roster"
+evidence = "Static comparison at e5550d70a module/src/native/channel.rs:169 with vmangos d9173eca src/game/Chat/Channel.cpp:481-495, src/game/Chat/Channel.cpp:804-809, src/game/Chat/Channel.cpp:881-890."
