@@ -581,6 +581,19 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 super::health::send(ctx, new);
                 continue;
             }
+            Update::PlayerFlags {
+                player_flags,
+                unit_bytes_1,
+            } => {
+                let leader = player_flags.map_or(0, |_| crate::group::leader_flag(ctx, new.guid));
+                let (opcode, body) = codec::build_player_flags_values(
+                    new.guid,
+                    player_flags.map(|flags| flags | leader),
+                    unit_bytes_1,
+                );
+                broadcast(ctx, new.guid, opcode, body, false);
+                continue;
+            }
             Update::ModelExtents => {
                 let extents = crate::creatures::presentation::model_extents(ctx, new);
                 let (opcode, body) = codec::build_model_extents_values(new.guid, extents);
@@ -640,6 +653,11 @@ enum Update {
         exclude_self: bool,
     },
     Health,
+    /// Sent with the Group leader bit, which the stored flags do not hold.
+    PlayerFlags {
+        player_flags: Option<u32>,
+        unit_bytes_1: Option<u32>,
+    },
     ModelExtents,
 }
 
@@ -793,13 +811,11 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         out.push(values(m));
     }
     if is_player && (old.player_flags != new.player_flags || old.unit_bytes_1 != new.unit_bytes_1) {
-        let m = codec::build_player_flags_values(
-            new.guid,
-            (old.player_flags != new.player_flags).then_some(new.player_flags),
-            (old.unit_bytes_1 != new.unit_bytes_1)
+        out.push(Update::PlayerFlags {
+            player_flags: (old.player_flags != new.player_flags).then_some(new.player_flags),
+            unit_bytes_1: (old.unit_bytes_1 != new.unit_bytes_1)
                 .then(|| codec::client_unit_bytes_1(new.unit_bytes_1, new.unit_bytes_0)),
-        );
-        out.push(values(m));
+        });
     }
     if old.run_speed_mult_bp != new.run_speed_mult_bp {
         const BASE_RUN_SPEED: f32 = 7.0;

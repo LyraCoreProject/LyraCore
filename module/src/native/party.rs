@@ -44,6 +44,8 @@ pub(super) enum CommandReply {
     Silent,
     Invite(String),
     Leave(String),
+    /// A voluntary leave, which names the leaver and is silent outside a Group.
+    Quit(String),
     Convert,
 }
 
@@ -55,10 +57,13 @@ impl CommandReply {
             Self::Leave(name) if result != PartyResult::Success => {
                 (PartyOperation::Leave, name.clone())
             }
+            Self::Quit(name) if result == PartyResult::Success => {
+                (PartyOperation::Leave, name.clone())
+            }
             Self::Convert if result == PartyResult::Success => {
                 (PartyOperation::Invite, String::new())
             }
-            Self::Leave(_) | Self::Convert => return None,
+            Self::Leave(_) | Self::Quit(_) | Self::Convert => return None,
         };
         Some(ServerOpcodeMessage::SMSG_PARTY_COMMAND_RESULT(Box::new(
             codec::build_party_command_result(operation, member, result),
@@ -202,6 +207,10 @@ pub(super) fn receive(
         A::ReadyCheckStart | A::MinimapPing { .. } | A::RandomRoll { .. }
     );
     let id = connection.connection_id;
+    // vmangos answers a command before the Group updates it causes. A refusal rolls this back.
+    if let Some(packet) = reply.packet(PartyResult::Success) {
+        super::send(ctx, id, packet, false)?;
+    }
     if let Err(error) = crate::group::apply_action(ctx, Plane::Shard, guid, action) {
         if limited && matches!(error, GroupOpError::Refused(_)) {
             return Ok(());
@@ -211,9 +220,6 @@ pub(super) fn receive(
     if let A::Invite(target) = action {
         crate::group::answer_sessionless_invite(ctx, target)
             .map_err(|error| reply.refused(error))?;
-    }
-    if let Some(packet) = reply.packet(PartyResult::Success) {
-        super::send(ctx, id, packet, false)?;
     }
     Ok(())
 }
@@ -276,7 +282,7 @@ pub(super) fn command(
             A::Leave {
                 cause: group::leave_cause::LEFT,
             },
-            CommandReply::Leave(String::new()),
+            CommandReply::Quit(super::realm_party::name(ctx, guid).unwrap_or_default()),
         ),
         P::Uninvite(request) => {
             let reply = CommandReply::Leave(request.name.clone());
@@ -521,11 +527,15 @@ pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64,
         event_kind::SET_LEADER => Some(S::SMSG_GROUP_SET_LEADER(Box::new(
             codec::build_group_set_leader(name()),
         ))),
+        // vmangos `Group::RemoveMember` and `Disband(true)` send an empty list, and a removal
+        // by the leader sends no packet of its own.
         event_kind::DESTROYED => {
             super::member_stats::stop(ctx, owner.connection_id);
-            Some(S::SMSG_GROUP_DESTROYED)
+            let (opcode, body) = codec::build_group_list_empty();
+            super::send_raw(ctx, owner.connection_id, opcode, body, false);
+            return;
         }
-        event_kind::UNINVITED => Some(S::SMSG_GROUP_UNINVITE),
+        event_kind::UNINVITED => return,
         event_kind::LIST => {
             if let Some(roster) =
                 RosterPayload::decode(payload).filter(|_| shows_own_group(ctx, guid))

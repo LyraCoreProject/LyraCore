@@ -80,6 +80,7 @@ fn is_obsolete(opcode: u32) -> bool {
             | CMSG_AUTH_SRP6_PROOF_OPCODE
             | CMSG_AUTH_SRP6_RECODE_OPCODE
             | CMSG_SAVE_PLAYER_OPCODE
+            | MSG_UPDATE_GROUP_MEMBERS_OPCODE
             | CMSG_GM_SET_SECURITY_GROUP_OPCODE
             | CMSG_GM_NUKE_OPCODE
             | CMSG_RWHOIS_OPCODE

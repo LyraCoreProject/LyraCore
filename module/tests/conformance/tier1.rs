@@ -943,6 +943,8 @@ golden_trace_tests! {
         run_scenario("legacy_motion_controls", |_, _| Ok(()), None);
     fn two_character_visibility__opposite_faction_matches_its_golden_trace() =
         run_multi_scenario("two_character_visibility__opposite_faction", seed_visibility_world);
+    fn party_status_matches_its_golden_trace() =
+        run_scenario("party_status", seed_social_world, None);
     fn quest_offers_matches_its_golden_trace() =
         run_scenario("quest_offers", seed_quest_world, None);
     fn quest_debug_controls_matches_its_golden_trace() =
