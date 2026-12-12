@@ -34,10 +34,14 @@ pub(crate) fn arm_spell_retaliation(ctx: &ReducerContext, caster_guid: u64, targ
 }
 
 pub(crate) fn recompute_vitals(ctx: &ReducerContext, unit_guid: u64) {
-    crate::pass::run(ctx, || write_vitals(ctx, unit_guid));
+    crate::pass::run(ctx, || write_vitals(ctx, unit_guid, false));
 }
 
-fn write_vitals(ctx: &ReducerContext, unit_guid: u64) {
+pub(super) fn endurance_changed(ctx: &ReducerContext, unit_guid: u64) {
+    crate::pass::run(ctx, || write_vitals(ctx, unit_guid, true));
+}
+
+fn write_vitals(ctx: &ReducerContext, unit_guid: u64, preserve_health_percent: bool) {
     let entities = ctx.db.game_world_entity();
     let Some(mut e) = entities.guid().find(unit_guid) else {
         return;
@@ -53,14 +57,11 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64) {
         crate::modifiers::VITALS_STATS.map(|stat| crate::modifiers::effective_stat(ctx, &e, stat));
     let gear = |which| crate::items::equipped_stat_bonus(ctx, unit_guid, which);
 
-    let new_max_health = add_flat_pool_bonus(
-        rederive_pool(
-            crate::stats::max_health_for(ctx, race, class, e.level),
-            e.stamina,
-            stamina,
-            crate::stats::hp_from_stamina,
-        ),
-        gear(crate::items::EquipStat::Health),
+    let new_max_health = crate::stats::effective_max_health(
+        ctx,
+        &e,
+        crate::stats::max_health_for(ctx, race, class, e.level),
+        stamina,
     );
 
     let is_mana = lyracore_shared::packing::power_type::for_class(class)
@@ -84,6 +85,11 @@ fn write_vitals(ctx: &ReducerContext, unit_guid: u64) {
         return;
     }
 
+    // Aura::HandleAuraModIncreaseHealthPercent preserves the living unit's health percentage.
+    if preserve_health_percent && e.health > 0 && new_max_health != e.max_health {
+        let percent = e.health as f32 * 100.0 / e.max_health.max(1) as f32;
+        e.health = ((new_max_health as f32 * percent / 100.0) as u32).max(1);
+    }
     e.max_health = new_max_health;
     e.health = e.health.min(new_max_health);
     e.set_own_pool(own.current.min(new_max_power), new_max_power);

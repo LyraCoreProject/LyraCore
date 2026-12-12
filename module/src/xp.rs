@@ -489,6 +489,7 @@ pub(crate) fn grant_xp_with_notice(
     let mut leveled = false;
     while p.level < progression.level {
         leveled = true;
+        let old_base_health = crate::stats::max_health_for(ctx, race, class, p.level);
         p.level += 1;
         crate::skill::raise_combat_caps(ctx, p.guid, p.level);
         let delta = crate::stats::apply_level_stats(ctx, p, race, class, p.level);
@@ -497,7 +498,7 @@ pub(crate) fn grant_xp_with_notice(
         let stamina_gained = p.stamina.saturating_sub(delta.old_stamina);
         let intellect_gained = p.intellect.saturating_sub(delta.old_intellect);
         let spirit_gained = p.spirit.saturating_sub(delta.old_spirit);
-        let gained = p.max_health.saturating_sub(delta.old_max_health);
+        let gained = delta.base_max_health.saturating_sub(old_base_health);
         p.health = p.max_health;
         let own = p.own_pool();
         let mana_gained = if own.power_type == lyracore_shared::packing::power_type::MANA {
