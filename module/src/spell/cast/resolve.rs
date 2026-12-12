@@ -1254,6 +1254,7 @@ fn run_spell_effects(
     let (caster_guid, target_guid) = (request.caster_guid, request.target_guid);
     let (level, dest) = (request.level, request.dest);
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
+    super::execute::on_cast(ctx, spell, request);
     let mut landed = Vec::new();
     if hdr.channelled() {
         crate::spell::record_channel_origin(
@@ -2884,6 +2885,7 @@ fn check_target_faction(
     target_guid: u64,
     spell_id: u32,
 ) -> Result<(), CastGateRefusal> {
+    super::execute::check_target(ctx, spell_id, target_guid)?;
     // Target kinds determine faction eligibility; is_negative only describes aura polarity.
     if target_guid == caster.guid {
         return Ok(());

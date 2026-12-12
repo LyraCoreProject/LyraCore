@@ -2027,6 +2027,7 @@ fn apply_damage_effect(
 ) -> EffectHit {
     match e.kind {
         E_DAMAGE | E_FINISHER_DAMAGE => {
+            super::execute::on_damage(ctx, caster_guid, e);
             let roll =
                 roll_spell_damage(ctx, e, hdr, caster_guid, target_guid, points, weapon_crit);
             let (dealt, absorbed) = if roll.deals_damage() {
