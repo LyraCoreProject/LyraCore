@@ -1,6 +1,7 @@
 """World event mechanism breadth for patch 10."""
 
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from functools import cache
 from hashlib import sha256
 
@@ -12,7 +13,9 @@ METHOD = (
     'Each enabled patch-10 event counts once per calendar or authored mechanism it uses. '
     'Event links distinguish positive and negative creature and GameObject spawns, positive '
     'pool gates, quest offers, creature overrides, mail and condition consumers. '
-    'Coverage requires direct Golden Trace evidence. A quest offer must name both the '
+    'Coverage requires direct Golden Trace evidence. '
+    'Calendar evidence checks the envoy rotation and Elwynn Faire against server time. '
+    'It does not establish a transition. A quest offer must name both the '
     'event quest and an authored giver, and menu entries must have the available-quest icon. '
     'Menu, option, vendor and EventAI changes require both a start and a stop trace. Passive spawn visibility gives no credit.'
 )
@@ -329,11 +332,123 @@ def effect_observations(db, reviewed):
                 yield 13, (start, event)
 
 
+ENVOYS = {18: (15103, 17125), 19: (15102, 18765), 20: (14991, 28629)}
+
+
+def _envoy_window(db, first, last):
+    # SQL dates have no time zone. Require the same rotation throughout the
+    # query interval extended by every civil offset from UTC-12 to UTC+14.
+    earliest, latest = first - 12 * 3600, last + 14 * 3600
+    for event, (entry, guid) in ENVOYS.items():
+        rows = db.execute("""
+            SELECT start_time, end_time, occurence, length
+            FROM game_event e JOIN game_event_creature l ON l.event=e.entry
+            JOIN creature c USING (guid)
+            WHERE e.entry=? AND c.id=? AND guid=? AND e.disabled=0 AND e.hardcoded=0
+              AND 10 BETWEEN e.patch_min AND e.patch_max
+              AND 10 BETWEEN c.patch_min AND c.patch_max AND c.spawn_flags & 2=0
+              AND c.map=0 AND c.position_x=-8411.89 AND c.position_y=575.031 AND c.position_z=92.3179
+        """, (event, entry, guid)).fetchall()
+        if len(rows) != 1:
+            return False
+        start, end, period, duration = rows[0]
+        start, end = (datetime.fromisoformat(t).replace(tzinfo=timezone.utc).timestamp()
+                      for t in (start, end))
+        if (period, duration) != (30240, 6240) or not start <= earliest <= latest < end:
+            return False
+        phase = (earliest - start) % (period * 60)
+        if event == 18:
+            if phase + latest - earliest >= duration * 60:
+                return False
+        elif phase < duration * 60 or phase + latest - earliest >= period * 60:
+            return False
+    return True
+
+
+def _elwynn_open(seconds):
+    # HardcodedEvents.cpp selects Elwynn for seven days from the first Monday
+    # of even months. Installation days precede the open week.
+    day = datetime.fromtimestamp(seconds, timezone.utc).date()
+    first = day.replace(day=1)
+    monday = first + timedelta(days=(-first.weekday()) % 7)
+    return day.month % 2 == 0 and 0 <= (day - monday).days < 7
+
+
+def _faire_window(db, first, last):
+    if not (_elwynn_open(first - 12 * 3600) and _elwynn_open(last + 14 * 3600)):
+        return False
+    for event, entry, guid in ((23, 14849, 38004), (4, 14822, 56615), (23, 14849, 44187)):
+        links = db.execute("""
+            SELECT event FROM game_event_creature JOIN creature USING(guid)
+            WHERE guid=? AND id=? AND map=0 AND position_x BETWEEN -9550 AND -9530
+              AND position_y BETWEEN 65 AND 75 AND spawn_flags & 2=0
+              AND 10 BETWEEN patch_min AND patch_max
+        """, (guid, entry)).fetchall()
+        if links != [(event,)] or not db.execute("""
+            SELECT 1 FROM game_event WHERE entry=? AND disabled=0 AND hardcoded=1
+              AND length>0 AND 10 BETWEEN patch_min AND patch_max
+        """, (event,)).fetchone():
+            return False
+    return True
+
+
+def calendar_observation(db, trace):
+    h = trace['header']
+    name = h['scenario']
+    if name == 'game_event_calendar_envoys':
+        digest = 'f6b9d3d9cabad8bb64c071d8d48508274b7e917e8f04d8f364270aada6fa063a'
+        probes = ('warsong', 'alterac', 'arathi')
+        entry, low = ENVOYS[18]
+        kind, event, window = 1, 18, _envoy_window
+    elif name == 'game_event_darkmoon_elwynn':
+        digest = '38bbb4ae19ab8ae206ee1e50613ce4c50777b4e6dc07e9ed672e3a5fcddae6e2'
+        probes = ('setup_west', 'faire', 'setup_east')
+        entry, low = 14822, 56615
+        kind, event, window = 2, 4, _faire_window
+    else:
+        return None
+    origin = h['origin']
+    provenance = origin.get('provenance', {})
+    if (h.get('scenario_sha256') != digest or h.get('behavior') != 'game_events'
+            or origin['kind'] != 'golden' or provenance.get('server') != 'vmangos'
+            or provenance.get('source_commit') != 'd9173eca3ea08dd985c52dabbcc826898d1d0b77'
+            or provenance.get('database_commit') != '464179081673cfd240f7ffe7f0daf96bca0b5a70'):
+        return None
+    replies = [p for p in trace['packets'] if p['checkpoint'] != 'opening']
+    expected = [('before', 463), (probes[0], 81), (probes[1], 387), (probes[2], 81), ('after', 463)]
+    if [(p['checkpoint'], p['opcode']) for p in replies] != expected:
+        return None
+    if any(p['stream'] != {'kind': 'reply', 'id': p['checkpoint']} for p in replies):
+        return None
+    # The two silent queries end with name replies for the observing Character.
+    observer = {'type': 'guid', 'value': h.get('character_guid')}
+    for p in (replies[1], replies[3]):
+        if not observer['value'] or p['fields'].get('guid') != observer:
+            return None
+    guid = (0xf130 << 48) | (entry << 24) | low
+    if (replies[2]['fields'].get('status') != {'type': 'unsigned', 'value': 0}
+            or replies[2]['fields'].get('guid') != {'type': 'guid', 'value': guid}):
+        return None
+    times = []
+    for p in (replies[0], replies[-1]):
+        clock = p['fields'].get('time', {})
+        ms = clock.get('value')
+        if (clock.get('type') != 'wall_clock_ms' or not isinstance(ms, int) or ms % 1000
+                or abs(ms - h['recorded_at_unix_ms']) > 2000):
+            return None
+        times.append(ms // 1000)
+    if 0 < times[0] <= times[1] and window(db, *times):
+        return kind, (name, event)
+    return None
+
+
 def event_observations(db, traces):
     reviewed = {}
     for trace in traces:
         header = trace['header']
         name = header['scenario']
+        if observation := calendar_observation(db, trace):
+            yield observation
         if (name in EVENT_PAIRS and header['origin']['kind'] == 'golden'
                 and header.get('behavior') == 'game_events'
                 and header.get('scenario_sha256') == EVENT_PAIRS[name]):
