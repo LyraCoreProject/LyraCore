@@ -196,11 +196,17 @@ fn probe_door(shard: &Standalone, transport: &mut OperatorTransport) -> Result<(
         .query_rows("SELECT guid FROM game_gameobject WHERE template_entry = 990001")[0]["guid"]
         .parse()?;
     transport.capture()?;
-    for state in [0, 1] {
-        shard.assert_call(
-            "debug_use_gameobject",
-            &[&character.to_string(), &door.to_string()],
-        );
+    // UseDoorOrButton leaves an active door open. Reset it separately to exercise
+    // both directions of the client projection and the repeated-use no-op.
+    for state in [0, 0, 1] {
+        if state == 1 {
+            shard.assert_call("debug_force_gameobject_respawn", &["990001"]);
+        } else {
+            shard.assert_call(
+                "debug_use_gameobject",
+                &[&character.to_string(), &door.to_string()],
+            );
+        }
         transport.capture()?;
         let projection = transport
             .batches()
