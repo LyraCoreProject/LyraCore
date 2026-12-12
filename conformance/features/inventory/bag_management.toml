@@ -246,6 +246,12 @@ path = "module/src/items/inventory.rs"
 symbol = "validate_equipment"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L10347-L10366"
 
+[[known_gaps]]
+description = "Relics (inventory type 28) cannot be equipped in the ranged slot. The pinned World Source has 19 relic templates."
+path = "module/src/items/rules.rs"
+symbol = "inventory_type_to_slot"
+evidence = "vmangos src/game/Objects/Item.cpp ItemPrototype::GetAllowedEquipSlots at d9173eca3ea08dd985c52dabbcc826898d1d0b77 routes eligible relics to EQUIPMENT_SLOT_RANGED. The latest item_template revision through patch 10 has 19 rows of inventory type 28."
+
 [[tests]]
 path = "module/tests/bag_families.rs"
 function = "a_24_slot_bag_holds_24_items_and_a_client_reaches_its_last_position"

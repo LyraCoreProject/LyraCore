@@ -64,10 +64,40 @@ symbol = "menu"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 QuestHandler.cpp WorldSession::HandleQuestgiverHelloOpcode, Player.cpp Player::SendPreparedGossip and Player::SendPreparedQuest."
 
 [[known_gaps]]
-description = "gossip.option-action selected 14: Unsupported service actions stay unavailable."
+description = "Gossip option kind 2 (quest giver) is dropped on import. vmangos uses its condition to suppress the quest list on a gossip hello, while the Module prepares quests independently."
 path = "importer/src/world_import_gossip.rs"
-symbol = "plan"
-evidence = "Compatibility Manifest gossip.option-action; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "options"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::PrepareGossipMenu."
+
+[[known_gaps]]
+description = "Gossip option kind 7 (spirit guide) stays unavailable. Selecting it in vmangos prepares and sends the guide's menu again."
+path = "module/src/native/gossip.rs"
+symbol = "select"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
+
+[[known_gaps]]
+description = "Gossip option kind 12 (battlemaster) is locked by the importer, so selecting a source option cannot open the battleground list."
+path = "importer/src/world_import_gossip.rs"
+symbol = "options"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
+
+[[known_gaps]]
+description = "Gossip option kind 13 (auctioneer) has no selection path to open the Auction House."
+path = "module/src/native/gossip.rs"
+symbol = "select"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
+
+[[known_gaps]]
+description = "Gossip option kind 14 (stable master) has no selection path to open the Pet Stable."
+path = "module/src/native/gossip.rs"
+symbol = "select"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
+
+[[known_gaps]]
+description = "Gossip option kind 15 (armorer) has no selection path to open the configured vendor list."
+path = "module/src/native/gossip.rs"
+symbol = "select"
+evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
 
 [[known_gaps]]
 description = "gossip.option-condition full-world 28 of 1152: the option's condition reaches a kind the Module cannot read, so the option never shows; 28 of 1280 conditional greetings likewise never show."

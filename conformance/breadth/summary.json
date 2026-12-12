@@ -28,6 +28,42 @@
       "covered_weight": 931,
       "unhandled": 1,
       "blocked": 0
+    },
+    {
+      "name": "Quest objectives",
+      "kinds": 11,
+      "covered": 2,
+      "weight": 4749,
+      "covered_weight": 1032,
+      "unhandled": 2,
+      "blocked": 0
+    },
+    {
+      "name": "Equipment inventory types",
+      "kinds": 27,
+      "covered": 2,
+      "weight": 10775,
+      "covered_weight": 161,
+      "unhandled": 1,
+      "blocked": 0
+    },
+    {
+      "name": "GameObject types",
+      "kinds": 28,
+      "covered": 3,
+      "weight": 9368,
+      "covered_weight": 641,
+      "unhandled": 12,
+      "blocked": 0
+    },
+    {
+      "name": "Gossip option kinds",
+      "kinds": 17,
+      "covered": 3,
+      "weight": 2654,
+      "covered_weight": 2327,
+      "unhandled": 6,
+      "blocked": 0
     }
   ]
 }
