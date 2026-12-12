@@ -199,3 +199,39 @@ class CreatureScriptBreadthTests(unittest.TestCase):
         active = packet('opening', 169, objects=[{'value': aura}])
         self.assertFalse(observed(active, pull, attack, reflect))
         self.assertTrue(observed(pull, attack, reflect, active))
+
+
+class PhaseEvidenceTests(unittest.TestCase):
+    def test_volley_must_follow_aggro_before_random_phase_changes(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript('''
+            CREATE TABLE creature_ai_events (
+                creature_id, event_type, event_chance, event_inverse_phase_mask,
+                condition_id, event_param1, event_param2, action1_script
+            );
+            CREATE TABLE creature_ai_scripts (
+                id, command, datalong, datalong2, delay, target_type, data_flags, condition_id
+            );
+            INSERT INTO creature_ai_events VALUES
+                (13196, 4, 100, 0, 0, 0, 0, 11), (13196, 9, 100, 61, 0, 0, 30, 12);
+            INSERT INTO creature_ai_scripts VALUES
+                (11, 44, 1, 1, 0, 0, 0, 0), (12, 15, 17228, 0, 0, 1, 8, 0);
+        ''')
+        lasher = (0xF130 << 48) | (13196 << 24) | 88
+        hit = packet('pull', 306, caster=PLAYER, spell=13138,
+                     hits=[{'type': 'guid', 'value': lasher}])
+        attack = packet('pull', 323, attacker=lasher, victim=PLAYER)
+        start = packet('pull', 305, caster=lasher, spell=17228, targets={'unit': {'value': PLAYER}})
+        volley = packet('pull', 306, caster=lasher, spell=17228,
+                        hits=[{'type': 'guid', 'value': PLAYER}])
+
+        def evidence(*packets):
+            return [kind for kind, _ in script_breadth._phase_lasher(db, packets, lasher, PLAYER)]
+
+        self.assertEqual(evidence(hit, attack, start, volley), [])
+        volley['received_after_ms'] = 9999
+        self.assertEqual(evidence(hit, attack, start, volley), [44, 15])
+        self.assertEqual(evidence(hit, start, attack, volley), [])
+        volley['received_after_ms'] = 10000
+        self.assertEqual(evidence(hit, attack, start, volley), [])
