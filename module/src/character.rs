@@ -925,6 +925,7 @@ fn finish_logout(
     crate::spell::break_stealth(ctx, guid);
     crate::creatures::despawn_pets_on_departure(ctx, guid);
     if departure == CharacterDeparture::Logout {
+        crate::honor::clear_damage_history(ctx, guid);
         crate::items::clear_buyback(ctx, guid);
     }
     crate::WorldEntity::delete(ctx, guid);

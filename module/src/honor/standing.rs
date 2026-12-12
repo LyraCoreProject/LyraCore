@@ -132,7 +132,7 @@ pub(crate) fn max_rank_points(level: u32) -> f32 {
 /// Rank points as vmangos `FlushRankPoints` stores them: to a tenth, and 0 when not finite.
 pub(crate) fn stored(rank_points: f32) -> f32 {
     if rank_points.is_finite() {
-        ((f64::from(rank_points) * 10.0).round() / 10.0) as f32
+        ((f64::from(rank_points) * 10.0).round_ties_even() / 10.0) as f32
     } else {
         0.0
     }
@@ -146,7 +146,7 @@ pub(crate) fn idle(rank_points: f32) -> Outcome {
     }
 }
 
-/// vmangos `DoMaintenance` for one week; guid order breaks ties and a withheld pass ranks nobody.
+/// vmangos `DoMaintenance` for one week. A withheld pass ranks nobody.
 pub(crate) fn settle(contenders: &[Contender], standings: Standings) -> BTreeMap<u64, Outcome> {
     if standings == Standings::Withheld {
         return contenders
@@ -170,9 +170,9 @@ pub(crate) fn settle(contenders: &[Contender], standings: Standings) -> BTreeMap
         }
     }
     for standings in teams.values_mut() {
-        standings.sort_by_key(|contender| {
-            (std::cmp::Reverse(contender.honor), contender.character_guid)
-        });
+        // HonorStanding compares only float contribution points. vmangos leaves ties
+        // unspecified. Keep input order and give each tied Character its own place.
+        standings.sort_by(|a, b| (b.honor as f32).total_cmp(&(a.honor as f32)));
         let pool: Vec<f32> = standings.iter().map(|c| c.honor as f32).collect();
         let Some(brackets) = Brackets::of(&pool) else {
             continue;
@@ -302,13 +302,31 @@ mod tests {
     }
 
     #[test]
-    fn equal_honor_stands_in_guid_order() {
+    fn equal_honor_earns_equal_points_in_consecutive_places() {
+        for (first, second) in [(9, 3), (3, 9)] {
+            let outcomes = ranked(&[
+                contender(first, ALLIANCE, 15, 500),
+                contender(1, ALLIANCE, 20, 900),
+                contender(second, ALLIANCE, 30, 500),
+                contender(2, ALLIANCE, 15, 100),
+            ]);
+            assert_eq!(outcomes[&1].standing, 1);
+            assert_eq!(outcomes[&first].standing, 2);
+            assert_eq!(outcomes[&second].standing, 3);
+            assert_eq!(outcomes[&2].standing, 4);
+            assert_eq!(outcomes[&first].rank_points, outcomes[&second].rank_points);
+        }
+    }
+
+    #[test]
+    fn standings_compare_honor_at_the_precision_of_weekly_scores() {
+        // WeeklyScore::cp stores both totals as 2^24.
         let outcomes = ranked(&[
-            contender(9, ALLIANCE, 15, 500),
-            contender(3, ALLIANCE, 15, 500),
+            contender(9, ALLIANCE, 15, 16_777_216),
+            contender(3, ALLIANCE, 15, 16_777_217),
         ]);
-        assert_eq!(outcomes[&3].standing, 1);
-        assert_eq!(outcomes[&9].standing, 2);
+        assert_eq!(outcomes[&9].standing, 1);
+        assert_eq!(outcomes[&3].standing, 2);
     }
 
     #[test]
@@ -340,6 +358,9 @@ mod tests {
     #[test]
     fn stored_rank_points_keep_one_decimal() {
         assert_eq!(stored(1234.56), 1234.6);
+        // FlushRankPoints uses printf %.1f, rounding exact halfway cases to even.
+        assert_eq!(stored(1234.25), 1234.2);
+        assert_eq!(stored(1234.75), 1234.8);
         assert_eq!(stored(f32::NAN), 0.0);
         assert_eq!(stored(f32::INFINITY), 0.0);
     }
