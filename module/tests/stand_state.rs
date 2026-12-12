@@ -161,4 +161,17 @@ fn an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura(
     assert_eq!(held(), [SEATED], "kneeling is not standing");
     set_stand_state(&shard, "0");
     assert!(held().is_empty());
+
+    set_stand_state(&shard, "1");
+    shard.assert_call(
+        "debug_force_cast",
+        &[&CHARACTER.to_string(), &SEATED.to_string()],
+    );
+    assert_eq!(held(), [SEATED]);
+    shard.assert_call("debug_apply_damage", &[&CHARACTER.to_string(), "10", "0"]);
+    assert_eq!(unit_bytes_1(&shard) & 0xff, 0);
+    assert!(
+        held().is_empty(),
+        "damage stands the Character and ends the seated Aura"
+    );
 }
