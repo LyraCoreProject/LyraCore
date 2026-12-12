@@ -4,6 +4,7 @@ use lyracore_shared::constants::{self, creature_traits, sheath_state, unit_dynam
 use lyracore_shared::spell::taxonomy::KIND_AURA_BIT;
 use spacetimedb::ReducerContext;
 
+use super::presentation::game_creature_presentation;
 use super::spawn::{CreatureSpawn, CreatureTemplate};
 use crate::{
     game_creature_spawn, game_creature_template, game_spell_effect, game_world_entity, WorldEntity,
@@ -19,11 +20,20 @@ impl WorldEntity {
         template: &CreatureTemplate,
         holds: impl Fn(u32) -> bool,
     ) {
+        self.take_rest_with_mount(spawn, template, spawn.rest_mount(template), holds);
+    }
+
+    fn take_rest_with_mount(
+        &mut self,
+        spawn: &CreatureSpawn,
+        template: &CreatureTemplate,
+        mount: u32,
+        holds: impl Fn(u32) -> bool,
+    ) {
         self.unit_bytes_1 = (self.unit_bytes_1 & !STAND_STATE_MASK) | u32::from(spawn.stand_state);
         self.unit_bytes_2 = sheath_state::packed_with(self.unit_bytes_2, spawn.sheath_state);
         self.emote_state = spawn.emote_state;
         // vmangos `Creature::LoadCreatureAddon` mounts a default mount and never dismounts.
-        let mount = spawn.rest_mount(template);
         if mount != 0 {
             self.mount_display_id = mount;
         }
@@ -117,7 +127,16 @@ pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
         )
     };
     let before = pose(&creature);
-    creature.take_rest(&spawn, &template, |spell_id| holds_aura(ctx, spell_id));
+    let mount = ctx
+        .db
+        .game_creature_presentation()
+        .creature_guid()
+        .find(creature_guid)
+        .and_then(|state| state.default_mount_override)
+        .unwrap_or_else(|| spawn.rest_mount(&template));
+    creature.take_rest_with_mount(&spawn, &template, mount, |spell_id| {
+        holds_aura(ctx, spell_id)
+    });
     let creature = if pose(&creature) == before {
         creature
     } else {
@@ -274,6 +293,20 @@ mod tests {
         assert_eq!((creature.mount_display_id, creature.traits), (0, 0));
         creature.take_rest(&spawn(), &template(), every_spell);
         assert_eq!(creature.traits, 0, "a creature with no rest state");
+    }
+
+    #[test]
+    fn returning_home_uses_the_script_default_even_when_it_clears_a_template_mount() {
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        let mounted = CreatureTemplate {
+            mount_display_id: 2404,
+            ..template()
+        };
+        creature.take_rest_with_mount(&spawn(), &mounted, 239, every_spell);
+        assert_eq!(creature.mount_display_id, 239);
+        creature.leave_rest();
+        creature.take_rest_with_mount(&spawn(), &mounted, 0, every_spell);
+        assert_eq!(creature.mount_display_id, 0);
     }
 
     #[test]

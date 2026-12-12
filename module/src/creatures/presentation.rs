@@ -2,7 +2,10 @@ use spacetimedb::{log, table, ReducerContext, Table};
 
 use super::catalogue::TemplateEquipment;
 use super::eventai::RelayFlagOperation;
-use super::eventai::{CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride};
+use super::eventai::{
+    CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride, ScriptDisplay,
+    ScriptDisplayAction,
+};
 use crate::items::invtype;
 use crate::{
     game_creature_ai_state, game_creature_spell_list, game_creature_template, game_encounter_equip,
@@ -270,6 +273,9 @@ pub struct CreaturePresentation {
     pub virtual_main_hand_cleared: bool,
     #[default(None::<u32>)]
     pub npc_flags_override: Option<u32>,
+    // Some(0) suppresses the spawn mount on return home.
+    #[default(None::<u32>)]
+    pub default_mount_override: Option<u32>,
 }
 
 #[table(accessor = game_creature_relay_temporary_faction)]
@@ -323,18 +329,22 @@ pub(crate) fn apply_eventai_instruction(
             mana_emptied: false,
             virtual_main_hand_cleared: false,
             npc_flags_override: None,
+            default_mount_override: None,
         });
+    let mut display = None;
     match instruction {
         CreaturePresentationInstruction::SetFaction { faction_template } => {
             state.faction_template_override = faction_template;
             state.has_faction_template_override = true;
         }
         CreaturePresentationInstruction::ShowTemplateDisplay { template_entry } => {
-            if templates.entry().find(template_entry).is_none() {
-                return false;
-            }
-            state.display_template_override = template_entry;
+            display = Some(ScriptDisplay {
+                action: ScriptDisplayAction::Morph,
+                id: template_entry,
+                from_template: true,
+            });
         }
+        CreaturePresentationInstruction::ScriptDisplay(change) => display = Some(change),
         CreaturePresentationInstruction::SetNpcFlags { flags } => {
             state.npc_flags = flags;
             state.npc_flags_override = None;
@@ -390,8 +400,20 @@ pub(crate) fn apply_eventai_instruction(
     let Some(mut entity) = entities.guid().find(creature_guid) else {
         return false;
     };
-    project(ctx, &mut entity, &base, &state);
-    apply_once(&mut entity, instruction);
+    if let Some(change) = display {
+        let model = if change.from_template {
+            let Some(template) = templates.entry().find(change.id) else {
+                return false;
+            };
+            super::catalogue::display(ctx, &template, ctx.random()).0
+        } else {
+            change.id
+        };
+        apply_display(&mut entity, &mut state, change.action, model);
+    } else {
+        project(ctx, &mut entity, &base, &state);
+        apply_once(&mut entity, instruction);
+    }
     entity.update(ctx);
     if table.creature_guid().find(creature_guid).is_some() {
         table.creature_guid().update(state);
@@ -399,6 +421,35 @@ pub(crate) fn apply_eventai_instruction(
         table.insert(state);
     }
     true
+}
+
+// Choose the model once. Reprojecting faction or flags must never reroll a morph.
+fn apply_display(
+    entity: &mut crate::WorldEntity,
+    state: &mut CreaturePresentation,
+    action: ScriptDisplayAction,
+    model: u32,
+) {
+    match action {
+        ScriptDisplayAction::Morph => {
+            // The persisted field also marks which creatures need their native model restored.
+            state.display_template_override = model;
+            entity.display_id = if model == 0 {
+                entity.native_display_id
+            } else {
+                model
+            };
+        }
+        ScriptDisplayAction::Mount => entity.mount_display_id = model,
+        ScriptDisplayAction::DefaultMount => {
+            entity.mount_display_id = model;
+            state.default_mount_override = Some(model);
+            if model != 0 {
+                // Home arrival only reloads rest state for creatures with this trait.
+                entity.traits |= lyracore_shared::constants::creature_traits::RESTS;
+            }
+        }
+    }
 }
 
 // vmangos changes a mount or mana once, so a later override leaves what happened since.
@@ -430,12 +481,7 @@ pub(crate) fn clear_for_definition_revision(
     });
 }
 
-pub(crate) fn apply_relay_faction(
-    ctx: &ReducerContext,
-    creature_guid: u64,
-    faction_template: u32,
-    restore_on_combat_stop: bool,
-) -> Result<(), String> {
+fn relay_presentation_version(ctx: &ReducerContext, creature_guid: u64) -> (u64, u64) {
     let lifecycle_id = ctx
         .db
         .game_creature_ai_state()
@@ -446,6 +492,33 @@ pub(crate) fn apply_relay_faction(
             |state| state.lifecycle_id,
         );
     let revision = super::eventai::current_definition_revision(ctx, creature_guid).value;
+    (lifecycle_id, revision)
+}
+
+pub(crate) fn apply_relay_display(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    display: ScriptDisplay,
+) -> Result<(), String> {
+    let (lifecycle_id, revision) = relay_presentation_version(ctx, creature_guid);
+    apply_eventai_instruction(
+        ctx,
+        creature_guid,
+        lifecycle_id,
+        revision,
+        CreaturePresentationInstruction::ScriptDisplay(display),
+    )
+    .then_some(())
+    .ok_or_else(|| format!("relay display subject {creature_guid} refused display change"))
+}
+
+pub(crate) fn apply_relay_faction(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    faction_template: u32,
+    restore_on_combat_stop: bool,
+) -> Result<(), String> {
+    let (lifecycle_id, revision) = relay_presentation_version(ctx, creature_guid);
     if !apply_eventai_instruction(
         ctx,
         creature_guid,
@@ -669,16 +742,7 @@ pub(crate) fn apply_relay_npc_flags(
     flags: u32,
     operation: RelayFlagOperation,
 ) -> Result<(), String> {
-    let lifecycle_id = ctx
-        .db
-        .game_creature_ai_state()
-        .creature_guid()
-        .find(creature_guid)
-        .map_or_else(
-            || crate::creatures::current_life_seq(ctx, creature_guid),
-            |state| state.lifecycle_id,
-        );
-    let revision = super::eventai::current_definition_revision(ctx, creature_guid).value;
+    let (lifecycle_id, revision) = relay_presentation_version(ctx, creature_guid);
     if !apply_eventai_instruction(
         ctx,
         creature_guid,
@@ -711,16 +775,7 @@ pub(crate) fn apply_relay_unit_flags(
         .guid()
         .find(creature_guid)
         .ok_or_else(|| format!("relay unit-flag subject {creature_guid} is unavailable"))?;
-    let lifecycle_id = ctx
-        .db
-        .game_creature_ai_state()
-        .creature_guid()
-        .find(creature_guid)
-        .map_or_else(
-            || crate::creatures::current_life_seq(ctx, creature_guid),
-            |state| state.lifecycle_id,
-        );
-    let revision = super::eventai::current_definition_revision(ctx, creature_guid).value;
+    let (lifecycle_id, revision) = relay_presentation_version(ctx, creature_guid);
     for (bit, set, clear) in [
         (
             IMMUNE_TO_PLAYERS,
@@ -799,15 +854,6 @@ fn project(
     } else {
         base_faction(ctx, entity, base)
     };
-    if state.display_template_override != 0 {
-        let display = ctx
-            .db
-            .game_creature_template()
-            .entry()
-            .find(state.display_template_override)
-            .map_or(base.display_id, |template| template.display_id);
-        entity.display_id = display;
-    }
     entity.npc_flags = state.npc_flags_override.unwrap_or(match state.npc_flags {
         NpcFlagsProjection::Base => base.npc_flags,
         NpcFlagsProjection::Clear => 0,
@@ -941,9 +987,8 @@ mod tests {
         assert_eq!(mana_after_template_update(0, 0, 600), 600);
     }
 
-    #[test]
-    fn named_overrides_keep_unrelated_dynamic_flags() {
-        let state = CreaturePresentation {
+    fn presentation() -> CreaturePresentation {
+        CreaturePresentation {
             creature_guid: 1,
             lifecycle_id: 1,
             definition_revision: 1,
@@ -960,7 +1005,51 @@ mod tests {
             mana_emptied: false,
             virtual_main_hand_cleared: false,
             npc_flags_override: None,
-        };
+            default_mount_override: None,
+        }
+    }
+
+    #[test]
+    fn morph_and_mount_reset_independently_and_only_permanent_mounts_change_rest() {
+        let mut entity = crate::WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        entity.native_display_id = 308;
+        let mut state = presentation();
+        apply_display(&mut entity, &mut state, ScriptDisplayAction::Morph, 89);
+        apply_display(
+            &mut entity,
+            &mut state,
+            ScriptDisplayAction::DefaultMount,
+            239,
+        );
+        assert_eq!(
+            (
+                entity.display_id,
+                entity.native_display_id,
+                entity.mount_display_id
+            ),
+            (89, 308, 239)
+        );
+        apply_display(&mut entity, &mut state, ScriptDisplayAction::Mount, 0);
+        assert_eq!((entity.display_id, entity.mount_display_id), (89, 0));
+        assert_eq!(state.default_mount_override, Some(239));
+        assert!(entity.has_trait(lyracore_shared::constants::creature_traits::RESTS));
+        apply_display(&mut entity, &mut state, ScriptDisplayAction::Morph, 0);
+        assert_eq!(
+            (entity.display_id, state.display_template_override),
+            (308, 0)
+        );
+        apply_display(
+            &mut entity,
+            &mut state,
+            ScriptDisplayAction::DefaultMount,
+            0,
+        );
+        assert_eq!(state.default_mount_override, Some(0));
+    }
+
+    #[test]
+    fn named_overrides_keep_unrelated_dynamic_flags() {
+        let state = presentation();
         let combat_flag = lyracore_shared::constants::unit_flags::IN_COMBAT;
         let projected = project_unit_flags(NOT_ATTACKABLE | combat_flag, NOT_ATTACKABLE, &state);
         assert_eq!(projected & NOT_ATTACKABLE, 0);
