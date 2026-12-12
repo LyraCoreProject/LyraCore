@@ -951,6 +951,8 @@ golden_trace_tests! {
         run_scenario("quest_debug_controls", |_, _| Ok(()), None);
     fn quest_sharing_matches_its_golden_trace() =
         run_multi_scenario("quest_sharing", seed_barrens_quest_world);
+    fn party_membership_matches_its_golden_trace() =
+        run_scenario("party_membership", seed_social_world, None);
     fn quest_log_matches_its_golden_trace() =
         run_scenario("quest_log", seed_quest_world, None);
     fn vendor_transactions_matches_its_golden_trace() =
