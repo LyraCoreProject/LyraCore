@@ -12,7 +12,10 @@ use lyracore_shared::constants::{gossip_option, npc_flags, player_flags};
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
-use crate::{game_gossip_menu, game_gossip_menu_profile_option, game_gossip_option, Refusal};
+use crate::{
+    game_gossip_menu, game_gossip_menu_profile_option, game_gossip_option, game_item_instance,
+    Refusal,
+};
 
 #[derive(SpacetimeType)]
 pub struct NativeGossipMenu {
@@ -382,6 +385,51 @@ fn select(
     }
 }
 
+/// The spell vmangos has an innkeeper cast on a Character it binds, and the item it creates.
+const BIND_SPELL: u32 = 3286;
+const HEARTHSTONE: u32 = 6948;
+
+/// vmangos `SendBindPoint` and `Spell::EffectBind`: what binding at an innkeeper shows.
+fn bind(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    innkeeper_guid: u64,
+) -> Result<(), String> {
+    crate::spell::interrupt_on_npc_interaction(ctx, guid);
+    let entity = crate::helpers::live_entity(ctx, guid)?;
+    // vmangos sets no home on an instanceable map.
+    if crate::instance::is_dungeon_map(entity.map_id) {
+        return Ok(());
+    }
+    crate::character::set_home(ctx, guid);
+    let at = crate::world::position(ctx, &entity);
+    let area = crate::terrain::area_id_at(ctx, entity.map_id, at.x, at.y).unwrap_or(0);
+    let go = super::bounded(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(
+        codec::build_spell_go(innkeeper_guid, BIND_SPELL, guid, None),
+    )));
+    super::visibility::broadcast(ctx, innkeeper_guid, go.opcode, go.body, false);
+    let (opcode, body) = codec::build_bind_point_update(entity.map_id, [at.x, at.y, at.z], area);
+    super::send_raw(ctx, connection, opcode, body, false);
+    let (opcode, body) = codec::build_player_bound(innkeeper_guid, area);
+    super::send_raw(ctx, connection, opcode, body, false);
+    // The spell's second effect gives a hearthstone to a Character that holds none.
+    let held = ctx
+        .db
+        .game_item_instance()
+        .by_owner_guid()
+        .filter(guid)
+        .any(|item| item.entry == HEARTHSTONE);
+    if !held {
+        // vmangos binds all the same when the item cannot be stored.
+        if let Err(error) = crate::items::grant_item(ctx, guid, HEARTHSTONE, 1) {
+            spacetimedb::log::info!("no hearthstone for {guid}: {error}");
+        }
+    }
+    super::spell::item_creation_log(ctx, innkeeper_guid, BIND_SPELL, &[HEARTHSTONE]);
+    complete(ctx, connection)
+}
+
 fn interaction_refusal(reason: String) -> Rollback {
     Rollback::messages(
         [
@@ -410,6 +458,7 @@ pub(super) fn receive(
             })
         }
         ClientOpcodeMessage::CMSG_BINDER_ACTIVATE(c) => {
+            // vmangos `HandleBinderActivateOpcode` answers nothing it refuses.
             super::actor(ctx, guid)
                 .map_err(String::from)
                 .and_then(|_| {
@@ -422,14 +471,8 @@ pub(super) fn receive(
                     .map(drop)
                     .map_err(String::from)
                 })
-                .map_err(interaction_refusal)?;
-            crate::spell::interrupt_on_npc_interaction(ctx, guid);
-            crate::character::set_home(ctx, guid);
-            if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
-                let (opcode, body) = codec::build_player_bound(c.guid.guid(), character.zone_id);
-                super::send_raw(ctx, connection, opcode, body, false);
-            }
-            Ok(complete(ctx, connection)?)
+                .map_err(|reason| Rollback::messages([], reason))?;
+            Ok(bind(ctx, connection, guid, c.guid.guid())?)
         }
         ClientOpcodeMessage::MSG_TALENT_WIPE_CONFIRM(c) => {
             super::actor(ctx, guid)

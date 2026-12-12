@@ -391,6 +391,14 @@ pub fn stand_state_changed(
         .map(build_stand_state_update)
 }
 
+/// SMSG_BINDPOINTUPDATE: where the hearthstone now returns to.
+pub fn build_bind_point_update(map_id: u32, [x, y, z]: [f32; 3], area_id: u32) -> (u16, Vec<u8>) {
+    let mut body: Vec<u8> = [x, y, z].into_iter().flat_map(f32::to_le_bytes).collect();
+    body.extend_from_slice(&map_id.to_le_bytes());
+    body.extend_from_slice(&area_id.to_le_bytes());
+    (0x0155, body)
+}
+
 pub fn build_player_bound(binder_guid: u64, area_id: u32) -> (u16, Vec<u8>) {
     let mut body = binder_guid.to_le_bytes().to_vec();
     body.extend_from_slice(&area_id.to_le_bytes());

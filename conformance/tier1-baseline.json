@@ -890,6 +890,14 @@
       ]
     },
     {
+      "scenario": "home_binding",
+      "behavior": "home_binding",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "28de38c1b1092e38ef803a44ae75bb83790b4ff0fa0892e2d801d122eaaf7208",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "item_controls",
       "behavior": "item_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
