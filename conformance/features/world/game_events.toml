@@ -224,7 +224,7 @@ symbol = "show_pool_point_for_events"
 evidence = "vmangos PoolManager::UpdatePool at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "Not yet compared field by field with game_events; the implementer measures it with tier 1. Only event quest offers are recorded, not event spawns, creature data, vendor items, mail, loot or EventAI conditions."
-path = "module/src/game_events.rs"
-symbol = "quest_offered"
-evidence = "game_events steps running_event_status, stopped_event_status, running_event_offer; vmangos d9173eca src/game/Handlers/QuestHandler.cpp:36 HandleQuestgiverStatusQueryOpcode (Opcodes.cpp:471), QuestHandler.cpp:79 HandleQuestgiverHelloOpcode (Opcodes.cpp:473)"
+description = "During Children's Week, greeting creature 14450 opens quest 1468 directly. The Reference Server shows the gossip menu with text 7011 and quest 1468 as an option."
+path = "module/src/native/quest.rs"
+symbol = "menu"
+evidence = "game_events running_event_offer at harness 050b2854 expects SMSG_GOSSIP_MESSAGE (381). Tier 1 on 6d170d8be sent SMSG_QUESTGIVER_QUEST_DETAILS (392). Both event status checks matched. See vmangos d9173eca src/game/Handlers/QuestHandler.cpp HandleQuestgiverHelloOpcode."

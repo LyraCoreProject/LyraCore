@@ -183,6 +183,34 @@
       "data": []
     },
     {
+      "scenario": "game_events",
+      "behavior": "game_events",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "f43161624ec5617b0167ba32d523e384c7d0f90159fef822a82505a9e1aa9d0a",
+      "rule": [
+        {
+          "rule": "missing_packet",
+          "checkpoint": "running_event_offer",
+          "stream": {
+            "kind": "reply",
+            "id": "running_event_offer"
+          },
+          "opcode": 381,
+          "field_path": []
+        },
+        {
+          "rule": "unexpected_packet",
+          "checkpoint": "running_event_offer",
+          "stream": {
+            "kind": "unexpected"
+          },
+          "opcode": 392,
+          "field_path": []
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "gameobject_interaction",
       "behavior": "gameobject_interaction",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
