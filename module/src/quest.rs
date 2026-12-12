@@ -664,6 +664,14 @@ fn holds_required_money(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
             .is_some_and(|entity| entity.money >= required)
 }
 
+pub(crate) fn quest_collects(ctx: &ReducerContext, quest_entry: u32, entry: u32) -> bool {
+    ctx.db
+        .game_quest_objective()
+        .by_quest()
+        .filter(&quest_entry)
+        .any(|o| o.kind == objective_kind::COLLECT_ITEM && o.target_entry == entry)
+}
+
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
     if !holds_required_money(ctx, cq) {
         return false;
@@ -729,14 +737,23 @@ fn gameobject_relations(ctx: &ReducerContext, go_entry: u32) -> Vec<QuestRelatio
         .collect()
 }
 
-pub(crate) fn giver_relations(ctx: &ReducerContext, giver_guid: u64) -> Vec<QuestRelation> {
+/// Map lookup for quest queries. A resolved giver with no relations still gets a status reply.
+pub(crate) fn giver_relations(
+    ctx: &ReducerContext,
+    giver_guid: u64,
+    actor: &crate::WorldEntity,
+) -> Option<Vec<QuestRelation>> {
     if let Some(entity) = ctx.db.game_world_entity().guid().find(giver_guid) {
-        creature_relations(ctx, entity.entry)
-    } else if let Some(object) = ctx.db.game_gameobject().guid().find(giver_guid) {
-        gameobject_relations(ctx, object.template_entry)
-    } else {
-        Vec::new()
+        if entity.is_player() {
+            // Player::GetObjectByTypeMask always resolves the querying player.
+            return (giver_guid == actor.guid).then(Vec::new);
+        }
+        return crate::helpers::in_same_partition(&entity, actor.map_id, actor.instance_id)
+            .then(|| creature_relations(ctx, entity.entry));
     }
+    let object = ctx.db.game_gameobject().guid().find(giver_guid)?;
+    crate::helpers::in_same_partition(actor, object.map_id, object.instance_id)
+        .then(|| gameobject_relations(ctx, object.template_entry))
 }
 
 pub(crate) fn character_quest_row(
@@ -790,7 +807,7 @@ pub(crate) fn quest_is_incomplete(
 enum GiverKind {
     Creature(u32),
     GameObject(u32),
-    Item(u32),
+    Item { entry: u32, text_id: u32 },
     Party(u64),
 }
 
@@ -850,7 +867,10 @@ fn validate_giver(
         .guid()
         .find(giver_guid)
         .filter(|i| i.owner_guid == player.guid)
-        .map(|i| GiverKind::Item(i.entry))
+        .map(|i| GiverKind::Item {
+            entry: i.entry,
+            text_id: i.item_text_id,
+        })
         .ok_or_else(|| ActionRefusal::new(ActionRefusalKind::MissingTarget, "no such quest giver"))
 }
 
@@ -955,7 +975,7 @@ fn giver_has_quest_role(
         GiverKind::GameObject(entry) => {
             gameobject_relations(ctx, entry).contains(&QuestRelation { quest_entry, role })
         }
-        GiverKind::Item(entry) => {
+        GiverKind::Item { entry, .. } => {
             role == quest_role::START
                 && ctx
                     .db
@@ -1409,6 +1429,16 @@ pub(crate) fn accept_offered_quest(
         existing,
         deadline_micros,
     )?;
+    // Player::AddQuest destroys the selected stack, unless the quest still needs it.
+    // Finish fallible source-item storage first so a refused accept keeps its starter.
+    if let GiverKind::Item { entry, text_id } = giver {
+        if entry != tmpl.src_item
+            && !quest_collects(ctx, quest_entry, entry)
+            && crate::ItemInstance::delete(ctx, giver_guid)
+        {
+            crate::mail_text::drop_letter_text(ctx, text_id);
+        }
+    }
     share::settle_on_accept(ctx, player_guid);
     start_giver_script(
         ctx,

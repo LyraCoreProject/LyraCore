@@ -2,7 +2,7 @@ use crate::actor::{ActionRefusal, ActionRefusalKind};
 use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
 use crate::npc_interaction::NpcService;
 use crate::quest::*;
-use crate::{game_creature_template, game_item_template};
+use crate::{game_creature_template, game_item_template, game_world_entity};
 use lyracore_shared::item::ItemRefusal;
 use lyracore_shared::quest::{AcceptanceRefusal, StartSighting};
 use spacetimedb::{ConnectionId, ReducerContext};
@@ -231,14 +231,15 @@ fn details(ctx: &ReducerContext, giver: u64, quest: u32) -> Vec<Packet> {
         .collect()
 }
 
-fn next_in_chain(ctx: &ReducerContext, giver: u64, quest: u32) -> Option<u32> {
+fn next_in_chain(ctx: &ReducerContext, giver: u64, guid: u64, quest: u32) -> Option<u32> {
     let next = ctx
         .db
         .game_quest_template()
         .entry()
         .find(quest)?
         .next_quest_id;
-    giver_relations(ctx, giver)
+    let actor = ctx.db.game_world_entity().guid().find(guid)?;
+    giver_relations(ctx, giver, &actor)?
         .contains(&QuestRelation {
             quest_entry: next,
             role: quest_role::START,
@@ -251,11 +252,19 @@ pub(super) fn evaluations(
     giver: u64,
     guid: u64,
 ) -> Vec<codec::GiverQuestEval> {
-    use crate::game_world_entity;
     let Some(actor) = ctx.db.game_world_entity().guid().find(guid) else {
         return Vec::new();
     };
-    giver_relations(ctx, giver)
+    let relations = giver_relations(ctx, giver, &actor).unwrap_or_default();
+    evaluate_relations(ctx, &actor, relations)
+}
+
+fn evaluate_relations(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    relations: Vec<QuestRelation>,
+) -> Vec<codec::GiverQuestEval> {
+    relations
         .into_iter()
         .filter(|relation| crate::game_events::quest_offered(ctx, relation.quest_entry))
         .filter_map(
@@ -264,11 +273,11 @@ pub(super) fn evaluations(
                  role,
              }| {
                 let template = ctx.db.game_quest_template().entry().find(entry)?;
-                let row = character_quest_row(ctx, guid, entry);
+                let row = character_quest_row(ctx, actor.guid, entry);
                 let active = row.as_ref().is_some_and(|row| row.is_active());
                 let ender_auto_complete = role == quest_role::END && is_auto_complete(ctx, entry);
                 let offer = if role == quest_role::START || (!active && ender_auto_complete) {
-                    start_offer(ctx, &actor, &template)
+                    start_offer(ctx, actor, &template)
                 } else {
                     StartOffer {
                         startable: false,
@@ -302,21 +311,21 @@ fn giver_status(
     ctx: &ReducerContext,
     giver: u64,
     guid: u64,
-) -> lyracore_protocol::messages::vanilla::QuestGiverStatus {
-    use crate::game_world_entity;
-    let hostile = lyracore_shared::guid::is_creature(giver)
-        && ctx
-            .db
-            .game_world_entity()
-            .guid()
-            .find(giver)
-            .zip(ctx.db.game_world_entity().guid().find(guid))
-            .is_some_and(|(npc, actor)| crate::reputation::npc_is_hostile(ctx, &npc, &actor));
-    if hostile {
-        lyracore_protocol::messages::vanilla::QuestGiverStatus::None
-    } else {
-        codec::quest_giver_status(&evaluations(ctx, giver, guid))
+) -> Option<lyracore_protocol::messages::vanilla::QuestGiverStatus> {
+    let actor = ctx.db.game_world_entity().guid().find(guid)?;
+    let relations = giver_relations(ctx, giver, &actor)?;
+    if lyracore_shared::guid::is_creature(giver)
+        && crate::reputation::npc_is_hostile(
+            ctx,
+            &ctx.db.game_world_entity().guid().find(giver)?,
+            &actor,
+        )
+    {
+        return Some(lyracore_protocol::messages::vanilla::QuestGiverStatus::None);
     }
+    Some(codec::quest_giver_status(&evaluate_relations(
+        ctx, &actor, relations,
+    )))
 }
 
 pub(super) fn menu(ctx: &ReducerContext, giver: u64, guid: u64) -> Result<Vec<Packet>, String> {
@@ -359,7 +368,6 @@ fn offer_reward(giver: u64, detail: &codec::QuestDetailView) -> Result<Packet, S
 type RewardCheck = Option<Result<CharacterQuest, TurnInRefusal>>;
 
 fn reward_check(ctx: &ReducerContext, guid: u64, quest: u32) -> RewardCheck {
-    use crate::game_world_entity;
     ctx.db
         .game_world_entity()
         .guid()
@@ -529,7 +537,7 @@ fn choose_reward(
         super::send_raw(ctx, connection, complete.opcode, complete.body, false);
     }
     aftermath.run(ctx);
-    Ok(next_in_chain(ctx, giver, quest)
+    Ok(next_in_chain(ctx, giver, guid, quest)
         .map(|next| details(ctx, giver, next))
         .unwrap_or_default())
 }
@@ -616,12 +624,15 @@ pub(super) fn receive(
     request: ClientOpcodeMessage,
 ) -> Result<(), Unhandled> {
     let packets = match request {
-        ClientOpcodeMessage::CMSG_QUESTGIVER_STATUS_QUERY(q) => vec![packet(
-            ServerOpcodeMessage::SMSG_QUESTGIVER_STATUS(Box::new(codec::build_questgiver_status(
-                q.guid.guid(),
-                giver_status(ctx, q.guid.guid(), guid),
-            ))),
-        )?],
+        ClientOpcodeMessage::CMSG_QUESTGIVER_STATUS_QUERY(q) => {
+            let giver = q.guid.guid();
+            let Some(status) = giver_status(ctx, giver, guid) else {
+                return Ok(());
+            };
+            vec![packet(ServerOpcodeMessage::SMSG_QUESTGIVER_STATUS(
+                Box::new(codec::build_questgiver_status(giver, status)),
+            ))?]
+        }
         ClientOpcodeMessage::CMSG_QUESTGIVER_HELLO(q) => {
             let actor = super::actor(ctx, guid)?;
             let giver = q.guid.guid();
@@ -629,7 +640,6 @@ pub(super) fn receive(
                 crate::npc_interaction::serving_npc(ctx, &actor, giver, NpcService::QuestGiver)
                     .is_err()
             } else {
-                use crate::game_world_entity;
                 // vmangos serves a dead Character from creatures only.
                 actor.dead
                     || ctx
@@ -653,8 +663,14 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_QUESTGIVER_QUERY_QUEST(q) => {
             use crate::game_item_instance;
             let giver = q.guid.guid();
-            let related = giver_relations(ctx, giver)
-                .iter()
+            let related = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(guid)
+                .and_then(|actor| giver_relations(ctx, giver, &actor))
+                .into_iter()
+                .flatten()
                 .any(|relation| relation.quest_entry == q.quest_id)
                 || ctx
                     .db
@@ -1050,14 +1066,5 @@ pub(super) fn collects(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
         .game_character_quest()
         .by_character_active()
         .filter((guid, false, false))
-        .any(|quest| {
-            ctx.db
-                .game_quest_objective()
-                .by_quest()
-                .filter(quest.quest_entry)
-                .any(|objective| {
-                    objective.kind == objective_kind::COLLECT_ITEM
-                        && objective.target_entry == entry
-                })
-        })
+        .any(|quest| quest_collects(ctx, quest.quest_entry, entry))
 }

@@ -9,6 +9,10 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_area_condition", "quest_offers"]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/quest_availability.rs", function = "an_empty_giver_replies_but_a_missing_giver_is_silent", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "quest_queries_resolve_the_giver_in_the_characters_instance_without_a_range_check", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "only_a_successful_accept_consumes_the_selected_starter", rung = "durable_module" },
+    { path = "module/tests/conformance/quest_availability.rs", function = "a_quest_keeps_its_starter_when_it_is_the_source_or_a_required_item", rung = "durable_module" },
     { path = "importer/src/world_import_quests_tests.rs", function = "named_quests_select_revisions_relations_mail_money_xp_flags_and_reward_spells", rung = "unit" },
     { path = "module/tests/conformance/quest_availability.rs", function = "a_quest_up_to_seven_levels_ahead_shows_the_grey_mark", rung = "durable_module" },
     { path = "module/tests/conformance/quest_availability.rs", function = "a_quest_five_levels_below_the_character_shows_no_yellow_mark", rung = "durable_module" },
@@ -63,12 +67,6 @@ symbol = "build_quests"
 evidence = "vmangos d9173eca QuestHandler.cpp HandleQuestgiverQueryQuestOpcode shows any quest template, and Player::CanTakeQuest refuses an inactive one. Counted against the pinned World Source at patch 10, because local imports are paused."
 
 [[known_gaps]]
-description = "Accepting a quest from an item leaves the starter in inventory. vmangos consumes the starter when it is neither the source item nor a required turn-in item."
-path = "module/src/quest.rs"
-symbol = "accept_offered_quest"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12894-12916 Player::AddQuest destroys the unused item giver. quest.rs:1327-1382,1468-1528 checks the item giver and grants source items without consuming the starter."
-
-[[known_gaps]]
 description = "Quest queries use the same text for every session. vmangos substitutes localized titles, details, objectives, end text and individual objective strings where translations exist."
 path = "module/src/native/quest.rs"
 symbol = "quest_detail_view"
@@ -79,12 +77,6 @@ description = "Accepting another Beached quest requiring the same item does not 
 path = "module/src/quest.rs"
 symbol = "apply_accept_effects"
 evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp:944-968 go_beached_quest. vmangos Player.cpp:12884,12916 runs the callback before source-item top-up. LyraCore daa2fe6e9 request_missing_items only tops up to one for 12289, 12292 or 12242."
-
-[[known_gaps]]
-description = "A status query for a creature GUID that no longer resolves receives SMSG_QUESTGIVER_STATUS with no marker. vmangos sends no reply."
-path = "module/src/native/quest.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:36-45 WorldSession::HandleQuestgiverStatusQueryOpcode returns when the giver is absent. At e5550d70a native/quest.rs:645-651 always builds the reply and quest.rs:745-753 returns no relations for a missing giver."
 
 [[known_gaps]]
 description = "Quest lists always say 'Greetings.' with no emote. vmangos sends the giver's localized greeting, emote and delay when configured, otherwise the supplied fallback. Creature 823 has a custom greeting and emote 1."
