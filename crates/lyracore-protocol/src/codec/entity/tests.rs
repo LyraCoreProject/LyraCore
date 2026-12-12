@@ -19,7 +19,7 @@ fn self_sent(
     skills: &[SkillView],
 ) -> SentUpdate {
     sent(
-        &build_self_create_object(entity, &DefenceView::default(), inventory, skills, &[])
+        &build_self_create_object(entity, &DefenceView::default(), 0, inventory, skills, &[])
             .unwrap()
             .packet(),
     )
@@ -83,7 +83,7 @@ fn visibility_create_examples() -> Vec<(&'static str, ObjectCreate)> {
     vec![
         (
             "self",
-            build_self_create_object(&player, &DefenceView::default(), &[], &[], &[]).unwrap(),
+            build_self_create_object(&player, &DefenceView::default(), 0, &[], &[], &[]).unwrap(),
         ),
         ("peer", build_peer_create_object(&player, &[]).unwrap()),
         (
@@ -605,10 +605,11 @@ fn warrior_create_carries_skills_and_serializes() {
         magic_resistances: [1, 2, 3, 4, 5, 6],
     };
     let create = sent(
-        &build_self_create_object(&entity, &defence, &[], &[], &[])
+        &build_self_create_object(&entity, &defence, 2, &[], &[], &[])
             .unwrap()
             .packet(),
     );
+    assert_eq!(create.field(idx::PLAYER_CHARACTER_POINTS1), Some(2));
     let fury = idx::PLAYER_SKILL_INFO_1_1 + 3;
     assert_eq!(
         (create.field(fury), create.field(fury + 1)),
@@ -1330,6 +1331,7 @@ fn self_create_preserves_non_quest_fields_and_movement() {
         build_self_create_object(
             &entity,
             &DefenceView::default(),
+            0,
             &inventory,
             &skills,
             quests,
@@ -1363,7 +1365,7 @@ fn self_create_preserves_non_quest_fields_and_movement() {
 #[test]
 fn a_pending_logout_preserves_the_other_three_bytes_in_create_and_values() {
     let mut create =
-        build_self_create_object(&warrior_entity(), &DefenceView::default(), &[], &[], &[])
+        build_self_create_object(&warrior_entity(), &DefenceView::default(), 0, &[], &[], &[])
             .unwrap();
     let bytes = crate::codec::PlayerFieldBytes {
         logging_out: true,
@@ -1381,7 +1383,7 @@ fn a_pending_logout_preserves_the_other_three_bytes_in_create_and_values() {
 #[test]
 fn a_self_create_carries_only_the_nonzero_power_cost_fields() {
     let mut create =
-        build_self_create_object(&warrior_entity(), &DefenceView::default(), &[], &[], &[])
+        build_self_create_object(&warrior_entity(), &DefenceView::default(), 0, &[], &[], &[])
             .unwrap();
     let mut values = crate::codec::values::PowerCostValues::default();
     values.modifier[6] = -500;

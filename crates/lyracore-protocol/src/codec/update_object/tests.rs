@@ -386,9 +386,15 @@ fn defence() -> DefenceView {
 }
 
 fn self_creates(cases: &mut Vec<(String, Packet)>) {
-    let mut full =
-        build_self_create_object(&character(), &defence(), &inventory(), &skills(), &quests())
-            .unwrap();
+    let mut full = build_self_create_object(
+        &character(),
+        &defence(),
+        3,
+        &inventory(),
+        &skills(),
+        &quests(),
+    )
+    .unwrap();
     set_create_sheet_stats(&mut full, &sheet());
     set_create_damage_bonuses(&mut full, &damage_bonuses());
     set_create_power_costs(&mut full, &power_costs());
@@ -397,9 +403,15 @@ fn self_creates(cases: &mut Vec<(String, Packet)>) {
     full.set_passenger_movement(&passenger_movement()).unwrap();
     cases.push(("self passenger".into(), full.packet()));
 
-    let mut minimal =
-        build_self_create_object(&minimal_character(), &DefenceView::default(), &[], &[], &[])
-            .unwrap();
+    let mut minimal = build_self_create_object(
+        &minimal_character(),
+        &DefenceView::default(),
+        0,
+        &[],
+        &[],
+        &[],
+    )
+    .unwrap();
     set_create_sheet_stats(
         &mut minimal,
         &crate::codec::test_fixtures::ranged_sheet_stats(0, 0, 0),
@@ -417,7 +429,7 @@ fn self_creates(cases: &mut Vec<(String, Packet)>) {
     };
     both_freshnesses(
         "self mounted",
-        build_self_create_object(&mounted, &defence(), &[], &[], &[]).unwrap(),
+        build_self_create_object(&mounted, &defence(), 3, &[], &[], &[]).unwrap(),
         cases,
     );
 }
@@ -897,6 +909,7 @@ fn a_character_create_keeps_guid_pairs_and_only_nonzero_visible_item_words() {
         build_self_create_object(
             &character,
             &DefenceView::default(),
+            0,
             std::slice::from_ref(&item),
             &[],
             &[],

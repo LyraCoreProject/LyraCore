@@ -200,7 +200,12 @@ fn entity_projection(
     let explored = (viewer == guid).then(|| native::progression::explored_words(ctx, guid));
     let stats = (viewer == guid).then(|| native::view::sheet_stats(&entity));
     let damage_bonuses = (viewer == guid).then(|| crate::spell::bonuses::damage_fields(ctx, guid));
-    let defence = (viewer == guid).then(|| native::view::defence(ctx, &entity));
+    let owner = (viewer == guid).then(|| {
+        (
+            native::view::defence(ctx, &entity),
+            native::book::unspent_talent_points(ctx, guid, entity.level),
+        )
+    });
     let power_costs = (viewer == guid).then(|| crate::spell::power_cost_fields(ctx, guid));
     let ammo = (viewer == guid).then(|| crate::client_state::ammo(ctx, guid));
     let field_bytes = (viewer == guid).then(|| native::logout::held_player_field_bytes(ctx, guid));
@@ -224,7 +229,7 @@ fn entity_projection(
             &stats,
             &damage_bonuses,
             &power_costs,
-            (&defence, ammo, field_bytes),
+            (&owner, ammo, field_bytes),
             stats.as_ref().map(|stats| stats.crit_pct.to_bits()),
             resistances.as_ref().map(|values| {
                 (
@@ -234,10 +239,10 @@ fn entity_projection(
             }),
         ),
         || {
-            let mut create = match &defence {
-                Some(defence) => {
-                    codec::build_self_create_object(&view, defence, &items, &skills, &quests)
-                }
+            let mut create = match &owner {
+                Some((defence, points)) => codec::build_self_create_object(
+                    &view, defence, *points, &items, &skills, &quests,
+                ),
                 None => codec::build_peer_create_object(&view, &items),
             }
             .map_err(|error| error.to_string())?;
