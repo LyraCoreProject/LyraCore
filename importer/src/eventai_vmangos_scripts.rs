@@ -649,6 +649,7 @@ impl Compiling<'_> {
                 Ok(instruction)
             }
             73 => Ok("combat-stop".into()),
+            60 => c.start_waypoints(),
             84 => source.set_gossip_menu(a),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
             39 => {
@@ -1445,6 +1446,24 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("~")
         })
+    }
+
+    #[test]
+    fn both_compilers_keep_the_waypoint_origin_cursor_delay_repeat_and_overrides() {
+        let source = source();
+        let mut command = step(60, [3, 15, 5000, 1]);
+        command.ints = [149701, 149701, 0, 0];
+        let encoded = "start-waypoints:3:15:5000:1:149701:149701";
+        let compile =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+        assert_eq!(compile(&command).unwrap(), encoded);
+        assert_eq!(
+            compiled_for(&source, ScriptTable::CreatureMovement, command.clone()).unwrap(),
+            format!("source>optional-selected,{encoded}")
+        );
+        command.longs[0] = 4;
+        assert!(compile(&command).is_err());
+        assert!(compiled_for(&source, ScriptTable::CreatureMovement, command).is_err());
     }
 
     #[test]

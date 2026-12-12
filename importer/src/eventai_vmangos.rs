@@ -1153,6 +1153,7 @@ impl Source {
                 compiled.relays.extend(callbacks);
                 Ok(format!("{instruction}:{target}"))
             }
+            60 if actor => c.start_waypoints(),
             84 if c.target <= 1 => self.set_gossip_menu(a),
             88 if c.target <= 1 => c.command_state(),
             _ => Err(unsupported()),
@@ -1236,6 +1237,18 @@ impl Command {
         Ok((
             format!("script-display:{action}:{mode}:{id}"),
             entry.map(u64::from),
+        ))
+    }
+
+    fn start_waypoints(&self) -> std::result::Result<String, String> {
+        let [origin, point, delay, repeat] = self.longs;
+        let [guid, entry, ..] = self.ints;
+        if origin > 3 || guid < 0 || entry < 0 {
+            return Err("command:60:parameters".into());
+        }
+        Ok(format!(
+            "start-waypoints:{origin}:{point}:{delay}:{}:{guid}:{entry}",
+            u8::from(repeat != 0)
         ))
     }
 

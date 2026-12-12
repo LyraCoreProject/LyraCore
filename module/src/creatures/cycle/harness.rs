@@ -150,6 +150,7 @@ struct ScenarioMovement {
     idle: Option<IdleMovementIntent>,
     anchor: Option<Point>,
     patrol_paused: bool,
+    script_repeat: Option<bool>,
     combat_movement: Option<bool>,
     follow_movement: Option<bool>,
     walking: Option<WalkingMode>,
@@ -2247,9 +2248,36 @@ impl EventAiWorld for Scenario {
                         return false;
                     }
                 }
+                intent.script_repeat = None;
                 intent.idle = Some(idle);
                 intent.anchor = matches!(idle, IdleMovementIntent::RandomAroundCurrentPosition(_))
                     .then(|| self.drawn(creature_guid));
+                intent.patrol_paused = false;
+            }
+            MovementOperation::StartWaypoints(start) => {
+                let routes = self.routes.borrow();
+                let Some(route) = routes.get(&creature_guid) else {
+                    return false;
+                };
+                let Some((_, _, cursor)) = eventai::movement::script_start(
+                    start.origin,
+                    start.guid,
+                    start.entry,
+                    start.point,
+                    |_, _| route.iter().map(|wp| (wp.id as u32, wp.id)),
+                ) else {
+                    return false;
+                };
+                let mut creatures = self.creatures.borrow_mut();
+                let actor = creatures.get_mut(&creature_guid).unwrap();
+                actor.wp_target = cursor;
+                actor.leg_ends_ms =
+                    ((self.now_micros.get() / 1000) as u32).wrapping_add(start.delay_ms);
+                self.patrols.borrow_mut().remove(&creature_guid);
+                intent.idle = Some(IdleMovementIntent::Patrol(eventai::PatrolIntent {
+                    path_id: 0,
+                }));
+                intent.script_repeat = Some(start.repeat);
                 intent.patrol_paused = false;
             }
             MovementOperation::SetPatrolPaused(pause) => {
@@ -2888,6 +2916,9 @@ impl IdleSink for Scenario {
     fn return_home_of(&self, guid: u64) -> Option<Home> {
         self.homes.borrow().get(&guid).copied()
     }
+    fn script_repeat(&self, guid: u64) -> Option<bool> {
+        self.movement_intent(guid)?.script_repeat
+    }
     fn patrol_paused(&self, guid: u64) -> bool {
         self.movement_intent(guid)
             .is_some_and(|intent| intent.patrol_paused)
@@ -2999,6 +3030,13 @@ impl IdleSink for Scenario {
         if let Some(facing) = step.facing {
             let at = self.at(guid).at;
             PursuitSink::face(self, guid, at, facing);
+        }
+        if step.cursor == 0 && self.script_repeat(guid) == Some(false) {
+            self.eventai_movement
+                .borrow_mut()
+                .get_mut(&guid)
+                .unwrap()
+                .idle = Some(IdleMovementIntent::Stationary);
         }
         self.patrols.borrow_mut().insert(guid, step.progress);
         if step.script_id != 0 {
@@ -4325,6 +4363,44 @@ fn fire(w: &mut Scenario, after_micros: u64) {
     w.advance_clock(after_micros);
     let tick = w.tick(true, catch_all());
     run_cycle(w, tick);
+}
+
+#[test]
+fn command_60_delays_the_named_point_and_only_wraps_a_repeating_route() {
+    for repeat in [false, true] {
+        let mut w = Scenario::new(HALF_WAY)
+            .creature(WOLF, p(0.0, 0.0, 10.0))
+            .awake([WOLF])
+            .detailed_route(
+                WOLF,
+                &[
+                    Waypoint::passing(1, p(10.0, 0.0, 10.0)),
+                    Waypoint {
+                        script_id: 7,
+                        ..Waypoint::passing(2, p(0.0, 0.0, 10.0))
+                    },
+                ],
+            );
+        assert!(EventAiWorld::apply_eventai_movement(
+            &mut w,
+            WOLF,
+            MovementOperation::StartWaypoints(eventai::StartWaypoints {
+                origin: 0,
+                point: 2,
+                delay_ms: 500,
+                repeat,
+                guid: 0,
+                entry: 0,
+            })
+        ));
+        fire(&mut w, 0);
+        assert!(w.movement_scripts.borrow().is_empty());
+        fire(&mut w, 500_000);
+        assert_eq!(w.at(WOLF).wp_target, u64::from(repeat));
+        assert_eq!(w.effects().is_empty(), !repeat);
+        fire(&mut w, 100_000);
+        assert_eq!(*w.movement_scripts.borrow(), [(WOLF, 7)]);
+    }
 }
 
 #[test]

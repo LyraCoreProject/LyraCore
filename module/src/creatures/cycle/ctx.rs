@@ -613,6 +613,13 @@ impl IdleSink for CtxWorld<'_> {
     }
     fn route_of(&self, guid: u64) -> Vec<Waypoint> {
         if let Some(intent) = eventai::movement::intent(self.ctx, guid) {
+            if intent.script_origin != 0 {
+                return crate::creatures::patrol::script_route(
+                    self.ctx,
+                    intent.script_origin,
+                    intent.path_id,
+                );
+            }
             if intent.idle_active
                 && intent.idle == AuthoredIdleMovement::Patrol
                 && intent.path_id != 0
@@ -639,6 +646,11 @@ impl IdleSink for CtxWorld<'_> {
             .filter(&guid)
             .map(|w| crate::creatures::patrol::waypoint(&w))
             .collect()
+    }
+    fn script_repeat(&self, guid: u64) -> Option<bool> {
+        eventai::movement::intent(self.ctx, guid)
+            .filter(|intent| intent.script_origin != 0)
+            .map(|intent| intent.script_repeat)
     }
     fn patrol_paused(&self, guid: u64) -> bool {
         eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.patrol_paused)
@@ -765,6 +777,9 @@ impl IdleSink for CtxWorld<'_> {
         crate::creatures::patrol::progress(self.ctx, guid)
     }
     fn patrol_step(&mut self, guid: u64, step: PatrolStep) {
+        if step.cursor == 0 {
+            eventai::movement::finish_script_path(self.ctx, guid);
+        }
         crate::creatures::patrol::take_step(self.ctx, guid, step);
     }
     fn teleport(&mut self, guid: u64, at: Point) {

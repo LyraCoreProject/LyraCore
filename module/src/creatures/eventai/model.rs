@@ -614,6 +614,17 @@ pub enum MovementOperation {
     SetImmobilized(ImmobilizationInstruction),
     SetFollowMovement(MovementSwitch),
     Evade(EvadeInstruction),
+    StartWaypoints(StartWaypoints),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StartWaypoints {
+    pub origin: u8,
+    pub point: u32,
+    pub delay_ms: u32,
+    pub repeat: bool,
+    pub guid: u32,
+    pub entry: u32,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
