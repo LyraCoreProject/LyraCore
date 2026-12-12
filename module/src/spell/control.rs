@@ -1643,73 +1643,73 @@ pub(super) fn channel_spell_ids(ctx: &ReducerContext, unit_guid: u64) -> Vec<u32
 
 /// vmangos `Spell::EffectInterruptCast`: ends the target's cast and channel that yield to an
 /// interrupt effect and locks the school of each.
-pub(crate) fn interrupt_cast_and_lock(
-    ctx: &ReducerContext,
-    target_guid: u64,
-    lockout_ms: i64,
-) -> bool {
-    let yields = |spell_id: &u32| {
-        ctx.db
-            .game_spell()
-            .spell_id()
-            .find(*spell_id)
-            .is_some_and(|spell| spell.yields_to_interrupt_effect())
+pub(crate) fn interrupt_cast_and_lock(ctx: &ReducerContext, target_guid: u64, lockout_ms: u32) {
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(target_guid)
+        .is_none_or(|unit| unit.dead)
+    {
+        return;
+    }
+
+    // Lock before cancellation hooks can start another spell in the same school.
+    let lock_if_interruptible = |spell_id: u32| {
+        let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
+            return false;
+        };
+        if !spell.yields_to_interrupt_effect() {
+            return false;
+        }
+        if lockout_ms != 0 && !template_names_mechanic(ctx, target_guid, MECHANIC_SILENCE) {
+            lock_schools(ctx, target_guid, spell.school_mask, lockout_ms);
+        }
+        true
     };
-    let cast_ids: Vec<u32> = ctx
+    if ctx
         .db
         .game_pending_cast()
         .by_caster()
         .filter(&target_guid)
-        .map(|cast| cast.spell_id)
-        .filter(|spell_id| yields(spell_id))
-        .collect();
-    let mut stopped: Vec<u32> = Vec::new();
-    if !cast_ids.is_empty() && interrupt_cast(ctx, target_guid) {
-        stopped.extend(cast_ids);
+        .any(|cast| lock_if_interruptible(cast.spell_id))
+    {
+        interrupt_cast(ctx, target_guid);
     }
     for spell_id in channel_spell_ids(ctx, target_guid) {
-        if yields(&spell_id) && end_channel(ctx, target_guid, spell_id) {
-            stopped.push(spell_id);
+        if lock_if_interruptible(spell_id) {
+            end_channel(ctx, target_guid, spell_id);
         }
     }
-    let interrupted = !stopped.is_empty();
-    // vmangos `Creature::LockOutSpells` skips a template immune to silence.
-    if interrupted && !template_names_mechanic(ctx, target_guid, MECHANIC_SILENCE) {
-        let until = crate::time::now(ctx)
-            .checked_add(TimeDuration::from_micros(lockout_ms * 1000))
-            .unwrap_or(crate::time::now(ctx));
-        let locks = ctx.db.game_school_lockout();
-        for spell_id in stopped {
-            let Some(school) = ctx
-                .db
-                .game_spell()
-                .spell_id()
-                .find(spell_id)
-                .map(|h| h.school_mask)
-            else {
-                continue;
-            };
-            if let Some(mut row) = locks
-                .by_caster()
-                .filter(&target_guid)
-                .find(|r| r.school == school)
-            {
+}
+
+// SpellCaster::LockOutSpells uses map::emplace per school. A second interrupt
+// leaves each active deadline alone, even if the new duration is longer.
+fn lock_schools(ctx: &ReducerContext, caster_guid: u64, mask: u8, duration_ms: u32) {
+    let now = crate::time::now(ctx);
+    let until = now
+        .checked_add(TimeDuration::from_micros(i64::from(duration_ms) * 1000))
+        .unwrap_or(now);
+    let locks = ctx.db.game_school_lockout();
+    for school in (0..7).map(|i| 1u8 << i).filter(|bit| mask & bit != 0) {
+        if let Some(mut row) = locks
+            .by_caster()
+            .filter(&caster_guid)
+            .find(|r| r.school == school)
+        {
+            if row.until <= now {
                 row.until = until;
                 locks.id().update(row);
-            } else {
-                locks.insert(SchoolLockout {
-                    id: 0,
-                    caster_guid: target_guid,
-                    school,
-                    until,
-                });
             }
+        } else {
+            locks.insert(SchoolLockout {
+                id: 0,
+                caster_guid,
+                school,
+                until,
+            });
         }
-        log::info!(
-            "kick: caster {target_guid}'s cast or channel ended + school locked for {lockout_ms}ms"
-        );
     }
-    interrupted
 }
 
 // vmangos IsDeathPersistentSpell reads SPELL_ATTR_EX3_ALLOW_AURA_WHILE_DEAD, 0x0010_0000.

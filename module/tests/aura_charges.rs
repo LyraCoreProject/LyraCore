@@ -2369,6 +2369,7 @@ fn spawn_ally(standalone: &Standalone) -> u64 {
 
 fn interrupt_spell(standalone: &Standalone, spell_id: u32) {
     bolt(standalone, spell_id, PHYSICAL, 0);
+    set_spell(standalone, spell_id, "duration_ms = 5000");
     mechanic_effect(
         standalone,
         spell_id,

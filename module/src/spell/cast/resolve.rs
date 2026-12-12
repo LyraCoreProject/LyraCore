@@ -2941,12 +2941,13 @@ fn check_spell_ready(
             "spell not ready (cooldown)".to_string(),
         ));
     }
-    if ctx
-        .db
-        .game_school_lockout()
-        .by_caster()
-        .filter(&caster_guid)
-        .any(|r| r.school == hdr.school_mask && r.until > request.clock(ctx))
+    if hdr.silenceable()
+        && ctx
+            .db
+            .game_school_lockout()
+            .by_caster()
+            .filter(&caster_guid)
+            .any(|r| r.school & hdr.school_mask != 0 && r.until > request.clock(ctx))
     {
         return Err(CastGateRefusal::other(
             CastRefusalReason::SchoolLocked,

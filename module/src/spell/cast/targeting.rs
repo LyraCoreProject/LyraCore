@@ -2307,12 +2307,7 @@ fn apply_threat_effect(
             EffectHit::none()
         }
         E_INTERRUPT => {
-            let lockout_ms = if hdr.duration_ms > 0 {
-                hdr.duration_ms as i64
-            } else {
-                5_000
-            };
-            interrupt_cast_and_lock(ctx, target_guid, lockout_ms);
+            interrupt_cast_and_lock(ctx, target_guid, hdr.duration_ms);
             EffectHit::none()
         }
         E_NEXT_SWING => {

@@ -114,6 +114,83 @@ fn an_interrupt_cancels_a_cast_in_progress_and_locks_its_school() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_school_lockout_blocks_only_silenceable_spells_with_a_shared_school_until_expiry() {
+    const FROST: u8 = 0x10;
+    let (shard, wolf) = stage("interrupt-school-gate");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET duration_ms = 50 WHERE spell_id = {KICK}"
+    ));
+    begin_cast(&shard, SLOW_CAST, wolf);
+    cast_until(&shard, wolf, KICK, CHARACTER, || {
+        pending_casts(&shard).is_empty()
+    });
+    assert_eq!(locked_schools(&shard), [FIRE]);
+
+    // A spell that cannot be silenced remains usable in the locked school.
+    shard.assert_call(
+        "debug_begin_cast",
+        &[
+            &CHARACTER.to_string(),
+            &UNSILENCEABLE_CHANNEL.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET school_mask = {FROST}, prevention_type = {PREVENTION_SILENCE} \
+         WHERE spell_id = {BITE}"
+    ));
+    shard.assert_call(
+        "debug_begin_cast",
+        &[&CHARACTER.to_string(), &BITE.to_string(), &wolf.to_string()],
+    );
+
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET school_mask = {} WHERE spell_id = {SLOW_CAST}",
+        FIRE | FROST
+    ));
+    let result = shard.call(
+        "debug_begin_cast",
+        &[
+            &CHARACTER.to_string(),
+            &SLOW_CAST.to_string(),
+            &wolf.to_string(),
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success() && stderr.contains("is locked"),
+        "{stderr}"
+    );
+    shard.assert_call("debug_advance_virtual_clock", &["50000"]);
+    begin_cast(&shard, SLOW_CAST, wolf);
+
+    // Interrupting the new cast renews the expired Fire lock and adds Frost.
+    cast_until(&shard, wolf, KICK, CHARACTER, || {
+        pending_casts(&shard).is_empty()
+    });
+    let mut schools = locked_schools(&shard);
+    schools.sort_unstable();
+    assert_eq!(schools, [FIRE, FROST]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_interrupt_without_duration_cancels_the_cast_and_allows_an_immediate_recast() {
+    let (shard, wolf) = stage("interrupt-no-duration");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET duration_ms = 0 WHERE spell_id = {KICK}"
+    ));
+    begin_cast(&shard, SLOW_CAST, wolf);
+    cast_until(&shard, wolf, KICK, CHARACTER, || {
+        pending_casts(&shard).is_empty()
+    });
+    assert!(pending_casts(&shard).is_empty());
+    assert!(locked_schools(&shard).is_empty());
+    begin_cast(&shard, SLOW_CAST, wolf);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_interrupt_on_a_unit_that_is_not_casting_writes_no_lockout() {
     let (shard, wolf) = stage("interrupt-idle-unit");
 

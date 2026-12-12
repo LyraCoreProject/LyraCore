@@ -728,6 +728,16 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/interrupt_cast.rs"
+function = "a_school_lockout_blocks_only_silenceable_spells_with_a_shared_school_until_expiry"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
+function = "an_interrupt_without_duration_cancels_the_cast_and_allows_an_immediate_recast"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/interrupt_cast.rs"
 function = "an_interrupt_on_a_unit_that_is_not_casting_writes_no_lockout"
 rung = "durable_module"
 
@@ -1490,6 +1500,12 @@ description = "A channel checks its target's range only when its Aura ticks: a p
 path = "module/src/spell/scheduler.rs"
 symbol = "tick_due"
 evidence = "Source reading, not measured. module/src/spell/cast/targeting.rs place_aura gives a channel Aura without a period a 100 ms period that only the Aura pass advances, and tick_due calls channel_target_in_range for each due Aura. At d9173eca, SpellAuras.cpp SpellAuraHolder::Update calls InterruptSpell(CURRENT_CHANNELED_SPELL) past the range on each update. Counts: spell_template rows at 464179081673cfd240f7ffe7f0daf96bca0b5a70, build <= 5875, a channel being attributesEx & 0x44 and a periodic effect an Aura type 3, 8, 20, 21, 23, 24, 53, 62, 64 or 89 with a positive amplitude under effect 6 or 35."
+
+[[known_gaps]]
+description = "An interrupted Character cannot cast silenceable spells of a locked school, but the client receives no school-wide cooldown packet for its spellbook."
+path = "module/src/spell/control.rs"
+symbol = "lock_schools"
+evidence = "At d9173eca, Objects/Player.cpp:22313-22351 Player::LockOutSpells sends SMSG_SPELL_COOLDOWN for known spells sharing the school, skipping removed spells, cooldown-on-event spells and spells whose cooldown already lasts at least that long. lock_schools writes game_school_lockout without sending that packet."
 
 [[known_gaps]]
 description = "Only a create-item effect sends the SMSG_SPELLLOGEXECUTE execute log; vmangos also logs power drain (including Dismiss Pet's happiness drain, EffectPowerDrain), heal, energize, extra attacks, interrupt, dispel, resurrect, summon and other effects."
