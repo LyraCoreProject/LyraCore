@@ -158,6 +158,12 @@ impl ConditionFacts for Facts {
         Some(self.nearby? == (who, candidate, radius))
     }
 
+    fn same_map_instance(&mut self) -> Option<bool> {
+        Some(true)
+    }
+    fn holiday_running(&mut self, id: u32) -> Option<bool> {
+        Some(id == 283 && self.event_running)
+    }
     fn game_event_running(&mut self, _event: u32) -> Option<bool> {
         Some(self.event_running)
     }
@@ -715,4 +721,33 @@ fn instance_conditions_keep_unknown_fields_unavailable_under_negation() {
     }
     assert_eq!(eval(2, &mut facts, &rows), Ok(false));
     assert_eq!(eval(4, &mut facts, &rows), Err(Unavailable::Fact(34)));
+}
+
+#[test]
+fn escort_failure_checks_requested_deaths_and_distance() {
+    let mut facts = Facts::default();
+    for (flags, yards, failed) in [(1, 0, true), (2, 0, false), (0, 8, true), (0, 9, false)] {
+        let rows = HashMap::from([(1, row(ConditionKind::from_code(25), flags, yards))]);
+        assert_eq!(eval(1, &mut facts, &rows), Ok(failed));
+    }
+    facts.source = None;
+    let rows = HashMap::from([
+        (1, row(ConditionKind::Escort, 2, 0)),
+        (2, row(ConditionKind::Escort, 0, 80)),
+    ]);
+    assert_eq!(eval(1, &mut facts, &rows), Ok(false));
+    assert_eq!(eval(2, &mut facts, &rows), Ok(true));
+}
+
+#[test]
+fn active_holiday_matches_the_event_holiday_id() {
+    let mut facts = Facts::default();
+    let rows = HashMap::from([
+        (1, row(ConditionKind::from_code(26), 283, 0)),
+        (2, row(ConditionKind::ActiveHoliday, 284, 0)),
+    ]);
+    assert_eq!(eval(1, &mut facts, &rows), Ok(false));
+    facts.event_running = true;
+    assert_eq!(eval(1, &mut facts, &rows), Ok(true));
+    assert_eq!(eval(2, &mut facts, &rows), Ok(false));
 }

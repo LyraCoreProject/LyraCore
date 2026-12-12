@@ -72,52 +72,16 @@ symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
-description = "Condition type 18 (Instance script) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 25 (Escort) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 8 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
 description = "Condition type 31 (Has flag) is unsupported by the shared evaluator."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
-description = "Condition type 34 (Instance data) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 31 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 35 (Map event data) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 6 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 36 (Map event active) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 21 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
 description = "Condition type 44 (Reaction) is unsupported by the shared evaluator."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 47 (Map event targets) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 34 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
 description = "A GameObject target cannot check for a nearby hostile or friendly player (condition 56, modes 1 and 2). The Module stores no GameObject faction, so these checks remain unavailable even under negation."
@@ -240,12 +204,6 @@ symbol = "send_menu"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12090-12110 Player::PrepareGossipMenu reads GetSessionDbLocaleIndex. At e5550d70a native/gossip.rs:85-155,202-220 uses the stored option text with a gender substitution only."
 
 [[known_gaps]]
-description = "A gossip option gated by Active Holiday (26) stays unavailable even when an active event carries the requested nonzero holiday ID."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "vmangos d9173eca src/game/Conditions.cpp:348-351 ConditionEntry::Evaluate calls GameEventMgr::IsActiveHoliday (src/game/GameEventMgr.cpp:1109-1119). At c16fa4b8f importer/src/conditions.rs:28-44 only folds patch checks, and condition.rs:50-107,497 classifies 26 as unsupported. No type 26 rows in the supplied snapshot. This is a rule difference for configured content."
-
-[[known_gaps]]
 description = "Gossip options cannot depend on the source creature's last reached waypoint (32). vmangos compares value1 with that waypoint using equality, greater than or equal, or less than or equal according to value2."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
@@ -280,3 +238,13 @@ description = "Condition 50 cannot look up a copied GameObject by original spawn
 path = "module/src/condition.rs"
 symbol = "with_object"
 evidence = "vmangos d9173eca Conditions.cpp:554-568. All seven condition 50 rows in World Source 46417908 reference placed objects on map 0 or 1."
+
+[[tests]]
+path = "crates/lyracore-shared/src/condition/tests.rs"
+function = "escort_failure_checks_requested_deaths_and_distance"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-shared/src/condition/tests.rs"
+function = "active_holiday_matches_the_event_holiday_id"
+rung = "unit"

@@ -149,13 +149,13 @@ mod tests {
 
     #[test]
     fn every_kind_keeps_its_code_and_signed_values() {
-        let rows = read(&conditions("INSERT INTO `conditions` (`condition_entry`, `type`, `value1`, `value2`, `value3`, `value4`) VALUES (1,54,-100,-2,5,30),(2,47,9,1,0,0),(3,1,1234,-1,0,0);")).unwrap();
+        let rows = read(&conditions("INSERT INTO `conditions` (`condition_entry`, `type`, `value1`, `value2`, `value3`, `value4`) VALUES (1,54,-100,-2,5,30),(2,99,9,1,0,0),(3,1,1234,-1,0,0);")).unwrap();
         assert_eq!(rows[&1].kind, ConditionKind::DistanceToPosition);
         assert_eq!(rows[&1].values, [-100i32 as u32, -2i32 as u32, 5, 30]);
-        assert_eq!(rows[&2].kind, ConditionKind::Unsupported(47));
+        assert_eq!(rows[&2].kind, ConditionKind::Unsupported(99));
         assert_eq!(rows[&2].values, [9, 1, 0, 0]);
         assert_eq!(unavailable(1, &rows), None);
-        assert_eq!(unavailable(2, &rows), Some(Unavailable::Unsupported(47)));
+        assert_eq!(unavailable(2, &rows), Some(Unavailable::Unsupported(99)));
         assert_eq!(unavailable(3, &rows), None);
     }
 
