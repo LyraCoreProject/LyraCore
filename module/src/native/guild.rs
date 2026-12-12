@@ -527,10 +527,12 @@ pub(super) fn view(ctx: &ReducerContext, id: u32) -> Option<codec::GuildView> {
 
 fn roster_lines(ctx: &ReducerContext, id: u32) -> Vec<codec::GuildRosterLine> {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64;
-    ctx.db
-        .game_guild_member()
-        .by_guild()
-        .filter(id)
+    let mut members: Vec<_> = ctx.db.game_guild_member().by_guild().filter(id).collect();
+    // vmangos keeps `Guild::members` in an `std::unordered_map` by guid, which its Reference
+    // build walks newest first while a Guild is small.
+    members.sort_unstable_by_key(|member| std::cmp::Reverse(member.character_guid));
+    members
+        .into_iter()
         .map(|member| {
             let mut line = codec::GuildRosterLine {
                 guid: member.character_guid,
@@ -628,10 +630,18 @@ fn rosters(ctx: &ReducerContext, guild_id: u32, recipients: &[(ConnectionId, u32
     }
 }
 
-pub(crate) fn membership_changed(ctx: &ReducerContext, guid: u64) {
+pub(crate) fn membership_changed(ctx: &ReducerContext, guid: u64, previous: Option<(u32, u32)>) {
+    let (was_guild, was_rank) = previous.unwrap_or((0, 0));
     let (guild_id, rank_id) =
         guild::member(ctx, guid).map_or((0, 0), |row| (row.guild_id, row.rank_id));
-    let (opcode, body) = codec::build_guild_values(guid, guild_id, rank_id);
+    if (guild_id, rank_id) == (was_guild, was_rank) {
+        return;
+    }
+    let (opcode, body) = codec::build_guild_values(
+        guid,
+        (guild_id != was_guild).then_some(guild_id),
+        (rank_id != was_rank).then_some(rank_id),
+    );
     super::visibility::broadcast(ctx, guid, opcode, body, false);
 }
 
@@ -673,17 +683,20 @@ pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
                     .map(|member| (player.connection_id, member.rank_id))
             })
             .collect();
+        // vmangos answers the leader who edited the ranks, then lists the roster to all.
         if event.kind == event_kind::ROSTER_REFRESH {
-            if let Some(guild) = view(ctx, event.guild_id) {
-                let query = super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(
-                    Box::new(codec::build_guild_query_response(&guild)),
-                ));
-                for (connection, _) in &recipients {
-                    super::send_raw(ctx, *connection, query.opcode, query.body.clone(), false);
-                }
+            if let Some(owner) = super::world_session(ctx, event.subject_guid) {
+                query(ctx, owner.connection_id, event.guild_id);
             }
         }
         rosters(ctx, event.guild_id, &recipients);
+        return;
+    }
+    // vmangos `HandleSaveGuildEmblemOpcode` only answers the leader with the Guild.
+    if event.kind == event_kind::TABARD_CHANGED {
+        for player in recipients {
+            query(ctx, player.connection_id, event.guild_id);
+        }
         return;
     }
     let (opcode, body) = match event.kind {
@@ -701,26 +714,19 @@ pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
         }
         _ => codec::build_guild_event_raw(event.kind, &event.strings, event.subject_guid),
     };
-    let tabard = (event.kind == event_kind::TABARD_CHANGED)
-        .then(|| view(ctx, event.guild_id))
-        .flatten()
-        .map(|guild| {
-            super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(Box::new(
-                codec::build_guild_query_response(&guild),
-            )))
-        });
     for player in recipients {
         super::send_raw(ctx, player.connection_id, opcode, body.clone(), false);
-        if let Some(query) = &tabard {
-            super::send_raw(
-                ctx,
-                player.connection_id,
-                query.opcode,
-                query.body.clone(),
-                false,
-            );
-        }
     }
+}
+
+fn query(ctx: &ReducerContext, connection: ConnectionId, guild_id: u32) {
+    let Some(guild) = view(ctx, guild_id) else {
+        return;
+    };
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(Box::new(
+        codec::build_guild_query_response(&guild),
+    )));
+    super::send_raw(ctx, connection, packet.opcode, packet.body, false);
 }
 
 pub(super) fn presence(ctx: &ReducerContext, guid: u64, online: bool) {

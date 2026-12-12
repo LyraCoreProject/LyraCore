@@ -346,6 +346,7 @@ impl CtxPurse<'_> {
                 durability: template.max_durability,
                 ..crate::items::ItemSnapshot::default()
             },
+            crate::items::ItemPush::FROM_NPC,
         )
         .map_err(|_| FeeError::Refused(GuildRefusal::BagsFull))?;
         Ok(guid)
@@ -385,11 +386,12 @@ impl CtxLedger<'_> {
         guild.border_style = emblem.border_style;
         guild.border_color = emblem.border_color;
         guild.background_color = emblem.background_color;
+        let leader = guild.leader_guid;
         self.ctx.db.game_guild().guild_id().update(guild);
         push_event(
             self.ctx,
             guild_id,
-            0,
+            leader,
             event_kind::TABARD_CHANGED,
             0,
             0,
