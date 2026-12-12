@@ -8,7 +8,7 @@ use wow_world_messages::vanilla::{
     TransferAbortReason, Vector3d, SMSG_FORCE_RUN_BACK_SPEED_CHANGE, SMSG_FORCE_RUN_SPEED_CHANGE,
     SMSG_FORCE_SWIM_SPEED_CHANGE, SMSG_MONSTER_MOVE, SMSG_MOVE_LAND_WALK, SMSG_MOVE_WATER_WALK,
     SMSG_NEW_WORLD, SMSG_SPLINE_SET_RUN_BACK_SPEED, SMSG_SPLINE_SET_RUN_SPEED,
-    SMSG_SPLINE_SET_SWIM_SPEED, SMSG_TRANSFER_PENDING,
+    SMSG_SPLINE_SET_SWIM_SPEED, SMSG_SPLINE_SET_WALK_SPEED, SMSG_TRANSFER_PENDING,
 };
 use wow_world_messages::Guid;
 
@@ -163,6 +163,7 @@ pub fn build_force_run_back_speed(guid: u64, speed: f32) -> SMSG_FORCE_RUN_BACK_
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObservedSpeed {
+    Walk,
     Run,
     RunBack,
     Swim,
@@ -172,6 +173,12 @@ pub enum ObservedSpeed {
 pub fn build_spline_speed(guid: u64, kind: ObservedSpeed, speed: f32) -> ServerOpcodeMessage {
     let guid = Guid::new(guid);
     match kind {
+        ObservedSpeed::Walk => {
+            ServerOpcodeMessage::SMSG_SPLINE_SET_WALK_SPEED(Box::new(SMSG_SPLINE_SET_WALK_SPEED {
+                guid,
+                speed,
+            }))
+        }
         ObservedSpeed::Run => {
             ServerOpcodeMessage::SMSG_SPLINE_SET_RUN_SPEED(Box::new(SMSG_SPLINE_SET_RUN_SPEED {
                 guid,
@@ -491,6 +498,7 @@ mod control_tests {
             (ObservedSpeed::Run, [0xFE, 0x02]),
             (ObservedSpeed::RunBack, [0xFF, 0x02]),
             (ObservedSpeed::Swim, [0x00, 0x03]),
+            (ObservedSpeed::Walk, [0x01, 0x03]),
         ] {
             assert_eq!(
                 typed(build_spline_speed(7, kind, 3.5)),

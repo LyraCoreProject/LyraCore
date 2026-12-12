@@ -49,7 +49,7 @@ pub(crate) enum CreateMovement {
     Living {
         is_self: bool,
         movement_info: Vec<u8>,
-        running_speed: f32,
+        speeds: [f32; 3],
         spline: Option<SplineBlock>,
     },
     /// A placed object; a Transport adds its path progress.
@@ -87,7 +87,7 @@ impl CreateMovement {
         Self::Living {
             is_self,
             movement_info,
-            running_speed,
+            speeds: [running_speed, speeds::WALK, speeds::SWIM],
             spline,
         }
     }
@@ -97,7 +97,7 @@ impl CreateMovement {
             Self::Living {
                 is_self,
                 movement_info,
-                running_speed,
+                speeds: [run, walk, swim],
                 spline,
             } => {
                 // vmangos also flags a unit HAS_POSITION; the client reads LIVING first.
@@ -105,10 +105,10 @@ impl CreateMovement {
                 out.push(UPDATEFLAG_HAS_POSITION | UPDATEFLAG_LIVING | UPDATEFLAG_ALL | self_flag);
                 out.extend_from_slice(movement_info);
                 for speed in [
-                    speeds::WALK,
-                    *running_speed,
+                    *walk,
+                    *run,
                     speeds::RUN_BACK,
-                    speeds::SWIM,
+                    *swim,
                     speeds::SWIM_BACK,
                     speeds::TURN_RATE,
                 ] {
@@ -193,6 +193,13 @@ impl ObjectCreate {
 
     pub fn guid(&self) -> u64 {
         self.guid
+    }
+
+    /// Exact speeds for a pet, whose run rate does not fit whole basis points.
+    pub fn set_pet_speeds(&mut self, run: f32, walk: f32, swim: f32) {
+        if let CreateMovement::Living { speeds, .. } = &mut self.movement {
+            *speeds = [run, walk, swim];
+        }
     }
 
     pub fn set_freshness(&mut self, freshness: CreateFreshness) {
