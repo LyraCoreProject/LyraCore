@@ -3465,6 +3465,7 @@ fn check_target_aura_state(
             ),
         ))
     };
+    super::druid::check_target(ctx, hdr.spell_id, target_guid)?;
     if crate::spell::refuses_helpful_spell(ctx, caster_guid, target_guid, hdr, effects) {
         return refusal("mechanic, dispel type or carried flag");
     }

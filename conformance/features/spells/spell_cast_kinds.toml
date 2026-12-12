@@ -1262,6 +1262,11 @@ function = "execute_ranks_scale_remaining_rage_and_dither_fractional_damage"
 rung = "unit"
 
 [[tests]]
+path = "module/tests/druid.rs"
+function = "swiftmend_requires_a_druid_heal_and_consumes_the_shortest_first"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/execute.rs"
 function = "execute_charges_before_scaling_and_only_empties_rage_on_a_landed_child"
 rung = "durable_module"
@@ -1844,16 +1849,10 @@ symbol = "apply_damage_effect"
 evidence = "vmangos d9173eca spell_simone_seductress_chain_lightning src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:916. The damage roll has no target aura 20190 adjustment."
 
 [[known_gaps]]
-description = "Druid Enrage (5229) omits the triggered base armor reduction (25503) of 16% in Dire Bear Form (9634) or 27% otherwise."
+description = "Druid Enrage (5229) omits the triggered armor reduction spell (25503). Its effective amount in Dire Bear Form needs verification."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca spell_druid_enrage src/scripts/spells/spell_druid.cpp:80. The second effect is a dummy with no form-dependent custom cast."
-
-[[known_gaps]]
-description = "Swiftmend (18562) lacks the Regrowth or Rejuvenation requirement and does not consume the shortest remaining qualifying heal to add six Regrowth ticks or four Rejuvenation ticks."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_heal"
-evidence = "vmangos d9173eca spell_druid_swiftmend src/scripts/spells/spell_druid.cpp:102. The cast gates do not require a Druid periodic heal and the direct heal reads no such aura."
+evidence = "vmangos d9173eca spell_druid_enrage src/scripts/spells/spell_druid.cpp:80. The script passes -16 in Dire Bear Form (9634) or -27 otherwise as bp0. SpellCaster::CastCustomSpell (src/game/Objects/SpellCaster.cpp:2326) overrides effect index 0, but the latest spell_template row through build 5875 (build 5464) puts the armor aura at index 1. The Module does not cast 25503."
 
 [[known_gaps]]
 description = "Removing a player’s Wyvern Sting sleep (19386, 24132, 24133) does not trigger the corresponding damage spell (24131, 24134, 24135) from that Hunter."
