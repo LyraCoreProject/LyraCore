@@ -116,6 +116,7 @@ pub(crate) trait EventAiWorld {
         creature_guid: u64,
         operation: super::MovementOperation,
     ) -> bool;
+    fn eventai_distance_from(&mut self, guid: u64, target: u64, yards: f32) -> bool;
     fn eventai_victim(&self, creature_guid: u64) -> Option<u64>;
     fn eventai_call_for_help(&mut self, creature_guid: u64, victim_guid: u64, radius: f32);
     fn eventai_claim_summon_sequence(&mut self, lifetime_ms: u32) -> u64;
@@ -612,6 +613,7 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         | CreatureInstruction::RuledSpawnAtActor(_)
         | CreatureInstruction::SetRangedPosture(_)
         | CreatureInstruction::Movement(_)
+        | CreatureInstruction::DistanceFromTarget(_)
         | CreatureInstruction::SetFacing(_) => {
             super::mobility::execute(world, context, instruction, linked_choice)
         }
@@ -1075,6 +1077,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::Presentation(_)
         | CreatureInstruction::QuestCredit(_)
         | CreatureInstruction::Movement(_)
+        | CreatureInstruction::DistanceFromTarget(_)
         | CreatureInstruction::NotifyEncounter(_) => false,
     }
 }
@@ -1855,6 +1858,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 operation,
             ),
         }
+    }
+
+    fn eventai_distance_from(&mut self, guid: u64, target: u64, yards: f32) -> bool {
+        crate::creatures::leg::distance_from(self.ctx, guid, target, yards)
     }
 
     fn eventai_victim(&self, creature_guid: u64) -> Option<u64> {

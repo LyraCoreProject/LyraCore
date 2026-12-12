@@ -82,6 +82,7 @@ struct CtxWorld<'a> {
 struct LegsInScope {
     scope: TickScope,
     on_leg: HashSet<u64>,
+    finished_distancing: HashSet<u64>,
     /// The rows of the movers the pass advances, read once by its scan.
     movers: HashMap<u64, WorldEntity>,
 }
@@ -255,7 +256,9 @@ impl CtxWorld<'_> {
         let known_still = self.legs.borrow().as_ref().is_some_and(|legs| {
             legs.scope.covers(unit.instance_id) && !legs.on_leg.contains(&unit.guid)
         });
-        if known_still {
+        // EventAI can start a held distancing leg after the advance pass scanned splines.
+        if known_still && !super::leg_in_flight(crate::time::now_ms_u32(self.ctx), unit.leg_ends_ms)
+        {
             return None;
         }
         self.ctx.db.game_creature_spline().guid().find(unit.guid)
@@ -423,6 +426,7 @@ impl MotionSink for CtxWorld<'_> {
         *self.legs.borrow_mut() = Some(LegsInScope {
             scope: scope.clone(),
             on_leg,
+            finished_distancing: HashSet::new(),
             movers,
         });
         legs
@@ -436,11 +440,12 @@ impl MotionSink for CtxWorld<'_> {
             || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
     }
     fn follow_leg(&mut self, leg: &LegInFlight, at: Point, landed: bool, moved_ms: u32) {
-        let mover = self
-            .legs
-            .borrow_mut()
-            .as_mut()
-            .and_then(|legs| legs.movers.remove(&leg.guid));
+        let mover = self.legs.borrow_mut().as_mut().and_then(|legs| {
+            if landed && leg.distancing() {
+                legs.finished_distancing.insert(leg.guid);
+            }
+            legs.movers.remove(&leg.guid)
+        });
         if mover.is_some_and(|mover| tick::leg_write_due(&mover, (at.x, at.y), landed)) {
             let heading = leg.drawn_heading(at, crate::time::now_micros(self.ctx));
             self.place(leg.guid, at, Some(moved_ms), heading);
@@ -1439,7 +1444,13 @@ impl SpellListSink for CtxWorld<'_> {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
                 let state = states.creature_guid().find(c.guid);
                 let list_id = spell_list::list_of(self.ctx, &c, state.as_ref())?;
-                if state.as_ref().is_some_and(|s| s.next_pass_ms > now_ms) {
+                if state.as_ref().is_some_and(|s| s.next_pass_ms > now_ms)
+                    && !self
+                        .legs
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|legs| legs.finished_distancing.contains(&c.guid))
+                {
                     return None;
                 }
                 let slots: Vec<ListSlot> = spell_list::slots_of(self.ctx, list_id)

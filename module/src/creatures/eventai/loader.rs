@@ -1027,6 +1027,12 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 recipient_policy: parse_quest_credit_recipient(recipient)?,
             }),
         )),
+        ["distance-from-target", yards, mana] => Ok(CreatureInstruction::DistanceFromTarget(
+            super::DistancingInstruction {
+                distance_yd: nonzero_u32(yards, "distance")?,
+                min_mana_pct: percent(mana, "100")?.min_pct,
+            },
+        )),
         ["idle", "stationary"] => Ok(CreatureInstruction::Movement(
             MovementOperation::ReplaceIdle(IdleMovementIntent::Stationary),
         )),
@@ -1730,6 +1736,21 @@ mod tests {
         assert!(parse_instruction("quest-event:8353:nearest-character").is_err());
         assert!(parse_instruction("cast-credit:12297:456:invoker-beneficiary").is_err());
         assert!(parse_instruction("quest-event:8353:threat-list-characters").is_err());
+    }
+
+    #[test]
+    fn distancing_requires_a_positive_radius_and_a_valid_mana_floor() {
+        assert_eq!(
+            parse_instruction("distance-from-target:15:5"),
+            Ok(CreatureInstruction::DistanceFromTarget(
+                super::super::DistancingInstruction {
+                    distance_yd: 15,
+                    min_mana_pct: 5,
+                }
+            ))
+        );
+        assert!(parse_instruction("distance-from-target:0:0").is_err());
+        assert!(parse_instruction("distance-from-target:12:101").is_err());
     }
 
     #[test]

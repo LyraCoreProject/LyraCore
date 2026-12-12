@@ -145,9 +145,9 @@ pub(crate) fn start_path(
     run: bool,
 ) {
     use lyracore_shared::{constants::speeds, movement_path};
-    let Some(&destination) = points.last() else {
+    if points.is_empty() {
         return;
-    };
+    }
     place_where_rendered(ctx, &mut mover);
     let length = movement_path::length((mover.x, mover.y, mover.z), &points);
     if !length.is_finite() {
@@ -160,21 +160,8 @@ pub(crate) fn start_path(
     }
     let speed = if run { speeds::RUN } else { speeds::WALK };
     let duration_ms = (length / speed * 1000.0).ceil().max(1.0) as u32;
-    let path = CreaturePath {
-        navigation: crate::nav::inputs(ctx, mover.map_id),
-        points: points
-            .iter()
-            .map(|&(x, y, z)| CreaturePathPoint { x, y, z })
-            .collect(),
-    };
-    start(
-        ctx,
-        mover,
-        Course {
-            path: Some(path),
-            ..Course::straight(destination, duration_ms, run)
-        },
-    );
+    let course = path_course(ctx, mover.map_id, &points, duration_ms, run);
+    start(ctx, mover, course);
 }
 
 /// Sends a living creature on one straight leg from where the client draws it to `(x, y, z)`.
@@ -266,24 +253,106 @@ impl ScriptedMove {
                 .map(|points| movement_path::length(from, points)),
         );
         let course = match route {
-            Some(points) => {
-                let to = points.last().copied().unwrap_or(self.to);
-                Course {
-                    path: Some(CreaturePath {
-                        navigation: crate::nav::inputs(ctx, mover.map_id),
-                        points: points
-                            .iter()
-                            .map(|&(x, y, z)| CreaturePathPoint { x, y, z })
-                            .collect(),
-                    }),
-                    ..Course::straight(to, duration_ms, self.run)
-                }
-            }
+            Some(points) => path_course(ctx, mover.map_id, &points, duration_ms, self.run),
             None => Course::straight(self.to, duration_ms, self.run),
         };
         start(ctx, mover, course.held_until_landed(true));
         Ok(())
     }
+}
+
+fn path_course(
+    ctx: &ReducerContext,
+    map_id: u32,
+    points: &[(f32, f32, f32)],
+    duration_ms: u32,
+    run: bool,
+) -> Course {
+    Course {
+        path: Some(CreaturePath {
+            navigation: crate::nav::inputs(ctx, map_id),
+            points: points
+                .iter()
+                .map(|&(x, y, z)| CreaturePathPoint { x, y, z })
+                .collect(),
+        }),
+        ..Course::straight(
+            *points.last().expect("route reaches destination"),
+            duration_ms,
+            run,
+        )
+    }
+}
+
+/// vmangos GetNearPoint with zero searcher radius. Distance is measured from the
+/// target's edge, on the ray through the mover, even when the two start together.
+pub(super) fn distancing_point(from: (f32, f32), target: (f32, f32), radius: f32) -> (f32, f32) {
+    let (dx, dy) = (from.0 - target.0, from.1 - target.1);
+    let len = dx.hypot(dy);
+    let (ux, uy) = if len > 0.0 {
+        (dx / len, dy / len)
+    } else {
+        (1.0, 0.0)
+    };
+    (target.0 + ux * radius, target.1 + uy * radius)
+}
+
+/// Creature::MoveAwayFromTarget and MotionMaster::MoveDistance. An unreachable
+/// destination must leave the current spline and spell alone.
+pub(super) fn distance_from(ctx: &ReducerContext, guid: u64, target: u64, yards: f32) -> bool {
+    use lyracore_shared::{constants::creature_traits::SESSILE, movement_path};
+    let entities = ctx.db.game_world_entity();
+    let (Some(mover), Some(victim)) = (entities.guid().find(guid), entities.guid().find(target))
+    else {
+        return false;
+    };
+    if mover.dead
+        || mover.has_trait(SESSILE)
+        || mover.map_id != victim.map_id
+        || mover.instance_id != victim.instance_id
+        || crate::spell::is_self_movement_suppressed(ctx, guid)
+        || super::eventai::movement::intent(ctx, guid).is_some_and(|intent| intent.immobilized)
+    {
+        return false;
+    }
+    let from = crate::world::position(ctx, &mover);
+    let at = crate::world::position(ctx, &victim);
+    let radius = yards + crate::combat::reach::bounding_radius(ctx, &victim);
+    let (x, y) = distancing_point((from.x, from.y), (at.x, at.y), radius);
+    let z = crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, x, y, from.z);
+    let to = (x, y, z);
+    if z > from.z + 10.0
+        || !crate::nav::has_los(ctx, mover.map_id, mover.instance_id, at.point(), to)
+    {
+        return false;
+    }
+    let speed =
+        crate::modifiers::effective_move_speed(ctx, guid, lyracore_shared::constants::speeds::RUN);
+    if speed <= 0.0 {
+        return false;
+    }
+    let route = crate::nav::route_path(ctx, mover.map_id, mover.instance_id, from.point(), to, 0.0);
+    if !matches!(
+        route.step.status,
+        crate::nav::RouteStatus::Complete | crate::nav::RouteStatus::Direct
+    ) || route.step.clipping.is_some()
+        || !arrives(&route.points, to)
+    {
+        return false;
+    }
+    let length = movement_path::length(from.point(), &route.points);
+    if !length.is_finite() || length <= 0.0 {
+        return false;
+    }
+    let duration_ms = (length / speed * 1000.0).ceil() as u32;
+    let course = path_course(ctx, mover.map_id, &route.points, duration_ms, true)
+        .backing_off_from(target)
+        .held_until_landed(true);
+    start(ctx, mover, course);
+    if crate::spell::is_casting_a_spell_movement_ends(ctx, guid) {
+        crate::spell::break_channel(ctx, guid);
+    }
+    true
 }
 
 /// `travel_ms` covers the straight distance `flat`; a longer route takes its share more.
@@ -303,7 +372,6 @@ fn route_to(
     mover: &WorldEntity,
     to: (f32, f32, f32),
 ) -> Option<Vec<(f32, f32, f32)>> {
-    const ARRIVES_YD: f32 = 0.5;
     let route = crate::nav::route_path(
         ctx,
         mover.map_id,
@@ -312,11 +380,15 @@ fn route_to(
         to,
         0.0,
     );
-    let arrives = route
-        .points
+    (route.step.status == crate::nav::RouteStatus::Complete && arrives(&route.points, to))
+        .then_some(route.points)
+}
+
+fn arrives(points: &[(f32, f32, f32)], to: (f32, f32, f32)) -> bool {
+    const ARRIVES_YD: f32 = 0.5;
+    points
         .last()
-        .is_some_and(|last| (last.0 - to.0).hypot(last.1 - to.1) <= ARRIVES_YD);
-    (route.step.status == crate::nav::RouteStatus::Complete && arrives).then_some(route.points)
+        .is_some_and(|last| (last.0 - to.0).hypot(last.1 - to.1) <= ARRIVES_YD)
 }
 
 /// Ends the mover's leg where the client draws it. The caller writes the mover.
@@ -501,6 +573,16 @@ mod tests {
         creature.x = x;
         creature.cell = spatial::grid_cell_id(grid_x, grid_y);
         creature
+    }
+
+    #[test]
+    fn distancing_uses_the_target_as_center_even_when_already_farther_away() {
+        let target = (4.0, 3.0);
+        assert_eq!(
+            super::distancing_point((4.0, -20.0), target, 12.0),
+            (4.0, -9.0)
+        );
+        assert_eq!(super::distancing_point(target, target, 15.0), (19.0, 3.0));
     }
 
     #[test]
