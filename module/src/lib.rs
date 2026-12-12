@@ -208,6 +208,7 @@ mod mail_reward;
 mod mail_text;
 
 mod mail_timer;
+mod map_event;
 
 mod meeting_stone;
 

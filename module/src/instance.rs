@@ -1234,6 +1234,7 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
     }
 
     crate::areatrigger::clear_instance_cooldowns(ctx, instance_id);
+    crate::map_event::clear_instance(ctx, instance_id);
     let doomed: Vec<u64> = entities
         .iter()
         .filter(|e| e.instance_id == instance_id && !e.is_player())
