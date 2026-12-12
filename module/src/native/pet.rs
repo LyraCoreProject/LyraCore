@@ -143,12 +143,68 @@ pub(super) fn action(
     // vmangos `HandlePetAction` drops a command for a dead pet, and commands a charmed Character.
     let commanded = own_pet(ctx, owner, pet)
         .or_else(|| crate::spell::charm::charmed_character(ctx, owner, pet));
-    if commanded.is_none_or(|live| live.dead) {
+    let Some(unit) = commanded.filter(|live| !live.dead) else {
         return Ok(());
+    };
+    use crate::creatures::pet::CMD_ATTACK;
+    use lyracore_protocol::messages::vanilla::{PetFeedback, SMSG_PET_ACTION_FEEDBACK};
+    if data == (u32::from(pet_spell::ACT_COMMAND) << 24) | u32::from(CMD_ATTACK)
+        && !unit.is_player()
+    {
+        let feedback = match ctx.db.game_world_entity().guid().find(target) {
+            None => Some(PetFeedback::NothingToAttack),
+            Some(victim)
+                if victim.map_id != unit.map_id || victim.instance_id != unit.instance_id =>
+            {
+                Some(PetFeedback::NothingToAttack)
+            }
+            Some(_) if !crate::creatures::pet::may_attack(ctx, owner, pet, target) => {
+                Some(PetFeedback::CantAttackTarget)
+            }
+            Some(_)
+                if crate::transport::passenger(ctx, owner).map(|p| p.transport_entry)
+                    != crate::transport::passenger(ctx, target).map(|p| p.transport_entry) =>
+            {
+                Some(PetFeedback::NoPathTo)
+            }
+            Some(_) => None,
+        };
+        if let Some(feedback) = feedback {
+            super::send_to_character(
+                ctx,
+                owner,
+                ServerOpcodeMessage::SMSG_PET_ACTION_FEEDBACK(SMSG_PET_ACTION_FEEDBACK {
+                    feedback,
+                }),
+                super::EncodeFailure::Panic,
+            );
+            return Ok(());
+        }
     }
     Ok(crate::creatures::apply_pet_command(
         ctx, owner, data, target,
     )?)
+}
+
+pub(crate) fn reaction(ctx: &ReducerContext, pet: &crate::WorldEntity, attack: bool) {
+    use lyracore_protocol::messages::vanilla::{PetTalkReason, SMSG_PET_ACTION_SOUND};
+    let message = if crate::creatures::pet_power::is_character_pet(pet)
+        && crate::creatures::live_pet_kind(ctx, pet.guid) == crate::creatures::PetKind::Summoned
+        && ctx.random::<u32>() % 101 < 10
+    {
+        let reason = if attack {
+            PetTalkReason::Attack
+        } else {
+            PetTalkReason::SpecialSpell
+        };
+        ServerOpcodeMessage::SMSG_PET_ACTION_SOUND(Box::new(SMSG_PET_ACTION_SOUND {
+            guid: lyracore_protocol::messages::Guid::new(pet.guid),
+            reason,
+        }))
+    } else {
+        ServerOpcodeMessage::SMSG_AI_REACTION(Box::new(codec::build_ai_reaction_hostile(pet.guid)))
+    };
+    super::send_to_character(ctx, pet.owner_guid, message, super::EncodeFailure::Panic);
 }
 
 /// CMSG_PET_CAST_SPELL: an empty target mask aims at the pet, as vmangos `PrepareForSpellSystem`.

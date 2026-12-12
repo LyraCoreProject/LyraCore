@@ -1089,6 +1089,9 @@ pub(crate) fn cast_by_command(
     );
     crate::spell::begin_cast(ctx, &cast, CreatureSpellCasterAdmission::Living)
         .map(|_| {
+            if !by_button && super::pet_power::is_character_pet(&pet) {
+                crate::native::pet::reaction(ctx, &pet, false);
+            }
             super::pet_training::pet_cast(ctx, &pet, spell_id);
             start_charm_cooldown(ctx, &pet, spell_id);
         })
