@@ -164,7 +164,7 @@ symbol = "compile_command"
 evidence = "conformance/vmangos-port-census/creature-ai.md: source display commands."
 
 [[known_gaps]]
-description = "Not yet compared field by field with creature_script_behavior; the implementer measures it with tier 1. Only the receive-emote talk event is recorded, not the other events, conditions and commands."
-path = "module/src/creatures/eventai/edges.rs"
-symbol = "eventai_on_receive_emote"
-evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
+description = "A Character with UNIT_FLAG_PREVENT_ANIM can still trigger a creature's receive-emote script. vmangos stops the request before calling the script."
+path = "module/src/native/chat.rs"
+symbol = "receive"
+evidence = "creature_script_behavior step wave shows the receive-emote reply. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:711 HandleTextEmoteOpcode checks UNIT_FLAG_PREVENT_ANIM. LyraCore receive and apply_send_emote omit that check."
