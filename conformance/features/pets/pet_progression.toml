@@ -10,6 +10,7 @@ scenarios = ["hunter_pet_happiness"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/pet_progression.rs", function = "rebellious_pet_leaves_only_below_zero_and_rates_scale_only_gains", rung = "unit" },
     { path = "module/src/creatures/pet_progression.rs", function = "loyalty_exact_threshold_waits_and_excess_best_friend_gains_are_discarded", rung = "unit" },
     { path = "module/src/creatures/pet_progression.rs", function = "kill_loyalty_uses_the_level_before_the_award", rung = "unit" },
     { path = "module/src/creatures/pet_care.rs", function = "loyalty_and_happiness_restart_independently", rung = "unit" },
@@ -28,22 +29,10 @@ symbol = "Pet::GivePetXP"
 status = "unverified"
 
 [[known_gaps]]
-description = "A rebellious Hunter pet stays with its owner when a loyalty loss takes it below zero. vmangos sends SMSG_PET_BROKEN and deletes the pet."
-path = "module/src/creatures/pet_progression.rs"
-symbol = "loyalty_after_delta"
-evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::ModifyLoyalty. loyalty_after_delta clamps the pet to level one with zero points."
-
-[[known_gaps]]
 description = "Feed Pet adds the food benefit to happiness once, immediately. vmangos uses the benefit as the base points of the feeding effect's triggered spell."
 path = "module/src/creatures/pet_care.rs"
 symbol = "feed_item"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectFeedPet calls CastCustomSpell with EffectTriggerSpell. feed_item writes happiness directly after consuming one item."
-
-[[known_gaps]]
-description = "Changing Rate.Loyalty away from 1 scales positive care and kill bonuses in vmangos. The Module uses fixed gains. Neither scales losses."
-path = "module/src/creatures/pet_progression.rs"
-symbol = "loyalty_after_delta"
-evidence = "vmangos d9173eca src/game/World.cpp sets Rate.Loyalty to 1 by default and src/game/Objects/Pet.cpp Pet::ModifyLoyalty multiplies positive deltas by it. care_loyalty_delta and kill_loyalty_bonus feed their values directly to loyalty_after_delta."
 
 [[known_gaps]]
 description = "A Hunter pet keeps its native model scale as it levels. vmangos adjusts its size by family and level, then updates model data. Family 1 grows from scale 0.7 at level 1 to 1.0 at level 60."

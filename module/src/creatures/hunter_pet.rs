@@ -795,7 +795,7 @@ pub(super) fn delete_replaced_hunter_pet(ctx: &ReducerContext, owner_guid: u64) 
     }
 }
 
-fn delete_live_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
+pub(super) fn delete_live_hunter_pet(ctx: &ReducerContext, owner_guid: u64) {
     super::despawn_pets_on_departure(ctx, owner_guid);
     forget_hunter_pet(ctx, owner_guid);
 }
