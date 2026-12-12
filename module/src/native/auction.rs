@@ -444,21 +444,24 @@ pub(crate) fn notice(ctx: &ReducerContext, row: &AuctionNotice) {
 }
 
 pub(super) fn bid_refusal(id: u32, refusal: &BidRefusal) -> ServerOpcodeMessage {
-    let result = match *refusal {
-        BidRefusal::Auction(AuctionRefusal::ItemNotFound) => BidResult::ErrItemNotFound,
-        BidRefusal::Auction(AuctionRefusal::NotEnoughMoney) => BidResult::ErrNotEnoughMoney,
-        BidRefusal::Auction(_) => BidResult::ErrDatabase,
-        BidRefusal::Own => BidResult::ErrBidOwn,
-        BidRefusal::Increment => BidResult::ErrBidIncrement,
+    let (id, result) = match *refusal {
+        BidRefusal::Auction(AuctionRefusal::ItemNotFound) => (0, BidResult::ErrItemNotFound),
+        BidRefusal::Auction(AuctionRefusal::NotEnoughMoney) => (id, BidResult::ErrNotEnoughMoney),
+        BidRefusal::Auction(_) => (id, BidResult::ErrDatabase),
+        BidRefusal::Own => (id, BidResult::ErrBidOwn),
+        BidRefusal::Increment => (id, BidResult::ErrBidIncrement),
         BidRefusal::HigherBid {
             bidder_guid,
             current_bid,
             minimum_increment,
-        } => BidResult::ErrHigherBid {
-            auction_outbid2: minimum_increment,
-            higher_bidder: Guid::new(bidder_guid),
-            new_bid: current_bid,
-        },
+        } => (
+            id,
+            BidResult::ErrHigherBid {
+                auction_outbid2: minimum_increment,
+                higher_bidder: Guid::new(bidder_guid),
+                new_bid: current_bid,
+            },
+        ),
     };
     command(id, Action::BidPlaced { result })
 }
