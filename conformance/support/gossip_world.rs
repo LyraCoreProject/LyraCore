@@ -170,7 +170,7 @@ pub const STATEMENTS: &[&str] = &[
     "DELETE FROM game_npc_text WHERE text_id = 7792",
     "DELETE FROM game_npc_text_slot WHERE text_id = 7792",
     "INSERT INTO game_npc_text (text_id,text) VALUES (7792,'Fixture text 7792.')",
-    "INSERT INTO game_npc_text_slot (id,text_id,slot_index,text_male,text_female,probability) VALUES (900008,7792,0,'','Fixture text 7792.',1.0)",
+    "INSERT INTO game_npc_text_slot (id,text_id,slot_index,text_male,text_female,probability,emote_id_1) VALUES (900008,7792,0,'','Fixture text 7792.',1.0,1)",
     "DELETE FROM game_npc_text WHERE text_id = 7793",
     "DELETE FROM game_npc_text_slot WHERE text_id = 7793",
     "INSERT INTO game_npc_text (text_id,text) VALUES (7793,'Fixture text 7793.')",

@@ -93,6 +93,20 @@ pub struct NpcTextSlot {
     pub text_male: String,
     pub text_female: String,
     pub probability: f32,
+    #[default(0u32)]
+    pub language_id: u32,
+    #[default(0u32)]
+    pub emote_delay_1: u32,
+    #[default(0u32)]
+    pub emote_id_1: u32,
+    #[default(0u32)]
+    pub emote_delay_2: u32,
+    #[default(0u32)]
+    pub emote_id_2: u32,
+    #[default(0u32)]
+    pub emote_delay_3: u32,
+    #[default(0u32)]
+    pub emote_id_3: u32,
 }
 
 #[table(accessor = game_gossip_option, public, index(accessor = by_entry, btree(columns = [entry])))]

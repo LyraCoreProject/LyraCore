@@ -15,6 +15,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/npc.rs", function = "npc_text_update_fills_missing_slots_and_copies_the_present_gender", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "a_conditional_greeting_row_is_imported_and_a_missing_or_unavailable_condition_is_a_finding", rung = "unit" },
     { path = "module/tests/gossip_greeting.rs", function = "a_greeting_with_a_game_event_condition_shows_while_the_event_runs", rung = "durable_module" },
     { path = "module/tests/gossip_greeting.rs", function = "the_satisfied_greeting_with_the_highest_condition_id_wins_and_an_unavailable_one_is_skipped", rung = "durable_module" },
@@ -40,7 +41,7 @@ symbol = "WorldSession::HandleGossipSelectOptionOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "gossip.broadcast-metadata selected 5720: Language, chat type, sound and emote metadata are absent from the text tables."
+description = "gossip.broadcast-metadata selected 5720: Chat type and sound remain absent. NPC text slots preserve the broadcast language and three timed emotes."
 path = "importer/src/world_import_gossip.rs"
 symbol = "plan"
 evidence = "Compatibility Manifest gossip.broadcast-metadata; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -284,12 +285,6 @@ description = "The Lore Keeper recordings exercise option scripts, and quest_are
 path = "module/src/gossip.rs"
 symbol = "apply_gossip_select"
 evidence = "wire-harness 46d6173 gossip_dwarf_reset step reset_dwarf and quest_area_condition step hello. See also https://github.com/LyraCoreProject/wire-harness/pull/59"
-
-[[known_gaps]]
-description = "SMSG_NPC_TEXT_UPDATE sends a slot as stored. vmangos sends 'Greetings $N' in each slot with no broadcast text, copies the female text into an empty male text (and the reverse), and sends the broadcast text's language and emotes. LyraCore stores no language or emotes for a slot."
-path = "module/src/native/query.rs"
-symbol = "npc_text"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QueryHandler.cpp"
 
 [[known_gaps]]
 description = "Selecting a plain option that closes gossip with action_menu_id -1 gives no automatic talk credit. vmangos increments matching creature objectives on incomplete, non-event quests when the objective requires no spell."

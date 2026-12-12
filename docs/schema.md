@@ -31,6 +31,9 @@ say: invariants, why a column exists and ordering rules.
   `game_party_character.identity` is retired by convention only, because its name is too generic to
   scan.
 
+`game_npc_text_slot` stores the broadcast language and three pairs of emote delays and IDs.
+Existing rows default to zero. Reimport `gossip` after publishing to populate them.
+
 `game_native_player.gossip_root_menu_id` is the root of the open gossip menu, 0 for the creature
 entry menu. Submenu selections keep this root so a Runtime Script menu replacement invalidates the
 open menu.

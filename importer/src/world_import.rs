@@ -654,10 +654,10 @@ fn derived_spell_rank_rows(
     Ok(rows)
 }
 
-type NpcTextSlot = (String, String, f32);
+type NpcTextSlot = Option<(String, String, f32, [u32; 7])>;
 
 fn slots_first_nonempty(slots: &[NpcTextSlot; 8]) -> String {
-    for (male, female, _) in slots {
+    for (male, female, _, _) in slots.iter().flatten() {
         if !male.is_empty() {
             return male.clone();
         }
