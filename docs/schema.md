@@ -2252,7 +2252,8 @@ A charmed Character's charm Aura ticks every second. Each tick runs the body's a
 Under a possession the possessor's client moves the unit. `game_native_motion_permit.character_guid`
 then names the possessed unit, so the Native Host relays the session's movement under that GUID.
 `game_native_client_mover` holds the unit a client last named in CMSG_SET_ACTIVE_MOVER, and only
-while that is not its own Character. A session without a permit moves a unit only when that client
+while that is not its own Character. `game_native_speed_change` holds the speeds a client was told
+to take and has not acknowledged. A session without a permit moves a unit only when that client
 mover is the unit the Module gave it, so a packet sent before the client took or gave back the
 possessed unit moves nothing. The permit is withdrawn while the possessed unit is rooted, stunned,
 polymorphed, feared or confused; a feared or confused one moves on its own and its possessor's

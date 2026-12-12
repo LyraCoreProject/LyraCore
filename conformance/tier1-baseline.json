@@ -938,6 +938,25 @@
       "data": []
     },
     {
+      "scenario": "movement_receipts",
+      "behavior": "movement_receipts",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "c65e7999e5b0a04ade4602b6f4109c534ab9652c619e2ddf99ba6a22b3d32a21",
+      "rule": [
+        {
+          "rule": "unexpected_packet",
+          "character": "runner",
+          "checkpoint": "sprint",
+          "stream": {
+            "kind": "unexpected"
+          },
+          "opcode": 308,
+          "field_path": []
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "operator_commands",
       "behavior": "operator_commands",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

@@ -1,3 +1,4 @@
+use lyracore_protocol::codec::ObservedSpeed;
 use lyracore_shared::constants::player_flags::GHOST;
 use lyracore_shared::movement_flags::ON_TRANSPORT;
 use spacetimedb::{table, ConnectionId, ReducerContext, Table};
@@ -24,7 +25,75 @@ pub struct NativeClientMover {
     pub mover_guid: u64,
 }
 
-crate::outside_table_catalog!(game_native_motion_permit, game_native_client_mover);
+/// The speeds a World Session's client was told to take and has not acknowledged.
+#[table(accessor = game_native_speed_change)]
+pub struct NativeSpeedChange {
+    #[primary_key]
+    pub connection_id: ConnectionId,
+    pub run: Option<f32>,
+    pub run_back: Option<f32>,
+    pub swim: Option<f32>,
+}
+
+impl NativeSpeedChange {
+    fn pending(&mut self, kind: ObservedSpeed) -> &mut Option<f32> {
+        match kind {
+            ObservedSpeed::Run => &mut self.run,
+            ObservedSpeed::RunBack => &mut self.run_back,
+            ObservedSpeed::Swim => &mut self.swim,
+        }
+    }
+}
+
+crate::outside_table_catalog!(
+    game_native_motion_permit,
+    game_native_client_mover,
+    game_native_speed_change
+);
+
+/// Records the speed the session's client is about to be told to take.
+pub(super) fn speed_sent(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    kind: ObservedSpeed,
+    speed: f32,
+) {
+    let changes = ctx.db.game_native_speed_change();
+    let existing = changes.connection_id().find(connection_id);
+    let insert = existing.is_none();
+    let mut row = existing.unwrap_or(NativeSpeedChange {
+        connection_id,
+        run: None,
+        run_back: None,
+        swim: None,
+    });
+    *row.pending(kind) = Some(speed);
+    if insert {
+        changes.insert(row);
+    } else {
+        changes.connection_id().update(row);
+    }
+}
+
+/// Consume a matching acknowledgement once.
+pub(super) fn speed_acknowledged(
+    ctx: &ReducerContext,
+    connection_id: ConnectionId,
+    kind: ObservedSpeed,
+    speed: f32,
+) -> bool {
+    let changes = ctx.db.game_native_speed_change();
+    let Some(mut row) = changes.connection_id().find(connection_id) else {
+        return false;
+    };
+    let pending = row.pending(kind);
+    if !pending.is_some_and(|sent| (sent - speed).abs() < 0.01) {
+        return false;
+    }
+    *pending = None;
+    changes.connection_id().update(row);
+    true
+}
 
 crate::character_owned!(delete, fn sweep_delete_game_native_motion_permit(ctx, character_guid) {
     ctx.db
@@ -228,4 +297,8 @@ pub(super) fn session_ended(ctx: &ReducerContext, connection_id: ConnectionId) {
     if movers.count() != 0 {
         movers.connection_id().delete(connection_id);
     }
+    ctx.db
+        .game_native_speed_change()
+        .connection_id()
+        .delete(connection_id);
 }

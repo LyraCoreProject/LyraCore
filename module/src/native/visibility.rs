@@ -590,16 +590,26 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
         };
         let (message, exclude_self) = match message {
             ServerOpcodeMessage::SMSG_FORCE_RUN_SPEED_CHANGE(change) => {
+                // A client-moved unit's observers learn the speed from its acknowledgement.
+                if let Some(player) = super::world_session(ctx, new.guid) {
+                    if !super::is_world_porting(ctx, new.guid) {
+                        super::motion_permit::speed_sent(
+                            ctx,
+                            player.connection_id,
+                            codec::ObservedSpeed::Run,
+                            change.speed,
+                        );
+                        super::send_to_character(
+                            ctx,
+                            new.guid,
+                            ServerOpcodeMessage::SMSG_FORCE_RUN_SPEED_CHANGE(change),
+                            super::EncodeFailure::Log,
+                        );
+                    }
+                    continue;
+                }
                 let observed =
                     codec::build_spline_speed(new.guid, codec::ObservedSpeed::Run, change.speed);
-                if !super::is_world_porting(ctx, new.guid) {
-                    super::send_to_character(
-                        ctx,
-                        new.guid,
-                        ServerOpcodeMessage::SMSG_FORCE_RUN_SPEED_CHANGE(change),
-                        super::EncodeFailure::Log,
-                    );
-                }
                 (observed, true)
             }
             message => (message, false),

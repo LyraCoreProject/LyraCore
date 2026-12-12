@@ -300,6 +300,9 @@ fn row(
             opcode,
             0x003d
                 | 0x005a
+                | 0x00e3
+                | 0x00e5
+                | 0x00e7
                 | 0x00f9
                 | 0x00fe
                 | 0x00ff

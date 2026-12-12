@@ -194,6 +194,12 @@ pub(crate) fn channel_updated(ctx: &ReducerContext, guid: u64, remaining_ms: u32
     );
 }
 
+fn awaits_speed(ctx: &ReducerContext, guid: u64, kind: codec::ObservedSpeed, speed: f32) {
+    if let Some(player) = super::world_session(ctx, guid) {
+        super::motion_permit::speed_sent(ctx, player.connection_id, kind, speed);
+    }
+}
+
 fn movement(
     ctx: &ReducerContext,
     guid: u64,
@@ -237,6 +243,7 @@ fn movement(
             current.iter().map(crate::modifiers::AuraAmount::from),
         );
         out.push(packet(if own {
+            awaits_speed(ctx, guid, codec::ObservedSpeed::Run, speed);
             ServerOpcodeMessage::SMSG_FORCE_RUN_SPEED_CHANGE(Box::new(
                 codec::build_force_run_speed(guid, speed),
             ))
@@ -260,6 +267,7 @@ fn movement(
             slow,
         );
         out.push(packet(if own {
+            awaits_speed(ctx, guid, codec::ObservedSpeed::RunBack, speed);
             ServerOpcodeMessage::SMSG_FORCE_RUN_BACK_SPEED_CHANGE(Box::new(
                 codec::build_force_run_back_speed(guid, speed),
             ))
@@ -275,6 +283,7 @@ fn movement(
             current.iter().map(crate::modifiers::AuraAmount::from),
         );
         out.push(packet(if own {
+            awaits_speed(ctx, guid, codec::ObservedSpeed::Swim, speed);
             ServerOpcodeMessage::SMSG_FORCE_SWIM_SPEED_CHANGE(Box::new(
                 codec::build_force_swim_speed(guid, speed),
             ))
@@ -479,8 +488,12 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
     crate::spell::charm::control_auras_changed(ctx, unit_guid, &auras, &changed, || {
         change.before(&auras)
     });
+    // Observers learn a client-moved unit's new speed once its client acknowledges it.
+    let client_moved = super::has_world_session(ctx, unit_guid);
     for packet in movement(ctx, unit_guid, &auras, &changed, false) {
-        super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
+        if !(client_moved && codec::SPLINE_SPEED_OPCODES.contains(&packet.opcode)) {
+            super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
+        }
     }
     if changed.iter().any(|aura| super::health::is_empathy(aura)) {
         if let Some(unit) = ctx.db.game_world_entity().guid().find(unit_guid) {

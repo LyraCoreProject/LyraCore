@@ -40,6 +40,69 @@ pub fn acknowledged_move(msg: &ClientOpcodeMessage) -> Option<(u64, u32, ClientM
     Some((guid.guid(), opcode, ClientMovement::decode(&bytes).ok()?))
 }
 
+const SPEED_MOVE_EVENT: u32 = 0;
+
+/// Only accept acknowledgements that echo the event sent with the speed change.
+pub fn acknowledged_speed(
+    msg: &ClientOpcodeMessage,
+) -> Option<(u64, ObservedSpeed, f32, ClientMovement)> {
+    let (guid, kind, speed, info) = match msg {
+        ClientOpcodeMessage::CMSG_FORCE_RUN_SPEED_CHANGE_ACK(ack)
+            if ack.counter == SPEED_MOVE_EVENT =>
+        {
+            (ack.guid, ObservedSpeed::Run, ack.new_speed, &ack.info)
+        }
+        ClientOpcodeMessage::CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK(ack)
+            if ack.movement_counter == SPEED_MOVE_EVENT =>
+        {
+            (ack.guid, ObservedSpeed::RunBack, ack.new_speed, &ack.info)
+        }
+        ClientOpcodeMessage::CMSG_FORCE_SWIM_SPEED_CHANGE_ACK(ack)
+            if ack.counter == SPEED_MOVE_EVENT =>
+        {
+            (ack.guid, ObservedSpeed::Swim, ack.new_speed, &ack.info)
+        }
+        _ => return None,
+    };
+    let bytes = movement_info_to_bytes(info).ok()?;
+    Some((
+        guid.guid(),
+        kind,
+        speed,
+        ClientMovement::decode(&bytes).ok()?,
+    ))
+}
+
+/// MSG_MOVE_SET_*_SPEED, what observers get once the mover's client acknowledges its new speed.
+pub fn build_speed_relay(
+    kind: ObservedSpeed,
+    mover_guid: u64,
+    info_bytes: &[u8],
+    speed: f32,
+) -> (u16, Vec<u8>) {
+    let opcode = match kind {
+        ObservedSpeed::Run => 0x00CD,
+        ObservedSpeed::RunBack => 0x00CF,
+        ObservedSpeed::Swim => 0x00D3,
+    };
+    let mut body = Vec::with_capacity(13 + info_bytes.len());
+    super::values::write_packed_guid_u64(&mut body, mover_guid);
+    body.extend_from_slice(info_bytes);
+    body.extend_from_slice(&speed.to_le_bytes());
+    (opcode, body)
+}
+
+/// MSG_MOVE_TIME_SKIPPED, what observers get when the mover's movement clock jumped.
+pub fn build_time_skipped(mover_guid: u64, lag_ms: u32) -> (u16, Vec<u8>) {
+    let mut body = Vec::with_capacity(13);
+    super::values::write_packed_guid_u64(&mut body, mover_guid);
+    body.extend_from_slice(&lag_ms.to_le_bytes());
+    (super::MSG_MOVE_TIME_SKIPPED_OPCODE as u16, body)
+}
+
+/// SMSG_SPLINE_SET_RUN_SPEED, RUN_BACK_SPEED and SWIM_SPEED.
+pub const SPLINE_SPEED_OPCODES: [u16; 3] = [0x02FE, 0x02FF, 0x0300];
+
 // Fixed MovementInfo fields require 28 bytes before any optional tails.
 const MIN_MOVEMENT_INFO_LEN: usize = 4 + 4 + 12 + 4 + 4;
 
@@ -140,7 +203,7 @@ pub fn build_summon_request_raw(
 pub fn build_force_run_speed(guid: u64, speed: f32) -> SMSG_FORCE_RUN_SPEED_CHANGE {
     SMSG_FORCE_RUN_SPEED_CHANGE {
         guid: Guid::new(guid),
-        move_event: 0,
+        move_event: SPEED_MOVE_EVENT,
         speed,
     }
 }
@@ -148,7 +211,7 @@ pub fn build_force_run_speed(guid: u64, speed: f32) -> SMSG_FORCE_RUN_SPEED_CHAN
 pub fn build_force_swim_speed(guid: u64, speed: f32) -> SMSG_FORCE_SWIM_SPEED_CHANGE {
     SMSG_FORCE_SWIM_SPEED_CHANGE {
         guid: Guid::new(guid),
-        move_event: 0,
+        move_event: SPEED_MOVE_EVENT,
         speed,
     }
 }
@@ -156,7 +219,7 @@ pub fn build_force_swim_speed(guid: u64, speed: f32) -> SMSG_FORCE_SWIM_SPEED_CH
 pub fn build_force_run_back_speed(guid: u64, speed: f32) -> SMSG_FORCE_RUN_BACK_SPEED_CHANGE {
     SMSG_FORCE_RUN_BACK_SPEED_CHANGE {
         guid: Guid::new(guid),
-        move_event: 0,
+        move_event: SPEED_MOVE_EVENT,
         speed,
     }
 }
@@ -168,7 +231,7 @@ pub enum ObservedSpeed {
     Swim,
 }
 
-/// Observers get this form for players too; see docs/benilla-compatibility.md#movement-controls.
+/// See docs/benilla-compatibility.md#movement-controls for when to send spline speeds.
 pub fn build_spline_speed(guid: u64, kind: ObservedSpeed, speed: f32) -> ServerOpcodeMessage {
     let guid = Guid::new(guid);
     match kind {
@@ -361,6 +424,19 @@ pub fn build_monster_move_facing(
 }
 
 #[cfg(test)]
+mod time_skipped_tests {
+    use super::*;
+
+    #[test]
+    fn a_skipped_time_relay_packs_the_mover_before_the_lag() {
+        assert_eq!(
+            build_time_skipped(0x0102, 500),
+            (0x0319, vec![0x03, 0x02, 0x01, 0xF4, 0x01, 0x00, 0x00])
+        );
+    }
+}
+
+#[cfg(test)]
 mod transfer_abort_tests {
     use super::*;
 
@@ -508,6 +584,26 @@ mod control_tests {
         pose.extend_from_slice(&[0; 16]);
         pose.extend_from_slice(&0u32.to_le_bytes());
         pose
+    }
+
+    #[test]
+    fn a_speed_receipt_must_echo_the_sent_event() {
+        for (opcode, kind) in [
+            (0x00E3, ObservedSpeed::Run),
+            (0x00E5, ObservedSpeed::RunBack),
+            (0x00E7, ObservedSpeed::Swim),
+        ] {
+            let mut body = 9u64.to_le_bytes().to_vec();
+            body.extend_from_slice(&0u32.to_le_bytes());
+            body.extend_from_slice(&transport_pose());
+            body.extend_from_slice(&2.25f32.to_le_bytes());
+            let message = read_movement_client(opcode, &body).unwrap().unwrap();
+            let (guid, observed, speed, _) = acknowledged_speed(&message).unwrap();
+            assert_eq!((guid, observed, speed), (9, kind, 2.25));
+            body[8] = 1;
+            let stale = read_movement_client(opcode, &body).unwrap().unwrap();
+            assert!(acknowledged_speed(&stale).is_none());
+        }
     }
 
     #[test]
