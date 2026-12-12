@@ -1,7 +1,7 @@
 use wow_world_messages::vanilla::{
-    CreatureFamily, GossipItem, NpcTextUpdate, QuestItem, SMSG_CREATURE_QUERY_RESPONSE_found,
-    Vector2d, SMSG_CREATURE_QUERY_RESPONSE, SMSG_GOSSIP_MESSAGE, SMSG_GOSSIP_POI,
-    SMSG_NPC_TEXT_UPDATE,
+    CreatureFamily, GossipItem, Language, NpcTextUpdate, NpcTextUpdateEmote, QuestItem,
+    SMSG_CREATURE_QUERY_RESPONSE_found, Vector2d, SMSG_CREATURE_QUERY_RESPONSE,
+    SMSG_GOSSIP_MESSAGE, SMSG_GOSSIP_POI, SMSG_NPC_TEXT_UPDATE,
 };
 use wow_world_messages::Guid;
 
@@ -94,7 +94,7 @@ pub fn gossip_menu_options(
 
 pub const GOSSIP_GREETING_TEXT_ID: u32 = 1;
 
-const GOSSIP_GREETING: &str = "Greetings, traveler. I have nothing for you at this time.";
+const GOSSIP_GREETING: &str = "Greetings $N";
 
 pub fn build_gossip_message(
     npc_guid: u64,
@@ -138,31 +138,42 @@ pub fn build_gossip_poi(
     }
 }
 
+/// A text slot that has a broadcast text.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct NpcTextView {
-    pub slots: [(String, String, f32); 8],
+pub struct NpcTextSlotView {
+    pub male: String,
+    pub female: String,
+    pub probability: f32,
+    pub language: u32,
+    /// Each talk emote after its delay in milliseconds.
+    pub emotes: [(u32, u32); 3],
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NpcTextView {
+    pub slots: [Option<NpcTextSlotView>; 8],
+}
+
+/// vmangos `HandleNpcTextQueryOpcode`: a slot with no broadcast text, and every slot of a text the
+/// world lacks, greets at probability 0. An empty male or female text takes the other one.
 pub fn build_npc_text_update(text_id: u32, view: Option<&NpcTextView>) -> SMSG_NPC_TEXT_UPDATE {
-    let texts: [NpcTextUpdate; 8] = match view {
-        Some(v) => core::array::from_fn(|i| {
-            let (male, female, prob) = &v.slots[i];
-            NpcTextUpdate {
-                probability: *prob,
-                texts: [male.clone(), female.clone()],
-                ..NpcTextUpdate::default()
-            }
-        }),
-        None => {
-            let mut texts: [NpcTextUpdate; 8] = core::array::from_fn(|_| NpcTextUpdate::default());
-            texts[0] = NpcTextUpdate {
-                probability: 1.0,
+    let texts = core::array::from_fn(|i| {
+        let Some(slot) = view.and_then(|view| view.slots[i].as_ref()) else {
+            return NpcTextUpdate {
                 texts: [GOSSIP_GREETING.to_string(), GOSSIP_GREETING.to_string()],
                 ..NpcTextUpdate::default()
             };
-            texts
+        };
+        let or = |text: &String, other: &String| if text.is_empty() { other } else { text }.clone();
+        NpcTextUpdate {
+            probability: slot.probability,
+            texts: [or(&slot.male, &slot.female), or(&slot.female, &slot.male)],
+            language: Language::try_from(slot.language).unwrap_or(Language::Universal),
+            emotes: slot
+                .emotes
+                .map(|(delay, emote)| NpcTextUpdateEmote { delay, emote }),
         }
-    };
+    });
     SMSG_NPC_TEXT_UPDATE { text_id, texts }
 }
 
@@ -413,52 +424,37 @@ mod tests {
         );
     }
 
+    fn slot(male: &str, female: &str, probability: f32) -> Option<NpcTextSlotView> {
+        Some(NpcTextSlotView {
+            male: male.to_string(),
+            female: female.to_string(),
+            probability,
+            ..NpcTextSlotView::default()
+        })
+    }
+
     #[test]
-    fn npc_text_update_carries_the_greeting_in_slot_0() {
+    fn a_text_the_world_lacks_greets_in_every_slot_at_probability_0() {
         let t = build_npc_text_update(GOSSIP_GREETING_TEXT_ID, None);
         assert_eq!(t.text_id, GOSSIP_GREETING_TEXT_ID);
-        assert_eq!(t.texts.len(), 8);
-        assert!(t.texts[0].texts[0].contains("Greetings"));
-        assert_eq!(t.texts[0].probability, 1.0);
-        assert_eq!(t.texts[1].probability, 0.0);
-        let mut view = NpcTextView::default();
-        view.slots[0] = (
-            "Hey, citizen!".to_string(),
-            "Hey, citizen!".to_string(),
-            1.0,
-        );
-        let t2 = build_npc_text_update(4938, Some(&view));
-        assert_eq!(t2.text_id, 4938);
-        assert_eq!(t2.texts[0].texts[0], "Hey, citizen!");
-        assert_eq!(t2.texts[0].probability, 1.0);
+        for text in &t.texts {
+            assert_eq!(text.texts, [GOSSIP_GREETING, GOSSIP_GREETING]);
+            assert_eq!(text.probability, 0.0);
+        }
     }
 
     #[test]
     fn npc_text_update_ships_every_populated_slot_with_its_own_probability() {
         let mut view = NpcTextView::default();
-        view.slots[0] = (
-            "Well met.".to_string(),
-            "Well met, traveler.".to_string(),
-            0.6,
-        );
-        view.slots[3] = (
-            "Watch yourself.".to_string(),
-            "Watch yourself.".to_string(),
-            0.4,
-        );
+        view.slots[0] = slot("Well met.", "Well met, traveler.", 0.6);
+        view.slots[3] = slot("", "Watch yourself.", 0.4);
         let t = build_npc_text_update(77, Some(&view));
-        assert_eq!(
-            t.texts[0].texts,
-            ["Well met.".to_string(), "Well met, traveler.".to_string()]
-        );
+        assert_eq!(t.texts[0].texts, ["Well met.", "Well met, traveler."]);
         assert_eq!(t.texts[0].probability, 0.6);
-        assert_eq!(
-            t.texts[3].texts,
-            ["Watch yourself.".to_string(), "Watch yourself.".to_string()]
-        );
+        assert_eq!(t.texts[3].texts, ["Watch yourself.", "Watch yourself."]);
         assert_eq!(t.texts[3].probability, 0.4);
+        assert_eq!(t.texts[1].texts, [GOSSIP_GREETING, GOSSIP_GREETING]);
         assert_eq!(t.texts[1].probability, 0.0);
-        assert!(t.texts[1].texts[0].is_empty());
     }
 
     #[test]

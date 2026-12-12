@@ -156,14 +156,28 @@ pub(super) fn npc_text(ctx: &ReducerContext, text_id: u32) -> ServerOpcodeMessag
             .by_text_id()
             .filter(text_id)
             .collect();
-        if slots.is_empty() {
-            view.slots[0] = (base.text.clone(), base.text, 1.0);
-        } else {
-            slots.sort_by_key(|row| (row.slot_index, row.id));
-            for row in slots {
-                if let Some(slot) = view.slots.get_mut(usize::from(row.slot_index)) {
-                    *slot = (row.text_male, row.text_female, row.probability);
-                }
+        if slots.is_empty() && !base.text.is_empty() {
+            view.slots[0] = Some(codec::NpcTextSlotView {
+                male: base.text.clone(),
+                female: base.text,
+                probability: 1.0,
+                ..codec::NpcTextSlotView::default()
+            });
+        }
+        slots.sort_by_key(|row| (row.slot_index, row.id));
+        for row in slots {
+            if let Some(slot) = view.slots.get_mut(usize::from(row.slot_index)) {
+                *slot = Some(codec::NpcTextSlotView {
+                    male: row.text_male,
+                    female: row.text_female,
+                    probability: row.probability,
+                    language: row.language,
+                    emotes: [
+                        (row.emote_delay1, row.emote1),
+                        (row.emote_delay2, row.emote2),
+                        (row.emote_delay3, row.emote3),
+                    ],
+                });
             }
         }
         view

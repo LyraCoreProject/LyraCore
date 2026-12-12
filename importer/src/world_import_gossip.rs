@@ -137,42 +137,34 @@ impl SideRows {
     }
 }
 
-type Broadcast = BTreeMap<u64, (String, String)>;
+type Broadcast = BTreeMap<u64, BroadcastText>;
 
 fn finding(findings: &mut Findings, code: &'static str, key: impl ToString) {
     findings.entry(code).or_default().insert(key.to_string());
 }
 
-fn broadcast(dump: &impl TableRows, findings: &mut Findings) -> Result<Broadcast> {
+fn broadcast(dump: &impl TableRows) -> Result<Broadcast> {
     let mut output = BTreeMap::new();
     for row in dump.rows("broadcast_text")?.iter() {
         let id = row.number::<u64>("entry")?;
+        let text = |column| -> Result<String> {
+            Ok(row.optional_text(column)?.unwrap_or_default().to_string())
+        };
+        let emote = |index| -> Result<(u32, u32)> {
+            Ok((
+                row.number::<u32>(&format!("emote_delay{index}"))?,
+                row.number::<u32>(&format!("emote_id{index}"))?,
+            ))
+        };
         output.insert(
             id,
-            (
-                row.optional_text("male_text")?
-                    .unwrap_or_default()
-                    .to_string(),
-                row.optional_text("female_text")?
-                    .unwrap_or_default()
-                    .to_string(),
-            ),
+            BroadcastText {
+                male: text("male_text")?,
+                female: text("female_text")?,
+                language: row.number::<u32>("language_id")?,
+                emotes: [emote(1)?, emote(2)?, emote(3)?],
+            },
         );
-        for column in [
-            "chat_type",
-            "sound_id",
-            "language_id",
-            "emote_id1",
-            "emote_id2",
-            "emote_id3",
-            "emote_delay1",
-            "emote_delay2",
-            "emote_delay3",
-        ] {
-            if row.number::<u32>(column)? != 0 {
-                finding(findings, "gossip.broadcast-metadata", id);
-            }
-        }
     }
     Ok(output)
 }
@@ -185,7 +177,7 @@ fn slots(
     let mut output = BTreeMap::new();
     for row in dump.rows("npc_text")?.iter() {
         let id = row.number::<u64>("ID")?;
-        let mut slots = core::array::from_fn(|_| (String::new(), String::new(), 0.0));
+        let mut slots: [NpcTextSlot; 8] = Default::default();
         for (index, slot) in slots.iter_mut().enumerate() {
             let reference = row.number::<u64>(&format!("BroadcastTextID{index}"))?;
             let probability = row.number::<f32>(&format!("Probability{index}"))?;
@@ -193,8 +185,8 @@ fn slots(
                 probability.is_finite() && probability >= 0.0,
                 "npc_text {id}: invalid probability"
             );
-            if let Some((male, female)) = broadcast.get(&reference) {
-                *slot = (male.clone(), female.clone(), probability);
+            if let Some(text) = broadcast.get(&reference) {
+                *slot = (text.clone(), probability);
             } else if reference != 0 {
                 finding(
                     findings,
@@ -216,7 +208,7 @@ fn option_labels(
 ) -> Result<(String, String)> {
     let reference = row.number::<u64>("option_broadcast_text")?;
     if reference != 0 {
-        if let Some((male, female)) = broadcast.get(&reference) {
+        if let Some(BroadcastText { male, female, .. }) = broadcast.get(&reference) {
             let label = if male.is_empty() { female } else { male };
             let other = if female == label { "" } else { female };
             return Ok((label.clone(), other.to_string()));
@@ -374,19 +366,28 @@ fn push_npc_texts(
                 .with("text_id", id)
                 .with("text", slots_first_nonempty(slots)),
         );
-        for (index, (male, female, probability)) in slots.iter().enumerate() {
-            if male.is_empty() && female.is_empty() && *probability == 0.0 {
+        for (index, (text, probability)) in slots.iter().enumerate() {
+            if text.male.is_empty() && text.female.is_empty() && *probability == 0.0 {
                 continue;
             }
+            let [(emote_delay1, emote1), (emote_delay2, emote2), (emote_delay3, emote3)] =
+                text.emotes;
             let row_id = gossip.npc_text_slot_rows.len() + 1;
             gossip.npc_text_slot_rows.push(
                 NamedRow::new()
                     .with("id", row_id)
                     .with("text_id", id)
                     .with("slot_index", index)
-                    .with("text_male", male.as_str())
-                    .with("text_female", female.as_str())
-                    .with("probability", *probability),
+                    .with("text_male", text.male.as_str())
+                    .with("text_female", text.female.as_str())
+                    .with("probability", *probability)
+                    .with("language", text.language)
+                    .with("emote_delay_1", emote_delay1)
+                    .with("emote_1", emote1)
+                    .with("emote_delay_2", emote_delay2)
+                    .with("emote_2", emote2)
+                    .with("emote_delay_3", emote_delay3)
+                    .with("emote_3", emote3),
             );
         }
     }
@@ -417,7 +418,7 @@ fn plan_with_scripts(
         row.number::<u32>("textid")?;
         finding(&mut findings, "gossip.spawn-greeting", guid);
     }
-    let broadcast = broadcast(dump, &mut findings)?;
+    let broadcast = broadcast(dump)?;
     let texts = slots(dump, &broadcast, &mut findings)?;
     let conditions = conditions::read(dump)?;
     condition_findings(&conditions, &mut findings);

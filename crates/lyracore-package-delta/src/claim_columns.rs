@@ -385,6 +385,13 @@ const GAME_NPC_TEXT_SLOT: &[Column] = &[
     Column { name: "text_male", ty: FieldType::Str, has_default: false },
     Column { name: "text_female", ty: FieldType::Str, has_default: false },
     Column { name: "probability", ty: FieldType::F32, has_default: false },
+    Column { name: "language", ty: FieldType::U32, has_default: true },
+    Column { name: "emote_delay1", ty: FieldType::U32, has_default: true },
+    Column { name: "emote1", ty: FieldType::U32, has_default: true },
+    Column { name: "emote_delay2", ty: FieldType::U32, has_default: true },
+    Column { name: "emote2", ty: FieldType::U32, has_default: true },
+    Column { name: "emote_delay3", ty: FieldType::U32, has_default: true },
+    Column { name: "emote3", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_CLASS_LEVEL_STATS: &[Column] = &[

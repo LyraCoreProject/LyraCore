@@ -379,7 +379,7 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     );
     assert_eq!(
         tail("game_npc_text_slot", 1),
-        ["id=1,text_id=70,slot_index=3,text_male='雪''s greeting',text_female='NULL',probability=0.75"]
+        ["id=1,text_id=70,slot_index=3,text_male='雪''s greeting',text_female='NULL',probability=0.75,language=0,emote_delay_1=0,emote_1=0,emote_delay_2=0,emote_2=0,emote_delay_3=0,emote_3=0"]
     );
     assert_eq!(
         tail("game_gossip_option", 3),
