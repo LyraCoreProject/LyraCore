@@ -356,7 +356,7 @@ const STATIC_FLAGS_2_TRAITS: [(u32, u32); 2] = [
 /// vmangos `CreatureFlagsExtra`: `NO_AGGRO`, `KEEP_POSITIVE_AURAS_ON_EVADE`, `APPEAR_DEAD` and
 /// `NO_TARGET`.
 const EXTRA_FLAGS_TRAITS: [(u32, u32); 4] = [
-    (0x0000_0002, creature_traits::IGNORES_SIGHT),
+    (0x0000_0002, creature_traits::NO_PROXIMITY),
     (0x0000_1000, creature_traits::KEEPS_POSITIVE_AURAS),
     (0x0000_4000, creature_traits::APPEARS_DEAD),
     (0x0002_0000, creature_traits::IGNORES_SIGHT),
@@ -455,7 +455,22 @@ fn with_template_behavior(
     if damage_school > 6 {
         damage_school = 0;
     }
+    let mut traits = template_traits(row, entry, has_events, findings)?;
+    let inhabit = row.number::<u32>("inhabit_type")?;
+    if !(1..=7).contains(&inhabit) || inhabit & 4 != 0 {
+        traits |= creature_traits::CAN_FLY;
+    }
+    let detection = row.number::<f32>("detection_range")?;
+    let range = if !detection.is_finite() || detection < 0.0 {
+        20
+    } else if detection < 1.0 {
+        traits |= creature_traits::NO_PROXIMITY;
+        0
+    } else {
+        detection.round() as u32
+    };
     Ok(loaded
+        .with("aggro_range", range)
         .with("mount_display_id", row.number::<u32>("mount_display_id")?)
         .with("aura_1", auras[0])
         .with("aura_2", auras[1])
@@ -467,7 +482,7 @@ fn with_template_behavior(
             row.number::<u32>("immunity_flags")? & !CREATURE_IMMUNITY_AOE,
         )
         .with("spawn_spell_id", row.number::<u32>("spawn_spell_id")?)
-        .with("traits", template_traits(row, entry, has_events, findings)?))
+        .with("traits", traits))
 }
 
 // A script is what ends an unkillable creature, and the Module runs no ending script.
@@ -984,7 +999,6 @@ fn templates(
             .with("money_max", gold_max)
             .with("max_level", max)
             .with("max_level_health", max_health)
-            .with("aggro_range", 0u32)
             .with("damage_min", low)
             .with("damage_max", high)
             .with("armor", armor)
@@ -1517,7 +1531,7 @@ pub(crate) mod tests {
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
             .collect::<Vec<_>>()
             .join(",");
-        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, PRIMARY KEY (entry,patch));
+        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, detection_range REAL DEFAULT 20, inhabit_type INTEGER DEFAULT 3, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, PRIMARY KEY (entry,patch));
             INSERT INTO creature_template (entry,patch,unit_class,level_min,level_max,health_multiplier,damage_multiplier,armor_multiplier,display_id1,faction,rank,base_attack_time) VALUES (5090042,10,1,10,10,1,1,1,100,35,3,2000);
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
@@ -1680,6 +1694,7 @@ pub(crate) mod tests {
         assert_eq!(named("spawn_spell_id"), Value::Int(12_980));
         let traits = creature_traits::NO_KILL_XP
             | creature_traits::IGNORES_SIGHT
+            | creature_traits::NO_PROXIMITY
             | creature_traits::KEEPS_POSITIVE_AURAS
             | creature_traits::APPEARS_DEAD;
         assert_eq!(
@@ -2239,6 +2254,40 @@ pub(crate) mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn imported_sight_distinguishes_air_creatures_and_disabled_range() {
+        for (range, inhabit, expected, traits) in [
+            (7, 4, 7, creature_traits::CAN_FLY),
+            (0, 3, 0, creature_traits::NO_PROXIMITY),
+            (-1, 3, 20, 0),
+        ] {
+            let source = template_source();
+            source
+                .fixture_connection()
+                .execute(
+                    "UPDATE creature_template SET detection_range = ?1, inhabit_type = ?2",
+                    [range, inhabit],
+                )
+                .unwrap();
+            let mut loads = Vec::new();
+            templates(
+                &source,
+                &HashSet::from([5090042]),
+                &HashSet::new(),
+                None,
+                &mut loads,
+                &mut Findings::new(),
+                &BTreeMap::new(),
+            )
+            .unwrap();
+            assert_eq!(template_value(&loads, "aggro_range"), Value::Int(expected));
+            assert_eq!(
+                template_value(&loads, "traits"),
+                Value::Int(i128::from(traits))
+            );
+        }
     }
 
     #[test]

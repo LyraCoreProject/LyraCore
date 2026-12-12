@@ -3,7 +3,8 @@ mod speed;
 mod stats;
 
 use lyracore_shared::spell::taxonomy::{
-    A_COMBAT_HEALTH_REGEN_PCT, A_MOD_COMBAT, A_MOD_DETECT_RANGE, A_MOD_POWER_REGEN_PCT,
+    A_COMBAT_HEALTH_REGEN_PCT, A_FLAG, A_MOD_COMBAT, A_MOD_DETECT_RANGE, A_MOD_POWER_REGEN_PCT,
+    A_STEALTH,
 };
 use spacetimedb::ReducerContext;
 
@@ -93,8 +94,38 @@ pub(crate) fn combat_health_regen_pct(ctx: &ReducerContext, unit_guid: u64) -> i
     aura_total(ctx, unit_guid, |a| a.eff_kind == A_COMBAT_HEALTH_REGEN_PCT)
 }
 
-pub(crate) fn detect_range_mod(ctx: &ReducerContext, unit_guid: u64) -> f32 {
-    aura_total(ctx, unit_guid, |a| a.eff_kind == A_MOD_DETECT_RANGE) as f32
+// A_FLAG retains the Spell.dbc aura type in p1.
+const STEALTH: i32 = 16;
+const STEALTH_DETECT: i32 = 17;
+const DETECTED_RANGE: i32 = 152;
+const STEALTH_LEVEL: i32 = 154;
+
+pub(crate) fn detection(auras: impl Iterator<Item = AuraAmount>, level: u32) -> (f32, i32) {
+    let mut range = 0;
+    let mut skill = 0;
+    for aura in auras {
+        match (aura.kind, aura.p1) {
+            (A_MOD_DETECT_RANGE, _) if aura.parameter >= level as i32 => range += aura.total(),
+            (A_FLAG, STEALTH_DETECT) if aura.parameter == 0 => skill += aura.total(),
+            _ => {}
+        }
+    }
+    (range as f32, skill)
+}
+
+pub(crate) fn concealment(auras: impl Iterator<Item = AuraAmount>) -> (f32, Option<i32>) {
+    let mut range = 0;
+    let mut skill = None;
+    let mut bonus = 0;
+    for aura in auras {
+        match (aura.kind, aura.p1) {
+            (A_STEALTH, _) | (A_FLAG, STEALTH) => *skill.get_or_insert(0) += aura.total(),
+            (A_FLAG, STEALTH_LEVEL) => bonus += aura.total(),
+            (A_FLAG, DETECTED_RANGE) => range += aura.total(),
+            _ => {}
+        }
+    }
+    (range as f32, skill.map(|value| value + bonus))
 }
 
 // 1.0 leaves the base regeneration unchanged.
@@ -123,7 +154,61 @@ fn compound_regen_rate(amounts: impl Iterator<Item = i32>) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{compound_regen_rate, stacked_amount};
+    use super::*;
+
+    #[test]
+    fn concealment_needs_a_stealth_aura_and_counts_stacked_skill_bonuses() {
+        let bonus = AuraAmount {
+            kind: A_FLAG,
+            parameter: 0,
+            amount: 3,
+            stacks: 2,
+            p1: STEALTH_LEVEL,
+        };
+        let range = AuraAmount {
+            p1: DETECTED_RANGE,
+            amount: -2,
+            ..bonus
+        };
+        assert_eq!(concealment([bonus, range].into_iter()), (-4.0, None));
+        for (kind, p1) in [(A_FLAG, STEALTH), (A_STEALTH, 0)] {
+            let stealth = AuraAmount {
+                kind,
+                p1,
+                amount: 50,
+                stacks: 1,
+                ..bonus
+            };
+            assert_eq!(concealment([bonus, stealth].into_iter()), (0.0, Some(56)));
+        }
+    }
+
+    #[test]
+    fn detection_respects_the_spell_level_limit_and_stealth_type() {
+        let soothe = AuraAmount {
+            kind: A_MOD_DETECT_RANGE,
+            parameter: 40,
+            amount: -10,
+            stacks: 1,
+            p1: 0,
+        };
+        let detect = AuraAmount {
+            kind: A_FLAG,
+            parameter: 0,
+            amount: 5,
+            stacks: 1,
+            p1: STEALTH_DETECT,
+        };
+        let other = AuraAmount {
+            parameter: 1,
+            ..detect
+        };
+        assert_eq!(
+            detection([soothe, detect, other].into_iter(), 40),
+            (-10.0, 5)
+        );
+        assert_eq!(detection([soothe, other].into_iter(), 41), (0.0, 0));
+    }
 
     #[test]
     fn power_regen_auras_multiply_in_any_order_and_floor_at_zero() {

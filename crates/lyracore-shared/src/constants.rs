@@ -129,6 +129,10 @@ pub mod creature_traits {
     /// vmangos `CAN_WIELD_LOOT`: the creature rolls its loot as it takes its equipment, shows the
     /// weapons it rolled and drops that loot at death.
     pub const WIELDS_LOOT: u32 = 1 << 13;
+    /// vmangos inhabit_type includes INHABIT_AIR.
+    pub const CAN_FLY: u32 = 1 << 14;
+    /// NO_AGGRO or a disabled detection range prevents pulls but permits stealth alerts.
+    pub const NO_PROXIMITY: u32 = 1 << 15;
     /// The template bits a creature copies onto its unit row.
     pub const ON_UNIT: u32 = UNKILLABLE
         | SESSILE

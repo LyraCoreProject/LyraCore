@@ -102,7 +102,7 @@ fn help_allowed(same_master: bool, to_target: u8) -> bool {
 }
 
 /// vmangos `Unit::IsTargetableBy` for harm; each side is (unit flags, controlled by a Character).
-fn targetable_by(
+pub(crate) fn targetable_by(
     (caster_flags, caster_player): (u32, bool),
     (target_flags, target_player): (u32, bool),
 ) -> bool {

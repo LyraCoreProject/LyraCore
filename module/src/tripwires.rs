@@ -2574,6 +2574,16 @@ mod creature_teardown_architecture_test {
             ],
         ),
         (
+            "game_creature_stealth_alert",
+            &[
+                (
+                    "module/src/creatures/eventai/edges.rs",
+                    "reset_creature_lifecycle",
+                ),
+                ("module/src/creatures/distraction.rs", "clear_alert"),
+            ],
+        ),
+        (
             "game_creature_distraction",
             &[
                 (

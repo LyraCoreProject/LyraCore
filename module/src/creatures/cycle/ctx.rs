@@ -114,6 +114,8 @@ impl CombatRows {
 }
 
 fn aggro_target(ctx: &ReducerContext, entity: &WorldEntity, at: Position) -> AggroTarget {
+    let (detected_range_mod, stealth) =
+        crate::modifiers::concealment(crate::modifiers::aura_amounts(ctx, entity.guid));
     AggroTarget {
         guid: entity.guid,
         at: Point {
@@ -126,9 +128,13 @@ fn aggro_target(ctx: &ReducerContext, entity: &WorldEntity, at: Position) -> Agg
         map_id: entity.map_id,
         instance_id: entity.instance_id,
         dead: entity.dead,
+        unit_flags: entity.unit_flags,
         godmode: entity.godmode,
         taxi_flying: entity.is_flying(),
-        stealthed: crate::spell::is_stealthed(ctx, entity.guid),
+        stealth,
+        detected_range_mod,
+        bounding_radius: crate::combat::reach::bounding_radius(ctx, entity),
+        moving: entity.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0,
     }
 }
 
@@ -754,22 +760,44 @@ impl EngageSink for CtxWorld<'_> {
                     && c.owner_guid == 0
                     && melee.attacker_guid().find(c.guid).is_none()
             })
-            .map(|c| Sensor {
-                guid: c.guid,
-                at: self.point_of(&c),
-                level: c.level,
-                faction_template: c.faction_template,
-                map_id: c.map_id,
-                instance_id: c.instance_id,
-                aggro_range: templates
-                    .entry()
-                    .find(c.entry)
-                    .filter(crate::CreatureTemplate::attacks_on_sight)
-                    .map(|t| t.aggro_range),
-                detect_range_mod: crate::modifiers::detect_range_mod(self.ctx, c.guid),
-                would_rout: tick::rout_eligible(self.ctx, &c),
-                cannot_act: crate::spell::is_action_blocked(self.ctx, c.guid),
-                react_state: crate::creatures::react_state(self.ctx, c.guid),
+            .map(|c| {
+                let at = self.position_of(&c);
+                let template = templates.entry().find(c.entry);
+                let (detect_range_mod, detect_bonus) = crate::modifiers::detection(
+                    crate::modifiers::aura_amounts(self.ctx, c.guid),
+                    c.level,
+                );
+                Sensor {
+                    guid: c.guid,
+                    at: Point {
+                        x: at.x,
+                        y: at.y,
+                        z: at.z,
+                    },
+                    orientation: at.orientation,
+                    level: c.level,
+                    faction_template: c.faction_template,
+                    map_id: c.map_id,
+                    instance_id: c.instance_id,
+                    unit_flags: c.unit_flags,
+                    can_alert: template
+                        .as_ref()
+                        .is_some_and(|t| !t.civilian && t.attacks_on_sight()),
+                    flying: template
+                        .as_ref()
+                        .is_some_and(|t| t.traits & constants::creature_traits::CAN_FLY != 0),
+                    aggro_range: template
+                        .filter(|t| {
+                            t.attacks_on_sight()
+                                && t.traits & constants::creature_traits::NO_PROXIMITY == 0
+                        })
+                        .map(|t| t.aggro_range),
+                    detect_range_mod,
+                    detect_bonus,
+                    would_rout: tick::rout_eligible(self.ctx, &c),
+                    cannot_act: crate::spell::is_action_blocked(self.ctx, c.guid),
+                    react_state: crate::creatures::react_state(self.ctx, c.guid),
+                }
             })
             .collect()
     }
@@ -792,6 +820,16 @@ impl EngageSink for CtxWorld<'_> {
                     (at.x, at.y, at.z),
                 )
             })
+    }
+    fn sensor_radius(&self, creature: u64) -> f32 {
+        crate::pass::unit(self.ctx, creature).map_or(0.0, |unit| {
+            crate::combat::reach::bounding_radius(self.ctx, &unit)
+        })
+    }
+    fn alert(&mut self, creature: u64, target: Point) {
+        if !self.movement_blocked(creature) {
+            distraction::alert(self.ctx, creature, (target.x, target.y, target.z));
+        }
     }
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull) {
         self.combat_rows.forget();

@@ -71,6 +71,7 @@ pub(crate) struct Spell {
     pub(crate) family_flags: u64,
     pub(crate) custom_flags: u32,
     pub(crate) min_target_level: u32,
+    pub(crate) max_target_level: u32,
     pub(crate) single_target_key: u64,
     pub(crate) bonus_coefficient: Option<[f32; 3]>,
     pub(crate) npc_guardian_entry: Option<u32>,
@@ -119,6 +120,7 @@ pub(crate) fn read_spells(bytes: &[u8]) -> Result<Vec<Spell>> {
             let spell = Spell {
                 custom_flags: 0,
                 min_target_level: 0,
+                max_target_level: column(159),
                 single_target_key: 0,
                 bonus_coefficient: None,
                 npc_guardian_entry: None,

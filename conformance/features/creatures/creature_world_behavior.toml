@@ -4195,11 +4195,57 @@ path = "importer/src/world_import_creatures.rs"
 function = "a_template_that_wields_its_loot_carries_its_trait"
 rung = "unit"
 
-[[known_gaps]]
-description = "A creature checks for a stealthed Character within 5 yards plus 1 yard per level of advantage, capped at 30. vmangos uses detection and Stealth skills, reduces the range behind the creature by 9 yards and checks a separate 5-yard alert band beyond detection range."
+[[tests]]
 path = "module/src/creatures/ai.rs"
-symbol = "stealth_detect_range"
-evidence = "Source comparison with vmangos d9173eca Objects/Unit.cpp:6582–6617 CanDetectStealthOf and module/src/creatures/cycle/mod.rs:1093 nearest_noticed."
+function = "stealth_collision_skill_scaling_rear_penalty_and_alert_edges"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "a_moving_stealthed_character_can_warn_without_pulling"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/distraction.rs"
+function = "a_warning_stays_on_cooldown_after_its_distraction_ends"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "both_detection_modifiers_apply_before_the_five_yard_floor"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "proximity_allows_three_vertical_yards_beyond_both_bounding_radii"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/harness.rs"
+function = "the_aggro_radius_scales_with_level_and_template_range"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "imported_sight_distinguishes_air_creatures_and_disabled_range"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "proximity_detection_keeps_level_limit_and_target_aura_types"
+rung = "unit"
+
+[[known_gaps]]
+description = "A fractional detection range of at least one yard rounds to a whole yard during import. A creature can notice a Character slightly too early or too late at the boundary."
+path = "importer/src/world_import_creatures.rs"
+symbol = "with_template_behavior"
+evidence = "vmangos d9173eca src/game/ObjectMgr.cpp reads detection_range as a float and src/game/Objects/Creature.cpp Creature::GetAttackDistance keeps the fraction. The Module stores aggro_range as u32."
+
+[[known_gaps]]
+description = "A Character who crosses the stealth warning band between proximity scans and stops before the next scan can miss the warning."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "aggro_target"
+evidence = "vmangos d9173eca src/game/Maps/GridNotifiersImpl.h PlayerRelocationNotifier calls CallAIMoveLOS on relocation. The Module samples movement flags on arrival and on the proximity cadence."
 
 [[known_gaps]]
 description = "The Module can leash a creature even in a dungeon. After 15 seconds it checks whether the victim is over 30 yards from the refreshed anchor in the horizontal plane. vmangos exempts dungeons and checks that both creature and victim are outside the combat start radius in three dimensions more than 12 seconds after the last extension."
@@ -4760,24 +4806,6 @@ symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:184-218,295-329 `npc_ringo` (binding at 946). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
 
 [[known_gaps]]
-description = "Without a template override, a creature stops noticing Characters eight or more levels above it. vmangos still gives it a minimum attack distance of five yards at the default detection range and aggro rate."
-path = "module/src/creatures/ai.rs"
-symbol = "aggro_radius"
-evidence = "vmangos d9173eca src/game/Objects/Creature.cpp Creature::GetAttackDistance subtracts the level difference and floors the result at the smaller of five yards and detection range."
-
-[[known_gaps]]
-description = "A creature applies its own detection modifier after the distance floor and ignores the target’s detected-range modifier. A reduction can therefore suppress proximity aggro entirely. vmangos applies both modifiers before the minimum distance."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "nearest_noticed"
-evidence = "vmangos d9173eca src/game/Objects/Creature.cpp Creature::GetAttackDistance reads SPELL_AURA_MOD_DETECTED_RANGE from the target before enforcing minDistance."
-
-[[known_gaps]]
-description = "A ground creature can notice a Character on a different floor or ledge within its ordinary radius and line of sight. vmangos BasicAI also rejects a vertical gap greater than three yards after allowing for bounding radii."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "nearest_noticed"
-evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::MoveInLineOfSight, src/game/Objects/CreatureDefines.h CREATURE_Z_ATTACK_RANGE and src/game/Objects/Object.cpp WorldObject::GetDistanceZ."
-
-[[known_gaps]]
 description = "The ordinary proximity scan considers only Characters. An enabled pet sent ahead of its owner cannot draw a creature by proximity alone. vmangos evaluates the pet using its owner’s level."
 path = "module/src/creatures/cycle/ctx.rs"
 symbol = "players"
@@ -4968,9 +4996,3 @@ description = "Pulling one member of a linked pair does not propagate combat thr
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "vmangos d9173eca creature_linking (16239,16238,3) sets both aggro directions in src/game/Group/CreatureLinkingMgr.h:57-58. src/game/Objects/Unit.cpp:5955 dispatches aggro. CreatureLinkingMgr.cpp:421,468-472,524-540 enters combat on the master or starts the idle follower attacking. Core c16fa4b8f plan:1336-1366 reports creature_groups formations but imports no creature_linking edges. No GUID-specific handling for either spawn appears in module/src."
-
-[[known_gaps]]
-description = "A moving stealthed Character just outside detection range misses the warning from an eligible hostile creature. The creature should send an alert, stop, face the Character and remain distracted for five seconds, with ten seconds between warnings."
-path = "module/src/creatures/cycle/mod.rs"
-symbol = "nearest_noticed"
-evidence = "LyraCore c16fa4b8f cycle/mod.rs:1065-1105 discards out-of-range stealth targets and only engages selected victims. native/combat.rs:229-239 emits the hostile reaction on attack start. Only spell/cast/targeting.rs:1629 calls distraction::distract. vmangos d9173eca src/game/Maps/GridNotifiersImpl.h:57-88 CallAIMoveLOS delivers the separate alert from Objects/Unit.cpp:6611-6615 to AI/CreatureAI.cpp:349-386 OnMoveInStealth, CanTriggerAlert and TriggerAlertDirect, including hostility, movement, combat and line-of-sight gates."

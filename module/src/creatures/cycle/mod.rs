@@ -5,7 +5,7 @@ use spacetimedb::log;
 use super::ai::{
     aggro_radius, feared_flee_step, finite_point, flee_step, hp_pct_below, is_aggro_candidate,
     leg_in_flight, leg_toward, may_start_rout, nearest_waypoint_idx, next_waypoint_idx,
-    rout_close_ms, spline_t, stealth_detect_range, wander_point, wounded_slow_factor,
+    rout_close_ms, spline_t, stealth_response, wander_point, wounded_slow_factor, StealthResponse,
     CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD, WANDER_CHANCE_PCT, WANDER_RADIUS,
 };
 use super::cast_condition;
@@ -359,7 +359,11 @@ pub(crate) struct AggroTarget {
     pub dead: bool,
     pub godmode: bool,
     pub taxi_flying: bool,
-    pub stealthed: bool,
+    pub unit_flags: u32,
+    pub stealth: Option<i32>,
+    pub moving: bool,
+    pub detected_range_mod: f32,
+    pub bounding_radius: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -372,6 +376,11 @@ pub(crate) struct Sensor {
     pub instance_id: u64,
     pub aggro_range: Option<u32>,
     pub detect_range_mod: f32,
+    pub unit_flags: u32,
+    pub detect_bonus: i32,
+    pub orientation: f32,
+    pub flying: bool,
+    pub can_alert: bool,
     pub would_rout: bool,
     pub cannot_act: bool,
     pub react_state: crate::creatures::CreatureReactState,
@@ -403,6 +412,8 @@ pub(crate) trait EngageSink {
     fn hostile(&self, faction_template: u32, other: u32) -> bool;
     /// `eye` is where the looker is, when the caller already knows it.
     fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool;
+    fn sensor_radius(&self, creature: u64) -> f32;
+    fn alert(&mut self, creature: u64, target: Point);
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull);
     fn engagements(&self) -> Vec<Engagement>;
     fn enter_combat(&mut self, guid: u64);
@@ -1116,14 +1127,15 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
         if s.would_rout
             || w.returning_home(s.guid)
             || s.cannot_act
-            || s.react_state != crate::creatures::CreatureReactState::Aggressive
+            || s.react_state == crate::creatures::CreatureReactState::Passive
         {
             continue;
         }
-        let Some(victim) = nearest_noticed(w, s, targets) else {
-            continue;
-        };
-        pulls.push((s.guid, victim));
+        match nearest_noticed(w, s, targets) {
+            Some(Notice::Attack(victim)) => pulls.push((s.guid, victim)),
+            Some(Notice::Alert(at)) => w.alert(s.guid, at),
+            None => {}
+        }
     }
     for &(creature, victim) in &pulls {
         w.engage(creature, victim, Pull::Noticed);
@@ -1134,33 +1146,59 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
     )
 }
 
-fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) -> Option<u64> {
-    let tuned = s.aggro_range?;
+enum Notice {
+    Attack(u64),
+    Alert(Point),
+}
+
+fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) -> Option<Notice> {
+    // Read the creature model only for a candidate beyond the basic vertical tolerance.
+    let mut sensor_radius = None;
     targets
         .iter()
         .filter(|p| p.map_id == s.map_id && p.instance_id == s.instance_id)
         .filter_map(|p| {
-            let radius = (aggro_radius(s.level, p.level, tuned) + s.detect_range_mod).max(0.0);
-            if radius <= 0.0 {
-                return None;
-            }
             let d2 = dist_sq(s.at, p.at);
-            if d2 > radius * radius {
+            let response = p.stealth.map_or(StealthResponse::Detect, |skill| {
+                let (sin, cos) = s.orientation.sin_cos();
+                let front = (p.at.x - s.at.x) * cos + (p.at.y - s.at.y) * sin >= 0.0;
+                stealth_response(s.level, p.level, s.detect_bonus, skill, front, d2.sqrt())
+            });
+            let notice = match response {
+                StealthResponse::Detect => {
+                    let tuned = s.aggro_range?;
+                    let radius = aggro_radius(
+                        s.level,
+                        p.level,
+                        tuned,
+                        s.detect_range_mod + p.detected_range_mod,
+                    );
+                    let excess_z = (s.at.z - p.at.z).abs() - 3.0 - p.bounding_radius;
+                    if s.react_state != crate::creatures::CreatureReactState::Aggressive
+                        || d2 >= radius * radius
+                        || (!s.flying
+                            && excess_z > 0.0
+                            && excess_z
+                                > *sensor_radius.get_or_insert_with(|| w.sensor_radius(s.guid)))
+                    {
+                        return None;
+                    }
+                    Notice::Attack(p.guid)
+                }
+                StealthResponse::Alert if p.moving && s.can_alert => Notice::Alert(p.at),
+                _ => return None,
+            };
+            if !crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
+                || !w.hostile(s.faction_template, p.faction_template)
+                || !w.line_of_sight(s.guid, Some(s.at), p.at)
+            {
                 return None;
             }
-            if p.stealthed && d2 > stealth_detect_range(s.level, p.level).powi(2) {
-                return None;
-            }
-            if !w.hostile(s.faction_template, p.faction_template) {
-                return None;
-            }
-            if !w.line_of_sight(s.guid, Some(s.at), p.at) {
-                return None;
-            }
-            Some((p.guid, d2))
+            // A visible attacker takes precedence over a warning, even if farther away.
+            Some((matches!(notice, Notice::Alert(_)), d2, notice))
         })
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-        .map(|(guid, _)| guid)
+        .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
+        .map(|(_, _, notice)| notice)
 }
 
 fn dist_sq(a: Point, b: Point) -> f32 {
