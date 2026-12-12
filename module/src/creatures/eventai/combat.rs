@@ -142,40 +142,16 @@ pub(crate) fn condition<W: EventAiWorld>(
         EventCondition::TargetRooted => (context.engaged
             && world.eventai_is_rooted(context.current_target_guid?))
         .then_some(*context),
-        EventCondition::OutOfCombatSight(sight) => {
-            if context.engaged {
-                return None;
-            }
-            let candidate = world
-                .eventai_units_near(&creature, sight.max_range_yd as f32)
-                .into_iter()
-                .filter(|candidate| {
-                    candidate.guid != creature.guid
-                        && !candidate.dead
-                        && candidate.map_id == creature.map_id
-                        && candidate.instance_id == creature.instance_id
-                        && (!sight.character_only || candidate.is_player)
-                        && (sight.require_non_hostile
-                            != world.eventai_factions_hostile(
-                                creature.faction_template,
-                                candidate.faction_template,
-                            ))
-                        && distance_yd(&creature, candidate) <= sight.max_range_yd as f32
-                        && world.eventai_line_of_sight(&creature, candidate)
-                        && beneficiary_guid(world, candidate.guid)
-                            .and_then(|guid| world.eventai_unit(guid))
-                            .filter(|beneficiary| beneficiary.is_player)
-                            .is_none_or(|beneficiary| {
-                                world.eventai_matches_predicate(beneficiary.guid, sight.predicate)
-                            })
-                })
-                .min_by(|first, second| compare_distance(&creature, first, second))?;
-            let beneficiary_guid = beneficiary_guid(world, candidate.guid);
-            Some(EventContext {
-                invoker_guid: Some(candidate.guid),
-                beneficiary_guid,
-                ..*context
-            })
+        EventCondition::OutOfCombatSight(sight) => sight_context(
+            world,
+            context,
+            rule,
+            &creature,
+            sight.max_range_yd,
+            Some(sight),
+        ),
+        EventCondition::OutOfCombatSightAny(range) => {
+            sight_context(world, context, rule, &creature, range, None)
         }
         EventCondition::OnSpawn(spawn) => match spawn {
             SpawnCondition::Always => Some(*context),
@@ -323,6 +299,61 @@ pub(crate) fn condition<W: EventAiWorld>(
         | EventCondition::OnReachedHome
         | EventCondition::TargetNotReachable => Some(*context),
     }
+}
+
+fn sight_context<W: EventAiWorld>(
+    world: &W,
+    context: &EventContext,
+    rule: &EventAiRule,
+    creature: &EventAiUnit,
+    range: u32,
+    filter: Option<super::OutOfCombatSightCondition>,
+) -> Option<EventContext> {
+    if context.engaged {
+        return None;
+    }
+    let candidate = world
+        .eventai_units_near(creature, range as f32)
+        .into_iter()
+        .filter(|candidate| {
+            candidate.guid != creature.guid
+                && !candidate.dead
+                && candidate.map_id == creature.map_id
+                && candidate.instance_id == creature.instance_id
+                && distance_yd(creature, candidate) <= range as f32
+                && filter.is_none_or(|sight| {
+                    (!sight.character_only || candidate.is_player)
+                        && (sight.require_non_hostile
+                            != world.eventai_factions_hostile(
+                                creature.faction_template,
+                                candidate.faction_template,
+                            ))
+                        && beneficiary_guid(world, candidate.guid)
+                            .and_then(|guid| world.eventai_unit(guid))
+                            .filter(|beneficiary| beneficiary.is_player)
+                            .is_none_or(|beneficiary| {
+                                world.eventai_matches_predicate(beneficiary.guid, sight.predicate)
+                            })
+                })
+                && world.eventai_line_of_sight(creature, candidate)
+                && match rule.execution {
+                    super::ExecutionPolicy::ScriptEvent(policy) => {
+                        super::engine::script_predicate_holds(
+                            world,
+                            creature.guid,
+                            Some(candidate.guid),
+                            policy.predicate,
+                        )
+                    }
+                    _ => true,
+                }
+        })
+        .min_by(|first, second| compare_distance(creature, first, second))?;
+    Some(EventContext {
+        invoker_guid: Some(candidate.guid),
+        beneficiary_guid: beneficiary_guid(world, candidate.guid),
+        ..*context
+    })
 }
 
 pub(super) fn posture_matches<W: EventAiWorld>(

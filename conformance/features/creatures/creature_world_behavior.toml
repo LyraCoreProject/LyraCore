@@ -402,12 +402,6 @@ symbol = "plan"
 evidence = "Bucket 1, creature_groups: creature_groups leader 86596 flags 0xb. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 1432 Renato Gallina: missing speech; Refused translation: `eventai.event:10:parameters`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 143202 command 0, rule 143202, refused eventai.event:10:parameters; creature_ai_scripts 143203 command 0, rule 143202, refused eventai.event:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 1477 Christoph Faral: missing movement or combat controls; No vmangos EventAI. Bucket 1: creature_movement_scripts the importer refuses. Alliance starter profile."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -960,22 +954,10 @@ symbol = "plan"
 evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_events 454302, refused eventai.command:16:parameters; creature_ai_scripts 454302 command 0, rule 454302, refused eventai.command:16:parameters; creature_ai_scripts 454303 command 0, rule 454303, refused eventai.command:16:parameters; creature_ai_scripts 454304 command 0, rule 454304, refused eventai.command:16:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 4549 William Montague: missing speech; Refused translation: `eventai.event:10:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 454901 command 0, rule 454901, refused eventai.event:10:parameters; creature_ai_scripts 454902 command 0, rule 454901, refused eventai.event:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 4551 Michael Garrett: missing casts; Refused translation: `eventai.event:10:parameters`. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
+description = "Creature 4551 Michael Garrett: missing casts. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/world/scourge_invasion.h:241 `NPC_MICHAEL_GARRETT`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 4575 Hannah Akeley: missing speech; Refused translation: `eventai.event:10:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 457502 command 0, rule 457502, refused eventai.event:10:parameters; creature_ai_scripts 457503 command 0, rule 457502, refused eventai.event:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 4607 Father Lankester: missing speech; No vmangos EventAI. Bucket 1: creature_movement_scripts the importer refuses. Outside current starter and Deadmines checks."
@@ -1284,12 +1266,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ ai_name: src/game/AI/TotemAI.cpp `TotemAI`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 6174 Stephanie Turner: missing speech; Refused translation: `eventai.event:10:parameters`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 617402 command 0, rule 617402, refused eventai.event:10:parameters; creature_ai_scripts 617403 command 0, rule 617402, refused eventai.event:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 6222 Leprous Technician: missing movement or combat controls; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Instance population 90, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1326,7 +1302,7 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:366 `NPC_PRIMAL_OOZE`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 6741 Innkeeper Norman: missing despawn or emote; Refused translation: `eventai.event:10:parameters`. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
+description = "Creature 6741 Innkeeper Norman: missing despawn or emote. Bucket 2: C++ names the entry. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/world/scourge_invasion.h:243 `NPC_INNKEEPER_NORMAN`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -3220,12 +3196,6 @@ description = "Creature 15744 Imperial Qiraji Destroyer: missing encounter or AI
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/world/world_event_wareffort.cpp:1478 `NPC_QIRAJI_DESTROYER`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 15766 Officer Maloof: missing speech; Refused translation: `eventai.event:10:parameters`. Bucket 1: EventAI rule LyraCore refuses. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 1576601 command 0, rule 1576601, refused eventai.event:10:parameters; creature_ai_scripts 1576602 command 0, rule 1576601, refused eventai.event:10:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 15769 Resonating Crystal: missing casts, movement or combat controls; vmangos C++ AI `npc_resonating_Crystal`. Bucket 2: C++ script_name. Outside current starter and Deadmines checks."

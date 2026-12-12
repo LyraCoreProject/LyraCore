@@ -404,6 +404,7 @@ fn parse_event(encoded: &str) -> Result<EventCondition, String> {
                 max_yd,
             }))
         }
+        ["ooc-los", "any", range] => Ok(EventCondition::OutOfCombatSightAny(parse_u32(range)?)),
         ["ooc-los", non_hostile, range, character, condition] => Ok(
             EventCondition::OutOfCombatSight(OutOfCombatSightCondition {
                 require_non_hostile: parse_bool(non_hostile)?,
@@ -1343,6 +1344,22 @@ pub fn debug_verify_eventai_revision_fixture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sight_accepts_any_reaction_without_changing_the_old_boolean_encoding() {
+        assert_eq!(
+            parse_event("ooc-los:any:50"),
+            Ok(EventCondition::OutOfCombatSightAny(50))
+        );
+        for flag in ["0", "1"] {
+            let event = parse_event(&format!("ooc-los:{flag}:50:0:always")).unwrap();
+            let EventCondition::OutOfCombatSight(sight) = event else {
+                panic!("expected a reaction filter");
+            };
+            assert_eq!(sight.require_non_hostile, flag == "1");
+        }
+        assert!(parse_event("ooc-los:2:50:0:always").is_err());
+    }
 
     #[test]
     fn a_game_event_predicate_names_a_nonzero_event_alone_or_reversed() {

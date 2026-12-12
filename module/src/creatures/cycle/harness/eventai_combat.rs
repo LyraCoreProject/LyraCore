@@ -1793,6 +1793,62 @@ fn out_of_combat_sight_filters_conditions_before_choosing_the_nearest_invoker() 
 }
 
 #[test]
+fn any_reaction_sight_tests_the_visible_invoker_before_selecting_the_warning_target() {
+    for faction in [BEASTS, ALLIANCE] {
+        let mut rule = condition_rule(143_202, EventCondition::OutOfCombatSightAny(50));
+        rule.execution = ExecutionPolicy::ScriptEvent(ScriptEventPolicy {
+            not_casting: false,
+            check_result: false,
+            predicate: EventPredicate::Condition(3322),
+        });
+        rule.selection = InstructionSelection::CommandLists(CommandLists {
+            ends: vec![1],
+            abort_on_failure: vec![],
+            random: false,
+        });
+        rule.instructions = vec![CreatureInstruction::Speak(SpeakInstruction {
+            mode: SpeechMode::Say,
+            broadcast_ids: vec![12366],
+            legacy_text: String::new(),
+            target: InstructionTarget::ProvidedTarget,
+        })];
+        let subject = EventAiSubject::Entry(ENTRY);
+        let definition = EventAiDefinition {
+            subject,
+            revision: normalized_revision(subject, std::slice::from_ref(&rule)),
+            rules: vec![rule],
+        };
+        let mut scenario = Scenario::new(0)
+            .creature(CREATURE, point(0.0))
+            .entry(CREATURE, ENTRY)
+            .player(TARGET, point(1.0))
+            .creature(FRIEND, point(2.0))
+            .wall_between(CREATURE, FRIEND)
+            .creature(SECOND_TARGET, point(4.0))
+            .entry(SECOND_TARGET, 16394)
+            .faction(SECOND_TARGET, faction)
+            .at_war(BEASTS, ALLIANCE)
+            .eventai_condition_held(3322, Some(FRIEND))
+            .eventai_condition_held(3322, Some(SECOND_TARGET))
+            .eventai_broadcast(12366, "Scourge spotted nearby!", 0)
+            .eventai_native_definition(definition);
+
+        evaluate(
+            &mut scenario,
+            EventAiRequest::Cycle {
+                scope: &scope(),
+                active: &HashSet::from([CREATURE]),
+            },
+        );
+
+        assert_eq!(
+            scenario.eventai_speech_targets(),
+            [(CREATURE, SECOND_TARGET)]
+        );
+    }
+}
+
+#[test]
 fn edge_cast_rows_do_not_suppress_the_default_rotation() {
     let edge = row(
         509_0310,

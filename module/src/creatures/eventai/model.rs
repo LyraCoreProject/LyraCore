@@ -213,6 +213,8 @@ pub enum EventCondition {
     TargetNotReachable,
     TargetRooted,
     OnHitByAura(u32),
+    // Append to preserve stored sight rules and their hostile/non-hostile boolean.
+    OutOfCombatSightAny(u32),
 }
 
 impl EventCondition {
@@ -228,7 +230,7 @@ impl EventCondition {
             Self::OnEvade => EventKind::OnEvade,
             Self::OnSpellHit(_) => EventKind::OnSpellHit,
             Self::TargetRange(_) => EventKind::TargetRange,
-            Self::OutOfCombatSight(_) => EventKind::OutOfCombatSight,
+            Self::OutOfCombatSight(_) | Self::OutOfCombatSightAny(_) => EventKind::OutOfCombatSight,
             Self::OnSpawn(_) => EventKind::OnSpawn,
             Self::TargetHealth(_) => EventKind::TargetHp,
             Self::TargetCasting => EventKind::TargetCasting,
@@ -257,7 +259,9 @@ impl EventCondition {
 
     pub(crate) fn runs_while_engaged(self) -> bool {
         match self {
-            Self::TimedOutOfCombat(_) | Self::OutOfCombatSight(_) => false,
+            Self::TimedOutOfCombat(_)
+            | Self::OutOfCombatSight(_)
+            | Self::OutOfCombatSightAny(_) => false,
             Self::FriendlyMissingAura(condition) => {
                 condition.selection != FriendlyAuraSelection::AnyWhileDisengaged
             }
