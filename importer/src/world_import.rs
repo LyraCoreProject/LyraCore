@@ -1838,6 +1838,7 @@ struct GoPlacement {
     respawn: (u32, u32),
     /// vmangos `spawntimesecsmin` below 0: the spawn shows only while a script summons it.
     summoned_only: bool,
+    load_only: bool,
 }
 
 impl GoPlacement {
@@ -2106,17 +2107,18 @@ fn collect_gameobject_spawns(
         let rot1: f64 = row.number(go::ROT1)?;
         let rot2: f64 = row.number(go::ROT2)?;
         let rot3: f64 = row.number(go::ROT3)?;
-        let initial_state = {
-            if row.number::<u32>("spawn_flags")? & 2 != 0 {
-                continue;
-            }
-            match row.number::<u8>("state")? {
-                0 if meta.stored_type == GO_CHEST => 0,
-                0 => 1,
-                1 => 0,
-                2 => 2,
-                state => bail!("gameobject {db_guid}: unknown source state {state}"),
-            }
+        // The disabled placements named by Load GameObject Spawn are goobers.
+        // Keep their coordinates for the map, but hide them until the script runs.
+        let load_only = row.number::<u32>("spawn_flags")? & 2 != 0;
+        if load_only && meta.stored_type != GO_GOOBER {
+            continue;
+        }
+        let initial_state = match row.number::<u8>("state")? {
+            0 if meta.stored_type == GO_CHEST => 0,
+            0 => 1,
+            1 => 0,
+            2 => 2,
+            state => bail!("gameobject {db_guid}: unknown source state {state}"),
         };
         let spawn_secs = row.number::<i64>(go::SPAWN_TIME_SECS_MIN)?;
         let (respawn_min, respawn_max) =
@@ -2130,7 +2132,8 @@ fn collect_gameobject_spawns(
             animation_progress: row.number("animprogress")?,
             rotation: [rot0, rot1, rot2, rot3],
             respawn: (respawn_min, respawn_max),
-            summoned_only: spawn_secs < 0,
+            summoned_only: spawn_secs < 0 && !load_only,
+            load_only,
         });
         for (index, slice) in scope.bounded_slices.iter().enumerate() {
             if slice.contains(map, x, y, z) {
@@ -2896,8 +2899,14 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
         spawns
             .placements
             .iter()
-            .filter(|placement| placement.summoned_only && !pools.owns(placement.db_guid))
-            .map(|placement| Row::new().with("guid", go_guid(placement.db_guid)))
+            .filter(|placement| {
+                (placement.summoned_only || placement.load_only) && !pools.owns(placement.db_guid)
+            })
+            .map(|placement| {
+                Row::new()
+                    .with("guid", go_guid(placement.db_guid))
+                    .with("load_only", placement.load_only)
+            })
             .collect(),
     ));
     loads.extend(pools.loads());

@@ -372,3 +372,56 @@ fn using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_t
         "a hidden summoned spawn waits for its next summon, not a respawn"
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn script_load_reveals_disabled_objects_and_preserves_a_pending_respawn() {
+    let shard = publish("world-scripts-load-object");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
+    ));
+    spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
+    spawn_gameobject(&shard, SUMMONED_ENTRY, GOOBER, 104.0);
+    let guid = packed_gameobject_spawn_guid(SUMMONED_ENTRY);
+    spawn_gameobject(&shard, SUMMONED_ENTRY + 1, GOOBER, 106.0);
+    let timed = packed_gameobject_spawn_guid(SUMMONED_ENTRY + 1);
+    shard.insert_row(
+        "game_gameobject_summoned_spawn",
+        &[("guid", &guid), ("load_only", &true)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET despawned = true WHERE guid = {guid}"
+    ));
+    let steps = format!(
+        "0,0,0,source>source,failure-policy:abort\
+         ~0,0,1,source>optional-selected,load-gameobject:{guid}\
+         ~0,0,2,gameobject-guid:{guid}>source,set-go-state:2\
+         ~0,0,3,source>optional-selected,load-gameobject:{guid}\
+         ~0,0,4,source>optional-selected,despawn-go:{timed}:60\
+         ~0,0,5,source>optional-selected,load-gameobject:{timed}\
+         ~0,0,6,source>optional-selected,set-go-state:2"
+    );
+    let packed = format!("{},{BUTTON_ENTRY};{steps}", ScriptTable::GameObject as u8);
+    shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
+    shard.assert_call(
+        "debug_use_gameobject_entry",
+        &[&CHARACTER.to_string(), &BUTTON_ENTRY.to_string()],
+    );
+    assert!(poll_until(Duration::from_secs(10), || {
+        shard.query_rows(&format!(
+            "SELECT state FROM game_gameobject WHERE template_entry = {BUTTON_ENTRY}"
+        ))[0]["state"]
+            == "2"
+    }));
+    assert!(shown(&shard, guid));
+    let loaded = &shard.query_rows(&format!(
+        "SELECT state, respawn_at_micros FROM game_gameobject WHERE guid = {guid}"
+    ))[0];
+    assert_eq!(number::<u32>(loaded, "state"), 2);
+    assert_eq!(number::<u64>(loaded, "respawn_at_micros"), 0);
+    assert!(!shown(&shard, timed));
+    let row = &shard.query_rows(&format!(
+        "SELECT respawn_at_micros FROM game_gameobject WHERE guid = {timed}"
+    ))[0];
+    assert_ne!(number::<u64>(row, "respawn_at_micros"), 0);
+}

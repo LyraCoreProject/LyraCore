@@ -384,6 +384,9 @@ pub(crate) fn apply_eventai_instruction(
                 from_template: true,
             });
         }
+        CreaturePresentationInstruction::GameObject(action) => {
+            return action.apply(ctx, &entity).is_ok();
+        }
         CreaturePresentationInstruction::SetGossipMenu { menu_id } => {
             return super::set_creature_gossip_menu(ctx, creature_guid, menu_id).is_ok();
         }

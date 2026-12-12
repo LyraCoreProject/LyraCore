@@ -235,6 +235,22 @@ fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_st
 }
 
 #[test]
+fn disabled_goobers_wait_for_load_and_negative_spawns_wait_for_summon() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject SET id=5090043 WHERE guid=3;
+         UPDATE gameobject SET spawntimesecsmin=-300,spawntimesecsmax=-300 WHERE guid=1",
+    );
+    let plan = gameobject_plan(&source);
+    assert!(static_guids(&plan).contains(&go_guid(3)));
+    assert_eq!(
+        inserted_rows(&plan, "game_gameobject_summoned_spawn"),
+        format!("({},false),({},true)", go_guid(1), go_guid(3))
+    );
+}
+
+#[test]
 fn activation_keeps_fixed_point_time_separate_from_locks_and_goober_scripts() {
     let source = gameobject_source();
     edit_gameobject_source(

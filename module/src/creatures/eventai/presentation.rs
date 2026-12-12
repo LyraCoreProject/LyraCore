@@ -70,4 +70,5 @@ pub enum CreaturePresentationInstruction {
     ScriptDisplay(ScriptDisplay),
     SetEquipment(super::relay::RelayEquipment),
     SetGossipMenu { menu_id: u32 },
+    GameObject(super::relay::EventAiGameObject),
 }

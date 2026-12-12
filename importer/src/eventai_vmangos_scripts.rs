@@ -386,6 +386,52 @@ pub(super) fn direct_object_command(
     Ok(format!("{instruction}:{selector}"))
 }
 
+pub(super) fn eventai_gameobject(
+    source: &Source,
+    imported: &HashSet<u64>,
+    command: &Command,
+) -> Result<String, String> {
+    let (actor, target) = parties(source, imported, roles(ScriptTable::Generic), command)?;
+    let subject = match (&target, &actor) {
+        (
+            Party::Found {
+                subject,
+                kind: Kind::GameObject,
+            },
+            _,
+        )
+        | (
+            _,
+            Party::Found {
+                subject,
+                kind: Kind::GameObject,
+            },
+        ) => subject.as_str(),
+        _ if command.target == 0 && command.longs[0] != 0 && command.kind != 80 => "source",
+        _ => return Err(format!("command:{}:gameobject-target", command.kind)),
+    };
+    let action = gameobject_command(source, command)?;
+    Ok(format!("gameobject:{subject}>{action}"))
+}
+
+fn gameobject_command(source: &Source, command: &Command) -> Result<String, String> {
+    let [value, seconds, ..] = command.longs;
+    match command.kind {
+        80 if value <= 2 => Ok(format!("set-go-state:{value}")),
+        80 => Err("command:80:state".into()),
+        81 if value == 0 => Ok(format!("despawn-go:0:{seconds}")),
+        81 | 82 if value != 0 && source.world.gameobject_spawns.contains(&value) => {
+            let guid = crate::world_import::go_guid(value);
+            if command.kind == 81 {
+                Ok(format!("despawn-go:{guid}:{seconds}"))
+            } else {
+                Ok(format!("load-gameobject:{guid}"))
+            }
+        }
+        _ => Err(format!("command:{}:spawn", command.kind)),
+    }
+}
+
 fn compile_script(
     source: &Source,
     imported: &HashSet<u64>,
@@ -413,7 +459,16 @@ fn compile_script(
             script.scheduled += usize::from(offset != 0);
             policy = Some(aborts);
         }
-        let pair = format!("{}>{}", actor.acts(), target.is_acted_on());
+        // A GUID-only command needs the map even when a swap left the actor empty.
+        let pair = if matches!(command.kind, 81 | 82)
+            && command.longs[0] != 0
+            && command.target == 0
+            && command.condition == 0
+        {
+            "source>optional-selected".to_owned()
+        } else {
+            format!("{}>{}", actor.acts(), target.is_acted_on())
+        };
         // vmangos `Map::ScriptsProcess` checks a command's condition on its final source and
         // target, and a failed condition fails the command; the guard shares the failure-policy
         // step's place.
@@ -700,6 +755,7 @@ impl Compiling<'_> {
             76 => source.summon_object(c),
             89 => c.custom_animation(),
             60 => c.start_waypoints(),
+            80..=82 => gameobject_command(source, c),
             84 => source.set_gossip_menu(a),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
             39 => {
@@ -717,7 +773,7 @@ impl Compiling<'_> {
         }?;
         match c.kind {
             // Object commands check their own participants. TERMINATE_SCRIPT only searches.
-            9 | 11..=13 | 16 | 31 | 54 | 61..=66 | 69 | 76 | 87 | 89 => {}
+            9 | 11..=13 | 16 | 31 | 54 | 61..=66 | 69 | 76 | 80..=82 | 87 | 89 => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             5 | 8 | 10 | 35 | 70 | 73 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 83 => return Err(self.refused("source-kind")),
@@ -1651,6 +1707,68 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("~")
         })
+    }
+
+    #[test]
+    fn gameobject_commands_keep_swapped_searches_spawn_guids_and_respawn_seconds() {
+        let mut source = source();
+        source.world.gameobject_templates.extend([149433, 177784]);
+        source.world.gameobject_spawns.extend([17087, 33531]);
+        let direct =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+        let delayed = |c| compiled_for(&source, ScriptTable::Generic, c);
+        let mut open = step(80, [0; 4]);
+        open.flags = SWAP_FINAL;
+        open.target = 13;
+        open.target_params = [149433, 100];
+        assert_eq!(
+            direct(&open).unwrap(),
+            "gameobject:nearby-gameobject:149433:100>set-go-state:0"
+        );
+        assert_eq!(
+            delayed(open.clone()).unwrap(),
+            "nearby-gameobject:149433:100>source,set-go-state:0"
+        );
+        open.longs[0] = 3;
+        assert!(direct(&open).is_err());
+        assert!(delayed(open).is_err());
+
+        let mut nearby = step(81, [0; 4]);
+        nearby.target = 13;
+        nearby.target_params = [177784, 20];
+        assert_eq!(
+            direct(&nearby).unwrap(),
+            "gameobject:nearby-gameobject:177784:20>despawn-go:0:0"
+        );
+        let spawn = crate::world_import::go_guid(17087);
+        let mut despawn = step(81, [17087, 41, 0, 0]);
+        despawn.flags = SWAP_FINAL;
+        assert_eq!(
+            direct(&despawn).unwrap(),
+            format!("gameobject:source>despawn-go:{spawn}:41")
+        );
+        assert_eq!(
+            delayed(despawn).unwrap(),
+            format!("source>optional-selected,despawn-go:{spawn}:41")
+        );
+        let load = step(82, [33531, 0, 0, 0]);
+        let guid = crate::world_import::go_guid(33531);
+        assert_eq!(
+            direct(&load).unwrap(),
+            format!("gameobject:source>load-gameobject:{guid}")
+        );
+        assert_eq!(
+            delayed(load).unwrap(),
+            format!("source>optional-selected,load-gameobject:{guid}")
+        );
+        for invalid in [
+            step(81, [99, 0, 0, 0]),
+            step(82, [0; 4]),
+            step(82, [99, 0, 0, 0]),
+        ] {
+            assert!(direct(&invalid).is_err());
+            assert!(delayed(invalid).is_err());
+        }
     }
 
     #[test]

@@ -436,22 +436,22 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 80 (SCRIPT_COMMAND_SET_GO_STATE) is refused by both the EventAI and delayed script compilers."
+description = "Both compilers support command 80 on a GameObject participant. Direct EventAI needs a nearby or named GameObject. Generic scripts using an implicit object still depend on their caller supplying it."
 path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 35 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+symbol = "gameobject_command"
+evidence = "World Source 46417908, patch 10. Of 35 rows, creature_ai_scripts 844002 swaps two nearby doors into the source and three generic_scripts rows have no selector. vmangos ScriptCommand_SetGoState checks target then source. GameObjectCommand::parse translates ACTIVE, READY and ACTIVE_ALTERNATIVE."
 
 [[known_gaps]]
-description = "Script command 81 (SCRIPT_COMMAND_DESPAWN_GAMEOBJECT) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 28 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers support command 81 with a spawn GUID or a GameObject participant. Deactivation is immediate and uses the supplied seconds for this respawn. Special chest restock and owner deletion paths remain outside this command."
+path = "module/src/gameobject.rs"
+symbol = "deactivate_from_script"
+evidence = "World Source 46417908, patch 10. Of 28 rows, creature_ai_scripts 1234702 searches for 177784 within 20 yards and the other 27 name spawns. vmangos ScriptCommand_DespawnGameObject sets GO_JUST_DEACTIVATED and GameObject::Update handles the next update."
 
 [[known_gaps]]
-description = "Script command 82 (SCRIPT_COMMAND_LOAD_GAMEOBJECT_SPAWN) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 35 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers support command 82 on imported placements. Disabled goobers start hidden. Loading a resident object preserves its timer. Missing or deleted placements cannot be recreated and the module has no grid load check."
+path = "module/src/gameobject.rs"
+symbol = "load_from_script"
+evidence = "World Source 46417908, patch 10. Of 35 rows, eight generic_scripts commands name disabled goobers of entry 148998. The rest name ordinary placements. vmangos Map::LoadGameObjectSpawn returns resident objects unchanged, otherwise loads from spawn data in a loaded grid."
 
 [[known_gaps]]
 description = "Command 83 credits a conversation with a creature. Delayed scripts cannot use a GameObject as the other party, although vmangos accepts any non-player world object. EventAI requires the provided target."

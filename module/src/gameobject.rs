@@ -356,11 +356,13 @@ pub struct GameObjectPoolCopy {
     pub point_id: u64,
 }
 
-/// A world spawn that shows only while summoned; docs/schema.md#summoned-gameobject-spawns.
+/// A world spawn initially hidden until summoned or loaded by a script; docs/schema.md#summoned-gameobject-spawns.
 #[table(accessor = game_gameobject_summoned_spawn)]
 pub struct GameObjectSummonedSpawn {
     #[primary_key]
     pub guid: u64,
+    #[default(false)]
+    pub load_only: bool,
 }
 
 /// What a goober's use or a chest's emptying starts: goober `data1` and `data2`, chest `data6`.
@@ -1374,7 +1376,7 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
     if object.respawn_at_micros == 0 || object.respawn_at_micros > now_micros(ctx) {
         return;
     }
-    if !crate::game_events::spawn_shows(ctx, go_guid) {
+    if !crate::game_events::spawn_shows(ctx, spawn_guid_of(ctx, &object)) {
         hide(ctx, object);
         return;
     }
@@ -1428,7 +1430,7 @@ pub(crate) fn show_for_events(ctx: &ReducerContext, guid: u64, shows: bool) -> b
     };
     let hidden = object.despawned && object.respawn_at_micros == 0;
     match (shows, hidden) {
-        (true, true) if summoned_only(ctx, &object) => return false,
+        (true, true) if starts_hidden(ctx, spawn_guid_of(ctx, &object)) => return false,
         (true, true) => reveal_for_events(ctx, object),
         (false, false) => hide(ctx, object),
         _ => return false,
@@ -1541,7 +1543,7 @@ pub(crate) fn spawn_in(ctx: &ReducerContext, spawn_guid: u64, instance_id: u64) 
         .map_or(spawn_guid, |copy| copy.guid)
 }
 
-pub(crate) fn summoned_only_spawn(ctx: &ReducerContext, spawn_guid: u64) -> bool {
+pub(crate) fn starts_hidden(ctx: &ReducerContext, spawn_guid: u64) -> bool {
     ctx.db
         .game_gameobject_summoned_spawn()
         .guid()
@@ -1549,13 +1551,21 @@ pub(crate) fn summoned_only_spawn(ctx: &ReducerContext, spawn_guid: u64) -> bool
         .is_some()
 }
 
+fn summoned_only_spawn(ctx: &ReducerContext, spawn_guid: u64) -> bool {
+    ctx.db
+        .game_gameobject_summoned_spawn()
+        .guid()
+        .find(spawn_guid)
+        .is_some_and(|spawn| !spawn.load_only)
+}
+
 fn summoned_only(ctx: &ReducerContext, object: &GameObject) -> bool {
     script::is_summon(object.guid) || summoned_only_spawn(ctx, spawn_guid_of(ctx, object))
 }
 
-/// Whether world spawn `guid` waits hidden: its Game Events hide it, or only a summon shows it.
+/// Game Events and scripts can both keep a placement hidden at import.
 pub(crate) fn rests_hidden(ctx: &ReducerContext, guid: u64) -> bool {
-    !crate::game_events::spawn_shows(ctx, guid) || summoned_only_spawn(ctx, guid)
+    !crate::game_events::spawn_shows(ctx, guid) || starts_hidden(ctx, guid)
 }
 
 pub(crate) fn link_copy(ctx: &ReducerContext, copy: &GameObject, source_guid: u64) {
@@ -1568,6 +1578,73 @@ pub(crate) fn link_copy(ctx: &ReducerContext, copy: &GameObject, source_guid: u6
 
 pub(crate) fn unlink_copy(ctx: &ReducerContext, copy_guid: u64) {
     ctx.db.game_gameobject_copy().guid().delete(copy_guid);
+}
+
+/// Imported placements stay resident. Loading an existing object preserves its state
+/// and any pending respawn. A disabled placement waits hidden for this command.
+pub(crate) fn load_from_script(ctx: &ReducerContext, spawn_guid: u64, object: GameObject) {
+    if object.despawned
+        && object.respawn_at_micros == 0
+        && ctx
+            .db
+            .game_gameobject_summoned_spawn()
+            .guid()
+            .find(spawn_guid)
+            .is_some_and(|spawn| spawn.load_only)
+        && crate::game_events::spawn_shows(ctx, spawn_guid)
+    {
+        reveal_for_events(ctx, object);
+    }
+}
+
+/// Command 81 deactivates a live placement. A nonzero delay overrides the spawn
+/// range in seconds. A summoned object goes back to waiting for its next summon.
+pub(crate) fn deactivate_from_script(ctx: &ReducerContext, mut object: GameObject, seconds: u32) {
+    let template = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry);
+    if template
+        .as_ref()
+        .is_some_and(|t| t.type_id == go_type::GOOBER)
+    {
+        object.state = 0;
+    }
+    if object.animation_progress != 0
+        || template.as_ref().is_some_and(|t| {
+            matches!(t.type_id, go_type::DOOR | go_type::BUTTON | go_type::GOOBER)
+                && t.data1 & go_activation::DESPAWN != 0
+        })
+    {
+        crate::native::object::despawn_anim(ctx, object.guid);
+    }
+    if summoned_only(ctx, &object) {
+        hide(ctx, object);
+        return;
+    }
+    let delay = if seconds == 0 {
+        spawn_respawn_secs(
+            object.respawn_min_secs,
+            object.respawn_max_secs,
+            template.map_or(0, |t| t.respawn_secs),
+            ctx.random(),
+        )
+    } else {
+        seconds
+    };
+    crate::loot::reap_corpse_loot_family(ctx, object.guid);
+    close_loot_windows(ctx, object.guid);
+    if delay != 0 && pool_member_used_up(ctx, object.guid) {
+        return;
+    }
+    object.despawned = delay != 0;
+    object.respawn_at_micros = if delay == 0 {
+        0
+    } else {
+        now_micros(ctx) + u64::from(delay) * 1_000_000
+    };
+    object.update(ctx);
 }
 
 /// vmangos `Map::ScriptCommand_RespawnGameObject`: shows summoned spawn `spawn_guid` for `secs`.
@@ -1716,6 +1793,7 @@ pub(crate) fn link_summoned_copies(ctx: &ReducerContext) -> u64 {
         .db
         .game_gameobject_summoned_spawn()
         .iter()
+        .filter(|row| !row.load_only)
         .map(|row| row.guid)
         .collect();
     for spawn_guid in summoned {

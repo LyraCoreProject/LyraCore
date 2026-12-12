@@ -775,7 +775,7 @@ fn insert_gameobject(
         respawn_min_secs,
         respawn_max_secs,
         // An edited summoned spawn still waits for its summon.
-        despawned: crate::gameobject::summoned_only_spawn(ctx, guid),
+        despawned: crate::gameobject::starts_hidden(ctx, guid),
     }
     .try_insert(ctx)
     .map_err(|e| format!("gameobject spawn {guid} cannot be inserted: {e}"))

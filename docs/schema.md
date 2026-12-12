@@ -1518,6 +1518,10 @@ it and sets `respawn_at_micros` to when it hides again. When it hides, or when i
 goes back to waiting with no respawn time. `game_gameobject_copy` maps an Instance copy to the
 world spawn it was made from, so a command that names a spawn finds the copy.
 
+Disabled goober placements share this table with `load_only` set. A Load GameObject Spawn
+command reveals one in the current map or instance without setting a lifetime. Loading a
+resident object leaves its current state and any pending respawn untouched.
+
 ### Conditions
 
 `game_gossip_condition` holds every vmangos `conditions` row. It keeps its gossip-era name:
