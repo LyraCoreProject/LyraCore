@@ -38,6 +38,12 @@ symbol = "parse"
 evidence = "Compatibility Manifest loot.quest-only; conformance/vmangos-port-census/loot.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
+description = "loot.unconsumed-table selected 79: The disenchant source table has no world import path."
+path = "importer/src/world_import_loot.rs"
+symbol = "parse"
+evidence = "Compatibility Manifest loot.unconsumed-table; conformance/vmangos-port-census/loot.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+
+[[known_gaps]]
 description = "Disenchanting grants fixed materials and skips the World Source loot window. At patch 10, disenchant_loot_template has 81 rows across 36 loot IDs before static-condition selection."
 path = "module/src/professions.rs"
 symbol = "apply_disenchant"

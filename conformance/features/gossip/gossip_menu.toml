@@ -40,10 +40,142 @@ symbol = "plan"
 evidence = "Compatibility Manifest gossip.broadcast-metadata; conformance/vmangos-port-census/gossip.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "gossip.condition-kind full-world 190 of 1882 condition rows use 23 unsupported types. Counts by source code: saved variable (11) 7, cannot path to victim (13) 1, instance script (18) 7, quest available (19) 7, nearby creature (20) 28, nearby GameObject (21) 11, escort (25) 8, object flag (31) 1, instance data (34) 31, map event data (35) 6, map event active (36) 21, line of sight (37) 1, distance to target (38) 3, moving (39) 2, reaction (44) 1, map event targets (47) 34, object spawned (48) 2, object loot state (49) 1, GameObject meets condition (50) 7, GameObject state (55) 2, nearby player (56) 3, creature group membership (57) 5, creature group dead (58) 1."
+description = "Condition type 11 (Saved variable) is unsupported by the shared evaluator."
 path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind"
-evidence = "Patch-10 World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 conditions grouped by source type, compared with ConditionKind::from_code and the WOW_PATCH translation in importer/src/conditions.rs. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Conditions.h and Conditions.cpp define the source semantics."
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 13 (Cannot path to victim) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 18 (Instance script) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 19 (Quest available) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 20 (Nearby creature) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 28 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 21 (Nearby GameObject) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 11 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 25 (Escort) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 8 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 31 (Has flag) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 34 (Instance data) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 31 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 35 (Map event data) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 6 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 36 (Map event active) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 21 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 37 (Line of sight) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 38 (Distance to target) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 3 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 39 (Is moving) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 44 (Reaction) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 47 (Map event targets) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 34 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 48 (Object is spawned) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 49 (Object loot state) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 50 (GameObject meets condition) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 55 (GameObject state) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 56 (Nearby player) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 3 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 57 (Creature group member) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
+
+[[known_gaps]]
+description = "Condition type 58 (Creature group dead) is unsupported by the shared evaluator."
+path = "crates/lyracore-shared/src/condition.rs"
+symbol = "ConditionKind::from_code"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
 description = "gossip.conditional-greeting: A greeting row with an unavailable condition graph (an unsupported source condition kind or flag, a missing reference, a cycle or a bad operand) is imported but never shown, and a row naming a condition id the source lacks is read as unconditional, as vmangos does. The Module shows the satisfied greeting with the highest condition id, else the last unconditional greeting, else source default 0xffffff. The Compatibility Manifest counts these rows after a gossip reimport."

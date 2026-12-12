@@ -90,6 +90,10 @@ HANDLED = {
 
 # A checkpoint name has meaning only for the reviewed scenario inputs.
 SCENARIO_HASHES = {
+    'gossip_aura_conditions': '8081bf39a2db41560835c839d54e180ea570830c1d0d236661949b16765e1e64',
+    'gossip_event_conditions': 'c78ec1e1e32663a452aab8a1546603f749462bece8f001598365a7462ebf924c',
+    'gossip_greeting_conditions': '628383eccfaa24192ab2059657901a6de4df0b255c2d8f586f68ebbbcda89e73',
+    'gossip_quest_item': '79d618a7890ffb6485464c94ec2aff82ed8bec65766e22e38eec497d4add5867',
     'gossip_conditions': '7537f3d92b5dcf40c4a363ce917fabe6e48cc1c0af705604a73c62d68ad8316b',
     'gossip_menu': '7c947cc5d3c12accdf75133bdcce02bd9646b6e44243b3d3c3ad03ff4eafca01',
     'vendor_offers': '435f39c8caca44b261e12f74680b6c21ebc4553e7b10fce2eaf2e4cd7416af29',
@@ -193,6 +197,99 @@ def _gossip_evidence(connection, traces):
             yield 'gossip_conditions', condition_id, True
 
 
+# Scenario, fixture, creature, root menu, observed text, winning condition, higher conditions.
+# Player::GetGossipTextId selects the highest passing ID. Lower IDs are unconstrained.
+GREETINGS = (
+    ('gossip_greeting_conditions', 'unrewarded', 8962, 1621, 2273, 0, (60000,)),
+    ('gossip_greeting_conditions', 'untaken', 4430, 284, 780, 0, (983,)),
+    ('gossip_greeting_conditions', 'missing_items', 9836, 2301, 2993, 0, (11739,)),
+    ('gossip_greeting_conditions', 'unskilled', 6568, 1301, 1933, 0, (174,)),
+    ('gossip_greeting_conditions', 'unknown_spell', 7944, 1468, 2137, 0, (1368,)),
+    ('gossip_greeting_conditions', 'race_or_reputation', 1261, 4001, 5856, 0, (4118,)),
+    ('gossip_greeting_conditions', 'source_entry', 16384, 7230, 8527, 7202, ()),
+    ('gossip_event_conditions', 'reveler', 15694, 6811, 8081, 0, (113,)),
+    ('gossip_event_conditions', 'team', 9021, 1822, 2474, 3, ()),
+    ('gossip_event_conditions', 'reputation', 6771, 4862, 5938, 1004, (1007, 1008)),
+)
+
+
+def _greeting_evidence(connection, traces):
+    if not any(traces.get(row[0]) for row in GREETINGS):
+        return
+    creatures = _creatures(connection)
+    for scenario, key, entry, menu, text, winner, failed in GREETINGS:
+        if not traces.get(scenario) or creatures.get(entry, (None,))[0] != menu:
+            continue
+        rows = connection.execute(
+            'SELECT text_id, condition_id FROM gossip_menu WHERE entry = ?', (menu,)
+        ).fetchall()
+        if ([condition for greeting, condition in rows if greeting == text] != [winner]
+                or sorted(condition for _, condition in rows if condition > winner) != list(failed)):
+            continue
+        if any(_entry(_field(fields, 'guid', 0)) == entry
+               for trace in traces[scenario]
+               for fields in _packets(trace, key + '_greeting', SMSG_GOSSIP_MESSAGE, text_id=text)):
+            if winner:
+                yield scenario, winner, True
+            for condition in failed:
+                yield scenario, condition, False
+
+
+# The same creature must answer the selected wire index with the source submenu's text.
+SELECTIONS = (
+    ('gossip_quest_item', 'astor', 6497, 126, 623, 125, 624, 321),
+    ('gossip_quest_item', 'elder', 15575, 6814, 7935, 45013, 8186, 45013),
+    ('gossip_aura_conditions', 'john', 9563, 2061, 2713, 2402, 3074, 2),
+)
+
+
+def _selection_evidence(connection, traces):
+    if not any(traces.get(row[0]) for row in SELECTIONS):
+        return
+    creatures = _creatures(connection)
+    menus = _options(connection)
+    for scenario, key, entry, menu, text, target, answer, condition in SELECTIONS:
+        if not traces.get(scenario) or creatures.get(entry, (None,))[0] != menu:
+            continue
+        if not connection.execute(
+            'SELECT 1 FROM gossip_menu WHERE entry = ? AND text_id = ?', (menu, text)
+        ).fetchone():
+            continue
+        if not connection.execute(
+            'SELECT condition_id FROM gossip_menu WHERE entry = ? AND text_id = ?', (target, answer)
+        ).fetchone():
+            continue
+        for trace in traces[scenario]:
+            for fields in _packets(trace, key + '_greeting', SMSG_GOSSIP_MESSAGE, text_id=text):
+                guid = _field(fields, 'guid', 0)
+                if _entry(guid) != entry or not any(_packets(
+                        trace, key + '_submenu', SMSG_GOSSIP_MESSAGE, guid=guid, text_id=answer)):
+                    continue
+                matches = [option for option in menus[menu]
+                           if any(_field(item, 'index') == 0 for item in _option_matches(fields, option))]
+                if len(matches) != 1 or matches[0].target_menu != target:
+                    continue
+                row = connection.execute(
+                    'SELECT condition_id FROM gossip_menu_option WHERE menu_id = ? AND id = ?',
+                    (menu, matches[0].content_id & 0xFFFFFFFF),
+                ).fetchone()
+                if row is None or row[0] != condition:
+                    continue
+                yield scenario, condition, True
+                # John refused index 1, then answered index 0. The aura row is a plain
+                # gossip option with the same NPC flag as the story that succeeded.
+                if key != 'john' or len(_field(fields, 'options')) != 1:
+                    continue
+                if [packet['opcode'] for packet in trace['packets']
+                        if packet['checkpoint'] == 'missing_aura'] != [81]:
+                    continue
+                if connection.execute("""
+                    SELECT 1 FROM gossip_menu_option WHERE menu_id = 2061 AND id = 2
+                    AND option_id = 1 AND npc_option_npcflag = 1 AND condition_id = 4866
+                """).fetchone():
+                    yield scenario, 4866, False
+
+
 def _vendor_evidence(connection, traces):
     if not traces:
         return
@@ -252,6 +349,8 @@ def measure(connection, traces):
     covered = {}
     evidence = (
         _gossip_evidence(connection, reviewed),
+        _greeting_evidence(connection, reviewed),
+        _selection_evidence(connection, reviewed),
         _vendor_evidence(connection, reviewed['vendor_offers']),
         _event_evidence(connection, reviewed['creature_script_behavior']),
     )

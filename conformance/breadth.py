@@ -17,10 +17,20 @@ import sys
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ai_breadth  # noqa: E402
+import combat_breadth  # noqa: E402
+import condition_breadth  # noqa: E402
+import event_breadth  # noqa: E402
 import gameobject_breadth  # noqa: E402
 import gossip_breadth  # noqa: E402
 import item_breadth  # noqa: E402
+import item_use_breadth  # noqa: E402
+import loot_breadth  # noqa: E402
+import movement_breadth  # noqa: E402
+import proc_breadth  # noqa: E402
+import profession_breadth  # noqa: E402
 import quest_breadth  # noqa: E402
+import script_breadth  # noqa: E402
 import spell_counts  # noqa: E402
 from workspace import harness_pin  # noqa: E402
 
@@ -271,7 +281,7 @@ def render(results, names, spells, revision, database):
             f'## {dimension.title}: uncovered kinds',
             '',
             'Ranked by weight. Examples are the lowest trainable spell ids that use the kind.'
-            if unit == 'spell' else f'Ranked by weight. Examples show {unit} IDs.',
+            if dimension.kinds else f'Ranked by weight. Examples show {unit} IDs.',
             '',
             f'| Rank | Kind | Name | {count_title} | Handled | Examples |',
             '| ---: | ---: | --- | ---: | --- | --- |',
@@ -349,7 +359,12 @@ def run(connection, traces, table, blocked_entries):
     cast, aura = trace_evidence(traces)
     results = [measure(dimension, spells, ids, cast, aura, table, blocked_entries)
                for dimension in dimensions()]
-    for source in (quest_breadth, item_breadth, gameobject_breadth, gossip_breadth):
+    for source in (
+        quest_breadth, item_breadth, gameobject_breadth, gossip_breadth,
+        ai_breadth, script_breadth, condition_breadth, movement_breadth, event_breadth,
+        loot_breadth, item_use_breadth, item_use_breadth.Enchantments, profession_breadth,
+        proc_breadth, combat_breadth,
+    ):
         dimension = Dimension(source.KEY, source.TITLE, unit=source.UNIT, method=source.METHOD)
         users, evidence, handled, labels = source.measure(connection, traces)
         if not users or not all(users.values()):

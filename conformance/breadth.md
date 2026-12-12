@@ -30,6 +30,17 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 - **Equipment inventory types.** Each item template at its latest patch through 10 with a nonzero inventory type counts once. A Golden Trace must show a changed equipped item or selected ammunition after opening. Handled means the Module has an equip or ammunition selection path for the type.
 - **GameObject types.** Each gameobject_template entry counts once at its latest patch through 10. A GAMEOBJECT_STATE values update, successful loot response or duel request must name the object by GUID. Handling requires a type-specific Module path for gameplay or visibility.
 - **Gossip option kinds.** Each unversioned option row in the patch-10 World Source counts once, with ID `(menu_id << 32) | id`. A build-5875 Golden Trace covers a kind when it displays a label, icon and coded flag that uniquely match a row on a reachable creature menu consistent with the recorded greeting. Handled kinds have an imported option and a selection path in the Module.
+- **Creature AI event types.** Each creature_ai_events row in the patch-10 snapshot counts once. The Golden Trace must pair the scenario stimulus with an observable action tied to its source event row. Handling means the importer can translate the event type to a Module trigger.
+- **Database script command kinds.** Each command row in the eleven vmangos script tables in the patch-10 snapshot counts once, identified by table, script ID and SQLite row ID. Golden Trace coverage requires a recorded effect tied to a command at its known scenario trigger. Handling means the importer and Module can execute some form of the command in at least one table.
+- **Condition types.** Each nonzero ID in the unversioned conditions table counts once by its source type. Reviewed Golden Trace outcomes count for their source condition and any operands whose results follow from that outcome. Visibility alone does not count. Handled means the shared Module evaluator or patch-10 importer implements the type.
+- **Creature movement.** Each enabled patch-10 moving creature spawn counts once per default movement kind. Waypoint paths use the spawn path first, then the template for each possible entry. A Golden Trace must show a moving creature spline for the same spawn and entry. Waypoint evidence joins consecutive authored points, wander evidence shows distinct walking destinations within the spawn radius including a step away from home, and cyclic evidence requires the cyclic spline flag. Idle spawns have no movement to record.
+- **World event mechanisms.** Each enabled patch-10 event counts once per calendar or authored mechanism it uses. Event links distinguish positive and negative creature and GameObject spawns, positive pool gates, quest offers, creature overrides, mail and condition consumers. Coverage requires direct Golden Trace evidence. A quest offer must name both the event quest and an authored giver, and menu entries must have the available-quest icon. Passive spawn visibility gives no credit.
+- **Loot sources.** Each patch-10 row in a loot source table counts once for its source. A reference link counts in its source table, and shared reference definitions carry no separate weight. A Golden Trace must show a matching direct item and count in a successful loot response or templated mail attachment after opening. Coverage measures source kinds. Handled means the Module consumes World Source loot for that kind.
+- **Item use charge policies.** Each item template at its latest patch through 10 counts once per on-use charge sign. Coverage requires a Golden Spell Go naming the item GUID and a matching on-use spell. Handled means the Module has a charge policy for that sign.
+- **Spell-applied item enchantments.** Each spell template at its latest build through 5875 counts once per enchantment kind. Coverage requires Golden Spell Go and the matching enchantment ID changing in the target item slot in the same checkpoint. Handled requires a World Source import and cast path.
+- **Profession skill lines.** Each profession is weighted by its distinct build-5875 SkillLineAbility spells with templates through build 5875. Coverage requires an owner skill line or rank-cap change and a matching learned or removed spell in the same Golden checkpoint. Handled means the Module has a trainer skill grant path for the line.
+- **Spell proc triggers.** Each effective proc flag bit is weighted by the trainable spells carrying it, including build-matched spell_proc_event overrides inherited from the first rank. Evidence requires a reviewed packet sequence that shows the proc firing from a specific event. Aura application and explicit casts of the triggered spell do not qualify. Handling counts Module event dispatch and spell-specific paths that implement the trigger.
+- **Combat outcomes.** Each white swing or direct spell hit outcome has weight one. White swings use the victim state and hit flags in SMSG_ATTACKERSTATEUPDATE with spell id zero. Direct spell damage uses the critical flag in SMSG_SPELLNONMELEEDAMAGELOG, and refused spell targets use the miss reason in SMSG_SPELL_GO. Statistical traces contribute no evidence.
 
 ## Summary
 
@@ -42,6 +53,17 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Equipment inventory types | 2 / 27 | 1.4% (161 / 10775) | 1 | 0 | no |
 | GameObject types | 3 / 28 | 6.8% (641 / 9368) | 12 | 0 | no |
 | Gossip option kinds | 3 / 17 | 87.6% (2327 / 2654) | 6 | 0 | no |
+| Creature AI event types | 1 / 34 | 2.4% (150 / 6179) | 7 | 0 | no |
+| Database script command kinds | 2 / 87 | 37.5% (5870 / 15638) | 52 | 0 | no |
+| Condition types | 5 / 58 | 27.4% (517 / 1882) | 23 | 0 | no |
+| Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 1 | 0 | yes |
+| World event mechanisms | 1 / 19 | 5.1% (10 / 194) | 2 | 0 | no |
+| Loot sources | 1 / 8 | 88.6% (227235 / 256242) | 1 | 0 | no |
+| Item use charge policies | 1 / 3 | 79.9% (2887 / 3609) | 0 | 0 | no |
+| Spell-applied item enchantments | 0 / 2 | 0.0% (0 / 360) | 1 | 0 | no |
+| Profession skill lines | 1 / 12 | 1.6% (22 / 1342) | 0 | 0 | no |
+| Spell proc triggers | 0 / 15 | 0.0% (0 / 441) | 4 | 0 | no |
+| Combat outcomes | 1 / 21 | 4.7% (1 / 21) | 1 | 0 | no |
 
 ## Spell effects: uncovered kinds
 
@@ -362,3 +384,398 @@ Ranked by weight. Examples show gossip option IDs.
 | 1 | Gossip | 1924 | yes | `gossip_conditions` gossip option 19219978649601 |
 | 5 | Trainer | 400 | yes | `gossip_conditions` gossip option 19219978649600 |
 | 16 | Talent reset | 3 | yes | `gossip_conditions` gossip option 19159849107456 |
+
+## Creature AI event types: uncovered kinds
+
+Ranked by weight. Examples show event IDs.
+
+| Rank | Kind | Name | Weight | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | 2 | EVENT_T_HP | 2056 | yes | 4601, 9502, 9702 |
+| 2 | 9 | EVENT_T_RANGE | 803 | yes | 12103, 15701, 33403 |
+| 3 | 4 | EVENT_T_AGGRO | 724 | yes | 601, 3801, 4001 |
+| 4 | 1 | EVENT_T_TIMER_OOC | 613 | yes | 3802, 20301, 21501 |
+| 5 | 0 | EVENT_T_TIMER_IN_COMBAT | 457 | yes | 10302, 10303, 12302 |
+| 6 | 11 | EVENT_T_SPAWNED | 321 | yes | 3001, 4301, 12701 |
+| 7 | 6 | EVENT_T_DEATH | 234 | yes | 64201, 76002, 94802 |
+| 8 | 8 | EVENT_T_HIT_BY_SPELL | 190 | yes | 14512, 152901, 153001 |
+| 9 | 7 | EVENT_T_EVADE | 158 | yes | 51307, 56808, 104807 |
+| 10 | 28 | EVENT_T_TARGET_MISSING_AURA | 78 | yes | 51304, 56805, 104804 |
+| 11 | 24 | EVENT_T_TARGET_AURA | 68 | yes | 51303, 56804, 104803 |
+| 12 | 27 | EVENT_T_MISSING_AURA | 68 | yes | 50704, 63602, 67703 |
+| 13 | 21 | EVENT_T_REACHED_HOME | 47 | yes | 77502, 184004, 185302 |
+| 14 | 33 | EVENT_T_VICTIM_ROOTED | 36 | no | 9503, 59502, 59601 |
+| 15 | 5 | EVENT_T_KILL | 29 | yes | 63907, 293101, 397608 |
+| 16 | 10 | EVENT_T_OOC_LOS | 28 | yes | 143202, 270601, 298402 |
+| 17 | 12 | EVENT_T_TARGET_HP | 21 | yes | 43101, 178703, 255603 |
+| 18 | 29 | EVENT_T_MOVEMENT_INFORM | 21 | no | 397703, 397704, 444407 |
+| 19 | 3 | EVENT_T_MANA | 17 | yes | 212004, 427509, 442101 |
+| 20 | 14 | EVENT_T_FRIENDLY_HP | 13 | yes | 183403, 198302, 257502 |
+| 21 | 31 | EVENT_T_SCRIPT | 11 | no | 183602, 184002, 492201 |
+| 22 | 17 | EVENT_T_SUMMONED_UNIT | 7 | yes | 206104, 206404, 206405 |
+| 23 | 30 | EVENT_T_LEAVE_COMBAT | 5 | no | 205802, 419601, 495202 |
+| 24 | 16 | EVENT_T_FRIENDLY_MISSING_BUFF | 4 | yes | 429903, 1060503, 1105301 |
+| 25 | 36 | EVENT_T_SPELL_HIT_TARGET | 4 | yes | 1443501, 1527705, 1527706 |
+| 26 | 18 | EVENT_T_TARGET_MANA | 3 | yes | 1048701, 1049901, 1050001 |
+| 27 | 23 | EVENT_T_AURA | 3 | yes | 1166602, 1432308, 1504102 |
+| 28 | 25 | EVENT_T_SUMMONED_JUST_DIED | 3 | yes | 485203, 485205, 565002 |
+| 29 | 15 | EVENT_T_FRIENDLY_IS_CC | 2 | yes | 945002, 1233905 |
+| 30 | 35 | EVENT_T_STEALTH_ALERT | 2 | no | 684603, 705301 |
+| 31 | 13 | EVENT_T_TARGET_CASTING | 1 | yes | 1047203 |
+| 32 | 32 | EVENT_T_GROUP_MEMBER_DIED | 1 | no | 392707 |
+| 33 | 34 | EVENT_T_HIT_BY_AURA | 1 | no | 1638703 |
+
+### Creature AI event types: covered kinds
+
+| Kind | Name | Weight | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| 22 | EVENT_T_RECEIVE_EMOTE | 150 | yes | `creature_script_behavior` event 46603 |
+
+## Database script command kinds: uncovered kinds
+
+Ranked by weight. Examples show command row IDs.
+
+| Rank | Kind | Name | Weight | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | 47 | SCRIPT_COMMAND_FLEE | 1573 | yes | creature_ai_scripts:1004701@3853, creature_ai_scripts:1004801@3854, creature_ai_scripts:1005001@3855 |
+| 2 | 1 | SCRIPT_COMMAND_EMOTE | 1319 | yes | creature_ai_scripts:1011601@3876, creature_ai_scripts:1011701@3877, creature_ai_scripts:1011702@3879 |
+| 3 | 10 | SCRIPT_COMMAND_TEMP_SUMMON_CREATURE | 926 | yes | creature_ai_scripts:1037601@3927, creature_ai_scripts:1037801@3928, creature_ai_scripts:1037801@3929 |
+| 4 | 3 | SCRIPT_COMMAND_MOVE_TO | 737 | yes | creature_ai_scripts:1103003@4165, creature_ai_scripts:1103004@3610, creature_ai_scripts:1188503@1290 |
+| 5 | 44 | SCRIPT_COMMAND_SET_PHASE | 605 | yes | creature_ai_scripts:1029901@3905, creature_ai_scripts:10302@20, creature_ai_scripts:1047204@4009 |
+| 6 | 4 | SCRIPT_COMMAND_MODIFY_FLAGS | 520 | yes | creature_ai_scripts:1042903@7170, creature_ai_scripts:1050601@4042, creature_ai_scripts:1076201@6580 |
+| 7 | 35 | SCRIPT_COMMAND_TURN_TO | 372 | yes | creature_ai_scripts:369501@6584, creature_ai_scripts:429400@7269, creature_ai_scripts:674801@4055 |
+| 8 | 39 | SCRIPT_COMMAND_START_SCRIPT | 295 | yes | areatrigger_scripts:2187@1, creature_ai_scripts:1000000@3852, creature_ai_scripts:1029901@3903 |
+| 9 | 9 | SCRIPT_COMMAND_RESPAWN_GAMEOBJECT | 240 | yes | creature_ai_scripts:338901@4067, creature_ai_scripts:338901@6325, creature_ai_scripts:338901@6326 |
+| 10 | 20 | SCRIPT_COMMAND_MOVEMENT | 218 | no | creature_ai_scripts:1091703@3663, creature_ai_scripts:1098101@6605, creature_ai_scripts:1099001@3531 |
+| 11 | 28 | SCRIPT_COMMAND_STAND_STATE | 201 | yes | creature_ai_scripts:1091701@4086, creature_ai_scripts:1091703@4022, creature_ai_scripts:1242301@6110 |
+| 12 | 13 | SCRIPT_COMMAND_ACTIVATE_OBJECT | 200 | no | creature_movement_scripts:1439202@1692, creature_movement_scripts:1439202@514, creature_movement_scripts:1439202@515 |
+| 13 | 18 | SCRIPT_COMMAND_DESPAWN_CREATURE | 181 | yes | creature_ai_scripts:1026101@3825, creature_ai_scripts:1050602@4047, creature_ai_scripts:1057701@4062 |
+| 14 | 37 | SCRIPT_COMMAND_SET_INST_DATA | 135 | yes | creature_ai_scripts:1036301@6744, creature_ai_scripts:1036302@6745, creature_ai_scripts:1036303@6746 |
+| 15 | 22 | SCRIPT_COMMAND_SET_FACTION | 131 | yes | creature_ai_scripts:1098101@6604, creature_ai_scripts:1099001@3532, creature_ai_scripts:1468601@6395 |
+| 16 | 25 | SCRIPT_COMMAND_SET_RUN | 131 | yes | creature_ai_scripts:1050601@4051, creature_ai_scripts:1188503@1289, creature_ai_scripts:1763503@4162 |
+| 17 | 60 | SCRIPT_COMMAND_START_WAYPOINTS | 126 | no | creature_ai_scripts:1050601@4050, creature_ai_scripts:144601@781, creature_ai_scripts:206002@857 |
+| 18 | 14 | SCRIPT_COMMAND_REMOVE_AURA | 116 | yes | creature_ai_scripts:100703@368, creature_ai_scripts:100804@372, creature_ai_scripts:101003@380 |
+| 19 | 61 | SCRIPT_COMMAND_START_MAP_EVENT | 89 | no | creature_ai_scripts:492202@6017, creature_ai_scripts:492302@6021, creature_ai_scripts:509101@6024 |
+| 20 | 34 | SCRIPT_COMMAND_SET_HOME_POSITION | 86 | no | creature_ai_scripts:1050601@4049, creature_ai_scripts:1547103@878, creature_ai_scripts:1547301@1787 |
+| 21 | 89 | SCRIPT_COMMAND_PLAY_CUSTOM_ANIM | 83 | no | generic_scripts:180327@2458, generic_scripts:180327@2459, generic_scripts:180327@2460 |
+| 22 | 7 | SCRIPT_COMMAND_QUEST_EXPLORED | 76 | yes | creature_ai_scripts:340101@3860, creature_movement_scripts:175407@1677, generic_scripts:117301@855 |
+| 23 | 16 | SCRIPT_COMMAND_PLAY_SOUND | 74 | no | creature_ai_scripts:1054001@491, creature_ai_scripts:1067603@6581, creature_ai_scripts:1077801@7289 |
+| 24 | 63 | SCRIPT_COMMAND_ADD_MAP_EVENT_TARGET | 72 | no | creature_movement_scripts:175407@1672, creature_movement_scripts:175407@1675, creature_movement_scripts:4983010@218 |
+| 25 | 76 | SCRIPT_COMMAND_SUMMON_OBJECT | 68 | no | creature_movement_scripts:1030061@1359, creature_movement_scripts:1030061@1360, creature_movement_scripts:1030061@1361 |
+| 26 | 26 | SCRIPT_COMMAND_ATTACK_START | 65 | yes | creature_ai_scripts:1212801@4520, creature_ai_scripts:1335804@4950, creature_ai_scripts:1335904@4954 |
+| 27 | 41 | SCRIPT_COMMAND_REMOVE_OBJECT | 57 | no | creature_movement_scripts:1241@988, creature_movement_scripts:1242@992, creature_movement_scripts:1245@983 |
+| 28 | 19 | SCRIPT_COMMAND_SET_EQUIPMENT | 55 | no | creature_ai_scripts:105202@428, creature_ai_scripts:122202@564, creature_ai_scripts:1638702@5804 |
+| 29 | 42 | SCRIPT_COMMAND_SET_MELEE_ATTACK | 55 | yes | creature_ai_scripts:1166602@4423, creature_ai_scripts:1166603@4424, creature_ai_scripts:1171102@6362 |
+| 30 | 43 | SCRIPT_COMMAND_SET_COMBAT_MOVEMENT | 55 | yes | creature_ai_scripts:1194905@4576, creature_ai_scripts:1194906@4578, creature_ai_scripts:1194907@4579 |
+| 31 | 52 | SCRIPT_COMMAND_INVINCIBILITY | 46 | yes | creature_ai_scripts:1033902@6160, creature_ai_scripts:1033903@6162, creature_ai_scripts:1134703@7249 |
+| 32 | 50 | SCRIPT_COMMAND_CALL_FOR_HELP | 40 | yes | creature_ai_scripts:102101@395, creature_ai_scripts:1082801@4124, creature_ai_scripts:1091901@4138 |
+| 33 | 11 | SCRIPT_COMMAND_OPEN_DOOR | 37 | yes | event_scripts:2609@31, event_scripts:2609@32, event_scripts:2609@33 |
+| 34 | 69 | SCRIPT_COMMAND_EDIT_MAP_EVENT | 37 | no | creature_ai_scripts:678401@5874, creature_movement_scripts:175407@1678, creature_movement_scripts:184232@182 |
+| 35 | 2 | SCRIPT_COMMAND_FIELD_SET | 36 | yes | creature_ai_scripts:1246003@4692, creature_ai_scripts:1246004@4695, creature_ai_scripts:1246005@4698 |
+| 36 | 49 | SCRIPT_COMMAND_ZONE_COMBAT_PULSE | 36 | yes | creature_ai_scripts:1050603@4044, creature_ai_scripts:1105401@4192, creature_ai_scripts:1211903@4593 |
+| 37 | 27 | SCRIPT_COMMAND_UPDATE_ENTRY | 35 | yes | creature_ai_scripts:1029902@3906, creature_ai_scripts:1047204@4008, creature_ai_scripts:1047205@4011 |
+| 38 | 68 | SCRIPT_COMMAND_START_SCRIPT_FOR_ALL | 35 | no | creature_ai_scripts:1471503@6256, creature_ai_scripts:1763503@3630, creature_ai_scripts:1799503@4096 |
+| 39 | 80 | SCRIPT_COMMAND_SET_GO_STATE | 35 | no | creature_ai_scripts:844002@3964, creature_ai_scripts:844002@5838, creature_movement_scripts:1439202@521 |
+| 40 | 82 | SCRIPT_COMMAND_LOAD_GAMEOBJECT_SPAWN | 35 | no | creature_movement_scripts:1241@989, creature_movement_scripts:1242@993, creature_movement_scripts:1245@982 |
+| 41 | 23 | SCRIPT_COMMAND_MORPH_TO_ENTRY_OR_MODEL | 33 | yes | creature_ai_scripts:1042902@6168, creature_ai_scripts:1516301@5372, creature_ai_scripts:1516302@5373 |
+| 42 | 62 | SCRIPT_COMMAND_END_MAP_EVENT | 32 | no | creature_ai_scripts:1601202@5946, creature_ai_scripts:1601302@5943, creature_ai_scripts:206801@6521 |
+| 43 | 71 | SCRIPT_COMMAND_RESPAWN_CREATURE | 29 | no | creature_ai_scripts:496603@7219, creature_ai_scripts:496603@7220, generic_scripts:103163@2537 |
+| 44 | 81 | SCRIPT_COMMAND_DESPAWN_GAMEOBJECT | 28 | no | creature_ai_scripts:1234702@3884, creature_movement_scripts:1066602@1153, creature_movement_scripts:1066603@1157 |
+| 45 | 29 | SCRIPT_COMMAND_MODIFY_THREAT | 24 | no | creature_ai_scripts:1081103@4104, creature_ai_scripts:1135201@4244, creature_ai_scripts:1148603@4337 |
+| 46 | 70 | SCRIPT_COMMAND_FAIL_QUEST | 22 | no | generic_scripts:117302@856, generic_scripts:12732@297, generic_scripts:132400@2854 |
+| 47 | 36 | SCRIPT_COMMAND_MEETINGSTONE | 19 | no | gossip_scripts:2000@73, gossip_scripts:2001@74, gossip_scripts:2002@75 |
+| 48 | 91 | SCRIPT_COMMAND_LOAD_CREATURE_SPAWN | 19 | no | creature_ai_scripts:1041804@2764, creature_ai_scripts:1042002@2762, creature_ai_scripts:1042106@6708 |
+| 49 | 55 | SCRIPT_COMMAND_CREATURE_SPELLS | 18 | no | creature_ai_scripts:1239703@5759, creature_ai_scripts:1616501@5780, creature_ai_scripts:184204@5418 |
+| 50 | 24 | SCRIPT_COMMAND_MOUNT_TO_ENTRY_OR_MODEL | 17 | no | creature_ai_scripts:1212601@3622, creature_ai_scripts:1763503@2564, creature_ai_scripts:1799503@4000 |
+| 51 | 51 | SCRIPT_COMMAND_SET_SHEATH | 17 | yes | creature_ai_scripts:1220602@4610, creature_ai_scripts:1220604@4614, creature_ai_scripts:1220606@4616 |
+| 52 | 33 | SCRIPT_COMMAND_ENTER_EVADE_MODE | 15 | yes | creature_ai_scripts:1044004@5011, creature_ai_scripts:1335803@4949, creature_ai_scripts:1335903@4953 |
+| 53 | 59 | SCRIPT_COMMAND_SET_REACT_STATE | 15 | yes | creature_ai_scripts:1050601@4053, creature_ai_scripts:1408101@5007, creature_ai_scripts:1436201@6235 |
+| 54 | 90 | SCRIPT_COMMAND_START_SCRIPT_ON_GROUP | 14 | no | creature_ai_scripts:1598101@2765, creature_movement_scripts:1622606@1727, creature_movement_scripts:1622653@1733 |
+| 55 | 78 | SCRIPT_COMMAND_JOIN_CREATURE_GROUP | 13 | no | creature_ai_scripts:206104@6503, creature_ai_scripts:206404@6511, creature_ai_scripts:206405@6512 |
+| 56 | 84 | SCRIPT_COMMAND_SET_GOSSIP_MENU | 13 | no | creature_ai_scripts:1569408@6178, creature_ai_scripts:1571908@6182, creature_ai_scripts:1590508@6176 |
+| 57 | 8 | SCRIPT_COMMAND_KILL_CREDIT | 12 | yes | creature_ai_scripts:1181402@4468, creature_ai_scripts:1301601@7284, creature_ai_scripts:511101@2537 |
+| 58 | 73 | SCRIPT_COMMAND_COMBAT_STOP | 12 | no | creature_ai_scripts:1091703@3788, creature_ai_scripts:1098101@6603, creature_ai_scripts:1099001@4152 |
+| 59 | 85 | SCRIPT_COMMAND_SEND_SCRIPT_EVENT | 12 | no | creature_ai_scripts:1188003@6794, creature_ai_scripts:1188102@6795, creature_ai_scripts:1521304@6796 |
+| 60 | 83 | SCRIPT_COMMAND_QUEST_CREDIT | 11 | no | creature_ai_scripts:1054101@3597, creature_ai_scripts:1242302@6114, creature_ai_scripts:1242702@6122 |
+| 61 | 88 | SCRIPT_COMMAND_SET_COMMAND_STATE | 11 | no | creature_ai_scripts:1187502@6756, creature_ai_scripts:1238502@6759, creature_ai_scripts:866803@6656 |
+| 62 | 6 | SCRIPT_COMMAND_TELEPORT_TO | 10 | no | creature_ai_scripts:184202@3832, creature_movement_scripts:1043504@1621, creature_movement_scripts:144507@1040 |
+| 63 | 17 | SCRIPT_COMMAND_CREATE_ITEM | 10 | no | gossip_scripts:50232@55, gossip_scripts:50409@56, gossip_scripts:50410@57 |
+| 64 | 56 | SCRIPT_COMMAND_REMOVE_GUARDIANS | 9 | yes | creature_ai_scripts:1044002@5609, creature_ai_scripts:1049806@4014, creature_ai_scripts:106003@5642 |
+| 65 | 77 | SCRIPT_COMMAND_SET_FLY | 9 | no | creature_ai_scripts:1050601@4052, creature_movement_scripts:1050617@431, creature_movement_scripts:802306@545 |
+| 66 | 87 | SCRIPT_COMMAND_RESET_DOOR_OR_BUTTON | 9 | no | creature_movement_scripts:1030061@1390, creature_movement_scripts:1271713@1269, creature_movement_scripts:1491102@1788 |
+| 67 | 31 | SCRIPT_COMMAND_TERMINATE_SCRIPT | 8 | yes | event_scripts:413@320, gameobject_scripts:44766@77, quest_end_scripts:2118@1362 |
+| 68 | 48 | SCRIPT_COMMAND_DEAL_DAMAGE | 8 | no | creature_ai_scripts:1105402@4193, creature_ai_scripts:1641902@5810, creature_ai_scripts:184206@5413 |
+| 69 | 38 | SCRIPT_COMMAND_SET_INST_DATA64 | 7 | no | creature_ai_scripts:981802@6797, event_scripts:3094@314, event_scripts:3095@315 |
+| 70 | 54 | SCRIPT_COMMAND_SET_SERVER_VARIABLE | 7 | no | creature_ai_scripts:1220601@4607, creature_ai_scripts:1220603@4611, creature_ai_scripts:1220604@4612 |
+| 71 | 74 | SCRIPT_COMMAND_ADD_AURA | 7 | no | creature_ai_scripts:1469704@6380, generic_scripts:13488@560, generic_scripts:21002@640 |
+| 72 | 75 | SCRIPT_COMMAND_ADD_THREAT | 7 | no | generic_scripts:1609301@344, generic_scripts:1609301@345, generic_scripts:1609303@351 |
+| 73 | 79 | SCRIPT_COMMAND_LEAVE_CREATURE_GROUP | 7 | no | creature_ai_scripts:1763503@4160, creature_ai_scripts:1799503@4097, creature_movement_scripts:147894@581 |
+| 74 | 46 | SCRIPT_COMMAND_SET_PHASE_RANGE | 6 | yes | creature_ai_scripts:1159801@4387, creature_ai_scripts:1319603@4877, creature_ai_scripts:1527701@5478 |
+| 75 | 65 | SCRIPT_COMMAND_SET_MAP_EVENT_DATA | 6 | no | creature_ai_scripts:849702@751, creature_ai_scripts:952301@3785, creature_ai_scripts:952402@6346 |
+| 76 | 66 | SCRIPT_COMMAND_SEND_MAP_EVENT | 6 | no | creature_movement_scripts:184232@198, generic_scripts:12738@320, generic_scripts:44400@750 |
+| 77 | 93 | SCRIPT_COMMAND_FOLLOW_ESCORT | 6 | no | generic_scripts:337900@3003, generic_scripts:337901@3009, generic_scripts:93801@3037 |
+| 78 | 5 | SCRIPT_COMMAND_INTERRUPT_CASTS | 5 | no | creature_ai_scripts:184204@5419, creature_ai_scripts:231902@1097, creature_movement_scripts:401@782 |
+| 79 | 32 | SCRIPT_COMMAND_TERMINATE_CONDITION | 5 | no | quest_end_scripts:1271@1091, quest_start_scripts:3982@298, quest_start_scripts:5713@361 |
+| 80 | 92 | SCRIPT_COMMAND_START_SCRIPT_ON_ZONE | 5 | no | creature_movement_scripts:1439202@1693, creature_movement_scripts:1472002@1694, generic_scripts:4974@603 |
+| 81 | 67 | SCRIPT_COMMAND_SET_DEFAULT_MOVEMENT | 4 | no | creature_ai_scripts:1763503@4161, creature_ai_scripts:1799503@4130, creature_movement_scripts:56851@169 |
+| 82 | 72 | SCRIPT_COMMAND_ASSIST_UNIT | 4 | no | creature_ai_scripts:184203@258, creature_ai_scripts:778403@5992, creature_ai_scripts:780603@482 |
+| 83 | 30 | SCRIPT_COMMAND_SEND_TAXI_PATH | 2 | no | gossip_scripts:4041@322, gossip_scripts:4042@321 |
+| 84 | 12 | SCRIPT_COMMAND_CLOSE_DOOR | 1 | no | gameobject_scripts:15351@17 |
+| 85 | 86 | SCRIPT_COMMAND_SET_PVP | 1 | no | event_scripts:8608@238 |
+
+### Database script command kinds: covered kinds
+
+| Kind | Name | Weight | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| 15 | SCRIPT_COMMAND_CAST_SPELL | 3277 | yes | `mount_flourish` command row spell_scripts:5784@18 |
+| 0 | SCRIPT_COMMAND_TALK | 2593 | yes | `creature_script_behavior` command row creature_ai_scripts:46603@135 |
+
+## Condition types: uncovered kinds
+
+Ranked by weight. Examples show condition IDs.
+
+| Rank | Kind | Name | Weight | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | 8 | Quest rewarded | 353 | yes | 11, 16, 19 |
+| 2 | 23 | Item with bank | 143 | yes | 146, 209, 212 |
+| 3 | 9 | Quest taken | 111 | yes | 5, 7, 8 |
+| 4 | -2 | Or | 81 | yes | 31, 48, 51 |
+| 5 | 22 | Quest absent | 73 | yes | 180, 790, 970 |
+| 6 | 52 | Database spawn GUID | 68 | yes | 225, 260, 261 |
+| 7 | 2 | Item | 59 | yes | 1, 6, 12 |
+| 8 | 7 | Skill | 55 | yes | 4, 14, 18 |
+| 9 | 1 | Aura | 50 | yes | 15, 111, 293 |
+| 10 | 5 | Reputation rank min | 41 | yes | 71, 73, 74 |
+| 11 | 47 | Map event targets | 34 | no | 561, 562, 563 |
+| 12 | 34 | Instance data | 31 | no | 298, 502, 571 |
+| 13 | 17 | Spell | 30 | yes | 78, 171, 172 |
+| 14 | 20 | Nearby creature | 28 | no | 217, 265, 266 |
+| 15 | 12 | Active game event | 23 | yes | 34, 35, 81 |
+| 16 | 36 | Map event active | 21 | no | 483, 486, 1012 |
+| 17 | 16 | Source entry | 17 | yes | 969, 1111, 2169 |
+| 18 | 4 | Area ID | 14 | yes | 29, 69, 70 |
+| 19 | -3 | Not | 12 | yes | 49, 64, 294 |
+| 20 | 21 | Nearby GameObject | 11 | no | 125, 187, 489 |
+| 21 | 25 | Escort | 8 | no | 249, 1013, 1014 |
+| 22 | 11 | Saved variable | 7 | no | 264, 1383, 1384 |
+| 23 | 18 | Instance script | 7 | no | 55, 56, 717 |
+| 24 | 19 | Quest available | 7 | no | 301, 315, 387 |
+| 25 | 50 | GameObject meets condition | 7 | no | 397, 398, 4974 |
+| 26 | 35 | Map event data | 6 | no | 484, 485, 8509 |
+| 27 | 33 | Map ID | 5 | yes | 509, 990, 991 |
+| 28 | 57 | Creature group member | 5 | no | 52144, 54054, 54089 |
+| 29 | 29 | Skill below | 4 | yes | 246, 247, 1274 |
+| 30 | 41 | Health percent | 4 | yes | 6492, 15720, 16053 |
+| 31 | 46 | Is alive | 4 | yes | 116, 121, 738 |
+| 32 | 51 | PvP rank | 4 | yes | 59, 4148, 4151 |
+| 33 | 53 | Local time | 4 | yes | 3711, 3713, 3715 |
+| 34 | 54 | Distance to position | 4 | yes | 487, 488, 8149 |
+| 35 | 27 | Gender | 3 | yes | 83, 443, 444 |
+| 36 | 28 | Is player | 3 | yes | 85, 12397, 12398 |
+| 37 | 38 | Distance to target | 3 | no | 500, 2428, 13358 |
+| 38 | 43 | Is in combat | 3 | yes | 117, 119, 999 |
+| 39 | 56 | Nearby player | 3 | no | 237, 238, 239 |
+| 40 | 30 | Reputation rank max | 2 | yes | 1002, 1005 |
+| 41 | 39 | Is moving | 2 | no | 268, 981 |
+| 42 | 45 | Is in group | 2 | yes | 3312, 3314 |
+| 43 | 48 | Object is spawned | 2 | no | 61, 122 |
+| 44 | 55 | GameObject state | 2 | no | 191, 192 |
+| 45 | 10 | Argent Dawn commission aura | 1 | yes | 17 |
+| 46 | 13 | Cannot path to victim | 1 | no | 84 |
+| 47 | 31 | Has flag | 1 | no | 14871 |
+| 48 | 37 | Line of sight | 1 | no | 2319 |
+| 49 | 40 | Has pet | 1 | yes | 1564 |
+| 50 | 44 | Reaction | 1 | no | 72 |
+| 51 | 49 | Object loot state | 1 | no | 123 |
+| 52 | 58 | Creature group dead | 1 | no | 302 |
+| 53 | 59 | Area explored | 1 | yes | 2557 |
+
+### Condition types: covered kinds
+
+| Kind | Name | Weight | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| -1 | And | 430 | yes | `gossip_conditions` condition 133 |
+| 14 | Race class | 36 | yes | `gossip_conditions` condition 98 |
+| 15 | Level | 31 | yes | `gossip_conditions` condition 107 |
+| 24 | WoW patch | 16 | yes | `vendor_offers` condition 4000 |
+| 6 | Team | 4 | yes | `creature_script_behavior` condition 3 |
+
+## Creature movement: uncovered kinds
+
+Ranked by weight. Examples show spawn IDs.
+
+| Rank | Kind | Name | Weight | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | 3 | Cyclic spline patrol | 10 | no | 3343, 3344, 21707 |
+
+### Creature movement: covered kinds
+
+| Kind | Name | Weight | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| 1 | Random wander | 41934 | yes | `bank_slot_purchase` spawn 80156 |
+| 2 | Spawn waypoint patrol | 3253 | yes | `bank_slot_purchase` spawn 80262 |
+| 4 | Template waypoint patrol | 185 | yes | `instance_reset` spawn 90458 |
+
+## World event mechanisms: uncovered kinds
+
+Ranked by weight. Examples show event IDs.
+
+| Rank | Kind | Name | Weight | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | 1 | Calendar schedule | 41 | yes | 1, 2, 7 |
+| 2 | 4 | Creature appears during event | 34 | yes | 1, 2, 4 |
+| 3 | 6 | GameObject appears during event | 32 | yes | 1, 2, 4 |
+| 4 | 3 | Other hardcoded schedule | 16 | no | 6, 13, 39 |
+| 5 | 16 | Gossip menu condition | 9 | yes | 4, 5, 23 |
+| 6 | 13 | Creature start spell | 8 | yes | 2, 7, 8 |
+| 7 | 21 | EventAI rule condition | 8 | yes | 1, 2, 4 |
+| 8 | 8 | Pool activated by event | 6 | yes | 2, 7, 11 |
+| 9 | 17 | Gossip option condition | 6 | yes | 4, 5, 8 |
+| 10 | 5 | Creature appears outside event | 5 | yes | 4, 5, 23 |
+| 11 | 2 | Darkmoon Faire schedule | 4 | yes | 4, 5, 23 |
+| 12 | 20 | Fishing loot condition | 4 | yes | 45, 46, 47 |
+| 13 | 10 | Creature template override | 3 | yes | 8, 34, 49 |
+| 14 | 19 | Creature loot condition | 3 | yes | 2, 8, 12 |
+| 15 | 22 | Script command condition | 2 | no | 1, 2 |
+| 16 | 7 | GameObject appears outside event | 1 | yes | 27 |
+| 17 | 11 | Creature equipment override | 1 | yes | 27 |
+| 18 | 18 | Vendor condition | 1 | yes | 8 |
+
+### World event mechanisms: covered kinds
+
+| Kind | Name | Weight | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| 9 | Quest availability | 10 | yes | `game_events` event 10 |
+
+## Loot sources: uncovered kinds
+
+Ranked by weight. Examples show loot row (template, item, group, patch min, patch max) IDs.
+
+| Rank | Kind | Name | Weight | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | gameobject | GameObject | 13839 | yes | (404, 1179, 4, 0, 10), (404, 1205, 4, 0, 10), (404, 1811, 3, 0, 10) |
+| 2 | pickpocketing | Creature pickpocketing | 6901 | yes | (3, 929, 0, 0, 10), (3, 1206, 0, 0, 10), (3, 4606, 0, 0, 10) |
+| 3 | skinning | Creature skinning | 2968 | yes | (113, 2318, 1, 0, 10), (113, 2934, 1, 0, 10), (118, 2318, 1, 0, 10) |
+| 4 | item | Item container | 2662 | yes | (4632, 2002, 1, 0, 10), (4632, 2003, 1, 0, 10), (4633, 2011, 1, 0, 10) |
+| 5 | fishing | Fishing area | 2484 | yes | (1, 118, 1, 0, 10), (1, 2455, 1, 0, 10), (1, 6289, 1, 0, 10) |
+| 6 | disenchant | Disenchanting | 81 | no | (1, 10938, 1, 0, 10), (1, 10940, 1, 0, 10), (2, 10939, 1, 0, 10) |
+| 7 | mail | Templated mail | 72 | yes | (84, 21746, 0, 0, 10), (85, 21746, 0, 0, 10), (86, 21746, 0, 0, 10) |
+
+### Loot sources: covered kinds
+
+| Kind | Name | Weight | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| creature | Creature corpse | 227235 | yes | `corpse_loot` loot row (template, item, group, patch min, patch max) (3569, 5206, 0, 0, 10) |
+
+## Item use charge policies: uncovered kinds
+
+Ranked by weight. Examples show item IDs.
+
+| Rank | Kind | Name | Weight | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | 0 | Unlimited uses | 700 | yes | 192, 744, 823 |
+| 2 | 1 | Retained after final charge | 22 | yes | 17, 4444, 5387 |
+
+### Item use charge policies: covered kinds
+
+| Kind | Name | Weight | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| -1 | Expendable charges | 2887 | yes | `item_use` item 2454 |
+
+## Spell-applied item enchantments: uncovered kinds
+
+Ranked by weight. Examples show spell IDs.
+
+| Rank | Kind | Name | Spells | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | 53 | Permanent enchantment | 274 | no | 2605 Sharpen Blade, 2831 Armor +8, 2832 Armor +16 |
+| 2 | 54 | Temporary enchantment | 86 | yes | 2823 Deadly Poison, 2824 Deadly Poison II, 2825 zzOLDDONOTREUSE |
+
+### Spell-applied item enchantments: covered kinds
+
+| Kind | Name | Spells | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+
+## Profession skill lines: uncovered kinds
+
+Ranked by weight. Examples show spell IDs.
+
+| Rank | Kind | Name | Spells | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | 164 | Blacksmithing | 259 | yes | 2018 Blacksmithing, 2660 Rough Sharpening Stone, 2661 Copper Chain Belt |
+| 2 | 165 | Leatherworking | 242 | yes | 2108 Leatherworking, 2149 Handstitched Leather Boots, 2152 Light Armor Kit |
+| 3 | 197 | Tailoring | 239 | yes | 2385 Brown Linen Vest, 2386 Linen Boots, 2387 Linen Cloak |
+| 4 | 202 | Engineering | 180 | yes | 3918 Rough Blasting Powder, 3919 Rough Dynamite, 3920 Crafted Light Shot |
+| 5 | 333 | Enchanting | 157 | yes | 7411 Enchanting, 7412 Enchanting, 7413 Enchanting |
+| 6 | 171 | Alchemy | 121 | yes | 2259 Alchemy, 2329 Elixir of Lion's Strength, 2330 Minor Healing Potion |
+| 7 | 185 | Cooking | 87 | yes | 818 Basic Campfire, 2538 Charred Wolf Meat, 2539 Spiced Wolf Meat |
+| 8 | 129 | First Aid | 18 | yes | 3273 First Aid, 3274 First Aid, 3275 Linen Bandage |
+| 9 | 182 | Herbalism | 8 | yes | 2366 Herb Gathering, 2368 Herb Gathering, 2369 Herb Gathering |
+| 10 | 356 | Fishing | 5 | yes | 7620 Fishing, 7731 Fishing, 7732 Fishing |
+| 11 | 393 | Skinning | 4 | yes | 8613 Skinning, 8617 Skinning, 8618 Skinning |
+
+### Profession skill lines: covered kinds
+
+| Kind | Name | Spells | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| 186 | Mining | 22 | yes | `skill_unlearning` spell 2575 |
+
+## Spell proc triggers: uncovered kinds
+
+Ranked by weight. Examples show spell IDs.
+
+| Rank | Kind | Name | Spells | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | 8 | TAKE_MELEE_SWING | 74 | yes | 122 Frost Nova, 168 Frost Armor, 324 Lightning Shield |
+| 2 | 32 | TAKE_MELEE_ABILITY | 74 | yes | 122 Frost Nova, 168 Frost Armor, 324 Lightning Shield |
+| 3 | 128 | TAKE_RANGED_ATTACK | 52 | yes | 122 Frost Nova, 324 Lightning Shield, 325 Lightning Shield |
+| 4 | 512 | TAKE_RANGED_ABILITY | 52 | no | 122 Frost Nova, 324 Lightning Shield, 325 Lightning Shield |
+| 5 | 131072 | TAKE_HARMFUL_SPELL | 47 | yes | 122 Frost Nova, 324 Lightning Shield, 325 Lightning Shield |
+| 6 | 8192 | TAKE_HARMFUL_ABILITY | 43 | no | 122 Frost Nova, 324 Lightning Shield, 325 Lightning Shield |
+| 7 | 524288 | TAKE_HARMFUL_PERIODIC | 26 | yes | 122 Frost Nova, 339 Entangling Roots, 865 Frost Nova |
+| 8 | 4 | DEAL_MELEE_SWING | 25 | yes | 3029 Claw, 5201 Claw, 9849 Claw |
+| 9 | 1 | HEARTBEAT | 12 | no | 1126 Mark of the Wild, 1455 Life Tap, 1456 Life Tap |
+| 10 | 16 | DEAL_MELEE_ABILITY | 12 | yes | 3029 Claw, 5201 Claw, 9849 Claw |
+| 11 | 64 | DEAL_RANGED_ATTACK | 6 | yes | 13165 Aspect of the Hawk, 14318 Aspect of the Hawk, 14319 Aspect of the Hawk |
+| 12 | 256 | DEAL_RANGED_ABILITY | 6 | no | 13165 Aspect of the Hawk, 14318 Aspect of the Hawk, 14319 Aspect of the Hawk |
+| 13 | 65536 | DEAL_HARMFUL_SPELL | 6 | yes | 13165 Aspect of the Hawk, 14318 Aspect of the Hawk, 14319 Aspect of the Hawk |
+| 14 | 2 | KILL | 4 | yes | 1120 Drain Soul, 8288 Drain Soul, 8289 Drain Soul |
+| 15 | 1048576 | TAKEN_ANY_DAMAGE | 2 | yes | 24132 Wyvern Sting, 24133 Wyvern Sting |
+
+### Spell proc triggers: covered kinds
+
+| Kind | Name | Spells | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+
+## Combat outcomes: uncovered kinds
+
+Ranked by weight. Examples show outcome IDs.
+
+| Rank | Kind | Name | Weight | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | spell_critical | Direct spell damage: Critical | 1 | yes | spell_critical |
+| 2 | spell_miss_1 | Spell: Miss | 1 | yes | spell_miss_1 |
+| 3 | spell_miss_11 | Spell: Reflect | 1 | no | spell_miss_11 |
+| 4 | spell_miss_2 | Spell: Resist | 1 | yes | spell_miss_2 |
+| 5 | spell_miss_3 | Spell: Dodge | 1 | yes | spell_miss_3 |
+| 6 | spell_miss_4 | Spell: Parry | 1 | yes | spell_miss_4 |
+| 7 | spell_miss_5 | Spell: Block | 1 | yes | spell_miss_5 |
+| 8 | spell_miss_6 | Spell: Evade | 1 | yes | spell_miss_6 |
+| 9 | spell_miss_7 | Spell: Immune | 1 | yes | spell_miss_7 |
+| 10 | spell_miss_8 | Spell: Immune (all effects rejected) | 1 | yes | spell_miss_8 |
+| 11 | swing_block | White swing: Block | 1 | yes | swing_block |
+| 12 | swing_critical | White swing: Critical | 1 | yes | swing_critical |
+| 13 | swing_crushing | White swing: Crushing | 1 | yes | swing_crushing |
+| 14 | swing_dodge | White swing: Dodge | 1 | yes | swing_dodge |
+| 15 | swing_evade | White swing: Evade | 1 | yes | swing_evade |
+| 16 | swing_glancing | White swing: Glancing | 1 | yes | swing_glancing |
+| 17 | swing_immune | White swing: Immune | 1 | yes | swing_immune |
+| 18 | swing_miss | White swing: Miss | 1 | yes | swing_miss |
+| 19 | swing_normal | White swing: Normal | 1 | yes | swing_normal |
+| 20 | swing_parry | White swing: Parry | 1 | yes | swing_parry |
+
+### Combat outcomes: covered kinds
+
+| Kind | Name | Weight | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| spell_normal | Direct spell damage: Normal | 1 | yes | `battleground_state` outcome spell_normal |
