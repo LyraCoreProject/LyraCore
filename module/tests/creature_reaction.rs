@@ -198,7 +198,7 @@ fn natural_escape_from_passive_combat_restores_mounting_and_logout() {
         refused
             .packets()
             .iter()
-            .any(|packet| packet.opcode == Some(0x4c) && packet.body == [1, 0, 0, 0, 1]),
+            .any(|packet| packet.opcode == Some(0x4c) && packet.body == [1, 0, 0, 0, 0]),
         "the wire refuses logout while the passive creature retains threat"
     );
     escape(&shard, 1000.0);
@@ -206,9 +206,20 @@ fn natural_escape_from_passive_combat_restores_mounting_and_logout() {
         "debug_cast_at",
         &["1", &FIXTURE_MOUNT_SPELL.to_string(), "1"],
     );
+    // Resting permits instant logout only after combat ends.
+    let character = shard.query_rows("SELECT player_flags FROM game_world_entity WHERE guid = 1");
+    let flags = number::<u32>(&character[0], "player_flags")
+        | lyracore_shared::constants::player_flags::RESTING;
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = {flags} WHERE guid = 1"
+    ));
     let accepted = wire
         .call("native_world_receive", json!([0x4bu32, Vec::<u8>::new()]))
         .unwrap();
+    assert!(accepted
+        .packets()
+        .iter()
+        .any(|packet| packet.opcode == Some(0x4c) && packet.body == [0, 0, 0, 0, 1]));
     assert!(
         accepted
             .packets()
