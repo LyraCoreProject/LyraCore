@@ -1784,6 +1784,7 @@ struct GoPlacement {
     map: i64,
     position: [f64; 4],
     initial_state: u8,
+    animation_progress: u32,
     rotation: [f64; 4],
     respawn: (u32, u32),
     /// vmangos `spawntimesecsmin` below 0: the spawn shows only while a script summons it.
@@ -1818,6 +1819,7 @@ impl GoPlacement {
             .with("respawn_min_secs", respawn_min_secs)
             .with("respawn_max_secs", respawn_max_secs)
             .with("despawned", false)
+            .with("animation_progress", self.animation_progress)
     }
 }
 
@@ -2034,6 +2036,7 @@ fn collect_gameobject_spawns(
             map,
             position: [x, y, z, o],
             initial_state,
+            animation_progress: row.number("animprogress")?,
             rotation: [rot0, rot1, rot2, rot3],
             respawn: (respawn_min, respawn_max),
             summoned_only: spawn_secs < 0,
@@ -2805,10 +2808,6 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
             continue;
         }
         add("gameobjects.spawn-flags", flags & !2 != 0);
-        add(
-            "gameobjects.animation",
-            row.number::<u32>("animprogress")? != 100,
-        );
         add(
             "gameobjects.visibility",
             row.number::<f32>("visibility_mod")? != 0.0,

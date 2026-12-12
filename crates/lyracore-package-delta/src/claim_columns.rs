@@ -565,6 +565,7 @@ const GAME_GAMEOBJECT: &[Column] = &[
     Column { name: "rotation_3", ty: FieldType::F32, has_default: true },
     Column { name: "respawn_min_secs", ty: FieldType::U32, has_default: true },
     Column { name: "respawn_max_secs", ty: FieldType::U32, has_default: true },
+    Column { name: "animation_progress", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_CREATURE_AI_BROADCAST_TEXT: &[Column] = &[

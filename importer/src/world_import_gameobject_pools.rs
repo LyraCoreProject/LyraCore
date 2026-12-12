@@ -299,7 +299,8 @@ pub(super) fn collect(
                     .with("rotation_2", rot2)
                     .with("rotation_3", rot3)
                     .with("respawn_min_secs", respawn_min)
-                    .with("respawn_max_secs", respawn_max),
+                    .with("respawn_max_secs", respawn_max)
+                    .with("animation_progress", placement.animation_progress),
             );
         }
     }

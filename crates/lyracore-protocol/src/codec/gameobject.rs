@@ -20,6 +20,8 @@ pub struct GameObjectView {
     pub rotation_1: f32,
     pub rotation_2: f32,
     pub rotation_3: f32,
+    /// Objects without placement data use 100 on creation.
+    pub animation_progress: Option<u32>,
     pub size: f32,
 }
 
@@ -65,7 +67,10 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
         .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id))
-        .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
+        .set_u32(
+            idx::GAMEOBJECT_ANIMPROGRESS,
+            go.animation_progress.unwrap_or(100),
+        );
     set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
     ObjectCreate::new(
         go.guid,
@@ -137,7 +142,7 @@ pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id));
     set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
-    build_values_update_raw(go.guid, &fields)
+    gameobject_update(go, fields)
 }
 
 pub fn build_gameobject_rotation_values(go: &GameObjectView) -> (u16, Vec<u8>) {
@@ -154,6 +159,16 @@ pub fn build_gameobject_rotation_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
     for (offset, value) in (0..).zip([rot0, rot1, rot2, rot3]) {
         fields.set_f32(idx::GAMEOBJECT_ROTATION + offset, value);
+    }
+    gameobject_update(go, fields)
+}
+
+// vmangos Object::BuildValuesUpdate forces animation progress on non-transport VALUES.
+fn gameobject_update(go: &GameObjectView, mut fields: UpdateMaskValues) -> (u16, Vec<u8>) {
+    use lyracore_shared::constants::go_type::{ELEVATOR, MO_TRANSPORT};
+    let transport = matches!(go.type_id, ELEVATOR | MO_TRANSPORT);
+    if let Some(progress) = go.animation_progress.filter(|_| !transport) {
+        fields.set_u32(idx::GAMEOBJECT_ANIMPROGRESS, progress);
     }
     build_values_update_raw(go.guid, &fields)
 }
@@ -234,6 +249,46 @@ mod tests {
     use std::f32::consts::FRAC_1_SQRT_2;
 
     #[test]
+    fn gameobject_animation_progress_omits_zero_only_on_create() {
+        for progress in [0, 37, 100, u32::MAX] {
+            let go = GameObjectView {
+                guid: 1,
+                type_id: 3,
+                animation_progress: Some(progress),
+                ..Default::default()
+            };
+            let create = sent(&build_gameobject_create_object(&go).packet());
+            assert_eq!(
+                create.field(idx::GAMEOBJECT_ANIMPROGRESS),
+                (progress != 0).then_some(progress)
+            );
+            for update in [
+                build_gameobject_values(&go),
+                build_gameobject_rotation_values(&go),
+            ] {
+                assert_eq!(
+                    sent_raw(&update).field(idx::GAMEOBJECT_ANIMPROGRESS),
+                    Some(progress)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn transport_values_do_not_force_animation_progress() {
+        for type_id in [11, 15] {
+            let go = GameObjectView {
+                guid: 1,
+                type_id,
+                animation_progress: Some(37),
+                ..Default::default()
+            };
+            let values = sent_raw(&build_gameobject_values(&go));
+            assert_eq!(values.field(idx::GAMEOBJECT_ANIMPROGRESS), None);
+        }
+    }
+
+    #[test]
     fn gameobject_changes_use_values_without_resending_the_object_type() {
         let go = GameObjectView {
             guid: 1,
@@ -273,6 +328,7 @@ mod tests {
             rotation_1: 0.0,
             rotation_2: 0.0,
             rotation_3: 0.0,
+            animation_progress: None,
             size: 0.7,
         };
         let create = sent(&build_gameobject_create_object(&go).packet());
@@ -388,6 +444,7 @@ mod tests {
             rotation_1: 0.2,
             rotation_2: FRAC_1_SQRT_2,
             rotation_3: FRAC_1_SQRT_2,
+            animation_progress: None,
             size: 0.0,
         };
         let (opcode, body) = build_gameobject_rotation_values(&go);
@@ -412,6 +469,7 @@ mod tests {
             rotation_1: 0.0,
             rotation_2: 0.0,
             rotation_3: 0.0,
+            animation_progress: None,
             size: 0.0,
         };
         let (_, body) = build_gameobject_rotation_values(&go);

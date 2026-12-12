@@ -472,7 +472,9 @@ deletes it. It is the visibility source and the descriptor source for `SMSG_UPDA
 
 Never `.iter()` this table or the other spatial tables; see [danger zones](./danger-zones.md) §1.7.
 `game_creature_spline` carries the same grid and cell keys. `game_gameobject`'s grid key has three
-columns, without `instance_id`. `game_gameobject.respawn_min_secs` and `respawn_max_secs` hold a
+columns, without `instance_id`. `animation_progress` holds the placement's vmangos `animprogress`
+for client updates, including zero. New placements default to 100.
+`game_gameobject.respawn_min_secs` and `respawn_max_secs` hold a
 source spawn's respawn range (0 and 0: the spawn takes its template's `respawn_secs`). AOI grants a
 `despawned` object to no viewer, and use, lock picking and loot refuse it. A looted chest or a
 gathered node stays despawned until it respawns. A chest's `game_corpse_loot_eligible` rows name the
@@ -1458,7 +1460,8 @@ A trap and its owner are on the Shard that holds the map, so a split Realm needs
 
 `module/src/gameobject.rs` keeps vmangos pools of GameObject placements. `game_gameobject_pool`
 holds a pool's limit, `max_active`. `game_gameobject_pool_member` holds one placement, a point,
-with its template, position, rotation and respawn range. `game_gameobject_pool_link` holds vmangos
+with its template, position, rotation, animation progress and respawn range.
+`game_gameobject_pool_link` holds vmangos
 `pool_pool`: a pool's parent (0 for a top-level pool), its weight among the parent's child pools,
 and the map of its top-level pool. Every imported pool has a link row; an Instance of that map rolls
 the top-level ones. A pool without a link row, such as the pool `init` seeds, is a top-level pool

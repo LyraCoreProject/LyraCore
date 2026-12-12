@@ -588,7 +588,8 @@
         {"column":"rotation_2","defaultValue":0.0,"type":"f32"},
         {"column":"rotation_3","defaultValue":0.0,"type":"f32"},
         {"column":"respawn_min_secs","defaultValue":0,"type":"u32"},
-        {"column":"respawn_max_secs","defaultValue":0,"type":"u32"}
+        {"column":"respawn_max_secs","defaultValue":0,"type":"u32"},
+        {"column":"animation_progress","defaultValue":100,"type":"u32"}
       ]
     },
     "game_creature_ai_broadcast_text": {

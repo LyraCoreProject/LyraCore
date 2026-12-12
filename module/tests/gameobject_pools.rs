@@ -124,13 +124,14 @@ fn member(
             ("weight", &1),
             ("respawn_min_secs", &respawn_secs),
             ("respawn_max_secs", &respawn_secs),
+            ("animation_progress", &37),
         ],
     );
 }
 
 fn objects(shard: &Standalone, entry: u32) -> Vec<Row> {
     shard.query_rows(&format!(
-        "SELECT guid, x, instance_id, despawned, respawn_at_micros FROM game_gameobject \
+        "SELECT guid, x, instance_id, despawned, respawn_at_micros, animation_progress FROM game_gameobject \
          WHERE template_entry = {entry}"
     ))
 }
@@ -287,6 +288,7 @@ fn a_new_instance_rolls_its_own_pool_objects() {
     up.extend(objects(&shard, CHEST_B));
     assert_eq!(up.len(), 1, "one child pool is up in the Instance: {up:?}");
     assert_eq!(number::<u64>(&up[0], "instance_id"), run);
+    assert_eq!(number::<u32>(&up[0], "animation_progress"), 37);
     assert!(shown(&up[0]));
     assert_eq!(
         shard
@@ -333,6 +335,7 @@ fn an_operator_update_moves_a_pooled_member_and_a_delete_is_refused() {
     assert_eq!(member_x, moved_x, "the next roll stands at the new place");
     let object = &objects(&shard, NODE)[0];
     assert_eq!(object["guid"], guid);
+    assert_eq!(number::<u32>(object, "animation_progress"), 37);
     assert_eq!(number::<f32>(object, "x"), moved_x);
     assert!(shown(object));
 

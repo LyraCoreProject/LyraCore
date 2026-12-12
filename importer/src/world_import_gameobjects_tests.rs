@@ -414,7 +414,7 @@ fn pooled_chest_source(pool_sql: &str) -> WorldSource {
 
 fn pool_member_row(guid: u32, pool: u32, weight: u32) -> String {
     format!(
-        "({},{pool},5090042,0,{guid},0,0,0,{weight},0,0,0,0.5,120,600)",
+        "({},{pool},5090042,0,{guid},0,0,0,{weight},0,0,0,0.5,120,600,100)",
         (1u64 << 40) | u64::from(guid)
     )
 }
@@ -472,6 +472,42 @@ fn a_pool_with_a_limit_above_one_ignores_chances() {
         gameobject_pools::pool_weights(3, &[2_500, 2_500, 0]),
         [1, 1, 1]
     );
+}
+
+#[test]
+fn static_and_pooled_spawns_keep_their_own_animation_progress() {
+    let source = pooled_chest_source(
+        "INSERT INTO pool_template VALUES (900,1,0,0,10);
+         INSERT INTO pool_gameobject VALUES (5090050,900,0,0,0,10);
+         UPDATE gameobject SET animprogress = 0 WHERE guid = 5090040;
+         UPDATE gameobject SET animprogress = 321 WHERE guid = 5090050",
+    );
+    let plan = gameobject_plan(&source);
+    let chest = plan
+        .placements
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .find(|row| placement(row)[0] == i128::from(go_guid(5_090_040)))
+        .unwrap();
+    assert!(matches!(
+        chest.get("animation_progress"),
+        Some(Value::Int(0))
+    ));
+    let members = plan
+        .loads
+        .iter()
+        .find(|load| load.table == "game_gameobject_pool_member")
+        .unwrap();
+    assert!(matches!(
+        members.rows[0].get("animation_progress"),
+        Some(Value::Int(321))
+    ));
+    assert!(!plan
+        .world_source_manifest
+        .unwrap()
+        .contains("gameobjects.animation"));
 }
 
 #[test]
