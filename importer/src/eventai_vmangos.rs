@@ -1362,6 +1362,7 @@ impl Event {
             28 => format!("target-missing-aura:{a}:{b}"),
             33 => "target-rooted".into(),
             34 if a < lyracore_shared::eventai::TOTAL_AURAS => format!("hit-by-aura:{a}"),
+            35 => "stealth-alert".into(),
             36 if b != 0 => format!("spell-hit-target:{a}:{b}"),
             _ => return Err(unsupported()),
         };
@@ -1369,7 +1370,7 @@ impl Event {
             "once".into()
         } else {
             let window = match self.kind {
-                5 | 13 | 33 => Some((a, b)),
+                5 | 13 | 33 | 35 => Some((a, b)),
                 17 | 25 => Some((b, c)),
                 0..=3 | 8..=10 | 12 | 14..=16 | 18 | 23..=24 | 27..=28 | 34 | 36 => Some((c, d)),
                 _ => None,
@@ -1874,6 +1875,20 @@ mod tests {
         );
         event.params[0] = 193;
         assert!(event.compile().is_err());
+    }
+
+    #[test]
+    fn stealth_alert_uses_the_first_two_parameters_for_repeats() {
+        let mut event = event([705301, 0, 0]);
+        event.kind = 35;
+        event.flags = 1;
+        event.params = [10_000, 10_000, 0, 0];
+        assert_eq!(
+            event.compile().unwrap(),
+            ("stealth-alert".into(), "repeat:10000:10000".into())
+        );
+        event.params[1] = 9_999;
+        assert_eq!(event.compile().unwrap_err(), "event:35:parameters");
     }
 
     #[test]

@@ -547,6 +547,7 @@ fn parse_event(encoded: &str) -> Result<EventCondition, String> {
             creature_entry: parse_u32(entry)?,
         })),
         ["target-power", min, max] => Ok(EventCondition::TargetPower(percent(min, max)?)),
+        ["stealth-alert"] => Ok(EventCondition::OnStealthAlert),
         ["home"] => Ok(EventCondition::OnReachedHome),
         ["receive-emote", emote, condition] => {
             Ok(EventCondition::OnReceiveEmote(ReceiveEmoteCondition {
@@ -1677,6 +1678,17 @@ mod tests {
             ))
             .is_err());
         }
+    }
+
+    #[test]
+    fn stealth_alert_decodes_as_a_repeatable_edge() {
+        let rule = parse_rule(
+            "705301,stealth-alert,100,4294967295,repeat:10000:10000,lists:0:1:,script:0:0:always,speak:say:provided:3092",
+        )
+        .unwrap();
+        assert_eq!(rule.event, EventCondition::OnStealthAlert);
+        assert!(rule.event.kind().supports_repeat_cooldown());
+        assert!(!rule.event.kind().runs_in_cycle());
     }
 
     #[test]

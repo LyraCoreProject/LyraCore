@@ -43,6 +43,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos.rs", function = "stealth_alert_uses_the_first_two_parameters_for_repeats", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "stealth_alert_decodes_as_a_repeatable_edge", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "stealth_alert_addresses_the_moving_player_and_rearms_without_aggro", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "distancing_runs_to_the_victims_radius_once_then_resumes_chase", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "a_command_guard_is_not_promoted_to_an_event_condition", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_signed_equipment_slots_and_check_items", rung = "unit" },

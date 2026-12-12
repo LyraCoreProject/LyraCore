@@ -898,9 +898,9 @@ impl EngageSink for CtxWorld<'_> {
             crate::combat::reach::bounding_radius(self.ctx, &unit)
         })
     }
-    fn alert(&mut self, creature: u64, target: Point) {
+    fn alert(&mut self, creature: u64, invoker: u64, target: Point) {
         if !self.movement_blocked(creature) {
-            distraction::alert(self.ctx, creature, (target.x, target.y, target.z));
+            distraction::alert(self.ctx, creature, invoker, (target.x, target.y, target.z));
         }
     }
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull) {

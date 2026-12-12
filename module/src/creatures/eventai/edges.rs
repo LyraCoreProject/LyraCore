@@ -208,6 +208,22 @@ pub(crate) fn eventai_on_spell_hit(
     }
 }
 
+pub(crate) fn eventai_on_stealth_alert(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    invoker_guid: u64,
+) {
+    evaluate_edge(
+        ctx,
+        EventKind::OnStealthAlert,
+        creature_guid,
+        Some(invoker_guid),
+        None,
+        None,
+        false,
+    );
+}
+
 pub(crate) fn eventai_on_receive_emote(
     ctx: &ReducerContext,
     creature_guid: u64,

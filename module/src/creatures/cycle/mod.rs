@@ -458,7 +458,7 @@ pub(crate) trait EngageSink {
     /// `eye` is where the looker is, when the caller already knows it.
     fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool;
     fn sensor_radius(&self, creature: u64) -> f32;
-    fn alert(&mut self, creature: u64, target: Point);
+    fn alert(&mut self, creature: u64, invoker: u64, target: Point);
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull);
     fn engagements(&self) -> Vec<Engagement>;
     fn enter_combat(&mut self, guid: u64);
@@ -1172,7 +1172,7 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
         }
         match nearest_noticed(w, s, targets) {
             Some(Notice::Attack(victim)) => pulls.push((s.guid, victim)),
-            Some(Notice::Alert(at)) => w.alert(s.guid, at),
+            Some(Notice::Alert(invoker, at)) => w.alert(s.guid, invoker, at),
             None => {}
         }
     }
@@ -1187,7 +1187,7 @@ fn aggro_with_targets<W: EngageSink + IdleSink>(
 
 enum Notice {
     Attack(u64),
-    Alert(Point),
+    Alert(u64, Point),
 }
 
 fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) -> Option<Notice> {
@@ -1242,7 +1242,7 @@ fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) ->
                     }
                     Notice::Attack(p.guid)
                 }
-                StealthResponse::Alert if p.moving && s.can_alert => Notice::Alert(p.at),
+                StealthResponse::Alert if p.moving && s.can_alert => Notice::Alert(p.guid, p.at),
                 _ => return None,
             };
             if !crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
@@ -1252,7 +1252,7 @@ fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) ->
                 return None;
             }
             // A visible attacker takes precedence over a warning, even if farther away.
-            Some((matches!(notice, Notice::Alert(_)), d2, notice))
+            Some((matches!(notice, Notice::Alert(..)), d2, notice))
         })
         .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
         .map(|(_, _, notice)| notice)

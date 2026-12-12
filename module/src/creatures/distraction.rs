@@ -38,7 +38,12 @@ pub(crate) fn clear_alert(ctx: &ReducerContext, guid: u64) {
         .delete(guid);
 }
 
-pub(crate) fn alert(ctx: &ReducerContext, creature_guid: u64, dest: (f32, f32, f32)) {
+pub(crate) fn alert(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    invoker_guid: u64,
+    dest: (f32, f32, f32),
+) {
     let now = crate::time::now_ms(ctx);
     let alerts = ctx.db.game_creature_stealth_alert();
     let prior = alerts.creature_guid().find(creature_guid);
@@ -55,6 +60,7 @@ pub(crate) fn alert(ctx: &ReducerContext, creature_guid: u64, dest: (f32, f32, f
         alerts.insert(row);
     }
     crate::native::combat::stealth_alert(ctx, creature_guid);
+    super::eventai::edges::eventai_on_stealth_alert(ctx, creature_guid, invoker_guid);
 }
 
 fn length_ms(seconds: i32) -> Option<u64> {
