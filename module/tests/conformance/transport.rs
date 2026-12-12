@@ -39,15 +39,11 @@ pub struct OperatorTransport {
 impl OperatorTransport {
     pub fn prepare(shard: &Standalone, scenario: &Scenario) -> Result<Self> {
         scenario.validate()?;
-        let FixtureVerb::Character { level, at, .. } = &scenario.fixtures[0] else {
+        let Some(first @ FixtureVerb::Character { level, at, .. }) = scenario.fixtures.first()
+        else {
             bail!("first fixture must be a Character");
         };
-        let guid = prepare_character(
-            shard,
-            shard.shard_name(),
-            "CONFORMANCE",
-            &scenario.fixtures[0],
-        )?;
+        let guid = prepare_character(shard, shard.shard_name(), "CONFORMANCE", first)?;
         let fixtures = prepare_fixtures(shard, guid, &scenario.fixtures[1..], at)?;
         let at = login_position(shard, guid, at);
         let mut transport = Self::connect(shard, guid, fixtures)?;
