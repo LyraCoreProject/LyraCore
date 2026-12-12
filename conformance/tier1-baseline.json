@@ -925,6 +925,14 @@
       "data": []
     },
     {
+      "scenario": "map_and_trigger_rules",
+      "behavior": "map_and_trigger_rules",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "c75eb8e0207e67284d99e42faa1d6a2b0c9707d099f7e522e43736457accce6d",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "minigame_requests",
       "behavior": "minigame_requests",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
