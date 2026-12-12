@@ -1,11 +1,13 @@
+use crate::creatures::pet::AttackRefusal;
 use crate::creatures::pet_spell::{self, PetCastRefusal, PetCastRequest};
 use crate::creatures::pet_training::{self, UntrainRefusal};
 use crate::creatures::{pet_guid_for, PetSummonRefusal, PET_NAME_INVALID};
 use lyracore_protocol::{
     codec,
     messages::vanilla::{
-        opcodes::ServerOpcodeMessage, BuyResult, PetTameFailureReason, CMSG_PET_CAST_SPELL,
-        CMSG_PET_SET_ACTION, SMSG_BUY_FAILED, SMSG_PET_TAME_FAILURE,
+        opcodes::ServerOpcodeMessage, BuyResult, PetFeedback, PetTalkReason, PetTameFailureReason,
+        CMSG_PET_CAST_SPELL, CMSG_PET_SET_ACTION, SMSG_BUY_FAILED, SMSG_PET_ACTION_FEEDBACK,
+        SMSG_PET_ACTION_SOUND, SMSG_PET_TAME_FAILURE,
     },
     world::Packet,
 };
@@ -129,7 +131,8 @@ pub(super) fn action(
     data: u32,
     target: u64,
 ) -> Result<(), Rollback> {
-    if crate::creatures::pet::disabled_by_mount(ctx, &super::actor(ctx, owner)?, pet) {
+    let actor = super::actor(ctx, owner)?;
+    if crate::creatures::pet::disabled_by_mount(ctx, &actor, pet) {
         return Ok(());
     }
     if pet_spell::holds_spell(data) {
@@ -140,12 +143,45 @@ pub(super) fn action(
     // vmangos `HandlePetAction` drops a command for a dead pet, and commands a charmed Character.
     let commanded = own_pet(ctx, owner, pet)
         .or_else(|| crate::spell::charm::charmed_character(ctx, owner, pet));
-    if commanded.is_none_or(|live| live.dead) {
-        return Ok(());
+    if let Some(unit) = commanded {
+        crate::creatures::pet::command(ctx, &actor, unit, data, target);
     }
-    Ok(crate::creatures::apply_pet_command(
-        ctx, owner, data, target,
-    )?)
+    Ok(())
+}
+
+fn attack_feedback(reason: AttackRefusal) -> ServerOpcodeMessage {
+    let feedback = match reason {
+        AttackRefusal::Missing => PetFeedback::NothingToAttack,
+        AttackRefusal::Invalid => PetFeedback::CantAttackTarget,
+        AttackRefusal::NoPath => PetFeedback::NoPathTo,
+    };
+    ServerOpcodeMessage::SMSG_PET_ACTION_FEEDBACK(SMSG_PET_ACTION_FEEDBACK { feedback })
+}
+
+pub(crate) fn attack_failed(ctx: &ReducerContext, owner: u64, reason: AttackRefusal) {
+    super::send_to_character(
+        ctx,
+        owner,
+        attack_feedback(reason),
+        super::EncodeFailure::Panic,
+    );
+}
+
+fn attack_reaction(pet: u64, summon_roll: Option<u32>) -> ServerOpcodeMessage {
+    // Unit::HandlePetCommand rolls urand(0, 100) only for a summoned pet.
+    if summon_roll.is_some_and(|draw| draw % 101 < 10) {
+        ServerOpcodeMessage::SMSG_PET_ACTION_SOUND(Box::new(SMSG_PET_ACTION_SOUND {
+            guid: lyracore_protocol::messages::Guid::new(pet),
+            reason: PetTalkReason::Attack,
+        }))
+    } else {
+        ServerOpcodeMessage::SMSG_AI_REACTION(Box::new(codec::build_ai_reaction_hostile(pet)))
+    }
+}
+
+pub(crate) fn attack_started(ctx: &ReducerContext, owner: u64, pet: u64, summoned: bool) {
+    let reaction = attack_reaction(pet, summoned.then(|| ctx.random::<u32>()));
+    super::send_to_character(ctx, owner, reaction, super::EncodeFailure::Panic);
 }
 
 /// CMSG_PET_CAST_SPELL: an empty target mask aims at the pet, as vmangos `PrepareForSpellSystem`.
@@ -205,8 +241,13 @@ pub(super) fn autocast(
 
 /// CMSG_PET_STOP_ATTACK: the living pet drops its victim and its attack order.
 pub(super) fn stop_attack(ctx: &ReducerContext, owner: u64, pet: u64) -> Result<(), Rollback> {
-    super::actor(ctx, owner)?;
-    if own_pet(ctx, owner, pet).is_some_and(|live| !live.dead) {
+    let actor = super::actor(ctx, owner)?;
+    if own_pet(ctx, owner, pet)
+        .or_else(|| crate::spell::charm::charmed_character(ctx, owner, pet))
+        .is_some_and(|live| {
+            !live.dead && live.map_id == actor.map_id && live.instance_id == actor.instance_id
+        })
+    {
         crate::creatures::pet::cancel_attack_order(ctx, owner);
         crate::combat::break_own_attacks(ctx, pet);
     }
@@ -279,13 +320,7 @@ pub(crate) fn bar_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
 }
 
 fn pet_mode(ctx: &ReducerContext, pet: &crate::WorldEntity, enabled: bool) -> ServerOpcodeMessage {
-    use crate::creatures::pet::{pet_command_state, CMD_FOLLOW, CMD_STAY};
-    let (command, react, _) = pet_command_state(ctx, pet.owner_guid);
-    let command = if command == CMD_STAY {
-        CMD_STAY
-    } else {
-        CMD_FOLLOW
-    };
+    let (command, react, _) = crate::creatures::pet::orders(ctx, pet.owner_guid);
     ServerOpcodeMessage::SMSG_PET_MODE(Box::new(codec::build_pet_mode(
         pet.guid, react, command, enabled,
     )))
@@ -362,8 +397,7 @@ fn charm_lists_spells(ctx: &ReducerContext, charm: &Charm, unit: &crate::WorldEn
 }
 
 fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMessage {
-    use crate::creatures::pet::{pet_command_state, CMD_FOLLOW, CMD_STAY};
-    let (command, react, _) = pet_command_state(ctx, pet.owner_guid);
+    let (command, react, _) = crate::creatures::pet::orders(ctx, pet.owner_guid);
     let bar = pet_spell::bar_of(ctx, pet).unwrap_or_default();
     let charm = crate::spell::charm::is_character_charm(pet)
         .then(|| crate::spell::charm::held(ctx, pet.guid))
@@ -376,11 +410,7 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMes
         duration_ms: charm.map_or(0, |charm| charm.time_left_ms(ctx)),
         react,
         // vmangos keeps an attack order out of the command state: the pet still follows or stays.
-        command: if command == CMD_STAY {
-            CMD_STAY
-        } else {
-            CMD_FOLLOW
-        },
+        command,
         buttons: bar.buttons,
         spells: if lists_spells { bar.spells } else { Vec::new() },
         cooldowns: pet_spell::cooldowns_left(ctx, pet.guid),
@@ -649,6 +679,34 @@ pub(crate) fn changed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attack_feedback_distinguishes_a_missing_invalid_and_unreachable_target() {
+        for (reason, code) in [
+            (AttackRefusal::Missing, 2),
+            (AttackRefusal::Invalid, 3),
+            (AttackRefusal::NoPath, 4),
+        ] {
+            let packet = super::super::bounded(attack_feedback(reason));
+            assert_eq!((packet.opcode, packet.body), (0x02C6, vec![code]));
+        }
+    }
+
+    #[test]
+    fn only_a_summoned_pet_plays_attack_talk_on_ten_draws_of_101() {
+        let pet = 0xf130_0000_0000_0031_u64;
+        for draw in std::iter::once(None).chain((0..101).map(Some)) {
+            let packet = super::super::bounded(attack_reaction(pet, draw));
+            let (opcode, code) = if matches!(draw, Some(0..=9)) {
+                (0x0324, 1_u32)
+            } else {
+                (0x013C, 2_u32)
+            };
+            let mut body = pet.to_le_bytes().to_vec();
+            body.extend_from_slice(&code.to_le_bytes());
+            assert_eq!((packet.opcode, packet.body), (opcode, body));
+        }
+    }
 
     #[test]
     fn pet_refusals_send_the_1_12_1_tame_failure_reason() {

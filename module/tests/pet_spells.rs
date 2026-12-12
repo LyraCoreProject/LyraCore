@@ -1001,6 +1001,103 @@ fn a_pet_without_an_autocast_row_gets_one_at_the_next_sense_tick() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_refused_attack_preserves_the_victim_and_a_repeated_order_is_silent() {
+    let mut hunter = owner("pet-command-attack");
+    hunter.tame();
+    let boar = hunter.wild_boar();
+    let attack = |hunter: &mut Owner, target: u64| {
+        let mut tail = button(COMMAND_ATTACK, ACT_COMMAND).to_le_bytes().to_vec();
+        tail.extend_from_slice(&target.to_le_bytes());
+        let body = hunter.pet_request(&tail);
+        let rows = hunter
+            .connection
+            .call("native_world_receive", json!([CMSG_PET_ACTION, body]))
+            .unwrap();
+        rows.packets()
+            .iter()
+            .filter_map(|packet| {
+                let opcode = packet.opcode?;
+                matches!(opcode, 0x013C | 0x02C6 | 0x0324).then(|| (opcode, packet.body.clone()))
+            })
+            .collect::<Vec<Packet>>()
+    };
+    let mut reaction = hunter.pet().to_le_bytes().to_vec();
+    reaction.extend_from_slice(&2_u32.to_le_bytes());
+    assert_eq!(attack(&mut hunter, boar), vec![(0x013C, reaction)]);
+    for (target, code) in [(0, 2), (u64::MAX, 2), (hunter.guid, 3), (hunter.pet(), 3)] {
+        assert_eq!(attack(&mut hunter, target), vec![(0x02C6, vec![code])]);
+        assert!(hunter.attacking());
+        assert!(attack(&mut hunter, boar).is_empty());
+    }
+    let other = hunter.wild_boar();
+    hunter
+        .press(button(COMMAND_ATTACK + 256, ACT_COMMAND), other)
+        .unwrap();
+    assert!(
+        attack(&mut hunter, boar).is_empty(),
+        "the full action id matters"
+    );
+    assert_eq!(attack(&mut hunter, other).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn stay_stops_a_moving_pet_and_stop_attack_keeps_it_at_stay() {
+    let mut hunter = owner("pet-command-stay");
+    hunter.tame();
+    let (x, y, z) = hunter.stored_position(hunter.pet());
+    hunter.shard.assert_call(
+        "debug_encounter_move",
+        &[
+            &hunter.pet().to_string(),
+            &(x + 20.0).to_string(),
+            &y.to_string(),
+            &z.to_string(),
+            "false",
+        ],
+    );
+    hunter.shard.assert_call("debug_advance_roll_batch", &["5"]);
+    let destination = hunter.pet_destination();
+    assert!(distance(hunter.stored_position(hunter.pet()), destination) > 1.0);
+    hunter.press(button(COMMAND_STAY, ACT_COMMAND), 0).unwrap();
+    let stopped = hunter.stored_position(hunter.pet());
+    assert!(distance(stopped, destination) > 0.1);
+    assert!(distance(stopped, hunter.pet_destination()) < 0.01);
+    let boar = hunter.wild_boar();
+    hunter
+        .press(button(COMMAND_ATTACK, ACT_COMMAND), hunter.guid)
+        .unwrap();
+    assert!(!hunter.attacking());
+    hunter
+        .press(button(COMMAND_ATTACK, ACT_COMMAND), boar)
+        .unwrap();
+    assert!(hunter.attacking());
+    let info = hunter
+        .connection
+        .call("native_world_receive", json!([0x0279, []]))
+        .unwrap();
+    let bar = info
+        .packets()
+        .iter()
+        .find(|p| p.opcode == Some(0x0179))
+        .unwrap();
+    assert_eq!(
+        bar.body[13], 0,
+        "the bar still shows Stay during the attack"
+    );
+    hunter
+        .send(CMSG_PET_STOP_ATTACK, hunter.pet_request(&[]))
+        .unwrap();
+    assert!(!hunter.attacking());
+    let orders = hunter.shard.query_rows(&format!(
+        "SELECT command FROM game_pet_command WHERE owner_guid = {}",
+        hunter.guid
+    ));
+    assert_eq!(orders[0]["command"], "0");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn spent_focus_returns_25_on_each_4_second_step() {
     let hunter = owner("pet-spells-focus-regen");
     hunter.tame();
@@ -1204,6 +1301,19 @@ fn a_summoned_pet_takes_its_owners_faction_so_its_attack_spares_a_friend_and_lan
         .press(button(BITE, ACT_DISABLED), enemy)
         .expect("the pet's attack lands on a unit hostile to its owner");
     assert!(warlock.on_cooldown(BITE));
+
+    let attack = button(COMMAND_ATTACK, ACT_COMMAND);
+    warlock
+        .press(button(COMMAND_FOLLOW, ACT_COMMAND), 0)
+        .unwrap();
+    warlock.press(attack, FRIEND).unwrap();
+    assert!(!warlock.attacking());
+    warlock.set_faction(FRIEND, ENEMY_FACTION);
+    warlock.press(attack, FRIEND).unwrap();
+    assert!(
+        warlock.attacking(),
+        "the owner can attack a PvP-flagged enemy"
+    );
 }
 
 #[test]

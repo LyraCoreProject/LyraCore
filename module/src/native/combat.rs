@@ -227,7 +227,20 @@ pub(crate) fn engagement_changed(
             }
         }
         if let Some(row) = row.filter(|row| row.ranged_spell_id == 0) {
-            if old.is_none() && lyracore_shared::guid::is_unit(row.attacker_guid) {
+            // A commanded attack has its own owner-only reaction or sound.
+            if old.is_none()
+                && lyracore_shared::guid::is_unit(row.attacker_guid)
+                && !ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(row.attacker_guid)
+                    .is_some_and(|unit| {
+                        unit.owner_guid != 0
+                            && crate::creatures::pet::pet_command_state(ctx, unit.owner_guid).2
+                                == row.target_guid
+                    })
+            {
                 emit(
                     ctx,
                     row.attacker_guid,
