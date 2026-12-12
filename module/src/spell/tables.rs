@@ -207,6 +207,10 @@ impl Spell {
         }
     }
 
+    pub(crate) fn silenceable(&self) -> bool {
+        self.prevention_type == PREVENTION_TYPE_SILENCE
+    }
+
     /// vmangos `Spell::EffectInterruptCast`: whether an interrupt effect stops this cast or channel.
     pub(crate) fn yields_to_interrupt_effect(&self) -> bool {
         let flag = if self.channelled() {
@@ -214,7 +218,7 @@ impl Spell {
         } else {
             self.interrupt_flags & INTERRUPT_FLAG_DAMAGE_PUSHBACK
         };
-        self.prevention_type == PREVENTION_TYPE_SILENCE && flag != 0
+        self.silenceable() && flag != 0
     }
 
     /// vmangos `SpellEntry::IsNonCombatSpell`.
