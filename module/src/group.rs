@@ -1033,8 +1033,7 @@ fn invite_core_on(
             return Err(GroupRefusal::TargetOffline.into());
         }
     }
-    if checked_group_membership(ctx, target_guid)?.is_some()
-        || has_pending_leader_invite(ctx, target_guid)
+    if checked_group_membership(ctx, target_guid)?.is_some() || has_pending_invite(ctx, target_guid)
     {
         return Err(GroupRefusal::AlreadyInGroup.into());
     }
@@ -1048,13 +1047,13 @@ fn invite_core_on(
             }
             m.group_id
         }
+        // AddLeaderInvite silently fails if the solo player already holds either invitation.
+        None if has_pending_invite(ctx, inviter_guid) => {
+            return Err(GroupRefusal::ActionSuppressed.into());
+        }
         None => 0,
     };
-    let invites = ctx.db.game_group_invite();
-    for stale in invites.by_target().filter(&target_guid).collect::<Vec<_>>() {
-        invites.id().delete(stale.id);
-    }
-    invites.insert(GroupInvite {
+    ctx.db.game_group_invite().insert(GroupInvite {
         id: 0,
         target_guid,
         inviter_guid,
@@ -1095,11 +1094,12 @@ pub(crate) fn accept_invite_for(ctx: &ReducerContext, acceptor_guid: u64) -> Res
     apply_action_for(ctx, acceptor_guid, GroupAction::Accept { class })
 }
 
-fn has_pending_leader_invite(ctx: &ReducerContext, character_guid: u64) -> bool {
-    ctx.db
-        .game_group_invite()
-        .iter()
-        .any(|invite| invite.inviter_guid == character_guid && invite.group_id == 0)
+fn has_pending_invite(ctx: &ReducerContext, character_guid: u64) -> bool {
+    let invites = ctx.db.game_group_invite();
+    invites.by_target().filter(&character_guid).next().is_some()
+        || invites
+            .iter()
+            .any(|invite| invite.inviter_guid == character_guid && invite.group_id == 0)
 }
 
 fn accept_invite_on(
@@ -1297,9 +1297,24 @@ fn decline_invite_on(ctx: &ReducerContext, decliner_guid: u64) -> Result<(), Gro
         .next()
         .ok_or(GroupRefusal::NoPendingInvite)?;
     invites.id().delete(invite.id);
+    let leader = match invite.group_id {
+        0 => invite.inviter_guid,
+        id => match ctx.db.game_group().group_id().find(id) {
+            Some(group) => group.leader_guid,
+            None => return Ok(()),
+        },
+    };
+    let online = if crate::peer::world_shard(ctx).is_some() {
+        crate::native::realm_party::online(ctx, leader)
+    } else {
+        is_online(ctx, leader, Online::SessionOrBody)
+    };
+    if !online {
+        return Ok(());
+    }
     push_event(
         ctx,
-        invite.inviter_guid,
+        leader,
         group_event_kind::DECLINE,
         decliner_guid,
         String::new(),
@@ -1332,13 +1347,21 @@ fn uninvite_on(
     ctx: &ReducerContext,
     actor_guid: u64,
     target_guid: u64,
-) -> Result<(), GroupOpError> {
+) -> Result<RosterChange, GroupOpError> {
     let (m, group) = checked_group_membership(ctx, actor_guid)?.ok_or(GroupRefusal::NotInGroup)?;
     if !manages_raid(&group, &m) {
         return Err(GroupRefusal::NotLeader.into());
     }
-    let (target, _target_group) =
-        checked_group_membership(ctx, target_guid)?.ok_or(GroupRefusal::TargetNotInGroup)?;
+    let Some((target, _)) = checked_group_membership(ctx, target_guid)? else {
+        let invites = ctx.db.game_group_invite();
+        let invite = invites
+            .by_target()
+            .filter(&target_guid)
+            .find(|invite| invite.group_id == m.group_id)
+            .ok_or(GroupRefusal::TargetNotInGroup)?;
+        invites.id().delete(invite.id);
+        return Ok(RosterChange::Unchanged);
+    };
     if target.group_id != m.group_id {
         return Err(GroupRefusal::TargetNotInGroup.into());
     }
@@ -1349,7 +1372,7 @@ fn uninvite_on(
         return Err(GroupRefusal::NotLeader.into());
     }
     remove_member(ctx, target_guid, Departure::Kicked);
-    Ok(())
+    Ok(RosterChange::Changed)
 }
 
 fn set_loot_method_on(
@@ -1834,7 +1857,7 @@ pub(crate) fn apply_action(
         Accept { class } => accept_invite_on(ctx, plane, actor_guid, class).map(|()| Changed),
         Decline => decline_invite_on(ctx, actor_guid).map(|()| Unchanged),
         Leave { cause } => leave_group_on(ctx, actor_guid, cause).map(|()| Changed),
-        Uninvite(target) => uninvite_on(ctx, actor_guid, target).map(|()| Changed),
+        Uninvite(target) => uninvite_on(ctx, actor_guid, target),
         LootMethod {
             method,
             master,
