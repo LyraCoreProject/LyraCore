@@ -887,6 +887,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 stand_state: parse_u8(state)?,
             },
         )),
+        ["command-state", state] => Ok(CreatureInstruction::SetCommandState(
+            crate::creatures::pet::ScriptPetCommand::parse(state)?,
+        )),
         ["set-react-state", state] => Ok(CreatureInstruction::SetReactState(
             SetReactStateInstruction {
                 state: match *state {
@@ -1904,6 +1907,8 @@ mod tests {
                 "kill-credit:15664:eligible-group",
                 ["group-kill-credit", "15664"],
             ),
+            ("command-state:stay", ["command-state", "stay"]),
+            ("command-state:follow", ["command-state", "follow"]),
             ("auto-attack:0", ["melee", "0"]),
             ("combat-movement:1", ["combat-movement", "1"]),
             ("zone-combat", ["zone-combat", "1"]),
@@ -1919,6 +1924,8 @@ mod tests {
                 RelayCreatureControl::parse(&relay).unwrap().instruction()
             );
         }
+        assert!(parse_instruction("command-state:attack").is_err());
+        assert!(RelayCreatureControl::parse(&["command-state", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["zone-combat", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["help", "-1"]).is_err());
     }

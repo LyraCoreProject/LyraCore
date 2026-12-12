@@ -280,6 +280,14 @@ fn parties(
                 return Err("target:0".into());
             }
         }
+        9 if matches!(actor, Party::Source(Kind::Creature)) => {
+            unused(first)?;
+            unused(second)?;
+            target = Party::Found {
+                subject: "source-owner".into(),
+                kind: Kind::Unit,
+            };
+        }
         10 => {
             searches_from_source()?;
             if !imported.contains(&u64::from(first)) {
@@ -634,6 +642,7 @@ impl Compiling<'_> {
                 ["passive", "defensive", "aggressive"][a as usize]
             )),
             84 => source.set_gossip_menu(a),
+            88 => Ok(format!("creature-control:{}", c.command_state()?)),
             39 => {
                 let choices = choices(c)?;
                 script.dependencies.extend(
@@ -1112,6 +1121,8 @@ mod tests {
             (51, 2, "sheath:2", "sheath:2"),
             (52, 1, "lethal-floor:on", "lethal-floor:1"),
             (56, 0, "remove-guardians:0", "remove-guardians:0"),
+            (88, 0, "command-state:stay", "command-state:stay"),
+            (88, 1, "command-state:follow", "command-state:follow"),
         ] {
             let mut command = step(kind, [value, 0, 0, 0]);
             command.position[0] = 17.0;
@@ -1128,6 +1139,8 @@ mod tests {
             step(51, [3, 0, 0, 0]),
             step(52, [2, 0, 0, 0]),
             step(52, [1, 1, 0, 0]),
+            step(88, [2, 0, 0, 0]),
+            step(88, [256, 0, 0, 0]),
         ] {
             assert!(compile(&invalid).is_err());
             assert!(compiled(&source, &[invalid]).is_err());
@@ -1550,6 +1563,11 @@ mod tests {
             (aimed(28, sit, (13, [181, 15]), 0), "target:13:template:181"),
             (aimed(28, sit, (14, [701, 0]), 0), "target:14:spawn:701"),
             (aimed(28, sit, (28, [100, 30]), 0), "target:28"),
+            (
+                aimed(88, [0; 4], (0, [0, 0]), SWAP_FINAL),
+                "command:88:source-kind",
+            ),
+            (aimed(0, [0; 4], (9, [1, 0]), 0), "target:9:parameters"),
             (aimed(28, sit, (0, [0, 0]), 1), "command:28:source-kind"),
             (aimed(28, sit, (0, [0, 0]), 32), "command-flags"),
             (
@@ -1770,6 +1788,78 @@ mod tests {
             "33000,0,3,source>optional-selected,creature-control:script-quest-event:41:20:1"
         ));
         assert_eq!(script.quests, BTreeSet::from([41]));
+    }
+
+    #[test]
+    fn common_kitten_stays_for_the_transformation_then_follows_its_owner() {
+        let mut source = source();
+        source.event_ai_entries.insert(9937);
+        source.spells.insert(16510);
+        spoken(&mut source, 5939);
+        spoken(&mut source, 5940);
+        let mut spawn = event([993701, 0, 0]);
+        spawn.id = 993701;
+        spawn.entry = 9937;
+        spawn.kind = 11;
+        source.events.push(spawn);
+        let mut start = step(39, [993701, 0, 0, 0]);
+        start.ints[0] = 100;
+        source
+            .scripts
+            .insert(993701, vec![step(59, [0; 4]), step(88, [0; 4]), start]);
+
+        // Condition 9996 checks the approaching creature's entry after the subject swap.
+        source
+            .predicates
+            .insert(9996, Some("condition.9996".into()));
+        let mut arrival = event([993702, 0, 0]);
+        arrival.id = 993702;
+        arrival.entry = 9937;
+        arrival.kind = 10;
+        arrival.condition = 9996;
+        arrival.params = [0, 20, 0, 0];
+        source.events.push(arrival);
+        source.scripts.insert(
+            993702,
+            vec![
+                step(18, [60000, 0, 0, 0]),
+                step(88, [0; 4]),
+                step(4, [147, 1, 1, 0]),
+            ],
+        );
+
+        let mut jump = step(0, [0; 4]);
+        jump.ints[0] = 5939;
+        let mut movement = step(3, [0, 1762, 0, 2]);
+        movement.position = [4582.28, -216.298, 300.374, 0.0];
+        let mut visual = step(15, [16510, 0, 0, 0]);
+        visual.delay = 4;
+        visual.flags = TARGET_SELF;
+        let mut change = step(27, [10042, 0, 0, 0]);
+        change.delay = 4;
+        let mut emote = step(0, [0; 4]);
+        emote.delay = 5;
+        emote.target = 9;
+        emote.ints[0] = 5940;
+        let mut follow = step(88, [1, 0, 0, 0]);
+        follow.delay = 5;
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(993701, vec![jump, movement, visual, change, emote, follow])]),
+        );
+
+        let entries = HashSet::from([9937, 10042]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan.definition_rows[0]
+            .contains("set-react-state:passive+command-state:stay+start-script:993701"));
+        assert!(plan.definition_rows[0].contains("993702,ooc-los:any:20"));
+        assert!(plan.definition_rows[0]
+            .contains("condition.9996,force-despawn:60000+command-state:stay+npc-flags:1:add"));
+        let relay = &plan.relay_definition_rows[0];
+        assert!(relay.contains("4000,0,7,source>optional-selected,update-creature-template:10042"));
+        assert!(relay.contains("5000,0,9,source>source-owner,talk:5940"));
+        assert!(relay
+            .contains("5000,0,11,source>optional-selected,creature-control:command-state:follow"));
     }
 
     #[test]

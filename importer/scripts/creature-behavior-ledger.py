@@ -15,7 +15,7 @@ CATEGORIES = {
     'flee or help': {'flee', 'help'},
     'despawn or emote': {'force-despawn', 'despawn-source', 'emote', 'random-emote', 'set-stand-state', 'force-death'},
     'quest credit': {'quest-event', 'script-quest-event', 'kill-credit'},
-    'movement or combat controls': {'ranged-mode', 'combat-movement', 'auto-attack', 'melee', 'attack-start', 'evade', 'follow-movement', 'immobilized', 'walking', 'idle', 'patrol-paused', 'lethal-floor', 'zone-combat', 'zone-combat-refresh', 'move-point', 'move-dynamic', 'pause-waypoints', 'set-run', 'set-movement'},
+    'movement or combat controls': {'command-state', 'ranged-mode', 'combat-movement', 'auto-attack', 'melee', 'attack-start', 'evade', 'follow-movement', 'immobilized', 'walking', 'idle', 'patrol-paused', 'lethal-floor', 'zone-combat', 'zone-combat-refresh', 'move-point', 'move-dynamic', 'pause-waypoints', 'set-run', 'set-movement'},
     'presentation or state': {'faction', 'display-template', 'unit-flags', 'npc-flags', 'sheath', 'facing', 'creature-mount', 'virtual-main-hand', 'posture', 'mana', 'remove-aura', 'set-active', 'set-facing', 'modify-npc-flags', 'activate-object', 'face-orientation', 'set-faction', 'modify-unit-flags', 'set-gossip-menu', 'despawn-gameobject', 'set-equipment', 'update-creature-template', 'set-world-state'},
     'encounter or AI notification': {'notify-encounter', 'throw-ai-event', 'send-ai-event'},
     'threat': {'threat-selected', 'threat-all'},

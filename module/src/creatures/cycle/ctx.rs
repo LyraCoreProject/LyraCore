@@ -30,10 +30,10 @@ use crate::creatures::TickScope;
 use crate::threat::ThreatEntry;
 use crate::world::{MoveClock, Position};
 use crate::{
-    game_aura, game_creature_cast, game_creature_spawn, game_creature_spell, game_creature_spline,
-    game_creature_template, game_creature_waypoint, game_melee_attack, game_spell,
-    game_spell_effect, game_threat, game_world_entity, CreatureSpellListSlot, MeleeAttack,
-    WorldEntity,
+    game_aura, game_creature_ai_state, game_creature_cast, game_creature_spawn,
+    game_creature_spell, game_creature_spline, game_creature_template, game_creature_waypoint,
+    game_melee_attack, game_spell, game_spell_effect, game_threat, game_world_entity,
+    CreatureSpellListSlot, MeleeAttack, WorldEntity,
 };
 
 // Path-search nodes for one chase search and for all of one tick's chase searches.
@@ -1959,11 +1959,21 @@ impl PetSink for CtxWorld<'_> {
                     })
                     .filter(|target| pet::may_attack(self.ctx, p.owner_guid, p.guid, *target));
                 let (command, react, attack_target) = if guardian {
-                    (
-                        PetOrder::Follow,
-                        PetReact::Aggressive,
-                        own_victim.unwrap_or(0),
-                    )
+                    let state = self
+                        .ctx
+                        .db
+                        .game_creature_ai_state()
+                        .creature_guid()
+                        .find(p.guid);
+                    let react = state
+                        .as_ref()
+                        .map_or(pet::REACT_AGGRESSIVE, |row| row.react_state);
+                    let movement = if state.is_some_and(|row| row.guardian_stay) {
+                        PetOrder::Stay(pet_at)
+                    } else {
+                        PetOrder::Follow
+                    };
+                    (movement, PetReact::of(react), own_victim.unwrap_or(0))
                 } else {
                     let row = pet::current_orders(self.ctx, p.owner_guid);
                     let movement = if row.command == pet::CMD_STAY {

@@ -191,6 +191,37 @@ fn profile_actions_reach_their_named_world_owners() {
 }
 
 #[test]
+fn a_script_orders_only_its_own_guardian_to_stay_then_follow() {
+    use crate::creatures::pet::ScriptPetCommand;
+    let mut scenario = Scenario::new(1_000_000)
+        .player(TARGET, point(0.0))
+        .pet(CREATURE, TARGET, point(20.0))
+        .entry(CREATURE, ENTRY)
+        .pet(ALLY, TARGET, point(20.0));
+    for (id, state, expected) in [
+        (1, ScriptPetCommand::Stay, PetOrder::Stay(point(20.0))),
+        (2, ScriptPetCommand::Follow, PetOrder::Follow),
+    ] {
+        scenario.replace_eventai_definition(definition(
+            EventAiSubject::Entry(ENTRY),
+            id,
+            InstructionSelection::All,
+            vec![CreatureInstruction::SetCommandState(state)],
+        ));
+        dispatch(&mut scenario, CREATURE);
+        let pets = scenario.pets(&catch_all(), &[CREATURE, ALLY]);
+        assert_eq!(pets[0].command, expected);
+        assert_eq!(pets[1].command, PetOrder::Follow);
+        let tick = scenario.tick(true, catch_all());
+        pet_behavior(&mut scenario, &tick, &[CREATURE]);
+        assert_eq!(
+            scenario.effects().len(),
+            usize::from(expected == PetOrder::Follow)
+        );
+    }
+}
+
+#[test]
 fn guardian_removal_reaps_a_spell_pet_and_leaves_an_eventai_summon() {
     const GUARDIAN_GUID: u64 = 8_404;
     let spawn = |entry| {

@@ -522,10 +522,10 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 9 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 88 (SCRIPT_COMMAND_SET_COMMAND_STATE) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 11 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers support command 88 Stay and Follow. Attack and Dismiss remain unsupported. Common Kitten’s script can order a guardian, but the guardian spell importer excludes its summon spells 15647 and 16502."
+path = "module/src/creatures/pet.rs"
+symbol = "script_command"
+evidence = "World Source 46417908, patch 10. Eight creature_ai_scripts rows use Stay. generic_scripts has Stay in 4 and Follow in 866802 and 993701. Common Kitten 993701 stays on spawn, changes entry at four seconds, then addresses its owner and follows at five seconds. See vmangos d9173eca Map::ScriptCommand_SetCommandState and Unit::HandlePetCommand, importer/src/vmangos_spell.rs npc_guardian_entry and the Common Kitten compiler test."
 
 [[known_gaps]]
 description = "Script command 89 (SCRIPT_COMMAND_PLAY_CUSTOM_ANIM) is refused by both the EventAI and delayed script compilers."

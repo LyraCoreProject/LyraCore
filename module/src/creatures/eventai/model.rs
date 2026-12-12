@@ -741,6 +741,7 @@ pub enum CreatureInstruction {
     PlaySound(PlaySoundInstruction),
     DistanceFromTarget(DistancingInstruction),
     TurnTo(TurnTo),
+    SetCommandState(crate::creatures::pet::ScriptPetCommand),
 }
 
 /// One turn (command 35), independent of the persistent facing intent.
