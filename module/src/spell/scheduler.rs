@@ -401,6 +401,31 @@ fn channel_aims_an_aura_away(ctx: &ReducerContext, spell_id: u32) -> bool {
         })
 }
 
+fn tick_happiness(ctx: &ReducerContext, aura: &Aura, target: &WorldEntity) -> bool {
+    // Aura::PeriodicTick checks school immunity again before every gain.
+    if ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(aura.caster_guid)
+        .is_some()
+    {
+        let spell = ctx.db.game_spell().spell_id().find(aura.spell_id);
+        if spell
+            .is_some_and(|spell| school_refuses_spell(ctx, aura.caster_guid, target, &spell, false))
+        {
+            crate::native::combat::spell_or_damage_immune(
+                ctx,
+                aura.caster_guid,
+                target.guid,
+                aura.spell_id,
+            );
+            return false;
+        }
+    }
+    crate::creatures::pet_care::modify_happiness(ctx, target.guid, aura.amount.max(0))
+}
+
 /// The log kind of a heal or energize tick, by whether it restores a percent of the maximum.
 fn periodic_log_kind(aura: &Aura) -> SpellCastEventKind {
     if aura.eff_p1 == PERIODIC_PERCENT_OF_MAX {
@@ -811,32 +836,44 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 );
             }
             A_PERIODIC_ENERGIZE => {
-                let Some(pool) = target.energized_pool(a.eff_p0_kind, a.eff_p0) else {
-                    continue;
+                use lyracore_shared::{
+                    packing::power_type::HAPPINESS, spell::taxonomy::P_POWER_TYPE,
                 };
-                let batch = if pool.power_type == target.power_type() {
-                    &mut pending_power
-                } else {
-                    &mut pending_reserve_power
-                };
-                // vmangos `Aura::PeriodicTick`: SPELL_AURA_OBS_MOD_MANA restores a percent of the
-                // unit's maximum mana.
-                let amount = if a.eff_p1 == PERIODIC_PERCENT_OF_MAX {
-                    bonuses::round_damage(
-                        ctx,
-                        a.target_guid,
-                        pool.max as f32 * a.amount.max(0) as f32 / 100.0,
-                    )
-                } else {
-                    a.amount
-                };
-                let cur = batch.get(&a.target_guid).copied().unwrap_or(pool.current);
-                batch.insert(a.target_guid, energized_value(cur, pool.max, amount));
+                let (power_type, amount) =
+                    if (a.eff_p0_kind, a.eff_p0) == (P_POWER_TYPE, i32::from(HAPPINESS)) {
+                        if dying.contains_key(&a.target_guid) || !tick_happiness(ctx, a, &target) {
+                            continue;
+                        }
+                        (HAPPINESS, a.amount)
+                    } else {
+                        let Some(pool) = target.energized_pool(a.eff_p0_kind, a.eff_p0) else {
+                            continue;
+                        };
+                        let batch = if pool.power_type == target.power_type() {
+                            &mut pending_power
+                        } else {
+                            &mut pending_reserve_power
+                        };
+                        // vmangos `Aura::PeriodicTick`: SPELL_AURA_OBS_MOD_MANA restores a percent of the
+                        // unit's maximum mana.
+                        let amount = if a.eff_p1 == PERIODIC_PERCENT_OF_MAX {
+                            bonuses::round_damage(
+                                ctx,
+                                a.target_guid,
+                                pool.max as f32 * a.amount.max(0) as f32 / 100.0,
+                            )
+                        } else {
+                            a.amount
+                        };
+                        let cur = batch.get(&a.target_guid).copied().unwrap_or(pool.current);
+                        batch.insert(a.target_guid, energized_value(cur, pool.max, amount));
+                        (pool.power_type, amount)
+                    };
                 crate::SpellCastEvent::insert(
                     ctx,
                     SpellCastEvent {
                         energized: amount.max(0) as u32,
-                        power_type: pool.power_type,
+                        power_type,
                         ..SpellCastEvent::tick_log(
                             ctx,
                             a.caster_guid,

@@ -195,6 +195,86 @@ fn hunter(name: &str) -> Standalone {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn feed_pet_consumes_one_item_and_only_aura_ticks_raise_happiness_before_loyalty() {
+    use lyracore_package_delta::fixture_ids::{EATING_SPELL, FIXTURE_JERKY};
+    use lyracore_shared::packing::power_type::HAPPINESS;
+    use lyracore_shared::spell::taxonomy::{
+        A_PERIODIC_ENERGIZE, E_FEED_PET, P_POWER_TYPE, T_CASTER_PET,
+    };
+
+    let shard = hunter("hunter-pet-feeding");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    shard.assert_sql("UPDATE game_hunter_pet SET happiness = 610000 WHERE owner_guid = 1");
+    rewrite_tame(&shard, E_FEED_PET, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET trigger_spell = {EATING_SPELL} WHERE spell_id = {TAME}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET duration_ms = 2000 WHERE spell_id = {EATING_SPELL}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET kind = {A_PERIODIC_ENERGIZE}, target = {T_CASTER_PET}, \
+         period_ms = 1000, p0_kind = {P_POWER_TYPE}, p0 = {HAPPINESS} WHERE spell_id = {EATING_SPELL}"
+    ));
+    shard.assert_call(
+        "debug_grant_item",
+        &[HUNTER, &FIXTURE_JERKY.to_string(), "2"],
+    );
+    let food_query = format!(
+        "SELECT slot, stack_count FROM game_item_instance WHERE owner_guid = 1 AND entry = {FIXTURE_JERKY}"
+    );
+    let slot = shard.query_rows(&food_query)[0]["slot"].clone();
+    let feed = || shard.assert_call("gw_cast_item_target", &[&actor(HUNTER), TAME, &slot]);
+    feed();
+    assert_eq!(shard.query_rows(&food_query)[0]["stack_count"], "1");
+    assert_eq!(pet_happiness(&shard), 610_000);
+    for expected in [645_000, 680_000, 680_000] {
+        shard.assert_call("debug_advance_roll_batch", &["20"]);
+        assert_eq!(pet_happiness(&shard), expected);
+        let protocol =
+            shard.query_rows("SELECT happiness FROM game_hunter_pet_protocol WHERE owner_guid = 1");
+        assert_eq!(number::<u32>(&protocol[0], "happiness"), expected);
+    }
+    // At 12 seconds the pet is still happy after one 7.5-second loss.
+    shard.assert_call("debug_advance_roll_batch", &["180"]);
+    assert_eq!(pet_happiness(&shard), 671_250);
+    let saved =
+        shard.query_rows("SELECT loyalty_progress FROM game_hunter_pet WHERE owner_guid = 1");
+    assert_eq!(saved[0]["loyalty_progress"], "1020");
+
+    shard.assert_sql("UPDATE game_hunter_pet SET happiness = 1040000 WHERE owner_guid = 1");
+    feed();
+    assert!(shard.query_rows(&food_query).is_empty());
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert_eq!(pet_happiness(&shard), 1_050_000);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_unhappy_rebellious_pet_stays_at_zero_and_leaves_on_the_next_loss() {
+    let shard = hunter("hunter-pet-loyalty-loss");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    shard.assert_sql("UPDATE game_hunter_pet SET loyalty_progress = 20 WHERE owner_guid = 1");
+    shard.assert_call("debug_advance_roll_batch", &["240"]);
+    let saved =
+        shard.query_rows("SELECT loyalty_progress FROM game_hunter_pet WHERE owner_guid = 1");
+    assert_eq!(saved[0]["loyalty_progress"], "0");
+    assert!(live_pet(&shard).is_some());
+    shard.assert_call("debug_advance_roll_batch", &["240"]);
+    assert!(live_pet(&shard).is_none());
+    for table in ["game_hunter_pet", "game_hunter_pet_protocol"] {
+        assert!(shard
+            .query_rows(&format!("SELECT pet_id FROM {table} WHERE owner_guid = 1"))
+            .is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn tame_and_dismiss_keep_one_durable_identity_and_a_second_tame_is_refused() {
     let shard = hunter("hunter-pet-lifetime");
     let wild = wild_boar(&shard, HUNTER);
