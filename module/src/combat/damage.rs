@@ -161,6 +161,7 @@ pub(crate) enum HitSource {
     Spell,
     Triggered,
     DamageShield,
+    SplitDamage,
 }
 
 impl HitSource {
@@ -371,12 +372,21 @@ pub(crate) fn fold_incoming_damage(
     target_guid: u64,
     rolled: u32,
     school_mask: u8,
+    spell_id: u32,
 ) -> (u32, u32) {
     let entities = ctx.db.game_world_entity();
     let outgoing_pct =
         crate::modifiers::combat_field_bonus(ctx, attacker_guid, crate::spell::COMBAT_DMG_DONE);
     let incoming = crate::spell::apply_damage_pct(rolled, outgoing_pct);
-    let dealt = crate::spell::absorb_incoming(ctx, target_guid, incoming, school_mask);
+    let dealt = crate::spell::absorb_incoming(
+        ctx,
+        attacker_guid,
+        target_guid,
+        incoming,
+        school_mask,
+        spell_id,
+        |guid| entities.guid().find(guid),
+    );
     let dealt = landed_amount(entities.guid().find(target_guid).as_ref(), dealt);
     (dealt, incoming - dealt)
 }
@@ -415,6 +425,51 @@ fn reward_taken_rage(
     }
 }
 
+// The original attacker deals the share as DOT damage, without another outgoing bonus,
+// hostility check or proc event. The log reports only absorbs from DealDamageMods.
+pub(crate) fn land_split_damage(
+    ctx: &ReducerContext,
+    attacker_guid: u64,
+    caster: &WorldEntity,
+    spell_id: u32,
+    school_mask: u8,
+    amount: u32,
+    absorbed: u32,
+) {
+    let prevented = caster.is_flying() || returning_home(ctx, caster.guid);
+    let dealt = if prevented { 0 } else { amount };
+    let (map_id, instance_id, grid_x, grid_y) = crate::helpers::grid_of(ctx, attacker_guid);
+    crate::SpellImpactEvent::insert(
+        ctx,
+        crate::SpellImpactEvent {
+            id: 0,
+            caster_guid: attacker_guid,
+            target_guid: caster.guid,
+            spell_id,
+            created_at: crate::time::now(ctx),
+            damage: dealt,
+            school: crate::spell::school_index(school_mask),
+            is_crit: false,
+            resisted: 0,
+            absorbed: amount - dealt,
+            map_id,
+            instance_id,
+            grid_x,
+            grid_y,
+            blocked: 0,
+        },
+    );
+    let mut damage = final_damage(ctx, caster.guid, landed_amount(Some(caster), dealt));
+    damage.absorbed = absorbed;
+    apply_hit(
+        ctx,
+        attacker_guid,
+        caster.guid,
+        damage,
+        Hit::spell(HitSource::SplitDamage, spell_id, false),
+    );
+}
+
 pub(crate) fn apply_hit(
     ctx: &ReducerContext,
     attacker_guid: u64,
@@ -437,8 +492,9 @@ pub(crate) fn apply_hit(
     let dmg = damage.amount;
     let weapon = hit.source.is_weapon();
     let attacker = entities.guid().find(attacker_guid);
-    // vmangos TriggerDamageShields checks no hostility, so shield damage lands after a Duel ends.
-    if hit.source != HitSource::DamageShield
+    // vmangos transfers damage and retaliates without another hostility check.
+    let indirect = matches!(hit.source, HitSource::DamageShield | HitSource::SplitDamage);
+    if !indirect
         && attacker
             .as_ref()
             .is_some_and(|attacker| !crate::combat::may_harm(ctx, attacker, &target))
@@ -446,7 +502,7 @@ pub(crate) fn apply_hit(
         return miss;
     }
     // vmangos Unit::DealDamage flags even a fully absorbed hit; a weapon flags at its swing.
-    if hit.source != HitSource::DamageShield && !weapon {
+    if !indirect && !weapon {
         if let Some(attacker) = &attacker {
             crate::pvp::harmed(ctx, attacker, &target);
         }
@@ -541,7 +597,6 @@ pub(crate) fn apply_hit(
             duel_completed: true,
         };
     }
-    let shield = matches!(hit.source, HitSource::DamageShield);
     if result == DamageResult::Dies {
         if target_is_player {
             super::death::kill_player_by_hit(ctx, target_guid, attacker_guid, hit.spell_id);
@@ -601,7 +656,7 @@ pub(crate) fn apply_hit(
             attacker_guid,
             crate::threat::threat_from_damage(ctx, hit.spell_id, dmg),
         );
-        if !weapon && !shield {
+        if !weapon && !indirect {
             crate::spell::arm_spell_retaliation(ctx, attacker_guid, target_guid);
         }
     }
@@ -644,9 +699,16 @@ pub(crate) fn resolve_damage(
     target_guid: u64,
     rolled: u32,
     school_mask: u8,
+    spell_id: u32,
 ) -> ResolvedDamage {
-    let (dealt, absorbed) =
-        fold_incoming_damage(ctx, attacker_guid, target_guid, rolled, school_mask);
+    let (dealt, absorbed) = fold_incoming_damage(
+        ctx,
+        attacker_guid,
+        target_guid,
+        rolled,
+        school_mask,
+        spell_id,
+    );
     ResolvedDamage {
         damage: FinalDamage {
             absorbed,
@@ -669,9 +731,16 @@ impl FrozenDamage {
         target_guid: u64,
         rolled: u32,
         school_mask: u8,
+        spell_id: u32,
     ) -> Self {
-        let (amount, absorbed) =
-            fold_incoming_damage(ctx, attacker_guid, target_guid, rolled, school_mask);
+        let (amount, absorbed) = fold_incoming_damage(
+            ctx,
+            attacker_guid,
+            target_guid,
+            rolled,
+            school_mask,
+            spell_id,
+        );
         Self { amount, absorbed }
     }
 
@@ -734,6 +803,7 @@ pub(crate) fn deal_damage(
         target_guid,
         basis.max(0) as u32,
         school_mask,
+        hit.spell_id,
     );
     if resolved.amount() == 0 && !resolved.damage.lethal_prevented {
         if resolved.absorbed() > 0 {
@@ -901,6 +971,7 @@ const SPELL_ATTR_EX3_TREAT_AS_PERIODIC: u32 = 0x0200_0000;
 // An Aura tick, or a spell vmangos DealSpellDamage deals as DOT, keeps stealth.
 fn is_periodic(ctx: &ReducerContext, hit: Hit) -> bool {
     hit.periodic
+        || hit.source == HitSource::SplitDamage
         || (hit.spell_id != 0
             && ctx
                 .db

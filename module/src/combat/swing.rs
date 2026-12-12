@@ -189,6 +189,7 @@ fn resolve_offhand_swing(
         target_guid,
         rolled,
         SCHOOL_MASK_PHYSICAL,
+        0,
     );
     let killing_blow = is_killing_blow(ctx, attacker_guid, target, damage.amount());
 
@@ -893,7 +894,14 @@ fn fire_melee_swing(
 
     crate::spell::end_stealth_of_attacker(ctx, attacker_guid);
 
-    let damage = resolve_damage(ctx, attacker_guid, target_guid, rolled, dealt_mask);
+    let damage = resolve_damage(
+        ctx,
+        attacker_guid,
+        target_guid,
+        rolled,
+        dealt_mask,
+        if swing_is_spell { queued_spell } else { 0 },
+    );
     let (projected_swing, projected_seal) = split_damage_projection(damage.amount(), seal_portion);
 
     // vmangos reports a queued strike before the damage lands, so a killing blow follows it.
@@ -1112,6 +1120,7 @@ fn land_chained_strike(
         target_guid,
         unit.rolled,
         strike.school_mask(),
+        strike.spell_id,
     );
     SpellCastEvent::insert(
         ctx,
@@ -1329,6 +1338,7 @@ fn fire_ranged_shot(
         target_guid,
         roll.damage,
         ranged_damage_school_mask(ctx, attacker_guid, ranged_spell_id),
+        ranged_spell_id,
     );
 
     let speed_yps = ctx
@@ -1404,6 +1414,7 @@ pub(crate) fn launch_ranged_strike(
         target.guid,
         rolled,
         crate::spell::damage_school_mask(spell.school_mask),
+        spell.spell_id,
     );
     let distance = crate::world::position(ctx, attacker)
         .dist_sq(&crate::world::position(ctx, target))

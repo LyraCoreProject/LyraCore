@@ -1124,6 +1124,83 @@ fn a_bandage_leaves_recently_bandaged_and_the_next_bandage_is_refused() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sacrifice_splits_each_hit_after_shields_and_stops_at_a_mutual_blessing() {
+    use lyracore_shared::spell::taxonomy::A_SPLIT_DAMAGE_FLAT;
+
+    const SACRIFICE: u32 = 5_091_153;
+    let mut shard = Standalone::start("aura-sacrifice");
+    let wolf = stage(&mut shard);
+    let ally = spawn_ally(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = {PLAYER_HEALTH}, max_health = {PLAYER_HEALTH} WHERE guid = {ally}"
+    ));
+    for (spell_id, kind, amount) in [
+        (SACRIFICE, A_SPLIT_DAMAGE_FLAT, 10),
+        (POWER_WORD_SHIELD, A_ABSORB, 6),
+    ] {
+        aura_spell(
+            &shard,
+            Charged {
+                spell_id,
+                school_mask: HOLY,
+                target: T_TARGET_ALLY,
+                proc_flags: 0,
+                charges: 0,
+            },
+            &[(kind, amount, i32::from(PHYSICAL), P_SCHOOL_MASK)],
+        );
+        set_spell(&shard, spell_id, "is_negative = false");
+    }
+    let hit = |amount: u32| {
+        shard.assert_call(
+            "debug_apply_damage",
+            &["1", &amount.to_string(), &wolf.to_string()],
+        )
+    };
+    cast_by(&shard, ally, SACRIFICE, PLAYER);
+    cast(&shard, POWER_WORD_SHIELD, PLAYER);
+    cast(&shard, POWER_WORD_SHIELD, ally);
+
+    // The first shield leaves eight to transfer. The second takes six of those.
+    let events = subscribe_with_fence(&shard, &["SELECT * FROM game_spell_impact_event_live"]);
+    hit(14);
+    fence_subscription(&shard, &events);
+    let logs = event_rows(&events, "game_spell_impact_event_live");
+    let log = logs
+        .iter()
+        .find(|row| row["spell_id"] == SACRIFICE.to_string())
+        .unwrap();
+    assert_eq!(log["caster_guid"], wolf.to_string());
+    assert_eq!(log["target_guid"], ally.to_string());
+    assert_eq!(log["damage"], "2");
+    assert_eq!(health(&shard, PLAYER), PLAYER_HEALTH);
+    assert_eq!(health(&shard, ally), PLAYER_HEALTH - 2);
+
+    cast(&shard, SACRIFICE, ally);
+    cast(&shard, POWER_WORD_SHIELD, ally);
+    hit(15);
+    assert_eq!(health(&shard, PLAYER), PLAYER_HEALTH - 5);
+    assert_eq!(health(&shard, ally), PLAYER_HEALTH - 12);
+
+    bolt(
+        &shard,
+        FIRE_BOLT,
+        FIRE,
+        CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT,
+    );
+    cast_by(&shard, wolf, FIRE_BOLT, PLAYER);
+    assert_eq!(health(&shard, PLAYER), PLAYER_HEALTH - 10);
+    assert_eq!(health(&shard, ally), PLAYER_HEALTH - 12);
+
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {ally}"
+    ));
+    hit(7);
+    assert_eq!(health(&shard, PLAYER), PLAYER_HEALTH - 17);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn power_word_shield_leaves_weakened_soul_and_the_next_shield_is_refused_on_self_and_ally() {
     let mut standalone = Standalone::start("aura-charges-weakened-soul");
     stage(&mut standalone);

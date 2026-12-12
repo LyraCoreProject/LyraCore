@@ -131,6 +131,7 @@ pub fn debug_apply_lethal_damage_floor_fixture(
         target_guid,
         rolled,
         crate::spell::SCHOOL_MASK_PHYSICAL,
+        0,
     )
     .land(
         ctx,

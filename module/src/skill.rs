@@ -443,6 +443,7 @@ pub(crate) fn gain_weapon_skill(
         HitSource::MeleeSpell
         | HitSource::Spell
         | HitSource::Triggered
+        | HitSource::SplitDamage
         | HitSource::DamageShield => None,
     };
     let Some(line) = line else {

@@ -638,9 +638,30 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 let target = entities.guid().find(a.target_guid).unwrap_or(target);
                 let left = crate::spell::absorb_incoming(
                     ctx,
+                    caster.guid,
                     a.target_guid,
                     incoming,
                     crate::spell::damage_school_mask(school),
+                    a.spell_id,
+                    |guid| {
+                        // The share lands immediately. Earlier ticks on its recipient must
+                        // reach the row first, or the batch would overwrite the transfer.
+                        if dying.contains_key(&guid) {
+                            return None;
+                        }
+                        flush_pending_power(
+                            ctx,
+                            guid,
+                            &mut pending_power,
+                            &mut pending_reserve_power,
+                        );
+                        let mut recipient = entities.guid().find(guid)?;
+                        if let Some(health) = pending.remove(&guid) {
+                            recipient.health = health;
+                            return Some(recipient.update(ctx));
+                        }
+                        Some(recipient)
+                    },
                 );
                 let absorbed = incoming - left;
                 let amount = if target.godmode { 0 } else { left };

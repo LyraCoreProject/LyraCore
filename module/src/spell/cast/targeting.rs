@@ -1781,6 +1781,7 @@ pub(crate) fn apply_effect(
         | EffectKind::AuraModHealingTaken
         | EffectKind::AuraModPowerCostFlat
         | EffectKind::AuraModPowerCostPct
+        | EffectKind::AuraSplitDamageFlat
         | EffectKind::AuraInert
         | EffectKind::AuraModSkill
         | EffectKind::AuraModHealing

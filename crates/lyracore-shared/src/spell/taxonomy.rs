@@ -124,6 +124,8 @@ effect_kinds! {
     A_MOD_POWER_COST_FLAT => AuraModPowerCostFlat = 0xD8,
     // p0 is a school mask; the amount is the percent it adds to that spell's cost, applied last.
     A_MOD_POWER_COST_PCT => AuraModPowerCostPct = 0xD9,
+    // p0 selects the schools whose damage the caster shares on each hit.
+    A_SPLIT_DAMAGE_FLAT => AuraSplitDamageFlat = 0xE3,
     E_SUMMON_GUARDIANS => SummonGuardians = 0x27,
     E_ADD_EXTRA_ATTACKS => AddExtraAttacks = 0x28,
     // Effect points are the duration in seconds; p0 is the enchantment id.
@@ -407,6 +409,7 @@ mod tests {
         assert_eq!(A_FORM_ENTRY_CHANCE, 0xD7);
         assert_eq!(A_MOD_POWER_COST_FLAT, 0xD8);
         assert_eq!(A_MOD_POWER_COST_PCT, 0xD9);
+        assert_eq!(A_SPLIT_DAMAGE_FLAT, 0xE3);
         for k in [
             E_DAMAGE, E_HEAL, E_ENERGIZE, E_DISPEL, E_TRIGGER, E_SCRIPTED,
         ] {
