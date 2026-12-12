@@ -1,7 +1,7 @@
 schema_version = 1
 id = "duel_response"
 system = "combat"
-scope = "Only the challenged Character can start or restart the countdown before combat. Either participant can cancel their current Duel regardless of the GUID in the reply. Cancelling during combat forfeits the Duel."
+scope = "Only the challenged Character can start or restart the countdown before combat. Either participant can cancel their current Duel regardless of the GUID in the reply. Cancelling during combat forfeits the Duel. A new challenge to a free opponent replaces the old Duel. From the request onward each participant has ten seconds to return after leaving the flag boundary or disembarking from the original transport."
 requests = ["0x016C", "0x016D"]
 replies = []
 dependencies = []
@@ -15,13 +15,7 @@ deliberate_deviations = [
 prerequisites = []
 
 [[known_gaps]]
-description = "The end of a Duel sends no SMSG_GAMEOBJECT_DESPAWN_ANIM for the Duel flag."
-path = "module/src/native/duel.rs"
-symbol = "participant"
-evidence = "Scenario duel_response, steps decline and forfeit. vmangos d9173eca src/game/Objects/Player.cpp:6754-6755 (RemoveGameObject with the animation). No sender exists in module/src."
-
-[[known_gaps]]
-description = "The Duel flag's create block lacks CREATED_BY, FACTION and LEVEL, sends its rotation as a separate values update, and takes its height as the average of the two duelists instead of the caster's."
+description = "The Duel flag's create block lacks CREATED_BY, FACTION and LEVEL and sends its rotation as a separate values update."
 path = "crates/lyracore-protocol/src/codec/gameobject.rs"
 symbol = "build_gameobject_create_object"
 evidence = "Scenario duel_response, step challenge (update fields 6, 20 and 22 of the flag). vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDuel."
@@ -32,11 +26,40 @@ path = "module/src/native/duel.rs"
 symbol = "participant"
 evidence = "Scenario duel_response, step accept (field 188). vmangos d9173eca src/game/Objects/Player.cpp:17248-17263 (UpdateDuelFlag)."
 
-[[known_gaps]]
-description = "Ending a Duel that never started writes PLAYER_DUEL_TEAM 0. vmangos sends no team field there, because the value did not change."
-path = "module/src/native/duel.rs"
-symbol = "participant"
-evidence = "Scenario duel_response, step decline. vmangos d9173eca src/game/Objects/Player.cpp:6815."
+[[tests]]
+path = "module/src/duel.rs"
+function = "a_challenge_requires_the_same_transport_before_checking_the_target_duel"
+rung = "unit"
+
+[[tests]]
+path = "module/src/duel.rs"
+function = "duel_boundary_uses_both_radii_and_a_shorter_return_distance"
+rung = "unit"
+
+[[tests]]
+path = "module/src/duel.rs"
+function = "fleeing_uses_whole_seconds_from_the_first_warning"
+rung = "unit"
+
+[[tests]]
+path = "module/src/duel.rs"
+function = "returning_clears_one_deadline_and_a_second_exit_starts_a_new_one"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/pvp.rs"
+function = "a_duel_challenge_refuses_with_the_vmangos_cast_result"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/duel_killing_blow.rs"
+function = "an_unanswered_challenge_warns_and_ends_in_flight_after_ten_seconds"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/duel_killing_blow.rs"
+function = "a_countdown_on_a_transport_warns_on_disembarking_and_clears_on_reboarding"
+rung = "durable_module"
 
 [[tests]]
 path = "module/src/duel.rs"
@@ -102,12 +125,6 @@ symbol = "WorldSession::HandleDuelAcceptedOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "A duelist goes out of bounds beyond 50 yards and returns at the same boundary. vmangos uses 75 yards to leave and 70 yards to return."
-path = "module/src/duel.rs"
-symbol = "outside_duel_boundary_at"
-evidence = "LyraCore 867dc2487 duel.rs:32,490-500 compares both transitions with DUEL_BOUNDARY_YARDS. vmangos d9173eca Player.cpp:6672-6715 selects the distance from the previous out-of-bounds state."
-
-[[known_gaps]]
 description = "The Duel flag's GUID high word and the high word of PLAYER_DUEL_ARBITER are 0xF1102000 in the duel fixture. vmangos sends 0xF1100054 for flag entry 21680."
 path = "module/src/duel.rs"
 symbol = "duel_flag_guid"
@@ -118,33 +135,3 @@ description = "On forfeit, both duelists receive an extra SMSG_SPELL_START for B
 path = "module/src/native/spell.rs"
 symbol = "launch_messages"
 evidence = "Observed on the modified branch at 20676413a1. LyraCore 867dc2487 duel.rs:604-615 triggers Beg on the loser. native/spell.rs:421-455 sends START and codec/combat.rs:293-317 omits self targets. vmangos d9173eca DuelHandler.cpp:50-68 and Spell.cpp:3481-3489. See forfeit in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/duel_response.toml"
-
-[[known_gaps]]
-description = "A Character on a transport can challenge one standing ashore. vmangos refuses a Duel across different transports with SPELL_FAILED_NOT_ON_TRANSPORT."
-path = "module/src/duel.rs"
-symbol = "request_verdict"
-evidence = "LyraCore 9b976670f duel.rs:193-228 checks map and Instance but no transport. vmangos d9173eca src/game/Spells/Spell.cpp:6187-6202 compares GetTransport() before checking the target’s Duel."
-
-[[known_gaps]]
-description = "A Duel begun aboard a transport measures distance from the original flag position. vmangos keeps a duelist in bounds while aboard that transport and starts the grace period on disembarking, even beside the flag."
-path = "module/src/duel.rs"
-symbol = "outside_duel_boundary"
-evidence = "LyraCore 9b976670f duel.rs:490-500 compares world coordinates. vmangos d9173eca src/game/Spells/SpellEffects.cpp:4751-4755 saves transportGuid and Objects/Player.cpp:6685-6698 checks it instead of distance."
-
-[[known_gaps]]
-description = "Walking away from an unanswered challenge gives no boundary warning. vmangos checks distance before acceptance too and awards the opponent a win after ten seconds out of bounds."
-path = "module/src/duel.rs"
-symbol = "tick_duels"
-evidence = "LyraCore 9b976670f duel.rs:762-780 skips boundary checks until ACTIVE. vmangos d9173eca src/game/Objects/Player.cpp:1138-1140,6672-6716 checks any unfinished Duel and calls DuelComplete(DUEL_FLED)."
-
-[[known_gaps]]
-description = "A Character with a pending challenge silently fails to challenge a different free opponent. vmangos interrupts the first challenge and proceeds with the new one."
-path = "module/src/duel.rs"
-symbol = "challenge_verdict"
-evidence = "LyraCore 9b976670f duel.rs:231-250,132-144 maps InitiatorBusy to no reply. vmangos d9173eca src/game/Spells/SpellEffects.cpp:4658-4669,4731-4736 interrupts the pending Duel and sends the next request."
-
-[[known_gaps]]
-description = "Spectators near the Duel flag receive SMSG_DUEL_WINNER even when they cannot see the loser. vmangos sends it to spectators who can see the loser."
-path = "module/src/native/duel.rs"
-symbol = "event"
-evidence = "LyraCore 9b976670f native/duel.rs:37-54 selects cells around the flag via aoi.rs:326-338. vmangos d9173eca src/game/Objects/Player.cpp:6744-6750 broadcasts from the loser and Objects/Object.cpp:2246-2252,2300-2309 checks the sender’s visibility."

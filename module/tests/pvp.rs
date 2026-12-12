@@ -793,6 +793,12 @@ fn a_duel_challenge_refuses_with_the_vmangos_cast_result() {
     shard.assert_sql("UPDATE game_area SET flags = 376 WHERE id = 1519");
     challenge(&mut connection, rival).expect("AREA_FLAG_DUEL allows the Duel");
     assert_eq!(duels(&shard), 1);
+    challenge(&mut connection, third).expect("a free opponent replaces the pending challenge");
+    let pending = shard.query_rows("SELECT initiator_guid, challenged_guid, state FROM game_duel");
+    assert_eq!(pending.len(), 1);
+    assert_eq!(number::<u64>(&pending[0], "initiator_guid"), challenger);
+    assert_eq!(number::<u64>(&pending[0], "challenged_guid"), third);
+    assert_eq!(number::<u8>(&pending[0], "state"), REQUESTED);
 }
 
 #[test]

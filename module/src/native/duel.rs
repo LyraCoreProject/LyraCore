@@ -5,7 +5,7 @@ use lyracore_protocol::{
         vanilla::{
             opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
             DuelWinnerReason, SMSG_DUEL_COMPLETE, SMSG_DUEL_COUNTDOWN, SMSG_DUEL_REQUESTED,
-            SMSG_DUEL_WINNER,
+            SMSG_DUEL_WINNER, SMSG_GAMEOBJECT_DESPAWN_ANIM,
         },
         Guid,
     },
@@ -13,6 +13,7 @@ use lyracore_protocol::{
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::Unhandled;
+use crate::aoi::{game_aoi_grant, WORLD_ENTITY};
 use crate::{duel::DuelEvent, gameobject::game_gameobject_template};
 
 pub(super) fn receive(
@@ -34,9 +35,9 @@ pub(super) fn receive(
     Ok(())
 }
 
-pub(crate) fn event(ctx: &ReducerContext, row: &DuelEvent) {
+pub(crate) fn event(ctx: &ReducerContext, row: &DuelEvent, active: bool) {
     if let Some(player) = super::world_session(ctx, row.recipient_guid) {
-        participant(ctx, player.connection_id, row);
+        participant(ctx, player.connection_id, row, active);
     }
     if row.kind != event_kind::COMPLETE || row.recipient_guid != row.initiator_guid {
         return;
@@ -45,16 +46,21 @@ pub(crate) fn event(ctx: &ReducerContext, row: &DuelEvent) {
         return;
     };
     let packet = super::bounded(ServerOpcodeMessage::SMSG_DUEL_WINNER(Box::new(winner)));
-    let cell = lyracore_shared::spatial::cell_id_at(row.flag_x, row.flag_y);
-    for viewer in crate::aoi::nearby_viewers(ctx, row.map_id, row.instance_id, cell) {
-        if viewer.guid == row.initiator_guid || viewer.guid == row.challenged_guid {
+    // DuelComplete broadcasts from the loser. Participants already receive their own copy.
+    for grant in ctx
+        .db
+        .game_aoi_grant()
+        .by_subject()
+        .filter((WORLD_ENTITY, row.loser_guid))
+    {
+        if grant.viewer_guid == row.initiator_guid || grant.viewer_guid == row.challenged_guid {
             continue;
         }
-        super::send_raw_to_character(ctx, viewer.guid, packet.opcode, packet.body.clone());
+        super::send_raw_to_character(ctx, grant.viewer_guid, packet.opcode, packet.body.clone());
     }
 }
 
-fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent) {
+fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent, active: bool) {
     let send = |message| {
         let packet = super::bounded(message);
         super::send_raw(ctx, connection, packet.opcode, packet.body, false);
@@ -131,8 +137,13 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent) 
             if let Some(winner) = winner(row) {
                 send(ServerOpcodeMessage::SMSG_DUEL_WINNER(Box::new(winner)));
             }
-            values(row.initiator_guid, Some(0), Some(0));
-            values(row.challenged_guid, Some(0), Some(0));
+            send(ServerOpcodeMessage::SMSG_GAMEOBJECT_DESPAWN_ANIM(
+                SMSG_GAMEOBJECT_DESPAWN_ANIM {
+                    guid: Guid::new(row.flag_guid),
+                },
+            ));
+            values(row.initiator_guid, Some(0), active.then_some(0));
+            values(row.challenged_guid, Some(0), active.then_some(0));
             send(ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
                 codec::build_destroy_object(row.flag_guid),
             ));

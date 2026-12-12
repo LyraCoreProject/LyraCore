@@ -120,6 +120,7 @@ cast_refusal_reasons! {
     NeedExoticAmmo = 52,
     WrongPetFood = 53,
     FoodLowLevel = 54,
+    NotOnTransport = 55,
 }
 
 impl CastRefusalReason {
