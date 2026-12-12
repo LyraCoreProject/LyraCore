@@ -93,7 +93,7 @@ fn copying_the_same_letter_twice_replays_without_a_second_text_row() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_returned_letters_reused_id_copies_again_without_panicking() {
+fn a_returned_letter_can_be_copied_without_overwriting_the_first_copy() {
     let shard = fixture("mail-letter-copy-returned");
     let alice = 1u64;
     let bob = 2u64;
@@ -105,28 +105,26 @@ fn a_returned_letters_reused_id_copies_again_without_panicking() {
         &[&actor(bob), &mail_id.to_string(), "true"],
     );
     let returned = shard.query_rows(&format!(
-        "SELECT recipient_guid, check_flags FROM game_mail WHERE id = {mail_id}"
+        "SELECT id, recipient_guid, check_flags FROM game_mail WHERE recipient_guid = {alice}"
     ));
+    let new_id = &returned[0]["id"];
+    assert_ne!(new_id, &mail_id.to_string());
     assert_eq!(returned[0]["recipient_guid"], alice.to_string());
     assert_eq!(
         returned[0]["check_flags"], "2",
         "RETURNED only — COPIED does not survive a return"
     );
 
-    shard.assert_call(
-        "realm_mail_copy_text",
-        &[&actor(alice), &mail_id.to_string()],
-    );
+    shard.assert_call("realm_mail_copy_text", &[&actor(alice), new_id]);
 
     let after = shard.query_rows(&format!(
-        "SELECT check_flags FROM game_mail WHERE id = {mail_id}"
+        "SELECT check_flags FROM game_mail WHERE id = {new_id}"
     ));
     assert!(has_copied(&after[0]["check_flags"]));
-    let text = shard.query_rows(&format!(
-        "SELECT text FROM game_item_text WHERE id = {mail_id}"
-    ));
-    assert_eq!(text.len(), 1, "still exactly one text row");
-    assert_eq!(text[0]["text"], "left it at the inn");
+    for id in [mail_id.to_string(), new_id.clone()] {
+        let text = shard.query_rows(&format!("SELECT text FROM game_item_text WHERE id = {id}"));
+        assert_eq!(text[0]["text"], "left it at the inn");
+    }
 }
 
 #[test]

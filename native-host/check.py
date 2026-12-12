@@ -2734,12 +2734,23 @@ def check_mail(host):
 
     result(send(subject='return me', money=10), 0, 0, 0)
     second.collect()
-    returned = host.rows("SELECT id FROM game_mail WHERE subject = 'return me'")[0][0]
-    result(request(second, 0x248, returned), returned, 3, 0)
+
+    def returned_letter():
+        return host.rows("SELECT id FROM game_mail WHERE subject = 'return me'")[0][0]
+
+    sent = returned_letter()
+    result(request(second, 0x248, sent), sent, 3, 0)
+    returned = returned_letter()
     assert host.rows(f'SELECT recipient_guid, sender_guid, money, check_flags FROM game_mail WHERE id = {returned}') == [[first_guid, second_guid, 10, 2]]
     assert (0x285, bytes(4)) in first.collect()
+    result(request(first, 0x248, returned), returned, 3, 0)
+    again = returned_letter()
+    assert len({sent, returned, again}) == 3
+    assert (0x285, bytes(4)) in second.collect()
     result(request(first, 0x248, returned), returned, 3, 6)
-    result(request(first, 0x249, returned), returned, 4, 0)
+    result(request(second, 0x248, sent), sent, 3, 6)
+    assert host.rows(f'SELECT recipient_guid, sender_guid, money, check_flags FROM game_mail WHERE id = {again}') == [[second_guid, first_guid, 10, 2]]
+    result(request(second, 0x249, again), again, 4, 0)
     host.call('debug_grant_item', [first_guid, 5090050, 1])
     alt_item = host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {first_guid} AND entry = 5090050')[0][0]
     first.collect()

@@ -12,6 +12,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/mail_delivery.rs", function = "only_the_recipient_can_return_a_delivered_item_again", rung = "durable_module" },
+    { path = "module/src/mail.rs", function = "a_returned_item_can_be_returned_by_request_but_is_deleted_at_expiry", rung = "unit" },
     { path = "module/tests/item_state_transfers.rs", function = "a_conjured_item_cannot_be_mailed", rung = "durable_module" },
     { path = "module/tests/mail_attachment_slots.rs", function = "a_sender_short_of_postage_is_refused_for_money_before_its_attachment_is_checked", rung = "durable_module" },
     { path = "module/tests/client_strings.rs", function = "a_letter_of_257_bytes_carries_the_money_its_sender_attached", rung = "durable_module" },
@@ -53,10 +55,10 @@ symbol = "bounces_from_deleted"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L4362-L4476"
 
 [[known_gaps]]
-description = "Not yet compared field by field with mail_delivery; the implementer measures it with tier 1."
-path = "module/src/native/mail.rs"
-symbol = "send_letter"
-evidence = "mail_delivery step send_letter; vmangos d9173eca src/game/Handlers/MailHandler.cpp:129 HandleSendMail (Opcodes.cpp:660)"
+description = "The copied letter has item GUID high word 0x40008000. The Golden Trace has 0x40000000."
+path = "module/src/items/guids.rs"
+symbol = "allocate_item_guids"
+evidence = "mail_delivery step keep_text, packet 169, objects[0].values.field_1 (tier 1 at 8bf0c62fe). vmangos d9173eca src/game/Handlers/MailHandler.cpp:853 HandleMailCreateTextItem."
 
 [[known_gaps]]
 description = "The mail_delivery scenario does not cover collecting money or an item from a letter, or cash on delivery: vmangos holds that Mail back for one hour (MailDelivery.Delay). A scenario needs a Fixture Verb that creates an already delivered Mail on both adapters, or a Reference Server with the delay at 0."
@@ -68,25 +70,19 @@ evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:553 HandleMailTak
 description = "Mail with money and no item arrives at once on another Account. vmangos delays it for one hour."
 path = "module/src/mail.rs"
 symbol = "delivery_delay_secs"
-evidence = "mail_delivery steps send_money and list_held, extra packet 645 and mail_count 1 instead of 0 on separate Accounts (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/MailHandler.cpp:404-406."
+evidence = "mail_delivery steps send_money and list_held, extra packet 645 and mail_count 1 instead of 0 on separate Accounts (tier 1 at 8bf0c62fe). vmangos d9173eca src/game/Handlers/MailHandler.cpp:404-406."
 
 [[known_gaps]]
 description = "A letter copied to the bags lacks the sender GUID in ITEM_FIELD_CREATOR and produces an extra SMSG_ITEM_PUSH_RESULT."
 path = "module/src/mail_text.rs"
 symbol = "apply_copy_letter"
-evidence = "mail_delivery step keep_text, packet 169 lacks fields 10 and 11 and extra packet 358 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/MailHandler.cpp:853-897 HandleMailCreateTextItem."
+evidence = "mail_delivery step keep_text, packet 169 lacks fields 10 and 11 and extra packet 358 (tier 1 at 8bf0c62fe). vmangos d9173eca src/game/Handlers/MailHandler.cpp:853-897 HandleMailCreateTextItem."
 
 [[known_gaps]]
 description = "An item sent to another Character on the same Account arrives immediately. vmangos applies its configured delivery delay (one hour by default) even on the same Account."
 path = "module/src/mail.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:404-417 HandleSendMailCallback. Mail/Mail.cpp:267-290 SendReturnToSender applies the Account check on returns."
-
-[[known_gaps]]
-description = "A second return request for already returned, delivered Character Mail fails and leaves the letter in place. vmangos accepts the request and sends it back again when the sender still exists. The client normally hides this action."
-path = "module/src/mail.rs"
-symbol = "plan_return"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L500-L547"
 
 [[known_gaps]]
 description = "A return request for delivered creature Mail fails and keeps the letter. vmangos removes the letter without forwarding it and replies MAIL_OK. The client normally hides this action."
