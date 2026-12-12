@@ -433,8 +433,8 @@ pub(super) fn receive(
             // vmangos sends the quest toast, the loot removal, then the item push.
             crate::loot::take_item(ctx, guid, current, c.item_slot, |taken| {
                 let count = taken.count.max(1);
-                if let Some(toast) =
-                    super::inventory::quest_gain(ctx, guid, taken.item_entry, count)
+                for toast in
+                    super::inventory::quest_item_packets(ctx, guid, taken.item_entry, count, 0)
                 {
                     super::send_raw(ctx, connection, toast.opcode, toast.body, false);
                 }

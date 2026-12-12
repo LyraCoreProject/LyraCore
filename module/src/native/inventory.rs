@@ -137,12 +137,22 @@ fn quest_gains(
     if count == 0 || !crate::items::is_carried_slot(item.slot) {
         return Vec::new();
     }
-    super::quest::item_gains(ctx, item.owner_guid, item.entry, count, already_stored)
+    quest_item_packets(ctx, item.owner_guid, item.entry, count, already_stored)
+}
+
+pub(super) fn quest_item_packets(
+    ctx: &ReducerContext,
+    guid: u64,
+    entry: u32,
+    count: u32,
+    already_stored: u32,
+) -> Vec<Packet> {
+    super::quest::item_gains(ctx, guid, entry, count, already_stored)
         .into_iter()
         .map(|items_required| {
             packet(ServerOpcodeMessage::SMSG_QUESTUPDATE_ADD_ITEM(
                 lyracore_protocol::messages::vanilla::SMSG_QUESTUPDATE_ADD_ITEM {
-                    required_item_id: item.entry,
+                    required_item_id: entry,
                     items_required,
                 },
             ))
@@ -163,7 +173,9 @@ fn gain(
     }
     packets.push(receipt(row, count, stack_add, push));
     // This write has landed. The client adds each delta to its old bag count.
-    packets.splice(..0, quest_gains(ctx, row, count, count));
+    if push.quest_toast {
+        packets.splice(..0, quest_gains(ctx, row, count, count));
+    }
 }
 
 pub(crate) fn item_purchase_started(ctx: &ReducerContext, item: &ItemInstance, count: u32) {

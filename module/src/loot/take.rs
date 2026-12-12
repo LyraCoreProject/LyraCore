@@ -32,7 +32,7 @@ pub(super) fn store_row(
     looter_guid: u64,
     row: &CorpseLoot,
     source_is_corpse: bool,
-    taken: impl FnOnce(&CorpseLoot),
+    taken: impl FnOnce(&CorpseLoot) -> ItemPush,
 ) -> Result<(), LootRefusal> {
     let source_guid = row.corpse_guid;
     if !row.takeable_by(ctx, looter_guid) {
@@ -60,10 +60,9 @@ pub(super) fn store_row(
         })?;
     let count = row.count.max(1);
     // Grant before deleting the loot row; failed storage leaves it available for retry.
-    taken(row);
     let mut plan = crate::items::ItemStoragePlan::read(ctx, looter_guid);
     plan.grant(ctx, &tmpl, count, false, Some(row.random_property_id))
-        .and_then(|()| plan.commit_with_source(ctx, taken(&row)))
+        .and_then(|()| plan.commit_with_source(ctx, taken(row)))
         .map_err(|cause| {
             let refusal = match cause.kind {
                 ActionRefusalKind::InventoryFull => LootRefusal::InventoryFull,
