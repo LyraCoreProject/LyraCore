@@ -226,6 +226,10 @@ pub(super) fn enter_character(
         current_banker_guid: 0,
     });
 
+    if entry == crate::character::WorldEntry::Login {
+        super::motion_permit::login(ctx, connection.connection_id);
+    }
+
     // Relays find the Character through its `game_native_player` row, so they follow its insert.
     for grant in grants {
         super::visibility::create(ctx, connection.connection_id, &grant, false)?;
@@ -420,6 +424,9 @@ pub(super) fn receive(
     // The client names a zone; vmangos ignores it and uses the server's own position.
     if opcode == codec::CMSG_ZONEUPDATE_OPCODE {
         return Ok(crate::world::refresh_zone(ctx, guid)?);
+    }
+    if opcode == codec::CMSG_MOVE_NOT_ACTIVE_MOVER_OPCODE {
+        return Ok(release_mover(ctx, &player, body)?);
     }
     if opcode == codec::CMSG_PAGE_TEXT_QUERY_OPCODE {
         return Ok(super::query::page_text(
