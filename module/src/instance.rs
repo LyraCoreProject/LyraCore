@@ -1,6 +1,7 @@
 //! Before changing Instance leases, population or removal, read docs/instance-lifecycle.md.
 
 pub(crate) mod blackwing_lair;
+pub(crate) mod molten_core;
 
 use std::collections::{HashMap, HashSet};
 
@@ -174,6 +175,8 @@ pub struct GameInstance {
     pub holder_guid: u64,
     #[default(0u8)]
     pub blackwing_done: u8,
+    #[default(0u32)]
+    pub molten_core_progress: u32,
 }
 
 #[table(
@@ -885,6 +888,7 @@ pub(crate) fn create_instance(
         reset_requested: false,
         holder_guid: 0,
         blackwing_done: 0,
+        molten_core_progress: 0,
     });
     let instance_id = inst.instance_id;
 
@@ -1006,6 +1010,7 @@ pub(crate) fn create_instance(
                 && g.guid & crate::gameobject::POOL_TAG == 0
                 && g.guid & GO_COPY_BAND == 0
                 && (crate::gameobject::summoned_only_spawn(ctx, g.guid)
+                    || molten_core::is_rune_object(map_id, g.template_entry)
                     || ctx
                         .db
                         .game_gameobject_template()
@@ -1291,7 +1296,8 @@ pub(crate) fn reset_runs_of_map(ctx: &ReducerContext, map_id: u32) {
             bindings.id().delete(binding.id);
         }
         let inside = players_in(ctx, map_id, run.instance_id);
-        if !run.reset_requested || run.blackwing_done != 0 {
+        if !run.reset_requested || run.blackwing_done != 0 || run.molten_core_progress != 0 {
+            run.molten_core_progress = 0;
             run.blackwing_done = 0;
             run.reset_requested = true;
             ctx.db.game_instance().instance_id().update(run);
@@ -1741,6 +1747,7 @@ mod tests {
             reset_requested: false,
             holder_guid,
             blackwing_done: 0,
+            molten_core_progress: 0,
         }
     }
 

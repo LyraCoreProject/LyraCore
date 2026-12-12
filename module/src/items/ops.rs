@@ -525,6 +525,7 @@ pub(crate) enum ItemUseTarget {
     Unit(u64),
     /// Another of the user's items, such as a weapon for a poison.
     Item(u64),
+    GameObject(u64),
 }
 
 pub(crate) fn apply_item_use_on(
@@ -648,7 +649,11 @@ pub(crate) fn apply_item_use_on(
             ));
         }
         ItemUseTarget::Item(item_guid) => (player_guid, Some(item_guid)),
-        ItemUseTarget::User => (player_guid, None),
+        // OPEN_LOCK_ITEM uses the same non-unit target slot for a rune as for a lockbox.
+        ItemUseTarget::GameObject(guid) if spell_id == crate::instance::molten_core::DOUSE => {
+            (player_guid, Some(guid))
+        }
+        ItemUseTarget::User | ItemUseTarget::GameObject(_) => (player_guid, None),
         ItemUseTarget::Unit(unit_guid) => (unit_guid, None),
     };
     crate::spell::begin_cast(

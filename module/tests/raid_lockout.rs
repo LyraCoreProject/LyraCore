@@ -715,3 +715,148 @@ fn blackwing_progress_survives_restart_until_raid_reset() {
     assert_eq!(eggs(&shard, fresh).len(), 30);
     assert_eq!(states(&shard, fresh), [0; 6]);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn molten_core_item_and_button_uses_share_progress_and_summon_once() {
+    use lyracore_package_delta::{fixture_ids::FIXTURE_JERKY, packed_spell_effect_id};
+    use lyracore_shared::spell::taxonomy::{E_OPEN_LOCK, T_SELF};
+    use wow_world_messages::vanilla::{
+        ClientMessage, SpellCastTargets, SpellCastTargets_SpellCastTargetFlags as Flags,
+        SpellCastTargets_SpellCastTargetFlags_Gameobject as Target, CMSG_USE_ITEM,
+    };
+    use wow_world_messages::Guid;
+
+    let shard = realm("molten-core-runes");
+    let raider = create_character(&shard, "1", "Raider");
+    join(&shard, 1, raider);
+    group_op(&shard, RAID_CONVERT, 1, 0, 0);
+    for entry in [12018, 11663, 11664] {
+        shard.insert_row(
+            "game_creature_template",
+            &[
+                ("entry", &entry),
+                ("name", &"Majordomo encounter"),
+                ("display_id", &720),
+                ("level", &1),
+                ("health", &60),
+                ("faction_template", &14),
+                ("creature_type", &1),
+                ("scale", &1.0),
+                ("base_attack_time_ms", &2000),
+            ],
+        );
+    }
+    for (entry, kind) in (176951..=176957).map(|e| (e, "1")).chain([(178187, "6")]) {
+        shard.assert_call(
+            "debug_spawn_gameobject",
+            &[
+                &entry.to_string(),
+                kind,
+                "0",
+                "0",
+                "409",
+                "10",
+                "21",
+                "30",
+                "0",
+                "0",
+                "0",
+                "0",
+            ],
+        );
+    }
+    shard.assert_sql("UPDATE game_gameobject_template SET lock_id = 1459 WHERE entry = 176951");
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET entry = 17333, spellid_1 = 21358, spelltrigger_1 = 0, spellcharges_1 = -1, spellcategory_1 = 0 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &21358),
+            ("name", &"Douse"),
+            ("range_yd", &5),
+            ("school_mask", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(21358, 0)),
+            ("spell_id", &21358),
+            ("kind", &E_OPEN_LOCK),
+            ("target", &T_SELF),
+        ],
+    );
+    enter(&shard, 1, TO_MOLTEN_CORE);
+    let (_, run) = standing(&shard, 1);
+    let object = |entry: u32, instance: u64| {
+        let query = format!(
+            "SELECT guid, state, despawned FROM game_gameobject \
+             WHERE template_entry = {entry} AND instance_id = {instance}"
+        );
+        shard.query_rows(&query).remove(0)
+    };
+    let count = |entry: u32| {
+        shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE instance_id = {run} AND entry = {entry}"
+            ))
+            .len()
+    };
+    let mut wire = session(&shard, 1);
+    shard.assert_call("debug_grant_item", &["1", "17333", "1"]);
+    let item = || {
+        shard.query_rows(
+            "SELECT slot FROM game_item_instance WHERE owner_guid = 1 AND entry = 17333",
+        )
+    };
+    let mut template = TEST_WOLF_ENTRY;
+    for (rune, entry) in (176951..=176957).zip([12098, 12056, 12264, 11988, 12057, 11982, 12259]) {
+        let guid: u64 = number(&object(rune, run), "guid");
+        let press = |wire: &mut ReducerConnection| {
+            wire.call(
+                "native_world_receive",
+                json!([0x0b1u32, guid.to_le_bytes()]),
+            )
+            .unwrap();
+        };
+        press(&mut wire);
+        assert_eq!(object(rune, run)["state"], "0");
+        assert_eq!(count(12018), 0);
+        shard.assert_sql(&format!(
+            "UPDATE game_creature_template SET entry = {entry} WHERE entry = {template}"
+        ));
+        template = entry;
+        shard.assert_call(
+            "debug_spawn_corpse_at_feet",
+            &["1", &entry.to_string(), "2"],
+        );
+        if rune == 176951 {
+            let mut frame = Vec::new();
+            CMSG_USE_ITEM {
+                bag_index: 255,
+                bag_slot: number(&item()[0], "slot"),
+                spell_index: 0,
+                targets: SpellCastTargets {
+                    target_flags: Flags::new_gameobject(Target::Gameobject {
+                        gameobject: Guid::new(guid),
+                    }),
+                },
+            }
+            .write_unencrypted_client(&mut std::io::Cursor::new(&mut frame))
+            .unwrap();
+            wire.call("native_world_receive", json!([0x0abu32, &frame[6..]]))
+                .unwrap();
+            assert!(item().is_empty());
+            assert_eq!(object(178187, run)["despawned"], "true");
+            assert_eq!(object(178187, 0)["despawned"], "false");
+        } else {
+            press(&mut wire);
+        }
+        assert_eq!(object(rune, run)["state"], "1");
+        assert_eq!(object(rune, 0)["state"], "0");
+        press(&mut wire);
+    }
+    assert_eq!([count(12018), count(11663), count(11664)], [1, 4, 4]);
+}
