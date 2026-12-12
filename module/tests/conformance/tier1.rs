@@ -1034,6 +1034,8 @@ golden_trace_tests! {
         run_scenario("corpse_controls", |_, _| Ok(()), None);
     fn creature_controls_matches_its_golden_trace() =
         run_scenario("creature_controls", |_, _| Ok(()), None);
+    fn item_inspection_matches_its_golden_trace() =
+        run_multi_scenario("item_inspection", seed_inventory_world);
     fn item_controls_matches_its_golden_trace() =
         run_scenario("item_controls", |_, _| Ok(()), None);
     fn operator_commands_matches_its_golden_trace() =

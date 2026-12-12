@@ -772,7 +772,8 @@ impl Transport for OperatorTransport {
             let Some(remaining) = deadline.checked_sub(self.now()) else {
                 return Ok(None);
             };
-            if remaining.is_zero() {
+            // The clock steps in microseconds; a Duration split between Characters keeps nanoseconds.
+            if remaining.as_micros() == 0 {
                 return Ok(None);
             }
             let to_boundary = 50_000 - self.virtual_micros % 50_000;
@@ -998,7 +999,8 @@ impl MultiTransport for MultiOperatorTransport<'_> {
             let Some(remaining) = deadline.checked_sub(self.now()) else {
                 return Ok(None);
             };
-            if remaining.is_zero() {
+            // The clock steps in microseconds; a Duration split between Characters keeps nanoseconds.
+            if remaining.as_micros() == 0 {
                 return Ok(None);
             }
             let to_boundary = 50_000 - self.virtual_micros % 50_000;
