@@ -72,6 +72,8 @@ mod rolls;
 mod skill_unlearning;
 #[path = "conformance/skills.rs"]
 mod skills;
+#[path = "support/skinning.rs"]
+mod skinning;
 #[path = "../../conformance/support/social_world.rs"]
 mod social_world;
 #[path = "../../conformance/support/spell_cast_world.rs"]

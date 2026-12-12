@@ -1403,9 +1403,12 @@ pub fn debug_skin_nearest(ctx: &ReducerContext, character_guid: u64) -> Result<(
     let looter = crate::helpers::live_entity(ctx, character_guid)
         .map_err(|_| format!("skinner {character_guid} not in world"))?;
     let corpse_guid = crate::helpers::nearest_entity(ctx, &looter, |e| {
-        e.dead && !e.is_player() && !e.skinned && crate::professions::entry_is_beast(ctx, e.entry)
+        e.dead
+            && !e.is_player()
+            && !e.skinned
+            && !crate::professions::skinning_rows(ctx, e.entry).is_empty()
     })
-    .ok_or_else(|| "no skinnable beast corpse near".to_string())?
+    .ok_or_else(|| "no skinnable corpse near".to_string())?
     .guid;
     Ok(crate::professions::skin_corpse(
         ctx,
