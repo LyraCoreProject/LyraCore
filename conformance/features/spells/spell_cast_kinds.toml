@@ -98,7 +98,7 @@ rung = "unit"
 
 [[tests]]
 path = "importer/src/spell.rs"
-function = "shaman_periodic_triggers_stay_on_the_aura_holder"
+function = "periodic_self_triggers_stay_on_the_aura_holder"
 rung = "unit"
 
 [[tests]]
