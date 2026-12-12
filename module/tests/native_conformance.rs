@@ -40,6 +40,8 @@ mod item_learn;
 mod item_loot;
 #[path = "conformance/loot_refusals.rs"]
 mod loot_refusals;
+#[path = "../../conformance/support/movement_world.rs"]
+mod movement_world;
 #[path = "conformance/passives.rs"]
 mod passives;
 #[path = "../../conformance/support/properties/mod.rs"]

@@ -64,9 +64,10 @@ also uses. The importer gives confuse and pacify the polymorph mechanic, so they
 too. Telling them apart needs a distinct mechanic in the imported spell data. Charm and possession
 have their own class and do not root.
 
-Observers receive another unit's run, backward run and swim speeds as `SMSG_SPLINE_SET_*_SPEED`,
-players included. cmangos relays a player's `MSG_MOVE_SET_*_SPEED` after the owner's acknowledgement
-instead. The motion row holds only a MovementInfo body, so it cannot carry that relay's speed.
+Observers learn a player's new run, backward run or swim speed from `MSG_MOVE_SET_*_SPEED`, sent
+when the owner's client acknowledges the change, as in vmangos. A repeated or unasked
+acknowledgement sends nothing. A creature's speed change, and the speed of a unit a viewer has just
+received, go out as `SMSG_SPLINE_SET_*_SPEED`.
 
 ### Root receipts
 

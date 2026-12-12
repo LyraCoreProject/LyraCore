@@ -462,6 +462,17 @@ pub(super) fn receive(
     ) {
         return movement_receipt(ctx, guid, &message);
     }
+    if let Some(receipt) = codec::acknowledged_speed(&message) {
+        return speed_receipt(ctx, &player, receipt);
+    }
+    // vmangos `HandleMoveTimeSkippedOpcode` tells everyone who watches the mover.
+    if let ClientOpcodeMessage::CMSG_MOVE_TIME_SKIPPED(skipped) = &message {
+        if skipped.guid.guid() == guid {
+            let (opcode, body) = codec::build_time_skipped(guid, skipped.lag);
+            super::visibility::broadcast(ctx, guid, opcode, body, true);
+        }
+        return Ok(());
+    }
     if super::unavailable::is_ignored(&message) || super::charm::ignores(ctx, guid, &message) {
         return Ok(());
     }
@@ -755,6 +766,30 @@ fn release_mover(ctx: &ReducerContext, player: &NativePlayer, body: &[u8]) -> Re
         sender_guid: player.character_guid,
     };
     crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, Some(relay))
+}
+
+/// Relay a speed change only after the mover acknowledges it.
+fn speed_receipt(
+    ctx: &ReducerContext,
+    player: &NativePlayer,
+    (mover, kind, speed, movement): (u64, codec::ObservedSpeed, f32, codec::ClientMovement),
+) -> Result<(), Rollback> {
+    let guid = player.character_guid;
+    if mover != guid
+        || !super::motion_permit::speed_acknowledged(ctx, player.connection_id, kind, speed)
+    {
+        return Ok(());
+    }
+    let info = codec::movement_info_to_bytes(movement.info()).map_err(|error| error.to_string())?;
+    let (opcode, body) = codec::build_speed_relay(kind, mover, &info, speed);
+    let entity = crate::helpers::live_entity(ctx, mover)?;
+    let corpse =
+        entity.dead && entity.player_flags & lyracore_shared::constants::player_flags::GHOST == 0;
+    if !corpse && player.teleport.is_none() {
+        crate::world::apply_movement_update(ctx, entity, opcode, &movement, None)?;
+    }
+    super::visibility::broadcast(ctx, mover, opcode, body, true);
+    Ok(())
 }
 
 fn movement_receipt(
