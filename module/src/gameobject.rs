@@ -1,3 +1,4 @@
+mod named_use;
 pub(crate) mod script;
 
 use std::collections::HashSet;
@@ -394,6 +395,10 @@ pub struct GameObjectScriptStart {
     pub chest_level: u32,
     #[default(false)]
     pub allow_mounted: bool,
+    #[default("")]
+    pub script_name: String,
+    #[default(0u32)]
+    pub linked_trap: u32,
 }
 
 /// The world spawn an Instance's copy was made from, so a script naming the spawn finds the copy.
@@ -2250,7 +2255,20 @@ fn use_resolved_gameobject(
         .game_gameobject_script_start()
         .entry()
         .find(tmpl.entry);
-    let player = !scripted || crate::helpers::live_entity(ctx, caster_guid)?.is_player();
+    let user = crate::helpers::live_entity(ctx, caster_guid)?;
+    let player = user.is_player();
+    let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
+    // GameObjectAI::OnUse runs before the mounted check and the player's GOHello hook.
+    if name == "go_warpwood_pod" {
+        let trap = settings.as_ref().map_or(0, |s| s.linked_trap);
+        if tmpl.type_id == go_type::CHEST && named_use::warpwood_pod(ctx, &user, trap)? {
+            deactivate_from_script(ctx, go, 0);
+        }
+        return Ok(false);
+    }
+    if name == "go_supply_crate" {
+        named_use::supply_crate(ctx, &user)?;
+    }
     if player
         && !usable_mounted(
             tmpl.type_id,
@@ -2258,6 +2276,29 @@ fn use_resolved_gameobject(
         )
     {
         crate::mount::dismount(ctx, caster_guid);
+    }
+    if player {
+        match name {
+            "go_field_repair_bot_74A" => {
+                named_use::repair_bot(ctx, &user)?;
+                return Ok(false);
+            }
+            "go_hand_of_iruxos_crystal" => {
+                if tmpl.type_id == go_type::GOOBER {
+                    named_use::iruxos(ctx, &user)?;
+                }
+                return Ok(false);
+            }
+            "go_table_theka" => {
+                named_use::tablet_of_theka(ctx, caster_guid, go.guid);
+                return Ok(false);
+            }
+            "go_silithyste" => {
+                named_use::silithyst(ctx, &user, go)?;
+                return Ok(false);
+            }
+            _ => {}
+        }
     }
     // PlayerCanUse checks door keys only. Rune buttons run GOHello before normal button use.
     if crate::instance::molten_core::is_rune(go.map_id, go.template_entry) {
@@ -2270,8 +2311,7 @@ fn use_resolved_gameobject(
     let mut show_loot = false;
     match tmpl.type_id {
         go_type::CHAIR => {
-            let user = crate::helpers::live_entity(ctx, caster_guid)?;
-            if !user.is_player() {
+            if !player {
                 return Err("only a player can sit in a chair".into());
             }
             let at = crate::world::position(ctx, &user);
@@ -2291,6 +2331,10 @@ fn use_resolved_gameobject(
                 crate::helpers::live_entity(ctx, caster_guid)?,
                 tmpl.data1,
             );
+        }
+        go_type::CHEST if name == "go_supply_crate" => {
+            // The AI deactivates the crate, but GameObject::Use still starts its spawn script.
+            deactivate_from_script(ctx, go, 0);
         }
         go_type::CHEST => {
             let level = settings.map_or(0, |s| s.chest_level);

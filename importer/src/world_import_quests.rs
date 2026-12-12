@@ -225,6 +225,7 @@ fn with_module_credit_quests(
     let mut sources = credit_sources.clone();
     sources.extend(arathi::FOUR_BASES_QUESTS);
     sources.extend(arathi::FIVE_BASES_QUESTS);
+    sources.insert(2936); // go_table_theka grants event credit at the Tablet of Theka.
     let columns = [
         "entry",
         "effect1",

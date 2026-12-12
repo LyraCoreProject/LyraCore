@@ -17,6 +17,7 @@ fn gameobject_source() -> WorldSource {
         ("data3", "INTEGER"),
         ("data4", "INTEGER DEFAULT 0"),
         ("data5", "INTEGER"),
+        ("data7", "INTEGER DEFAULT 0"),
         ("data8", "INTEGER DEFAULT 0"),
         ("data9", "INTEGER DEFAULT 0"),
         ("data17", "INTEGER DEFAULT 0"),
@@ -264,7 +265,20 @@ fn activation_keeps_fixed_point_time_separate_from_locks_and_goober_scripts() {
     let sql = loaded_tuples(&gameobject_plan(&source));
     assert!(sql.contains("(7,0,1,'Door',65537,8,0,0,0,42,"));
     assert!(sql.contains("(5090043,10,1,'Fixture goober',131072,7,0,0,0,0,"));
-    assert!(sql.contains("(5090043,77,0,0,false)"));
+    assert!(sql.contains("(5090043,77,0,0,false,'',0)"));
+}
+
+#[test]
+fn named_object_uses_keep_the_script_and_chest_trap_entry() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET script_name='go_warpwood_pod', data7=11 WHERE entry=5090042;
+         UPDATE gameobject_template SET script_name='go_silithyste', data7=23 WHERE entry=5090043",
+    );
+    let rows = inserted_rows(&gameobject_plan(&source), "game_gameobject_script_start");
+    assert!(rows.contains("(5090042,0,0,0,false,'go_warpwood_pod',11)"));
+    assert!(rows.contains("(5090043,0,0,0,false,'go_silithyste',0)"));
 }
 
 #[test]
@@ -277,8 +291,8 @@ fn camera_events_survive_with_and_without_a_cinematic() {
     );
     let sql = loaded_tuples(&gameobject_plan(&source));
     assert!(sql.contains("(7,13,1,'Door',0,55,0,0,0,42,"));
-    assert!(sql.contains("(7,90,0,0,false)"));
-    assert!(sql.contains("(5090042,91,0,0,false)"));
+    assert!(sql.contains("(7,90,0,0,false,'',0)"));
+    assert!(sql.contains("(5090042,91,0,0,false,'',0)"));
 }
 
 #[test]
@@ -292,9 +306,9 @@ fn chest_level_and_mounted_permissions_use_type_specific_columns() {
          UPDATE gameobject_template SET type=22,data3=1 WHERE entry=36727",
     );
     let sql = loaded_tuples(&gameobject_plan(&source));
-    assert!(sql.contains("(5090042,38,0,35,false)"));
+    assert!(sql.contains("(5090042,38,0,35,false,'',0)"));
     for entry in [7, 36727, 5090043] {
-        assert!(sql.contains(&format!("({entry},0,0,0,true)")));
+        assert!(sql.contains(&format!("({entry},0,0,0,true,'',0)")));
     }
 }
 

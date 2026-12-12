@@ -18,6 +18,12 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "named_object_uses_keep_the_script_and_chest_trap_entry", rung = "unit" },
+    { path = "module/src/gameobject/named_use.rs", function = "repair_bot_checks_permanent_engineering_and_known_recipe", rung = "unit" },
+    { path = "module/src/gameobject/named_use.rs", function = "a_supply_crate_rolls_one_species_and_one_to_four_creatures", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_silithyst_carrier_leaves_the_next_mound_untouched", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_warpwood_pod_casts_its_trap_instead_of_rolling_chest_loot", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "the_tablet_of_theka_always_shows_its_text_and_credits_an_active_quest_once", rung = "durable_module" },
     { path = "module/src/gameobject.rs", function = "mounted_use_depends_on_type_and_template_permission", rung = "unit" },
     { path = "module/src/gameobject.rs", function = "a_chest_can_be_at_most_ten_levels_above_the_opener", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "chest_level_and_mounted_permissions_use_type_specific_columns", rung = "unit" },
@@ -119,12 +125,6 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/instance_scholomance.cpp:258-275 GOOpen_brazier_herald. LyraCore 9b976670f has no named open callback or Kirtonos state check in the object use path."
 
 [[known_gaps]]
-description = "Using the Field Repair Bot 74A plans does not cast 22864 for an engineer with base skill at least 300 who has yet to learn 22704."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:41-46 GOHello_go_field_repair_bot_74A. LyraCore 9b976670f has no bundled use handler checking base Engineering skill and known spells for these plans."
-
-[[known_gaps]]
 description = "Using the Resonite Cask as a goober does not summon Goggeroc (11920) with a five-minute out-of-combat despawn timer."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
@@ -165,12 +165,6 @@ description = "Using either Scarlet Cannon does not summon and immediately activ
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_cannon_master_willey.cpp:288-296 (go_scarlet_cannon). Goobers 176216 and 176217 have no configured spell. The script creates 176211 with trap spell 17278, which the Module never activates from these cannons."
-
-[[known_gaps]]
-description = "Using a Stratholme Supply Crate does not summon one to four plagued rats, insects or maggots near the user."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/stratholme.cpp:615-651 (go_supply_crate). The chest path for 176307–176309 has no random summon of 10441, 10461 or 10536. This roll is separate from linked trap 175536."
 
 [[known_gaps]]
 description = "Using Lard's Picnic Basket does not summon three Vilebranch kidnappers at the player and prevent another ambush for five minutes."
@@ -233,12 +227,6 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/kalimdor/ashenvale/blackfathom_deeps/instance_blackfathom_deeps.cpp:178-192,378-397 go_fire_of_akumai. LyraCore daa2fe6e9 Buttons 21118-21121 toggle independently without a shared count or wave timer."
 
 [[known_gaps]]
-description = "Using the Hand of Iruxos Crystal does not summon Demon Spirit 11876 and direct it to attack the user."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/desolace/desolace.cpp:42-51 go_hand_of_iruxos_crystal. LyraCore daa2fe6e9 Goober 176581 has quest 5381 but no event ID. Quest credit does not start the attack."
-
-[[known_gaps]]
 description = "Using the Incantation of Celebras during incomplete quest 7046 does not make the player speak, remove the book and notify nearby Celebras spirits to continue."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
@@ -255,12 +243,6 @@ description = "Releasing J'eevee at the pedestal does not register the ritual pl
 path = "module/src/spell/send_event.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/dreadsteed_ritual.cpp:129-143,719-727 go_pedestal_of_immol_thar and event_dreadsteed_ritual_start. In LyraCore daa2fe6e9 spell 23136 targets focus 1263 with event 8420. The database dispatch has no event_scripts rows for 8420 and no pedestal controller."
-
-[[known_gaps]]
-description = "Using a trapped Warpwood Pod does not make the user self-cast the linked spell and immediately deactivate the pod in place of ordinary chest use."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:2232-2255 go_warpwood_pod. LyraCore daa2fe6e9 routes 179526, 179532 and 179533 to use_chest without the override for 22800, 22821 or 22803."
 
 [[known_gaps]]
 description = "Using an unused Ossirian Crystal does not spawn replacement crystals or summon an eight-second trigger to cast a random weakness on Ossirian when he is fighting within 300 yards."
@@ -311,12 +293,6 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:193-221 go_troll_cage. LyraCore daa2fe6e9 toggles doors 141070 through 141074 without updating the instance or crew."
 
 [[known_gaps]]
-description = "Using the Tablet of Theka does not grant event credit for incomplete quest 2936 and show gossip text 1653."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:514-522 go_table_theka. LyraCore daa2fe6e9 has no quest credit callback for questgiver 142715."
-
-[[known_gaps]]
 description = "Ringing the Razorfen Downs Gong does not advance the instance wave counter to start the Tomb Fiend, Tomb Reaver and Tuten Kash encounters."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
@@ -327,12 +303,6 @@ description = "Opening the Panther Cage with quest 5151 incomplete does not clea
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:344-359 go_panther_cage. LyraCore daa2fe6e9 toggles door 176195 without targeting creature 10992."
-
-[[known_gaps]]
-description = "Picking up a Silithyst Mound does not grant Aura 29519 and remove the mound while leaving it untouched for an existing carrier."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:66-88 go_silithyste. LyraCore daa2fe6e9 has no carrier check or pickup action for 181597. Its configured goober spell is 29518."
 
 [[known_gaps]]
 description = "Using Harpy Foodstuffs (20447) for Test of Endurance does not start the harpy waves. vmangos summons Grenka Bloodscreech (4490) to direct the attacks at the player unless Grenka is already within 100 yards."

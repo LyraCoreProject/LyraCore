@@ -12,6 +12,16 @@ use spacetimedb::{ReducerContext, Table};
 
 use crate::gameobject::{game_gameobject_template, GameObject};
 
+pub(crate) fn text_menu(ctx: &ReducerContext, player: u64, object: u64, text: u32) {
+    let message = codec::build_gossip_message(object, text, Vec::new(), &[]);
+    super::send_to_character(
+        ctx,
+        player,
+        ServerOpcodeMessage::SMSG_GOSSIP_MESSAGE(Box::new(message)),
+        super::EncodeFailure::Panic,
+    );
+}
+
 pub(super) fn view(
     ctx: &ReducerContext,
     object: &GameObject,
