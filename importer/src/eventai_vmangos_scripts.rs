@@ -760,6 +760,7 @@ impl Compiling<'_> {
                 .into())
             }
             73 => Ok("combat-stop".into()),
+            74 => source.add_aura(c),
             76 => source.summon_object(c),
             89 => c.custom_animation(),
             60 => c.start_waypoints(),
@@ -783,8 +784,8 @@ impl Compiling<'_> {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 69 | 76 | 80..=82 | 87 | 89 => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            5 | 8 | 10 | 35 | 70 | 73 | 83 if self.actor.kind().is_unit() => {}
-            5 | 8 | 10 | 35 | 70 | 73 | 83 => return Err(self.refused("source-kind")),
+            5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
+            5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -1504,6 +1505,50 @@ mod tests {
                 && row.contains("source>source,skip-unless:117")
                 && row.contains("source>source,set-movement:random-home:8:inherit")
         }));
+    }
+
+    #[test]
+    fn add_aura_keeps_the_source_recipient_and_target_caster() {
+        let mut source = source();
+        source.spells.extend([28313, 11048, 16609]);
+        source.world.creature_spawns.insert(45707, 8856);
+        let direct = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        let mut fear = step(74, [28313, 8, 0, 0]);
+        fear.flags = TARGET_SELF;
+        assert_eq!(direct(&fear).unwrap(), "add-aura:28313:1");
+        assert_eq!(
+            compiled(&source, &[fear]).unwrap(),
+            ["source>source,add-aura:28313:1"]
+        );
+        let mut spybot = step(74, [11048, 0, 0, 0]);
+        spybot.flags = SWAP_FINAL;
+        spybot.target = 11;
+        spybot.target_params = [45707, 0];
+        let guid = crate::world_import::world_guid(8856, 45707);
+        assert_eq!(
+            compiled(&source, &[spybot]).unwrap(),
+            [format!("creature-guid:{guid}>source,add-aura:11048:0")]
+        );
+        let blessing = step(74, [16609, 0, 0, 0]);
+        assert!(direct(&blessing).is_err());
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Generic, blessing).unwrap(),
+            "source>optional-selected,add-aura:16609:0"
+        );
+        let mut swapped = step(74, [42, 0, 0, 0]);
+        swapped.flags = SWAP_INITIAL;
+        assert!(compiled_for(&source, ScriptTable::GameObject, swapped.clone()).is_err());
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, swapped).unwrap(),
+            "selected>source,add-aura:42:0"
+        );
+        for mut invalid in [step(74, [33006, 0, 0, 0]), step(74, [42, 4, 0, 0])] {
+            invalid.flags = TARGET_SELF;
+            assert!(direct(&invalid).is_err());
+            assert!(compiled(&source, &[invalid]).is_err());
+        }
     }
 
     #[test]

@@ -847,6 +847,7 @@ pub enum CreatureInstruction {
     SetVariable(crate::saved_variable::SavedVariable),
     /// Zero names the actor. A nonzero GUID names the authored spawn in its instance.
     RespawnCreature(RespawnInstruction),
+    AddAura(ScriptAura),
     TerminateCondition(TerminateCondition),
     CreateItem(CreateItemInstruction),
 }
@@ -868,6 +869,12 @@ impl TerminateCondition {
     pub(super) fn matches(self, holds: bool) -> bool {
         holds != self.when_false
     }
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptAura {
+    pub spell_id: u32,
+    pub permanent: bool,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

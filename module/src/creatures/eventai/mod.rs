@@ -65,7 +65,7 @@ pub(crate) use model::{
     RandomPhaseRangeInstruction, RangedMode, RangedModeInstruction, RangedPostureInstruction,
     ReceiveAiEventCondition, ReceiveEmoteCondition, RecurrencePolicy, RemoveAuraInstruction,
     RemoveGuardiansInstruction, RuleState, RuledSpawnAtActorInstruction, RuledSummonInstruction,
-    ScaleAllThreatInstruction, ScaleSelectedThreatInstruction, ScriptEventPolicy,
+    ScaleAllThreatInstruction, ScaleSelectedThreatInstruction, ScriptAura, ScriptEventPolicy,
     SetLethalDamageFloorInstruction, SetPhaseInstruction, SetReactStateInstruction,
     SetStandStateInstruction, SpawnAtActorInstruction, SpawnCondition, SpawnMapCondition,
     SpawnZoneOrAreaCondition, SpeakInstruction, SpeechMode, SpellCastTarget, SpellCasterAdmission,

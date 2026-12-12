@@ -408,10 +408,10 @@ symbol = "respawn"
 evidence = "World Source 46417908, patch 10. Of 29 rows, 25 are generic, two start quests and two in creature_ai_scripts 496603 swap sentries 303721 and 303722 into the source slot. Generic 4341 sets both datalong and datalong2, but only datalong allows a living source. See vmangos d9173eca Map::ScriptCommand_RespawnCreature, ScriptInfo::respawnCreature and Creature::Respawn."
 
 [[known_gaps]]
-description = "Script command 74 (SCRIPT_COMMAND_ADD_AURA) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Command 74 adds aura effects to the source. EventAI accepts self-targeting only. Both compilers accept normal and permanent auras, without passive or polarity overrides. Two gossip scripts refer to missing spells."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "add_aura"
+evidence = "World Source 46417908, patch 10. Of seven rows, creature_ai_scripts 1469704 sets ADD_AURA_PERMANENT, quest_start_scripts 434 swaps in spawn 45707 and three generic scripts have condition guards. Gossip 5767 and 3303 name 33006 and 33031, absent from spell_template. Other steps or conditions can still block a script. See vmangos d9173eca Map::ScriptCommand_AddAura, Unit::AddAura and UnitDefines.h."
 
 [[known_gaps]]
 description = "Script command 76 creates a temporary GameObject and tracks its unit owner for removal. Its guid uses the Shard’s reserved range and omits the template entry bits checked by the Spectral Lockbox trace. It does not notify the summoner’s AI through JustSummoned(GameObject*) or inherit a world mask."

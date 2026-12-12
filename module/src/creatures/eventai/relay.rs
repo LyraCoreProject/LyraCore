@@ -453,6 +453,7 @@ pub enum RelayInstruction {
     CloseDoor(RelayObjectTimer),
     ResetDoorOrButton,
     GameObject(GameObjectCommand),
+    AddAura(super::ScriptAura),
     TerminateCondition(super::model::TerminateCondition),
     CreateItem(ScriptItem),
 }
@@ -885,6 +886,14 @@ fn validate_definition_dependencies(
                             ));
                         }
                     }
+                }
+                RelayInstruction::AddAura(aura) if !aura.available(ctx) => {
+                    return Err(missing_dependency(
+                        definition,
+                        step,
+                        "aura spell",
+                        aura.spell_id,
+                    ));
                 }
                 RelayInstruction::CastWithOptions(cast)
                 | RelayInstruction::ForcedCastWithOptions(cast)
@@ -1424,6 +1433,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         )),
         ["spell-list", ids] => Ok(RelayInstruction::SetSpellList(
             super::loader::parse_spell_lists(ids)?,
+        )),
+        ["add-aura", spell, permanent] => Ok(RelayInstruction::AddAura(
+            super::loader::parse_script_aura(spell, permanent)?,
         )),
         ["interrupt-casts", spell] => Ok(RelayInstruction::InterruptCasts(parse_u32(spell)?)),
         ["creature-control", rest @ ..] => Ok(RelayInstruction::CreatureControl(
@@ -2354,6 +2366,19 @@ fn apply_leaf_for_pair(
         RelayInstruction::CombatStop => {
             let unit = live_unit_in_run(ctx, run, guid)?;
             crate::combat::engage::script_combat_stop(ctx, &unit);
+            Ok(())
+        }
+        RelayInstruction::AddAura(aura) => {
+            let recipient = live_unit_in_run(ctx, run, guid)?;
+            // Unit::AddAura defaults a null or non-unit caster to the recipient.
+            let caster = live_unit_in_run(ctx, run, target_guid).unwrap_or(recipient);
+            crate::spell::cast::resolve::apply_script_auras(
+                ctx,
+                aura.spell_id,
+                guid,
+                &caster,
+                aura.permanent,
+            );
             Ok(())
         }
         RelayInstruction::InterruptCasts(spell_id) => {

@@ -145,6 +145,7 @@ pub(crate) trait EventAiWorld {
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool;
     fn eventai_combat_stop(&mut self, guid: u64);
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32);
+    fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool;
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool;
     fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool;
@@ -669,6 +670,13 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
             world.eventai_interrupt_casts(context.creature_guid, *spell_id);
             ActionResult::Applied
         }
+        CreatureInstruction::AddAura(aura) => {
+            if world.eventai_add_aura(context.creature_guid, *aura) {
+                ActionResult::Applied
+            } else {
+                ActionResult::Refused
+            }
+        }
         CreatureInstruction::RemoveAura(remove) => {
             let Some(target_guid) =
                 super::combat::unit_target(world, context, remove.target, None, linked_choice)
@@ -1177,6 +1185,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetStandState(_)
         | CreatureInstruction::SetCommandState(_)
         | CreatureInstruction::SetReactState(_)
+        | CreatureInstruction::AddAura(_)
         | CreatureInstruction::InterruptCasts(_)
         | CreatureInstruction::RemoveGuardians(_)
         | CreatureInstruction::UpdateCreatureTemplate(_)
@@ -2036,6 +2045,20 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32) {
         crate::spell::interrupt_non_melee_spells(self.ctx, guid, spell_id);
+    }
+
+    fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool {
+        let Some(actor) = self.ctx.db.game_world_entity().guid().find(guid) else {
+            return false;
+        };
+        crate::spell::cast::resolve::apply_script_auras(
+            self.ctx,
+            aura.spell_id,
+            guid,
+            &actor,
+            aura.permanent,
+        );
+        true
     }
 
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool {

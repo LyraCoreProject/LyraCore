@@ -425,3 +425,50 @@ fn script_load_reveals_disabled_objects_and_preserves_a_pending_respawn() {
     ))[0];
     assert_ne!(number::<u64>(row, "respawn_at_micros"), 0);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn add_aura_uses_the_other_unit_as_caster_and_only_overrides_duration_when_requested() {
+    let shard = publish("world-scripts-add-aura");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_sql("UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100, godmode = true WHERE guid = 1");
+    support::honorless_target_spell(&shard, shard.shard_name());
+    let spell = support::HONORLESS_TARGET;
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET duration_ms = 1000 WHERE spell_id = {spell}"
+    ));
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "1"],
+    );
+    let wolf = number::<u64>(
+        &shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))[0],
+        "guid",
+    );
+    spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
+    let packed = format!(
+        "{},{BUTTON_ENTRY};0,0,0,source>optional-selected,add-aura:{spell}:1~0,0,1,creature-guid:{wolf}>source,add-aura:{spell}:0",
+        ScriptTable::GameObject as u8
+    );
+    shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
+    shard.assert_call(
+        "debug_use_gameobject_entry",
+        &["1", &BUTTON_ENTRY.to_string()],
+    );
+    let recipients = || {
+        let rows = shard.query_rows(&format!(
+            "SELECT target_guid FROM game_aura WHERE caster_guid = {CHARACTER} AND spell_id = {spell}"
+        ));
+        let mut targets = rows
+            .iter()
+            .map(|row| number::<u64>(row, "target_guid"))
+            .collect::<Vec<_>>();
+        targets.sort_unstable();
+        targets
+    };
+    assert_eq!(recipients(), [CHARACTER, wolf]);
+    shard.assert_call("debug_advance_roll_batch", &["40"]);
+    assert_eq!(recipients(), [CHARACTER]);
+}
