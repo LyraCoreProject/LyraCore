@@ -618,6 +618,108 @@ def _sapling(db, trace):
         yield 41, row_id('quest_end_scripts', script, row)
 
 
+def object_lifecycle_evidence(db, trace):
+    h = trace['header']
+    if not golden(trace) or not h.get('character_guid'):
+        return
+    if (h.get('scenario') == 'quest_tammra_reload' and h.get('behavior') == 'quest_reward'
+            and h.get('scenario_sha256') == '2c1025e36039224da24712b679393cdda5519243171962885461f90807e3ab00'):
+        yield from _tammra_reload(db, trace)
+    if (h.get('scenario') == 'gossip_dwarf_reset' and h.get('behavior') == 'gossip_menu'
+            and h.get('scenario_sha256') == '9fe2a771f3d067667c053a4388e5c97dbee95cc03cd6bf0fc0135d4e17e4c2bc'):
+        yield from _dwarf_reset(db, trace)
+
+
+def _tammra_reload(db, trace):
+    # Reuse the giver, reward, animation and destruction checks for command 41.
+    if not any(_sapling(db, trace)):
+        return
+    rows = db.execute('''
+        SELECT s.rowid, g.position_x, g.position_y, g.position_z
+        FROM quest_end_scripts s JOIN gameobject g ON g.guid = s.datalong
+        WHERE s.id = 6301 AND s.command = 82 AND s.delay = 23
+          AND s.target_type = 0 AND s.data_flags = 0 AND s.condition_id = 0
+          AND g.guid = 33531 AND g.id = 177927 AND g.map = 1 AND g.state = 1
+          AND g.spawntimesecsmin = 30 AND 10 BETWEEN g.patch_min AND g.patch_max
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    row, *coords = rows[0]
+    guid, _ = _opening_object(trace, 177927, tuple(map(_wire_float, coords)))
+    if not guid or guid & 0xffffff != 33531:
+        return
+    opening = [u for u in _updates(trace, 'opening') if _field(u, 'guid') == guid]
+    if len(opening) != 1 or _field(opening[0], "kind") not in (2, 3):
+        return
+    destroyed = None
+    reloads = []
+    for p in trace['packets']:
+        if p['checkpoint'] != 'reward':
+            continue
+        if p['opcode'] == 170 and field(p, 'guid') == guid:
+            destroyed = p['received_after_ms']
+        if p['opcode'] != 169:
+            continue
+        for obj in field(p, 'objects') or ():
+            u = obj['value']
+            if _field(u, 'guid') != guid:
+                continue
+            if (destroyed is None or _field(u, 'kind') != 3
+                    or any(u.get(k) != opening[0].get(k) for k in ('object_type', 'movement', 'values'))):
+                return
+            reloads.append(p['received_after_ms'])
+    if (len(reloads) == 1 and 22000 <= reloads[0] <= 23500
+            and 12500 <= reloads[0] - destroyed <= 13500):
+        yield 82, row_id('quest_end_scripts', 6301, row)
+
+
+def _dwarf_reset(db, trace):
+    keeper, _ = _opening_creature(trace, 7172, (16202, 16500, 500))
+    dwarf, flags = _opening_object(trace, 170353, (16206, 16500, 500))
+    if not keeper or not dwarf or flags != 32:
+        return
+    if [_field(u, "kind") for u in _updates(trace, "opening") if _field(u, "guid") == dwarf] not in ([2], [3]):
+        return
+    rows = db.execute('''
+        SELECT s.rowid FROM gossip_menu_option o
+        JOIN gossip_scripts s ON s.id = o.action_script_id
+        JOIN gossip_menu m ON m.entry = o.menu_id
+        JOIN gossip_menu n ON n.entry = o.action_menu_id
+        JOIN gameobject_template g ON g.entry = s.target_param1
+        WHERE o.menu_id = 575 AND o.id = 0 AND o.condition_id = 0 AND s.id = 575
+          AND m.text_id = 1093 AND n.entry = 576 AND n.text_id = 1094
+          AND s.command = 87 AND s.delay = 0 AND s.condition_id = 0 AND s.data_flags = 0
+          AND s.target_type = 13 AND s.target_param2 = 10 AND g.entry = 170353
+          AND g.type = 1 AND g.data2 = 1966080
+          AND g.patch = (SELECT max(patch) FROM gameobject_template WHERE entry = g.entry AND patch <= 10)
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    # The reviewed steps take 1.75 seconds between choices, below the 30s reset.
+    events = []
+    for p in trace['packets']:
+        cp = p['checkpoint']
+        if cp == 'opening':
+            continue
+        if p['opcode'] == 381:
+            if field(p, 'guid') != keeper:
+                return
+            if cp in ('page_11', 'dwarf', 'page_13', 'page_14', 'page_15', 'reset_dwarf'):
+                events.append((cp, field(p, 'text_id')))
+        if p['opcode'] == 533 and field(p, 'guid') == dwarf:
+            events.append((cp, 'animation'))
+        if p['opcode'] == 169:
+            for obj in field(p, 'objects') or ():
+                u = obj['value']
+                if _field(u, 'guid') == dwarf:
+                    v = _field(u, 'values', {})
+                    events.append((cp, _field(u, 'kind'), _field(v, 'field_9'), _field(v, 'field_14')))
+    if events == [('page_11', 1089), ('dwarf', 1090), ('dwarf', 0, 33, 0),
+                  ('page_13', 1091), ('page_14', 1092), ('page_15', 1093),
+                  ('reset_dwarf', 1094), ('reset_dwarf', 'animation'), ('reset_dwarf', 0, 0, 1)]:
+        yield 87, row_id('gossip_scripts', 575, rows[0][0])
+
+
 def _zamek(db, trace):
     guid, _ = _opening_creature(trace, 4709, (-6218, -3910, -60.5))
     if not guid or not any(p['checkpoint'] == 'reward' and p['opcode'] == 401
@@ -1075,6 +1177,7 @@ def trace_evidence(connection, trace):
     yield from linked_script_evidence(connection, trace)
     yield from combat_command_evidence(connection, trace)
     yield from quest_command_evidence(connection, trace)
+    yield from object_lifecycle_evidence(connection, trace)
     if not golden(trace):
         return
     scenario = trace['header']['scenario']
