@@ -489,8 +489,9 @@ fn evaluate_rule<W: EventAiWorld>(
                         linked_choice
                     };
                     let result = execute_instruction(world, &context, instruction, choice);
-                    if result != ActionResult::Applied
-                        && lists.abort_on_failure.contains(&(index as u32))
+                    if result == ActionResult::Terminate
+                        || (result != ActionResult::Applied
+                            && lists.abort_on_failure.contains(&(index as u32)))
                     {
                         aborted = true;
                         break;
@@ -546,7 +547,7 @@ fn evaluate_rule<W: EventAiWorld>(
                     return;
                 }
                 ActionResult::Refused => {}
-                ActionResult::Unsupported => {
+                ActionResult::Terminate | ActionResult::Unsupported => {
                     finish_opportunity(world, &context, rule, creature_state);
                     return;
                 }
@@ -792,6 +793,27 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
             } else {
                 ActionResult::Refused
             }
+        }
+        CreatureInstruction::TerminateCondition(stop) => {
+            let target = context.invoker_guid.or(context.current_target_guid);
+            if !stop.matches(world.eventai_condition_holds(
+                context.creature_guid,
+                target,
+                stop.condition_id,
+            )) {
+                return ActionResult::Applied;
+            }
+            if stop.fail_quest != 0 {
+                let request = CreatureInstruction::QuestCredit(
+                    crate::quest::EventAiQuestCredit::FailQuest(stop.fail_quest),
+                );
+                let credit = EventContext {
+                    invoker_guid: target,
+                    ..*context
+                };
+                super::quest_credit::execute(world, &credit, &request);
+            }
+            ActionResult::Terminate
         }
         CreatureInstruction::QuestCredit(_) => {
             super::quest_credit::execute(world, context, instruction)
@@ -1171,6 +1193,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::MissingTextTemplateNoEffect(_)
         | CreatureInstruction::ScaleAllThreat(_)
         | CreatureInstruction::Presentation(_)
+        | CreatureInstruction::TerminateCondition(_)
         | CreatureInstruction::QuestCredit(_)
         | CreatureInstruction::Movement(_)
         | CreatureInstruction::TurnTo(_)

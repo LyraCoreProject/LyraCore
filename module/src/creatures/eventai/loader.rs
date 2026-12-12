@@ -758,6 +758,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
     }
     let fields: Vec<&str> = encoded.split(':').collect();
     match fields.as_slice() {
+        ["terminate-condition", condition, quest, flags] => Ok(
+            CreatureInstruction::TerminateCondition(parse_termination(condition, quest, flags)?),
+        ),
         ["speak", mode, target, ids] => {
             let broadcast_ids = ids
                 .split('.')
@@ -1400,6 +1403,18 @@ fn parse_spawn_at_actor(
         creature_entry: nonzero_u32(entry, "spawn creature entry")?,
         target: parse_target(target)?,
         lifetime_ms: parse_u32(lifetime)?,
+    })
+}
+
+pub(super) fn parse_termination(
+    condition: &str,
+    quest: &str,
+    flags: &str,
+) -> Result<super::model::TerminateCondition, String> {
+    Ok(super::model::TerminateCondition {
+        condition_id: nonzero_u32(condition, "condition")?,
+        fail_quest: parse_u32(quest)?,
+        when_false: parse_bool(flags)?,
     })
 }
 
@@ -2321,6 +2336,21 @@ mod tests {
                 CreatureInstruction::Movement(MovementOperation::ReplaceIdle(idle))
             );
         }
+    }
+
+    #[test]
+    fn termination_decodes_only_nonzero_conditions_and_known_flags() {
+        let CreatureInstruction::TerminateCondition(stop) =
+            parse_instruction("terminate-condition:5713:41:1").unwrap()
+        else {
+            panic!("expected conditional termination")
+        };
+        assert_eq!(
+            (stop.condition_id, stop.fail_quest, stop.when_false),
+            (5713, 41, true)
+        );
+        assert!(parse_instruction("terminate-condition:0:0:0").is_err());
+        assert!(parse_instruction("terminate-condition:5713:0:2").is_err());
     }
 
     #[test]

@@ -257,10 +257,7 @@ fn create_item_uses_either_player_and_continues_after_a_refused_grant() {
     assert_eq!(stacks[0]["stack_count"], "3");
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
-    let (shard, npc) = stage("quest-script-failure");
+fn require_two_kills(shard: &Standalone) {
     shard.insert_row(
         "game_quest_objective",
         &[
@@ -275,6 +272,13 @@ fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
             ("required_count", &2),
         ],
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
+    let (shard, npc) = stage("quest-script-failure");
+    require_two_kills(&shard);
     quest_scripts(&shard, ACCEPT_SCRIPT, 0);
     load_scripts(
         &shard,
@@ -299,6 +303,39 @@ fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
     let attempts = shard.query_rows(&query);
     assert_eq!(attempts[0]["counts"], "1");
     assert_eq!(attempts[0]["failed"], "true");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn conditional_termination_fails_the_quest_and_removes_later_steps() {
+    let (shard, npc) = stage("quest-script-termination");
+    require_two_kills(&shard);
+    shard.insert_row(
+        "game_gossip_condition",
+        &[("condition_id", &3982), ("kind", &36), ("value_1", &3982)],
+    );
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    let steps = format!(
+        "0,0,0,source>source,failure-policy:continue\
+                 ~0,0,1,source>optional-selected,terminate-condition:3982:0:0\
+                 ~0,0,2,source>source,set-stand-state:5\
+                 ~0,0,3,source>optional-selected,terminate-condition:3982:{QUEST}:1\
+                 ~0,0,4,source>source,set-stand-state:0\
+                 ~8000,0,5,source>source,set-stand-state:0"
+    );
+    load_scripts(&shard, &[(ScriptTable::QuestStart, ACCEPT_SCRIPT, steps)]);
+    accept(&shard, npc);
+    assert_stands(
+        &shard,
+        npc,
+        5,
+        "only the inverted condition should stop the script",
+    );
+    assert_eq!(runs_of(&shard, ScriptTable::QuestStart, ACCEPT_SCRIPT), 0);
+    let rows = shard.query_rows(&format!(
+        "SELECT failed FROM game_character_quest WHERE character_guid = {CHARACTER} AND quest_entry = {QUEST}"
+    ));
+    assert_eq!(rows[0]["failed"], "true");
 }
 
 #[test]

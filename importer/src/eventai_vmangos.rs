@@ -675,13 +675,21 @@ impl Source {
                 continue;
             }
             let mut mask = 0;
-            for instruction in &compiled.instructions {
-                match instruction.as_str() {
-                    "unit-flags:clear:immune-to-players" => mask |= 0x20,
-                    "unit-flags:clear:immune-to-creatures" => mask |= 0x40,
-                    "unit-flags:clear:immune-to-players-and-creatures" => mask |= 0x60,
-                    _ => {}
+            // A conditional stop can prevent later changes in its own action list.
+            let mut start = 0;
+            for end in compiled.ends {
+                for instruction in &compiled.instructions[start..end as usize] {
+                    if instruction.starts_with("terminate-condition:") {
+                        break;
+                    }
+                    match instruction.as_str() {
+                        "unit-flags:clear:immune-to-players" => mask |= 0x20,
+                        "unit-flags:clear:immune-to-creatures" => mask |= 0x40,
+                        "unit-flags:clear:immune-to-players-and-creatures" => mask |= 0x60,
+                        _ => {}
+                    }
                 }
+                start = end as usize;
             }
             if mask != 0 {
                 *cleared.entry(u64::from(event.entry)).or_default() |= mask;
@@ -942,6 +950,20 @@ impl Source {
         ))
     }
 
+    fn terminate_condition(&self, command: &Command) -> std::result::Result<String, String> {
+        let [condition, quest, flags, unused] = command.longs;
+        if !self.evaluable.contains(&condition) {
+            return Err(format!("condition:{condition}"));
+        }
+        if quest != 0 && !self.quests.contains(&quest) {
+            return Err(format!("command:32:quest:{quest}"));
+        }
+        if flags > 1 || unused != 0 {
+            return Err("command:32:parameters".into());
+        }
+        Ok(format!("terminate-condition:{condition}:{quest}:{flags}"))
+    }
+
     fn compile_command(
         &self,
         command: &Command,
@@ -1184,6 +1206,7 @@ impl Source {
             26 => Ok(format!("attack-start:{target}")),
             28 if actor && a <= 8 => Ok(format!("set-stand-state:{a}")),
             29 if actor && c.flags & 4 == 0 => c.modify_threat(),
+            32 if target == "provided" && c.flags & !8 == 0 => self.terminate_condition(c),
             33 if actor => Ok("evade:0".into()),
             42 if c.target <= 1 && a <= 1 => Ok(format!("auto-attack:{a}")),
             43 if c.target <= 1 && a <= 1 => Ok(format!("combat-movement:{a}")),
@@ -1847,6 +1870,26 @@ mod tests {
     }
 
     #[test]
+    fn termination_requires_a_known_condition_and_optional_quest() {
+        let mut source = source();
+        let compile = |source: &Source, command: Command| {
+            source.compile_command(&command, &mut Compiled::default(), &HashSet::new())
+        };
+        let stop = step(32, [3982, 41, 1, 0]);
+        assert_eq!(compile(&source, stop.clone()), Err("condition:3982".into()));
+        source.evaluable.insert(3982);
+        assert_eq!(
+            compile(&source, stop),
+            Ok("terminate-condition:3982:41:1".into())
+        );
+        assert!(compile(&source, step(32, [3982, 42, 1, 0])).is_err());
+        assert!(compile(&source, step(32, [3982, 0, 2, 0])).is_err());
+        let mut swapped = step(32, [3982, 0, 0, 0]);
+        swapped.flags = 2;
+        assert!(compile(&source, swapped).is_err());
+    }
+
+    #[test]
     fn a_command_guard_is_not_promoted_to_an_event_condition() {
         let mut source = source();
         let mut gated = step(44, [1, 0, 0, 0]);
@@ -2403,6 +2446,14 @@ mod tests {
             kind: 11,
             ..event([10, 0, 0])
         };
+        source.evaluable.insert(3982);
+        source
+            .scripts
+            .get_mut(&10)
+            .unwrap()
+            .insert(0, step(32, [3982, 0, 1, 0]));
+        assert!(source.spawn_immunity_clears(&templates).is_empty());
+        source.scripts.get_mut(&10).unwrap().remove(0);
         source.scripts.get_mut(&10).unwrap()[0].flags = 8;
         assert!(source.spawn_immunity_clears(&templates).is_empty());
         source.scripts.get_mut(&10).unwrap()[0] = step(99, [0; 4]);

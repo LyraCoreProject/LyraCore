@@ -78,7 +78,7 @@ pub(crate) use model::{
     PlaySoundInstruction, ScriptSound, SoundPlayback,
 };
 #[cfg(test)]
-pub(crate) use model::{GuardedLists, RespawnInstruction, StartWaypoints};
+pub(crate) use model::{GuardedLists, RespawnInstruction, StartWaypoints, TerminateCondition};
 pub(crate) use presentation::{
     CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride, ScriptDisplay,
     ScriptDisplayAction,

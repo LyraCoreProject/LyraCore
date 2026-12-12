@@ -52,6 +52,7 @@ COMMAND_KINDS = {
     'casts': {15, 74},
     'threat': {29, 75},
     'encounter or AI notification': {37, 38, 61, 62, 63, 64, 65, 66, 69, 85},
+    'script termination': {32},
     'phase or HP rules': {44, 45, 46},
     'flee or help': {47, 50, 72},
 }

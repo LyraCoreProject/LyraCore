@@ -718,6 +718,7 @@ impl Compiling<'_> {
                     if d == 0 { "missing" } else { "present" }
                 ))
             }
+            32 => source.terminate_condition(c),
             35 if a == 0 => Ok("turn-to-target".into()),
             35 if a == 1 => Ok(format!("face-orientation:{}", c.position[3])),
             42 if a <= 1 => Ok(format!("creature-control:melee:{a}")),
@@ -779,8 +780,8 @@ impl Compiling<'_> {
             _ => Err(self.refused("parameters")),
         }?;
         match c.kind {
-            // Object commands check their own participants. TERMINATE_SCRIPT only searches.
-            9 | 11..=13 | 16 | 17 | 31 | 54 | 61..=66 | 69 | 76 | 80..=82 | 87 | 89 => {}
+            // Object commands check their own participants. Termination accepts any source.
+            9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 69 | 76 | 80..=82 | 87 | 89 => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             5 | 8 | 10 | 35 | 70 | 73 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 83 => return Err(self.refused("source-kind")),
@@ -1954,6 +1955,30 @@ mod tests {
             Err("command:9:spawn".into()),
             "only a summoned spawn that is not a door can be respawned"
         );
+    }
+
+    #[test]
+    fn quest_termination_keeps_the_condition_and_inversion_at_the_authored_delay() {
+        let mut source = source();
+        source.evaluable.extend([21149, 3982, 5713]);
+        for (table, id, delay, condition, flags) in [
+            (ScriptTable::QuestEnd, 1271, 0, 21149, 0),
+            (ScriptTable::QuestStart, 3982, 30, 3982, 1),
+            (ScriptTable::QuestStart, 5713, 49, 5713, 1),
+            (ScriptTable::QuestStart, 5713, 99, 5713, 1),
+            (ScriptTable::QuestStart, 5713, 119, 5713, 1),
+        ] {
+            let mut stop = step(32, [condition, 0, flags, 0]);
+            stop.delay = delay;
+            let script = compile_script(&source, &HashSet::new(), table, id, &[stop]).unwrap();
+            assert_eq!(
+                script.steps[1],
+                format!(
+                    "{},0,1,source>optional-selected,terminate-condition:{condition}:0:{flags}",
+                    delay * 1000
+                )
+            );
+        }
     }
 
     #[test]

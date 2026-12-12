@@ -453,6 +453,7 @@ pub enum RelayInstruction {
     CloseDoor(RelayObjectTimer),
     ResetDoorOrButton,
     GameObject(GameObjectCommand),
+    TerminateCondition(super::model::TerminateCondition),
     CreateItem(ScriptItem),
 }
 
@@ -1644,7 +1645,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     }
 }
 
-/// The instructions that name a world GameObject spawn or guard the next step.
+/// World object commands and condition checks.
 fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, String>> {
     let timer = |guid: &str, secs: &str| -> Result<RelayObjectTimer, String> {
         Ok(RelayObjectTimer {
@@ -1665,6 +1666,10 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         ["close-door", guid, secs] => timer(guid, secs).map(RelayInstruction::CloseDoor),
         ["reset-door-or-button"] => Ok(RelayInstruction::ResetDoorOrButton),
         ["open-door", guid, secs] => timer(guid, secs).map(RelayInstruction::OpenDoor),
+        ["terminate-condition", condition, quest, flags] => {
+            super::loader::parse_termination(condition, quest, flags)
+                .map(RelayInstruction::TerminateCondition)
+        }
         ["skip-unless", condition] => parse_u32(condition)
             .map(|condition_id| RelayInstruction::SkipUnless(RelayCondition { condition_id })),
         _ => return None,
@@ -1995,6 +2000,29 @@ fn advance_run(ctx: &ReducerContext, run_id: u64) -> Result<(), String> {
                     runs.id().update(fresh);
                     Ok(())
                 }
+                RelayInstruction::TerminateCondition(stop) => {
+                    let fresh = runs
+                        .id()
+                        .find(run_id)
+                        .ok_or_else(|| format!("relay run {run_id} disappeared"))?;
+                    let (source, target, holds) =
+                        check_condition(ctx, &fresh, step.participants, stop.condition_id)?;
+                    if !stop.matches(holds) {
+                        return Ok(());
+                    }
+                    if stop.fail_quest != 0 {
+                        // Command 32 prefers the source player, unlike ordinary quest credit.
+                        if let Some(player) = [source, target]
+                            .into_iter()
+                            .filter_map(|guid| ctx.db.game_world_entity().guid().find(guid))
+                            .find(crate::WorldEntity::is_player)
+                        {
+                            crate::quest::fail_script_group(ctx, player.guid, stop.fail_quest);
+                        }
+                    }
+                    abort_script_runs(ctx, &fresh);
+                    Ok(())
+                }
                 RelayInstruction::SkipUnless(guard) => {
                     skip_unless(ctx, run_id, step.participants, guard.condition_id)
                 }
@@ -2102,7 +2130,27 @@ fn skip_unless(
         .id()
         .find(run_id)
         .ok_or_else(|| format!("relay run {run_id} disappeared"))?;
-    let pairs = resolve_participants(ctx, &run, participants)?;
+    let (_, _, holds) = check_condition(ctx, &run, participants, condition_id)?;
+    if holds {
+        return Ok(());
+    }
+    let aborts = run.failure_policy == Some(RelayFailurePolicy::Abort);
+    run.next_step += 1;
+    runs.id().update(run);
+    if aborts {
+        return Err(format!("condition {condition_id} failed"));
+    }
+    Ok(())
+}
+
+fn check_condition(
+    ctx: &ReducerContext,
+    run: &RelayRun,
+    participants: RelayParticipants,
+    condition_id: u32,
+) -> Result<(u64, u64, bool), String> {
+    let run_id = run.id;
+    let pairs = resolve_participants(ctx, run, participants)?;
     let [(source, target)] = pairs.as_slice() else {
         return Err(format!(
             "relay run {run_id} guard needs one source and one target"
@@ -2120,16 +2168,7 @@ fn skip_unless(
     if target != 0 {
         check = check.target(party(target));
     }
-    if check.holds(condition_id) {
-        return Ok(());
-    }
-    let aborts = run.failure_policy == Some(RelayFailurePolicy::Abort);
-    run.next_step += 1;
-    runs.id().update(run);
-    if aborts {
-        return Err(format!("condition {condition_id} failed"));
-    }
-    Ok(())
+    Ok((source, target, check.holds(condition_id)))
 }
 
 fn apply_leaf(
@@ -2625,6 +2664,7 @@ fn apply_leaf_for_pair(
         RelayInstruction::TerminateInvocation(_)
         | RelayInstruction::StartRelay(_)
         | RelayInstruction::SetFailurePolicy(_)
+        | RelayInstruction::TerminateCondition(_)
         | RelayInstruction::SkipUnless(_)
         | RelayInstruction::StartChoices(_) => {
             Err("relay control instruction reached leaf dispatch".to_string())
