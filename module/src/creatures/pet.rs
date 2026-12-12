@@ -532,6 +532,7 @@ pub(crate) fn summon_pet(ctx: &ReducerContext, caster_guid: u64, entry: u32) {
             let pet_guid = pet.guid;
             super::spawn::insert_creature_entity(ctx, pet);
             super::mark_summoned_pet(ctx, pet_guid);
+            crate::spell::warlock::clear_sacrifice(ctx, caster_guid);
             if let Some(pet) = entities.guid().find(pet_guid) {
                 super::pet_spell::pet_built(ctx, &pet);
             }

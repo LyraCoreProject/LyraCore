@@ -1620,6 +1620,9 @@ pub(crate) fn apply_effect(
 ) -> EffectHit {
     use lyracore_shared::spell::taxonomy::EffectKind;
 
+    if e.effect_index == 0 && crate::spell::warlock::conflagrate(e.spell_id) {
+        crate::spell::warlock::consume_immolate(ctx, caster_guid, target_guid);
+    }
     if super::random_item::apply(ctx, e, caster_guid, target_guid, level, cast_item) {
         return EffectHit::none();
     }
@@ -1741,7 +1744,7 @@ pub(crate) fn apply_effect(
             );
             EffectHit::none()
         }
-        EffectKind::Dispel => apply_dispel(ctx, e, hdr, caster_guid, target_guid, points),
+        EffectKind::Dispel => apply_dispel(ctx, e, hdr, caster_guid, target_guid, level, points),
         EffectKind::EnchantItemTemporary => {
             enchant_item_temporarily(ctx, e, caster_guid, item_target, points);
             EffectHit::none()
@@ -2245,9 +2248,13 @@ fn apply_dispel(
     hdr: &Spell,
     caster_guid: u64,
     target_guid: u64,
+    level: u8,
     points: i32,
 ) -> EffectHit {
     let removed = dispel_target(ctx, caster_guid, target_guid, hdr, e.p0, points);
+    if removed > 0 && e.effect_index == 0 {
+        crate::spell::warlock::successful_dispel(ctx, caster_guid, level, e.spell_id);
+    }
     log::info!(
         "dispel (cat {}) on {target_guid} removed {removed} stack(s)",
         e.p0
@@ -2616,6 +2623,10 @@ fn apply_delegating_effect(
                     );
                 }
             }
+            EffectHit::none()
+        }
+        E_SCRIPTED if e.spell_id == 18788 && e.effect_index == 0 && e.target == T_CASTER_PET => {
+            crate::spell::warlock::sacrifice(ctx, caster_guid, target_guid, level);
             EffectHit::none()
         }
         E_SCRIPTED if lyracore_shared::trainer::teaches_pet(e.kind, e.target) => {

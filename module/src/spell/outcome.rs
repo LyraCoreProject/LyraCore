@@ -121,6 +121,7 @@ cast_refusal_reasons! {
     WrongPetFood = 53,
     FoodLowLevel = 54,
     NotOnTransport = 55,
+    BadImplicitTargets = 56,
 }
 
 impl CastRefusalReason {

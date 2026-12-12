@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cast_kinds"
 system = "spells"
-scope = "A cast applies its source effect and custom flag behavior."
+scope = "A cast applies its source effect and custom flag behavior. Conflagrate requires the caster’s periodic Immolate and consumes it on hit. Demonic Sacrifice kills the pet and grants its demon-specific buff until another summon or pet revival. Devour Magic heals its caster once per successful dispel effect."
 requests = []
 replies = []
 dependencies = []
@@ -2085,28 +2085,16 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:549 spell_holiday_breath_of_fire_conditional. OnEffectExecute gates the effect. Effect 64 imports as E_TRIGGER and the Module dispatches its child directly."
 
 [[known_gaps]]
-description = "Demonic Sacrifice (18788) grants no demon-specific buff to the warlock."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:20 spell_warlock_demonic_sacrifice. Effect 0 selects 18789, 18792, 18790 or 18791 for entries 416, 417, 1860 or 1863. Effect 1 (instakill) has no scripted buff or follow-up."
-
-[[known_gaps]]
-description = "Conflagrate neither requires nor consumes the casting warlock’s Immolate on the target."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_gates"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:59 spell_warlock_conflagrate. OnCheckCast and OnEffectExecute match the periodic damage Aura by family and caster. All four ranks have targetAuraState 0 and ordinary damage with no Immolate check or removal."
+description = "Demonic Sacrifice kills the pet directly. It skips the instant-kill combat log packet and the direct damage path."
+path = "module/src/spell/warlock.rs"
+symbol = "sacrifice"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:268 Spell::EffectInstaKill sends SMSG_SPELLINSTAKILLLOG on 1.12 and deals the target’s current health as physical damage after src/scripts/spells/spell_warlock.cpp:20 grants the buff."
 
 [[known_gaps]]
 description = "Life Tap caps the health payment at one health remaining and grants the amount paid as mana. It lacks the lethal-cost fizzle, spell damage adjustments and Improved Life Tap mana bonus."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "convert_health_to_power"
 evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:113 spell_warlock_life_tap. OnCheckCast checks the adjusted cost and OnEffectExecute casts 31818 with the talent-adjusted gain. The named E_CONVERT_RESOURCE path clamps the drain and credits it directly."
-
-[[known_gaps]]
-description = "Devour Magic does not heal the Felhunter after a successful dispel."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_dispel"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:204 spell_warlock_devour_magic. OnSuccessfulDispel casts 19658, 19732, 19733 or 19735 by rank. The Module only logs the removal count."
 
 [[known_gaps]]
 description = "Inferno (1122 and 24670) lacks the summon follow-up casts of 20882 on the Infernal and 22707 and 22703 by the Infernal."

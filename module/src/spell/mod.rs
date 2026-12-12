@@ -39,6 +39,7 @@ pub(crate) mod spellbook;
 pub(crate) mod stacking;
 pub(crate) mod tables;
 mod taxonomy;
+pub(crate) mod warlock;
 
 #[cfg(test)]
 mod tests;

@@ -6,8 +6,8 @@ use lyracore_shared::constants::unit_flags;
 use lyracore_shared::guid;
 use lyracore_shared::packing::power_type::FOCUS;
 use lyracore_shared::spell::taxonomy::{
-    A_INERT, CAST_FLAG_ALWAYS_HIT, E_DAMAGE, E_DISPEL, E_SUMMON_PET, P_ENTRY, T_SELF,
-    T_TARGET_ENEMY,
+    A_INERT, A_PERIODIC_DAMAGE, CAST_FLAG_ALWAYS_HIT, E_DAMAGE, E_DISPEL, E_HEAL, E_SCRIPTED,
+    E_SUMMON_PET, P_ENTRY, T_CASTER_PET, T_SELF, T_TARGET_ENEMY,
 };
 use serde_json::json;
 use support::{distance, number, position, ReducerConnection, Row, Standalone};
@@ -26,8 +26,8 @@ const SUMMON: u32 = 5_150_004;
 const FIREBOLT: u32 = 5_150_005;
 /// A harmful instant at a selected enemy with a 5 s cooldown and a 1.5 s global cooldown.
 const TORMENT: u32 = 5_150_006;
-/// A dispel of one magic Aura from a selected unit, as Devour Magic is.
-const DEVOUR: u32 = 5_150_007;
+const DEVOUR: u32 = 19505;
+const DEVOUR_HEAL: u32 = 19658;
 /// A dispel of one magic Aura from the caster, and a negative magic Aura it removes.
 const CLEANSE: u32 = 5_150_008;
 const HEX: u32 = 5_150_009;
@@ -564,6 +564,16 @@ fn a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_disp
     ));
     hunter.tame();
     let boar = hunter.wild_boar_at(10);
+    seed_spell(&hunter.shard, DEVOUR_HEAL, "Devour Magic Effect", &[]);
+    seed_effect(
+        &hunter.shard,
+        DEVOUR_HEAL,
+        &[("kind", &E_HEAL), ("target", &T_SELF), ("base_points", &10)],
+    );
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 1 WHERE guid = {}",
+        hunter.pet()
+    ));
     let devour = button(DEVOUR, ACT_DISABLED);
 
     assert_eq!(
@@ -575,6 +585,7 @@ fn a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_disp
         "vmangos Spell::CheckCast refuses a dispel that finds no Aura to remove"
     );
 
+    assert_eq!(number::<u32>(&hunter.pet_rows("health")[0], "health"), 1);
     let boar_guid = boar.to_string();
     hunter.shard.assert_call(
         "debug_force_cast_at",
@@ -585,6 +596,10 @@ fn a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_disp
         .press(devour, boar)
         .expect("a positive magic Aura on an enemy is something to dispel");
     assert!(!holds_howl(&hunter.shard, boar), "the dispel removes it");
+    assert!(
+        number::<u32>(&hunter.pet_rows("health")[0], "health") > 1,
+        "Devour Magic heals the dispelling pet"
+    );
 }
 
 #[test]
@@ -1412,4 +1427,88 @@ fn a_request_that_names_another_unit_as_the_pet_is_dropped() {
     let bar = hunter.bar();
     assert_eq!(bar["spells"], column(&[bite, howl]));
     assert_eq!(bar["buttons"], bar_with([bite, howl, EMPTY, EMPTY]));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sacrificing_an_imp_grants_burning_wish_until_the_next_summon() {
+    let owner = owner("warlock-sacrifice");
+    let shard = &owner.shard;
+    seed_spell(shard, 18788, "Demonic Sacrifice", &[]);
+    seed_effect(
+        shard,
+        18788,
+        &[("kind", &E_SCRIPTED), ("target", &T_CASTER_PET)],
+    );
+    seed_spell(shard, 18789, "Burning Wish", &[("duration_ms", &1_800_000)]);
+    seed_effect(shard, 18789, &[("kind", &A_INERT), ("target", &T_SELF)]);
+    owner.cast_on_self(&SUMMON.to_string());
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET entry = 416 WHERE guid = {}",
+        owner.pet()
+    ));
+    owner.cast_on_self("18788");
+    assert!(owner.pet_rows("guid").is_empty());
+    let buff = format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = 18789",
+        owner.guid
+    );
+    assert_eq!(shard.query_rows(&buff).len(), 1);
+    owner.cast_on_self(&SUMMON.to_string());
+    assert_eq!(owner.pet_rows("guid").len(), 1);
+    assert!(shard.query_rows(&buff).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn conflagrate_requires_and_consumes_only_the_casters_immolate() {
+    let owner = owner("warlock-conflagrate");
+    let shard = &owner.shard;
+    for (id, kind, period) in [(5_150_100, A_PERIODIC_DAMAGE, 3000), (17962, E_DAMAGE, 0)] {
+        seed_spell(
+            shard,
+            id,
+            "Warlock fixture",
+            &[
+                ("range_yd", &30),
+                ("is_negative", &true),
+                ("duration_ms", &60_000),
+                ("family_name", &5),
+                ("family_flags", &4),
+                ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+            ],
+        );
+        seed_effect(
+            shard,
+            id,
+            &[
+                ("kind", &kind),
+                ("target", &T_TARGET_ENEMY),
+                ("base_points", &1),
+                ("period_ms", &period),
+            ],
+        );
+    }
+    owner.tame();
+    let target = owner.wild_boar_at(10).to_string();
+    let caster = owner.guid.to_string();
+    let conflagrate = [caster.as_str(), "17962", target.as_str()];
+    shard.assert_call(
+        "debug_force_cast_at",
+        &[&owner.pet().to_string(), "5150100", &target],
+    );
+    let held = format!(
+        "SELECT caster_guid FROM game_aura WHERE target_guid = {target} AND spell_id = 5150100"
+    );
+    assert_eq!(shard.query_rows(&held).len(), 1);
+    assert!(!shard
+        .call("debug_force_cast_at", &conflagrate)
+        .status
+        .success());
+    shard.assert_call("debug_force_cast_at", &[&caster, "5150100", &target]);
+    assert_eq!(shard.query_rows(&held).len(), 2);
+    shard.assert_call("debug_force_cast_at", &conflagrate);
+    let remaining = shard.query_rows(&held);
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(number::<u64>(&remaining[0], "caster_guid"), owner.pet());
 }
