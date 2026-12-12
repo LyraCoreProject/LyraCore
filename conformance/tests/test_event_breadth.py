@@ -43,10 +43,12 @@ class EventBreadthTests(unittest.TestCase):
         db.execute.return_value.fetchall.side_effect = lambda: [
             (next(starts), '2037-12-31 23:59:59', 30240, 6240)
         ]
-        for day, expected in [(1, False), (2, True), (5, False), (9, False), (16, False), (23, True)]:
+        # Start after all three schedules have begun. May 22 starts the next 21-day cycle.
+        for offset, expected in [(0, False), (1, True), (4, False), (8, False), (15, False), (22, True)]:
             starts = iter(['2020-05-01 00:00:01', '2020-05-08 00:00:01', '2020-05-15 00:00:01'])
-            noon = events.datetime(2020, 5, day, 12, tzinfo=events.timezone.utc).timestamp()
-            with self.subTest(day=day):
+            date = events.datetime(2020, 5, 22, 12, tzinfo=events.timezone.utc) + events.timedelta(days=offset)
+            noon = date.timestamp()
+            with self.subTest(date=date):
                 self.assertEqual(events._envoy_window(db, noon, noon + 1), expected)
 
     def test_offer_needs_a_golden_available_quest_from_an_authored_giver(self):
