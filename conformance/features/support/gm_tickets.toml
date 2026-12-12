@@ -81,3 +81,9 @@ description = "Not yet compared field by field with gm_tickets; the implementer 
 path = "module/src/native/ticket.rs"
 symbol = "receive"
 evidence = "gm_tickets step create; vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:88 HandleGMTicketCreateOpcode (Opcodes.cpp:608)"
+
+[[known_gaps]]
+description = "Ticket ages include fractional seconds. A read half a second after creation within the same clock second reports nonzero ages for the new ticket and queue change, while vmangos reports zero for both."
+path = "module/src/native/ticket.rs"
+symbol = "ticket_packet"
+evidence = "vmangos d9173eca src/game/GMTicketMgr.cpp:33,138-145 GetAge and GmTicket::FillPacket, src/game/GMTicketMgr.h SetMessage and UpdateLastChange. The Module divides elapsed microseconds by MICROS_PER_DAY."

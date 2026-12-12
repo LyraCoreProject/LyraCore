@@ -6,7 +6,15 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["game_events"]
+scenarios = [
+  "game_event_39_start",
+  "game_event_39_stop",
+  "game_event_8_start",
+  "game_event_8_stop",
+  "game_event_ai_39_start",
+  "game_event_ai_39_stop",
+  "game_events",
+]
 prerequisites = []
 tests = [
     { path = "module/src/game_events.rs", function = "a_repeating_event_runs_for_its_length_from_each_occurrence", rung = "unit" },
@@ -170,10 +178,10 @@ symbol = "follow_one"
 evidence = "vmangos Creature::ApplyGameEventSpells at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "Scripted events (vmangos hardcoded: Elemental Invasions, Scourge Invasion, AQ War Effort, Fireworks, Post Firework Toasting Goblets, Lunar Festival Minions of Omen, Dragons of Nightmare) have no script, so they stay stopped: their spawns stay hidden, their quests are not offered and their absence spawns show until an Operator starts them. Sixteen enabled patch-10 events use hardcoded schedules other than the Darkmoon Faire."
+description = "Scripted events (vmangos hardcoded: Elemental Invasions, Scourge Invasion, AQ War Effort, Fireworks, Post Firework Toasting Goblets, Lunar Festival Minions of Omen, Dragons of Nightmare) have no script, so they stay stopped: their spawns stay hidden, their quests are not offered and their absence spawns show until an Operator starts them. Sixteen enabled patch-10 events use hardcoded schedules other than the Darkmoon Faire. In vmangos, the third firework launch near an Omen launcher while Omen is absent starts Minions of Omen (43). Removing Omen from the world stops it."
 path = "module/src/game_events.rs"
 symbol = "event_state"
-evidence = "Compatibility Manifest events.scripted; vmangos HardcodedEvents.cpp at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
+evidence = "Compatibility Manifest events.scripted. vmangos d9173eca HardcodedEvents.cpp, npcs_special.cpp line 1202 and boss_omen.cpp OnFireworkLaunch and OnRemoveFromWorld."
 
 [[known_gaps]]
 description = "A link or event quest whose event vmangos does not load (absent from game_event, or zero length) is ignored there, so the spawn shows and the quest is offered all year; here the event is unscheduled, so they stay hidden. Patch selection leaves out-of-patch events absent too, which vmangos loads disabled, so the import cannot tell the two apart. The pinned World Source has no such link or quest."

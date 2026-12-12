@@ -24,3 +24,63 @@ description = "A saved Instance has no scripted boss progress to restore when th
 path = "module/src/instance.rs"
 symbol = "GameInstance"
 evidence = "Source comparison at vmangos d9173eca and LyraCore 46b8d343. Blackwing Lair Save and Load persist encounter state. Dire Maul instance_dire_maul.cpp OnCreatureDeath also tracks Gordok Tribute progress. GameInstance stores the run and its lifetime without encounter state."
+
+[[known_gaps]]
+description = "Opening the first Stratholme gauntlet gate does not start the 45-minute Baron run. The party misses the Ultimatum countdown and the failure sequence that opens the cage and kills Ysida."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/instance_stratholme.cpp:376-408 SetData and 818-899 Update, with stratholme.cpp:21-32 GOHello_go_gauntlet_gate. LyraCore 9b976670f has no Stratholme binding or timed rescue state. The gate hook in module/src/gameobject.rs:1861 has no bundled handler for this run."
+
+[[known_gaps]]
+description = "Defeating Baron Rivendare during the rescue window does not clear the Ultimatum auras or award Ysida credit to each player in the Instance with Dead Man’s Plea incomplete."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/instance_stratholme.cpp:525-553 SetData. LyraCore 9b976670f has no Baron completion handler to enumerate the players, remove the four possible auras and grant conditional credit."
+
+[[known_gaps]]
+description = "Completing all six required Scholomance encounters does not summon Darkmaster Gandling. Loading a run with those six complete and Gandling still unstarted also misses the summon."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/instance_scholomance.cpp:117-122 GetData and 220-249 Load and SummonGandlingIfPossible. LyraCore 9b976670f has no Scholomance binding to combine the six completion flags and move Gandling from SPECIAL to IN_PROGRESS."
+
+[[known_gaps]]
+description = "Dousing the seven Molten Core runes does not unlock Majordomo Executus. Each rune requires its own boss kill, and the last successful use should summon Majordomo once while Ragnaros remains undefeated."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/molten_core/instance_molten_core.cpp:718-835 UpdateRune and GOHello_go_rune_MC. LyraCore 9b976670f has no Molten Core rune state or Majordomo spawn guard. The generic use path in module/src/gameobject.rs:1791 cannot associate a rune with its boss."
+
+[[known_gaps]]
+description = "Blackwing Lair does not count destroyed eggs toward the Razorgore phase change. On the thirtieth egg vmangos clears Razorgore’s auras, adjusts his maximum health and casts Warming Flames when he uses the egg."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:59 EGGS_COUNT, 790-806 SetData and 980-1027 go_egg_razAI::OnUse. LyraCore 9b976670f has no Blackwing Lair egg counter or handler for the final egg."
+
+[[known_gaps]]
+description = "Blackwing Lair does not distinguish the Red Scepter Shard champion from the rest of the raid when evaluating reward conditions. After a failed attempt vmangos instead allows the letter condition for everyone."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:846-872 CheckConditionCriteriaMeet. LyraCore 9b976670f has no Scepter run status or champion GUID binding. The reference rejects both conditions when no champion was recorded."
+
+[[known_gaps]]
+description = "The Four Horsemen do not share a completion counter in Naxxramas. A wipe should reset the count and respawn fallen riders. The fourth death should activate the reward chest and remove nearby spirits."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:861-893 SetData TYPE_FOUR_HORSEMEN. LyraCore 9b976670f has no Naxxramas binding for the SPECIAL, FAIL and DONE transitions across the four riders."
+
+[[known_gaps]]
+description = "Defeating Sapphiron does not start the timed exchange between Kel’Thuzad and the Lich King that opens the inner door after the final line."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:940-953 SetData and 1293-1315 Update. LyraCore 9b976670f has no Sapphiron completion handler to update the waterfall gate separately and schedule the dialogue 12 seconds later."
+
+[[known_gaps]]
+description = "Creating whelp spawner 176510 in Onyxia’s Lair does not cast Summon Whelp at the object’s location."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/instance_onyxia_lair.cpp:8-9 and 50-57 OnObjectCreate, called from src/game/Objects/GameObject.cpp:269. LyraCore 9b976670f has no Onyxia object creation binding for spell 17646. Instance object copying in module/src/instance.rs:984-1012 has no such cast."
+
+[[known_gaps]]
+description = "The Zul’Gurub fishing event does not respawn Gahz’ranka and mark the encounter in progress. vmangos accepts the player event only while the encounter is unstarted and casts 12816 before looking up the boss."
+path = "module/src/encounter.rs"
+symbol = "EncounterBinding"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/instance_zulgurub.cpp:442-468 ProcessEventId_event_summon_gahzranka. LyraCore 9b976670f binds only Ohgan for Zul’Gurub and provides no Gahz’ranka event handler."

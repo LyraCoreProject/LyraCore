@@ -24,3 +24,21 @@ description = "Weapon and defense practice use the same base chance curve. vmang
 path = "module/src/skill.rs"
 symbol = "combat_skillup_chance_bp"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::UpdateCombatSkills. gain_defense_skill receives no attacker level."
+
+[[known_gaps]]
+description = "Crafting skill gains use a linear chance between the recipe thresholds and a guaranteed gain when the upper threshold is no higher than the lower one. vmangos uses four difficulty bands with default chances of 100%, 75%, 25% and 0%."
+path = "module/src/skill.rs"
+symbol = "skillup_chance_bp"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:5203–5242 SkillGainChance and Player::UpdateCraftSkill, World.cpp:705–708. Of 1,133 build-5875 profession spells with CREATE_ITEM, 12 have equal skill thresholds and one has reversed thresholds in World Source 46417908."
+
+[[known_gaps]]
+description = "A successful catch always grants a Fishing point below the skill cap. At skill 100, vmangos gives a 50% chance and the chance continues to fall as skill rises."
+path = "module/src/professions.rs"
+symbol = "apply_fish"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:5283 Player::UpdateFishingSkill. The Module passes 1 and 0 to gain_profession_skill, giving a guaranteed roll."
+
+[[known_gaps]]
+description = "Skinning always grants a point below the cap. vmangos adjusts the chance by target level and skill, doubles it for elites and reduces it at configured skill intervals."
+path = "module/src/professions.rs"
+symbol = "skin_corpse"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:5384–5389 Spell::EffectSkinning, Objects/Player.cpp:5269–5273 Player::UpdateGatherSkill. The Module passes 1 and 0 to gain_profession_skill."

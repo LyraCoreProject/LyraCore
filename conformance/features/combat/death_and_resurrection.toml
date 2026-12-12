@@ -122,3 +122,63 @@ description = "Ghost speed, water walking, unroot and land walking packets all c
 path = "crates/lyracore-protocol/src/codec/movement.rs"
 symbol = "build_move_water_walk"
 evidence = "Observed on the modified branch at 1429fc0c2 (GitHub run 48946053991). LyraCore 867dc2487 codec/movement.rs hardcodes zero in the force speed, root and water walk builders. vmangos d9173eca MovementPacketSender.cpp:73,195,250,327 calls GetMovementCounterAndInc. https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/death_and_resurrection.toml"
+
+[[known_gaps]]
+description = "An unequipped Character or one wearing only broken gear receives no SMSG_DURABILITY_DAMAGE_DEATH on an ordinary creature kill. vmangos sends the notice even when no item can lose durability."
+path = "module/src/combat/death.rs"
+symbol = "kill_character"
+evidence = "LyraCore 9b976670f combat/death.rs:410-423 gates the event on items/ops.rs:827-834,845-867 returning any_lost. native/death.rs:128-136 sends the packet from that event. vmangos d9173eca Unit.cpp:1194-1202 sends it unconditionally after DurabilityLossAll on an eligible death."
+
+[[known_gaps]]
+description = "Releasing spirit discards a resurrection offer already received. In vmangos a dead Character can still accept that offer as a ghost."
+path = "module/src/ghost.rs"
+symbol = "do_repop"
+evidence = "LyraCore 9b976670f ghost.rs:170 and spell/self_resurrect.rs:136-138 delete the request, so native/death.rs:47-58 ignores acceptance. vmangos d9173eca Player.cpp:1522 clears requests on death, BuildPlayerRepop at 4585-4636 leaves an existing offer intact and MiscHandler.cpp:605-619 accepts a matching request while dead."
+
+[[known_gaps]]
+description = "A second resurrection offer replaces the first and changes whose offer the Character can accept. vmangos keeps the first pending offer."
+path = "module/src/spell/tables.rs"
+symbol = "ResurrectRequest::insert"
+evidence = "LyraCore 9b976670f spell/cast/targeting.rs:2519-2539 inserts for a dead Character and spell/tables.rs:1557-1563 deletes the old request first. vmangos d9173eca SpellEffects.cpp:5241-5242 returns from EffectResurrect when IsRessurectRequested is true."
+
+[[known_gaps]]
+description = "If maximum health or mana changes while a percentage resurrection offer is pending, accepting it uses the new maximum. vmangos saves the amounts when the spell lands and caps them at the current maxima on revival."
+path = "module/src/spell/scheduler.rs"
+symbol = "do_resurrect_response"
+evidence = "LyraCore 9b976670f spell/tables.rs:1546-1555 stores only points and spell/scheduler.rs:149-154 applies that percentage on acceptance. vmangos d9173eca SpellEffects.cpp:5244-5247 stores health and mana in SetResurrectRequestData and Player.cpp:20103-20114 caps each saved amount."
+
+[[known_gaps]]
+description = "Twisting Nether gives no chance to self-resurrect. vmangos rolls a 10% chance for passive 23701 to grant self-resurrection spell 23700."
+path = "module/src/spell/self_resurrect.rs"
+symbol = "record_self_resurrect_option"
+evidence = "LyraCore 9b976670f importer/src/spell_overrides.rs:175 maps Soulstone Resurrection to A_SELF_RESURRECT and module/src/spell/self_resurrect.rs:14-21 selects that Aura or Reincarnation without a roll. vmangos d9173eca Player.cpp:19880-19881,19923-19930 rolls for Twisting Nether in SelectResurrectionSpellId."
+
+[[known_gaps]]
+description = "When two linked graveyards on the death map compete, release chooses the closest in horizontal distance even when height makes the other closer in three dimensions."
+path = "module/src/graveyard.rs"
+symbol = "nearest_of"
+evidence = "LyraCore 9b976670f ghost.rs:151-155 passes only x and y to resolve_graveyard and graveyard.rs:108-116,123-132,253-256 compares squared horizontal distances. vmangos d9173eca ObjectMgr.cpp:7603-7615 includes the squared z difference for same-map candidates."
+
+[[known_gaps]]
+description = "When neither the outdoor area nor its zone has an eligible graveyard link, release searches every graveyard on the map without a faction check, then falls back to fixed locations. vmangos leaves the ghost in place when it finds no link."
+path = "module/src/graveyard.rs"
+symbol = "pick_graveyard"
+evidence = "LyraCore 9b976670f graveyard.rs:123-132,188-195,253-256 falls back to all_on_map and then nearest. vmangos d9173eca ObjectMgr.cpp:7512-7540 returns no location after the area and zone searches fail and Player.cpp:5006-5029 teleports only with a graveyard."
+
+[[known_gaps]]
+description = "Logging in as a ghost after the reclaim timer has elapsed sends an extra corpse reclaim delay packet with zero milliseconds. vmangos omits the packet."
+path = "module/src/native/death.rs"
+symbol = "corpse_created"
+evidence = "LyraCore 9b976670f native/world.rs:265 calls native/death.rs:144-152 replay, whose corpse_created at 109-121 clamps the remaining delay to zero and still sends. vmangos d9173eca CharacterHandler.cpp:572 calls SendCorpseReclaimDelay(true) and Player.cpp:20244-20250 returns when the deadline has passed."
+
+[[known_gaps]]
+description = "On a single Shard, a ghost outside a dungeon querying its corpse receives the interior map and coordinates for the map marker. vmangos shows the dungeon entrance when its ghost entrance and terrain are available and keeps the interior map as the corpse map."
+path = "module/src/native/death.rs"
+symbol = "receive"
+evidence = "LyraCore 9b976670f native/death.rs:26-41 passes only the corpse location and crates/lyracore-protocol/src/codec/corpse.rs:31-43 writes the same map twice. vmangos d9173eca QueryHandler.cpp:155-200 substitutes entrance map, x, y and terrain height for the marker when the maps differ."
+
+[[known_gaps]]
+description = "Resurrection effect 113 treats its health amount as a percentage of both maximum health and maximum mana. vmangos restores flat health and a separate flat mana amount, each capped at the corresponding maximum."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_character_effect"
+evidence = "LyraCore 9b976670f importer/src/spell_kind.rs:28 maps effects 18 and 113 to E_RESURRECT. spell/cast/targeting.rs:2519-2539 stores only points and spell/scheduler.rs:151-153 applies a percentage to both pools. vmangos d9173eca SpellEffects.cpp:255-264 stores damage and EffectMiscValue separately for a Character and Player.cpp:20103-20114 caps the amounts."

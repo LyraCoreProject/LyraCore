@@ -125,3 +125,33 @@ description = "On forfeit, both duelists receive an extra SMSG_SPELL_START for B
 path = "module/src/native/spell.rs"
 symbol = "launch_messages"
 evidence = "Observed on the modified branch at 20676413a1. LyraCore 867dc2487 duel.rs:604-615 triggers Beg on the loser. native/spell.rs:421-455 sends START and codec/combat.rs:293-317 omits self targets. vmangos d9173eca DuelHandler.cpp:50-68 and Spell.cpp:3481-3489. See forfeit in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/duel_response.toml"
+
+[[known_gaps]]
+description = "A Character on a transport can challenge one standing ashore. vmangos refuses a Duel across different transports with SPELL_FAILED_NOT_ON_TRANSPORT."
+path = "module/src/duel.rs"
+symbol = "request_verdict"
+evidence = "LyraCore 9b976670f duel.rs:193-228 checks map and Instance but no transport. vmangos d9173eca src/game/Spells/Spell.cpp:6187-6202 compares GetTransport() before checking the target’s Duel."
+
+[[known_gaps]]
+description = "A Duel begun aboard a transport measures distance from the original flag position. vmangos keeps a duelist in bounds while aboard that transport and starts the grace period on disembarking, even beside the flag."
+path = "module/src/duel.rs"
+symbol = "outside_duel_boundary"
+evidence = "LyraCore 9b976670f duel.rs:490-500 compares world coordinates. vmangos d9173eca src/game/Spells/SpellEffects.cpp:4751-4755 saves transportGuid and Objects/Player.cpp:6685-6698 checks it instead of distance."
+
+[[known_gaps]]
+description = "Walking away from an unanswered challenge gives no boundary warning. vmangos checks distance before acceptance too and awards the opponent a win after ten seconds out of bounds."
+path = "module/src/duel.rs"
+symbol = "tick_duels"
+evidence = "LyraCore 9b976670f duel.rs:762-780 skips boundary checks until ACTIVE. vmangos d9173eca src/game/Objects/Player.cpp:1138-1140,6672-6716 checks any unfinished Duel and calls DuelComplete(DUEL_FLED)."
+
+[[known_gaps]]
+description = "A Character with a pending challenge silently fails to challenge a different free opponent. vmangos interrupts the first challenge and proceeds with the new one."
+path = "module/src/duel.rs"
+symbol = "challenge_verdict"
+evidence = "LyraCore 9b976670f duel.rs:231-250,132-144 maps InitiatorBusy to no reply. vmangos d9173eca src/game/Spells/SpellEffects.cpp:4658-4669,4731-4736 interrupts the pending Duel and sends the next request."
+
+[[known_gaps]]
+description = "Spectators near the Duel flag receive SMSG_DUEL_WINNER even when they cannot see the loser. vmangos sends it to spectators who can see the loser."
+path = "module/src/native/duel.rs"
+symbol = "event"
+evidence = "LyraCore 9b976670f native/duel.rs:37-54 selects cells around the flag via aoi.rs:326-338. vmangos d9173eca src/game/Objects/Player.cpp:6744-6750 broadcasts from the loser and Objects/Object.cpp:2246-2252,2300-2309 checks the sender’s visibility."

@@ -4178,3 +4178,21 @@ rung = "unit"
 path = "importer/src/world_import_creatures.rs"
 function = "a_template_that_wields_its_loot_carries_its_trait"
 rung = "unit"
+
+[[known_gaps]]
+description = "A creature checks for a stealthed Character within 5 yards plus 1 yard per level of advantage, capped at 30. vmangos uses detection and Stealth skills, reduces the range behind the creature by 9 yards and checks a separate 5-yard alert band beyond detection range."
+path = "module/src/creatures/ai.rs"
+symbol = "stealth_detect_range"
+evidence = "Source comparison with vmangos d9173eca Objects/Unit.cpp:6582–6617 CanDetectStealthOf and module/src/creatures/cycle/mod.rs:1093 nearest_noticed."
+
+[[known_gaps]]
+description = "The Module can leash a creature even in a dungeon. After 15 seconds it checks whether the victim is over 30 yards from the refreshed anchor in the horizontal plane. vmangos exempts dungeons and checks that both creature and victim are outside the combat start radius in three dimensions more than 12 seconds after the last extension."
+path = "module/src/combat/swing.rs"
+symbol = "leash_pass"
+evidence = "Source comparison with vmangos d9173eca Objects/Creature.cpp:2796–2818 IsOutOfThreatArea. See module/src/combat/engage.rs:258–275 refresh_leash and module/src/combat/tables.rs:10–12."
+
+[[known_gaps]]
+description = "Time Lapse (23310 and 23312) does not lower a victim's selection priority in the Module. vmangos skips that victim on the first pass and considers it again when no higher-priority target is available."
+path = "module/src/threat.rs"
+symbol = "is_low_priority"
+evidence = "vmangos d9173eca Spells/SpellAuras.cpp:6710–6719, Objects/Unit.cpp:9644–9651 and Threat/ThreatManager.cpp:322–338. Both spell rows selected for build 5875 (build 5302) have Aura types 12 and 133 and no damage interrupt flag, so neither meets makes_low_priority."

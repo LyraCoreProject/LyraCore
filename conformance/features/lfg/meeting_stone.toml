@@ -37,3 +37,21 @@ description = "A solo Character who asks for queue information just after joinin
 path = "module/src/native/meeting_stone.rs"
 symbol = "receive"
 evidence = "meeting_stone step info_alone, SMSG_MEETINGSTONE_SETQUEUE (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/LFG/LFGHandler.cpp:102 and src/game/LFG/LFGQueue.cpp:480 RestoreOfflinePlayer."
+
+[[known_gaps]]
+description = "The Module silently refuses a meeting stone join outside the template level range. vmangos queues an otherwise eligible solo player without testing the stone’s level bounds."
+path = "module/src/meeting_stone/mod.rs"
+symbol = "admit"
+evidence = "vmangos d9173eca src/game/LFG/LFGHandler.cpp:31-74 HandleMeetingStoneJoinOpcode, Objects/Player.cpp:2530-2563 CanInteractWithGameObject and LFG/LFGMgr.cpp:38-85 AddToQueue"
+
+[[known_gaps]]
+description = "When five solo players queue for the same area and faction, the Module selects the two longest waiting as leader and first member. vmangos selects the two lowest GUIDs."
+path = "module/src/meeting_stone/matching.rs"
+symbol = "formation"
+evidence = "vmangos d9173eca src/game/LFG/LFGQueue.cpp:167-184 Update and 282-292 FindInArea, LFG/LFGQueue.h:78 QueuedPlayersMap is ordered by ObjectGuid."
+
+[[known_gaps]]
+description = "Five solo players can form a party while a lower-GUID solo player waits alone in another area. vmangos considers only the first player in the global queue as leader and skips formation if that player lacks four matches."
+path = "module/src/meeting_stone/mod.rs"
+symbol = "match_bucket"
+evidence = "vmangos d9173eca src/game/LFG/LFGQueue.cpp:167-184 Update and 282-292 FindInArea, LFG/LFGQueue.h:78 QueuedPlayersMap. Module read_bucket filters by area and team before choosing a leader."

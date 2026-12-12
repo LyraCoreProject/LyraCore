@@ -37,3 +37,9 @@ description = "The full party member reply includes empty positive and negative 
 path = "crates/lyracore-protocol/src/codec/member_stats.rs"
 symbol = "build_member_stats"
 evidence = "party_status step stats_of_a_member, packet 754, auras.slot_1 and negative_auras.slot_0 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GroupHandler.cpp:638-658 BuildPartyMemberStatsPacket."
+
+[[known_gaps]]
+description = "A shared random roll sorts reversed bounds and caps both at 10,000. vmangos ignores reversed bounds and maxima above 1,000,000 and keeps valid bounds unchanged."
+path = "module/src/group.rs"
+symbol = "normalized_roll_range"
+evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:403–419 HandleRandomRollOpcode. The party_status recording rolls from 1 to 100."

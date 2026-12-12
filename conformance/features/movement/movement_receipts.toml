@@ -46,3 +46,21 @@ description = "The runner receives an extra SMSG_SPELL_COOLDOWN when casting Spr
 path = "module/src/native/spell.rs"
 symbol = "cooldown_message"
 evidence = "movement_receipts, sprint, runner. The survey at af56e35f5 with local changes sends 0x0134. The vmangos d9173eca Golden Trace at harness 050b2854 has no such reply. LyraCore 867dc2487 cast_event_messages sends the caster the cooldown."
+
+[[known_gaps]]
+description = "LyraCore ignores CMSG_MOVE_TIME_SKIPPED (0x02CE). vmangos advances established movement clocks by the lag and normally relays MSG_MOVE_TIME_SKIPPED to observers."
+path = "module/src/native/unavailable.rs"
+symbol = "is_ignored"
+evidence = "Source reading at d9173eca. Opcodes.cpp registers WorldSession::HandleMoveTimeSkippedOpcode for CMSG_MOVE_TIME_SKIPPED. MovementHandler.cpp adds lag to stime and ctime and sends the observer packet outside the boarding case."
+
+[[known_gaps]]
+description = "LyraCore ignores CMSG_MOVE_SPLINE_DONE. vmangos consumes the pending completion once, relocates the mover and sends observers a heartbeat or stop according to its movement flags."
+path = "module/src/native/unavailable.rs"
+symbol = "is_ignored"
+evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoveSplineDoneOpcode matches the active mover and spline id, clears SetSplineDonePending and calls HandleMoverRelocation before SendMovementMessageToSet."
+
+[[known_gaps]]
+description = "LyraCore ignores hover and feather fall acknowledgements. vmangos applies the confirmed flag and relays the change to observers on a valid acknowledgement."
+path = "module/src/native/unavailable.rs"
+symbol = "is_ignored"
+evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMovementFlagChangeToggleAck handles CMSG_MOVE_HOVER_ACK and CMSG_MOVE_FEATHER_FALL_ACK through SetHoverReal, SetFeatherFallReal and SendMovementFlagChangeToObservers."

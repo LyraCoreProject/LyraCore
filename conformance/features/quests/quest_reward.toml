@@ -6,7 +6,7 @@ requests = ["0x0189", "0x018E"]
 replies = ["0x0112", "0x017E", "0x018D", "0x018F", "0x0166", "0x0124", "0x01D0", "0x0191", "0x0192"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = ["quest_reward"]
+scenarios = ["quest_item_payment", "quest_reward"]
 prerequisites = ["Quest templates, objectives, giver relations and reward item templates are imported."]
 
 [vmangos]
@@ -204,3 +204,9 @@ description = "When a turn-in raises the Character from level 59 to 60, the comp
 path = "module/src/native/quest.rs"
 symbol = "choose_reward"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::RewardQuest and Player::SendQuestReward. choose_reward captures the payout before turn_in_offered_quest."
+
+[[known_gaps]]
+description = "Moving out of interaction range after opening a GameObject reward offer prevents turn-in. vmangos still pays an eligible living Character while the quest ender is on the same map and resolves by GUID."
+path = "module/src/quest.rs"
+symbol = "turn_in_offered_quest"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:239-276 HandleQuestgiverChooseRewardOpcode uses Objects/Player.cpp:21094-21113 GetObjectByTypeMask without a distance check. quest.rs:1776,843-858 calls validate_giver and checks range."

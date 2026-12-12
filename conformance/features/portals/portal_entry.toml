@@ -51,3 +51,15 @@ description = "The portal_entry comparison reports visible objects without fresh
 path = "conformance/support/properties/mod.rs"
 symbol = "run"
 evidence = "portal_entry, harness 050b2854, vmangos d9173eca. The survey at af56e35f5 with local changes reports three client_view_consistency violations. On the modified branch at 521c7f9e4 with local changes, recipient 7 still has violations for GUIDs 2 and 7 despite matching packets. This is a property failure with no confirmed gameplay cause."
+
+[[known_gaps]]
+description = "When a local dungeon is full, the portal leaves an open Loot Window intact. vmangos releases loot before refusing admission."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "Source reading at d9173eca. Player.cpp Player::TeleportTo calls DoLootRelease before Map.cpp DungeonMap::CanEnter checks capacity. EntryRefusal::Full returns before native::teleport::begin can release the source."
+
+[[known_gaps]]
+description = "When a portal succeeds with corpse loot open, LyraCore clears the loot source silently. vmangos also sends the Character a loot release response."
+path = "module/src/native/teleport.rs"
+symbol = "begin"
+evidence = "Source reading at d9173eca. Player.cpp Player::TeleportTo calls LootHandler.cpp WorldSession::DoLootRelease, which calls SendLootRelease for non-items. begin calls release_source and clears open_loot without the release_response sent by native::loot::release."

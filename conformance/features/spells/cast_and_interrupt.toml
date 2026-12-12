@@ -1568,3 +1568,21 @@ rung = "durable_module"
 path = "module/src/spell/scheduler.rs"
 function = "a_periodic_aura_owes_each_tick_due_no_later_than_its_end"
 rung = "unit"
+
+[[known_gaps]]
+description = "CMSG_CANCEL_CAST interrupts a different cast or channel if the named spell has already ended. vmangos matches a nonzero spell ID against each current non-melee spell."
+path = "module/src/spell/scheduler.rs"
+symbol = "do_cancel_cast"
+evidence = "vmangos d9173eca src/game/Handlers/SpellHandler.cpp:319 HandleCancelCastOpcode and Objects/SpellCaster.cpp:2068 InterruptNonMeleeSpells. native/world.rs:581 discards the ID."
+
+[[known_gaps]]
+description = "CMSG_CANCEL_CHANNELLING also interrupts an ordinary cast and clears a queued strike, even when there is no channel. vmangos interrupts only a current non-triggered channel."
+path = "module/src/spell/scheduler.rs"
+symbol = "do_cancel_cast"
+evidence = "vmangos d9173eca src/game/Handlers/SpellHandler.cpp:446 HandleCancelChanneling. native/world.rs:582 routes both cancellations to the same three interrupts."
+
+[[known_gaps]]
+description = "A Character can cancel a displayed positive party area Aura supplied by another caster until the next propagation pass. vmangos refuses to remove the foreign area Aura."
+path = "module/src/spell/scheduler.rs"
+symbol = "do_cancel_aura"
+evidence = "vmangos d9173eca src/game/Handlers/SpellHandler.cpp:398 HandleCancelAuraOpcode checks HasAreaAuraEffect and caster GUID. The Module checks ownership only for channels."

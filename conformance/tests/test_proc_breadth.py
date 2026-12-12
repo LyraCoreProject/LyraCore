@@ -70,7 +70,7 @@ class InnerFireEvidenceTests(unittest.TestCase):
             sample = trace(*packets)
             name = 'inner_fire_strikes'
             sample['header'].update(scenario=name, scenario_sha256=proc.DUELS[name])
-            return [kind for kind, _ in proc.duel_evidence(sample)]
+            return [kind for kind, _ in proc.sequence_evidence(sample)]
 
         aura = update('inner_fire', 19, field_47=588)
         melee = packet(592, 'melee', caster=4, target=5, spell=2816, damage=186)
@@ -81,3 +81,56 @@ class InnerFireEvidenceTests(unittest.TestCase):
         self.assertEqual(evidence(aura, first, melee, ranged, second), [])
         self.assertEqual(evidence(aura, melee, update('melee', 18, guid=4)), [])
         self.assertEqual(evidence(aura, melee, first, ranged, update('ranged', 18)), [0x20])
+
+
+class SealProcEvidenceTests(unittest.TestCase):
+    def test_the_trigger_and_damage_must_reach_the_same_observer_in_order(self):
+        def update(step, guid, **fields):
+            values = {key: {'value': value} for key, value in fields.items()}
+            obj = {'guid': {'value': guid}, 'values': {'value': values}}
+            return packet(169, step, objects=[{'value': obj}])
+
+        sample = trace(
+            update('seal', 4, field_47=21084),
+            packet(323, 'swing', attacker=4, victim=5),
+            packet(330, 'swing', attacker=4, victim=5, spell=0, damage=2),
+            packet(592, 'swing', caster=4, target=5, spell=25742, school=1, damage=1),
+            update('swing', 5, field_22=49),
+        )
+        sample['header'].update(scenario='seal_swing', characters={'challenger': 4, 'challenged': 5},
+                                scenario_sha256=proc.CHALLENGED_DUELS['seal_swing'])
+        for p in sample['packets']:
+            p['character'] = 'challenged'
+        self.assertEqual(list(proc.sequence_evidence(sample)), [(4, ('seal_swing', 21084))])
+        sample['packets'][3]['character'] = 'challenger'
+        self.assertEqual(list(proc.sequence_evidence(sample)), [])
+        sample['packets'][3]['character'] = 'challenged'
+        self.assertEqual(list(proc.sequence_evidence(dict(sample, packets=sample['packets'][::-1]))), [])
+
+
+class KillProcEvidenceTests(unittest.TestCase):
+    def test_soul_siphon_requires_the_same_victim_and_caster_aura(self):
+        step = 'drain_soul'
+        victim = 17379391167980151405
+
+        def update(guid, **fields):
+            values = {key: {'value': value} for key, value in fields.items()}
+            obj = {'guid': {'value': guid}, 'values': {'value': values}}
+            return packet(169, step, objects=[{'value': obj}])
+
+        sample = trace(
+            packet(306, step, caster=3, spell=11675),
+            update(3, field_47=11675, field_144=11675),
+            packet(590, step, caster=3, target=victim, spell=11675, aura=3, damage=91),
+            packet(501, step, killer=3, victim=victim),
+            packet(311, step, duration=10000, slot=1),
+            packet(358, step, guid=3, entry=6265, count=1),
+            update(3, field_47=0, field_48=18371),
+        )
+        sample['header'].update(scenario='soul_siphon_kill', character_guid=3, scenario_sha256=proc.SIPHON)
+        self.assertEqual(list(proc.sequence_evidence(sample)), [(2, ('soul_siphon_kill', 11675))])
+        sample['packets'][3]['fields']['victim']['value'] += 1
+        self.assertEqual(list(proc.sequence_evidence(sample)), [])
+        sample['packets'][3]['fields']['victim']['value'] = victim
+        sample['packets'] = (*sample['packets'][:-1], update(5, field_47=0, field_48=18371))
+        self.assertEqual(list(proc.sequence_evidence(sample)), [])

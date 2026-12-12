@@ -45,6 +45,13 @@ class BehaviorCoverage(unittest.TestCase):
         success[1]['fields']['result'] = field(1)
         self.assertFalse(measure(success))
 
+    def test_full_instance_refusal_requires_the_worldport_ack_and_reason(self):
+        ack = 'MSG_MOVE_WORLDPORT_ACK'
+        self.assertEqual(set(measure(example('full', 64, ['reason'], 1, ack))), {'Refusal'})
+        self.assertFalse(measure(example('full', 64, ['reason'], 2, ack)))
+        self.assertFalse(measure(example('full', 64, ['reason'], 1, 'CMSG_AREATRIGGER')))
+        self.assertFalse(measure(example('full', 62, ['map'], 1, ack)))
+
     def test_checkpoint_recipient_count_and_silence(self):
         step, packet = example('invite', 127, ['result'], 0)
         self.assertFalse(measure((step, dict(packet, checkpoint='opening'))))

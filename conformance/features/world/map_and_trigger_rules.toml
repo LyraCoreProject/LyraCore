@@ -208,3 +208,9 @@ rung = "unit"
 path = "importer/src/world_import_creatures.rs"
 function = "a_raid_boss_template_carries_its_lockout_trait"
 rung = "unit"
+
+[[known_gaps]]
+description = "Crossing the stomach air trigger in the Temple of Ahn’Qiraj does not return a living non-GM player to C’Thun. The encounter also lacks the per-player flag that prevents the exit knockback from firing twice."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:580-596 TeleportPlayerToCThun, 624-657 HandleStomachTriggers and 731-746 UpdateStomachOfCthun. LyraCore 9b976670f routes battleground, quest, tavern and portal triggers at lines 384-442 without a C’Thun handler."
