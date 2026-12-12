@@ -9,7 +9,7 @@ use lyracore_shared::spell::taxonomy::*;
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player};
-use crate::{game_aura, game_spell, game_world_entity, Aura};
+use crate::{game_aura, game_world_entity, Aura};
 
 fn modifiers(current: &[Aura], previous: &[&Aura]) -> Vec<Packet> {
     let rows = current
@@ -86,35 +86,38 @@ fn duration(ctx: &ReducerContext, aura: &Aura) -> Option<Packet> {
     })
 }
 
+fn first_channel_aura(ctx: &ReducerContext, caster_guid: u64) -> Option<Aura> {
+    crate::spell::channel_auras(ctx, caster_guid).min_by_key(|row| row.id)
+}
+
+fn channel_object(aura: &Aura) -> Option<u64> {
+    Some(aura.channel_target).filter(|&target| target != 0 && target != aura.caster_guid)
+}
+
+pub(super) fn channel_view(ctx: &ReducerContext, caster_guid: u64) -> Option<codec::ChannelView> {
+    if !super::has_world_session(ctx, caster_guid) {
+        return None;
+    }
+    let aura = first_channel_aura(ctx, caster_guid)?;
+    if crate::spell::ground_area::holds_channelled_area(ctx, caster_guid, aura.spell_id) {
+        return None;
+    }
+    Some(codec::ChannelView {
+        object: channel_object(&aura),
+        spell_id: aura.spell_id,
+    })
+}
+
 fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
-    if !super::has_world_session(ctx, aura.caster_guid) {
+    if !super::has_world_session(ctx, aura.caster_guid) || !crate::spell::is_channel_aura(ctx, aura)
+    {
         return;
     }
-    let is_channel = |row: &Aura| {
-        let flags = ctx
-            .db
-            .game_spell()
-            .spell_id()
-            .find(row.spell_id)
-            .map_or(0, |spell| spell.cast_flags);
-        lyracore_shared::spell::is_channel_aura(row.eff_kind, flags)
-    };
-    if !is_channel(aura) {
-        return;
-    }
-    let active = ctx
-        .db
-        .game_aura()
-        .by_caster()
-        .filter(aura.caster_guid)
-        .filter(is_channel)
-        .min_by_key(|row| row.id);
+    let active = first_channel_aura(ctx, aura.caster_guid);
     let holds_area =
         crate::spell::ground_area::holds_channelled_area(ctx, aura.caster_guid, aura.spell_id);
     let change = channel_bar_change(removed, active.map(|row| row.id), aura.id, holds_area);
-    // vmangos `Spell::GetChannelTarget`: the channel's unit other than the caster.
-    let object =
-        Some(aura.channel_target).filter(|&target| target != 0 && target != aura.caster_guid);
+    let object = channel_object(aura);
     if change == Some(ChannelBar::End) {
         channel_ended(ctx, aura.caster_guid);
         channel_values(ctx, aura.caster_guid, object.map(|_| 0), 0);
@@ -134,8 +137,6 @@ fn channel(ctx: &ReducerContext, aura: &Aura, removed: bool) {
     }
 }
 
-/// The caster's UNIT_FIELD_CHANNEL_OBJECT and UNIT_CHANNEL_SPELL, which every viewer draws the
-/// channel from.
 fn channel_values(ctx: &ReducerContext, caster_guid: u64, object: Option<u64>, spell_id: u32) {
     let (opcode, body) = codec::build_channel_values(caster_guid, object, spell_id);
     super::visibility::broadcast(ctx, caster_guid, opcode, body, false);
