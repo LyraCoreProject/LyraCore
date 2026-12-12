@@ -68,6 +68,21 @@ path = "module/tests/raid_lockout.rs"
 function = "molten_core_item_and_button_uses_share_progress_and_summon_once"
 rung = "durable_module"
 
+[[tests]]
+path = "module/src/instance/stratholme.rs"
+function = "gauntlet_gate_starts_one_forty_five_minute_run"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance/stratholme.rs"
+function = "ultimatum_warnings_keep_the_original_deadline"
+rung = "unit"
+
+[[tests]]
+path = "module/src/instance/stratholme.rs"
+function = "baron_must_die_before_the_ultimatum_expires"
+rung = "unit"
+
 [[known_gaps]]
 description = "Blackwing Lair fight entrances after Razorgore do not close on engagement or reopen on failure. A recreated Lashlayer exit stays open instead of disappearing."
 path = "module/src/instance/blackwing_lair.rs"
@@ -81,16 +96,10 @@ symbol = "GameInstance"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:149-171,332-349. OnCreatureDeath reports five possible deaths before completion. SetData decrements the guard count and snapshots it at DONE. The run has no Gordok Tribute counters."
 
 [[known_gaps]]
-description = "Opening the first Stratholme gauntlet gate does not start the 45-minute Baron run. The party misses the Ultimatum countdown and the failure sequence that opens the cage and kills Ysida."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/instance_stratholme.cpp:376-408 SetData and 818-899 Update, with stratholme.cpp:21-32 GOHello_go_gauntlet_gate. LyraCore 9b976670f has no Stratholme binding or timed rescue state. The gate hook in module/src/gameobject.rs:1861 has no bundled handler for this run."
-
-[[known_gaps]]
-description = "Defeating Baron Rivendare during the rescue window does not clear the Ultimatum auras or award Ysida credit to each player in the Instance with Dead Man’s Plea incomplete."
-path = "module/src/encounter.rs"
-symbol = "EncounterBinding"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/instance_stratholme.cpp:525-553 SetData. LyraCore 9b976670f has no Baron completion handler to enumerate the players, remove the four possible auras and grant conditional credit."
+description = "The Stratholme rescue lacks Baron and Ysida’s timed dialogue and the Deathtouch spell presentation on timeout."
+path = "module/src/instance/stratholme.rs"
+symbol = "advance"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/instance_stratholme.cpp:818-899,952-958. LyraCore schedules the Ultimatum auras and resolves the cage, death and rescue credit. It forces Ysida’s death directly and omits the script text."
 
 [[known_gaps]]
 description = "Completing all six required Scholomance encounters does not summon Darkmaster Gandling. Loading a run with those six complete and Gandling still unstarted also misses the summon."
