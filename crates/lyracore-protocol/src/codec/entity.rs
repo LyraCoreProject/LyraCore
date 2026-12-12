@@ -543,10 +543,6 @@ fn set_character_fields(
             .set_u32(idx::PLAYER_NEXT_LEVEL_XP, entity.next_level_xp)
             .set_u32(idx::PLAYER_FIELD_COINAGE, entity.money)
             .set_u32(
-                idx::PLAYER_CHARACTER_POINTS1,
-                lyracore_shared::talent::points_available(entity.level, 0),
-            )
-            .set_u32(
                 idx::PLAYER_CHARACTER_POINTS2,
                 free_primary_professions(learned_skills),
             )
@@ -609,6 +605,7 @@ fn set_character_fields(
 pub fn build_self_create_object(
     entity: &EntityView,
     defence: &DefenceView,
+    unspent_talent_points: u32,
     inventory: &[ItemInstanceView],
     learned_skills: &[SkillView],
     quests: &[update_mask::QuestLogSlot],
@@ -621,6 +618,7 @@ pub fn build_self_create_object(
     );
     let mut create = build_unit_create_object(entity, true, inventory, learned_skills)?;
     let fields = create.fields_mut();
+    fields.set_u32(idx::PLAYER_CHARACTER_POINTS1, unspent_talent_points);
     fields.set_u32(idx::UNIT_RESISTANCES, defence.armor);
     for (offset, &resistance) in (1..).zip(&defence.magic_resistances) {
         fields.set_u32(idx::UNIT_RESISTANCES + offset, resistance);

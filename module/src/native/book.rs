@@ -50,17 +50,19 @@ pub(crate) fn talent_points(ctx: &ReducerContext, guid: u64, level: u32) {
     if !super::has_world_session(ctx, guid) {
         return;
     }
+    let (opcode, body) =
+        codec::build_talent_points_values(guid, unspent_talent_points(ctx, guid, level));
+    super::send_raw_to_character(ctx, guid, opcode, body);
+}
+
+pub(super) fn unspent_talent_points(ctx: &ReducerContext, guid: u64, level: u32) -> u32 {
     let spent = ctx
         .db
         .game_character_talent()
         .by_character()
         .filter(guid)
         .fold(0u32, |total, row| total.saturating_add(u32::from(row.rank)));
-    let (opcode, body) = codec::build_talent_points_values(
-        guid,
-        crate::talent::talent_points_available(level, spent),
-    );
-    super::send_raw_to_character(ctx, guid, opcode, body);
+    crate::talent::talent_points_available(level, spent)
 }
 
 pub(crate) fn spell_learned(ctx: &ReducerContext, guid: u64, spell: u32, change: &BookChange) {

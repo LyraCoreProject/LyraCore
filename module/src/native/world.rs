@@ -152,6 +152,7 @@ pub(super) fn enter_character(
     let mut self_create = codec::build_self_create_object(
         &entity,
         &super::view::defence(ctx, &live),
+        super::book::unspent_talent_points(ctx, guid, live.level),
         &items,
         &skills,
         &quests,
