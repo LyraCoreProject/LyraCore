@@ -135,7 +135,7 @@ pub(crate) fn update_environment(ctx: &ReducerContext, mover: &WorldEntity) {
     if !crate::fatigue::feels_fatigue(mover) {
         return;
     }
-    let at = crate::world::Position::stored(mover);
+    let at = crate::world::position(ctx, mover);
     let Some(liquid) = crate::terrain::liquid_at(ctx, mover.map_id, at) else {
         clear(ctx, mover.guid);
         crate::fatigue::clear(ctx, mover.guid);

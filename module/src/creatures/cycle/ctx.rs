@@ -912,6 +912,8 @@ impl EngageSink for CtxWorld<'_> {
     }
     fn alert(&mut self, creature: u64, invoker: u64, target: Point) {
         if !self.movement_blocked(creature) {
+            // The stealth alert can run EventAI actions that change combat.
+            self.combat_rows.forget();
             distraction::alert(self.ctx, creature, invoker, (target.x, target.y, target.z));
         }
     }
