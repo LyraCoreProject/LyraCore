@@ -57,6 +57,7 @@ macro_rules! creature_fields {
                     immunity_flags: kept.immunity_flags,
                     spawn_spell_id: kept.spawn_spell_id,
                     traits: kept.traits,
+                    run_speed_rate: kept.run_speed_rate,
                     $($field: self.$field,)*
                 }
             }

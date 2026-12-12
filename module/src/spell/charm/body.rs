@@ -1,7 +1,6 @@
 //! A charmed Character's body under its charmer, vmangos `PlayerControlledAI`. It acts on each
 //! tick of the charm Aura; conformance/features/pets/charm.toml lists what it leaves out.
 
-use lyracore_shared::constants::speeds;
 use spacetimedb::ReducerContext;
 
 use super::{held, Charm};
@@ -186,7 +185,11 @@ fn run_leg(
     aim: (f32, f32),
     z: f32,
 ) {
-    let speed = crate::modifiers::effective_move_speed(ctx, body.guid, speeds::RUN);
+    let speed = crate::modifiers::effective_move_speed(
+        ctx,
+        body.guid,
+        crate::modifiers::base_run_speed(ctx, body.guid),
+    );
     if speed <= 0.0 {
         return;
     }

@@ -456,6 +456,7 @@ fn with_template_behavior(
     if damage_school > 6 {
         damage_school = 0;
     }
+    let rate = row.number::<f32>("speed_run")?;
     let mut traits = template_traits(row, entry, has_events, findings)?;
     let inhabit = row.number::<u32>("inhabit_type")?;
     if !(1..=7).contains(&inhabit) || inhabit & 4 != 0 {
@@ -483,7 +484,15 @@ fn with_template_behavior(
             row.number::<u32>("immunity_flags")? & !CREATURE_IMMUNITY_AOE,
         )
         .with("spawn_spell_id", row.number::<u32>("spawn_spell_id")?)
-        .with("traits", traits))
+        .with("traits", traits)
+        .with(
+            "run_speed_rate",
+            if rate.is_finite() && rate > 0.0 {
+                rate
+            } else {
+                1.14286f32
+            },
+        ))
 }
 
 // A script is what ends an unkillable creature, and the Module runs no ending script.
@@ -1630,7 +1639,7 @@ pub(crate) mod tests {
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
             .collect::<Vec<_>>()
             .join(",");
-        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, detection_range REAL DEFAULT 20, inhabit_type INTEGER DEFAULT 3, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', ai_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, PRIMARY KEY (entry,patch));
+        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, speed_run REAL DEFAULT 1.14286, detection_range REAL DEFAULT 20, inhabit_type INTEGER DEFAULT 3, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', ai_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, PRIMARY KEY (entry,patch));
             INSERT INTO creature_template (entry,patch,unit_class,level_min,level_max,health_multiplier,damage_multiplier,armor_multiplier,display_id1,faction,rank,base_attack_time) VALUES (5090042,10,1,10,10,1,1,1,100,35,3,2000);
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
@@ -1840,6 +1849,7 @@ pub(crate) mod tests {
             "the area bit stays on the defense row"
         );
         assert_eq!(named("spawn_spell_id"), Value::Int(12_980));
+        assert_eq!(named("run_speed_rate"), Value::Float(f64::from(1.14286f32)));
         let traits = creature_traits::NO_KILL_XP
             | creature_traits::IGNORES_SIGHT
             | creature_traits::NO_PROXIMITY

@@ -1428,7 +1428,7 @@ function = "channel_targets_use_full_guids_in_cast_order_and_skip_an_empty_list"
 rung = "unit"
 
 [[known_gaps]]
-description = "A creature's run speed starts from 7.0 here. vmangos starts from the creature template's speed_run (8.00002 for the Mind Flay target, slowed to 4.00001), which the importer does not load."
+description = "Creature run speed uses the template rate even when a mount or alternate display has its own speed override. A zero template rate uses the NPC default without consulting the native display."
 path = "module/src/native/aura.rs"
 symbol = "movement"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
@@ -2864,3 +2864,13 @@ description = "Applying Cannon Prep 24743 or 24832 from a GameObject omits its c
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4243-4254 schedules the animation on the real caster. Core c16fa4b8f targeting.rs:1501-1539 stores the Aura without scheduling that event."
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_template_carries_its_rest_and_behaviour_columns"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/entity/tests.rs"
+function = "create_object_uses_exact_entity_run_speed"
+rung = "unit"

@@ -43,6 +43,27 @@ fn speed_percents(auras: impl IntoIterator<Item = AuraAmount>, speed_kinds: &[u8
         .collect()
 }
 
+pub(crate) fn base_run_speed(ctx: &ReducerContext, guid: u64) -> f32 {
+    use crate::game_world_entity;
+    if lyracore_shared::guid::is_unit(guid) {
+        if let Some(unit) = ctx.db.game_world_entity().guid().find(guid) {
+            return creature_run_speed(ctx, unit.entry);
+        }
+    }
+    lyracore_shared::constants::speeds::RUN
+}
+
+pub(crate) fn creature_run_speed(ctx: &ReducerContext, entry: u32) -> f32 {
+    use crate::game_creature_template;
+    let rate = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(entry)
+        .map_or(1.0, |t| t.run_speed_rate);
+    lyracore_shared::constants::speeds::RUN * rate
+}
+
 pub(crate) fn effective_move_speed(ctx: &ReducerContext, guid: u64, base: f32) -> f32 {
     run_speed(base, aura_amounts(ctx, guid))
 }
@@ -141,6 +162,7 @@ mod tests {
             stacks: 1,
             p1: 0,
         };
+        assert_eq!(run_speed(7.0 * 1.14286, [mind_flay]), 4.00001);
         assert_eq!(swim_speed(4.722_222, [mind_flay]), 4.722_222 * 0.5);
     }
 

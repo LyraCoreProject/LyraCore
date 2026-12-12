@@ -667,7 +667,7 @@ impl IdleSink for CtxWorld<'_> {
             guid,
             match gait {
                 Gait::Walk => constants::speeds::WALK,
-                Gait::Run => constants::speeds::RUN,
+                Gait::Run => crate::modifiers::base_run_speed(self.ctx, guid),
             },
         )
     }

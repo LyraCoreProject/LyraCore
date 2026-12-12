@@ -199,7 +199,7 @@ fn entity_projection(
     view.orientation = 0.0;
     view.last_move_ms = 0;
     view.movement_flags = 0;
-    view.run_speed_mult_bp = 10_000;
+    view.run_speed = 7.0;
     // `progression::replay_exploration` sends the explored zones right after the owner's CREATE.
     let explored = (viewer == guid).then(|| native::progression::explored_words(ctx, guid));
     let stats = (viewer == guid).then(|| native::view::sheet_stats(&entity));

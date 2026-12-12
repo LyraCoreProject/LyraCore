@@ -530,6 +530,7 @@ fn operator_creature_fields(node: &Standalone) -> serde_json::Value {
                 "immunity_flags",
                 "spawn_spell_id",
                 "traits",
+                "run_speed_rate",
             ]
             .contains(&column.as_str())
         })

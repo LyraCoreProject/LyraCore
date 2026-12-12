@@ -146,7 +146,7 @@ fn warrior_entity() -> EntityView {
         power: 0,
         max_power: 1000,
         level: 1,
-        run_speed_mult_bp: 10_000,
+        run_speed: 7.0,
         faction_template: 1,
         unit_bytes_0: 1 | (1 << 8) | (1 << 24),
         display_id: 49,
@@ -276,7 +276,7 @@ fn create_object_builds_unit_for_a_creature() {
         health: 42,
         max_health: 42,
         level: 1,
-        run_speed_mult_bp: 10_000,
+        run_speed: 7.0,
         faction_template: 31,
         unit_bytes_0: 0x0101,
         display_id: 304,
@@ -304,7 +304,7 @@ fn a_create_names_the_charm_and_the_charmer_and_a_creature_charmed_by_a_creature
         health: 100,
         max_health: 100,
         level: 30,
-        run_speed_mult_bp: 10_000,
+        run_speed: 7.0,
         unit_bytes_0: 0x0101,
         charmer_guid: master,
         ..Default::default()
@@ -357,7 +357,7 @@ fn creature_create_carries_its_virtual_items() {
         health: 100,
         max_health: 100,
         level: 55,
-        run_speed_mult_bp: 10_000,
+        run_speed: 7.0,
         unit_bytes_0: 0x0101,
         virtual_items: [VirtualItemView::default(), VirtualItemView::default(), bow],
         ..Default::default()
@@ -385,7 +385,7 @@ fn creature_create_carries_its_stand_state_emote_state_and_model_extents() {
         health: 100,
         max_health: 100,
         level: 55,
-        run_speed_mult_bp: 10_000,
+        run_speed: 7.0,
         unit_bytes_0: 0x0101,
         unit_bytes_1: 8,
         emote_state: 233,
@@ -442,7 +442,7 @@ fn creature_create_carries_its_mana_and_leaves_out_an_empty_pool() {
         power,
         max_power,
         level: 10,
-        run_speed_mult_bp: 10_000,
+        run_speed: 7.0,
         unit_bytes_0: 0x0101,
         ..Default::default()
     };
@@ -466,7 +466,7 @@ fn creature_create_carries_npc_flags() {
         health: 100,
         max_health: 100,
         level: 30,
-        run_speed_mult_bp: 10_000,
+        run_speed: 7.0,
         faction_template: 12,
         unit_bytes_0: 0x0101,
         display_id: 2068,
@@ -584,13 +584,13 @@ fn self_player_create_object_carries_player_controlled_unit_flag_on_the_wire() {
 }
 
 #[test]
-fn create_object_uses_entity_run_speed_multiplier() {
+fn create_object_uses_exact_entity_run_speed() {
     let mut e = warrior_entity();
-    e.run_speed_mult_bp = 30_000;
+    e.run_speed = 7.0 * 1.14286;
     assert_eq!(
         self_sent(&e, &[], &[]).living.unwrap().speeds[1],
-        21.0,
-        "3× the vanilla 7 yd/s run speed"
+        7.0 * 1.14286,
+        "template speed retains sub-basis-point precision"
     );
 }
 
