@@ -144,15 +144,39 @@ fn aoe_keep(
     }
 }
 
-/// vmangos `SetTargetMap`: a chain's jump count, else the spell's `MaxAffectedTargets` (0: none).
-pub(super) fn affected_target_cap(max_affected_targets: u32, e: &SpellEffect) -> Option<usize> {
+/// OnSetTargetMap runs before a chain replaces the target limit with its jump count.
+pub(super) fn affected_target_cap(
+    max_affected_targets: u32,
+    e: &SpellEffect,
+    draw: impl FnOnce() -> u32,
+) -> Option<usize> {
     if matches!(e.target, T_CHAIN_ENEMY | T_CHAIN_ALLY) {
-        Some(chain_length(e.chain_targets))
-    } else if max_affected_targets > 0 {
-        Some(max_affected_targets as usize)
-    } else {
-        None
+        return Some(chain_length(e.chain_targets));
     }
+    let limit = match e.spell_id {
+        802 | 804 | 23138 | 24781 => 1,
+        10258 => 2,
+        25676 | 25754 => 6,
+        26457 | 26559 => 12,
+        28796 => 10,
+        28542 => 7 + draw() % 4,
+        _ => max_affected_targets,
+    };
+    (limit != 0).then_some(limit as usize)
+}
+
+pub(super) fn nearest_targets(
+    mut hits: Vec<u64>,
+    cap: usize,
+    mut distance_sq: impl FnMut(u64) -> f32,
+) -> Vec<u64> {
+    // Stable ordering preserves the incoming order of equidistant units. Squared distances
+    // are nonnegative, so their float bits sort in the same order without rounding to yards.
+    if hits.len() > cap {
+        hits.sort_by_cached_key(|&guid| distance_sq(guid).to_bits());
+        hits.truncate(cap);
+    }
+    hits
 }
 
 /// Keeps `cap` random units of `hits` and always `kept`; one `seed` keeps the same units each call.
@@ -3246,7 +3270,48 @@ mod effect_handler_tests {
     }
 
     #[test]
-    fn only_a_chain_or_a_spell_with_max_affected_targets_has_a_target_cap() {
+    fn scripted_area_limits_draw_only_for_life_drain_and_keep_nearest_ties_stable() {
+        for (id, cap) in [
+            (23138, 1),
+            (24781, 1),
+            (10258, 2),
+            (25676, 6),
+            (25754, 6),
+            (26457, 12),
+            (26559, 12),
+            (28796, 10),
+            (802, 1),
+            (804, 1),
+        ] {
+            let effect = super::SpellEffect::blank(id, 0);
+            assert_eq!(
+                super::affected_target_cap(0, &effect, || unreachable!()),
+                Some(cap)
+            );
+        }
+        let drain = super::SpellEffect::blank(28542, 0);
+        for roll in 0..4 {
+            assert_eq!(
+                super::affected_target_cap(0, &drain, || roll),
+                Some(7 + roll as usize)
+            );
+        }
+        assert_eq!(
+            super::nearest_targets(vec![1, 4, 3, 2], 2, |id| match id {
+                1 => 100.0,
+                3 => 1.0,
+                _ => 9.0,
+            }),
+            vec![3, 4]
+        );
+        assert_eq!(
+            super::nearest_targets(vec![4, 3], 2, |_| unreachable!()),
+            vec![4, 3]
+        );
+    }
+
+    #[test]
+    fn chains_override_the_normal_spell_limit() {
         let area = super::SpellEffect {
             target: super::T_AREA_ENEMY,
             ..super::SpellEffect::blank(1, 0)
@@ -3256,9 +3321,18 @@ mod effect_handler_tests {
             chain_targets: 3,
             ..super::SpellEffect::blank(1, 0)
         };
-        assert_eq!(super::affected_target_cap(0, &area), None);
-        assert_eq!(super::affected_target_cap(5, &area), Some(5));
-        assert_eq!(super::affected_target_cap(5, &chain), Some(3));
+        assert_eq!(
+            super::affected_target_cap(0, &area, || unreachable!()),
+            None
+        );
+        assert_eq!(
+            super::affected_target_cap(5, &area, || unreachable!()),
+            Some(5)
+        );
+        assert_eq!(
+            super::affected_target_cap(5, &chain, || unreachable!()),
+            Some(3)
+        );
     }
 
     #[test]
