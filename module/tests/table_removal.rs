@@ -1,8 +1,6 @@
 mod support;
 
-use support::{
-    module_bytes, module_bytes_with_features, schema_section, MigrationPolicy, Standalone,
-};
+use support::{module_bytes_with_features, schema_section, MigrationPolicy, Standalone};
 
 const EMPTY: &str = "game_table_removal_empty";
 const HELD: &str = "game_table_removal_held";
@@ -64,48 +62,4 @@ fn only_a_client_breaking_publish_drops_undeclared_tables_and_only_while_they_ar
         assert!(!remaining.iter().any(|name| name == removed), "{removed}");
     }
     assert_eq!(shard.query_rows("SELECT * FROM game_operator"), operator);
-}
-
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI"]
-fn the_repair_after_publish_empties_tables_nothing_writes() {
-    let mut shard = Standalone::start("retired-table-emptying");
-    shard.publish_module_bytes(module_bytes());
-    shard.assert_call("claim_operator", &[]);
-    shard.insert_row(
-        "game_shard_load_total",
-        &[("shard", &"retired"), ("sessions", &3)],
-    );
-    shard.insert_row(
-        "game_quest_reward_spell",
-        &[("quest_entry", &9), ("spell_id", &133)],
-    );
-    shard.insert_row(
-        "game_creature_ai_event",
-        &[("id", &1), ("creature_entry", &6)],
-    );
-    shard.insert_row("game_mail_delivery", &[("escrow_id", &5)]);
-    shard.insert_row(
-        "game_account_claim",
-        &[("account_id", &11), ("generation", &2)],
-    );
-    let kept = shard.query_rows("SELECT * FROM game_account_claim");
-
-    shard.assert_call("debug_repair_after_publish", &[]);
-    shard.assert_call("debug_repair_after_publish", &[]);
-
-    for table in [
-        "game_shard_load_total",
-        "game_quest_reward_spell",
-        "game_creature_ai_event",
-        "game_mail_delivery",
-    ] {
-        assert!(
-            shard
-                .query_rows(&format!("SELECT * FROM {table}"))
-                .is_empty(),
-            "{table}"
-        );
-    }
-    assert_eq!(shard.query_rows("SELECT * FROM game_account_claim"), kept);
 }

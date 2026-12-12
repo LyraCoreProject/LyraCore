@@ -530,7 +530,7 @@ pub(crate) fn decode_character_row(
     })
 }
 
-// Old Shards cannot export these yet, or the next release drops them; see docs/danger-zones.md.
+// Keep each compatibility entry until every Shard can export that table.
 pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_auction_bid_hold",
     "game_auction_hold",
@@ -545,7 +545,6 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_character_regeneration",
     "game_character_stable",
     "game_drunk_sobering",
-    "game_duel_event",
     "game_fatigue_state",
     "game_gm_ticket",
     "game_group_join_reset",
@@ -566,7 +565,15 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_spell_cd",
 ];
 
+// The previous release still exports these with no rows; see docs/danger-zones.md#removing-a-table.
+pub(crate) const TRANSFER_TABLES_DROPPED: &[&str] = &["game_duel_event", "game_mail_delivery"];
+
 pub(crate) fn check_manifest(transfer_id: u64, arriving: &[ManifestEntry]) -> Result<(), String> {
+    let arriving: Vec<ManifestEntry> = arriving
+        .iter()
+        .filter(|entry| !TRANSFER_TABLES_DROPPED.contains(&entry.table.as_str()))
+        .cloned()
+        .collect();
     let mine = manifest();
     let named = |table: &str| arriving.iter().any(|entry| entry.table == table);
     let expected: Vec<ManifestEntry> = mine
@@ -588,11 +595,22 @@ pub(crate) fn check_manifest(transfer_id: u64, arriving: &[ManifestEntry]) -> Re
     Ok(())
 }
 
+/// `Err` when the payload carries rows for a table this build dropped.
 pub(crate) fn payload_for_this_build(
     arriving: &[ManifestEntry],
     payload: &[TableRows],
-) -> Vec<TableRows> {
-    let mut complete = payload.to_vec();
+) -> Result<Vec<TableRows>, String> {
+    let mut complete = Vec::with_capacity(payload.len());
+    for entry in payload {
+        if !TRANSFER_TABLES_DROPPED.contains(&entry.table.as_str()) {
+            complete.push(entry.clone());
+        } else if !entry.rows.is_empty() {
+            return Err(format!(
+                "arriving payload carries rows for {}, which this shard no longer declares",
+                entry.table
+            ));
+        }
+    }
     for table in TRANSFER_TABLES_OLD_BLOBS_MAY_LACK {
         if !arriving.iter().any(|entry| entry.table == *table)
             && !payload.iter().any(|entry| entry.table == *table)
@@ -603,7 +621,7 @@ pub(crate) fn payload_for_this_build(
             });
         }
     }
-    complete
+    Ok(complete)
 }
 
 pub(crate) fn build_export_blob(

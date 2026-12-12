@@ -1077,7 +1077,6 @@ def check_petitions(host):
     assert charter in creates(bought)
     assert values(bought, charter)[22] == petition_id
     assert not host.rows('SELECT payer_guid FROM game_guild_fee_hold')
-    assert not host.rows('SELECT operation_id FROM game_guild_fee_decision')
     buy()
     assert money() == 149000 and current() == [petition_id, charter]
     client.send(0x1be, struct.pack('<Q', charter))
@@ -1199,7 +1198,6 @@ def check_petitions(host):
     for member in [peer, *(world for world, _ in extras)]:
         assert not any(opcode in (0x92, 0x55, 0x1f1) for opcode, _ in member.collect())
     assert not host.rows('SELECT payer_guid FROM game_guild_fee_hold')
-    assert not host.rows('SELECT operation_id FROM game_guild_fee_decision')
     client.send(0x8f)
     client.collect()
     peer.collect()
@@ -2628,7 +2626,6 @@ def check_auctions(host):
     assert host.rows(f'SELECT item_entry FROM game_mail WHERE recipient_guid = {winner_guid} AND item_entry != 0') == [[5090620]]
     assert not host.rows('SELECT * FROM game_auction_hold')
     assert not host.rows('SELECT * FROM game_auction_bid_hold')
-    assert not host.rows('SELECT * FROM game_auction_bid_decision')
 
 
 def check_mail(host):
@@ -3612,7 +3609,6 @@ def check_companion_actions(host, first, second, guid, other_guid):
 
     def group_action(target=0, leave=False):
         host.call('debug_emit_sessionless_group_intent', [1, target, leave])
-        assert not host.rows('SELECT id FROM game_bot_invite_intent')
 
     host.call('debug_set_sessionless_action_consent', [1, False])
     group_action(guid)

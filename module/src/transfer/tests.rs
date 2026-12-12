@@ -1104,7 +1104,6 @@ const OLD_BLOBS_MAY_LACK: [&str; 32] = [
     "game_character_regeneration",
     "game_character_stable",
     "game_drunk_sobering",
-    "game_duel_event",
     "game_fatigue_state",
     "game_gm_ticket",
     "game_group_join_reset",
@@ -1151,7 +1150,7 @@ fn a_blob_lacking_any_listed_table_imports_with_it_empty() {
         assert_eq!(check_manifest(7, &arriving), Ok(()), "{table}");
         assert_eq!(
             payload_for_this_build(&arriving, std::slice::from_ref(&carried)),
-            vec![carried.clone(), empty(table)],
+            Ok(vec![carried.clone(), empty(table)]),
             "{table} arrives with no rows"
         );
     }
@@ -1162,23 +1161,50 @@ fn a_blob_lacking_any_listed_table_imports_with_it_empty() {
     filled.extend(OLD_BLOBS_MAY_LACK.map(empty));
     assert_eq!(
         payload_for_this_build(&oldest, std::slice::from_ref(&carried)),
-        filled
+        Ok(filled)
     );
     assert_eq!(
         payload_for_this_build(&manifest(), std::slice::from_ref(&carried)),
-        vec![carried],
+        Ok(vec![carried]),
         "a current blob is imported as it came, so the coverage check still sees any gap"
     );
 }
 
+fn manifest_with_dropped() -> Vec<ManifestEntry> {
+    let mut previous = manifest();
+    previous.extend(TRANSFER_TABLES_DROPPED.iter().map(|table| ManifestEntry {
+        table: (*table).to_owned(),
+        hot: false,
+    }));
+    previous
+}
+
 #[test]
-fn a_blob_from_the_release_that_drops_the_emptied_tables_imports_with_them_empty() {
-    let next_release = manifest_without(&["game_duel_event", "game_mail_delivery"]);
-    assert_eq!(check_manifest(7, &next_release), Ok(()));
+fn a_blob_from_the_release_that_still_exports_the_dropped_tables_imports_without_them() {
+    let previous = manifest_with_dropped();
+    assert_eq!(check_manifest(7, &previous), Ok(()));
+    let carried = TableRows {
+        table: "game_item_instance".to_owned(),
+        rows: vec![1, 2, 3],
+    };
+    let mut payload = vec![carried.clone()];
+    payload.extend(TRANSFER_TABLES_DROPPED.iter().map(|table| empty(table)));
     assert_eq!(
-        payload_for_this_build(&next_release, &[]),
-        vec![empty("game_duel_event"), empty("game_mail_delivery")]
+        payload_for_this_build(&previous, &payload),
+        Ok(vec![carried])
     );
+}
+
+#[test]
+fn rows_for_a_dropped_table_refuse_the_import() {
+    let previous = manifest_with_dropped();
+    let held = TableRows {
+        table: "game_mail_delivery".to_owned(),
+        rows: vec![1],
+    };
+    assert!(payload_for_this_build(&previous, &[held])
+        .unwrap_err()
+        .contains("game_mail_delivery"));
 }
 
 #[test]
@@ -1218,9 +1244,12 @@ fn legacy_buyback_manifests_arrive_empty_without_weakening_current_payload_cover
     assert_eq!(check_manifest(7, &old), Ok(()));
     assert_eq!(
         payload_for_this_build(&old, &[]),
-        vec![empty("game_buyback_item"), empty("game_buyback_state")]
+        Ok(vec![
+            empty("game_buyback_item"),
+            empty("game_buyback_state")
+        ])
     );
-    assert!(payload_for_this_build(&manifest(), &[]).is_empty());
+    assert_eq!(payload_for_this_build(&manifest(), &[]), Ok(Vec::new()));
 }
 
 #[test]
@@ -1244,7 +1273,6 @@ fn a_filled_old_payload_covers_every_transport_arm() {
         ("game_character_regeneration", count),
         ("game_character_stable", count),
         ("game_drunk_sobering", count),
-        ("game_duel_event", count),
         ("game_fatigue_state", count),
         ("game_gm_ticket", count),
         ("game_group_join_reset", count),
@@ -1273,7 +1301,8 @@ fn a_filled_old_payload_covers_every_transport_arm() {
     import_rows_via(
         &applied,
         73,
-        &payload_for_this_build(&manifest_without(&OLD_BLOBS_MAY_LACK), &carried),
+        &payload_for_this_build(&manifest_without(&OLD_BLOBS_MAY_LACK), &carried)
+            .expect("no dropped table carries rows"),
         arms,
     )
     .expect("the filled payload imports");

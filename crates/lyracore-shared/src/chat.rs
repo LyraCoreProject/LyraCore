@@ -27,7 +27,7 @@ pub mod chat_tag {
     pub const DND: u8 = 2;
 }
 
-// game_chat_event uses its own numbering, distinct from ChatMsg wire values.
+// game_chat_event_live uses its own numbering, distinct from ChatMsg wire values.
 pub mod broadcast_chat {
     pub const SAY: u8 = 0;
     pub const YELL: u8 = 1;
