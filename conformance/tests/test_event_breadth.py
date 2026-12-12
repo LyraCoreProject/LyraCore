@@ -47,3 +47,34 @@ class EventBreadthTests(unittest.TestCase):
             with patch.object(events, 'universe', return_value=({9: {7}}, {42: {7}})):
                 _, covered, _, _ = events.measure(db, traces)
         self.assertEqual(covered, {9: ('available', 7)})
+
+    def test_negative_spawn_needs_the_same_guid_and_a_completed_silence_barrier(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript('''
+            CREATE TABLE game_event_creature (guid, event);
+            CREATE TABLE creature (guid, id, patch_min, patch_max, spawn_flags);
+            CREATE TABLE pool_creature (guid, patch_min, patch_max);
+            CREATE TABLE pool_creature_template (id, patch_min, patch_max);
+            INSERT INTO game_event_creature VALUES (86354, -27);
+            INSERT INTO creature VALUES (86354, 801, 0, 10, 0);
+        ''')
+        guid = (0xF130 << 48) | (801 << 24) | 86354
+
+        def observed(state, opcode, subject):
+            name = 'game_event_status_27_' + state
+            sample = trace(name, {'checkpoint': 'day_creature', 'opcode': opcode,
+                                  'fields': {'guid': field(subject)}})
+            sample['header'].update(behavior='game_events', character_guid=3,
+                                    scenario_sha256=events.EVENT_PAIRS[name])
+            return sample
+
+        present = observed('stop', 387, guid)
+        absent = observed('start', 81, 3)
+        for pair in ([present], [absent], [present, observed('start', 81, 4)],
+                     [observed('stop', 387, guid + 1), absent], [present, observed('start', 387, guid)]):
+            self.assertEqual(dict(events.event_observations(db, pair)), {})
+        self.assertEqual(dict(events.event_observations(db, [present, absent])),
+                         {5: ('game_event_status_27_stop', 27)})
+        db.execute('INSERT INTO pool_creature VALUES (86354, 0, 10)')
+        self.assertEqual(dict(events.event_observations(db, [present, absent])), {})

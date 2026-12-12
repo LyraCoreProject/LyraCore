@@ -161,6 +161,12 @@ def offered_quests(packet):
 
 # Digest of each reviewed scenario fixes the event number and fixture state.
 EVENT_PAIRS = {
+    'game_event_status_27_start': 'e00484615984c6e3a8a9ffd2c88e6e6e117e4f365519eb07533656759c0a3aaf',
+    'game_event_status_27_stop': '996f1d674c352c9d6b8e353bd39e42c0a29565b04d306bcf8f3f31da3180b056',
+    'game_event_status_8_start': '27a95654d07b232060d76b8b3907bcf1e966678d58ca0aec8bff9f021cb8a66f',
+    'game_event_status_8_stop': '1efb9f185c716d050b2f19214d624d84c422626b36d4de1b23857d5c9cb5d7b7',
+    'game_event_switch_27_start': '2a5ef4c64f975e12a56c1f639d788d8c5c6a25b5c28a9d3e12ea9d6a9a508ba2',
+    'game_event_switch_27_stop': '79895f87eced59bd11aa21e34760529a82388c0014142b4317a6c1e84d437b45',
     'game_event_39_start': '1dcae3cbaa29c8c8d595fa61ea2b9f3e75ad6e7bea584536ecdb292cc123195b',
     'game_event_39_stop': '514f0487896ace8a7ee11ce77e5c34f37c77ab3067fb66cc0beee1b675c00464',
     'game_event_8_start': 'e8c10e40af5a930eb5adf02976ad23eced0323bdbb40917a37ede42ed27a062e',
@@ -180,6 +186,50 @@ def response(trace, checkpoint, opcode, creature):
     return None
 
 
+def spawn_observations(db, reviewed):
+    # Both states query the same authored GUID. A missing spawn must give only
+    # the ordered self-name barrier. Opening visibility alone is insufficient.
+    for stem, event, key, kind, table, entry, low in (
+        ('game_event_status_8', 8, 'apothecary', 4, 'creature', 16107, 3494),
+        ('game_event_status_8', 8, 'cauldron', 6, 'gameobject', 181073, 73232),
+        ('game_event_switch_27', -27, 'day_object', 7, 'gameobject', 178571, 20556),
+        ('game_event_status_27', -27, 'day_creature', 5, 'creature', 801, 86354),
+    ):
+        start, stop = stem + '_start', stem + '_stop'
+        if start not in reviewed or stop not in reviewed:
+            continue
+        if not db.execute(f"""
+            SELECT 1 FROM game_event_{table} l JOIN {table} s USING(guid)
+            WHERE l.event=? AND s.guid=? AND s.id=? AND 10 BETWEEN s.patch_min AND s.patch_max
+              AND s.spawn_flags & 2=0
+              AND NOT EXISTS (SELECT 1 FROM pool_{table} p WHERE p.guid=s.guid
+                              AND 10 BETWEEN p.patch_min AND p.patch_max)
+              AND NOT EXISTS (SELECT 1 FROM pool_{table}_template p WHERE p.id=s.id
+                              AND 10 BETWEEN p.patch_min AND p.patch_max)
+        """, (event, low, entry)).fetchone():
+            continue
+        present, absent = (start, stop) if event > 0 else (stop, start)
+        high = 0xF130 if table == 'creature' else 0xF110
+        guid = (high << 48) | (entry << 24) | low
+        if event == 8:
+            def creates(scenario):
+                return [obj['value'] for packet in reviewed[scenario]['packets']
+                        if packet['checkpoint'] == 'opening' and packet['opcode'] == 169
+                        for obj in packet['fields'].get('objects', {}).get('value', ())
+                        if obj['value'].get('kind', {}).get('value') in (2, 3)
+                        and obj['value'].get('guid', {}).get('value') == guid]
+            if len(creates(present)) != 1 or creates(absent):
+                continue
+        for scenario, opcode, target in ((present, 387, guid),
+                                         (absent, 81, reviewed[absent]['header']['character_guid'])):
+            packets = [p for p in reviewed[scenario]['packets'] if p['checkpoint'] == key]
+            if (len(packets) != 1 or packets[0]['opcode'] != opcode
+                    or packets[0]['fields'].get('guid', {}).get('value') != target):
+                break
+        else:
+            yield kind, (present, abs(event))
+
+
 def event_observations(db, traces):
     reviewed = {}
     for trace in traces:
@@ -190,6 +240,7 @@ def event_observations(db, traces):
                 and header.get('scenario_sha256') == EVENT_PAIRS[name]):
             reviewed[name] = trace
 
+    yield from spawn_observations(db, reviewed)
     for stem, event, npc in (('game_event_8', 8, 11118), ('game_event_39', 39, 15694),
                              ('game_event_ai_39', 39, 15694)):
         start = stem + '_start'
