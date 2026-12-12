@@ -1,7 +1,7 @@
 schema_version = 1
 id = "pet_progression"
 system = "pets"
-scope = "A Hunter pet earns experience and levels. Feed Pet consumes one food item and passes its level-based benefit to the triggered spell. Its periodic ticks raise happiness. Death costs up to 333,000 happiness outside battlegrounds and none inside. A late care update applies one happiness loss and restarts the 7.5-second timer. Loyalty ticks every 12 seconds. Happiness and care affect loyalty and whether the pet stays with its owner."
+scope = "A Hunter pet earns experience and levels. Feed Pet consumes one food item and passes its level-based benefit to the triggered spell. Its periodic ticks raise happiness. Death costs up to 333,000 happiness outside battlegrounds and none inside. A late care update applies one happiness loss and restarts the 7.5-second timer. Every 12 seconds a happy pet gains 20 loyalty points, a content pet gains 10 and an unhappy pet loses 20. Happiness decays first when both timers expire. A kill that awards pet experience adds loyalty using the resulting pet level. Rate.Loyalty scales gains only. The pet rises one rank above its point ceiling and drops one below zero, taking the new rank’s starting points. Best Friend ignores changes that would exceed its ceiling. A Rebellious pet below zero leaves its owner."
 requests = []
 replies = ["0x00A9", "0x02AF"]
 dependencies = []
@@ -10,6 +10,10 @@ scenarios = ["hunter_pet_happiness"]
 deliberate_deviations = []
 prerequisites = ["Feed Pet needs its imported trigger spell with a periodic happiness effect aimed at the caster’s pet."]
 tests = [
+    { path = "module/tests/hunter_pet.rs", function = "a_kill_that_reaches_the_owner_level_awards_loyalty_at_the_new_level", rung = "durable_module" },
+    { path = "module/tests/hunter_pet.rs", function = "simultaneous_care_uses_the_new_happiness_band_before_scaling_loyalty", rung = "durable_module" },
+    { path = "module/src/creatures/pet_progression.rs", function = "saved_loyalty_is_checked_after_applying_the_delta", rung = "unit" },
+    { path = "module/src/creatures/pet_progression.rs", function = "care_states_cross_and_drop_loyalty_thresholds", rung = "unit" },
     { path = "module/tests/hunter_pet.rs", function = "feed_pet_consumes_one_item_and_only_aura_ticks_raise_happiness_before_loyalty", rung = "durable_module" },
     { path = "module/tests/hunter_pet.rs", function = "an_unhappy_rebellious_pet_stays_at_zero_and_leaves_on_the_next_loss", rung = "durable_module" },
     { path = "module/src/creatures/pet_care.rs", function = "food_benefits_match_all_level_bands", rung = "unit" },
@@ -17,7 +21,7 @@ tests = [
     { path = "module/src/creatures/hunter_pet.rs", function = "family_scale_uses_the_maximum_level_as_divisor_and_clamps_both_ends", rung = "unit" },
     { path = "module/src/creatures/pet_progression.rs", function = "rebellious_pet_leaves_only_below_zero_and_rates_scale_only_gains", rung = "unit" },
     { path = "module/src/creatures/pet_progression.rs", function = "loyalty_exact_threshold_waits_and_excess_best_friend_gains_are_discarded", rung = "unit" },
-    { path = "module/src/creatures/pet_progression.rs", function = "kill_loyalty_uses_the_level_before_the_award", rung = "unit" },
+    { path = "module/src/creatures/pet_progression.rs", function = "kill_loyalty_requires_xp_room_and_uses_the_resulting_pet_level", rung = "unit" },
     { path = "module/src/creatures/pet_care.rs", function = "loyalty_and_happiness_restart_independently", rung = "unit" },
     { path = "module/src/creatures/pet_care.rs", function = "late_care_takes_one_tick_and_restarts_the_full_interval", rung = "unit" },
     { path = "module/src/creatures/pet_care.rs", function = "happiness_loss_depends_on_loyalty_and_increases_by_half_in_combat", rung = "unit" },

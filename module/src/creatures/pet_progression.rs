@@ -53,33 +53,23 @@ fn advance_pet(mut pet: PetProgress, owner_level: u32, award: u32) -> PetProgres
 }
 
 fn loyalty_after_delta(level: u8, progress: u32, delta: i32) -> Option<(u8, u32)> {
-    let mut level = level.clamp(1, MAX_LOYALTY_LEVEL);
-    let mut progress = progress.min(LOYALTY_LEVEL_UP[(level - 1) as usize]);
-
-    if delta < 0 {
-        let loss = delta.unsigned_abs();
-        if loss > progress {
-            if level == 1 {
-                return None;
-            }
-            level -= 1;
-            return Some((level, LOYALTY_LEVEL_START[(level - 1) as usize]));
+    let level = level.clamp(1, MAX_LOYALTY_LEVEL);
+    // Pet::ModifyLoyalty compares the sum, even if the saved points already exceed the cap.
+    let next = i64::from(progress) + i64::from(delta);
+    let new_level = if next < 0 {
+        if level == 1 {
+            return None;
         }
-        return Some((level, progress - loss));
-    }
-
-    if level == MAX_LOYALTY_LEVEL
-        && delta as u32 > LOYALTY_LEVEL_UP[(level - 1) as usize] - progress
-    {
-        return Some((level, progress));
-    }
-    progress = progress.saturating_add(delta as u32);
-    while level < MAX_LOYALTY_LEVEL && progress > LOYALTY_LEVEL_UP[(level - 1) as usize] {
-        level += 1;
-        progress = LOYALTY_LEVEL_START[(level - 1) as usize];
-    }
-    let ceiling = LOYALTY_LEVEL_UP[(level - 1) as usize];
-    Some((level, progress.min(ceiling)))
+        level - 1
+    } else if next > i64::from(LOYALTY_LEVEL_UP[usize::from(level - 1)]) {
+        if level == MAX_LOYALTY_LEVEL {
+            return Some((level, progress));
+        }
+        level + 1
+    } else {
+        return Some((level, next as u32));
+    };
+    Some((new_level, LOYALTY_LEVEL_START[usize::from(new_level - 1)]))
 }
 
 fn care_loyalty_delta(state: PetHappinessState) -> i32 {
@@ -334,11 +324,25 @@ mod tests {
     }
 
     #[test]
-    fn kill_loyalty_uses_the_level_before_the_award() {
+    fn saved_loyalty_is_checked_after_applying_the_delta() {
+        assert_eq!(loyalty_after_delta(1, 5_510, -20), Some((1, 5_490)));
+        assert_eq!(loyalty_after_delta(1, 5_521, -20), Some((2, 4_500)));
+        assert_eq!(loyalty_after_delta(6, 39_521, -20), Some((6, 39_521)));
+        assert_eq!(loyalty_after_delta(6, 39_520, -20), Some((6, 39_500)));
+    }
+
+    #[test]
+    fn kill_loyalty_requires_xp_room_and_uses_the_resulting_pet_level() {
         assert!(earns_kill_progress(59, 60, 1));
         assert!(!earns_kill_progress(59, 59, 1));
         assert!(!earns_kill_progress(60, 61, 1));
         assert!(!earns_kill_progress(10, 11, 0));
+
+        let pet = PetProgress { level: 10, xp: 0 };
+        let next = advance_pet(pet, 11, pet_xp_to_next_level(10));
+        assert_eq!(kill_loyalty_bonus(pet.level, 1), 14);
+        assert_eq!(kill_loyalty_bonus(next.level, 1), 13);
+        assert_eq!(kill_loyalty_bonus(next.level, 6), 8);
     }
 
     #[test]
