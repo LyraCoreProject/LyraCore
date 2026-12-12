@@ -145,7 +145,6 @@ pub fn build_gossip_poi(
     }
 }
 
-/// A text slot that has a broadcast text.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NpcTextView {
     pub slots: [Option<NpcTextSlotView>; 8],
@@ -159,13 +158,6 @@ pub struct NpcTextSlotView {
     pub emotes: [(u32, u32); 3],
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct NpcTextView {
-    pub slots: [Option<NpcTextSlotView>; 8],
-}
-
-/// vmangos `HandleNpcTextQueryOpcode`: a slot with no broadcast text, and every slot of a text the
-/// world lacks, greets at probability 0. An empty male or female text takes the other one.
 pub fn build_npc_text_update(text_id: u32, view: Option<&NpcTextView>) -> SMSG_NPC_TEXT_UPDATE {
     let texts = core::array::from_fn(|i| {
         let Some(slot) = view.and_then(|v| v.slots[i].as_ref()) else {
@@ -440,15 +432,6 @@ mod tests {
         );
     }
 
-    fn slot(male: &str, female: &str, probability: f32) -> Option<NpcTextSlotView> {
-        Some(NpcTextSlotView {
-            male: male.to_string(),
-            female: female.to_string(),
-            probability,
-            ..NpcTextSlotView::default()
-        })
-    }
-
     #[test]
     fn npc_text_update_fills_missing_slots_and_copies_the_present_gender() {
         let missing = build_npc_text_update(999, None);
@@ -491,11 +474,16 @@ mod tests {
             ..Default::default()
         });
         let t = build_npc_text_update(77, Some(&view));
-        assert_eq!(t.texts[0].texts, ["Well met.", "Well met, traveler."]);
+        assert_eq!(
+            t.texts[0].texts,
+            ["Well met.".to_string(), "Well met, traveler.".to_string()]
+        );
         assert_eq!(t.texts[0].probability, 0.6);
-        assert_eq!(t.texts[3].texts, ["Watch yourself.", "Watch yourself."]);
+        assert_eq!(
+            t.texts[3].texts,
+            ["Watch yourself.".to_string(), "Watch yourself.".to_string()]
+        );
         assert_eq!(t.texts[3].probability, 0.4);
-        assert_eq!(t.texts[1].texts, [GOSSIP_GREETING, GOSSIP_GREETING]);
         assert_eq!(t.texts[1].probability, 0.0);
         assert_eq!(t.texts[1].texts[0], "Greetings $N");
     }

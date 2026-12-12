@@ -557,7 +557,6 @@ pub(crate) const TRANSFER_TABLES_OLD_BLOBS_MAY_LACK: &[&str] = &[
     "game_item_dynflags",
     "game_item_spell_charges",
     "game_loot_money",
-    "game_mail_delivery",
     "game_pet_bar",
     "game_pet_state",
     "game_pvp_countdown_pause",

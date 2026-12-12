@@ -806,3 +806,30 @@ fn receipt_relay_body(
     }
     Ok(bytes)
 }
+
+fn release_mover(ctx: &ReducerContext, player: &NativePlayer, body: &[u8]) -> Result<(), String> {
+    let (guid, body) = body
+        .split_first_chunk::<8>()
+        .ok_or("CMSG_MOVE_NOT_ACTIVE_MOVER is too short")?;
+    let old_guid = u64::from_le_bytes(*guid);
+    let movement = codec::ClientMovement::decode(body).map_err(|error| error.to_string())?;
+    if !super::motion_permit::client_released_mover(ctx, player, old_guid)
+        || player.teleport.is_some()
+    {
+        return Ok(());
+    }
+    let Some(entity) = ctx.db.game_world_entity().guid().find(old_guid) else {
+        return Ok(());
+    };
+    use lyracore_shared::opcodes::movement::{MSG_MOVE_HEARTBEAT, MSG_MOVE_STOP};
+    let opcode = if movement.carries(lyracore_shared::movement_flags::MASK_MOVING) {
+        MSG_MOVE_HEARTBEAT
+    } else {
+        MSG_MOVE_STOP
+    };
+    let relay = crate::world::RelayedMotion {
+        body,
+        sender_guid: player.character_guid,
+    };
+    crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, Some(relay))
+}

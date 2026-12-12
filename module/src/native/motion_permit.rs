@@ -70,6 +70,23 @@ pub(super) fn moved(ctx: &ReducerContext, guid: u64, permitted: bool, boarding_m
     refresh_character(ctx, guid);
 }
 
+pub(super) fn login(ctx: &ReducerContext, connection_id: ConnectionId) {
+    set_client_mover(ctx, connection_id, 0);
+}
+
+fn set_client_mover(ctx: &ReducerContext, connection_id: ConnectionId, mover_guid: u64) {
+    let movers = ctx.db.game_native_client_mover();
+    let row = NativeClientMover {
+        connection_id,
+        mover_guid,
+    };
+    if movers.connection_id().find(connection_id).is_some() {
+        movers.connection_id().update(row);
+    } else {
+        movers.insert(row);
+    }
+}
+
 /// vmangos HandleSetActiveMoverOpcode corrects a wrong nonempty guid to the server's mover,
 /// skipping the root acknowledgement and pet dismissal. An empty guid confirms no mover.
 pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, requested: u64) {
@@ -97,38 +114,6 @@ pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, req
             movers.insert(row);
         }
     }
-}
-
-/// vmangos falls back to the server mover on a wrong nonzero guid.
-pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, named_guid: u64) {
-    let (connection_id, guid) = (player.connection_id, player.character_guid);
-    if named_guid == 0 {
-        set_client_mover(ctx, connection_id, 0);
-        refresh_character(ctx, guid);
-        return;
-    }
-    let mover_guid = match crate::spell::charm::mover_of(ctx, guid) {
-        Mover::Itself => guid,
-        Mover::Unit(unit_guid) => unit_guid,
-        Mover::Nothing => return,
-    };
-    if mover_guid == guid {
-        let movers = ctx.db.game_native_client_mover();
-        let Some(previous) = (movers.count() != 0)
-            .then(|| movers.connection_id().find(connection_id))
-            .flatten()
-        else {
-            return;
-        };
-        movers.connection_id().delete(connection_id);
-        refresh_character(ctx, guid);
-        // Only a client that names its own Character gives a possessed pet back.
-        if named_guid == guid && previous.mover_guid != 0 {
-            crate::spell::charm::mover_returned(ctx, guid, previous.mover_guid);
-        }
-        return;
-    }
-    set_client_mover(ctx, connection_id, mover_guid);
     refresh_character(ctx, guid);
     if requested != server {
         return;

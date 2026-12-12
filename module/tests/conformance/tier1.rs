@@ -1254,6 +1254,84 @@ golden_trace_tests! {
         run_scenario("battleground_queue", seed_battleground_world, None);
     fn ammunition_matches_its_golden_trace() =
         run_scenario("ammunition", seed_inventory_world, None);
+    fn world_loot_matches_its_golden_trace() =
+        run_scenario("world_loot", seed_world_loot_world, None);
+    fn pvp_flags_and_honor_matches_its_golden_trace() =
+        run_multi_scenario("pvp_flags_and_honor", seed_warrior_world);
+    fn chat_emotes_matches_its_golden_trace() =
+        run_multi_scenario("chat_emotes", seed_social_world);
+    fn channel_settings_matches_its_golden_trace() =
+        run_multi_scenario("channel_settings", seed_social_world);
     fn talent_learning_matches_its_golden_trace() =
         run_scenario("talent_learning", seed_talent_world, None);
+}
+
+fn seed_spell_learning_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_transaction_world(shard, scenario)?;
+    seed_statements(shard, super::spell_learning_world::STATEMENTS)
+}
+
+fn seed_talent_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_trainer_world(shard, scenario)?;
+    seed_statements(shard, super::talent_world::STATEMENTS)
+}
+
+fn seed_instance_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    #[expect(
+        clippy::approx_constant,
+        reason = "preserve the recorded Stockade entrance orientation"
+    )]
+    const STOCKADE_ORIENTATION: f64 = 6.28319;
+    for (id, map_type, name) in [(0, 0, "Eastern Kingdoms"), (34, 1, "Stormwind Stockade")] {
+        shard.insert_row(
+            "game_map",
+            &[("id", &id), ("map_type", &map_type), ("name", &name)],
+        );
+    }
+    for (trigger, from, at, to, target, o) in [
+        (
+            101,
+            0,
+            (-8761.85, 848.557, 87.8052),
+            34,
+            (48.9849, 0.483882, -16.3942),
+            STOCKADE_ORIENTATION,
+        ),
+        (
+            503,
+            34,
+            (48.9849, 0.483882, -16.3942),
+            0,
+            (-8766.11, 845.499, 87.9952),
+            3.83972,
+        ),
+    ] {
+        shard.insert_row(
+            "game_area_trigger",
+            &[
+                ("id", &trigger),
+                ("map_id", &from),
+                ("x", &at.0),
+                ("y", &at.1),
+                ("z", &at.2),
+                ("radius", &10.0),
+            ],
+        );
+        shard.insert_row(
+            "game_areatrigger_teleport",
+            &[
+                ("trigger_id", &trigger),
+                ("target_map", &to),
+                ("x", &target.0),
+                ("y", &target.1),
+                ("z", &target.2),
+                ("o", &o),
+                ("name", &"Stormwind Stockade"),
+            ],
+        );
+    }
+    Ok(())
 }

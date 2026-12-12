@@ -1120,13 +1120,26 @@ pub(super) fn money_changed(ctx: &ReducerContext, guid: u64, old_money: u32, new
     refresh_states(ctx, guid, &crossed);
 }
 
-/// Whether an active quest of the character has an objective to collect the item.
-fn collects(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
+fn quests_collecting<'a>(
+    ctx: &'a ReducerContext,
+    guid: u64,
+    entry: u32,
+) -> impl Iterator<Item = u32> + 'a {
     ctx.db
         .game_character_quest()
         .by_character_active()
         .filter((guid, false, false))
-        .any(|quest| quest_collects(ctx, quest.quest_entry, entry))
+        .filter(move |quest| {
+            ctx.db
+                .game_quest_objective()
+                .by_quest()
+                .filter(quest.quest_entry)
+                .any(|objective| {
+                    objective.kind == objective_kind::COLLECT_ITEM
+                        && objective.target_entry == entry
+                })
+        })
+        .map(|quest| quest.quest_entry)
 }
 
 // Player::ItemAddedQuestCheck sends a separate delta for each matching quest.

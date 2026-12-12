@@ -41,6 +41,7 @@ pub fn instant_effect_to_kind(effect_id: i32) -> u8 {
         98 => E_KNOCK_BACK,
         103 => E_REPUTATION,
         45 => E_ADD_HONOR,
+        118 => E_SKILL,
         _ => E_SCRIPTED,
     }
 }

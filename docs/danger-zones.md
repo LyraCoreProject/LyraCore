@@ -154,8 +154,8 @@ Also check these before release N+1:
   `character_owned!(delete, …)` sweeps, and each blob carries an entry for every manifest table even
   when it has no rows. Release N accepts a blob from release N+1 that lacks the table, because the
   table is in `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. Release N+1 must accept a blob from release N
-  that still names the table, and refuse one that carries rows for it; no such list exists yet, so
-  the first release that drops a Transfer table adds one (`TRANSFER_TABLES_DROPPED`). A Shard still
+  that still names the table and refuse one that carries rows for it. List the removed table in
+  `TRANSFER_TABLES_DROPPED` to handle both cases. A Shard still
   on the release before N refuses a blob from release N+1, which is one more reason release N must
   reach every Shard before release N+1 reaches any. Delete a dropped-table entry once every Shard
   runs release N+1 and no Escrow from release N remains.
@@ -502,12 +502,6 @@ active World Sessions.
 connected. `game_character_account_data` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`: an older
 destination refuses a blob that names it, so update every World Shard before you move active World
 Sessions.
-
-### Gameobject use migration
-
-The private tables `game_gameobject_use`, `game_gameobject_display_bounds` and
-`game_gameobject_in_use` start empty. Reimport `gameobjects` to load template flags, auto-close
-times and display bounds. Until then, reach is measured from the centre of each object.
 
 ### Client request migration
 
@@ -1597,7 +1591,7 @@ revision, or set the fields, before you apply it.
 ### Global cooldown category migration
 
 `game_spell.gcd_category` is END-appended with default 0, and the public `game_global_cooldown`
-table replaces `game_spell_cooldown`, which moves to `retired.rs`. Until a `spell` reimport with
+table replaces `game_spell_cooldown`, which was later removed. Until a `spell` reimport with
 `--dbc` every spell shares one global cooldown; reimport before play resumes. A Package Delta
 written before this revision puts its new spells in category 0; emit it again from a Base Snapshot
 of this revision, or set `gcd_category`, before you apply it.
@@ -1791,7 +1785,7 @@ relied on the level-based fallback must set `reward_xp`.
 ### Quest reward spell migration
 
 `game_quest_template` gains `reward_spell` and `reward_spell_cast`, END-appended with default 0, and
-`game_quest_reward_spell` moves to `retired.rs`. Spell effect 36 imports as `E_LEARN_SPELL`.
+`game_quest_reward_spell` was later removed. Spell effect 36 imports as `E_LEARN_SPELL`.
 Reimport the `spell` and `quests` families straight after the publish; until then no quest teaches
 a spell.
 
@@ -1887,10 +1881,12 @@ then. The table holds no Character rows, so a Transfer and a Character Migration
 ### Native Relay events
 
 Combat, spell cast, spell impact, Speech and emote notifications use SpacetimeDB event tables, each
-named with `_live` after its original table, such as `game_combat_event_live`. The original tables
-stay ordinary tables with their published schemas; nothing writes or reads them, and the repair
-after publish empties them. SpacetimeDB refuses a change to an existing table's event flag, so keep
-the old declarations and their indexes. Do not clear a Shard to make this migration apply.
+named with `_live` after its original table, such as `game_combat_event_live`. The original
+`game_combat_event`, `game_spell_cast_event` and `game_spell_impact_event` stay ordinary tables
+with their published schemas. Nothing writes or reads them, and the repair after publish empties
+them. The original `game_chat_event` and `game_emote_event` were removed. SpacetimeDB refuses a
+change to an existing table's event flag, so keep the old declarations and their indexes until
+[removal](#removing-a-table). Do not clear a Shard to make this migration apply.
 
 Event tables reach connected subscribers without initial replay, cached rows or update and delete
 callbacks, and events emitted during a Transport Loss are not replayed. Durable tests observe

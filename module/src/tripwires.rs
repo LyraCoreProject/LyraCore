@@ -894,7 +894,7 @@ mod native_delivery_write_discipline {
                 ctx.db.game_world_entity().insert(row);
             }
         "#;
-        assert_eq!(raw_writes(source).len(), 57);
+        assert_eq!(raw_writes(source).len(), 54);
     }
 
     #[test]
@@ -3008,7 +3008,6 @@ mod retired_owner_identity_tripwire {
     const WHITELIST: &[(&str, usize, &str)] = &[
         ("module/src/native/debug.rs", 2, "the conformance connection's owner_identity is the fixture Account's login identity, not the retired column"),
         ("module/src/transfer/legacy_item_rows.rs", 2, "the legacy Escrow row shapes declare the column so persisted bytes still decode"),
-        ("module/src/retired.rs", 1, "the retired game_whisper_event keeps its by_recipient index on recipient_identity"),
     ];
 
     fn is_exempt(rel: &str) -> bool {

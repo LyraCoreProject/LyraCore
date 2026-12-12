@@ -1,6 +1,5 @@
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
-use crate::game_item_template;
 use crate::spell::spellbook::createinfo_row_matches;
 use crate::spell::{knows_spell, SPELL_ATTR_PASSIVE};
 use crate::{game_item_template, game_spell};
@@ -99,7 +98,7 @@ fn button_change(
     spell_attributes: impl FnOnce(u32) -> Option<u32>,
     item_exists: impl FnOnce(u32) -> bool,
 ) -> ButtonChange {
-    if button >= 120 || action > 0x00ff_ffff {
+    if button >= ACTION_BUTTONS || action > 0x00ff_ffff {
         return ButtonChange::Ignore;
     }
     // Only an entirely empty packed button clears the slot. Macro zero is valid.
@@ -112,8 +111,8 @@ fn button_change(
         {
             ButtonChange::Set
         }
-        0x40 | 0x41 => ButtonChange::Set,
-        0x80 if item_exists(action) => ButtonChange::Set,
+        ACTION_BUTTON_MACRO | ACTION_BUTTON_CMACRO => ButtonChange::Set,
+        ACTION_BUTTON_ITEM if item_exists(action) => ButtonChange::Set,
         _ => ButtonChange::Ignore,
     }
 }
@@ -169,32 +168,6 @@ pub(crate) fn apply_set_action_button(
                 action_type,
             });
         }
-    }
-    Ok(())
-}
-
-/// vmangos `HandleSetActionButtonOpcode` and `Player::IsActionButtonDataValid`.
-fn validate_button(
-    ctx: &ReducerContext,
-    guid: u64,
-    button: u8,
-    action: u32,
-    action_type: u8,
-) -> Result<(), crate::Refusal> {
-    if button >= ACTION_BUTTONS {
-        return Err(format!("there is no action button {button}").into());
-    }
-    let valid = match action_type {
-        ACTION_BUTTON_SPELL => {
-            crate::spell::spellbook::knows_spell(ctx, guid, action)
-                && !crate::spell::is_passive(ctx, action)
-        }
-        ACTION_BUTTON_ITEM => ctx.db.game_item_template().entry().find(action).is_some(),
-        ACTION_BUTTON_MACRO | ACTION_BUTTON_CMACRO => true,
-        _ => false,
-    };
-    if !valid {
-        return Err(format!("action {action} of type {action_type} cannot go on a button").into());
     }
     Ok(())
 }

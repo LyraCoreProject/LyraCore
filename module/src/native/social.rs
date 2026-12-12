@@ -50,7 +50,8 @@ pub(super) fn receive(
         }
         ClientOpcodeMessage::CMSG_FRIEND_LIST => {
             let actor = actor()?;
-            Ok(friend_list(ctx, id, actor.guid, actor.race())?)
+            prune_deleted(ctx, actor.guid);
+            friend_list(ctx, id, actor.guid, actor.race(), actor.account_id).map_err(Rollback::from)
         }
         ClientOpcodeMessage::CMSG_ADD_FRIEND(request) => {
             add(ctx, id, actor()?, &request.name, false)
@@ -213,13 +214,14 @@ fn friend_added(
     )
 }
 
-fn lists(
+fn friend_list(
     ctx: &ReducerContext,
     connection: ConnectionId,
-    actor: &crate::WorldEntity,
-) -> Result<(), Rollback> {
-    prune_deleted(ctx, actor.guid);
-    let viewer = crate::auth::gm_level(ctx, actor.account_id);
+    owner: u64,
+    race: u8,
+    account_id: u64,
+) -> Result<(), String> {
+    let viewer = crate::auth::gm_level(ctx, account_id);
     let mut friends = Vec::new();
     for contact in ctx
         .db
@@ -228,13 +230,9 @@ fn lists(
         .filter(owner)
         .filter(|contact| !contact.is_ignore)
     {
-        if contact.is_ignore {
-            ignored.push(contact.target_guid);
-            continue;
-        }
-        let online = target_race(ctx, contact.target_guid).and_then(|race| {
+        let online = target_race(ctx, contact.target_guid).and_then(|other_race| {
             let (subject, fields) = target_online(ctx, contact.target_guid)?;
-            shows_presence(viewer, subject, same_team(actor.race(), race)).then_some(fields)
+            shows_presence(viewer, subject, same_team(race, other_race)).then_some(fields)
         });
         friends.push(codec::FriendView {
             guid: contact.target_guid,
@@ -377,7 +375,7 @@ pub(super) fn enter(
     if entry == crate::character::WorldEntry::Login {
         // vmangos sends both lists at login; the client keeps them across a map change.
         if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
-            friend_list(ctx, connection, guid, character.race)?;
+            friend_list(ctx, connection, guid, character.race, account_id)?;
             ignore_list(ctx, connection, guid)?;
         }
         presence(ctx, guid, true);
