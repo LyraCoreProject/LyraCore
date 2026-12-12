@@ -3,7 +3,7 @@ use lyracore_protocol::{
     messages::{
         vanilla::{
             opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-            MSG_TABARDVENDOR_ACTIVATE,
+            BuyResult, MSG_TABARDVENDOR_ACTIVATE,
         },
         Guid,
     },
@@ -329,20 +329,7 @@ fn select(
         }
         gossip_option::UNLEARNTALENTS => {
             complete(ctx, connection)?;
-            let character =
-                crate::helpers::character_by_guid(ctx, guid).ok_or("Character is unavailable")?;
-            let mut body = npc.to_le_bytes().to_vec();
-            body.extend_from_slice(
-                &crate::talent::respec_cost_copper(character.respec_count).to_le_bytes(),
-            );
-            super::send_raw(
-                ctx,
-                connection,
-                codec::MSG_TALENT_WIPE_CONFIRM_OPCODE,
-                body,
-                false,
-            );
-            Ok(())
+            send_talent_wipe_confirm(ctx, connection, guid, npc)
         }
         gossip_option::UNLEARNPETSKILLS => {
             complete(ctx, connection)?;
@@ -380,6 +367,77 @@ fn select(
         }
         _ => complete(ctx, connection),
     }
+}
+
+/// vmangos `Player::SendTalentWipeConfirm`: the trainer and the cost of the Character's next reset.
+/// A trainer guid of 0 tells the client that no talent was reset.
+fn send_talent_wipe_confirm(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    trainer_guid: u64,
+) -> Result<(), String> {
+    let character =
+        crate::helpers::character_by_guid(ctx, guid).ok_or("Character is unavailable")?;
+    let mut body = trainer_guid.to_le_bytes().to_vec();
+    body.extend_from_slice(
+        &crate::talent::respec_cost_copper(character.respec_count).to_le_bytes(),
+    );
+    super::send_raw(
+        ctx,
+        connection,
+        codec::MSG_TALENT_WIPE_CONFIRM_OPCODE,
+        body,
+        false,
+    );
+    Ok(())
+}
+
+/// vmangos `HandleTalentWipeConfirmOpcode`: it ends Feign Death, resets the talents, and has the
+/// trainer cast Untalent Visual Effect at the Character. A Character who spent no point, or cannot
+/// pay, gets an empty confirm, and a Character who cannot pay a buy error first.
+fn wipe_talents(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    trainer_guid: u64,
+) -> Result<(), Rollback> {
+    use crate::talent::TalentReset;
+    const UNTALENT_VISUAL_EFFECT: u32 = 14_867;
+
+    let trainer = super::actor(ctx, guid)
+        .map_err(String::from)
+        .and_then(|actor| crate::trainer::validate_trainer_interaction(ctx, &actor, trainer_guid))
+        .map_err(interaction_refusal)?;
+    crate::spell::end_feign_death(ctx, guid);
+    match crate::talent::do_reset_talents(ctx, guid, trainer_guid).map_err(interaction_refusal)? {
+        TalentReset::Reset => {
+            if let Err(reason) = crate::spell::cast_triggered(
+                ctx,
+                trainer_guid,
+                UNTALENT_VISUAL_EFFECT,
+                trainer.level as u8,
+                guid,
+            ) {
+                spacetimedb::log::info!("talent wipe visual on {guid} refused: {reason}");
+            }
+        }
+        TalentReset::NothingSpent => send_talent_wipe_confirm(ctx, connection, guid, 0)?,
+        TalentReset::NotEnoughMoney(_) => {
+            super::send(
+                ctx,
+                connection,
+                ServerOpcodeMessage::SMSG_BUY_FAILED(Box::new(codec::build_buy_failed(
+                    0,
+                    0,
+                    BuyResult::NotEnoughMoney,
+                ))),
+                false,
+            )?;
+            send_talent_wipe_confirm(ctx, connection, guid, 0)?;
+        }
+    }
+    Ok(())
 }
 
 fn interaction_refusal(reason: String) -> Rollback {
@@ -432,11 +490,7 @@ pub(super) fn receive(
             Ok(complete(ctx, connection)?)
         }
         ClientOpcodeMessage::MSG_TALENT_WIPE_CONFIRM(c) => {
-            super::actor(ctx, guid)
-                .map_err(String::from)
-                .and_then(|_| crate::talent::do_reset_talents(ctx, guid, c.wiping_npc.guid()))
-                .map_err(interaction_refusal)?;
-            Ok(complete(ctx, connection)?)
+            wipe_talents(ctx, connection, guid, c.wiping_npc.guid())
         }
         other => return Err(Unhandled::Declined(other)),
     };
