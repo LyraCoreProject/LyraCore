@@ -156,6 +156,25 @@ fn warrior_entity() -> EntityView {
 }
 
 #[test]
+fn a_channel_in_progress_is_visible_to_the_caster_and_new_observers() {
+    let caster = EntityView {
+        channel: Some(ChannelView {
+            object: Some(0xF130_0000_0E00_0001),
+            spell_id: 15407,
+        }),
+        ..warrior_entity()
+    };
+    for create in [self_sent(&caster, &[], &[]), peer_sent(&caster, &[])] {
+        assert_eq!(create.field(idx::UNIT_CHANNEL_OBJECT), Some(0x0E00_0001));
+        assert_eq!(
+            create.field(idx::UNIT_CHANNEL_OBJECT + 1),
+            Some(0xF130_0000)
+        );
+        assert_eq!(create.field(idx::UNIT_CHANNEL_SPELL), Some(15407));
+    }
+}
+
+#[test]
 fn fresh_character_create_has_no_watched_faction() {
     let create = self_sent(&warrior_entity(), &[], &[]);
     assert_eq!(

@@ -144,7 +144,7 @@ pub(crate) fn buff_status(
     }
 }
 
-fn is_channel_aura(ctx: &ReducerContext, aura: &Aura) -> bool {
+pub(crate) fn is_channel_aura(ctx: &ReducerContext, aura: &Aura) -> bool {
     let flags = ctx
         .db
         .game_spell()
@@ -1374,7 +1374,10 @@ pub(crate) fn expire_cast_attempt(
     interrupt_cast_with_outcome(ctx, caster_guid, CastFinish::Expired)
 }
 
-fn channel_auras(ctx: &ReducerContext, caster_guid: u64) -> impl Iterator<Item = Aura> + '_ {
+pub(crate) fn channel_auras(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+) -> impl Iterator<Item = Aura> + '_ {
     ctx.db
         .game_aura()
         .by_caster()
