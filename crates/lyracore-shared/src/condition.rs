@@ -845,7 +845,7 @@ fn leaf<F: ConditionFacts + ?Sized>(
         }
         K::InstanceScript => fact(kind, facts.facts.instance_criteria(target, a, b))?,
         K::InstanceData => compare(
-            i64::from(fact(kind, facts.facts.instance_data(source, a))? as i32),
+            i64::from(fact(kind, facts.facts.instance_data(source, a))?),
             signed_b,
             c,
         ),
