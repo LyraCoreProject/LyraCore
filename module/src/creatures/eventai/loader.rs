@@ -777,6 +777,7 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 },
             ))
         }
+        ["interrupt-casts", spell] => Ok(CreatureInstruction::InterruptCasts(parse_u32(spell)?)),
         ["remove-aura", spell, target] => {
             Ok(CreatureInstruction::RemoveAura(RemoveAuraInstruction {
                 spell_id: nonzero_u32(spell, "removed aura spell")?,
@@ -1680,6 +1681,10 @@ mod tests {
 
     #[test]
     fn canonical_profile_actions_decode_to_named_capabilities() {
+        assert_eq!(
+            parse_instruction("interrupt-casts:20815").unwrap(),
+            CreatureInstruction::InterruptCasts(20815)
+        );
         assert_eq!(
             parse_instruction("random-emote:11.18.0").unwrap(),
             CreatureInstruction::RandomEmote(RandomEmoteInstruction {

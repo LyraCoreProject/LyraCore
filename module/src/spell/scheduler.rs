@@ -192,6 +192,13 @@ pub(crate) fn cancel_repeat(ctx: &ReducerContext, guid: u64, spell_id: u32) {
 /// vmangos HandleCancelCastOpcode filters each non-melee slot by spell ID. The queued
 /// melee strike is independent of that filter, even when the named cast already ended.
 pub(crate) fn do_cancel_cast(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    interrupt_non_melee_spells(ctx, guid, spell_id);
+    crate::combat::queued_strike::interrupt_of(ctx, guid);
+}
+
+/// vmangos SpellCaster::InterruptNonMeleeSpells(false, spell_id) leaves launched
+/// missiles and queued melee strikes alone. Each slot has its own spell filter.
+pub(crate) fn interrupt_non_melee_spells(ctx: &ReducerContext, guid: u64, spell_id: u32) {
     let matches = |id| spell_id == 0 || spell_id == id;
     if pending_cast(ctx, guid).is_some_and(|cast| matches(cast.spell_id)) {
         interrupt_cast(ctx, guid);
@@ -202,7 +209,6 @@ pub(crate) fn do_cancel_cast(ctx: &ReducerContext, guid: u64, spell_id: u32) {
             super::control::end_channel(ctx, guid, id);
         }
     }
-    crate::combat::queued_strike::interrupt_of(ctx, guid);
 }
 
 /// vmangos HandleCancelChanneling ignores the packet ID and leaves triggered channels alone.

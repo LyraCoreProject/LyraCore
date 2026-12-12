@@ -408,6 +408,7 @@ pub enum RelayInstruction {
     ForcedCastWithOptions(super::CastInstruction),
     SetSpellList(Vec<u32>),
     TargetedEmote(u32),
+    InterruptCasts(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1193,6 +1194,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["spell-list", ids] => Ok(RelayInstruction::SetSpellList(
             super::loader::parse_spell_lists(ids)?,
         )),
+        ["interrupt-casts", spell] => Ok(RelayInstruction::InterruptCasts(parse_u32(spell)?)),
         ["creature-control", rest @ ..] => Ok(RelayInstruction::CreatureControl(
             super::relay_control::RelayCreatureControl::parse(rest)?,
         )),
@@ -1970,6 +1972,11 @@ fn apply_leaf_for_pair(
             crate::creatures::spell_list::set_list(ctx, guid, list)
                 .then_some(())
                 .ok_or_else(|| format!("cannot set spell list {list} for creature {guid}"))
+        }
+        RelayInstruction::InterruptCasts(spell_id) => {
+            live_unit_in_run(ctx, run, guid)?;
+            crate::spell::interrupt_non_melee_spells(ctx, guid, *spell_id);
+            Ok(())
         }
         RelayInstruction::CreatureControl(control) => {
             let source = live_unit_in_run(ctx, run, guid)?;
@@ -3044,6 +3051,17 @@ mod tests {
             lifetime: RelayLifetime::MapOrInstance,
             steps: vec![emote(0)],
         }
+    }
+
+    #[test]
+    fn interrupt_casts_accepts_zero_or_a_spell_id() {
+        for spell in [0, 22313] {
+            assert_eq!(
+                parse_instruction(&format!("interrupt-casts:{spell}")).unwrap(),
+                RelayInstruction::InterruptCasts(spell)
+            );
+        }
+        assert!(parse_instruction("interrupt-casts:-1").is_err());
     }
 
     #[test]

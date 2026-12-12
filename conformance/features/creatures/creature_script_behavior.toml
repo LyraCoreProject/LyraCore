@@ -245,10 +245,10 @@ symbol = "receive"
 evidence = "Source comparison. The wave step does not exercise this flag. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:713 HandleTextEmoteOpcode checks UNIT_FLAG_PREVENT_ANIM. LyraCore receive and apply_send_emote omit that check."
 
 [[known_gaps]]
-description = "Script command 5 (SCRIPT_COMMAND_INTERRUPT_CASTS) is refused by both the EventAI and delayed script compilers."
+description = "Script command 5 (SCRIPT_COMMAND_INTERRUPT_CASTS) cannot interrupt delayed spells or use a swapped EventAI source."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+evidence = "World Source 46417908, patch 10. Of five rows, quest_end_scripts 985 sets withDelayed and creature_ai_scripts 184204 swaps the final source. See vmangos d9173eca ScriptCommands.cpp Map::ScriptCommand_InterruptCasts and SpellCaster.cpp SpellCaster::InterruptNonMeleeSpells. PendingSpellImpact does not identify the current generic cast."
 
 [[known_gaps]]
 description = "Script command 6 (SCRIPT_COMMAND_TELEPORT_TO) is refused by both the EventAI and delayed script compilers."

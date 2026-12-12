@@ -516,6 +516,7 @@ impl Compiling<'_> {
                     ["toggle", "add", "remove"][d as usize]
                 ))
             }
+            5 => source.interrupt_casts(c),
             7 if d <= 1 && e == 0 && source.quests.contains(&a) => {
                 self.unit_target()?;
                 script.quests.insert(a);
@@ -615,9 +616,9 @@ impl Compiling<'_> {
         match c.kind {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
             9 | 11 | 31 => {}
-            // The Relay summons for a creature or a Character.
-            10 if self.actor.kind().is_unit() => {}
-            10 => return Err(self.refused("source-kind")),
+            // A creature or a Character can interrupt its spells or summon.
+            5 | 10 if self.actor.kind().is_unit() => {}
+            5 | 10 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -865,6 +866,37 @@ mod tests {
                 && row.contains("source>source,skip-unless:117")
                 && row.contains("source>source,set-movement:random-home:8:inherit")
         }));
+    }
+
+    #[test]
+    fn both_compilers_interrupt_the_source_and_validate_the_optional_spell() {
+        let source = source();
+        let compile = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        for spell in [0, 42] {
+            let mut command = step(5, [0, spell, 0, 0]);
+            command.flags = TARGET_SELF;
+            let instruction = format!("interrupt-casts:{spell}");
+            assert_eq!(
+                compiled(&source, std::slice::from_ref(&command)).unwrap(),
+                [format!("source>source,{instruction}")]
+            );
+            command.flags = SWAP_FINAL;
+            assert_eq!(
+                compiled(&source, std::slice::from_ref(&command)).unwrap(),
+                [format!("selected>source,{instruction}")]
+            );
+            command.flags = 0;
+            command.target = 1;
+            assert_eq!(compile(&command).unwrap(), instruction);
+            command.flags = SWAP_FINAL;
+            assert!(compile(&command).is_err());
+        }
+        for command in [step(5, [0, 99, 0, 0]), step(5, [1, 0, 0, 0])] {
+            assert!(compile(&command).is_err());
+            assert!(compiled(&source, &[command]).is_err());
+        }
     }
 
     #[test]

@@ -129,6 +129,7 @@ pub(crate) trait EventAiWorld {
     );
     fn eventai_engage_summon(&mut self, summon_guid: u64, target_guid: u64);
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool;
+    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32);
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool;
     fn eventai_throw_ai_event(
@@ -599,6 +600,10 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         CreatureInstruction::SetLethalDamageFloor(_) | CreatureInstruction::ForceDeath => {
             super::death::execute(world, context, instruction)
         }
+        CreatureInstruction::InterruptCasts(spell_id) => {
+            world.eventai_interrupt_casts(context.creature_guid, *spell_id);
+            ActionResult::Applied
+        }
         CreatureInstruction::RemoveAura(remove) => {
             let Some(target_guid) =
                 super::combat::unit_target(world, context, remove.target, None, linked_choice)
@@ -1036,6 +1041,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::ForceDespawn(_)
         | CreatureInstruction::SetStandState(_)
         | CreatureInstruction::SetReactState(_)
+        | CreatureInstruction::InterruptCasts(_)
         | CreatureInstruction::RemoveGuardians(_)
         | CreatureInstruction::UpdateCreatureTemplate(_)
         | CreatureInstruction::SetSpellList(_)
@@ -1866,6 +1872,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool {
         crate::combat::apply_start_attack(self.ctx, creature_guid, target_guid).is_ok()
+    }
+
+    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32) {
+        crate::spell::interrupt_non_melee_spells(self.ctx, guid, spell_id);
     }
 
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool {
