@@ -148,8 +148,11 @@ pub mod event_kind {
     pub const TARGET_ICON_LIST: u8 = 24;
     pub const MINIMAP_PING: u8 = 25;
     pub const RANDOM_ROLL: u8 = 26;
-    /// Empty `SMSG_GROUP_UNINVITE` to a member kicked from a surviving Group, before [`DESTROYED`].
+    /// Internal removal reason. The client gets only the roster clear for [`DESTROYED`].
     pub const UNINVITED: u8 = 31;
+    pub const ACCEPT_FULL: u8 = 32;
+    pub const LEAVE_SUCCESS: u8 = 33;
+    pub const INITIAL_ROSTER: u8 = 34;
 }
 
 pub mod realm_op {
@@ -199,6 +202,7 @@ pub enum GroupRefusal {
     IntentAlreadyClaimed,
     ActionSuppressed,
     WrongFaction,
+    IgnoringYou,
     NotRaid,
     TargetIsSelf,
     InvalidSubgroup,
@@ -224,6 +228,7 @@ impl GroupRefusal {
             Self::InvalidLootRules => "group:invalid_loot_rules",
             Self::IntentAlreadyClaimed => "group:intent_already_claimed",
             Self::ActionSuppressed => "group:action_suppressed",
+            Self::IgnoringYou => "group:ignoring_you",
             Self::WrongFaction => "group:wrong_faction",
             Self::NotRaid => "group:not_raid",
             Self::TargetIsSelf => "group:target_is_self",
@@ -446,6 +451,9 @@ mod tests {
             stone::IN_PROGRESS,
             stone::COMPLETE,
             event_kind::UNINVITED,
+            event_kind::ACCEPT_FULL,
+            event_kind::LEAVE_SUCCESS,
+            event_kind::INITIAL_ROSTER,
         ];
         let mut sorted = kinds;
         sorted.sort_unstable();
@@ -453,7 +461,7 @@ mod tests {
             sorted,
             [
                 0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-                30, 31
+                30, 31, 32, 33, 34
             ]
         );
         assert_eq!(event_kind::LOOT_ROLL_RESERVED_START, roll::ROLL_START);

@@ -260,3 +260,113 @@ fn outstanding_invites_follow_the_party_when_leadership_changes() {
         .is_empty());
     assert_eq!(roster_revision(&realm, party), revision);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_ignore_blocks_the_invite_before_membership_is_disclosed() {
+    let realm = start("group-ignore");
+    let [leader, guest, other] = [509_7160, 509_7161, 509_7162];
+    for guid in [leader, guest, other] {
+        stage(&realm, guid, HUMAN);
+    }
+    realm.assert_call("gw_add_ignore", &[&session(guest), &leader.to_string()]);
+    let blocked = || {
+        support::refused(
+            &realm,
+            "gw_group_invite",
+            &[&session(leader), &guest.to_string()],
+            "group:ignoring_you",
+        );
+    };
+    blocked();
+    assert!(realm
+        .query_rows("SELECT id FROM game_group_invite")
+        .is_empty());
+    assert!(realm
+        .query_rows("SELECT id FROM game_group_event")
+        .is_empty());
+    package_invite_and_accept(&realm, other, guest);
+    blocked();
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn accepting_after_the_last_slot_fills_consumes_only_the_invite() {
+    let realm = start("group-last-slot");
+    let [leader, second, third, fourth, winner, late] =
+        [509_7170, 509_7171, 509_7172, 509_7173, 509_7174, 509_7175];
+    for guid in [leader, second, third, fourth, winner, late] {
+        stage(&realm, guid, HUMAN);
+    }
+    for guid in [second, third, fourth] {
+        package_invite_and_accept(&realm, leader, guid);
+    }
+    for guid in [winner, late] {
+        realm.assert_call("gw_group_invite", &[&session(leader), &guid.to_string()]);
+    }
+    realm.assert_call("gw_accept_group_invite", &[&session(winner)]);
+    let party = group_of(&realm, leader);
+    let revision = roster_revision(&realm, party);
+    realm.assert_call("gw_accept_group_invite", &[&session(late)]);
+    assert_eq!(roster_revision(&realm, party), revision);
+    assert_eq!(
+        realm.query_rows("SELECT id FROM game_group_member").len(),
+        5
+    );
+    assert_eq!(
+        realm
+            .query_rows(&format!(
+                "SELECT id FROM game_group_event WHERE recipient_guid = {late} AND kind = {}",
+                event_kind::ACCEPT_FULL
+            ))
+            .len(),
+        1
+    );
+    realm.assert_call("gw_group_leave", &[&session(winner)]);
+    support::refused(
+        &realm,
+        "gw_accept_group_invite",
+        &[&session(late)],
+        "group:no_pending_invite",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_leader_sees_the_initial_roster_then_members_in_join_order() {
+    let realm = start("group-join-order");
+    let [leader, second, third] = [509_7182, 509_7181, 509_7180];
+    for guid in [leader, second, third] {
+        stage(&realm, guid, HUMAN);
+    }
+    package_invite_and_accept(&realm, leader, second);
+    package_invite_and_accept(&realm, leader, third);
+    realm.assert_call("gw_group_leave", &[&session(second)]);
+    package_invite_and_accept(&realm, leader, second);
+    let mut rows = realm.query_rows(&format!(
+        "SELECT id, payload FROM game_group_event WHERE recipient_guid = {leader} AND (kind = {} OR kind = {})",
+        event_kind::INITIAL_ROSTER, event_kind::LIST
+    ));
+    rows.sort_by_key(|row| row["id"].parse::<u64>().unwrap());
+    let seen: Vec<Vec<_>> = rows
+        .iter()
+        .map(|row| {
+            lyracore_shared::group::RosterPayload::decode(&row["payload"])
+                .unwrap()
+                .members
+                .into_iter()
+                .map(|member| member.guid)
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            vec![leader],
+            vec![leader, second],
+            vec![leader, second, third],
+            vec![leader, third],
+            vec![leader, third, second],
+        ]
+    );
+}

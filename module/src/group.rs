@@ -326,7 +326,7 @@ pub(crate) fn push_event(
 
 pub(crate) fn roster_payload(ctx: &ReducerContext, group_id: u64) -> Option<String> {
     let group = ctx.db.game_group().group_id().find(group_id)?;
-    let members = members_of(ctx, group_id)
+    let members = roster_members(ctx, group_id)
         .into_iter()
         .map(|m| RosterMember {
             guid: m.character_guid,
@@ -899,6 +899,13 @@ pub(crate) fn members_of(ctx: &ReducerContext, group_id: u64) -> Vec<GroupMember
         .collect()
 }
 
+/// The membership index has no join-order guarantee. A rejoin gets a new row id.
+pub(crate) fn roster_members(ctx: &ReducerContext, group_id: u64) -> Vec<GroupMember> {
+    let mut members = members_of(ctx, group_id);
+    members.sort_unstable_by_key(|member| member.id);
+    members
+}
+
 pub(crate) fn bounded_roster(
     ctx: &ReducerContext,
     group_id: u64,
@@ -1033,6 +1040,9 @@ fn invite_core_on(
             return Err(GroupRefusal::TargetOffline.into());
         }
     }
+    if crate::native::party::ignores_inviter(ctx, plane, target_guid, inviter_guid) {
+        return Err(GroupRefusal::IgnoringYou.into());
+    }
     if checked_group_membership(ctx, target_guid)?.is_some() || has_pending_invite(ctx, target_guid)
     {
         return Err(GroupRefusal::AlreadyInGroup.into());
@@ -1107,7 +1117,7 @@ fn accept_invite_on(
     plane: Plane,
     acceptor_guid: u64,
     class: u8,
-) -> Result<(), GroupOpError> {
+) -> Result<RosterChange, GroupOpError> {
     let invites = ctx.db.game_group_invite();
     let invite = invites
         .by_target()
@@ -1120,7 +1130,21 @@ fn accept_invite_on(
         },
         group_id => JoinTarget::Group(group_id),
     };
-    let plan = plan_join(ctx, acceptor_guid, target)?;
+    let plan = match plan_join(ctx, acceptor_guid, target) {
+        // A reducer error would roll back the consumed invitation.
+        Err(GroupOpError::Refused(GroupRefusal::GroupFull)) => {
+            invites.id().delete(invite.id);
+            push_event(
+                ctx,
+                acceptor_guid,
+                group_event_kind::ACCEPT_FULL,
+                0,
+                String::new(),
+            );
+            return Ok(RosterChange::Unchanged);
+        }
+        other => other?,
+    };
     if plane == Plane::Shard {
         if let JoinTarget::NewParty { leader_guid } = target {
             crate::helpers::character_by_guid(ctx, leader_guid)
@@ -1134,7 +1158,7 @@ fn accept_invite_on(
         crate::meeting_stone::party_joined(ctx, joined.group_id, invite.inviter_guid, 0);
     }
     crate::meeting_stone::party_joined(ctx, joined.group_id, acceptor_guid, class);
-    Ok(())
+    Ok(RosterChange::Changed)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1232,7 +1256,15 @@ impl JoinPlan {
                 });
                 // Group::Create adds the leader first. Only that client sees the
                 // initial solo roster. The durable revision describes the completed join.
-                crate::native::party::roster(ctx, leader_guid, false);
+                if let Some(payload) = roster_payload(ctx, group.group_id) {
+                    push_event(
+                        ctx,
+                        leader_guid,
+                        group_event_kind::INITIAL_ROSTER,
+                        0,
+                        payload,
+                    );
+                }
                 let invites = ctx.db.game_group_invite();
                 let pending: Vec<GroupInvite> = invites
                     .iter()
@@ -1857,7 +1889,7 @@ pub(crate) fn apply_action(
     let before_groups = action_groups(ctx, actor_guid, action);
     let ran = match action {
         Invite(target) => invite_core_on(ctx, plane, actor_guid, target).map(|()| Unchanged),
-        Accept { class } => accept_invite_on(ctx, plane, actor_guid, class).map(|()| Changed),
+        Accept { class } => accept_invite_on(ctx, plane, actor_guid, class),
         Decline => decline_invite_on(ctx, actor_guid).map(|()| Unchanged),
         Leave { cause } => leave_group_on(ctx, actor_guid, cause).map(|()| Changed),
         Uninvite(target) => uninvite_on(ctx, actor_guid, target),

@@ -852,6 +852,23 @@ pub(super) fn apply(ctx: &ReducerContext, message: Message) -> Result<(), String
     }
 }
 
+fn required_target(ctx: &ReducerContext, guid: u64, action: GroupAction) -> Option<u64> {
+    match action {
+        GroupAction::Invite(target)
+        | GroupAction::SetLeader(target)
+        | GroupAction::SetAssistant { target, .. } => Some(target),
+        // Existing invitations belong to the group even after the inviter logs out.
+        GroupAction::Accept { .. } => ctx
+            .db
+            .game_group_invite()
+            .by_target()
+            .filter(guid)
+            .find(|invite| invite.group_id == 0)
+            .map(|invite| invite.inviter_guid),
+        _ => None,
+    }
+}
+
 fn group_command(
     ctx: &ReducerContext,
     actor: &PartyCharacter,
@@ -869,19 +886,7 @@ fn group_command(
     else {
         return Ok(());
     };
-    let target = match action {
-        GroupAction::Invite(target)
-        | GroupAction::SetLeader(target)
-        | GroupAction::SetAssistant { target, .. } => Some(target),
-        GroupAction::Accept { .. } => ctx
-            .db
-            .game_group_invite()
-            .by_target()
-            .filter(guid)
-            .next()
-            .map(|invite| invite.inviter_guid),
-        _ => None,
-    };
+    let target = required_target(ctx, guid, action);
     if let Some(target) = target {
         let refusal = if !online(ctx, target) {
             Some(GroupRefusal::TargetOffline)
@@ -902,7 +907,7 @@ fn group_command(
     }
     let mut groups = group::action_groups(ctx, guid, action);
     let mark = event_mark(ctx);
-    group::apply_action(ctx, Plane::RealmShard, guid, action)
+    super::party::apply_command(ctx, Plane::RealmShard, guid, action)
         .map_err(|error| reply.refused(error).into_reducer_error())?;
     groups.extend(group::action_groups(ctx, guid, action));
     let mut characters = vec![guid];
@@ -964,7 +969,9 @@ fn settled(ctx: &ReducerContext, message: Message, result: Result<(), String>) {
             // Resolve the reply from the request, even if its named target moved meanwhile.
             let reply = match lyracore_protocol::world::decode(call.opcode, &call.body) {
                 Ok(ClientOpcodeMessage::CMSG_GROUP_INVITE(request)) => {
-                    super::party::CommandReply::Invite(request.name)
+                    super::party::CommandReply::Invite(
+                        super::character::player_name(&request.name).unwrap_or(request.name),
+                    )
                 }
                 Ok(ClientOpcodeMessage::CMSG_GROUP_RAID_CONVERT) => {
                     super::party::CommandReply::Convert
@@ -1024,7 +1031,7 @@ pub struct WorldPartyUpdate {
 
 fn roster(ctx: &ReducerContext, id: u64, guids: &mut BTreeSet<u64>) -> Roster {
     let group = ctx.db.game_group().group_id().find(id);
-    let members = group::members_of(ctx, id)
+    let members = group::roster_members(ctx, id)
         .into_iter()
         .map(|member| {
             guids.insert(member.character_guid);
@@ -1379,6 +1386,15 @@ pub(super) fn apply_group(
             continue;
         }
 
+        // Reports can coalesce formation and disband. Never replay a solo list
+        // after its party disappeared or when no final roster will follow it.
+        if event.kind == event_kind::INITIAL_ROSTER
+            && !before.iter().any(|(guid, old)| {
+                *guid == event.recipient && old.is_none() && group::group_of(ctx, *guid).is_some()
+            })
+        {
+            continue;
+        }
         if memberships_before
             .get(&event.recipient)
             .is_some_and(|membership| *membership > event.revision)
@@ -1437,7 +1453,10 @@ fn project(ctx: &ReducerContext, roster: Roster, revision: u64) {
         .filter(roster.group_id)
         .map(|member| member.guid)
         .collect();
-    affected.extend(roster.members.iter().map(|member| member.guid));
+    // Restore new rows in the Realm Shard's join order, then clear former members.
+    for member in &roster.members {
+        affected.remove(&member.guid);
+    }
     if roster.leader != 0 {
         let groups = ctx.db.game_group();
         let previous = groups.group_id().find(roster.group_id);
@@ -1486,7 +1505,12 @@ fn project(ctx: &ReducerContext, roster: Roster, revision: u64) {
             },
         );
     }
-    for guid in affected {
+    for guid in roster
+        .members
+        .iter()
+        .map(|member| member.guid)
+        .chain(affected)
+    {
         if memberships
             .guid()
             .find(guid)

@@ -234,17 +234,7 @@ pub(super) fn apply(ctx: &ReducerContext, call: PackageCall) -> Result<(), Strin
         },
         Action::Presence => unreachable!(),
     };
-    let target = match action {
-        GroupAction::Invite(target) => Some(target),
-        GroupAction::Accept { .. } => ctx
-            .db
-            .game_group_invite()
-            .by_target()
-            .filter(guid)
-            .next()
-            .map(|invite| invite.inviter_guid),
-        _ => None,
-    };
+    let target = super::required_target(ctx, guid, action);
     if let Some(target) = target {
         if !super::online(ctx, target) {
             return Err("Group target is offline".into());

@@ -225,12 +225,6 @@ symbol = "enter_character"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive and back, missing SMSG_SPELL_GO (306) for spell 836. vmangos d9173eca MovementHandler.cpp:146 and Player.cpp:19153."
 
 [[known_gaps]]
-description = "When a Character leaves the battleground raid without another Group, the empty SMSG_GROUP_LIST fails to decode. The Module sends 24 bytes. The recorded zero-member layout ends after the leader GUID at byte 14."
-path = "crates/lyracore-protocol/src/codec/battleground.rs"
-symbol = "build_group_list_empty"
-evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry leave and battleground_state leave_a1 and leave_h1, packet_decode on opcode 125. vmangos d9173eca Golden Traces have member_count and leader zero. Harness 050b2854 src/decode.rs:452."
-
-[[known_gaps]]
 description = "The battleground fixture gives warriors different action buttons and initial faction flags on each world port. Faction slot 0 has flags 0 where vmangos sends 2."
 path = "module/tests/conformance/tier1.rs"
 symbol = "seed_battleground_world"
