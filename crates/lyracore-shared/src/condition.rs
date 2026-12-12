@@ -32,6 +32,7 @@ pub enum ConditionKind {
     SkillBelow,
     ReputationRankMax,
     MapId,
+    DistanceToTarget,
     HasPet,
     HealthPercent,
     ManaPercent,
@@ -47,7 +48,7 @@ pub enum ConditionKind {
     Unsupported(i32),
 }
 
-const CODES: [(i32, ConditionKind); 37] = [
+const CODES: &[(i32, ConditionKind)] = &[
     (-3, ConditionKind::Not),
     (-2, ConditionKind::Any),
     (-1, ConditionKind::All),
@@ -74,6 +75,7 @@ const CODES: [(i32, ConditionKind); 37] = [
     (29, ConditionKind::SkillBelow),
     (30, ConditionKind::ReputationRankMax),
     (33, ConditionKind::MapId),
+    (38, ConditionKind::DistanceToTarget),
     (40, ConditionKind::HasPet),
     (41, ConditionKind::HealthPercent),
     (42, ConditionKind::ManaPercent),
@@ -153,6 +155,7 @@ impl ConditionKind {
             | Self::AreaExplored => Needs::Target(Character),
             Self::Gender | Self::IsPlayer | Self::DistanceToPosition => Needs::Target(Object),
             Self::SourceEntry | Self::SpawnGuid => Needs::Source(Object),
+            Self::DistanceToTarget => Needs::Both,
             Self::AreaId => Needs::Either,
             Self::MapId => Needs::Map,
         }
@@ -182,6 +185,7 @@ enum Needs {
     Target(ObjectClass),
     Source(ObjectClass),
     Either,
+    Both,
     Map,
 }
 
@@ -258,6 +262,9 @@ pub trait ConditionFacts {
     fn subject(&mut self, who: Subject) -> Option<SubjectFacts>;
     /// The map the check runs on, else the source's, else the target's.
     fn map_id(&mut self) -> Option<u32>;
+    fn bounding_radius(&mut self, _who: Subject) -> Option<f32> {
+        None
+    }
     fn position(&mut self, _who: Subject) -> Option<[f32; 3]> {
         None
     }
@@ -537,6 +544,9 @@ impl<F: ConditionFacts + ?Sized> Swapped<'_, F> {
             Needs::Source(class) => self
                 .subject(Subject::Source)
                 .is_some_and(|facts| class.admits(facts.kind)),
+            Needs::Both => {
+                self.subject(Subject::Source).is_some() && self.subject(Subject::Target).is_some()
+            }
             Needs::Either => {
                 self.subject(Subject::Source).is_some() || self.subject(Subject::Target).is_some()
             }
@@ -658,6 +668,16 @@ fn leaf<F: ConditionFacts + ?Sized>(
             let (hour, minute) = fact(kind, facts.facts.clock())?;
             hour >= a && (hour > a || minute >= b) && hour <= c && (hour < c || minute <= d)
         }
+        K::DistanceToTarget => {
+            let [x, y, z] = fact(kind, facts.facts.position(target))?;
+            let [sx, sy, sz] = fact(kind, facts.facts.position(source))?;
+            let radii = fact(kind, facts.facts.bounding_radius(source))?
+                + fact(kind, facts.facts.bounding_radius(target))?;
+            // Conditions.cpp truncates WorldObject::GetDistance only after subtracting both radii.
+            let (dx, dy, dz) = (x - sx, y - sy, z - sz);
+            let yards = ((dx * dx + dy * dy + dz * dz).sqrt() - radii).max(0.0);
+            compare(yards as i64, signed_a, b)
+        }
         K::DistanceToPosition => {
             let [x, y, z] = fact(kind, facts.facts.position(target))?;
             let at = [a, b, c].map(|value| value as i32 as f32);
@@ -715,6 +735,7 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         K::HealthPercent | K::ManaPercent => (1..=100).contains(&a) && b <= 2,
         K::PvpRank => a <= 14 && b <= 2,
         K::LocalTime => a <= 23 && b <= 59 && c <= 23 && d <= 59,
+        K::DistanceToTarget => b <= 2,
         K::DistanceToPosition => (d as i32) > 0,
     };
     if valid {
