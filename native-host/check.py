@@ -4110,6 +4110,18 @@ def check_queries(host):
     client.send(0x2bf, bytes([3]))
     assert client.collect() == []
     assert host.rows(f'SELECT action_bars FROM game_character_client_state WHERE character_guid = {guid}') == [[3]]
+    # Macro zero has a nonzero type byte. Only a fully zero assignment clears the button.
+    button = f'SELECT action, action_type FROM game_player_action WHERE character_guid = {guid} AND button = 119'
+    client.send(0x128, struct.pack('<BI', 119, 0x40000000))
+    assert client.collect() == []
+    assert host.rows(button) == [[0, 0x40]]
+    for invalid in (0x00ffffff, 0xff000001):
+        client.send(0x128, struct.pack('<BI', 119, invalid))
+        assert client.collect() == []
+        assert host.rows(button) == [[0, 0x40]]
+    client.send(0x128, struct.pack('<BI', 119, 0))
+    assert client.collect() == []
+    assert host.rows(button) == []
     client.send(0x2cd)
     assert client.collect() == [(0x2cc, bytes(4))]
     client.send(0x21a)
