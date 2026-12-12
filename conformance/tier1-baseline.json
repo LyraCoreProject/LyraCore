@@ -119,6 +119,14 @@
       "data": []
     },
     {
+      "scenario": "character_movement",
+      "behavior": "character_movement",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "73756ae959a569fcf7cae826495c4bb1122db1c48c4934bfecde2ebbe7d2cd3a",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "character_presence",
       "behavior": "character_presence",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

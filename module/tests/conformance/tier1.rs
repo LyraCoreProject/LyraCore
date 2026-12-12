@@ -986,6 +986,8 @@ golden_trace_tests! {
         run_multi_scenario("movement_receipts", seed_sprint_world);
     fn mount_flourish_matches_its_golden_trace() =
         run_multi_scenario("mount_flourish", seed_felsteed_world);
+    fn character_movement_matches_its_golden_trace() =
+        run_multi_scenario("character_movement", seed_movement_world);
     fn taxi_single_hop_matches_its_golden_trace() =
         run_scenario("taxi_single_hop", seed_taxi_single_hop_world, None);
     fn taxi_chains_matches_its_golden_trace() =

@@ -889,6 +889,26 @@ pub(crate) fn snapshot_needs_persist(
         || drift_sq > PERSIST_MAX_DRIFT_YD * PERSIST_MAX_DRIFT_YD
 }
 
+/// vmangos `MaNGOS::IsValidMapCoord`; false for a coordinate that is not finite.
+fn is_on_map(x: f32, y: f32) -> bool {
+    const BOUND: f32 = lyracore_shared::spatial::MAP_COORD_MAX - 0.5;
+    x.abs() <= BOUND && y.abs() <= BOUND
+}
+
+/// vmangos checks both the deck offset and the combined map position.
+fn is_on_transport_deck(movement: &ClientMovement) -> bool {
+    let Some(transport) = movement.transport() else {
+        return true;
+    };
+    let (on, at) = (&movement.info().position, &transport.position);
+    at.x.abs() <= 250.0
+        && at.y.abs() <= 250.0
+        && at.z.abs() <= 100.0
+        && is_on_map(on.x + at.x, on.y + at.y)
+        && (on.z + at.z).is_finite()
+        && (movement.info().orientation + transport.orientation).is_finite()
+}
+
 pub(crate) fn movement_is_accepted(
     last_move_ms: u32,
     move_time_ms: u32,
@@ -898,8 +918,7 @@ pub(crate) fn movement_is_accepted(
     o: f32,
 ) -> bool {
     (move_time_ms == 0 || last_move_ms == 0 || (move_time_ms.wrapping_sub(last_move_ms) as i32) > 0)
-        && x.is_finite()
-        && y.is_finite()
+        && is_on_map(x, y)
         && z.is_finite()
         && o.is_finite()
 }
@@ -955,7 +974,9 @@ fn apply_movement(
 
     let breaks_on_move = movement.carries(movement_flags::MOVING);
 
-    if !movement_is_accepted(mover.last_move_ms, move_time_ms, x, y, z, o) {
+    if !movement_is_accepted(mover.last_move_ms, move_time_ms, x, y, z, o)
+        || !is_on_transport_deck(movement)
+    {
         return Ok(());
     }
 
@@ -1175,7 +1196,7 @@ const AURA_SAFE_FALL: i32 = 144;
 const SHORTEST_HURTING_FALL_YD: f32 = 14.57;
 
 fn landing_damage(ctx: &ReducerContext, guid: u64, fall_time_ms: u32, max_health: u32) -> u32 {
-    if fall_damage(fall_time_ms, max_health, 0) == 0 {
+    if fall_damage(fall_time_ms, max_health, 0, 1.0) == 0 {
         return 0;
     }
     let mut safe_fall_yd = 0;
@@ -1186,18 +1207,23 @@ fn landing_damage(ctx: &ReducerContext, guid: u64, fall_time_ms: u32, max_health
             _ => {}
         }
     }
-    fall_damage(fall_time_ms, max_health, safe_fall_yd)
+    let taken = crate::spell::bonuses::damage_taken_multiplier(
+        ctx,
+        guid,
+        crate::spell::SCHOOL_MASK_PHYSICAL,
+    );
+    fall_damage(fall_time_ms, max_health, safe_fall_yd, taken)
 }
 
-// Client fall_time_ms includes jump ascent.
-fn fall_damage(fall_time_ms: u32, max_health: u32, safe_fall_yd: i32) -> u32 {
+// Client fall_time_ms includes jump ascent. `taken` is the physical damage-taken multiplier.
+fn fall_damage(fall_time_ms: u32, max_health: u32, safe_fall_yd: i32, taken: f32) -> u32 {
     let t = fall_time_ms as f32 / 1000.0;
     let height_yd = 0.5 * GRAVITY_YD_PER_S2 * t * t;
     let perc = 0.018 * (height_yd - safe_fall_yd as f32) - 0.2426;
     if height_yd < SHORTEST_HURTING_FALL_YD || perc <= 0.0 {
         return 0;
     }
-    (max_health as f32 * perc.min(1.0)) as u32
+    ((max_health as f32 * perc * taken) as u32).min(max_health)
 }
 
 #[cfg(test)]
@@ -1208,17 +1234,20 @@ mod tests {
 
     #[test]
     fn fall_damage_curve() {
-        assert_eq!(fall_damage(0, 100, 0), 0);
-        assert_eq!(fall_damage(800, 100, 0), 0);
+        assert_eq!(fall_damage(0, 100, 0, 1.0), 0);
+        assert_eq!(fall_damage(800, 100, 0, 1.0), 0);
         // 13.89 yd: the formula alone would take 7 of 1000 health.
-        assert_eq!(fall_damage(1_200, 1_000, 0), 0);
-        assert_eq!(fall_damage(1_500, 100, 0), 14);
-        assert_eq!(fall_damage(1_500, 1_000, 0), 148);
-        assert_eq!(fall_damage(10_000, 100, 0), 100);
+        assert_eq!(fall_damage(1_200, 1_000, 0, 1.0), 0);
+        assert_eq!(fall_damage(1_500, 100, 0, 1.0), 14);
+        assert_eq!(fall_damage(1_500, 1_000, 0, 1.0), 148);
+        assert_eq!(fall_damage(10_000, 100, 0, 1.0), 100);
         // 21.70 yd and 38.58 yd, less the 17 yd of Safe Fall.
-        assert_eq!(fall_damage(1_500, 100, 17), 0);
-        assert_eq!(fall_damage(2_000, 100, 0), 45);
-        assert_eq!(fall_damage(2_000, 100, 17), 14);
+        assert_eq!(fall_damage(1_500, 100, 17, 1.0), 0);
+        assert_eq!(fall_damage(2_000, 100, 0, 1.0), 45);
+        assert_eq!(fall_damage(2_000, 100, 17, 1.0), 14);
+        // A 10% damage-taken reduction, and the cap at maximum health.
+        assert_eq!(fall_damage(1_500, 1_000, 0, 0.9), 133);
+        assert_eq!(fall_damage(10_000, 100, 0, 0.9), 100);
     }
 
     #[test]
@@ -1279,6 +1308,31 @@ mod tests {
         assert!(!accepted(20, 20));
         assert!(!accepted(20, 19));
         assert!(accepted(20, 21));
+    }
+
+    #[test]
+    fn a_passenger_needs_a_valid_combined_position_and_orientation() {
+        let accepted = |x, orientation| {
+            let body = lyracore_protocol::codec::passenger_movement_bytes(
+                0,
+                1,
+                [17_000.0, 0.0, 0.0, 0.0],
+                12,
+                [x, 0.0, 0.0, orientation],
+            );
+            super::is_on_transport_deck(&super::ClientMovement::decode(&body).unwrap())
+        };
+        assert!(accepted(10.0, 1.0));
+        assert!(!accepted(80.0, 1.0));
+        assert!(!accepted(10.0, f32::NAN));
+    }
+
+    #[test]
+    fn movement_off_the_map_is_refused() {
+        let accepted = |x, y| super::movement_is_accepted(10, 11, x, y, 3.0, 0.5);
+        assert!(accepted(17_066.0, -17_066.0));
+        assert!(!accepted(17_067.0, 0.0));
+        assert!(!accepted(0.0, -20_000.0));
     }
 
     #[test]
