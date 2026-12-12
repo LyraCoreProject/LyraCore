@@ -427,6 +427,11 @@ pub(super) fn receive(
     if opcode == codec::CMSG_AUCTION_LIST_ITEMS_OPCODE {
         return super::auction::browse(ctx, connection.connection_id, guid, body);
     }
+    // vmangos HandleStableRevivePet takes a NullClientPacket and does nothing.
+    // The typed decoder has no variant for this request.
+    if opcode == codec::CMSG_STABLE_REVIVE_PET_OPCODE {
+        return Ok(());
+    }
     if opcode == codec::CMSG_BATTLEFIELD_JOIN_OPCODE {
         return super::battleground::join_raw(ctx, connection.connection_id, guid, body);
     }
