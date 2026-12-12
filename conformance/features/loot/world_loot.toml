@@ -71,4 +71,4 @@ evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70
 description = "Not yet compared field by field with world_loot; the implementer measures it with tier 1."
 path = "module/src/native/loot.rs"
 symbol = "receive"
-evidence = "world_loot steps open_needed, take, release_needed, open_filled; vmangos d9173eca src/game/Handlers/LootHandler.cpp:341 HandleLootOpcode"
+evidence = "world_loot against vmangos d9173eca, harness 050b2854. At take the modified branch aadacc983f sent 59 extra quest log fields. The comparison marked opcode 354 both missing and extra. At open_filled it omitted item 6655. The Golden Trace lists 6655 on both corpses despite the scenario comment. Main 867dc2487 has no Tier 1 test for this scenario. See LootHandler.cpp:43 HandleAutostoreLootItemOpcode and :341 HandleLootOpcode."
