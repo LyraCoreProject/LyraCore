@@ -1350,7 +1350,17 @@ pub(crate) fn accept_offered_quest(
     if log_full(ctx, player_guid, existing.as_ref()) {
         return Err(AcceptQuestRefusal::LogFull);
     }
-    let deadline_micros = accept_deadline(ctx, &tmpl);
+    let deadline_micros = match giver {
+        GiverKind::Party(sharer_guid) if tmpl.limit_time != 0 => {
+            let sharer = character_quest_row(ctx, sharer_guid, quest_entry)
+                .ok_or_else(|| QUEST_NOT_OFFERED.to_string())?;
+            share::inherited_deadline(
+                crate::time::now(ctx).to_micros_since_unix_epoch(),
+                sharer.deadline_micros,
+            )
+        }
+        _ => accept_deadline(ctx, &tmpl),
+    };
     apply_accept_effects(
         ctx,
         player_guid,
