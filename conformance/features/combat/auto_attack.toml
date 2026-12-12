@@ -1,7 +1,7 @@
 schema_version = 1
 id = "auto_attack"
 system = "combat"
-scope = "A Character can choose a target and start, stop or sheath auto attacks. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%."
+scope = "A Character can choose a target and start, stop or sheath auto attacks. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
 requests = ["0x0141", "0x0142", "0x01E0", "0x013D", "0x013E", "0x0152"]
 replies = ["0x0143", "0x0144", "0x014A"]
 dependencies = []
@@ -19,6 +19,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/combat/folds.rs", function = "only_white_dodges_and_parries_preserve_pre_armor_damage_for_rage", rung = "unit" },
+    { path = "module/tests/swing_clock.rs", function = "a_dodged_off_hand_swing_gives_rage_and_opens_both_reaction_windows", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "a_queued_strike_swing_carries_its_spell_outcome_and_block_without_damage", rung = "codec" },
     { path = "module/tests/conformance/queued_strikes.rs", function = "a_dodged_queued_strike_sends_its_go_miss_then_a_dodge_swing", rung = "durable_module" },
     { path = "module/tests/conformance/queued_strikes.rs", function = "a_glancing_queued_strike_sends_go_then_a_glancing_swing_then_its_damage_log", rung = "durable_module" },
@@ -154,12 +156,6 @@ description = "A damaging rear swing from an uncontrolled creature never rolls t
 path = "module/src/combat/swing.rs"
 symbol = "fire_melee_swing"
 evidence = "LyraCore 9b976670f combat/swing.rs:836-970 passes facing to roll_swing but has no Daze roll or cast before reporting damage. vmangos d9173eca Unit.cpp:1655-1699,2265-2266 calls RollDazeOutcome before the swing packet and selects the race's Daze spell for a Character."
-
-[[known_gaps]]
-description = "A rage user gains no outgoing rage when a creature dodges or parries a white swing. vmangos awards rage using 75% of the prevented damage."
-path = "module/src/combat/damage.rs"
-symbol = "apply_hit"
-evidence = "LyraCore 9b976670f combat/folds.rs:920-924 discards the damage and combat/damage.rs:437-453 returns before the rage award at 471-477. vmangos d9173eca Unit.cpp:1439-1462,1756-1758 carries the prevented damage to DealDamage, which calls RewardRage at 725-730."
 
 [[known_gaps]]
 description = "With no current victim, an attack request against an otherwise valid evading creature sends SMSG_ATTACKSTOP. vmangos silently refuses the attack."

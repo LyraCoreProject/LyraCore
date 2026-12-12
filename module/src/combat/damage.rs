@@ -19,6 +19,7 @@ pub struct CreatureLethalDamageFloor {
 pub(crate) struct FinalDamage {
     pub amount: u32,
     pub absorbed: u32,
+    avoided: u32,
     lethal_prevented: bool,
 }
 
@@ -86,6 +87,7 @@ pub(crate) fn final_damage(
         return FinalDamage {
             amount: post_mitigation,
             absorbed: 0,
+            avoided: 0,
             lethal_prevented: false,
         };
     };
@@ -125,6 +127,7 @@ fn lethal_floor_amount(health: u32, post_mitigation: u32, protected: bool) -> Fi
             post_mitigation
         },
         absorbed: 0,
+        avoided: 0,
         lethal_prevented,
     }
 }
@@ -507,7 +510,26 @@ pub(crate) fn apply_hit(
             crate::pvp::harmed(ctx, attacker, &target);
         }
     }
+    let reward_dealt_rage = |credit| {
+        if weapon
+            && hit.spell_id == 0
+            && attacker_guid != target_guid
+            && attacker
+                .as_ref()
+                .is_some_and(|a| a.is_player() && is_rage_user(a))
+        {
+            if let Some(mut fresh) = entities.guid().find(attacker_guid) {
+                let gain = rage_from_damage(fresh.level, credit, true, false);
+                fresh.power = fresh.power.saturating_add(gain).min(fresh.max_power);
+                fresh.update(ctx);
+            }
+        }
+    };
     if dmg == 0 && !damage.lethal_prevented {
+        if damage.avoided > 0 {
+            // Unit::DealDamage truncates 75% of the prevented damage before Player::RewardRage.
+            reward_dealt_rage((u64::from(damage.avoided) * 3 / 4) as u32);
+        }
         // vmangos `Unit::DealDamage` still breaks Auras and cancels casts under a hit absorbed whole.
         if damage.absorbed > 0 && !target.godmode {
             let periodic = is_periodic(ctx, hit);
@@ -538,21 +560,10 @@ pub(crate) fn apply_hit(
         crate::loot::tag::record_first_threat(ctx, target_guid, attacker_guid);
     }
     crate::honor::damaged(ctx, attacker.as_ref(), &target, dmg);
+    reward_dealt_rage(dmg);
 
     if weapon {
         if let Some(a) = &attacker {
-            // vmangos rewards dealt rage for white swings only, not for a queued strike.
-            if hit.spell_id == 0
-                && attacker_guid != target_guid
-                && attacker_is_player
-                && is_rage_user(a)
-            {
-                if let Some(mut fresh) = entities.guid().find(attacker_guid) {
-                    let gain = rage_from_damage(fresh.level, dmg, true, false);
-                    fresh.power = fresh.power.saturating_add(gain).min(fresh.max_power);
-                    fresh.update(ctx);
-                }
-            }
             if attacker_is_player
                 && crate::loot::tag::controlling_character(ctx, target_guid).is_none()
             {
@@ -674,6 +685,23 @@ pub(crate) struct ResolvedDamage {
 }
 
 impl ResolvedDamage {
+    pub(super) fn with_avoided_damage(
+        mut self,
+        ctx: &ReducerContext,
+        attacker_guid: u64,
+        avoided: u32,
+    ) -> Self {
+        if avoided > 0 {
+            let pct = crate::modifiers::combat_field_bonus(
+                ctx,
+                attacker_guid,
+                crate::spell::COMBAT_DMG_DONE,
+            );
+            self.damage.avoided = crate::spell::apply_damage_pct(avoided, pct);
+        }
+        self
+    }
+
     pub(crate) fn amount(self) -> u32 {
         self.damage.amount
     }

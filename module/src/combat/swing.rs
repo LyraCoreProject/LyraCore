@@ -3,6 +3,7 @@ use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration};
 use crate::spell::{SpellCastEventKind, SCHOOL_MASK_PHYSICAL};
 use crate::{game_item_template, game_spell, game_world_entity, SpellCastEvent, WorldEntity};
 
+use super::folds::SwingRoll;
 use super::reach::{in_melee_reach, placed, MeleeBody, Placed};
 use super::swing_clock::{parry_haste, Hand, HandStamp, SwingClock};
 use super::*;
@@ -178,8 +179,12 @@ fn resolve_offhand_swing(
 
     let range = offhand_swing_range(ctx, attacker, weapon);
     crate::conformance_rolls::observe_offhand_range(ctx, range);
-    let (rolled, hit_info, blocked) =
-        roll_swing_with_range(ctx, attacker, target, range, None, target_faces_attacker);
+    let SwingRoll {
+        rolled,
+        hit_info,
+        blocked,
+        avoided,
+    } = roll_swing_with_range(ctx, attacker, target, range, None, target_faces_attacker);
 
     crate::spell::end_stealth_of_attacker(ctx, attacker_guid);
 
@@ -190,7 +195,8 @@ fn resolve_offhand_swing(
         rolled,
         SCHOOL_MASK_PHYSICAL,
         0,
-    );
+    )
+    .with_avoided_damage(ctx, attacker_guid, avoided);
     let killing_blow = is_killing_blow(ctx, attacker_guid, target, damage.amount());
 
     CombatEvent::insert(
@@ -206,6 +212,8 @@ fn resolve_offhand_swing(
 
     if hit_info == AttackOutcome::Parry {
         parry_haste(ctx, target);
+    } else if hit_info == AttackOutcome::Dodge {
+        arm_react(ctx, attacker_guid, ReactKind::Overpower);
     }
     let dealt = damage.amount();
     let hit = Hit::weapon(HitSource::OffHand, hit_info == AttackOutcome::Crit)
@@ -240,6 +248,10 @@ fn resolve_offhand_swing(
             crate::items::equip_slot::OFFHAND,
         );
         super::damage_shield::reflect(ctx, attacker_guid, target_guid);
+    }
+
+    if arms_revenge(hit_info, blocked) {
+        arm_react(ctx, target_guid, ReactKind::Revenge);
     }
 
     if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
@@ -848,8 +860,12 @@ fn fire_melee_swing(
         spell: DeliveredSpell::queued_strike(queued_header.as_ref()),
     });
 
-    let (mut rolled, hit_info, blocked) =
-        roll_swing(ctx, attacker, target, strike, target_faces_attacker);
+    let SwingRoll {
+        mut rolled,
+        hit_info,
+        blocked,
+        avoided,
+    } = roll_swing(ctx, attacker, target, strike, target_faces_attacker);
     let fired = swing_is_spell.then_some(FiredStrike {
         spell_id: queued_spell,
         header: queued_header.as_ref(),
@@ -901,7 +917,8 @@ fn fire_melee_swing(
         rolled,
         dealt_mask,
         if swing_is_spell { queued_spell } else { 0 },
-    );
+    )
+    .with_avoided_damage(ctx, attacker_guid, avoided);
     let (projected_swing, projected_seal) = split_damage_projection(damage.amount(), seal_portion);
 
     // vmangos reports a queued strike before the damage lands, so a killing blow follows it.
@@ -1071,8 +1088,12 @@ fn roll_chained_strikes(
         .filter_map(|guid| entities.guid().find(guid))
         .map(|target| {
             let faces = super::attack_table::target_faces(ctx, attacker, &target);
-            let (rolled, hit_info, blocked) =
-                roll_swing(ctx, attacker, &target, Some(strike), faces);
+            let SwingRoll {
+                rolled,
+                hit_info,
+                blocked,
+                ..
+            } = roll_swing(ctx, attacker, &target, Some(strike), faces);
             ChainedStrike {
                 target,
                 rolled,
