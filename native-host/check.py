@@ -4127,6 +4127,13 @@ def check_queries(host):
     assert (0x5f, struct.pack('<I', 0xffff_ffff)) in client.collect()
     client.send(0x17f, struct.pack('<IQ', 0x7fff_ffff, 0))
     assert any(opcode == 0x180 and body[:4] == struct.pack('<I', 0x7fff_ffff) for opcode, body in client.collect())
+    # An unhandled LFG preference packet leaves the session ready for the next name query.
+    client.send(0x200)
+    client.send(0x200, bytes(13))
+    client.send(0x50, struct.pack('<Q', guid))
+    replies = client.collect()
+    assert [opcode for opcode, _ in replies] == [0x51]
+    assert replies[0][1].startswith(struct.pack('<Q', guid) + b'Native\0')
     client.send(0x50, struct.pack('<Q', 0xffff_ffff))
     assert not any(opcode == 0x51 for opcode, _ in client.collect())
 
