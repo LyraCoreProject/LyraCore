@@ -295,7 +295,30 @@ pub(crate) struct Leg {
     pub hold_until_landed: bool,
 }
 
+pub(crate) struct Formation {
+    pub distance: f32,
+    pub angle: f32,
+    pub leader: Option<LegInFlight>,
+}
+
+impl Formation {
+    fn new(
+        distance: f32,
+        angle: f32,
+        leader: Option<LegInFlight>,
+        map_id: u32,
+        instance_id: u64,
+    ) -> Self {
+        Self {
+            distance,
+            angle,
+            leader: leader.filter(|leg| leg.map_id == map_id && leg.instance_id == instance_id),
+        }
+    }
+}
+
 pub(crate) trait IdleSink {
+    fn formation(&self, guid: u64) -> Option<Formation>;
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature>;
     fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
@@ -906,6 +929,7 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
             || w.returning_home(c.guid)
             || w.pending_facing(c.guid).is_some()
             || w.follow_target_at(c.guid).is_some()
+            || w.formation(c.guid).is_some()
         {
             continue;
         }
@@ -1804,6 +1828,16 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
             follow_authored(w, tick, &c, target);
             continue;
         }
+        let held = leg_in_flight(tick.now_ms, c.leg_ends_ms);
+        if c.patrols && held {
+            continue;
+        }
+        if let Some(slot) = w.formation(c.guid) {
+            if !held && !w.patrol_paused(c.guid) {
+                follow_formation(w, tick, &c, slot);
+            }
+            continue;
+        }
         if c.patrols || w.idle_stationary(c.guid) {
             continue;
         }
@@ -1821,6 +1855,49 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
         }
     }
     visited
+}
+
+/// PatrolMovementGenerator::StartMove rotates the slot by the final segment
+/// of the leader's spline and caps a late follower at 130% of its run speed.
+fn follow_formation<W: IdleSink + MotionSink>(
+    w: &mut W,
+    tick: &TickContext,
+    c: &IdleCreature,
+    slot: Formation,
+) {
+    let Some(leader) = slot.leader else { return };
+    let end = leader.started_micros + u64::from(leader.dur_ms) * 1000;
+    if end <= tick.now_micros || !moves_itself(w, leader.guid) || leader.back_off_from != 0 {
+        return;
+    }
+    let Some(heading) = leader.drawn_heading(leader.dest, end) else {
+        return;
+    };
+    let (sin, cos) = (heading + slot.angle).sin_cos();
+    let target = (
+        leader.dest.x + cos * slot.distance,
+        leader.dest.y + sin * slot.distance,
+    );
+    let distance = (target.0 - c.at.x).hypot(target.1 - c.at.y);
+    if distance < 0.2 {
+        return;
+    }
+    let remaining = (end - tick.now_micros) as f32 / 1_000_000.0;
+    let speed = (distance / remaining).min(1.3 * w.speed_of(c.guid, Gait::Run));
+    let step = w.navigate(c.guid, target, distance, 0.0);
+    let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, speed) else {
+        return;
+    };
+    w.commit_leg(
+        c.guid,
+        Leg {
+            to: (x, y),
+            z_fallback: leader.dest.z,
+            dur_ms,
+            gait: w.idle_gait(c.guid, if leader.run { Gait::Run } else { Gait::Walk }),
+            hold_until_landed: true,
+        },
+    );
 }
 
 const FOLLOW_ARRIVE_YD: f32 = 3.0;

@@ -2199,6 +2199,11 @@ last reached, which is where it returns after combat. While wandering there it a
 expiry time and the number of steps left before the next long rest.
 A wait is a hold on `leg_ends_ms`, so a waiting patrol reads nothing.
 
+The private `game_creature_formation` table maps each member's source spawn GUID to the
+leader's source spawn GUID, distance in yards and angle in radians. The `creatures` import
+combines movement flags across retained members of each `creature_groups` group. Each copy
+resolves its own live leader on the same map and in the same Instance.
+
 ### Pet autocast
 
 The private `game_pet_autocast` (`module/src/creatures/pet_spell.rs`) holds one row per

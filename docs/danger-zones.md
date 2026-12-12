@@ -544,6 +544,12 @@ loot drops whether its event runs or not.
 `game_corpse` has a map, Instance and `cell` index, and its `cell` default 0 is a valid cell (see
 §1 item 2). `debug_backfill_cell_ids` restamps corpse positions with the other spatial tables.
 
+### Creature formation migration
+
+Publish the Module before running the updated Importer. Reimport the `creatures` family on
+each Shard to populate the new private `game_creature_formation` table. Until then creatures
+move independently. Schedule downtime because this import despawns every live creature.
+
 ### Linked creature spawn migration
 
 Publish the Module before importing with the updated Importer. The new private
