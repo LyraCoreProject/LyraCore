@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     /// Every (Import Family, table) `load_rows` takes.
-    const LOADED: [(&str, &str); 152] = [
+    const LOADED: &[(&str, &str)] = &[
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1205,6 +1205,7 @@ mod tests {
         ("spellmeta", "game_spell_proc_event"),
         ("spellmeta", "game_spell_target_position"),
         ("spellmeta", "game_spell_threat"),
+        ("trainers", "game_trainer_prerequisite"),
         ("trainers", "game_trainer_race"),
         ("trainers", "game_trainer_spell"),
     ];
@@ -1232,7 +1233,7 @@ mod tests {
         loads.extend(crate::world_import::world_sample_loads());
         loads.extend(crate::go_model::tests::sample_loads());
         let built: BTreeSet<_> = loads.iter().map(|load| (load.family, load.table)).collect();
-        assert_eq!(built, LOADED.into_iter().collect());
+        assert_eq!(built, LOADED.iter().copied().collect());
         let empty: Vec<_> = loads
             .iter()
             .filter(|load| load.rows.is_empty() && !CLEAR_ONLY.contains(&load.table))
@@ -1283,6 +1284,6 @@ mod tests {
                 .collect()
         });
 
-        assert_eq!(accepted, LOADED.into_iter().collect());
+        assert_eq!(accepted, LOADED.iter().copied().collect());
     }
 }

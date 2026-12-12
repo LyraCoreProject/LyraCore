@@ -21,6 +21,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         chains.push(spell_chain(id, previous, first, rank, required));
     }
     let mut links = Vec::new();
+    let mut abilities = HashSet::new();
     let mut missing_ranks = Vec::new();
     for row in source
         .columns("skill_line_ability", &["spell_id", "superseded_by_spell"])?
@@ -28,6 +29,7 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
     {
         let id: u32 = row.number("spell_id")?;
         let next: u32 = row.number("superseded_by_spell")?;
+        abilities.insert(id);
         if next != 0 {
             if !known(id) || !known(next) {
                 missing_ranks.push(format!("{id}:{next}"));
@@ -37,6 +39,9 @@ pub(super) fn plan(source: &impl TableRows) -> Result<DumpPlan> {
         }
     }
     let successors = book_successors(&links)?;
+    // LoadSpellChains skips obsolete forward targets with no ability row of their own.
+    // They still retire the old spell in the book (e.g. Scare Beast 1513 -> 1528).
+    links.retain(|&(_, next)| abilities.contains(&next));
     chains.extend(derived_spell_rank_rows(&links, &explicit)?);
 
     let mut learns = Vec::new();
@@ -429,7 +434,7 @@ pub(crate) mod tests {
             CREATE TABLE spell_chain (spell_id INTEGER,prev_spell INTEGER,first_spell INTEGER,rank INTEGER,req_spell INTEGER,build_min INTEGER,build_max INTEGER);
             INSERT INTO spell_chain VALUES (10,0,10,1,0,0,5875),(20,0,20,1,0,0,5000),(20,10,10,2,0,5001,5875);
             CREATE TABLE skill_line_ability (id INTEGER,build INTEGER,spell_id INTEGER,superseded_by_spell INTEGER,PRIMARY KEY(id,build));
-            INSERT INTO skill_line_ability VALUES (1,5875,30,40),(1,6000,40,30);
+            INSERT INTO skill_line_ability VALUES (1,5875,30,40),(1,6000,40,30),(6,5875,40,0);
             CREATE TABLE spell_learn_spell (entry INTEGER,SpellID INTEGER,Active INTEGER,build_min INTEGER,build_max INTEGER);
             INSERT INTO spell_learn_spell VALUES (10,20,0,0,5875);
             CREATE TABLE spell_proc_event (entry INTEGER,SchoolMask INTEGER,SpellFamilyName INTEGER,SpellFamilyMask0 INTEGER,SpellFamilyMask1 INTEGER,SpellFamilyMask2 INTEGER,procFlags INTEGER,procEx INTEGER,ppmRate REAL,CustomChance REAL,Cooldown INTEGER,build_min INTEGER,build_max INTEGER);
@@ -493,6 +498,24 @@ pub(crate) mod tests {
         assert_eq!(
             manifest["findings"][0]["source_ids"],
             serde_json::json!(["10:20"])
+        );
+    }
+
+    #[test]
+    fn a_forward_target_without_an_ability_retires_the_spell_without_creating_ranks() {
+        let source = fixture();
+        source
+            .fixture_connection()
+            .execute("DELETE FROM skill_line_ability WHERE spell_id=40", [])
+            .unwrap();
+        let plan = plan(&source).unwrap();
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_spell_book_successor"),
+            ["spell_id=30,successor_spell_id=40"]
+        );
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_spell_chain").len(),
+            2
         );
     }
 

@@ -1680,6 +1680,13 @@ offer then reads as known. Call `debug_repair_after_publish` on every World Shar
 holder of a first learn target the others. Until then such a Paladin cannot buy Seal of
 Righteousness rank 2.
 
+### Trainer specialization and rank migration
+
+Reimport `trainers` after publishing to populate the new private `game_trainer_prerequisite` table.
+Until then profession trainers admit learners without their specialization. Reimport `spellmeta`
+to remove derived ranks for obsolete forward targets that have no SkillLineAbility row.
+Class trainers with class zero no longer serve any playable class.
+
 ### Trainer race migration
 
 `game_trainer_race` (Row Loader table of the `trainers` family) is a new private table. No column is

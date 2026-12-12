@@ -559,6 +559,7 @@ fn synthesized_services_require_current_capability_and_resolvable_stock() {
 fn authored_services_require_current_capability_before_the_hook() {
     const MENU: u32 = 509_9001;
     let (shard, npc) = fixture("gossip-authored-capability");
+    add_trainer_offer(&shard);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET trainer_type = 0, trainer_class = 1 WHERE entry = {SCENARIO_VENDOR_ENTRY}"
     ));
@@ -644,6 +645,19 @@ fn authored_services_require_current_capability_before_the_hook() {
     );
 }
 
+fn add_trainer_offer(shard: &Standalone) {
+    shard.insert_row(
+        "game_trainer_spell",
+        &[
+            ("id", &5_099_002),
+            ("trainer_entry", &SCENARIO_VENDOR_ENTRY),
+            ("spell_id", &6674),
+            ("cost", &10),
+            ("required_level", &1),
+        ],
+    );
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn trainer_options_repeat_current_class_and_talent_level_gates_before_the_hook() {
@@ -658,6 +672,15 @@ fn trainer_options_repeat_current_class_and_talent_level_gates_before_the_hook()
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET trainer_type = 0, trainer_class = 1 WHERE entry = {SCENARIO_VENDOR_ENTRY}"
     ));
+    select_from(
+        &shard,
+        &npc,
+        OPTION,
+        0,
+        gossip_option::TRAINER,
+        SERVICE_GONE,
+    );
+    add_trainer_offer(&shard);
     select_from(&shard, &npc, OPTION, 0, gossip_option::TRAINER, ALLOWED);
     shard.assert_sql(&format!(
         "UPDATE game_creature_template SET trainer_class = 8 WHERE entry = {SCENARIO_VENDOR_ENTRY}"
@@ -674,6 +697,9 @@ fn trainer_options_repeat_current_class_and_talent_level_gates_before_the_hook()
         "UPDATE game_gossip_option SET action = 16 WHERE row_id = {OPTION}"
     ));
     shard.assert_sql("UPDATE game_world_entity SET level = 10 WHERE guid = 1");
+    shard.assert_sql(&format!(
+        "DELETE FROM game_trainer_spell WHERE trainer_entry = {SCENARIO_VENDOR_ENTRY}"
+    ));
     select_from(
         &shard,
         &npc,

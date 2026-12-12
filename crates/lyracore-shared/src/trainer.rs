@@ -1,4 +1,3 @@
-// CLASS is also the column default; require a populated trainer_class to restrict it.
 pub mod trainer_type {
     pub const CLASS: u8 = 0;
     pub const MOUNTS: u8 = 1;
@@ -42,9 +41,10 @@ impl TrainerRefusal {
 /// vmangos `Creature::IsTrainerOf`: a class trainer serves its class and a pet trainer Hunters.
 pub const fn serves(player_class: u8, trainer_type: u8, trainer_class: u8) -> bool {
     match trainer_type {
-        self::trainer_type::CLASS => trainer_class == 0 || trainer_class == player_class,
+        self::trainer_type::CLASS => trainer_class == player_class,
         self::trainer_type::PETS => player_class == CLASS_HUNTER,
-        _ => true,
+        self::trainer_type::MOUNTS | self::trainer_type::TRADESKILLS => true,
+        _ => false,
     }
 }
 
@@ -58,6 +58,9 @@ pub const fn turn_away_text(player_class: u8, trainer_type: u8, trainer_class: u
     }
     if trainer_type == self::trainer_type::PETS {
         return Some(3620);
+    }
+    if trainer_type != self::trainer_type::CLASS {
+        return None;
     }
     match trainer_class {
         1 => Some(4985),
@@ -95,12 +98,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unpopulated_trainer_class_serves_every_class() {
-        for &player_class in &CLASSES {
-            assert!(
-                serves(player_class, trainer_type::CLASS, 0),
-                "un-reimported trainer must still serve class {player_class}"
-            );
+    fn a_classless_class_trainer_and_an_unknown_trainer_type_refuse_silently() {
+        for player in CLASSES {
+            for (kind, class) in [(trainer_type::CLASS, 0), (4, 8)] {
+                assert!(!serves(player, kind, class));
+                assert_eq!(turn_away_text(player, kind, class), None);
+            }
         }
     }
 

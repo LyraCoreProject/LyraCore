@@ -10,8 +10,7 @@ use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{Rollback, Unhandled};
 use crate::{
-    game_world_entity,
-    trainer::{game_trainer_spell, Training},
+    trainer::{game_trainer_spell, TrainerDenial, Training},
     Refusal,
 };
 
@@ -32,24 +31,26 @@ pub(super) fn list(
     trainer: u64,
 ) -> Result<(), Refusal> {
     let character = super::actor(ctx, guid)?;
-    // Creature::IsTrainerOf checks the source list before class refusals or interaction interrupts.
-    let Some(npc) = ctx.db.game_world_entity().guid().find(trainer) else {
-        return Ok(());
+    let trainer = match crate::trainer::validate_trainer_interaction(ctx, &character, trainer) {
+        Ok(npc) => npc,
+        Err(TrainerDenial::Menu(text)) => {
+            return Ok(super::send(
+                ctx,
+                connection,
+                text_menu(trainer, text),
+                false,
+            )?)
+        }
+        Err(TrainerDenial::Silent) => return Ok(()),
+        Err(TrainerDenial::Interaction(error)) => {
+            if error.gate == crate::npc_interaction::NpcGate::NpcAbsent {
+                return Ok(());
+            }
+            return Err(error.to_string().into());
+        }
     };
     let by_trainer = ctx.db.game_trainer_spell().by_trainer();
-    let mut offers = by_trainer.filter(npc.entry).peekable();
-    if offers.peek().is_none() {
-        return Ok(());
-    }
-    if let Some(text) = crate::trainer::turn_away_text(ctx, &character, trainer) {
-        return Ok(super::send(
-            ctx,
-            connection,
-            text_menu(trainer, text),
-            false,
-        )?);
-    }
-    let trainer = crate::trainer::validate_trainer_interaction(ctx, &character, trainer)?;
+    let offers = by_trainer.filter(trainer.entry);
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let trainee = crate::trainer::Trainee::load(ctx, guid);
     let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, &trainer);
@@ -61,7 +62,7 @@ pub(super) fn list(
             codec::TrainerSpellView {
                 spell_id: row.spell_id,
                 cost: crate::reputation::discounted(row.cost, price_modifier),
-                required_level: row.required_level,
+                required_level: assessment.required_level,
                 player_level: character.level,
                 known: assessment.known,
                 learn_skill_line: assessment.skill_line,
@@ -123,7 +124,14 @@ pub(super) fn receive(
             })?;
             let training =
                 crate::trainer::buy(ctx, guid, c.guid.guid(), c.id).map_err(|refusal| {
-                    let text = crate::trainer::turn_away_text(ctx, &character, c.guid.guid());
+                    let text = match crate::trainer::validate_trainer_interaction(
+                        ctx,
+                        &character,
+                        c.guid.guid(),
+                    ) {
+                        Err(TrainerDenial::Menu(text)) => Some(text),
+                        _ => None,
+                    };
                     Rollback::messages(
                         text.map(|text| text_menu(c.guid.guid(), text))
                             .into_iter()

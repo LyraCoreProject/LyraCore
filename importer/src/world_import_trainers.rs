@@ -106,6 +106,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         .collect::<Result<BTreeMap<_, _>>>()?;
     let mut rows = Vec::new();
     let mut races = Vec::new();
+    let mut prerequisites = Vec::new();
     let mut findings: BTreeMap<&str, HashSet<(u64, u32)>> = BTreeMap::new();
     for creature in dump
         .columns(
@@ -116,6 +117,7 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 "npc_flags",
                 "trainer_type",
                 "trainer_race",
+                "trainer_spell",
             ],
         )?
         .iter()
@@ -126,12 +128,21 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         {
             continue;
         }
+        let kind = creature.number::<u8>("trainer_type")?;
         let trainer_race = creature.number::<u8>("trainer_race")?;
-        if creature.number::<u8>("trainer_type")? == trainer_type::MOUNTS && trainer_race != 0 {
+        if kind == trainer_type::MOUNTS && trainer_race != 0 {
             races.push(
                 NamedRow::new()
                     .with("trainer_entry", entry)
                     .with("race", trainer_race),
+            );
+        }
+        let required = creature.number::<u32>("trainer_spell")?;
+        if kind == trainer_type::TRADESKILLS && required != 0 {
+            prerequisites.push(
+                NamedRow::new()
+                    .with("trainer_entry", entry)
+                    .with("spell_id", required),
             );
         }
         let mut selected = direct.get(&entry).cloned().unwrap_or_default();
@@ -185,6 +196,11 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
                 lyracore_package_delta::TRAINER_FAMILY,
                 "game_trainer_race",
                 races,
+            ),
+            TableLoad::new(
+                lyracore_package_delta::TRAINER_FAMILY,
+                "game_trainer_prerequisite",
+                prerequisites,
             ),
             TableLoad::new(
                 lyracore_package_delta::TRAINER_FAMILY,
@@ -278,6 +294,7 @@ pub(crate) mod tests {
                     ("npc_flags", "INTEGER"),
                     ("trainer_type", "INTEGER"),
                     ("trainer_race", "INTEGER"),
+                    ("trainer_spell", "INTEGER"),
                 ],
                 key: &["entry", "patch"],
                 rows: &[
@@ -287,6 +304,7 @@ pub(crate) mod tests {
                         ("trainer_id", N(6)),
                         ("npc_flags", N(16)),
                         ("trainer_type", N(1)),
+                        ("trainer_spell", N(9787)),
                         ("trainer_race", N(7)),
                     ],
                     &[
@@ -295,6 +313,7 @@ pub(crate) mod tests {
                         ("trainer_id", N(7)),
                         ("npc_flags", N(16)),
                         ("trainer_type", N(1)),
+                        ("trainer_spell", N(9787)),
                         ("trainer_race", N(2)),
                     ],
                     &[
@@ -302,7 +321,8 @@ pub(crate) mod tests {
                         ("patch", N(10)),
                         ("trainer_id", N(0)),
                         ("npc_flags", N(16)),
-                        ("trainer_type", N(0)),
+                        ("trainer_type", N(2)),
+                        ("trainer_spell", N(9787)),
                         ("trainer_race", N(4)),
                     ],
                     &[
@@ -311,6 +331,7 @@ pub(crate) mod tests {
                         ("trainer_id", N(7)),
                         ("npc_flags", N(0)),
                         ("trainer_type", N(1)),
+                        ("trainer_spell", N(9787)),
                         ("trainer_race", N(3)),
                     ],
                 ],
@@ -351,6 +372,10 @@ pub(crate) mod tests {
         assert_eq!(
             crate::load::loaded_text(&plan.loads, "game_trainer_race"),
             ["trainer_entry=100,race=2"]
+        );
+        assert_eq!(
+            crate::load::loaded_text(&plan.loads, "game_trainer_prerequisite"),
+            ["trainer_entry=101,spell_id=9787"]
         );
         assert_eq!(
             crate::load::loaded_text(&plan.loads, "game_trainer_spell"),
