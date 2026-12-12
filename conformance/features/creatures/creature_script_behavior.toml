@@ -47,6 +47,11 @@ tests = [
     { path = "module/src/creatures/eventai/loader.rs", function = "saved_variable_operands_are_unsigned_and_allow_zero", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "windreaver_death_sets_the_saved_variable_without_an_invoker", rung = "unit" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "script_guards_see_missing_inserted_and_replaced_saved_variables", rung = "durable_module" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "assisting_prefers_the_units_victim_then_its_attacker_within_forty_yards", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "add_threat_only_lists_an_enemy_in_combat_and_preserves_existing_threat", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "escort_assistance_keeps_the_scripted_event_target", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "assist_and_threat_decode_their_unit_selection", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "combat_steps_keep_the_assisted_unit_and_reversed_threat_source", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "combat_stop_fires_leave_before_reset_and_only_clears_the_sources_threat", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "leaving_combat_is_once_and_the_guard_can_stop_both_sides", rung = "unit" },
     { path = "module/src/map_event.rs", function = "map_event_notifications_visit_main_and_extra_targets_in_source_order", rung = "unit" },
@@ -387,22 +392,16 @@ symbol = "respawn"
 evidence = "World Source 46417908, patch 10. Of 29 rows, 25 are generic, two start quests and two in creature_ai_scripts 496603 swap sentries 303721 and 303722 into the source slot. Generic 4341 sets both datalong and datalong2, but only datalong allows a living source. See vmangos d9173eca Map::ScriptCommand_RespawnCreature, ScriptInfo::respawnCreature and Creature::Respawn."
 
 [[known_gaps]]
-description = "Script command 72 (SCRIPT_COMMAND_ASSIST_UNIT) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 4 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
 description = "Script command 74 (SCRIPT_COMMAND_ADD_AURA) is refused by both the EventAI and delayed script compilers."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 75 (SCRIPT_COMMAND_ADD_THREAT) is refused by both the EventAI and delayed script compilers."
+description = "The five Spectral Stalker scripts fail before Add Threat. Their earlier Modify Flags step removes unit flags 0x302, but the delayed compiler and Relay only accept bits in 0x300."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+evidence = "World Source 46417908, patch 10. generic_scripts 1609301, 1609303, 1609304, 1609305 and 1609306 each use command 4 with (46, 770, 2) before the seven command 75 rows. See validate_step_capability in relay.rs and vmangos Map::ScriptCommand_ModifyFlags."
 
 [[known_gaps]]
 description = "Script command 76 (SCRIPT_COMMAND_SUMMON_OBJECT) is refused by both the EventAI and delayed script compilers."

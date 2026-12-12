@@ -850,6 +850,20 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 emote_ids,
             }))
         }
+        [operation @ ("assist-unit" | "add-threat"), fields @ ..] => {
+            let target = match fields {
+                ["map-event", id] => {
+                    InstructionTarget::MapEventTarget(nonzero_u32(id, "map event")?)
+                }
+                [target] => parse_target(target)?,
+                _ => return Err(format!("invalid {operation} target")),
+            };
+            Ok(if *operation == "assist-unit" {
+                CreatureInstruction::AssistUnit(target)
+            } else {
+                CreatureInstruction::AddThreat(target)
+            })
+        }
         ["attack-start", target] => Ok(CreatureInstruction::AttackStart(parse_target(target)?)),
         ["flee", text] => Ok(CreatureInstruction::FleeWithText(parse_u32(text)?)),
         ["flee"] => Ok(CreatureInstruction::FleeForAssist),
@@ -2052,6 +2066,23 @@ mod tests {
         assert!(parse_instruction("quest-event:8353:nearest-character").is_err());
         assert!(parse_instruction("cast-credit:12297:456:invoker-beneficiary").is_err());
         assert!(parse_instruction("quest-event:8353:threat-list-characters").is_err());
+    }
+
+    #[test]
+    fn assist_and_threat_decode_their_unit_selection() {
+        assert_eq!(
+            parse_instruction("assist-unit:map-event:5944"),
+            Ok(CreatureInstruction::AssistUnit(
+                InstructionTarget::MapEventTarget(5944)
+            ))
+        );
+        assert!(parse_instruction("assist-unit:map-event:0").is_err());
+        assert_eq!(
+            parse_instruction("add-threat:provided"),
+            Ok(CreatureInstruction::AddThreat(
+                InstructionTarget::ProvidedTarget
+            ))
+        );
     }
 
     #[test]

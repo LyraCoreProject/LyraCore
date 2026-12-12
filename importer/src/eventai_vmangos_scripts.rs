@@ -327,6 +327,13 @@ fn parties(
                 kind: Kind::GameObject,
             };
         }
+        23 if first > 0 && matches!(command.kind, 72 | 75) => {
+            unused(second)?;
+            target = Party::Found {
+                subject: format!("map-event-target:{first}"),
+                kind: Kind::Unit,
+            };
+        }
         // Tiev Mordune turns and casts at the nearest player in consecutive steps.
         25 if first > 0 && matches!(command.kind, 15 | 35) => {
             searches_from_source()?;
@@ -646,6 +653,15 @@ impl Compiling<'_> {
             83 => {
                 self.unit_target()?;
                 Ok("creature-control:talk-credit".into())
+            }
+            72 | 75 => {
+                self.unit_target()?;
+                Ok(if c.kind == 72 {
+                    "assist-unit"
+                } else {
+                    "add-threat"
+                }
+                .into())
             }
             73 => Ok("combat-stop".into()),
             60 => c.start_waypoints(),
@@ -1735,6 +1751,14 @@ mod tests {
             (
                 aimed(15, [42, 7, 0, 0], (0, [0, 0]), 4),
                 "source>source,cast-options:42:1:1:0:0:1".to_owned(),
+            ),
+            (
+                aimed(72, [0; 4], (23, [5944, 0]), 0),
+                "source>map-event-target:5944,assist-unit".to_owned(),
+            ),
+            (
+                aimed(75, [0; 4], (10, [100, 30]), SWAP_FINAL),
+                "nearby-creature:100:30>source,add-threat".to_owned(),
             ),
             (
                 aimed(73, [0; 4], (11, [900, 0]), SWAP_FINAL),

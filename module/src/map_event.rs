@@ -337,6 +337,21 @@ pub(crate) fn data(ctx: &ReducerContext, map: u32, instance: u64, event: u32, in
         .map_or(0, |row| row.value(index))
 }
 
+/// Script target 23 names the main target, never one of the extra targets.
+pub(crate) fn main_target(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    event: u32,
+) -> Option<u64> {
+    let row = ctx
+        .db
+        .game_scripted_map_event()
+        .key()
+        .find(key(map, instance, event))?;
+    row.party(ctx, row.target).map(|_| row.target)
+}
+
 pub(crate) fn targets(ctx: &ReducerContext, map: u32, instance: u64, event: u32) -> Vec<u64> {
     let Some(row) = ctx
         .db
