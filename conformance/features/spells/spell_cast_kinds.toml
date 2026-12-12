@@ -140,24 +140,6 @@ symbol = "read"
 evidence = "Compatibility Manifest spells.script; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "A charged crit chance spell modifier, such as Cold Blood 14177, is spent by every cast whose crit roll would read it, even when the roll stops before it reads the modifier. vmangos keeps it when a weapon roll misses, is evaded or resisted, when the victim is a sitting Character, and when the cast reaches no unit target."
-path = "module/src/spell/spell_modifier.rs"
-symbol = "used_rows"
-evidence = "Source reading, not measured. At d9173eca, SpellCaster::RollMeleeOutcomeAgainst returns on an evade (SpellCaster.cpp:433), a miss (:479) or a mechanic resist (:494) before it reads Unit::GetSpellCritChance (:506); a dodge, parry or block spends it, as the Module does. Unit::GetSpellCritChance returns 100 for a sitting Character victim before Player::ApplySpellMod (Unit.cpp:5299), and only Spell::AddUnitTarget rolls a spell crit. Player::DropModCharge runs only inside ApplySpellMod."
-
-[[known_gaps]]
-description = "A Trigger Child Cast uses and can spend a charged spell modifier that its parent cast already uses, because the parent spends its charges only after its effects. vmangos hides a charge that an in-flight cast took from every other cast."
-path = "module/src/spell/spell_modifier.rs"
-symbol = "ModifierCharges::used_by"
-evidence = "Source reading, not measured. At d9173eca, Player::DropModCharge sets a mod's last charge to -1 when a cast takes it, and Player::IsAffectedBySpellmod refuses a mod at -1 to a cast that did not take it."
-
-[[known_gaps]]
-description = "An extra attack spends a Flurry charge. vmangos keeps Flurry's charges while the attacker holds extra attacks, for example from Windfury."
-path = "module/src/spell/proc.rs"
-symbol = "proc_holders"
-evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp Unit::IsTriggeredAtSpellProcEvent returns SPELL_PROC_TRIGGER_FAILED for SpellIconID 108 with SpellVisual 2759 while m_extraAttacks is set."
-
-[[known_gaps]]
 description = "An effect or state immunity that names a source no row keeps refuses and purges nothing. Of the 27 spells with an aura 37 or 38 effect, two do: Minor Tremor 10455 names periodic energize (aura 24), and an A_PERIODIC_ENERGIZE row comes from aura 24, 62 or 64 and keeps no source aura; zzOLDPlayer Immunities 8597 names effect 91, which imports as E_SCRIPTED because vmangos runs EffectUnused for it."
 path = "module/src/spell/control.rs"
 symbol = "source_aura"
@@ -384,6 +366,36 @@ rung = "durable_module"
 path = "module/tests/spell_flight.rs"
 function = "a_travelling_spell_from_a_character_that_logs_out_does_not_land"
 rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "flurry_keeps_its_charges_through_extra_attacks"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "a_queued_strike_keeps_cold_blood_when_its_swing_misses"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "a_missed_weapon_strike_keeps_cold_blood"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "a_trigger_child_cannot_reuse_its_parents_last_clearcasting_charge"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/cast/depth.rs"
+function = "nested_casts_can_only_use_unreserved_modifier_charges"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/spell_modifier.rs"
+function = "weapon_crit_modifiers_are_read_after_miss_and_before_active_defenses"
+rung = "unit"
 
 [[tests]]
 path = "module/tests/aura_charges.rs"

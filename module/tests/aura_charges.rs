@@ -10,11 +10,11 @@ use lyracore_shared::spell::taxonomy::{
     A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT, A_MOD_RESISTANCE, A_MOD_SPEED, A_PERIODIC_DAMAGE,
     A_PROC_TRIGGER, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT,
     CAST_FLAG_IGNORE_RESISTANCES, COMBAT_ATTACK_POWER, COMBAT_BLOCK, COMBAT_CRIT,
-    COMBAT_SPELL_CRIT, E_DAMAGE, E_HEAL, E_INTERRUPT, E_SCRIPTED, E_TRIGGER, E_WEAPON_STRIKE,
-    M_FEAR, M_POLY, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT, P_MECHANIC, P_NONE, P_RAW,
-    P_SCHOOL_MASK, P_SPEED_KIND, P_SPELLMOD_OP, RESIST_ARMOR, SPEED_CAST, SPEED_MOVE, SPEED_SWING,
-    SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_COST, SPELLMOD_OP_CRITICAL_CHANCE, T_SELF, T_TARGET_ALLY,
-    T_TARGET_ANY, T_TARGET_ENEMY,
+    COMBAT_SPELL_CRIT, E_ADD_EXTRA_ATTACKS, E_DAMAGE, E_HEAL, E_INTERRUPT, E_NEXT_SWING,
+    E_SCRIPTED, E_TRIGGER, E_WEAPON_STRIKE, M_FEAR, M_POLY, M_STUN, P_COMBAT_FIELD,
+    P_COMBAT_PERCENT, P_MECHANIC, P_NONE, P_RAW, P_SCHOOL_MASK, P_SPEED_KIND, P_SPELLMOD_OP,
+    RESIST_ARMOR, SPEED_CAST, SPEED_MOVE, SPEED_SWING, SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_COST,
+    SPELLMOD_OP_CRITICAL_CHANCE, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::{NativePacket, ReducerConnection};
 use serde_json::json;
@@ -290,13 +290,9 @@ fn warriors_wrath_discounts_the_next_matching_ability_once() {
     assert_eq!(power(&shard), 100);
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn flurry_spends_a_charge_on_each_of_three_swings_hit_or_miss() {
-    let mut standalone = Standalone::start("aura-charges-flurry");
-    let wolf = stage(&mut standalone);
+fn give_flurry(standalone: &Standalone) {
     aura_spell(
-        &standalone,
+        standalone,
         Charged {
             spell_id: FLURRY,
             school_mask: PHYSICAL,
@@ -311,6 +307,47 @@ fn flurry_spends_a_charge_on_each_of_three_swings_hit_or_miss() {
         &[("spell_id", &FLURRY), ("proc_ex", &PROC_EX_TRIGGER_ALWAYS)],
     );
     standalone.assert_call("debug_force_cast", &["1", &FLURRY.to_string()]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn flurry_keeps_its_charges_through_extra_attacks() {
+    let mut standalone = Standalone::start("aura-charges-flurry-extra");
+    let wolf = stage(&mut standalone);
+    give_flurry(&standalone);
+    set_spell(&standalone, FLURRY, &format!("visual_id = {FLURRY_VISUAL}"));
+    const EXTRA_ATTACKS: u32 = 5_091_990;
+    effect_spell(
+        &standalone,
+        EXTRA_ATTACKS,
+        (E_ADD_EXTRA_ATTACKS, T_SELF, 0, P_NONE),
+        "cost = 0",
+    );
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell_effect SET base_points = 2 WHERE spell_id = {EXTRA_ATTACKS}"
+    ));
+    let events = subscribe_with_fence(
+        &standalone,
+        &["SELECT * FROM game_combat_event_live WHERE attacker_guid = 1"],
+    );
+    standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
+    swing(&standalone);
+    assert_eq!(charges(&standalone, PLAYER, FLURRY), Some(2));
+    standalone.assert_call("debug_force_cast", &["1", &EXTRA_ATTACKS.to_string()]);
+    standalone.assert_call("debug_advance_roll_batch", &["2"]);
+    fence_subscription(&standalone, &events);
+    assert_eq!(event_rows(&events, "game_combat_event_live").len(), 3);
+    assert_eq!(charges(&standalone, PLAYER, FLURRY), Some(2));
+    swing(&standalone);
+    assert_eq!(charges(&standalone, PLAYER, FLURRY), Some(1));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn flurry_spends_a_charge_on_each_of_three_swings_hit_or_miss() {
+    let mut standalone = Standalone::start("aura-charges-flurry");
+    let wolf = stage(&mut standalone);
+    give_flurry(&standalone);
     standalone.insert_row(
         "game_conformance_swing_random",
         &[("character_guid", &1), ("state", &1)],
@@ -1769,6 +1806,33 @@ fn a_flat_modifier_charges_a_spell_with_zero_base_cost() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_trigger_child_cannot_reuse_its_parents_last_clearcasting_charge() {
+    let mut standalone = Standalone::start("aura-charges-clearcasting-child");
+    let wolf = stage(&mut standalone);
+    mage_modifier(&standalone, CLEARCASTING, -100, SPELLMOD_OP_COST);
+    mage_spell(
+        &standalone,
+        SLOW_MAGE_BOLT,
+        (E_TRIGGER, T_TARGET_ENEMY, 0, P_NONE),
+        &format!("cost = {}", BOLT_COST * 2),
+    );
+    standalone.assert_sql(&format!("UPDATE game_spell_effect SET trigger_spell = {MAGE_BOLT} WHERE spell_id = {SLOW_MAGE_BOLT}"));
+    mage_bolt(
+        &standalone,
+        MAGE_BOLT,
+        MAGE_BOLT_FAMILY_FLAG,
+        &format!("cost = {BOLT_COST}"),
+    );
+    use_mana(&standalone);
+    standalone.assert_call("debug_force_cast", &["1", &CLEARCASTING.to_string()]);
+    advance(&standalone);
+    cast(&standalone, SLOW_MAGE_BOLT, wolf);
+    assert_eq!(power(&standalone), MANA - BOLT_COST, "only the child pays");
+    assert_eq!(charges(&standalone, PLAYER, CLEARCASTING), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn clearcasting_makes_one_spell_free_and_that_spell_spends_it() {
     let mut standalone = Standalone::start("aura-charges-clearcasting");
     let wolf = stage(&mut standalone);
@@ -1975,6 +2039,67 @@ fn a_crit_chance_modifier_makes_the_next_masked_heal_crit() {
     let go = go_event(&standalone, PLAYER, MAGE_HEAL, PLAYER);
     assert_eq!(go["is_crit"], "true");
     assert_eq!(charges(&standalone, PLAYER, COLD_BLOOD_FIXTURE), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_queued_strike_keeps_cold_blood_when_its_swing_misses() {
+    let mut standalone = Standalone::start("aura-charges-cold-blood-queued");
+    let wolf = stage(&mut standalone);
+    cold_blood_fixture(&standalone);
+    mage_spell(
+        &standalone,
+        MAGE_STRIKE,
+        (E_NEXT_SWING, T_TARGET_ENEMY, 0, P_NONE),
+        &format!("damage_class = {DAMAGE_CLASS_MELEE}, school_mask = {PHYSICAL}"),
+    );
+    set_level(&standalone, wolf, OUT_OF_REACH_LEVEL);
+    standalone.insert_row(
+        "game_conformance_swing_random",
+        &[("character_guid", &PLAYER), ("state", &1u64)],
+    );
+    standalone.assert_call("debug_engage", &["1", &wolf.to_string()]);
+    let events = subscribe_with_fence(
+        &standalone,
+        &["SELECT * FROM game_combat_event_live WHERE attacker_guid = 1"],
+    );
+    standalone.assert_call(
+        "debug_cast_at",
+        &["1", &MAGE_STRIKE.to_string(), &wolf.to_string()],
+    );
+    assert_eq!(charges(&standalone, PLAYER, COLD_BLOOD_FIXTURE), Some(1));
+    swing(&standalone);
+    fence_subscription(&standalone, &events);
+    let swings = event_rows(&events, "game_combat_event_live");
+    assert_eq!(swings[0]["spell_swing"], "true");
+    assert_eq!(swings[0]["hit_info"], "2");
+    assert_eq!(charges(&standalone, PLAYER, COLD_BLOOD_FIXTURE), Some(1));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_missed_weapon_strike_keeps_cold_blood() {
+    let mut standalone = Standalone::start("aura-charges-cold-blood-miss");
+    let wolf = stage(&mut standalone);
+    cold_blood_fixture(&standalone);
+    mage_spell(
+        &standalone,
+        MAGE_STRIKE,
+        (E_WEAPON_STRIKE, T_TARGET_ENEMY, 100, P_RAW),
+        &format!("damage_class = {DAMAGE_CLASS_MELEE}, school_mask = {PHYSICAL}"),
+    );
+    set_level(&standalone, wolf, OUT_OF_REACH_LEVEL);
+    standalone.insert_row(
+        "game_conformance_held_spell_draw",
+        &[
+            ("caster_guid", &PLAYER),
+            ("target_guid", &u64::MAX),
+            ("draw", &1u32),
+        ],
+    );
+    let go = go_event(&standalone, PLAYER, MAGE_STRIKE, wolf);
+    assert_eq!(go["miss_info"], "1");
+    assert_eq!(charges(&standalone, PLAYER, COLD_BLOOD_FIXTURE), Some(1));
 }
 
 #[test]

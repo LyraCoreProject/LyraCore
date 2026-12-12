@@ -4,6 +4,7 @@ use lyracore_shared::spell::taxonomy::{
 };
 use spacetimedb::{ReducerContext, Timestamp};
 
+use super::cast::depth::TriggerLink;
 use super::proc::{DAMAGE_CLASS_MAGIC, DAMAGE_CLASS_MELEE, DAMAGE_CLASS_RANGED};
 use super::tables::SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS;
 use super::{apply_signed_spell_mod, auras_on, can_crit, shed_auras};
@@ -33,6 +34,13 @@ fn affecting(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell) -> Vec<Aura> {
         .filter(|row| {
             is_spell_modifier(row)
                 && hdr.family_flags & row.modifier_mask() != 0
+                && (row.proc_charges == 0
+                    || TriggerLink::modifier_available(
+                        ctx.timestamp,
+                        row.id,
+                        row.applied_at,
+                        row.proc_charges,
+                    ))
                 && spells
                     .spell_id()
                     .find(row.spell_id)
@@ -287,6 +295,17 @@ pub(crate) fn rolls_modified_crit(hdr: &Spell, effects: &[SpellEffect]) -> bool 
             ))
 }
 
+// RollMeleeOutcomeAgainst checks miss and mechanic resist before crit, then dodge and parry.
+// GetSpellCritChance returns 100 for a sitting Character before applying modifiers.
+pub(crate) fn weapon_reads_crit(outcome: crate::combat::AttackOutcome, sitting: bool) -> bool {
+    use crate::combat::AttackOutcome;
+    !sitting
+        && !matches!(
+            outcome,
+            AttackOutcome::Miss | AttackOutcome::Evade | AttackOutcome::Immune
+        )
+}
+
 /// When a resolving cast fixed its cast time, whether it computes a power cost, and whether a
 /// crit roll reads its crit chance modifiers.
 #[derive(Clone, Copy)]
@@ -307,7 +326,7 @@ impl ModifierCharges {
         ctx: &ReducerContext,
         caster: &WorldEntity,
         hdr: &Spell,
-        cast: ModifiedCast,
+        cast: impl FnOnce() -> ModifiedCast,
     ) -> Self {
         let caster_guid = caster.guid;
         let spells = ctx.db.game_spell();
@@ -321,17 +340,28 @@ impl ModifierCharges {
                     .is_some_and(|source| source.max_stacks <= 1)
             })
             .collect();
-        if chargeable.is_empty() {
+        if !chargeable.iter().any(|row| row.proc_charges > 0) {
             return Self {
                 carrier_guid: caster_guid,
-                used: chargeable,
+                used: Vec::new(),
             };
         }
         let (school_flat, _) = school_cost_modifiers(ctx, caster_guid, hdr.school_mask);
         let cost_base = unmodified_cost(ctx, caster, hdr) + i64::from(school_flat);
         Self {
             carrier_guid: caster_guid,
-            used: used_rows(chargeable, hdr, cast, cost_base),
+            used: used_rows(chargeable, hdr, cast(), cost_base),
+        }
+    }
+
+    pub(super) fn reserve(&self, cast: &TriggerLink) {
+        if !self.used.is_empty() {
+            cast.reserve_modifiers(
+                self.used
+                    .iter()
+                    .map(|row| (row.id, row.applied_at))
+                    .collect(),
+            );
         }
     }
 
@@ -433,6 +463,18 @@ mod tests {
             proc_icd_ms: 0,
             proc_ready_micros: 0,
             modifier_mask_high: 0,
+        }
+    }
+
+    #[test]
+    fn weapon_crit_modifiers_are_read_after_miss_and_before_active_defenses() {
+        use crate::combat::AttackOutcome::*;
+        for outcome in [Miss, Evade, Immune] {
+            assert!(!weapon_reads_crit(outcome, false));
+        }
+        for outcome in [Normal, Crit, Dodge, Parry, Block] {
+            assert!(weapon_reads_crit(outcome, false));
+            assert!(!weapon_reads_crit(outcome, true));
         }
     }
 

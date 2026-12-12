@@ -842,6 +842,12 @@ fn fire_holder(
             return;
         }
         if let Some(hdr) = header.as_ref() {
+            // IsTriggeredAtSpellProcEvent checks before rolling, including the last extra swing.
+            if holder.iter().any(|effect| is_flurry(effect, hdr.visual_id))
+                && crate::combat::has_extra_attacks(ctx, row.target_guid)
+            {
+                return;
+            }
             let Some(unit) = ctx.db.game_world_entity().guid().find(row.target_guid) else {
                 return;
             };
@@ -980,6 +986,13 @@ const FAMILY_FLAG_PRIEST_INNER_FIRE: u64 = 0x2;
 // vmangos Unit::HandleHasteAuraProc names Flurry by SpellIconID 108 and SpellVisual 2759.
 const FLURRY_VISUAL: u32 = 2759;
 
+// The spell header retains the visual but not the icon. Match the swing haste effect too.
+fn is_flurry(row: &Aura, visual_id: u32) -> bool {
+    visual_id == FLURRY_VISUAL
+        && row.eff_kind == A_MOD_SPEED
+        && row.eff_p0 == i32::from(SPEED_SWING)
+}
+
 /// The vmangos aura-type handler of a non-Proc effect; `Failed` keeps the charge.
 fn effect_proc(row: &Aura, spell: &HolderSpell, charges: u8, hit: &ProcHit) -> AuraProc {
     let school_mask = hit
@@ -996,9 +1009,7 @@ fn effect_proc(row: &Aura, spell: &HolderSpell, charges: u8, hit: &ProcHit) -> A
             hit.amount > 0
         }
         // HandleHasteAuraProc: Flurry's talent applies it again on a crit, so the last charge stays.
-        A_MOD_SPEED if row.eff_p0 == i32::from(SPEED_SWING) && spell.visual_id == FLURRY_VISUAL => {
-            !(charges <= 1 && hit.crit())
-        }
+        A_MOD_SPEED if is_flurry(row, spell.visual_id) => !(charges <= 1 && hit.crit()),
         // HandleModCastingSpeedNotStackAuraProc: only a spell with a cast time.
         A_MOD_SPEED if row.eff_p0 == i32::from(SPEED_CAST) => {
             hit.spell.is_some_and(|spell| spell.cast_time_ms > 0)

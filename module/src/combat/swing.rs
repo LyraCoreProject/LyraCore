@@ -875,6 +875,25 @@ fn fire_melee_swing(
         roll_chained_strikes(ctx, attacker, target_guid, queued_header.as_ref(), strike)
     });
 
+    // A queued spell needs its charged modifiers through every roll, including Cleave's chain.
+    if let (Some(strike), Some(header)) = (strike, queued_header.as_ref()) {
+        crate::spell::ModifierCharges::used_by(ctx, attacker, header, || {
+            let reads_crit = |unit: &WorldEntity, outcome| {
+                crate::spell::weapon_reads_crit(outcome, unit.is_player() && !unit.is_standing_up())
+            };
+            crate::spell::ModifiedCast {
+                began_at: crate::time::now(ctx),
+                pays_cost: attacker.pays_cost_in(header.power_type),
+                rolls_crit: !strike.spell.cannot_crit
+                    && (reads_crit(target, hit_info)
+                        || chained
+                            .iter()
+                            .any(|hit| reads_crit(&hit.target, hit.hit_info))),
+            }
+        })
+        .spend(ctx);
+    }
+
     if hit_info == AttackOutcome::Dodge {
         arm_react(ctx, attacker_guid, ReactKind::Overpower);
     }
