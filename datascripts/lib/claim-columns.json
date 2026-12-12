@@ -565,7 +565,14 @@
         {"column":"lock_id","defaultValue":0,"type":"u32"},
         {"column":"size","defaultValue":0.0,"type":"f32"},
         {"column":"money_min","defaultValue":0,"type":"u32"},
-        {"column":"money_max","defaultValue":0,"type":"u32"}
+        {"column":"money_max","defaultValue":0,"type":"u32"},
+        {"column":"flags","defaultValue":0,"type":"u32"},
+        {"column":"bound_min_x","defaultValue":0.0,"type":"f32"},
+        {"column":"bound_min_y","defaultValue":0.0,"type":"f32"},
+        {"column":"bound_min_z","defaultValue":0.0,"type":"f32"},
+        {"column":"bound_max_x","defaultValue":0.0,"type":"f32"},
+        {"column":"bound_max_y","defaultValue":0.0,"type":"f32"},
+        {"column":"bound_max_z","defaultValue":0.0,"type":"f32"}
       ]
     },
     "game_gameobject_trap": {

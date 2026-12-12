@@ -520,6 +520,12 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
             money_min: 0,
             money_max: 0,
             flags: 0,
+            bound_min_x: 0.0,
+            bound_min_y: 0.0,
+            bound_min_z: 0.0,
+            bound_max_x: 0.0,
+            bound_max_y: 0.0,
+            bound_max_z: 0.0,
         });
     GameObject {
         guid: packed_gameobject_spawn_guid(1),
@@ -563,6 +569,12 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
             money_min: 0,
             money_max: 0,
             flags: 0,
+            bound_min_x: 0.0,
+            bound_min_y: 0.0,
+            bound_min_z: 0.0,
+            bound_max_x: 0.0,
+            bound_max_y: 0.0,
+            bound_max_z: 0.0,
         });
     GameObject {
         guid: packed_gameobject_spawn_guid(2),
@@ -607,6 +619,12 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
             money_min: 0,
             money_max: 0,
             flags: 0,
+            bound_min_x: 0.0,
+            bound_min_y: 0.0,
+            bound_min_z: 0.0,
+            bound_max_x: 0.0,
+            bound_max_y: 0.0,
+            bound_max_z: 0.0,
         });
     GameObject {
         guid: packed_gameobject_spawn_guid(3),
@@ -650,6 +668,12 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
             money_min: 0,
             money_max: 0,
             flags: 0,
+            bound_min_x: 0.0,
+            bound_min_y: 0.0,
+            bound_min_z: 0.0,
+            bound_max_x: 0.0,
+            bound_max_y: 0.0,
+            bound_max_z: 0.0,
         });
     GameObject {
         guid: packed_gameobject_spawn_guid(4),
@@ -699,6 +723,12 @@ fn seed_map0_demo_content(ctx: &ReducerContext) {
                     money_min: 0,
                     money_max: 0,
                     flags: 0,
+                    bound_min_x: 0.0,
+                    bound_min_y: 0.0,
+                    bound_min_z: 0.0,
+                    bound_max_x: 0.0,
+                    bound_max_y: 0.0,
+                    bound_max_z: 0.0,
                 });
         }
     }

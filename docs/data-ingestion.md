@@ -720,6 +720,13 @@ names the source fails, where vmangos still runs talk and summons from the unsee
 Relay Run ends when its source starts a new life; on vmangos the respawned creature continues the
 script. A Character who leaves the map is a missing target, as on vmangos.
 
+## GameObject display bounds
+
+The GameObject import matches `gameobject_template.displayId` to
+`gameobject_display_info_addon.display_id`. It copies the unscaled local coordinates
+`min_x` through `max_z` into the template's six `bound_*` fields. Templates without a
+matching display use six zeros. Reimport the GameObject family to populate existing templates.
+
 ## The vmangos Source Profile
 
 The importer uses `importer/manifests/vmangos-4641790.json`. Its column contract covers

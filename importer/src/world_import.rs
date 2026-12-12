@@ -106,7 +106,12 @@ pub(crate) fn classify_go_type(entry: u64, raw_type: u32) -> Option<u8> {
     }
 }
 
-fn go_template_row(entry: u64, meta: &GoMeta, chest_respawn_secs: u32) -> Row {
+fn go_template_row(
+    entry: u64,
+    meta: &GoMeta,
+    chest_respawn_secs: u32,
+    [min_x, min_y, min_z, max_x, max_y, max_z]: [f32; 6],
+) -> Row {
     let GoMeta {
         stored_type,
         disp,
@@ -143,6 +148,12 @@ fn go_template_row(entry: u64, meta: &GoMeta, chest_respawn_secs: u32) -> Row {
         .with("money_min", money_min)
         .with("money_max", money_max)
         .with("flags", meta.flags)
+        .with("bound_min_x", min_x)
+        .with("bound_min_y", min_y)
+        .with("bound_min_z", min_z)
+        .with("bound_max_x", max_x)
+        .with("bound_max_y", max_y)
+        .with("bound_max_z", max_z)
 }
 
 // -1 means every playable class or race.
@@ -2138,9 +2149,24 @@ fn without_missing_quests(
 }
 
 fn gameobject_template_rows(
+    dump: &impl TableRows,
     spawns: &GameobjectSpawns,
     required_entries: &std::collections::BTreeSet<u64>,
 ) -> Result<GameobjectTemplateRows> {
+    let mut display_bounds = HashMap::<u32, [f32; 6]>::new();
+    for row in parse_table(dump, "gameobject_display_info_addon")?.iter() {
+        display_bounds.insert(
+            row.number("display_id")?,
+            [
+                row.number("min_x")?,
+                row.number("min_y")?,
+                row.number("min_z")?,
+                row.number("max_x")?,
+                row.number("max_y")?,
+                row.number("max_z")?,
+            ],
+        );
+    }
     let GameobjectSpawns {
         go_meta,
         dropped_type25,
@@ -2166,7 +2192,8 @@ fn gameobject_template_rows(
         let meta = &go_meta[&entry];
         *go_type_histogram.entry(meta.stored_type).or_insert(0) += 1;
         let chest_respawn_secs = respawn_secs.get(&entry).copied().unwrap_or(0);
-        go_template_rows.push(go_template_row(entry, meta, chest_respawn_secs));
+        let bounds = display_bounds.get(&meta.disp).copied().unwrap_or_default();
+        go_template_rows.push(go_template_row(entry, meta, chest_respawn_secs, bounds));
         if meta.trap_spell_id != 0 {
             go_trap_rows.push(
                 Row::new()
@@ -2785,7 +2812,7 @@ fn transport_load(dump: &impl TableRows, client: Option<&str>) -> Result<Option<
 fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let spawns = collect_gameobject_spawns(dump, &args.scope)?;
     let pools = gameobject_pools::collect(dump, &spawns.placements)?;
-    let templates = gameobject_template_rows(&spawns, &Default::default())?;
+    let templates = gameobject_template_rows(dump, &spawns, &Default::default())?;
     let mut loads = gameobject_loads(templates);
     // A pooled placement spawns under its pool point's guid; the World Source pools no such spawn.
     loads.push(TableLoad::new(
