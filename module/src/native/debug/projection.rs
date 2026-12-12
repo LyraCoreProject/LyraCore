@@ -196,6 +196,8 @@ fn entity_projection(
     view.last_move_ms = 0;
     view.movement_flags = 0;
     view.run_speed_mult_bp = 10_000;
+    // `progression::replay_exploration` sends the explored zones right after the owner's CREATE.
+    let explored = (viewer == guid).then(|| native::progression::explored_words(ctx, guid));
     let stats = (viewer == guid).then(|| native::view::sheet_stats(&entity));
     let damage_bonuses = (viewer == guid).then(|| crate::spell::bonuses::damage_fields(ctx, guid));
     let defence = (viewer == guid).then(|| native::view::defence(ctx, &entity));
@@ -218,7 +220,7 @@ fn entity_projection(
             &items,
             &buyback,
             &skills,
-            &quests,
+            (&quests, &explored),
             &stats,
             &damage_bonuses,
             &power_costs,
@@ -254,6 +256,9 @@ fn entity_projection(
             let extra = stats.as_ref().map(|stats| {
                 let mut sheet = codec::update_mask::UpdateMaskValues::new();
                 codec::set_sheet_stats(&mut sheet, stats);
+                if let Some(words) = &explored {
+                    native::progression::set_explored_words(&mut sheet, words);
+                }
                 if let Some(values) = &resistances {
                     codec::set_resistance_buff_mods(&mut sheet, values);
                 }

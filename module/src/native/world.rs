@@ -542,6 +542,9 @@ pub(super) fn receive(
         Err(Unhandled::Declined(message)) => message,
     };
     let response = match message {
+        ClientOpcodeMessage::CMSG_COMPLETE_CINEMATIC => {
+            return Ok(crate::exploration::explore_here(ctx, guid)?);
+        }
         ClientOpcodeMessage::CMSG_RESET_INSTANCES => {
             return super::instance_reset::receive(ctx, connection.connection_id, guid);
         }

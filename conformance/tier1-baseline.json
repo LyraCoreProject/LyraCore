@@ -127,6 +127,14 @@
       "data": []
     },
     {
+      "scenario": "cinematics",
+      "behavior": "cinematics",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "6a364c1a252450828d4661015a84beb6b8102dc99f3a8bf3b19e91bc6fbb3f68",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "connection_identity",
       "behavior": "connection_identity",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

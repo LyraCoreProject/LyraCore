@@ -679,6 +679,34 @@ fn seed_area_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> R
     Ok(())
 }
 
+/// The camera Eye of Azora, and the area under the Character on map 449. The area has bit 0 and no
+/// level, as the Reference Server's awards show.
+fn seed_cinematic_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &19548),
+            ("type_id", &13),
+            ("display_id", &1),
+            ("name", &"Eye of Azora"),
+            ("data_1", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &2918),
+            ("map_id", &449),
+            ("area_bit", &0),
+            ("name", &"Fixture cinematic area"),
+        ],
+    );
+    let cell = |at: f32| lyracore_shared::terrain::cell_index(at).context("fixture cell");
+    let cells = super::taxi_route::terrain_cell(2918, (cell(16200.0)?, cell(14300.0)?));
+    shard.assert_call("debug_put_terrain_cells", &["449", &format!("[{cells}]")]);
+    Ok(())
+}
+
 fn seed_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     for statement in super::quest_world::STATEMENTS {
         shard.assert_sql(statement);
@@ -907,6 +935,8 @@ golden_trace_tests! {
         run_scenario("reputation_gain", seed_reputation_world, None);
     fn area_updates_matches_its_golden_trace() =
         run_scenario("area_updates", seed_area_world, None);
+    fn cinematics_matches_its_golden_trace() =
+        run_scenario("cinematics", seed_cinematic_world, None);
     fn connection_identity_matches_its_golden_trace() =
         run_scenario("connection_identity", |_, _| Ok(()), None);
     fn world_state_controls_matches_its_golden_trace() =
