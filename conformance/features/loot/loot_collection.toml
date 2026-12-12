@@ -105,7 +105,7 @@ symbol = "death_entitlement"
 evidence = "At d9173eca, LootMgr.cpp Loot::FillPlayerDependentLoot admits each in-world member that Player.cpp Player::IsAtGroupRewardDistance accepts, which reads the Corpse of a dead Character. Creature.cpp Creature::GetOriginalLootRecipient finds the tagger with ObjectAccessor::FindPlayer, and Group::RewardGroupAtKill pays when it is at that distance. death_entitlement takes each candidate from this Shard's game_world_entity, a Transfer moves no game_corpse row, and DeathEntitlement::pays needs the tagger in DeathEntitlement::fallen when no member is alive in reach. vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature (by id, patch_min and patch_max), creature_template loot_id and gold_max, and map_template map_type 1 or 2, each at patch 10."
 
 [[known_gaps]]
-description = "No scenario: vmangos fixes the loot group of a corpse at the tap, and only when the tapper is already grouped, so invite steps after the opening cannot reach master loot or rolls. It needs a `party` Fixture Verb that both adapters apply before `creature_corpse`."
+description = "The loot_collection scenario awaits a harness pin update and a Ledger link. The party fixture now forms the group before the corpse is created."
 path = "module/src/loot/tag.rs"
 symbol = "in_kill_group"
-evidence = "vmangos d9173eca src/game/Objects/Creature.cpp Creature::SetLootRecipient"
+evidence = "wire-harness v0.2.0-conformance.34 (c7d6eeb2), scenarios/loot_collection.toml and traces/loot_collection.json. The current pin 050b2854 predates the recording."

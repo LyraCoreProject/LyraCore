@@ -48,10 +48,10 @@ symbol = "item_creation_log"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:3180 Spell::EffectSummonPet and :5148 Spell::EffectDismissPet call AddExecuteLogInfo."
 
 [[known_gaps]]
-description = "No scenario: no recording passes two sessions. A Hunter mana regeneration tick can land inside the Dismiss Pet window in one sample and not the other (three failed attempts). Untried: a 17500 ms window on the `tame_again` step."
+description = "The hunter_pet_lifecycle scenario awaits a harness pin update and a Ledger link. The harness now includes a checked tame and dismiss recording."
 path = "module/src/creatures/hunter_pet.rs"
 symbol = "dismiss_hunter_pet"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:5148 Spell::EffectDismissPet"
+evidence = "wire-harness v0.2.0-conformance.35 (af307b87), scenarios/hunter_pet_lifecycle.toml and traces/hunter_pet_lifecycle.json. The current pin 050b2854 predates the recording."
 
 [[tests]]
 path = "module/tests/hunter_pet.rs"
