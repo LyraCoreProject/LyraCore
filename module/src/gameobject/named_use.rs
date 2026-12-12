@@ -1,7 +1,7 @@
 //! Template scripts invoked by GameObject::Use before ordinary type dispatch.
 use spacetimedb::ReducerContext;
 
-use super::{game_gameobject_trap, GameObject};
+use super::{game_gameobject, game_gameobject_template, game_gameobject_trap, GameObject};
 use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
 use crate::skill::{game_player_skill, skill_line::ENGINEERING};
 use crate::{quest, spell, WorldEntity};
@@ -121,9 +121,167 @@ pub(super) fn supply_crate(ctx: &ReducerContext, user: &WorldEntity) -> Result<(
     Ok(())
 }
 
+pub(super) fn herod_lever(ctx: &ReducerContext, lever: &GameObject) {
+    const ARMORY_DOOR: u32 = 101854;
+    let doors = ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((ARMORY_DOOR, lever.map_id, lever.instance_id))
+        .filter(|door| !door.despawned);
+    let Some(door) = super::nearest_object(doors, [lever.x, lever.y, lever.z], 40.0) else {
+        return;
+    };
+    let Some(template) = ctx.db.game_gameobject_template().entry().find(ARMORY_DOOR) else {
+        return;
+    };
+    if super::door_or_button_active(ctx, door.guid) {
+        super::reset_activation(ctx, door, &template);
+    } else {
+        super::use_door_or_button(ctx, door, &template);
+    }
+}
+
+pub(super) fn defias_door_ready(ctx: &ReducerContext, lever: &GameObject) -> bool {
+    const IRON_CLAD_DOOR: u32 = 16397;
+    // The instance stores a single door. Module state 0 is client GO_STATE_READY.
+    lever.instance_id == 0
+        || ctx
+            .db
+            .game_gameobject()
+            .by_template_scope()
+            .filter((IRON_CLAD_DOOR, lever.map_id, lever.instance_id))
+            .any(|door| !door.despawned && door.state == 0)
+}
+
+pub(super) fn resonite_cask(
+    ctx: &ReducerContext,
+    user: &WorldEntity,
+    object: &GameObject,
+) -> Result<(), String> {
+    place_temporary_summon(
+        ctx,
+        user,
+        11920,
+        SummonLocation {
+            x: object.x,
+            y: object.y,
+            z: object.z,
+            orientation: 0.0,
+            lifetime_ms: 300_000,
+            despawn: SummonDespawn::TimedOutOfCombat,
+        },
+    )?;
+    Ok(())
+}
+
+fn grave_creature(roll: u32) -> Option<u32> {
+    // urand(0, 100) includes both endpoints.
+    match roll % 101 {
+        0..=64 => Some(7286),
+        65..=74 => Some(7276),
+        _ => None,
+    }
+}
+
+pub(super) fn shallow_grave(
+    ctx: &ReducerContext,
+    user: &WorldEntity,
+    grave: &GameObject,
+) -> Result<(), String> {
+    if let Some(entry) = grave_creature(ctx.random()) {
+        place_temporary_summon(
+            ctx,
+            user,
+            entry,
+            SummonLocation {
+                x: grave.x,
+                y: grave.y,
+                z: grave.z,
+                orientation: 0.0,
+                lifetime_ms: 30_000,
+                despawn: SummonDespawn::TimedOrDead,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn picnic_basket(ctx: &ReducerContext, user: &WorldEntity) -> Result<(), String> {
+    let at = crate::world::position(ctx, user);
+    for _ in 0..3 {
+        place_temporary_summon(
+            ctx,
+            user,
+            14748,
+            SummonLocation {
+                x: at.x,
+                y: at.y,
+                z: at.z,
+                orientation: 0.0,
+                lifetime_ms: 30_000,
+                despawn: SummonDespawn::TimedOrDead,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn pirate_entries(first: u32, second: u32) -> [u32; 5] {
+    let pick = |roll: u32| [7899, 7901, 7902][(roll % 3) as usize];
+    [7899, 7901, 7902, pick(first), pick(second)]
+}
+
+pub(super) fn landmark(ctx: &ReducerContext, user: &WorldEntity) -> Result<(), String> {
+    if !quest::quest_is_incomplete(ctx, user.guid, 2882) {
+        return Ok(());
+    }
+    let positions = [
+        (-10119.85, -4068.36, 4.55, 1.35),
+        (-10109.80, -4054.45, 5.64, 3.17),
+        (-10127.80, -4047.04, 4.50, 5.07),
+        (-10113.952, -4040.4844, 5.174251, 4.300828),
+        (-10136.779, -4063.175, 4.787039, 0.526417),
+    ];
+    for (entry, (x, y, z, orientation)) in pirate_entries(ctx.random(), ctx.random())
+        .into_iter()
+        .zip(positions)
+    {
+        let pirate = place_temporary_summon(
+            ctx,
+            user,
+            entry,
+            SummonLocation {
+                x,
+                y,
+                z,
+                orientation,
+                lifetime_ms: 310_000,
+                despawn: SummonDespawn::TimedOrDead,
+            },
+        )?;
+        crate::combat::arm_creature_engagement(ctx, pirate, user.guid, true);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_grave_roll_includes_one_hundred_and_can_summon_nothing() {
+        let rolls: Vec<_> = (0..=100).map(grave_creature).collect();
+        assert_eq!(rolls[..65], [Some(7286); 65]);
+        assert_eq!(rolls[65..75], [Some(7276); 10]);
+        assert_eq!(rolls[75..], [None; 26]);
+    }
+
+    #[test]
+    fn the_landmark_has_three_fixed_pirates_and_two_independent_rolls() {
+        assert_eq!(pirate_entries(2, 0), [7899, 7901, 7902, 7902, 7899]);
+        assert_eq!(pirate_entries(1, 1), [7899, 7901, 7902, 7901, 7901]);
+    }
 
     #[test]
     fn repair_bot_checks_permanent_engineering_and_known_recipe() {

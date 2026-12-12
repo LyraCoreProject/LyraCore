@@ -283,6 +283,32 @@ fn named_object_uses_keep_the_script_and_chest_trap_entry() {
 }
 
 #[test]
+fn implemented_object_scripts_leave_only_unknown_names_in_the_manifest() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET script_name = CASE
+        WHEN entry=7 AND patch=0 THEN 'go_herod_lever'
+        WHEN entry=7 THEN 'go_door_lever_dm'
+        WHEN entry=8 THEN 'go_unknown'
+        WHEN entry=1731 THEN 'go_resonite_cask'
+        WHEN entry=5090042 THEN 'go_shallow_grave'
+        WHEN entry=5090043 THEN 'go_lards_picnic_basket'
+        WHEN entry=36727 THEN 'go_inconspicuous_landmark' END",
+    );
+    let plan = gameobject_plan(&source);
+    let manifest: serde_json::Value =
+        serde_json::from_str(&plan.world_source_manifest.unwrap()).unwrap();
+    let finding = manifest["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["code"] == "gameobjects.script")
+        .unwrap();
+    assert_eq!(finding["occurrences"], 1);
+}
+
+#[test]
 fn linked_traps_use_the_column_for_each_source_type() {
     let source = gameobject_source();
     edit_gameobject_source(

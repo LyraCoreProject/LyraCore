@@ -1372,6 +1372,18 @@ fn activate_door_or_button(ctx: &ReducerContext, object: &mut GameObject) -> boo
     true
 }
 
+fn use_door_or_button(ctx: &ReducerContext, mut object: GameObject, template: &GameObjectTemplate) {
+    if activate_door_or_button(ctx, &mut object) {
+        object.respawn_at_micros = reset_deadline(
+            now_micros(ctx),
+            template.type_id,
+            template.data0,
+            object.respawn_at_micros,
+        );
+        object.update(ctx);
+    }
+}
+
 fn clear_activation(ctx: &ReducerContext, object: &mut GameObject, kind: u8) {
     match kind {
         go_type::DOOR | go_type::BUTTON => {
@@ -2260,6 +2272,10 @@ fn use_resolved_gameobject(
     let player = user.is_player();
     let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
     // GameObjectAI::OnUse runs before the mounted check and the player's GOHello hook.
+    if name == "go_herod_lever" {
+        named_use::herod_lever(ctx, &go);
+        return Ok(false);
+    }
     if name == "go_warpwood_pod" {
         let trap = settings.as_ref().map_or(0, |s| s.linked_trap);
         if tmpl.type_id == go_type::CHEST && named_use::warpwood_pod(ctx, &user, trap)? {
@@ -2280,6 +2296,7 @@ fn use_resolved_gameobject(
     }
     if player {
         match name {
+            "go_door_lever_dm" if !named_use::defias_door_ready(ctx, &go) => return Ok(false),
             "go_field_repair_bot_74A" => {
                 named_use::repair_bot(ctx, &user)?;
                 return Ok(false);
@@ -2341,8 +2358,7 @@ fn use_resolved_gameobject(
             deactivate_from_script(ctx, go, 0);
         }
         go_type::CHEST => {
-            let level = settings.map_or(0, |s| s.chest_level);
-            show_loot = use_chest(ctx, caster_guid, go, &tmpl, level)?;
+            show_loot = use_chest(ctx, &user, go, &tmpl, settings.as_ref())?;
         }
         go_type::GOOBER => {
             if !scripted && locked_shut(ctx, go.guid, tmpl.lock_id) {
@@ -2352,11 +2368,32 @@ fn use_resolved_gameobject(
                 go.update(ctx);
                 return Ok(false);
             }
-            if !player {
-                // Creature users only activate the goober. Player users also run its quest/event.
-                script = None;
-            } else {
-                if let Some(start) = settings {
+            // Both ambushes claim the object before checking quest status. The
+            // Landmark consumes use. The basket still runs ordinary goober events.
+            if player {
+                match name {
+                    "go_inconspicuous_landmark" => {
+                        if go.state == 0 {
+                            named_use::landmark(ctx, &user)?;
+                            go.state = 1;
+                            go.respawn_at_micros = now_micros(ctx) + 600_000_000;
+                            go.update(ctx);
+                        }
+                        return Ok(false);
+                    }
+                    "go_lards_picnic_basket" => {
+                        if go.state != 0 {
+                            return Ok(false);
+                        }
+                        named_use::picnic_basket(ctx, &user)?;
+                        go.state = 1;
+                        go.respawn_at_micros = now_micros(ctx) + 300_000_000;
+                        go = go.update(ctx);
+                    }
+                    "go_resonite_cask" => named_use::resonite_cask(ctx, &user, &go)?,
+                    _ => {}
+                }
+                if let Some(start) = settings.as_ref() {
                     if start.quest_id != 0
                         && !crate::quest::quest_is_incomplete(ctx, caster_guid, start.quest_id)
                     {
@@ -2367,19 +2404,24 @@ fn use_resolved_gameobject(
                     }
                 }
                 crate::quest::on_gameobject_cast(ctx, caster_guid, go.template_entry, 0);
+            } else {
+                // Creature users only activate the goober.
+                script = None;
             }
             if tmpl.data1 & go_activation::CUSTOM_ANIM != 0 {
                 crate::native::object::custom_anim(ctx, go.guid, 0);
             }
-            let lifetime = if summoned_only(ctx, &go) {
-                go.respawn_at_micros
-            } else {
-                0
-            };
-            go.state = 1;
-            go.respawn_at_micros =
-                reset_deadline(now_micros(ctx), tmpl.type_id, tmpl.data0, lifetime);
-            go.update(ctx);
+            if !player || name != "go_lards_picnic_basket" {
+                let lifetime = if summoned_only(ctx, &go) {
+                    go.respawn_at_micros
+                } else {
+                    0
+                };
+                go.state = 1;
+                go.respawn_at_micros =
+                    reset_deadline(now_micros(ctx), tmpl.type_id, tmpl.data0, lifetime);
+                go.update(ctx);
+            }
         }
         go_type::GATHER => {
             if go.state != 0 {
@@ -2422,15 +2464,7 @@ fn use_resolved_gameobject(
                 return Err("its battleground opens it".to_string());
             }
             // UseDoorOrButton skips reactivation, but GameObject::Use still starts the script.
-            if activate_door_or_button(ctx, &mut go) {
-                go.respawn_at_micros = reset_deadline(
-                    now_micros(ctx),
-                    tmpl.type_id,
-                    tmpl.data0,
-                    go.respawn_at_micros,
-                );
-                go.update(ctx);
-            }
+            use_door_or_button(ctx, go, &tmpl);
         }
         go_type::SUMMONING_RITUAL => crate::summoning_ritual::assist(ctx, caster_guid, go)?,
         go_type::FLAG_STAND | go_type::FLAG_DROP => {
@@ -2466,13 +2500,13 @@ fn use_resolved_gameobject(
 
 /// GameObject::TriggerLinkedGameObject checks the nearest matching placement, even
 /// when it is hidden. A spent trap does not redirect its link to a more distant one.
-fn nearest_linked_trap(
+fn nearest_object(
     objects: impl Iterator<Item = GameObject>,
     [x, y, z]: [f32; 3],
-    spell_range: f32,
+    radius: f32,
 ) -> Option<GameObject> {
     // IsWithinDistInMap adds both GameObjects' bounding radii.
-    let range = spell_range + 2.0 * 0.389;
+    let range = radius + 2.0 * 0.389;
     objects
         .filter_map(|object| {
             let (dx, dy, dz) = (object.x - x, object.y - y, object.z - z);
@@ -2509,7 +2543,7 @@ fn trigger_linked_trap(
         .game_gameobject()
         .by_template_scope()
         .filter((entry, map, instance));
-    let Some(object) = nearest_linked_trap(candidates, center, range) else {
+    let Some(object) = nearest_object(candidates, center, range) else {
         return;
     };
     // GameObject::Use applies only explicit cooldowns, before attempting the cast.
@@ -2581,22 +2615,27 @@ fn can_loot_chest(opener_level: u32, chest_level: u32) -> bool {
 
 fn use_chest(
     ctx: &ReducerContext,
-    caster_guid: u64,
+    user: &crate::WorldEntity,
     mut chest: GameObject,
     template: &GameObjectTemplate,
-    level: u32,
+    settings: Option<&GameObjectScriptStart>,
 ) -> Result<bool, String> {
+    let caster_guid = user.guid;
+    let level = settings.map_or(0, |s| s.chest_level);
     if locked_shut(ctx, chest.guid, template.lock_id) {
         return Err("it is locked".to_string());
     }
     // Player::SendLoot checks even an already rolled chest before showing its remaining loot.
-    if level != 0 && !can_loot_chest(crate::helpers::live_entity(ctx, caster_guid)?.level, level) {
+    if level != 0 && !can_loot_chest(user.level, level) {
         crate::native::loot::refuse_chest(ctx, caster_guid, chest.guid);
         return Ok(false);
     }
     match opened_phase(ctx, &chest) {
         ChestPhase::Despawned => return Err("chest already looted".to_string()),
         ChestPhase::Ready => {
+            if user.is_player() && settings.is_some_and(|s| s.script_name == "go_shallow_grave") {
+                named_use::shallow_grave(ctx, user, &chest)?;
+            }
             roll_chest_loot(ctx, chest.guid, template);
             // A summoned chest keeps its summon's end.
             if !summoned_only(ctx, &chest) {
@@ -2922,7 +2961,7 @@ mod tests {
             despawned,
             ..fixture_object()
         };
-        let nearest = |objects: Vec<_>| nearest_linked_trap(objects.into_iter(), origin, 0.0);
+        let nearest = |objects: Vec<_>| nearest_object(objects.into_iter(), origin, 0.0);
         assert!(nearest(vec![at(0.78, false)]).is_none());
         assert_eq!(
             nearest(vec![at(0.77, false), at(0.2, false)]).unwrap().z,

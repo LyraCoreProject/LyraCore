@@ -89,10 +89,10 @@ symbol = "collect_gameobject_spawns"
 evidence = "Compatibility Manifest gameobjects.gather-loot; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "gameobjects.script full-world 207, alliance-single 207: Source script names have no importer behavior."
+description = "The importer keeps script names and reports names with no bundled handler under gameobjects.script. Those objects fall back to ordinary type dispatch."
 path = "importer/src/world_import.rs"
-symbol = "collect_gameobject_spawns"
-evidence = "Compatibility Manifest gameobjects.script; conformance/vmangos-port-census/gameobjects.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "gameobject_findings"
+evidence = "importer/src/world_import.rs gameobject_findings classifies unknown script names as unsupported. module/src/gameobject.rs use_resolved_gameobject dispatches the supported names."
 
 [[known_gaps]]
 description = "gameobjects.spawn-flags full-world 440, alliance-single 123: Active, random and dynamic flags are not represented. Disabled spawns are omitted."

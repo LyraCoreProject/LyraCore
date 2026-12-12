@@ -2717,6 +2717,7 @@ fn vmangos_creature_entries(
     }
     entries.extend([416, 1860, 1863, 5676, 5677, 12861]);
     entries.extend([10441, 10461, 10536, 11876]); // Supply Crates and Hand of Iruxos
+    entries.extend([7276, 7286, 7899, 7901, 7902, 11920, 14748]); // Graves, Landmark, Cask and Picnic Basket
     eventai::vmangos::include_required_templates(dump, &mut entries)?;
     Ok(entries)
 }
@@ -3027,6 +3028,12 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
                 row.text("script_name")?.trim(),
                 "" | "go_warpwood_pod"
                     | "go_supply_crate"
+                    | "go_herod_lever"
+                    | "go_door_lever_dm"
+                    | "go_shallow_grave"
+                    | "go_inconspicuous_landmark"
+                    | "go_lards_picnic_basket"
+                    | "go_resonite_cask"
                     | "go_hand_of_iruxos_crystal"
                     | "go_field_repair_bot_74A"
                     | "go_table_theka"
