@@ -4013,6 +4013,12 @@ symbol = "spline_changed"
 evidence = "creature_world_behavior step step_into_sight; vmangos d9173eca src/game/Movement/MovementPacketSender.cpp"
 
 [[known_gaps]]
+description = "Creature chase legs use a base run speed of 7 yards per second before Aura modifiers. Watcher Jan runs at 8 yards per second in the Golden Trace."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "speed_of"
+evidence = "creature_world_behavior Golden Trace, step_into_sight, vmangos d9173eca. SMSG_MONSTER_MOVE covers 30.5 yards in 3813 ms. commit_chase_leg uses speed_of, which starts with constants::speeds::RUN."
+
+[[known_gaps]]
 description = "Only proximity aggro has a scenario: patrol and wander movement, casts, melee, leash and evade are not recorded."
 path = "module/src/creatures/cycle/mod.rs"
 symbol = "wander_at_waypoint"

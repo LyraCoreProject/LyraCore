@@ -168,3 +168,9 @@ description = "Not yet compared field by field with creature_script_behavior; th
 path = "module/src/creatures/eventai/edges.rs"
 symbol = "eventai_on_receive_emote"
 evidence = "creature_script_behavior step wave; vmangos d9173eca src/game/AI/CreatureEventAI.cpp:838 ReceiveEmote, src/game/Handlers/ChatHandler.cpp:752"
+
+[[known_gaps]]
+description = "A Character with UNIT_FLAG_PREVENT_ANIM can still trigger a creature's receive-emote script. vmangos stops the request before calling the script."
+path = "module/src/native/chat.rs"
+symbol = "receive"
+evidence = "Source comparison. The wave step does not exercise this flag. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:713 HandleTextEmoteOpcode checks UNIT_FLAG_PREVENT_ANIM. LyraCore receive and apply_send_emote omit that check."
