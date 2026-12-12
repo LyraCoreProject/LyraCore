@@ -45,6 +45,22 @@ pub const fn creature_spawn_id(guid: u64) -> u32 {
     (guid & CREATURE_COMPONENT_MASK as u64) as u32
 }
 
+// Bit 47 keeps a Character's pet disjoint from a creature's pet, whose low part is a creature guid
+// with an entry below 2^23.
+pub const CHARACTER_PET_TAG: u64 = 1 << 47;
+
+/// The live pet of the Character `owner_guid`. vmangos gives every pet HIGHGUID_PET.
+#[must_use]
+pub const fn character_pet(owner_guid: u64) -> u64 {
+    compose(PET, CHARACTER_PET_TAG | low(owner_guid))
+}
+
+/// The guid a Character's live pet had before it took HIGHGUID_PET.
+#[must_use]
+pub const fn legacy_character_pet(owner_guid: u64) -> u64 {
+    compose(UNIT, low(owner_guid))
+}
+
 #[must_use]
 pub const fn is_creature(guid: u64) -> bool {
     high(guid) == UNIT
@@ -82,5 +98,16 @@ mod tests {
         assert_eq!(creature(620, 1), 0xF130_0002_6C00_0001);
         assert_eq!(creature_spawn_id(creature(620, 1)), 1);
         assert!(is_creature(creature(620, 1)));
+    }
+
+    #[test]
+    fn a_characters_pet_is_a_pet_apart_from_every_creatures_pet() {
+        let pet = character_pet(u64::from(u32::MAX));
+        assert_eq!(high(pet), PET);
+        assert!(is_unit(pet) && !is_creature(pet));
+        assert_eq!(pet & u64::from(u32::MAX), u64::from(u32::MAX));
+        // The highest entry below the tag, at the highest spawn identifier.
+        assert_ne!(pet, compose(PET, low(creature(0x7F_FFFF, u32::MAX))));
+        assert_eq!(legacy_character_pet(7), compose(UNIT, 7));
     }
 }

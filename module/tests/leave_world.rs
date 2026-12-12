@@ -12,8 +12,7 @@ use lyracore_shared::spell_custom::SINGLE_TARGET_AURA;
 use support::{number, Field, Standalone};
 
 const CHARACTER: u64 = 1;
-// A Character's pet keeps its owner's low guid under the unit high part.
-const PET: u64 = guid::compose(guid::UNIT, CHARACTER);
+const PET: u64 = guid::character_pet(CHARACTER);
 const SUMMON_PET: u32 = 5_143_501;
 const SINGLE_TARGET_SLOW: u32 = 5_143_502;
 const PLAIN_CURSE: u32 = 5_143_503;

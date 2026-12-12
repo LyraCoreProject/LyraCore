@@ -459,11 +459,17 @@ pub(crate) fn untrain(
     Ok(())
 }
 
+/// vmangos `Pet::LearnPetPassives`: the passives a pet knows from its skill lines, in skill line
+/// ability order. vmangos never saves them, so they stay off the stored bar.
+pub(crate) fn family_passives(ctx: &ReducerContext, pet: &WorldEntity) -> Vec<u32> {
+    Training::of(ctx, pet).family_passives(ctx)
+}
+
 /// vmangos `Pet::LearnPetPassives` and `Pet::CastPetAuras`: a built pet takes its family's
 /// passives and the Aura of each owner pet Aura spell its owner holds.
 pub(super) fn apply_passives(ctx: &ReducerContext, pet: &WorldEntity) {
     let level = pet.level as u8;
-    for spell_id in Training::of(ctx, pet).family_passives(ctx) {
+    for spell_id in family_passives(ctx, pet) {
         crate::spell::apply_spell_auras(ctx, spell_id, pet.guid, level, 1);
     }
     let mut held: Vec<u32> = crate::spell::auras_on(ctx, pet.owner_guid)

@@ -278,7 +278,7 @@ pub(super) fn info(
 ) -> Result<(), Rollback> {
     super::actor(ctx, owner)?;
     if let Some(pet) = crate::creatures::pet::controlled(ctx, owner) {
-        super::send(ctx, connection, pet_spells(ctx, &pet), false)?;
+        send_bar(ctx, connection, pet_spells(ctx, &pet));
         if let Some(mode) = disabled_mode(ctx, &pet) {
             super::send(ctx, connection, mode, false)?;
         }
@@ -308,12 +308,8 @@ pub(crate) fn bar_changed(ctx: &ReducerContext, pet: &crate::WorldEntity) {
     if !owner_sees(ctx, pet) {
         return;
     }
-    super::send_to_character(
-        ctx,
-        pet.owner_guid,
-        pet_spells(ctx, pet),
-        super::EncodeFailure::Log,
-    );
+    let bar = pet_spells(ctx, pet);
+    super::send_raw_to_character(ctx, pet.owner_guid, bar.opcode, bar.body);
     if let Some(mode) = disabled_mode(ctx, pet) {
         super::send_to_character(ctx, pet.owner_guid, mode, super::EncodeFailure::Log);
     }
@@ -402,10 +398,16 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMes
     let charm = crate::spell::charm::is_character_charm(pet)
         .then(|| crate::spell::charm::held(ctx, pet.guid))
         .flatten();
+    // A charmed creature is no vmangos `Pet`, so it learns no family passives.
+    let bar = if charm.is_none() {
+        bar.with_passives(crate::creatures::pet_training::family_passives(ctx, pet))
+    } else {
+        bar
+    };
     let lists_spells = charm
         .as_ref()
         .is_none_or(|charm| charm_lists_spells(ctx, charm, pet));
-    ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(&codec::PetSpellsView {
+    let (opcode, body) = codec::build_pet_spells(&codec::PetSpellsView {
         pet_guid: pet.guid,
         duration_ms: charm.map_or(0, |charm| charm.time_left_ms(ctx)),
         react,
@@ -414,7 +416,8 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMes
         buttons: bar.buttons,
         spells: if lists_spells { bar.spells } else { Vec::new() },
         cooldowns: pet_spell::cooldowns_left(ctx, pet.guid),
-    })))
+    });
+    Packet { opcode, body }
 }
 
 /// Sends the bar of the unit a Character just charmed or possessed; a Character offers no spell.
@@ -436,7 +439,7 @@ pub(super) fn charm_bar(ctx: &ReducerContext, charm: &Charm, unit: &crate::World
     } else {
         pet_spells(ctx, unit)
     };
-    super::send_to_character(ctx, charm.charmer_guid, message, super::EncodeFailure::Log);
+    super::send_raw_to_character(ctx, charm.charmer_guid, bar.opcode, bar.body);
 }
 
 fn tame_failure(refusal: PetSummonRefusal) -> ServerOpcodeMessage {
@@ -467,8 +470,8 @@ pub(crate) fn pet_refused(ctx: &ReducerContext, owner: u64, refusal: PetSummonRe
     );
 }
 
-fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
-    let pet = codec::HunterPetProtocolView {
+fn view(row: &HunterPetProtocol) -> codec::HunterPetProtocolView {
+    codec::HunterPetProtocolView {
         pet_id: row.pet_id,
         owner_guid: row.owner_guid,
         live_pet_guid: row.live_pet_guid,
@@ -480,11 +483,27 @@ fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
         next_level_xp: row.next_level_xp,
         happiness: row.happiness,
         loyalty_level: row.loyalty_level,
-    };
+    }
+}
+
+fn values(row: &HunterPetProtocol, owner: bool) -> (u16, Vec<u8>) {
     if owner {
-        codec::build_hunter_pet_values(&pet)
+        codec::build_hunter_pet_values(&view(row))
     } else {
-        codec::build_hunter_pet_identity_values(&pet)
+        codec::build_hunter_pet_identity_values(&view(row))
+    }
+}
+
+/// Every field of a pet the viewer has not seen in this live pet, else only the changed ones.
+fn changed_values(
+    previous: Option<&HunterPetProtocol>,
+    row: &HunterPetProtocol,
+    owner: bool,
+) -> Option<(u16, Vec<u8>)> {
+    match previous.filter(|old| old.pet_id == row.pet_id && old.live_pet_guid == row.live_pet_guid)
+    {
+        Some(old) => codec::build_hunter_pet_changed_values(&view(old), &view(row), owner),
+        None => Some(values(row, owner)),
     }
 }
 
@@ -558,11 +577,7 @@ impl PetReplay {
             let (opcode, body) = values(pet, true);
             super::send_raw(ctx, connection, opcode, body, false);
         }
-        let (opcode, body) = if self.charmed {
-            codec::build_charm_values(viewer, self.guid)
-        } else {
-            codec::build_owner_summon_values(viewer, self.guid)
-        };
+        let (opcode, body) = self.owner_values();
         super::send_raw(ctx, connection, opcode, body, false);
         let Some(pet) = ctx.db.game_world_entity().guid().find(self.guid) else {
             return Ok(());
@@ -573,16 +588,55 @@ impl PetReplay {
         }
         // A charmed creature has no Hunter pet sheet and no mounted-owner mode.
         if crate::spell::charm::is_character_charm(&pet) {
-            return super::send(ctx, connection, pet_spells(ctx, &pet), false);
+            send_bar(ctx, connection, pet_spells(ctx, &pet));
+            return Ok(());
         }
         let (opcode, body) = sheet(ctx, &pet);
         super::send_raw(ctx, connection, opcode, body, false);
-        super::send(ctx, connection, pet_spells(ctx, &pet), false)?;
+        send_bar(ctx, connection, pet_spells(ctx, &pet));
         match disabled_mode(ctx, &pet) {
             Some(mode) => super::send(ctx, connection, mode, false),
             None => Ok(()),
         }
     }
+}
+
+impl PetReplay {
+    /// The VALUES `send` gives `viewer` about the unit itself; the bar and mode messages are not
+    /// fields.
+    pub(super) fn unit_values(&self, ctx: &ReducerContext, viewer: u64) -> Vec<(u16, Vec<u8>)> {
+        if viewer != self.owner {
+            return self.identity.iter().cloned().collect();
+        }
+        let mut sent: Vec<_> = self.protocol.iter().map(|pet| values(pet, true)).collect();
+        if !self.charmed {
+            if let Some(pet) = ctx.db.game_world_entity().guid().find(self.guid) {
+                sent.push(sheet(ctx, &pet));
+            }
+        }
+        sent
+    }
+
+    /// The owner's link to the unit, which `send` sets on the owner.
+    pub(super) fn owner_values(&self) -> (u16, Vec<u8>) {
+        if self.charmed {
+            codec::build_charm_values(self.owner, self.guid)
+        } else {
+            codec::build_owner_summon_values(self.owner, self.guid)
+        }
+    }
+}
+
+/// The link `PetReplay::send` gives `owner` to the unit it controls, once that unit is in view.
+pub(super) fn owner_link(ctx: &ReducerContext, owner: u64) -> Option<(u16, Vec<u8>)> {
+    let unit = crate::creatures::pet::controlled(ctx, owner)?;
+    let replay = replay_of(ctx, &unit).filter(|replay| replay.owner == owner)?;
+    ctx.db
+        .game_aoi_grant()
+        .by_viewer()
+        .filter(owner)
+        .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == unit.guid)
+        .then(|| replay.owner_values())
 }
 
 pub(super) fn removed(ctx: &ReducerContext, connection: ConnectionId, viewer: u64, guid: u64) {
@@ -642,8 +696,9 @@ pub(crate) fn changed(
             .filter(row.owner_guid)
             .any(|grant| grant.layer == WORLD_ENTITY && grant.entity_guid == row.live_pet_guid)
     {
-        let (opcode, body) = values(row, true);
-        super::send_raw_to_character(ctx, row.owner_guid, opcode, body);
+        if let Some((opcode, body)) = changed_values(previous, row, true) {
+            super::send_raw_to_character(ctx, row.owner_guid, opcode, body);
+        }
         if previous.is_some_and(|old| moves_sheet(old, row)) {
             if let Some(pet) = ctx.db.game_world_entity().guid().find(row.live_pet_guid) {
                 let (opcode, body) = sheet(ctx, &pet);
@@ -651,12 +706,7 @@ pub(crate) fn changed(
             }
         }
     }
-    if previous.is_none_or(|old| {
-        old.pet_id != row.pet_id
-            || old.live_pet_guid != row.live_pet_guid
-            || old.name_timestamp != row.name_timestamp
-    }) {
-        let (opcode, body) = values(row, false);
+    if let Some((opcode, body)) = changed_values(previous, row, false) {
         super::visibility::broadcast_aoi(
             ctx,
             NativeAoi {

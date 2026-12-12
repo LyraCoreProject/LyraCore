@@ -26,8 +26,7 @@ const FIZZLE: &str = "37";
 const TICKS_PER_SECOND: u32 = 20;
 const FRIENDLY_FACTION: u32 = 9_401;
 const SUMMON_PET: u32 = 5_142_102;
-// A Character's pet keeps its owner's low guid under the unit high part.
-const PET: u64 = guid::compose(guid::UNIT, CHARACTER);
+const PET: u64 = guid::character_pet(CHARACTER);
 // Health Funnel's range, SpellRange.dbc index 3.
 const HEALTH_FUNNEL_RANGE_YD: u32 = 20;
 const AREA_RADIUS_YD: f32 = 10.0;
