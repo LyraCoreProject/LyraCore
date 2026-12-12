@@ -788,16 +788,26 @@ fn return_to_sender(
     }
     let row = row.expect("Return is only reachable with a row");
     let delay_secs = delivery_delay_secs(!row.snapshot().is_empty(), same_account);
-    send_back(ctx, row, delay_secs);
+    // A stale delete must not match a letter returned to its original recipient.
+    let flags = attached_dynflags(ctx, mail_id);
+    remove_mail(ctx, mail_id);
+    let back = store_letter(ctx, returned_after(ctx, row, delay_secs));
+    attach_dynflags(ctx, back.id, flags);
+    deliver_or_route(ctx, &back);
     Ok(())
 }
 pub(crate) fn send_back(ctx: &ReducerContext, row: Mail, delay_secs: u32) {
+    let back = returned_after(ctx, row, delay_secs);
+    let back = ctx.db.game_mail().id().update(back);
+    deliver_or_route(ctx, &back);
+}
+
+fn returned_after(ctx: &ReducerContext, row: Mail, delay_secs: u32) -> Mail {
     let arrives = Timestamp::from_micros_since_unix_epoch(after_delay(
         crate::time::now(ctx).to_micros_since_unix_epoch(),
         delay_secs,
     ));
-    let back = ctx.db.game_mail().id().update(returned(row, arrives));
-    deliver_or_route(ctx, &back);
+    returned(row, arrives)
 }
 fn can_return_automatically(mail: &Mail) -> bool {
     mail.check_flags & CHECK_MASK_RETURNED == 0
