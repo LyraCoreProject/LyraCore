@@ -1,6 +1,7 @@
 use spacetimedb::{table, Identity, ReducerContext, Table, Timestamp};
 
 use crate::game_world_entity;
+use lyracore_protocol::messages::vanilla::{Emote, TextEmote};
 use lyracore_shared::chat::ChatRefusal;
 
 pub const CHAT_SAY: u8 = lyracore_shared::chat::broadcast_chat::SAY;
@@ -201,6 +202,40 @@ pub(crate) fn apply_send_emote(
     emote_anim: u32,
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
+    if sender.unit_flags & crate::world::UNIT_FLAG_PREVENT_ANIM != 0 {
+        return Ok(());
+    }
+    let animation = if text_emote == 0 {
+        let Ok(command @ (Emote::OneshotNone | Emote::OneshotWave)) = Emote::try_from(emote_anim)
+        else {
+            return Ok(());
+        };
+        Some(command)
+    } else {
+        let Ok(text) = TextEmote::try_from(text_emote) else {
+            return Ok(());
+        };
+        crate::native::chat::text_animation(text)
+    };
+    let sender = if !sender.dead && animation.is_some() {
+        crate::spell::interrupt_on_animation(ctx, sender.guid);
+        // A channel or Aura ending can change the unit that will hold the emote state.
+        crate::helpers::live_entity(ctx, sender.guid)?
+    } else {
+        sender
+    };
+    emit_emote(ctx, sender, text_emote, emote_anim, target_guid, animation)
+}
+
+// Scripted commands bypass player input restrictions and never cancel a channel.
+pub(crate) fn emit_emote(
+    ctx: &ReducerContext,
+    sender: crate::WorldEntity,
+    text_emote: u32,
+    emote_anim: u32,
+    target_guid: u64,
+    animation: Option<Emote>,
+) -> Result<(), crate::Refusal> {
     if sender.dead {
         return Err("dead players cannot emote".into());
     }
@@ -217,7 +252,7 @@ pub(crate) fn apply_send_emote(
         grid_x,
         grid_y,
     });
-    crate::native::chat::text_emote(ctx, sender, &event);
+    crate::native::chat::text_emote(ctx, sender, &event, animation);
     Ok(())
 }
 
