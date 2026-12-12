@@ -1,0 +1,26 @@
+schema_version = 1
+id = "instance_encounter_state"
+system = "world"
+scope = "An Instance retains scripted encounter progress across departures and reloads."
+requests = []
+replies = []
+dependencies = []
+required_rungs = ["tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = []
+tests = []
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp"
+symbol = "instance_blackwing_lair::Load"
+
+[real_client]
+status = "unverified"
+
+[[known_gaps]]
+description = "A saved Instance has no scripted boss progress to restore when the party returns."
+path = "module/src/instance.rs"
+symbol = "GameInstance"
+evidence = "Source comparison at vmangos d9173eca and LyraCore 46b8d343. Blackwing Lair Save and Load persist encounter state. Dire Maul instance_dire_maul.cpp OnCreatureDeath also tracks Gordok Tribute progress. GameInstance stores the run and its lifetime without encounter state."

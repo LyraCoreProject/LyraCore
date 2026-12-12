@@ -277,7 +277,7 @@ evidence = "Scenario battleground_state steps arrive_a1, arrive_h1, scoreboard, 
 description = "The battleground_state scenario accepts one Character per side and checks the scoreboard and positions before leaving. It has no checkpoints for the gates opening, flag pickup and capture, spirit healer requests or Arathi Basin."
 path = "module/src/native/battleground.rs"
 symbol = "receive"
-evidence = "Candidate harness e67b017 scenarios/battleground_state.toml steps accept_a1 through back_h1; src/scenario.rs defines creature and gameobject Fixture Verbs."
+evidence = "Harness 050b2854 scenarios/battleground_state.toml steps accept_a1 through back_h1."
 
 [[known_gaps]]
 description = "Both sides enter Warsong Gulch on map 489 with zone 12 in the fixture. The Golden Trace reports zone 3277."
