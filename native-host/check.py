@@ -3350,9 +3350,10 @@ def check_channels(host):
     peer.collect()
     client.collect()
     command(client, 0x9d, b'Peer\0')
-    client.collect()
-    peer.collect()
-    command(client, 0x9e)
+    transfer = [notice(12, struct.pack('<QBB', peer_guid, 2, 3)), notice(8, struct.pack('<Q', peer_guid))]
+    assert notices(client.collect()) == transfer
+    assert notices(peer.collect()) == transfer
+    command(client, 0x9e, channel=name.upper())
     assert notices(client.collect()) == [notice(11, b'Peer\0')]
     command(peer, 0xa7)
     peer.collect()
@@ -3364,7 +3365,10 @@ def check_channels(host):
     host.rest_for_logout(peer_guid)
     peer.send(0x4b)
     peer.collect()
-    assert notice(12, struct.pack('<QBB', guid, 2, 3)) in notices(client.collect())
+    assert notices(client.collect()) == [
+        notice(12, struct.pack('<QBB', guid, 2, 3)),
+        notice(8, struct.pack('<Q', guid)),
+    ]
     assert host.rows(f'SELECT owner_guid FROM game_chat_channel WHERE channel_id = {channel_id}') == [[guid]]
     assert not host.rows(f'SELECT id FROM game_chat_channel_member WHERE character_guid = {peer_guid}')
     peer.send(0x3d, struct.pack('<Q', peer_guid))
