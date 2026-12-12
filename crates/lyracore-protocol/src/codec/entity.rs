@@ -779,6 +779,14 @@ pub fn login_sequence_messages(
             area: Area::try_from(entity.home_zone).unwrap_or(area),
         })),
     ]);
+    if entry == WorldEntry::FreshLogin {
+        // vmangos sends the buttons again after its initial packets, at login only.
+        msgs.push(ServerOpcodeMessage::SMSG_ACTION_BUTTONS(Box::new(
+            SMSG_ACTION_BUTTONS {
+                data: action_buttons,
+            },
+        )));
+    }
     Ok(msgs)
 }
 
