@@ -1506,11 +1506,21 @@ path = "module/tests/totem_summon.rs"
 function = "a_totem_replaces_only_its_owners_element_and_expires_independently"
 rung = "durable_module"
 
+[[tests]]
+path = "module/src/creatures/totem.rs"
+function = "magma_pulses_on_its_amplitude_but_instant_triggers_stay_instant"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/totem_summon.rs"
+function = "a_passive_totem_pulses_and_replacement_starts_a_timed_attack"
+rung = "durable_module"
+
 [[known_gaps]]
-description = "Effects 87 through 90 summon and replace elemental totems. The creature importer still reports totem_spell_id as unsupported, so passive totems cast no party spell and active totems such as Searing Totem fire no attacks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "template_findings"
-evidence = "vmangos d9173eca src/game/Objects/Totem.cpp Totem::SetTypeBySummonSpell and Totem::Summon, src/game/AI/TotemAI.cpp TotemAI::UpdateAI."
+description = "Active totems search on the creature tick using center distance and reject stealth outright. They lack model-edge range and full visibility detection. With multiple attackers the owner's helper picks the lowest guid. Periodic totem spells use the ordinary Aura schedule and depend on support for each child effect."
+path = "module/src/creatures/totem.rs"
+symbol = "victim"
+evidence = "vmangos d9173eca Totem.cpp Totem::Summon and Totem::Update, TotemAI.cpp TotemAI::UpdateAI, GridNotifiers.h NearestAttackableUnitInObjectRangeCheck. World Source creature_template through patch 10 joined to spell_template through build 5875 gives 97 templates with a totem spell, including 8 timed attacks and 38 periodic self triggers."
 
 [[known_gaps]]
 description = "Elemental totems use the ordinary creature floor adjustment and the default visibility radius. Placement omits collision alternatives and the five-yard height correction. Owner loss is checked at most every 500 ms of scheduled summon time. Summons omit the created-by-spell field and spawn and despawn animations."

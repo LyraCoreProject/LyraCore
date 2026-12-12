@@ -575,6 +575,18 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
     area_aura::spread(ctx);
 }
 
+/// Totem::Update runs before timed unsummon, even if the Aura pass has not fired yet.
+pub(crate) fn finish_totem_pulses(ctx: &ReducerContext, guid: u64) {
+    let now = crate::time::now(ctx);
+    let due: Vec<_> = auras_on(ctx, guid)
+        .filter(|a| a.caster_guid == guid && a.eff_kind == A_PERIODIC_SELF_TRIGGER)
+        .filter(|a| owes_last_tick(a) && a.next_tick_micros <= now.to_micros_since_unix_epoch())
+        .collect();
+    if !due.is_empty() {
+        tick_due(ctx, due).apply(ctx);
+    }
+}
+
 /// Ticks each due Aura once, commits the deaths and advances each surviving Aura's cadence.
 #[allow(clippy::too_many_lines)]
 pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {

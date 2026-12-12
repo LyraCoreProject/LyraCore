@@ -115,6 +115,8 @@ pub struct CreatureTemplate {
     pub traits: u32,
     #[default(1.0f32)]
     pub run_speed_rate: f32,
+    #[default(0u32)]
+    pub totem_spell_id: u32,
 }
 
 impl CreatureTemplate {

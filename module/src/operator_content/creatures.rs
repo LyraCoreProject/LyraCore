@@ -58,6 +58,7 @@ macro_rules! creature_fields {
                     spawn_spell_id: kept.spawn_spell_id,
                     traits: kept.traits,
                     run_speed_rate: kept.run_speed_rate,
+                    totem_spell_id: kept.totem_spell_id,
                     $($field: self.$field,)*
                 }
             }

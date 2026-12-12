@@ -182,6 +182,7 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
     };
     let scope_label = scope_label(&tick.scope);
 
+    super::totem::update(ctx, &tick.scope);
     let outcome = crate::creatures::cycle::run(ctx, tick);
 
     log_pass_stats(

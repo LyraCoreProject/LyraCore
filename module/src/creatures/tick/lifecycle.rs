@@ -131,6 +131,7 @@ pub(crate) fn despawn_creature_entity(ctx: &ReducerContext, guid: u64) {
         crate::items::vendor_stock::forget(ctx, guid);
     }
     // Combat and threat end before motion and entity state.
+    crate::creatures::totem::forget(ctx, guid);
     crate::combat::disengage(ctx, guid);
     crate::threat::clear_taunt_lock(ctx, guid);
     crate::combat::clear_lethal_damage_floor(ctx, guid);

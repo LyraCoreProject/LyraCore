@@ -68,31 +68,7 @@ fn a_totem_replaces_only_its_owners_element_and_expires_independently() {
         (EARTH, 1, 50, 600_000),
         (REPLACEMENT, 0, 10, 5_000),
     ] {
-        shard.insert_row(
-            "game_spell",
-            &[
-                ("spell_id", &spell),
-                ("name", &"Elemental totem fixture"),
-                ("duration_ms", &duration),
-                ("max_duration_ms", &duration),
-                ("school_mask", &1),
-                ("gcd_ms", &0),
-            ],
-        );
-        shard.insert_row(
-            "game_spell_effect",
-            &[
-                ("id", &packed_spell_effect_id(spell, 0)),
-                ("spell_id", &spell),
-                ("kind", &E_SUMMON_TOTEM),
-                ("base_points", &health),
-                ("die_sides", &1),
-                ("target", &T_SELF),
-                ("p_0", &TEST_WOLF_ENTRY),
-                ("p_0_kind", &P_ENTRY),
-                ("p_1", &slot),
-            ],
-        );
+        summon_spell(&shard, spell, slot, health, duration);
     }
     cast(&shard, 1, FIRE);
     cast(&shard, 1, EARTH);
@@ -117,4 +93,169 @@ fn a_totem_replaces_only_its_owners_element_and_expires_independently() {
     shard.assert_sql("UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = 2");
     assert!(poll_until(POLL_TIMEOUT, || occupants(&shard, 2).is_empty()));
     assert_removed(&shard, second[0].1);
+}
+
+fn summon_spell(shard: &Standalone, spell: u32, slot: i32, health: i32, duration: u32) {
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &spell),
+            ("name", &"Elemental totem fixture"),
+            ("duration_ms", &duration),
+            ("max_duration_ms", &duration),
+            ("school_mask", &1),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(spell, 0)),
+            ("spell_id", &spell),
+            ("kind", &E_SUMMON_TOTEM),
+            ("base_points", &health),
+            ("die_sides", &1),
+            ("target", &T_SELF),
+            ("p_0", &TEST_WOLF_ENTRY),
+            ("p_0_kind", &P_ENTRY),
+            ("p_1", &slot),
+        ],
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_passive_totem_pulses_and_replacement_starts_a_timed_attack() {
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_STAT, A_PERIODIC_SELF_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_AREA_AURA, E_DAMAGE,
+        E_TRIGGER, T_TARGET_ENEMY,
+    };
+    const SUMMON: u32 = 5_153_411;
+    const PULSE: u32 = SUMMON + 1;
+    const CHILD: u32 = SUMMON + 2;
+    const BOLT: u32 = SUMMON + 3;
+    const PARTY: u32 = SUMMON + 4;
+    let mut shard = Standalone::start("totem-spells");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    shard.assert_call(
+        "debug_spawn_at_feet",
+        &["1", &TEST_WOLF_ENTRY.to_string(), "12"],
+    );
+    let enemy = shard.query_rows(&format!(
+        "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND owner_guid = 0"
+    ))[0]["guid"]
+        .clone();
+    for (id, group, enemy_group) in [(50901, 1, 2), (50902, 2, 1)] {
+        shard.insert_row(
+            "game_faction_template",
+            &[
+                ("id", &id),
+                ("faction", &id),
+                ("faction_group", &group),
+                ("friend_group", &group),
+                ("enemy_group", &enemy_group),
+            ],
+        );
+    }
+    shard.assert_sql(
+        "UPDATE game_world_entity SET level = 37, faction_template = 50901 WHERE guid = 1",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = 50902, health = 5000, max_health = 5000 WHERE guid = {enemy}"
+    ));
+    summon_spell(&shard, SUMMON, 0, 5, 600_000);
+    for (spell, name, kind, period, child, cast_ms, target) in [
+        (PARTY, "Party strength", A_MOD_STAT, 0, 0, 0, T_SELF),
+        (PULSE, "Totem pulse", E_TRIGGER, 500, CHILD, 0, T_SELF),
+        (CHILD, "Pulse marker", A_MOD_STAT, 0, 0, 0, T_SELF),
+        (BOLT, "Totem bolt", E_DAMAGE, 0, 0, 1500, T_TARGET_ENEMY),
+    ] {
+        let flags = if spell == PARTY {
+            CAST_FLAG_AREA_AURA
+        } else {
+            CAST_FLAG_ALWAYS_HIT
+        };
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &name),
+                ("duration_ms", &600_000),
+                ("school_mask", &4),
+                ("gcd_ms", &0),
+                ("cast_time_ms", &cast_ms),
+                ("range_yd", &25),
+                ("is_negative", &(spell == BOLT)),
+                ("cast_flags", &flags),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("kind", &kind),
+                ("base_points", &10),
+                ("die_sides", &1),
+                ("target", &target),
+                ("radius_yd", &20.0),
+                ("period_ms", &period),
+                ("trigger_spell", &child),
+            ],
+        );
+    }
+    let summon = |spell| {
+        shard.assert_sql(&format!(
+            "UPDATE game_creature_template SET totem_spell_id = {spell} WHERE entry = {TEST_WOLF_ENTRY}"
+        ));
+        cast(&shard, 1, SUMMON);
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND owner_guid = 1"
+        ))[0]["guid"]
+            .clone()
+    };
+    let party = summon(PARTY);
+    let copy = format!("SELECT id FROM game_aura WHERE caster_guid = {party} AND target_guid = 1 AND spell_id = {PARTY}");
+    assert!(poll_until(POLL_TIMEOUT, || !shard
+        .query_rows(&copy)
+        .is_empty()));
+    let passive = summon(PULSE);
+    assert!(shard.query_rows(&copy).is_empty());
+    let held = format!("SELECT spell_id FROM game_aura WHERE caster_guid = {passive}");
+    assert_eq!(
+        shard
+            .query_rows(&format!(
+                "{held} AND spell_id = {PULSE} AND eff_kind = {A_PERIODIC_SELF_TRIGGER}"
+            ))
+            .len(),
+        1
+    );
+    assert!(poll_until(POLL_TIMEOUT, || !shard
+        .query_rows(&format!(
+            "{held} AND spell_id = {CHILD} AND target_guid = {passive}"
+        ))
+        .is_empty()));
+    let active = summon(BOLT);
+    assert!(shard.query_rows(&held).is_empty());
+    let pending = format!(
+        "SELECT spell_id FROM game_pending_cast WHERE caster_guid = {active} \
+         AND target_guid = {enemy} AND spell_id = {BOLT}"
+    );
+    assert!(poll_until(POLL_TIMEOUT, || !shard
+        .query_rows(&pending)
+        .is_empty()));
+    assert!(poll_until(POLL_TIMEOUT, || !shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE guid = {enemy} AND health < 5000"
+        ))
+        .is_empty()));
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT target_guid FROM game_melee_attack WHERE attacker_guid = {active}"
+        ))
+        .is_empty());
 }

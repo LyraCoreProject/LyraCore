@@ -744,7 +744,8 @@ fn place_summon_entity(
             crate::pvp::inherit_flag(&owner, &mut entity);
             if let SummonKind::Totem { slot, health } = kind {
                 entity.level = owner.level;
-                entity.traits |= lyracore_shared::constants::creature_traits::SESSILE;
+                use lyracore_shared::constants::creature_traits;
+                entity.traits |= creature_traits::SESSILE | creature_traits::NO_MELEE;
                 if health != 0 {
                     entity.health = health;
                     entity.max_health = health;
@@ -1037,6 +1038,9 @@ fn apply_summon_expiry(ctx: &ReducerContext, expiry: CreatureAiSummonExpiry) {
             .map(|remaining_ms| (expiry.despawn, remaining_ms))
     };
     let Some((despawn, remaining_ms)) = fate else {
+        if totem {
+            crate::spell::scheduler::finish_totem_pulses(ctx, creature.guid);
+        }
         despawn_temporary_summon(ctx, expiry.creature_guid);
         return;
     };
