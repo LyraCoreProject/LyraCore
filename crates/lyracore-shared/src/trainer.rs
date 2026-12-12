@@ -200,20 +200,8 @@ pub fn is_combat_skill_line(line: u32) -> bool {
     COMBAT_SKILL_LINES.contains(&line)
 }
 
-pub fn offering_known(
-    skill_line: u32,
-    offered_cap: u32,
-    stored_cap: Option<u32>,
-    knows_spell: bool,
-) -> bool {
-    if skill_line == 0 {
-        knows_spell
-    } else if is_combat_skill_line(skill_line) {
-        stored_cap.is_some()
-    } else {
-        stored_cap.is_some_and(|cap| cap >= offered_cap)
-    }
-}
+/// Source SPELL_EFFECT_SKILL. Scripted effects retain this in p1 and the skill line in p0.
+pub const SPELL_EFFECT_SKILL: i32 = 118;
 
 pub const MAX_PRIMARY_PROFESSIONS: u32 = 2;
 pub const APPRENTICE_SKILL_CAP: u32 = 75;
@@ -414,19 +402,6 @@ mod rule_tests {
             trigger_spell: 639,
         };
         assert_eq!(first_learn_target(1873, [scripted]), 1873);
-    }
-
-    #[test]
-    fn weapon_proficiency_uses_row_presence_while_riding_and_professions_use_tiers() {
-        assert!(offering_known(173, 300, Some(1), false));
-        assert!(!offering_known(173, 0, None, true));
-        for line in [185, 762] {
-            assert!(offering_known(line, 75, Some(75), false));
-            assert!(!offering_known(line, 150, Some(75), false));
-            assert!(!offering_known(line, 75, None, true));
-        }
-        assert!(offering_known(0, 0, None, true));
-        assert!(!offering_known(0, 0, Some(300), false));
     }
 
     #[test]
