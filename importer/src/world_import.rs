@@ -1823,12 +1823,14 @@ struct GoMeta {
 }
 
 /// Sparse use settings kept separate from the client query fields.
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Default, PartialEq)]
 struct GoScriptStart {
     event_id: u32,
     quest_id: u32,
     chest_level: u32,
     allow_mounted: bool,
+    script_name: String,
+    linked_trap: u32,
 }
 
 // vmangos GameObjectInfo summoningRitual: data0, data1, data2, data3 and data6.
@@ -2060,6 +2062,12 @@ fn collect_gameobject_spawns(
                 Ok(u32::try_from(row.number::<i64>(column)?).unwrap_or(0))
             };
             let script_start = GoScriptStart {
+                script_name: row.text("script_name")?.trim().to_owned(),
+                linked_trap: if stored_type == GO_CHEST {
+                    positive("data7")?
+                } else {
+                    0
+                },
                 event_id: match stored_type {
                     GO_CAMERA | GO_GOOBER => positive(got::DATA2)?,
                     GO_CHEST => positive(got::DATA6)?,
@@ -2304,7 +2312,9 @@ fn gameobject_template_rows(
                     .with("event_id", meta.script_start.event_id)
                     .with("quest_id", meta.script_start.quest_id)
                     .with("chest_level", meta.script_start.chest_level)
-                    .with("allow_mounted", meta.script_start.allow_mounted),
+                    .with("allow_mounted", meta.script_start.allow_mounted)
+                    .with("script_name", meta.script_start.script_name.as_str())
+                    .with("linked_trap", meta.script_start.linked_trap),
             );
         }
     }
@@ -2695,6 +2705,7 @@ fn vmangos_creature_entries(
         }
     }
     entries.extend([416, 1860, 1863, 5676, 5677, 12861]);
+    entries.extend([10441, 10461, 10536, 11876]); // Supply Crates and Hand of Iruxos
     eventai::vmangos::include_required_templates(dump, &mut entries)?;
     Ok(entries)
 }
@@ -2999,7 +3010,18 @@ fn gameobject_findings(dump: &impl TableRows, args: &WorldImportArgs) -> Result<
         let entry = row.number::<u64>("entry")?;
         add("gameobjects.fishinghole", row.number::<u32>("type")? == 25);
         add("gameobjects.gather-loot", gather_node(entry).is_some());
-        add("gameobjects.script", !row.text("script_name")?.is_empty());
+        add(
+            "gameobjects.script",
+            !matches!(
+                row.text("script_name")?.trim(),
+                "" | "go_warpwood_pod"
+                    | "go_supply_crate"
+                    | "go_hand_of_iruxos_crystal"
+                    | "go_field_repair_bot_74A"
+                    | "go_table_theka"
+                    | "go_silithyste"
+            ),
+        );
     }
     let findings = counts.into_iter().map(|(code, occurrences)| serde_json::json!({"code":code,"classification":"unsupported","occurrences":occurrences})).collect::<Vec<_>>();
     Ok(

@@ -420,12 +420,11 @@ impl Stage {
         );
     }
 
-    /// Applies a self-cast Aura that prevents fleeing, as Judgement of Justice does to its target.
-    fn prevent_fleeing(&self) {
+    fn define_flag_aura(&self, spell: u32) {
         self.shard.insert_row(
             "game_spell",
             &[
-                ("spell_id", &PREVENT_FLEEING_SELF),
+                ("spell_id", &spell),
                 ("name", &"Loot fixture prevent fleeing"),
                 ("school_mask", &2u8),
                 ("range_yd", &30),
@@ -436,8 +435,8 @@ impl Stage {
         self.shard.insert_row(
             "game_spell_effect",
             &[
-                ("id", &packed_spell_effect_id(PREVENT_FLEEING_SELF, 0)),
-                ("spell_id", &PREVENT_FLEEING_SELF),
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
                 ("effect_index", &0u8),
                 ("kind", &A_FLAG),
                 ("target", &T_SELF),
@@ -445,6 +444,11 @@ impl Stage {
                 ("p_1", &AURA_PREVENTS_FLEEING),
             ],
         );
+    }
+
+    /// Applies a self-cast Aura that prevents fleeing, as Judgement of Justice does to its target.
+    fn prevent_fleeing(&self) {
+        self.define_flag_aura(PREVENT_FLEEING_SELF);
         self.shard.assert_call(
             "debug_force_cast",
             &[
@@ -1099,6 +1103,102 @@ fn a_stack_cannot_be_gift_wrapped() {
 
     assert_eq!(stage.entry_of(jerky), FIXTURE_JERKY.to_string());
     assert_eq!(stage.held(WRAPPING_PAPER), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_silithyst_carrier_leaves_the_next_mound_untouched() {
+    let mut stage = stage("item-loot-silithyst");
+    stage.define_flag_aura(29519);
+    let mound = stage.spawn_chest(181597, &[]);
+    stage
+        .shard
+        .assert_sql("UPDATE game_gameobject_template SET type_id = 10 WHERE entry = 181597");
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &181597), ("script_name", &"go_silithyste")],
+    );
+    let object = format!("SELECT guid FROM game_gameobject WHERE guid = {mound}");
+    let aura = format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = 29519",
+        stage.character
+    );
+    stage.use_chest(mound);
+    assert!(stage.shard.query_rows(&object).is_empty());
+    let applied = stage.shard.query_rows(&aura);
+    assert_eq!(applied.len(), 1);
+    stage.shard.assert_call(
+        "debug_spawn_gameobject_at_feet",
+        &[&stage.character.to_string(), "181597", "0"],
+    );
+    stage.use_chest(mound);
+    assert_eq!(stage.shard.query_rows(&object).len(), 1);
+    assert_eq!(stage.shard.query_rows(&aura), applied);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_warpwood_pod_casts_its_trap_instead_of_rolling_chest_loot() {
+    let mut stage = stage("item-loot-warpwood");
+    stage.define_flag_aura(PREVENT_FLEEING_SELF);
+    let pod = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[
+            ("entry", &RESPAWNING_CHEST),
+            ("script_name", &"go_warpwood_pod"),
+            ("linked_trap", &123),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_gameobject_trap",
+        &[("entry", &123), ("spell_id", &PREVENT_FLEEING_SELF)],
+    );
+    let packets = stage.use_chest(pod);
+    assert!(!packets
+        .iter()
+        .any(|(opcode, _)| *opcode == SMSG_LOOT_RESPONSE));
+    assert_eq!(stage.loot_rows(pod), 0);
+    assert!(stage.despawned(pod));
+    assert_eq!(stage.shard.query_rows(&format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}", stage.character
+    )).len(), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_tablet_of_theka_always_shows_its_text_and_credits_an_active_quest_once() {
+    let mut stage = stage("item-loot-theka");
+    let tablet = stage.spawn_chest(COIN_CHEST, &[]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 2 WHERE entry = {COIN_CHEST}"
+    ));
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &COIN_CHEST), ("script_name", &"go_table_theka")],
+    );
+    let mut menu = tablet.to_le_bytes().to_vec();
+    menu.extend(1653u32.to_le_bytes());
+    menu.extend([0; 8]);
+    let reply = (0x17d, menu);
+    let credits = format!("SELECT id FROM game_character_quest_event_credit WHERE character_guid = {} AND quest_entry = 2936", stage.character);
+    assert!(stage.use_chest(tablet).contains(&reply));
+    assert!(stage.shard.query_rows(&credits).is_empty());
+    stage.shard.insert_row(
+        "game_quest_template",
+        &[("entry", &2936), ("quest_level", &1), ("title", &"Theka")],
+    );
+    stage.shard.insert_row(
+        "game_quest_event_requirement",
+        &[("id", &2936), ("quest_entry", &2936)],
+    );
+    stage
+        .shard
+        .assert_call("debug_grant_quest", &[&stage.character.to_string(), "2936"]);
+    for _ in 0..2 {
+        assert!(stage.use_chest(tablet).contains(&reply));
+        assert_eq!(stage.shard.query_rows(&credits).len(), 1);
+    }
 }
 
 #[test]
