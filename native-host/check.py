@@ -1249,24 +1249,22 @@ def check_trade(host):
         assert not host.rows('SELECT id FROM game_trade_slot')
 
     def offers(owner, partner, gold, slot=None, entry=0, stack=0, enchantment=0, random_property=0):
-        for world, partner_flag in [(owner, 0), (partner, 1)]:
-            packets = world.collect()
-            bodies = [body for opcode, body in packets if opcode == 0x121]
-            assert len(bodies) == 1, trading(packets)
-            body = bodies[0]
-            assert len(body) == 444
-            assert struct.unpack_from('<BIIII', body) == (partner_flag, 7, 7, gold, 0)
-            if slot is not None:
-                item = body[17 + slot * 61:17 + (slot + 1) * 61]
-                assert struct.unpack_from('<I', item, 1)[0] == entry
-                assert struct.unpack_from('<I', item, 9)[0] == stack
-                assert struct.unpack_from('<I', item, 25)[0] == enchantment
-                assert struct.unpack_from('<I', item, 45)[0] == random_property
-            if partner_flag == 0:
-                owner_packets = packets
-        return owner_packets
+        owner_packets = trading(owner.collect())
+        assert owner_packets == [status(7)], owner_packets
+        packets = trading(partner.collect())
+        assert len(packets) == 3 and packets[:2] == [status(7), status(7)] and packets[2][0] == 0x121, packets
+        body = packets[2][1]
+        assert len(body) == 444
+        assert struct.unpack_from('<BIIII', body) == (1, 7, 7, gold, 0)
+        if slot is not None:
+            item = body[17 + slot * 61:17 + (slot + 1) * 61]
+            assert struct.unpack_from('<I', item, 1)[0] == entry
+            assert struct.unpack_from('<I', item, 9)[0] == stack
+            assert struct.unpack_from('<I', item, 25)[0] == enchantment
+            assert struct.unpack_from('<I', item, 45)[0] == random_property
 
     def accept_first():
+        host.sql('UPDATE game_trade_session SET initiator_accept_after = 0, target_accept_after = 0')
         first.send(0x11a, bytes(4))
         assert not trading(first.collect())
         assert status(4) in second.collect()
@@ -1295,26 +1293,31 @@ def check_trade(host):
     propose()
     cancel()
 
-    for target in [0, first_guid]:
+    for target, result in [(0, 6), (first_guid, 0)]:
         first.send(0x116, struct.pack('<Q', target))
         packets = first.collect()
-        assert status(6) in packets, trading(packets)
+        assert status(result) in packets, trading(packets)
     second.send(0x6c, b'Traderone\0')
     second.collect()
-    first.send(0x116, struct.pack('<Q', second_guid))
+    propose()
+    second.send(0x119)
     assert status(14) in first.collect()
+    assert status(14) in second.collect()
     second.send(0x6d, struct.pack('<Q', first_guid))
     second.collect()
     for opcode, result in [(0x118, 0), (0x119, 14)]:
         propose()
-        first.send(0x117)
-        assert not trading(first.collect())
-        assert host.rows('SELECT open FROM game_trade_session') == [[False]]
+        first.send(0x116, struct.pack('<Q', second_guid))
+        assert not trading(first.collect()) and not trading(second.collect())
+        for sender in [first, second]:
+            sender.send(0x117)
+            assert trading(first.collect()) == [status(2)]
+            assert trading(second.collect()) == [status(2)]
         second.send(opcode)
         assert trading(second.collect()) == [status(result)]
         assert trading(first.collect()) == [status(result)]
         assert not host.rows('SELECT id FROM game_trade_session')
-    host.call('debug_teleport', [second_guid, 0, 1011, 1000, 0, 0])
+    host.call('debug_teleport', [second_guid, 0, 1012, 1000, 0, 0])
     second.collect()
     first.collect()
     first.send(0x116, struct.pack('<Q', second_guid))
@@ -1374,14 +1377,14 @@ def check_trade(host):
     first.collect()
     accept_first()
     second.send(0x11f, struct.pack('<I', 25))
-    assert status(7) in offers(second, first, 25, 0, 5090052, 5)
+    offers(second, first, 25, 0, 5090052, 5)
     assert host.rows('SELECT initiator_accepted, target_accepted FROM game_trade_session') == [[False, False]]
     first.send(0x11b)
     assert not trading(first.collect())
     assert status(7) in second.collect()
     accept_first()
     second.send(0x11e, bytes([0]))
-    assert status(7) in offers(second, first, 25, 0)
+    offers(second, first, 25, 0)
     second.send(0x11d, bytes([0, 255, food_slot]))
     offers(second, first, 25, 0, 5090052, 5)
     first.send(0x11f, struct.pack('<I', 50))
@@ -1407,7 +1410,7 @@ def check_trade(host):
         host.sql('UPDATE game_item_template SET entry = 5090050 WHERE entry = 4000000050')
     second.send(0x11a, bytes(4))
     second_done, first_done = second.collect(), first.collect()
-    assert status(8) in second_done and status(8) in first_done
+    assert trading(second_done) == [status(8)] and trading(first_done) == [status(4), status(8)]
     assert weapon in destroys(first_done) and food in destroys(second_done)
     new_weapon, enchantment, random_property, durability = host.rows(f'SELECT guid, enchant_id, random_property_id, durability FROM game_item_instance WHERE owner_guid = {second_guid} AND entry = 5090050')[0]
     new_food, food_slot = host.rows(f'SELECT guid, slot FROM game_item_instance WHERE owner_guid = {first_guid} AND entry = 5090052')[0]
@@ -1421,12 +1424,17 @@ def check_trade(host):
 
     begin()
     first.send(0x11f, struct.pack('<I', 976))
-    offers(first, second, 976)
+    assert not trading(first.collect()) and not trading(second.collect())
+    assert host.rows('SELECT initiator_gold FROM game_trade_session') == [[0]]
+    first.send(0x11f, struct.pack('<I', 975))
+    offers(first, second, 975)
     accept_first()
+    host.call('debug_set_money', [first_guid, 974])
     second.send(0x11a, bytes(4))
-    assert (0x120, struct.pack('<IIBI', 12, 0x1d, 1, 0)) in second.collect()
+    assert trading(second.collect()) == [status(7)]
     assert (0x120, struct.pack('<IIBI', 12, 0x1d, 0, 0)) in first.collect()
-    assert not host.rows('SELECT id FROM game_trade_session')
+    assert host.rows('SELECT initiator_accepted, target_accepted FROM game_trade_session') == [[False, True]]
+    cancel()
     occupied = len(host.rows(f'SELECT guid FROM game_item_instance WHERE owner_guid = {second_guid} AND slot >= 23 AND slot <= 38'))
     for _ in range(16 - occupied):
         host.call('debug_grant_item', [second_guid, 5090050, 1])
@@ -1440,17 +1448,18 @@ def check_trade(host):
     assert (0x120, struct.pack('<IIBI', 12, 0x32, 0, 0)) in second.collect()
     assert (0x120, struct.pack('<IIBI', 12, 0x32, 1, 0)) in first.collect()
     assert host.rows(f'SELECT owner_guid, stack_count FROM game_item_instance WHERE guid = {new_food}') == [[first_guid, 5]]
-    assert not host.rows('SELECT id FROM game_trade_session')
+    assert host.rows('SELECT initiator_accepted, target_accepted FROM game_trade_session') == [[False, False]]
+    assert host.rows('SELECT item_guid FROM game_trade_slot') == [[new_food]]
+    cancel()
 
     begin()
-    host.call('debug_teleport', [second_guid, 0, 1011, 1000, 0, 0])
+    host.call('debug_teleport', [second_guid, 0, 1012, 1000, 0, 0])
     assert not trading(second.collect())
     first.collect()
-    accept_first()
-    second.send(0x11a, bytes(4))
-    assert status(10) in second.collect()
-    assert status(7) in first.collect()
-    assert host.rows('SELECT initiator_accepted, target_accepted FROM game_trade_session') == [[False, False]]
+    first.send(0x11a, bytes(4))
+    assert trading(first.collect()) == [status(10)]
+    assert not trading(second.collect())
+    assert host.rows('SELECT initiator_accepted, target_accepted FROM game_trade_session') == [[True, False]]
     cancel()
     host.call('debug_teleport', [second_guid, 0, 1001, 1000, 0, 0])
     second.collect()

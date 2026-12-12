@@ -634,6 +634,7 @@ fn trade_and_mail_keep_effects_with_equipment_and_not_with_carried_items() {
     move_item(&mut connection, 10, 23);
     assert_effect(&shard, guid, 0);
     shard.assert_call("gw_set_trade_item", &[&actor(guid), "0", "23"]);
+    advance(&shard, 1000);
     shard.assert_call("gw_accept_trade", &[&actor(guid)]);
     shard.assert_call("gw_accept_trade", &[&actor(other)]);
     assert_effect(&shard, guid, 0);

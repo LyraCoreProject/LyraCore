@@ -59,6 +59,7 @@ fn inventory_changes_preserve_accepted_trade_items() {
     shard.assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
     shard.assert_call("gw_set_trade_item", &[ACTOR, "1", "26"]);
     shard.assert_call("gw_set_trade_gold", &[&buyer, "100"]);
+    support::expire_trade_delay(&shard);
     shard.assert_call("gw_accept_trade", &[&buyer]);
     let items = shard.query_rows("SELECT * FROM game_item_instance");
     let session = shard.query_rows("SELECT * FROM game_trade_session");
@@ -176,6 +177,7 @@ fn inventory_changes_preserve_accepted_trade_items() {
         );
     }
     shard.assert_call("debug_grant_item", &["1", &FIXTURE_REINS.to_string(), "1"]);
+    support::expire_trade_delay(&shard);
     shard.assert_call("gw_accept_trade", &[&buyer]);
     insert_craft_effect(&shard, 20360685, 1, 5090999);
     let before_failed_product = shard.query_rows("SELECT * FROM game_item_instance");

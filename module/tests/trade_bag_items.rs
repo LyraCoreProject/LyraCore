@@ -162,6 +162,7 @@ impl Fixture {
     }
 
     fn accept_both(&self) {
+        support::expire_trade_delay(&self.shard);
         self.shard.assert_call("gw_accept_trade", &[ACTOR]);
         self.shard.assert_call("gw_accept_trade", &[&self.partner]);
     }
@@ -252,7 +253,7 @@ fn busy_and_ignore_cancel_pending_and_open_trades_for_both_characters() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_item_from_a_bag_is_offered_shown_to_both_and_moves_to_the_partner() {
+fn an_item_from_a_bag_is_shown_to_the_partner_and_moves_to_them() {
     let f = fixture("trade-bag-item");
     f.equip_bag();
     f.grant_at(FIXTURE_JERKY, 5, BAG_SLOT, false);
@@ -268,11 +269,9 @@ fn an_item_from_a_bag_is_offered_shown_to_both_and_moves_to_the_partner() {
     let rows = f.offered_rows();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["item_guid"], item);
-    for (recipient, kind) in [
-        ("1", event_kind::OFFER_SELF),
-        (f.other.as_str(), event_kind::OFFER_PARTNER),
-    ] {
-        let offer = f.last_offer(recipient, kind);
+    assert!(f.events("1", event_kind::OFFER_SELF).is_empty());
+    {
+        let offer = f.last_offer(&f.other, event_kind::OFFER_PARTNER);
         assert_eq!(offer.len(), 1);
         assert_eq!(
             (offer[0].trade_slot, offer[0].entry, offer[0].stack_count),
@@ -280,8 +279,7 @@ fn an_item_from_a_bag_is_offered_shown_to_both_and_moves_to_the_partner() {
         );
     }
 
-    f.shard.assert_call("gw_accept_trade", &[ACTOR]);
-    f.shard.assert_call("gw_accept_trade", &[&f.partner]);
+    f.accept_both();
 
     assert!(f
         .shard
@@ -326,17 +324,14 @@ fn a_soulbound_item_goes_in_the_will_not_be_traded_slot_only_and_stays_with_its_
         ),
         ("6", item.as_str())
     );
-    for (recipient, kind) in [
-        ("1", event_kind::OFFER_SELF),
-        (f.other.as_str(), event_kind::OFFER_PARTNER),
-    ] {
-        let offer = f.last_offer(recipient, kind);
+    assert!(f.events("1", event_kind::OFFER_SELF).is_empty());
+    {
+        let offer = f.last_offer(&f.other, event_kind::OFFER_PARTNER);
         assert_eq!(offer.len(), 1);
         assert_eq!((offer[0].trade_slot, offer[0].entry), (6, FIXTURE_REINS));
     }
 
-    f.shard.assert_call("gw_accept_trade", &[ACTOR]);
-    f.shard.assert_call("gw_accept_trade", &[&f.partner]);
+    f.accept_both();
 
     let owned = f.shard.query_rows(&format!(
         "SELECT guid, owner_guid, slot FROM game_item_instance WHERE entry = {FIXTURE_REINS}"
@@ -433,6 +428,7 @@ fn an_equipped_item_that_cannot_be_unequipped_is_refused_at_accept_and_when_offe
     f.open_trade();
     f.shard.assert_call("gw_set_trade_item", &[ACTOR, "0", "4"]);
     assert_eq!(f.offered_rows().len(), 1);
+    support::expire_trade_delay(&f.shard);
     f.shard.assert_call("gw_accept_trade", &[&f.partner]);
     f.enter_combat();
 
@@ -558,6 +554,12 @@ fn a_partners_free_quiver_slots_are_no_room_for_an_offered_blade() {
         .assert_call("gw_set_trade_item", &[ACTOR, "0", "23"]);
     f.accept_both();
 
+    assert_eq!(f.offered_rows().len(), 1);
+    let session = f
+        .shard
+        .query_rows("SELECT initiator_accepted, target_accepted FROM game_trade_session");
+    assert_eq!(session[0]["initiator_accepted"], "false");
+    assert_eq!(session[0]["target_accepted"], "false");
     assert_eq!(f.events(&f.other, event_kind::INV_FULL_SELF).len(), 1);
     assert_eq!(f.events("1", event_kind::INV_FULL_PARTNER).len(), 1);
     assert_eq!(
@@ -565,5 +567,88 @@ fn a_partners_free_quiver_slots_are_no_room_for_an_offered_blade() {
             .query_rows("SELECT guid FROM game_item_instance WHERE owner_guid = 1")
             .len(),
         1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn offer_edits_delay_both_accepts_until_the_next_clock_second() {
+    let f = fixture("trade-offer-delay");
+    f.shard.assert_call(
+        "debug_start_virtual_clock",
+        &[&(VIRTUAL_START_MICROS + 999_999).to_string()],
+    );
+    f.shard.assert_call("debug_set_money", &["1", "100"]);
+    f.open_trade();
+    let accepted = || {
+        let rows = f
+            .shard
+            .query_rows("SELECT initiator_accepted, target_accepted FROM game_trade_session");
+        (
+            rows[0]["initiator_accepted"] == "true",
+            rows[0]["target_accepted"] == "true",
+        )
+    };
+    f.shard.assert_call("gw_set_trade_gold", &[ACTOR, "100"]);
+    assert_eq!(f.events("1", event_kind::BACK_TO_TRADE).len(), 1);
+    assert_eq!(f.events(&f.other, event_kind::BACK_TO_TRADE).len(), 2);
+    for actor in [ACTOR, f.partner.as_str()] {
+        f.shard.assert_call("gw_accept_trade", &[actor]);
+    }
+    assert_eq!(accepted(), (false, false));
+    assert_eq!(f.events("1", event_kind::BACK_TO_TRADE).len(), 2);
+    assert_eq!(f.events(&f.other, event_kind::BACK_TO_TRADE).len(), 3);
+    f.shard.assert_call("debug_advance_virtual_clock", &["1"]);
+    f.shard.assert_call("gw_accept_trade", &[&f.partner]);
+    assert_eq!(accepted(), (false, true));
+    f.shard.assert_call("gw_set_trade_gold", &[ACTOR, "101"]);
+    f.shard.assert_call("gw_clear_trade_item", &[ACTOR, "7"]);
+    assert_eq!(accepted(), (false, true));
+    f.shard.assert_call("gw_set_trade_gold", &[ACTOR, "100"]);
+    assert_eq!(accepted(), (false, false));
+    f.shard.assert_call("gw_accept_trade", &[ACTOR]);
+    assert_eq!(accepted(), (false, false));
+    f.shard.assert_call("debug_advance_roll_batch", &["20"]);
+    f.shard.assert_call("gw_accept_trade", &[&f.partner]);
+    assert_eq!(accepted(), (false, true));
+    f.shard.assert_call("gw_clear_trade_item", &[ACTOR, "6"]);
+    assert_eq!(accepted(), (false, false));
+    assert_eq!(f.events(&f.other, event_kind::OFFER_PARTNER).len(), 1);
+    assert_eq!(f.events(&f.other, event_kind::BACK_TO_TRADE).len(), 5);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn each_accept_checks_both_purses_and_a_short_offer_can_be_retried() {
+    let f = fixture("trade-purse-retry");
+    f.shard.assert_call("debug_set_money", &["1", "1"]);
+    f.shard
+        .assert_call("debug_set_money", &[&f.other, "2147483646"]);
+    f.open_trade();
+    f.shard.assert_call("gw_set_trade_gold", &[ACTOR, "1"]);
+    support::expire_trade_delay(&f.shard);
+    f.shard.assert_call("gw_accept_trade", &[ACTOR]);
+    assert_eq!(f.events("1", event_kind::TRADE_CANCELED).len(), 1);
+    assert!(f.events(&f.other, event_kind::TRADE_ACCEPT).is_empty());
+    f.shard.assert_call("debug_set_money", &[&f.other, "0"]);
+    f.shard.assert_call("debug_set_money", &["1", "0"]);
+    f.shard.assert_call("gw_accept_trade", &[&f.partner]);
+    assert_eq!(f.events("1", event_kind::GOLD_FAIL_SELF).len(), 1);
+    let rows = f.shard.query_rows(
+        "SELECT initiator_accepted, target_accepted, initiator_gold FROM game_trade_session",
+    );
+    assert_eq!(rows[0]["initiator_accepted"], "false");
+    assert_eq!(rows[0]["target_accepted"], "true");
+    assert_eq!(rows[0]["initiator_gold"], "1");
+    f.shard.assert_call("debug_set_money", &["1", "1"]);
+    support::expire_trade_delay(&f.shard);
+    f.shard.assert_call("gw_accept_trade", &[ACTOR]);
+    assert_eq!(f.events(&f.other, event_kind::TRADE_COMPLETE).len(), 1);
+    assert_eq!(
+        f.shard.query_rows(&format!(
+            "SELECT money FROM game_world_entity WHERE guid = {}",
+            f.other
+        ))[0]["money"],
+        "1"
     );
 }
