@@ -284,6 +284,24 @@ fn update_phase_timer<W: EventAiWorld>(
     world.put_eventai_rule_state(guid, rule.source_rule_id, state);
 }
 
+pub(super) fn script_predicate_holds<W: EventAiWorld>(
+    world: &W,
+    creature_guid: u64,
+    target: Option<u64>,
+    predicate: EventPredicate,
+) -> bool {
+    match predicate {
+        EventPredicate::Always => true,
+        EventPredicate::Condition(id) => world.eventai_condition_holds(creature_guid, target, id),
+        EventPredicate::Map(_)
+        | EventPredicate::GameEventRunning(_)
+        | EventPredicate::GameEventNotRunning(_) => {
+            world.eventai_matches_predicate(creature_guid, predicate)
+        }
+        _ => target.is_some_and(|guid| world.eventai_matches_predicate(guid, predicate)),
+    }
+}
+
 fn evaluate_rule<W: EventAiWorld>(
     world: &mut W,
     context: &EventContext,
@@ -354,37 +372,33 @@ fn evaluate_rule<W: EventAiWorld>(
         if policy.not_casting && world.eventai_is_casting(context.creature_guid) {
             return;
         }
-        let predicate_subject = match policy.predicate {
-            EventPredicate::Map(_)
-            | EventPredicate::GameEventRunning(_)
-            | EventPredicate::GameEventNotRunning(_) => Some(context.creature_guid),
-            _ => context.invoker_guid.or(context.current_target_guid),
-        };
-        let held = match policy.predicate {
-            EventPredicate::Always => true,
-            EventPredicate::Condition(id) => world.eventai_condition_holds(
+        // Sight has no invoker until the scan tests each candidate.
+        if context.kind != super::EventKind::OutOfCombatSight
+            && !script_predicate_holds(
+                world,
                 context.creature_guid,
                 context.invoker_guid.or(context.current_target_guid),
-                id,
-            ),
-            predicate => predicate_subject
-                .is_some_and(|guid| world.eventai_matches_predicate(guid, predicate)),
-        };
-        if !held {
+                policy.predicate,
+            )
+        {
             return;
         }
     }
 
-    if super::combat::condition(world, context, rule, 0).is_none() {
+    let Some(eligible) = super::combat::condition(world, context, rule, 0) else {
         return;
-    }
+    };
     let (seed, branch) = state.filter(|state| state.invocation_started).map_or_else(
         || fresh_invocation(world, context, rule),
         |state| (state.invocation_seed, state.invocation_branch),
     );
     let linked_choice = invocation_choice(seed, branch, 1);
-    let context = super::combat::condition(world, context, rule, linked_choice)
-        .expect("a linked choice cannot remove the last eligible condition candidate");
+    let context = if context.kind == super::EventKind::OutOfCombatSight {
+        eligible
+    } else {
+        super::combat::condition(world, context, rule, linked_choice)
+            .expect("a linked choice cannot remove the last eligible condition candidate")
+    };
 
     let open_state = RuleState {
         next_eligible_ms: state.map_or(0, |state| state.next_eligible_ms),

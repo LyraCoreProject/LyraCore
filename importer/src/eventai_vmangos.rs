@@ -1131,6 +1131,7 @@ impl Event {
             7 => "evade".into(),
             8 if b != 0 => format!("spell-hit:{a}:{b}"),
             9 if a <= b => format!("range:{a}:{b}"),
+            10 if a == 0 => format!("ooc-los:any:{b}"),
             10 if matches!(a, 1 | 2) => format!("ooc-los:{}:{b}:0:always", a - 1),
             11 => "spawn:always".into(),
             12 => percentage("target-health")?,
@@ -1573,6 +1574,26 @@ mod tests {
         );
         event.params[0] = 193;
         assert!(event.compile().is_err());
+    }
+
+    #[test]
+    fn sight_reactions_keep_the_repeat_window_and_reject_unknown_values() {
+        let mut event = event([10, 11, 0]);
+        event.kind = 10;
+        event.flags = 3;
+        for (reaction, expected) in [
+            (0, "ooc-los:any:50"),
+            (1, "ooc-los:0:50:0:always"),
+            (2, "ooc-los:1:50:0:always"),
+        ] {
+            event.params = [reaction, 50, 10_000, 90_000];
+            assert_eq!(
+                event.compile().unwrap(),
+                (expected.to_string(), "repeat:10000:90000".to_string())
+            );
+        }
+        event.params[0] = 3;
+        assert_eq!(event.compile().unwrap_err(), "event:10:parameters");
     }
 
     #[test]
