@@ -46,6 +46,9 @@ pub enum ConditionKind {
     Alive,
     ObjectSpawned,
     ObjectLootState,
+    MapEventData,
+    MapEventActive,
+    MapEventTargets,
     ObjectFits,
     ObjectState,
     PvpRank,
@@ -88,6 +91,8 @@ const CODES: &[(i32, ConditionKind)] = &[
     (29, ConditionKind::SkillBelow),
     (30, ConditionKind::ReputationRankMax),
     (33, ConditionKind::MapId),
+    (35, ConditionKind::MapEventData),
+    (36, ConditionKind::MapEventActive),
     (37, ConditionKind::LineOfSight),
     (38, ConditionKind::DistanceToTarget),
     (39, ConditionKind::IsMoving),
@@ -97,6 +102,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (43, ConditionKind::InCombat),
     (45, ConditionKind::InGroup),
     (46, ConditionKind::Alive),
+    (47, ConditionKind::MapEventTargets),
     (48, ConditionKind::ObjectSpawned),
     (49, ConditionKind::ObjectLootState),
     (50, ConditionKind::ObjectFits),
@@ -184,7 +190,11 @@ impl ConditionKind {
             Self::SourceEntry | Self::SpawnGuid => Needs::Source(Object),
             Self::LineOfSight | Self::DistanceToTarget => Needs::Both,
             Self::AreaId => Needs::Either,
-            Self::MapId | Self::ObjectFits => Needs::Map,
+            Self::MapId
+            | Self::ObjectFits
+            | Self::MapEventData
+            | Self::MapEventActive
+            | Self::MapEventTargets => Needs::Map,
             Self::ObjectSpawned | Self::ObjectState | Self::ObjectLootState => {
                 Needs::Target(ObjectClass::GameObject)
             }
@@ -308,6 +318,21 @@ pub trait ConditionFacts {
     fn subject(&mut self, who: Subject) -> Option<SubjectFacts>;
     /// The map the check runs on, else the source's, else the target's.
     fn map_id(&mut self) -> Option<u32>;
+    fn map_event_active(&mut self, _source: Subject, _event: u32) -> Option<bool> {
+        None
+    }
+    fn map_event_data(&mut self, _source: Subject, _event: u32, _index: u32) -> Option<u32> {
+        None
+    }
+    fn map_event_targets(&mut self, _source: Subject, _event: u32) -> Option<Vec<u64>> {
+        None
+    }
+    fn with_event_target(&mut self, _source: Subject, _guid: u64) -> Option<Box<Self>>
+    where
+        Self: Sized,
+    {
+        None
+    }
     fn object_spawned(&mut self, _who: Subject) -> Option<bool> {
         None
     }
@@ -561,6 +586,16 @@ where
         Ok(result.is_some_and(|met| met ^ (row.flags & flag::REVERSE_RESULT != 0)))
     }
 
+    // Preserve the reference stack and visit budget. The new facts already apply the parent's swap.
+    fn nested(&mut self, id: u32, mut nested: Box<F>) -> Result<bool, Unavailable> {
+        std::mem::swap(self.facts.as_deref_mut().unwrap(), nested.as_mut());
+        let swapped = std::mem::take(&mut self.swapped);
+        let result = self.reference(id);
+        self.swapped = swapped;
+        std::mem::swap(self.facts.as_deref_mut().unwrap(), nested.as_mut());
+        result
+    }
+
     /// `Ok(None)` when the check lacks a subject the kind needs.
     fn swapped_row(&mut self, row: Condition) -> Result<Option<bool>, Unavailable> {
         let [a, b, c, d] = row.values;
@@ -582,7 +617,7 @@ where
                 }
                 return Ok(Some(result));
             }
-            ConditionKind::ObjectFits => {
+            ConditionKind::ObjectFits | ConditionKind::MapEventTargets => {
                 let Some(facts) = self.facts.as_deref_mut() else {
                     return self.reference(b).map(Some);
                 };
@@ -594,16 +629,27 @@ where
                 if facts.map_id().is_none() {
                     return Ok(None);
                 }
-                let Some(mut nested) = facts.with_object(source, a)? else {
-                    return Ok(Some(false));
-                };
-                // Reuse the reference stack and visit budget, but apply the parent's swap only once.
-                std::mem::swap(facts, nested.as_mut());
-                let swapped = std::mem::take(&mut self.swapped);
-                let result = self.reference(b);
-                self.swapped = swapped;
-                std::mem::swap(self.facts.as_deref_mut().unwrap(), nested.as_mut());
-                return result.map(Some);
+                if row.kind == ConditionKind::ObjectFits {
+                    let Some(nested) = facts.with_object(source, a)? else {
+                        return Ok(Some(false));
+                    };
+                    return self.nested(b, nested).map(Some);
+                }
+                // vmangos skips despawned objects. With no live extra targets the check passes.
+                let targets = fact(row.kind, facts.map_event_targets(source, a))?;
+                for guid in targets {
+                    if let Some(nested) = self
+                        .facts
+                        .as_deref_mut()
+                        .unwrap()
+                        .with_event_target(source, guid)
+                    {
+                        if !self.nested(b, nested)? {
+                            return Ok(Some(false));
+                        }
+                    }
+                }
+                return Ok(Some(true));
             }
             ConditionKind::Unsupported(kind) => return Err(Unavailable::Unsupported(kind)),
             _ => {}
@@ -757,6 +803,15 @@ fn leaf<F: ConditionFacts + ?Sized>(
                 subject.kind != ObjectKind::GameObject && subject.player_owned
             }
         }
+        K::MapEventActive => fact(kind, facts.facts.map_event_active(source, a))?,
+        K::MapEventData => {
+            fact(kind, facts.facts.map_event_active(source, a))?
+                && compare(
+                    i64::from(fact(kind, facts.facts.map_event_data(source, a, b))?),
+                    i64::from(c as i32),
+                    d,
+                )
+        }
         K::MapId => fact(kind, facts.facts.map_id())? == a,
         K::HasPet => fact(kind, facts.facts.has_pet(target))?,
         K::HealthPercent => compare(target_facts(facts)?.health_percent as i64, signed_a, b),
@@ -813,7 +868,7 @@ fn leaf<F: ConditionFacts + ?Sized>(
             (dx * dx + dy * dy + dz * dz).sqrt() <= d as i32 as f32
         }
         K::AreaExplored => fact(kind, facts.facts.area_explored(target, a))?,
-        K::Not | K::Any | K::All | K::ObjectFits | K::Unsupported(_) => {
+        K::Not | K::Any | K::All | K::ObjectFits | K::MapEventTargets | K::Unsupported(_) => {
             return Err(Unavailable::Operands(kind.code()))
         }
     })
@@ -826,7 +881,9 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
     let signed_b = b as i32;
     let valid = match row.kind {
         K::Not => a != 0,
-        K::Any | K::All | K::ObjectFits => a != 0 && b != 0,
+        K::Any | K::All | K::ObjectFits | K::MapEventTargets => a != 0 && b != 0,
+        K::MapEventActive => a != 0,
+        K::MapEventData => a != 0 && d <= 2,
         K::ObjectLootState => a <= 3,
         K::ObjectState => a <= 2,
         K::Always

@@ -58,6 +58,24 @@ impl ConditionFacts for Facts {
         Some(1)
     }
 
+    fn map_event_active(&mut self, _: Subject, event: u32) -> Option<bool> {
+        Some(event == 4021)
+    }
+    fn map_event_data(&mut self, _: Subject, _: u32, index: u32) -> Option<u32> {
+        Some(if index == 0 { 10 } else { 0 })
+    }
+    fn map_event_targets(&mut self, _: Subject, event: u32) -> Option<Vec<u64>> {
+        Some(if event == 4021 { vec![1, 2, 3] } else { vec![] })
+    }
+    fn with_event_target(&mut self, source: Subject, guid: u64) -> Option<Box<Self>> {
+        if guid == 2 {
+            return None;
+        }
+        let mut child = Self::default();
+        child.source = self.subject(source);
+        child.target.as_mut()?.level = if guid == 1 { 20 } else { 10 };
+        Some(Box::new(child))
+    }
     fn with_object(
         &mut self,
         source: Subject,
@@ -567,4 +585,34 @@ fn object_checks_require_a_gameobject_and_restore_the_parent_target() {
     rows.get_mut(&122).unwrap().flags = flag::REVERSE_RESULT;
     assert_eq!(eval(500, &mut facts, &rows), Ok(false));
     assert_eq!(eval(122, &mut facts, &rows), Ok(false));
+}
+
+#[test]
+fn map_event_data_requires_an_active_event_and_all_live_targets_must_pass() {
+    let mut facts = Facts::default();
+    let mut threshold = row(ConditionKind::from_code(35), 4021, 0);
+    threshold.values = [4021, 0, 10, 1];
+    let rows = HashMap::from([
+        (1, row(ConditionKind::from_code(36), 4021, 0)),
+        (2, threshold),
+        (3, row(ConditionKind::MapEventData, 8502, 0)),
+        (4, row(ConditionKind::Level, 20, 1)),
+        (5, row(ConditionKind::from_code(47), 4021, 4)),
+        (6, row(ConditionKind::MapEventTargets, 8502, 4)),
+        (7, row(ConditionKind::MapEventTargets, 4021, 7)),
+        (8, row(ConditionKind::MapEventTargets, 4021, 9)),
+        (9, row(ConditionKind::Level, 10, 1)),
+    ]);
+    for id in [1, 2, 6, 8] {
+        assert_eq!(eval(id, &mut facts, &rows), Ok(true));
+    }
+    for id in [3, 5] {
+        assert_eq!(eval(id, &mut facts, &rows), Ok(false));
+    }
+    assert_eq!(eval(4, &mut facts, &rows), Ok(true));
+    assert_eq!(eval(7, &mut facts, &rows), Err(Unavailable::Cycle(7)));
+    assert_eq!(
+        validate(7, |id| rows.get(&id).copied()),
+        Err(Unavailable::Cycle(7))
+    );
 }
