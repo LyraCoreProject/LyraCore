@@ -129,9 +129,12 @@ pub fn total_cost(attached_money: u32) -> Option<u32> {
 // edit boxes (in bytes) or asks more than 10,000 gold cash on delivery.
 const MAX_SUBJECT_BYTES: usize = 64;
 const MAX_BODY_BYTES: usize = 500;
-const MAX_COD_COPPER: u32 = 100_000_000;
+pub const MAX_COD_COPPER: u32 = 100_000_000;
+pub fn within_text_limits(subject: &str, body: &str) -> bool {
+    subject.len() <= MAX_SUBJECT_BYTES && body.len() <= MAX_BODY_BYTES
+}
 pub fn within_send_limits(subject: &str, body: &str, cod: u32) -> bool {
-    subject.len() <= MAX_SUBJECT_BYTES && body.len() <= MAX_BODY_BYTES && cod <= MAX_COD_COPPER
+    within_text_limits(subject, body) && cod <= MAX_COD_COPPER
 }
 pub const OVER_SEND_LIMITS: &str =
     "mail: subject, body or cash on delivery exceeds the client's limits";

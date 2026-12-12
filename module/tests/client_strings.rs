@@ -324,7 +324,7 @@ fn a_send_over_the_client_limits_is_dropped_unanswered_and_stores_nothing() {
     for (subject, body, enclosure) in [
         ("s".repeat(65), String::new(), plain),
         ("Long body".into(), "b".repeat(501), plain),
-        ("Dear".into(), String::new(), priced(GOLD_10_000 + 1)),
+        ("s".repeat(65), String::new(), priced(GOLD_10_000 + 1)),
     ] {
         assert_eq!(
             room.try_send(&subject, &body, &enclosure),
@@ -338,6 +338,14 @@ fn a_send_over_the_client_limits_is_dropped_unanswered_and_stores_nothing() {
             "the refused send charged postage"
         );
     }
+    // The seeded sender is a GM and receives the staff notice, but no mail result.
+    let excessive = priced(GOLD_10_000 + 1);
+    assert_eq!(room.send("Dear", "", &excessive), [0x96]); // SMSG_MESSAGECHAT
+    room.shard.assert_call("set_gm_level", &["\"Tester\"", "0"]);
+    assert!(room.send("Dear", "", &excessive).is_empty());
+    assert_eq!(room.letters(), 0);
+    assert_eq!(room.money(), SENDER_MONEY);
+
     support::refused(
         &room.shard,
         "realm_mail_send",
@@ -362,6 +370,27 @@ fn a_send_over_the_client_limits_is_dropped_unanswered_and_stores_nothing() {
     assert_eq!(letter["body"].len(), 500);
     assert_eq!(number::<u32>(&letter, "cod"), GOLD_10_000);
     assert_eq!(room.money(), SENDER_MONEY - POSTAGE);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn postage_overflow_answers_not_enough_money_and_keeps_the_purse() {
+    let mut room = mailroom("mail-postage-overflow");
+    let enclosure = Enclosure {
+        item_guid: 0,
+        money: u32::MAX - 29,
+        cod: 0,
+    };
+    let error = room.try_send("Overflow", "", &enclosure).unwrap_err();
+    let replies: Vec<(u16, Vec<u8>)> =
+        serde_json::from_str(error.strip_prefix("native_reply:").unwrap()).unwrap();
+    // Mail ID zero, MAIL_SEND and MAIL_ERR_NOT_ENOUGH_MONEY.
+    assert_eq!(
+        replies,
+        [(SEND_MAIL_RESULT, vec![0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0])]
+    );
+    assert_eq!(room.letters(), 0);
+    assert_eq!(room.money(), SENDER_MONEY);
 }
 
 #[test]

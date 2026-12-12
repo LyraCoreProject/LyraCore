@@ -8,7 +8,7 @@ use lyracore_protocol::{
 use lyracore_shared::{faction::same_team, mail as rules};
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
-use super::{Rollback, Unhandled};
+use super::{game_native_player, Rollback, Unhandled};
 use crate::{
     game_gameobject, game_gameobject_template, game_item_instance, game_item_template,
     mail::{self as core, game_mail, MailRefusal},
@@ -124,12 +124,13 @@ pub(super) fn receive(
                     cause,
                 )
             })?;
-            if !rules::within_send_limits(
-                &request.subject,
-                &request.body,
-                request.cash_on_delivery_amount,
-            ) {
+            if !rules::within_text_limits(&request.subject, &request.body) {
                 return Err(Rollback::silent(rules::OVER_SEND_LIMITS).into());
+            }
+            if request.cash_on_delivery_amount > rules::MAX_COD_COPPER {
+                report_excessive_cod(ctx, guid, request.cash_on_delivery_amount);
+                // Commit the staff notifications without sending a mail result.
+                return Ok(());
             }
             if request.receiver.is_empty() {
                 return Err(Rollback::silent("mail: empty recipient").into());
@@ -172,6 +173,27 @@ pub(super) fn receive(
         other => return Err(Unhandled::Declined(other)),
     };
     Ok(super::send(ctx, connection, packet, false)?)
+}
+
+fn report_excessive_cod(ctx: &ReducerContext, guid: u64, cod: u32) {
+    let report = format!(
+        "[PassiveAnticheat] Character {guid} attempted to send more than 10000g COD mail ({cod} copper)"
+    );
+    spacetimedb::log::warn!("{report}");
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
+        codec::build_gm_system_message(report),
+    )));
+    for player in ctx.db.game_native_player().iter() {
+        if crate::auth::gm_level(ctx, player.account_id) > 0 {
+            super::send_raw(
+                ctx,
+                player.connection_id,
+                packet.opcode,
+                packet.body.clone(),
+                false,
+            );
+        }
+    }
 }
 
 fn response(packet: SMSG_SEND_MAIL_RESULT) -> ServerOpcodeMessage {
