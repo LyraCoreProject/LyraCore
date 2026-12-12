@@ -188,7 +188,7 @@ pub(super) fn edit_rank(
         actor.guild_id,
         0,
         event_kind::ROSTER_REFRESH,
-        0,
+        actor_guid,
         0,
         Vec::new(),
     );
@@ -222,7 +222,7 @@ pub(super) fn add_rank(
         actor.guild_id,
         0,
         event_kind::ROSTER_REFRESH,
-        0,
+        actor_guid,
         0,
         Vec::new(),
     );
@@ -259,7 +259,7 @@ pub(super) fn delete_rank(ctx: &ReducerContext, actor_guid: u64) -> Result<(), G
         actor.guild_id,
         0,
         event_kind::ROSTER_REFRESH,
-        0,
+        actor_guid,
         0,
         Vec::new(),
     );

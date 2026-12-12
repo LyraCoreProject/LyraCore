@@ -782,7 +782,7 @@ fn values(cases: &mut Vec<(String, Packet)>) {
             ],
         )),
     );
-    add("guild", raw(build_guild_values(g, 7, 2)));
+    add("guild", raw(build_guild_values(g, Some(7), Some(2))));
     add(
         "explored zones",
         raw(build_explored_zones_values(g, 5, 0x10)),

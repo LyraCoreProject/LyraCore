@@ -18,9 +18,3 @@ symbol = "WorldSession::HandleGuildInviteOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with guild_membership; the implementer measures it with tier 1."
-path = "module/src/native/guild.rs"
-symbol = "request"
-evidence = "guild_membership step nine_leaves; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:371 WorldSession::HandleGuildLeaveOpcode"

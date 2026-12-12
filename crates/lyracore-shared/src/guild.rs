@@ -148,7 +148,6 @@ pub mod event_kind {
     pub const PETITION_SIGNED: u8 = 0x71;
     pub const PETITION_ALREADY_SIGNED: u8 = 0x72;
     pub const PETITION_DECLINED: u8 = 0x73;
-    pub const FOUNDER: u8 = 0x74;
     pub const PETITION_CHANGED: u8 = 0x75;
 
     pub fn is_petition(kind: u8) -> bool {

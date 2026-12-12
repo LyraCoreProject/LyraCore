@@ -288,16 +288,6 @@ fn turn_in(
         })
     })?;
     crate::ItemInstance::delete(ctx, charter);
-    super::send(
-        ctx,
-        connection,
-        command(
-            GuildCommand::Create,
-            &name,
-            GuildCommandResult::PlayerNoMoreInGuild,
-        ),
-        false,
-    )?;
     super::send(ctx, connection, turn_in_result(PetitionResult::Ok), false)?;
     Ok(())
 }
@@ -466,20 +456,23 @@ pub(super) fn event_packet(
             event.subject_guid,
             PetitionResult::Ok,
         )),
-        event_kind::PETITION_ALREADY_SIGNED => Some(sign_result(
-            event.other_guid,
-            event.subject_guid,
-            PetitionResult::AlreadySigned,
+        // vmangos tells the signer the result and the owner that the signer is already invited.
+        event_kind::PETITION_ALREADY_SIGNED if event.recipient_guid == event.subject_guid => {
+            Some(sign_result(
+                event.other_guid,
+                event.subject_guid,
+                PetitionResult::AlreadySigned,
+            ))
+        }
+        event_kind::PETITION_ALREADY_SIGNED => Some(command(
+            GuildCommand::Invite,
+            event.strings.first().map_or("", String::as_str),
+            GuildCommandResult::AlreadyInvitedToGuildS,
         )),
         event_kind::PETITION_DECLINED => Some(ServerOpcodeMessage::MSG_PETITION_DECLINE(
             MSG_PETITION_DECLINE {
                 petition: Guid::new(event.subject_guid),
             },
-        )),
-        event_kind::FOUNDER => Some(command(
-            GuildCommand::Founder,
-            event.strings.first().map_or("", String::as_str),
-            GuildCommandResult::PlayerNoMoreInGuild,
         )),
         _ => None,
     }

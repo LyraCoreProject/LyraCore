@@ -271,6 +271,7 @@ pub(crate) fn sign(
         request.actor_team,
         guild_standing(ctx, actor_guid),
     )?;
+    let signer_name = request.actor_name;
     let kind = match verdict {
         SignVerdict::Sign => {
             let signature_key = (0..MAX_PETITION_SIGNATURES)
@@ -283,7 +284,7 @@ pub(crate) fn sign(
                     signature_key,
                     petition_id: petition.petition_id,
                     signer_guid: actor_guid,
-                    signer_name: request.actor_name,
+                    signer_name: signer_name.clone(),
                     signer_realm_account: actor_account,
                     signed_micros: crate::time::now(ctx).to_micros_since_unix_epoch(),
                 });
@@ -299,7 +300,7 @@ pub(crate) fn sign(
             kind,
             actor_guid,
             petition.charter_item_guid,
-            Vec::new(),
+            vec![signer_name.clone()],
         );
     }
     Ok(())
@@ -404,15 +405,6 @@ pub(crate) fn turn_in(
             rank_id,
             signer.signer_realm_account,
         )?;
-        push_event(
-            ctx,
-            guild_id,
-            signer.signer_guid,
-            event_kind::FOUNDER,
-            0,
-            0,
-            vec![petition.name.clone()],
-        );
     }
     Ok(())
 }

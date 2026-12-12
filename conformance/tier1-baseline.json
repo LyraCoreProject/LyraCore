@@ -850,6 +850,31 @@
       ]
     },
     {
+      "scenario": "guild_membership",
+      "behavior": "guild_membership",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "f48ce6464a382c2d02e02c274a3127332319f5e1bbaedea80ad373045a37b3f8",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "character": "lead",
+          "checkpoint": "buy_charter",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_1"
+          ]
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "item_controls",
       "behavior": "item_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
