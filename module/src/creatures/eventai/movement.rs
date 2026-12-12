@@ -284,6 +284,69 @@ pub(crate) fn apply_relay_facing(
     .ok_or_else(|| format!("relay movement subject {creature_guid} refused facing"))
 }
 
+pub(super) fn nearest_player(ctx: &ReducerContext, guid: u64, radius: u32) -> Option<u64> {
+    let actor = ctx.db.game_world_entity().guid().find(guid)?;
+    let at = crate::world::position(ctx, &actor);
+    let range = radius as f32 + crate::combat::reach::bounding_radius(ctx, &actor);
+    // Include the adjacent cell for a player whose bounding radius overlaps the search.
+    let candidates = crate::helpers::area_candidates(
+        ctx,
+        actor.map_id,
+        actor.instance_id,
+        at.x,
+        at.y,
+        range + lyracore_shared::spatial::GRID_CELL_SIZE,
+    )
+    .into_iter()
+    .filter(|unit| unit.is_player() && unit.guid != guid && !unit.dead && !unit.godmode)
+    .map(|unit| {
+        let distance = at.dist_sq(&crate::world::position(ctx, &unit)).sqrt()
+            - crate::combat::reach::bounding_radius(ctx, &unit);
+        (distance, unit.guid)
+    });
+    closest_player(range, candidates)
+}
+
+pub(crate) fn closest_player(
+    range: f32,
+    candidates: impl Iterator<Item = (f32, u64)>,
+) -> Option<u64> {
+    candidates
+        .filter(|(distance, _)| *distance < range)
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, guid)| guid)
+}
+
+pub(super) fn bearing(dx: f32, dy: f32) -> f32 {
+    dy.atan2(dx).rem_euclid(std::f32::consts::TAU)
+}
+
+/// Unit::SetFacingToObject leaves an active leg alone. SetFacingTo replaces it.
+pub(super) fn turn(
+    ctx: &ReducerContext,
+    guid: u64,
+    angle: f32,
+    only_stopped: bool,
+) -> Result<(), String> {
+    use crate::creatures::tick::game_creature_spline;
+    let mut actor = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|unit| !unit.dead && angle.is_finite())
+        .ok_or_else(|| format!("invalid turn for {guid}"))?;
+    if only_stopped {
+        let leg = ctx.db.game_creature_spline().guid().find(guid);
+        if crate::world::leg_in_flight(&actor, leg.as_ref(), crate::time::now_micros(ctx)) {
+            return Ok(());
+        }
+    }
+    crate::creatures::leg::face(ctx, &mut actor, angle);
+    actor.update(ctx);
+    Ok(())
+}
+
 pub(crate) fn apply_relay_orientation(
     ctx: &ReducerContext,
     creature_guid: u64,

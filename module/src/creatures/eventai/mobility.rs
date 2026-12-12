@@ -212,6 +212,30 @@ pub(super) fn execute<W: EventAiWorld>(
             world.set_eventai_ranged_posture(context.creature_guid, distance, angle_rad);
             ActionResult::Applied
         }
+        CreatureInstruction::TurnTo(turn) => {
+            let guid = context.creature_guid;
+            let Some(actor) = world.eventai_unit(guid).filter(|unit| !unit.dead) else {
+                return ActionResult::Refused;
+            };
+            let target = match *turn {
+                super::TurnTo::OrientationBits(bits) => {
+                    return applied(world.eventai_turn(guid, f32::from_bits(bits), false));
+                }
+                super::TurnTo::ProvidedTarget => super::combat::unit_target(
+                    world,
+                    context,
+                    InstructionTarget::ProvidedTarget,
+                    None,
+                    choice,
+                ),
+                super::TurnTo::NearestPlayer(radius) => world.eventai_nearest_player(guid, radius),
+            };
+            let Some(target) = target.and_then(|guid| world.eventai_unit(guid)) else {
+                return ActionResult::Refused;
+            };
+            let angle = super::movement::bearing(target.x - actor.x, target.y - actor.y);
+            applied(world.eventai_turn(guid, angle, true))
+        }
         CreatureInstruction::DistanceFromTarget(distance) => {
             let guid = context.creature_guid;
             if distance.min_mana_pct != 0 {

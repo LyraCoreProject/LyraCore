@@ -2252,6 +2252,42 @@ impl EventAiWorld for Scenario {
         true
     }
 
+    fn eventai_nearest_player(&self, guid: u64, radius: u32) -> Option<u64> {
+        let actor = self.eventai_unit(guid)?;
+        let at = self.drawn(guid);
+        let players = self.players.borrow();
+        let candidates = players
+            .iter()
+            .filter(|player| {
+                !player.dead
+                    && !player.godmode
+                    && player.map_id == actor.map_id
+                    && player.instance_id == actor.instance_id
+            })
+            .map(|player| {
+                (
+                    dist_sq(at, player.at).sqrt() - player.bounding_radius,
+                    player.guid,
+                )
+            });
+        eventai::movement::closest_player(radius as f32 + 0.389, candidates)
+    }
+
+    fn eventai_turn(&mut self, guid: u64, angle: f32, only_stopped: bool) -> bool {
+        if only_stopped
+            && self
+                .legs
+                .borrow()
+                .iter()
+                .any(|leg| leg.guid == guid && !leg.rendered_at(self.now_micros.get()).1)
+        {
+            return true;
+        }
+        let at = self.drawn(guid);
+        PursuitSink::face(self, guid, at, angle);
+        true
+    }
+
     fn eventai_distance_from(&mut self, guid: u64, target: u64, yards: f32) -> bool {
         if self.movement_suppressed(guid) || self.sessile.borrow().contains(&guid) {
             return false;
