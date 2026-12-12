@@ -334,6 +334,16 @@ pub(super) fn release_source(ctx: &ReducerContext, looter_guid: u64, source: u64
     }
 }
 
+pub(crate) fn refuse_chest(ctx: &ReducerContext, guid: u64, target: u64) {
+    close_window(ctx, guid);
+    super::send_to_character(
+        ctx,
+        guid,
+        release_response(target),
+        super::EncodeFailure::Panic,
+    );
+}
+
 pub(super) fn show_chest(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -401,8 +411,9 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_GAMEOBJ_USE(c) => {
             super::actor(ctx, guid)?;
             let target = c.guid.guid();
-            crate::gameobject::request_use_gameobject(ctx, guid, target)?;
-            show_chest(ctx, connection, guid, target, codec::LOOT_TYPE_CORPSE);
+            if crate::gameobject::request_use_gameobject(ctx, guid, target)? {
+                show_chest(ctx, connection, guid, target, codec::LOOT_TYPE_CORPSE);
+            }
             Ok(())
         }
         ClientOpcodeMessage::CMSG_LOOT_MONEY => {

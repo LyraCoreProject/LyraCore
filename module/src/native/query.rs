@@ -68,15 +68,16 @@ pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessag
                         row.lock_id,
                         row.data0,
                     )),
-                    // The activation settings are internal, not the goober query fields.
-                    go_type::GOOBER => {
+                    go_type::CAMERA | go_type::GOOBER => {
                         use crate::gameobject::game_gameobject_script_start;
                         let start = ctx.db.game_gameobject_script_start().entry().find(entry);
-                        Some((
-                            row.lock_id,
-                            start.as_ref().map_or(0, |s| s.quest_id),
-                            start.map_or(0, |s| s.event_id),
-                        ))
+                        // A goober stores activation settings in place of the client query fields.
+                        let data1 = if row.type_id == go_type::GOOBER {
+                            start.as_ref().map_or(0, |s| s.quest_id)
+                        } else {
+                            row.data1
+                        };
+                        Some((row.lock_id, data1, start.map_or(0, |s| s.event_id)))
                     }
                     go_type::MEETINGSTONE => ctx
                         .db

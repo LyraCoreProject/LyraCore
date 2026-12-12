@@ -17,6 +17,9 @@ fn gameobject_source() -> WorldSource {
         ("data3", "INTEGER"),
         ("data4", "INTEGER DEFAULT 0"),
         ("data5", "INTEGER"),
+        ("data8", "INTEGER DEFAULT 0"),
+        ("data9", "INTEGER DEFAULT 0"),
+        ("data17", "INTEGER DEFAULT 0"),
         ("data11", "INTEGER DEFAULT 0"),
         ("data6", "INTEGER"),
         ("size", "REAL"),
@@ -261,7 +264,53 @@ fn activation_keeps_fixed_point_time_separate_from_locks_and_goober_scripts() {
     let sql = loaded_tuples(&gameobject_plan(&source));
     assert!(sql.contains("(7,0,1,'Door',65537,8,0,0,0,42,"));
     assert!(sql.contains("(5090043,10,1,'Fixture goober',131072,7,0,0,0,0,"));
-    assert!(sql.contains("(5090043,77,0)"));
+    assert!(sql.contains("(5090043,77,0,0,false)"));
+}
+
+#[test]
+fn camera_events_survive_with_and_without_a_cinematic() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET type=13,data0=42,data1=55,data2=90 WHERE entry=7;
+         UPDATE gameobject_template SET type=13,data1=0,data2=91 WHERE entry=5090042",
+    );
+    let sql = loaded_tuples(&gameobject_plan(&source));
+    assert!(sql.contains("(7,13,1,'Door',0,55,0,0,0,42,"));
+    assert!(sql.contains("(7,90,0,0,false)"));
+    assert!(sql.contains("(5090042,91,0,0,false)"));
+}
+
+#[test]
+fn chest_level_and_mounted_permissions_use_type_specific_columns() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET data6=38,data9=35 WHERE entry=5090042;
+         UPDATE gameobject_template SET data17=1 WHERE entry=5090043;
+         UPDATE gameobject_template SET type=2,data8=1 WHERE entry=7;
+         UPDATE gameobject_template SET type=22,data3=1 WHERE entry=36727",
+    );
+    let sql = loaded_tuples(&gameobject_plan(&source));
+    assert!(sql.contains("(5090042,38,0,35,false)"));
+    for entry in [7, 36727, 5090043] {
+        assert!(sql.contains(&format!("({entry},0,0,0,true)")));
+    }
+}
+
+#[test]
+fn auction_house_guard_post_and_mini_game_keep_their_query_fields() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET type=20,data0=42 WHERE entry=7;
+         UPDATE gameobject_template SET type=21,data0=123,data1=4 WHERE entry=5090042;
+         UPDATE gameobject_template SET type=27,data0=1 WHERE entry=5090043",
+    );
+    let sql = loaded_tuples(&gameobject_plan(&source));
+    assert!(sql.contains("(7,20,1,'Door',42,0,"));
+    assert!(sql.contains("(5090042,21,1,'Fixture mug',123,4,"));
+    assert!(sql.contains("(5090043,27,1,'Fixture goober',1,0,"));
 }
 
 #[test]

@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "auction_house_guard_post_and_mini_game_keep_their_query_fields", rung = "unit" },
     { path = "module/src/native/object.rs", function = "goober_custom_animation_keeps_ready_and_clears_in_use_on_reset", rung = "unit" },
     { path = "module/tests/world_scripts.rs", function = "another_pull_does_not_extend_a_buttons_auto_close_timer", rung = "durable_module" },
     { path = "module/tests/goober_lock.rs", function = "locked_goober_use_is_atomic_until_an_opener_unlocks_it", rung = "durable_module" },
@@ -122,24 +123,6 @@ description = "Text objects (type 9) lose their page ID, language and page mater
 path = "importer/src/world_import.rs"
 symbol = "go_template_row"
 evidence = "vmangos d9173eca GameObjectDefines.h defines text data0 through data2. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
-
-[[known_gaps]]
-description = "Auction house objects (type 20) lose their auction house ID on import."
-path = "importer/src/world_import.rs"
-symbol = "go_template_row"
-evidence = "vmangos d9173eca GameObjectDefines.h defines auctionhouse.auctionHouseID in data0. GameObjectQueryResponse::AppendBodyTo sends it, but the imported template supplies zero."
-
-[[known_gaps]]
-description = "Guard posts (type 21) lose their creature ID and charge count on import."
-path = "importer/src/world_import.rs"
-symbol = "go_template_row"
-evidence = "vmangos d9173eca GameObjectDefines.h defines guardpost.creatureID and charges in data0 and data1. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
-
-[[known_gaps]]
-description = "The mini-game object (type 27) loses its game type on import."
-path = "importer/src/world_import.rs"
-symbol = "go_template_row"
-evidence = "vmangos d9173eca GameObjectDefines.h defines miniGame.gameType in data0. GameObjectQueryResponse::AppendBodyTo sends it, but the imported template supplies zero."
 
 [[known_gaps]]
 description = "Aura generators (type 30) lose their radius, aura IDs and conditions on import."

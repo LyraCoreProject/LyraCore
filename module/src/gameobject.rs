@@ -381,7 +381,7 @@ pub struct GameObjectSummonedSpawn {
     pub load_only: bool,
 }
 
-/// What a goober's use or a chest's emptying starts: goober `data1` and `data2`, chest `data6`.
+/// Sparse use settings, including camera/goober `data2` and chest `data6` events.
 #[table(accessor = game_gameobject_script_start)]
 pub struct GameObjectScriptStart {
     #[primary_key]
@@ -390,6 +390,10 @@ pub struct GameObjectScriptStart {
     pub event_id: u32,
     // The quest a Character must hold incomplete for a goober's script to start; 0 for none.
     pub quest_id: u32,
+    #[default(0u32)]
+    pub chest_level: u32,
+    #[default(false)]
+    pub allow_mounted: bool,
 }
 
 /// The world spawn an Instance's copy was made from, so a script naming the spawn finds the copy.
@@ -2170,7 +2174,7 @@ pub(crate) fn request_use_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
     go_guid: u64,
-) -> Result<(), crate::actor::ActionRefusal> {
+) -> Result<bool, crate::actor::ActionRefusal> {
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid)?;
     use_resolved_gameobject(ctx, caster_guid, go, tmpl, false).map_err(Into::into)
 }
@@ -2181,7 +2185,7 @@ pub(crate) fn apply_use_gameobject(
     go_guid: u64,
 ) -> Result<(), String> {
     let (go, tmpl) = usable_go(ctx, caster_guid, go_guid).map_err(String::from)?;
-    use_resolved_gameobject(ctx, caster_guid, go, tmpl, false)
+    use_resolved_gameobject(ctx, caster_guid, go, tmpl, false).map(drop)
 }
 
 pub(crate) fn use_picked_chest(
@@ -2193,8 +2197,7 @@ pub(crate) fn use_picked_chest(
     if template.type_id != go_type::CHEST {
         return Ok(false);
     }
-    use_resolved_gameobject(ctx, guid, object, template, false)?;
-    Ok(true)
+    use_resolved_gameobject(ctx, guid, object, template, false).map_err(Into::into)
 }
 
 // Project onto the row of slots perpendicular to the chair's facing. Numbering
@@ -2218,13 +2221,22 @@ fn closest_chair_slot(
     center
 }
 
+fn usable_mounted(kind: u8, allow_mounted: bool) -> bool {
+    match kind {
+        19 => true, // mailbox
+        go_type::QUESTGIVER | 9 | go_type::GOOBER | 22 => allow_mounted,
+        _ => false,
+    }
+}
+
+/// Returns whether the client can open a chest Loot Window for this use.
 fn use_resolved_gameobject(
     ctx: &ReducerContext,
     caster_guid: u64,
     mut go: GameObject,
     tmpl: GameObjectTemplate,
     scripted: bool,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     // HandleGameObjectUseOpcode checks the template flags before scripts and hooks.
     const GO_FLAG_NO_INTERACT: u32 = 0x10;
     if !scripted && tmpl.flags & GO_FLAG_NO_INTERACT != 0 {
@@ -2233,14 +2245,29 @@ fn use_resolved_gameobject(
     if tmpl.type_id == go_type::GENERIC {
         return Err("generic gameobjects cannot be used".to_string());
     }
+    let settings = ctx
+        .db
+        .game_gameobject_script_start()
+        .entry()
+        .find(tmpl.entry);
+    let player = !scripted || crate::helpers::live_entity(ctx, caster_guid)?.is_player();
+    if player
+        && !usable_mounted(
+            tmpl.type_id,
+            settings.as_ref().is_some_and(|s| s.allow_mounted),
+        )
+    {
+        crate::mount::dismount(ctx, caster_guid);
+    }
     // PlayerCanUse checks door keys only. Rune buttons run GOHello before normal button use.
     if crate::instance::molten_core::is_rune(go.map_id, go.template_entry) {
         crate::instance::molten_core::use_rune(ctx, caster_guid, go);
-        return Ok(());
+        return Ok(false);
     }
     let (used_go_guid, used_go_entry, used_go_instance) =
         (go.guid, go.template_entry, go.instance_id);
     let mut script = use_script(ctx, &go, &tmpl);
+    let mut show_loot = false;
     match tmpl.type_id {
         go_type::CHAIR => {
             let user = crate::helpers::live_entity(ctx, caster_guid)?;
@@ -2258,7 +2285,6 @@ fn use_resolved_gameobject(
             if at.dist_sq(&seat) > 3.0 * 3.0 {
                 return Err("chair out of range".into());
             }
-            crate::mount::dismount(ctx, caster_guid);
             crate::world::leap(ctx, caster_guid, go.map_id, go.instance_id, seat.pose())?;
             crate::world::sit_in_chair(
                 ctx,
@@ -2266,29 +2292,27 @@ fn use_resolved_gameobject(
                 tmpl.data1,
             );
         }
-        go_type::CHEST => use_chest(ctx, caster_guid, go, &tmpl)?,
+        go_type::CHEST => {
+            let level = settings.map_or(0, |s| s.chest_level);
+            show_loot = use_chest(ctx, caster_guid, go, &tmpl, level)?;
+        }
         go_type::GOOBER => {
             if !scripted && locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
             }
             if crate::instance::blackwing_lair::use_egg(ctx, &mut go) {
                 go.update(ctx);
-                return Ok(());
+                return Ok(false);
             }
-            if scripted && !crate::helpers::live_entity(ctx, caster_guid)?.is_player() {
+            if !player {
                 // Creature users only activate the goober. Player users also run its quest/event.
                 script = None;
             } else {
-                if let Some(start) = ctx
-                    .db
-                    .game_gameobject_script_start()
-                    .entry()
-                    .find(tmpl.entry)
-                {
+                if let Some(start) = settings {
                     if start.quest_id != 0
                         && !crate::quest::quest_is_incomplete(ctx, caster_guid, start.quest_id)
                     {
-                        return Ok(());
+                        return Ok(false);
                     }
                     if start.event_id != 0 {
                         script = Some((ScriptTable::Event, start.event_id));
@@ -2364,9 +2388,13 @@ fn use_resolved_gameobject(
         go_type::FLAG_STAND | go_type::FLAG_DROP => {
             crate::battleground::object_used(ctx, caster_guid, &go);
         }
-        // vmangos reads a camera's `data1` as its CinematicSequences.dbc id.
-        go_type::CAMERA if tmpl.data1 != 0 => {
-            crate::native::environment::trigger_cinematic(ctx, caster_guid, tmpl.data1);
+        go_type::CAMERA if player => {
+            if tmpl.data1 != 0 {
+                crate::native::environment::trigger_cinematic(ctx, caster_guid, tmpl.data1);
+            }
+            if let Some(start) = settings.filter(|s| s.event_id != 0) {
+                script = Some((ScriptTable::Event, start.event_id));
+            }
         }
         _ => {}
     }
@@ -2382,7 +2410,7 @@ fn use_resolved_gameobject(
             instance_id: used_go_instance,
         },
     );
-    Ok(())
+    Ok(show_loot)
 }
 
 /// vmangos keys gameobject_scripts by the original spawn, including inside instances.
@@ -2421,14 +2449,24 @@ fn opened_phase(ctx: &ReducerContext, chest: &GameObject) -> ChestPhase {
     phase
 }
 
+fn can_loot_chest(opener_level: u32, chest_level: u32) -> bool {
+    chest_level <= opener_level.saturating_add(10)
+}
+
 fn use_chest(
     ctx: &ReducerContext,
     caster_guid: u64,
     mut chest: GameObject,
     template: &GameObjectTemplate,
-) -> Result<(), String> {
+    level: u32,
+) -> Result<bool, String> {
     if locked_shut(ctx, chest.guid, template.lock_id) {
         return Err("it is locked".to_string());
+    }
+    // Player::SendLoot checks even an already rolled chest before showing its remaining loot.
+    if level != 0 && !can_loot_chest(crate::helpers::live_entity(ctx, caster_guid)?.level, level) {
+        crate::native::loot::refuse_chest(ctx, caster_guid, chest.guid);
+        return Ok(false);
     }
     match opened_phase(ctx, &chest) {
         ChestPhase::Despawned => return Err("chest already looted".to_string()),
@@ -2451,7 +2489,7 @@ fn use_chest(
     } else {
         chest_emptied(ctx, caster_guid, chest, template);
     }
-    Ok(())
+    Ok(true)
 }
 
 fn roll_chest_loot(ctx: &ReducerContext, chest_guid: u64, template: &GameObjectTemplate) {
@@ -2537,7 +2575,7 @@ pub(crate) fn activate_from_relay(
     let (object, template) = relay_object(ctx, (source.map_id, source.instance_id), go_guid)?;
     match template.type_id {
         go_type::DOOR | go_type::BUTTON | go_type::GOOBER => {
-            return use_resolved_gameobject(ctx, source_guid, object, template, true);
+            return use_resolved_gameobject(ctx, source_guid, object, template, true).map(drop);
         }
         go_type::TRAP => {}
         _ => return Err(format!("unsupported relay gameobject {go_guid}")),
@@ -2695,6 +2733,25 @@ fn clear_placements(ctx: &ReducerContext) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chest_can_be_at_most_ten_levels_above_the_opener() {
+        assert!(can_loot_chest(1, 0));
+        assert!(can_loot_chest(25, 35));
+        assert!(!can_loot_chest(24, 35));
+    }
+
+    #[test]
+    fn mounted_use_depends_on_type_and_template_permission() {
+        assert!(usable_mounted(19, false));
+        for kind in [go_type::QUESTGIVER, 9, go_type::GOOBER, 22] {
+            assert!(!usable_mounted(kind, false));
+            assert!(usable_mounted(kind, true));
+        }
+        for kind in [go_type::CHAIR, go_type::CHEST, go_type::CAMERA, 14] {
+            assert!(!usable_mounted(kind, true));
+        }
+    }
 
     #[test]
     fn a_stamp_derives_the_grid_cell_from_the_position() {

@@ -18,6 +18,12 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/gameobject.rs", function = "mounted_use_depends_on_type_and_template_permission", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "a_chest_can_be_at_most_ten_levels_above_the_opener", rung = "unit" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "chest_level_and_mounted_permissions_use_type_specific_columns", rung = "unit" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "camera_events_survive_with_and_without_a_cinematic", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_high_level_chest_releases_without_rolling_loot", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "picking_a_chest_opens_its_loot_window_without_a_second_use", rung = "durable_module" },
     { path = "module/src/gameobject.rs", function = "interaction_range_expands_rotated_bounds_and_uses_center_for_unbounded_gates", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "gate_changes_preserve_template_flags_and_send_only_the_activation_fields", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "chairs_keep_slots_and_size_and_default_invalid_heights_to_low", rung = "unit" },
@@ -39,12 +45,6 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
-
-[[known_gaps]]
-description = "Pick Lock on a locked chest only unlocks it: no Loot Window opens until the Character uses the chest, and that window carries loot type 1. vmangos opens it as the cast lands, with loot type 2 (pickpocketing)."
-path = "module/src/gameobject.rs"
-symbol = "apply_pick_lock"
-evidence = "vmangos Spell::SendLoot uses the chest and sends LOOT_SKINNING, which Player::SendLoot writes as LOOT_PICKPOCKETING."
 
 [[known_gaps]]
 description = "Locked objects use the template interaction radius even when a learned unlocking spell has a different range."
@@ -89,12 +89,6 @@ symbol = "use_resolved_gameobject"
 evidence = "LyraCore 867dc2487 gameobject.rs:1791-1871 has no questgiver arm. vmangos d9173eca GameObject.cpp:1457-1471 prepares and sends the type 2 menu when no script handles the greeting."
 
 [[known_gaps]]
-description = "If a map object (type 14) is placed and used, the Module leaves its user mounted."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca GameObject::Use dismounts the user when GameObjectInfo::IsUsableMounted defaults to false for type 14. Source reading only. World Source 46417908 has no placement for its sole template 20668."
-
-[[known_gaps]]
 description = "Using a fishing bobber (type 17) never resolves the catch or opens fishing loot."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
@@ -137,10 +131,10 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:52-64 GOHello_go_resonite_cask. LyraCore 9b976670f handles goober quest credit and database scripts at lines 1803-1808 and 1874-1909 without the named summon."
 
 [[known_gaps]]
-description = "A camera use skips the configured event, including when the camera has no cinematic. vmangos tries the named event handler and then the event script if unhandled."
+description = "Camera events start their database scripts without first offering the event to a named handler."
 path = "module/src/gameobject.rs"
-symbol = "use_script"
-evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1613-1634 GameObject::Use. LyraCore 9b976670f only starts a cinematic for a camera with nonzero data1 at lines 1853-1855. The script selector at lines 1886-1909 has no camera branch."
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1613-1634 GameObject::Use calls OnProcessEvent before ScriptsStart. The camera arm dispatches ScriptTable::Event directly."
 
 [[known_gaps]]
 description = "Using an eligible goober does not cast its configured spell after the object activates."
@@ -351,12 +345,6 @@ description = "An ordinary Character can use a spawn despite its gameobject_requ
 path = "module/src/gameobject.rs"
 symbol = "request_use_gameobject"
 evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/ObjectMgr.cpp:8402 and src/game/Objects/GameObject.cpp:2168-2187 GameObject::IsUseRequirementMet, :2241 GameObject::PlayerCanUse."
-
-[[known_gaps]]
-description = "A Character can open an otherwise accessible chest more than ten levels above their own level. vmangos releases the chest without generating loot when chest.level exceeds the opener’s level by more than ten."
-path = "module/src/gameobject.rs"
-symbol = "use_chest"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7656-7666 Player::SendLoot."
 
 [[known_gaps]]
 description = "A grouped opener always rolls chest loot without a team or Group. For a chest with groupLootRules, vmangos sets the Group team, fills non-personal loot and advances the Group’s round-robin turn."
