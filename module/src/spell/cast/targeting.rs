@@ -2635,6 +2635,13 @@ fn apply_delegating_effect(
             }
             EffectHit::none()
         }
+        // WarriorWrathScript::OnEffectExecute grants the one-charge cost modifier.
+        E_SCRIPTED if e.spell_id == 21977 && e.effect_index == 0 => {
+            if let Err(err) = super::cast_triggered(ctx, caster_guid, 21887, level, target_guid) {
+                log::info!("Warrior’s Wrath could not grant 21887 to {target_guid}: {err}");
+            }
+            EffectHit::none()
+        }
         E_SCRIPTED => {
             reset_cooldowns(ctx, caster_guid, e);
             if e.script_id != 0 {

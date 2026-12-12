@@ -139,6 +139,18 @@ fn a_shapeshift_refuses_caster_spells_and_other_forms_abilities() {
 }
 
 #[test]
+fn sweeping_strikes_needs_battle_stance_only_to_cast() {
+    let mut sweep = spell_with(0x0004_0010, 0);
+    sweep.spell_id = 12292;
+    let defensive = requirement(0x0001_0000, 0, Some(18));
+    assert_eq!(
+        sweep.form_refusal(defensive, in_form(18, false)),
+        Some(FormRefusal::OnlyShapeshift)
+    );
+    assert!(!sweep.removed_on_shape_lost(requirement(0x0001_0000, 0, None)));
+}
+
+#[test]
 fn only_a_form_bound_spell_ends_with_its_form() {
     let ends = |required, attributes, attributes_ex_2| {
         spell_with(attributes, attributes_ex_2)

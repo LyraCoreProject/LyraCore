@@ -140,12 +140,6 @@ symbol = "read"
 evidence = "Compatibility Manifest spells.script; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Sweeping Strikes never spends its five charges: the Module strikes no second target, and vmangos spends a charge only for each strike."
-path = "module/src/spell/proc.rs"
-symbol = "dummy_proc"
-evidence = "Source reading, not measured. At d9173eca, UnitAuraProcHandler.cpp Unit::HandleDummyAuraProc case 12292 casts 12723 at a random unit near the victim and returns SPELL_AURA_PROC_FAILED, keeping the charge, when it finds none; dummy_proc returns Failed for 12292 and 18765."
-
-[[known_gaps]]
 description = "A charged crit chance spell modifier, such as Cold Blood 14177, is spent by every cast whose crit roll would read it, even when the roll stops before it reads the modifier. vmangos keeps it when a weapon roll misses, is evaded or resisted, when the victim is a sitting Character, and when the cast reaches no unit target."
 path = "module/src/spell/spell_modifier.rs"
 symbol = "used_rows"
@@ -1292,6 +1286,31 @@ function = "execute_charges_before_scaling_and_only_empties_rage_on_a_landed_chi
 rung = "durable_module"
 
 [[tests]]
+path = "module/src/spell/tests.rs"
+function = "sweeping_strikes_needs_battle_stance_only_to_cast"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "execute_damage_raises_a_melee_ability_event_even_as_a_triggered_cast"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "sweeping_strikes_survives_leaving_battle_stance"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "sweeping_strikes_spends_only_when_a_second_enemy_is_in_reach"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "warriors_wrath_discounts_the_next_matching_ability_once"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/retaliation.rs"
 function = "retaliation_strikes_an_attacker_in_front_and_spends_a_charge"
 rung = "durable_module"
@@ -2131,18 +2150,6 @@ description = "Shield Slam damage omits the caster’s shield block value."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "roll_spell_damage"
 evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:59 spell_warrior_shield_slam. OnEffectExecute adds block value to effect 1. The Module applies ordinary spell damage bonuses and target mitigation only."
-
-[[known_gaps]]
-description = "Warrior’s Wrath (21977) does not grant the spell modifier from 21887."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:114 spell_warrior_wrath. OnEffectExecute casts 21887 on the target. The dummy effect stays E_SCRIPTED with no follow-up."
-
-[[known_gaps]]
-description = "Sweeping Strikes (12292) ends when the warrior leaves Battle Stance. vmangos keeps it active."
-path = "module/src/spell/tables.rs"
-symbol = "removed_on_shape_lost"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:150 spell_warrior_sweeping_strikes. OnHolderInit clears the shape-loss flag. The Module applies the generic stance rule, as exercised in module/tests/forms.rs:770."
 
 [[known_gaps]]
 description = "Shadowmeld (20580) does not apply and remove the player’s stealth level modifier 21009 with the main Aura."

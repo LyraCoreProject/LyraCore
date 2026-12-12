@@ -768,7 +768,7 @@ fn removing_a_package_form_takes_its_rows_and_repair_restores_the_unit() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn leaving_a_stance_ends_the_auras_that_need_it() {
+fn sweeping_strikes_survives_leaving_battle_stance() {
     const SWEEPING_STRIKES: u32 = 12292;
     const RETALIATION: u32 = 20230;
     let shard = spawned("forms-shape-lost");
@@ -787,7 +787,7 @@ fn leaving_a_stance_ends_the_auras_that_need_it() {
     cast(&shard, RETALIATION);
     enter(&shard, BERSERKER_STANCE);
     let held = aura_spells(&shard);
-    assert!(!held.contains(&SWEEPING_STRIKES), "{held:?}");
+    assert!(held.contains(&SWEEPING_STRIKES), "{held:?}");
     assert!(held.contains(&RETALIATION), "{held:?}");
 }
 
@@ -961,21 +961,21 @@ fn berserk_locks_the_warrior_out_of_other_stances() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn recasting_a_stance_ends_the_auras_that_need_a_form() {
-    const SWEEPING_STRIKES: u32 = 12292;
+    const STANCE_BUFF: u32 = 5_091_990;
     let shard = spawned("forms-recast");
     insert_spell(
         &shard,
-        SWEEPING_STRIKES,
-        "Sweeping Strikes",
+        STANCE_BUFF,
+        "Stance buff",
         (0x0004_0010, 0, 0),
         &[(A_FLAG, 0, 0, P_FLAG)],
     );
-    require_forms(&shard, SWEEPING_STRIKES, &[17], &[]);
+    require_forms(&shard, STANCE_BUFF, &[17], &[]);
     enter(&shard, BATTLE_STANCE);
-    cast(&shard, SWEEPING_STRIKES);
-    assert!(aura_spells(&shard).contains(&SWEEPING_STRIKES));
+    cast(&shard, STANCE_BUFF);
+    assert!(aura_spells(&shard).contains(&STANCE_BUFF));
     enter(&shard, BATTLE_STANCE);
-    assert!(!aura_spells(&shard).contains(&SWEEPING_STRIKES));
+    assert!(!aura_spells(&shard).contains(&STANCE_BUFF));
     assert!(aura_spells(&shard).contains(&BATTLE_PASSIVE));
 }
 
