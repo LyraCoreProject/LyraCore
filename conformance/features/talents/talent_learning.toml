@@ -39,7 +39,43 @@ symbol = "do_reset_talents"
 evidence = "Scenario talent_learning step reset; vmangos d9173eca src/game/Handlers/SkillHandler.cpp:37 HandleTalentWipeConfirmOpcode."
 
 [[known_gaps]]
-description = "Not yet compared field by field with talent_learning; the implementer measures it with tier 1."
-path = "module/src/native/trainer.rs"
+description = "The trainer's unlearn-talents gossip option and a successful wipe send SMSG_GOSSIP_COMPLETE. vmangos sends the wipe confirmation from gossip and omits SMSG_GOSSIP_COMPLETE in both cases."
+path = "module/src/native/gossip.rs"
 symbol = "receive"
-evidence = "Scenario talent_learning steps learn and no_point_left; vmangos d9173eca src/game/Handlers/SkillHandler.cpp:32 HandleLearnTalentOpcode."
+evidence = "Source comparison in PR #1676; vmangos d9173eca WorldSession::HandleTalentWipeConfirmOpcode and the unlearn-talents gossip handler."
+
+[[known_gaps]]
+description = "A Character who cannot afford a talent reset gets a gossip refusal. vmangos sends SMSG_BUY_FAILED for insufficient money, then an empty MSG_TALENT_WIPE_CONFIRM."
+path = "module/src/native/gossip.rs"
+symbol = "receive"
+evidence = "Source comparison in PR #1676; vmangos d9173eca WorldSession::HandleTalentWipeConfirmOpcode."
+
+[[known_gaps]]
+description = "A talent reset leaves Feign Death active. vmangos ends Feign Death when it handles the wipe confirmation."
+path = "module/src/native/gossip.rs"
+symbol = "receive"
+evidence = "Source comparison in PR #1676; vmangos d9173eca WorldSession::HandleTalentWipeConfirmOpcode."
+
+[[known_gaps]]
+description = "The Module sends SMSG_LEARNED_SPELL for a talent rank before its passive spell modifier packets. vmangos applies the passive first and sends the modifier packets before SMSG_LEARNED_SPELL."
+path = "module/src/talent.rs"
+symbol = "apply_talent_rank"
+evidence = "Scenario talent_learning checkpoint learn, saved first comparison in PR #1676; vmangos d9173eca Player::LearnTalent and the passive cast in addSpell."
+
+[[known_gaps]]
+description = "Forgetting a spell that reduces the armor or weapon proficiency mask sends SMSG_SET_PROFICIENCY. vmangos sends no proficiency packet when a spell is forgotten."
+path = "module/src/native/book.rs"
+symbol = "spell_forgotten"
+evidence = "Source comparison in PR #1676 after main limited proficiency packets to mask changes; vmangos d9173eca Player::removeSpell."
+
+[[known_gaps]]
+description = "World entry reports a Character's full talent point allowance even when they already spent points. The self CREATE should report the unspent points."
+path = "module/src/native/world.rs"
+symbol = "enter_character"
+evidence = "PR #1676 confirmation run 48766582376 found a client_view_consistency violation on PLAYER_CHARACTER_POINTS1 (1102). The self CREATE on main calculates the allowance with zero points spent."
+
+[[known_gaps]]
+description = "A talent reset sends the Character's talent points and coinage in separate SMSG_UPDATE_OBJECT values packets. vmangos sends both fields in one values packet."
+path = "module/src/talent.rs"
+symbol = "do_reset_talents"
+evidence = "PR #1676 run 48944803673 shows a field_shape difference for PLAYER_FIELD_COINAGE (1176) and an extra SMSG_UPDATE_OBJECT (169) at checkpoint reset. Main still sends the talent points separately. At vmangos d9173eca, Object::BuildUpdateData sends changed fields together on the map update."
