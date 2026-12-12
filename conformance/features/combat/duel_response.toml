@@ -15,28 +15,17 @@ deliberate_deviations = [
 prerequisites = []
 
 [[known_gaps]]
-description = "The end of a Duel sends no SMSG_GAMEOBJECT_DESPAWN_ANIM for the Duel flag."
-path = "module/src/native/duel.rs"
-symbol = "participant"
-evidence = "Scenario duel_response, steps decline and forfeit. vmangos d9173eca src/game/Objects/Player.cpp:6754-6755 (RemoveGameObject with the animation). No sender exists in module/src."
+description = "The Duel flag's GUID, and so PLAYER_DUEL_ARBITER, carries the Duel flag band and a Shard slot in its high word. vmangos puts the gameobject entry there (HIGHGUID_GAMEOBJECT | entry << 24), so the high word differs."
+path = "module/src/gameobject.rs"
+symbol = "banded_object_guid"
+evidence = "Scenario duel_response, steps challenge and challenge_two (flag field 1, Character field 189): expected 0xF1100054, LyraCore 0xF1102000. vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDuel with Map::GenerateLocalLowGuid."
 
 [[known_gaps]]
-description = "The Duel flag's create block lacks CREATED_BY, FACTION and LEVEL, sends its rotation as a separate values update, and takes its height as the average of the two duelists instead of the caster's."
-path = "crates/lyracore-protocol/src/codec/gameobject.rs"
-symbol = "build_gameobject_create_object"
-evidence = "Scenario duel_response, step challenge (update fields 6, 20 and 22 of the flag). vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDuel."
-
-[[known_gaps]]
-description = "When the countdown ends the initiator gets Duel team 1 and the challenged Character 2. The recorded trace has the opposite. vmangos gives 1 to whichever player updates first, so this is update order and not a game rule: match it or record a deliberate deviation."
-path = "module/src/native/duel.rs"
-symbol = "participant"
-evidence = "Scenario duel_response, step accept (field 188). vmangos d9173eca src/game/Objects/Player.cpp:17248-17263 (UpdateDuelFlag)."
-
-[[known_gaps]]
-description = "Ending a Duel that never started writes PLAYER_DUEL_TEAM 0. vmangos sends no team field there, because the value did not change."
-path = "module/src/native/duel.rs"
-symbol = "participant"
-evidence = "Scenario duel_response, step decline. vmangos d9173eca src/game/Objects/Player.cpp:6815."
+description = "Beg's stun roots the loser with SMSG_FORCE_MOVE_ROOT and SMSG_FORCE_MOVE_UNROOT to its own client, as vmangos SetRooted does for a Character its client moves. The Golden Trace has SMSG_SPLINE_MOVE_ROOT and SMSG_SPLINE_MOVE_UNROOT to both duelists instead, because the recording's challenger had not claimed its mover. Fixture artefact: a real client should receive the forced root."
+path = "module/src/native/aura.rs"
+symbol = "movement"
+evidence = "Scenario duel_response, step forfeit (232 and 234 sent, 794 and 772 expected). vmangos d9173eca src/game/Objects/Unit.cpp Unit::SetRooted and Unit::IsMovedByPlayer, which needs WorldSession::m_clientMoverGuid."
+needs_real_client = true
 
 [[tests]]
 path = "module/src/duel.rs"
@@ -95,3 +84,13 @@ symbol = "WorldSession::HandleDuelAcceptedOpcode"
 
 [real_client]
 status = "unverified"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+function = "a_duel_flag_create_names_its_creator_faction_level_and_rotation"
+rung = "codec"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "a_debuff_a_spell_puts_on_its_caster_makes_the_spell_harmful"
+rung = "unit"

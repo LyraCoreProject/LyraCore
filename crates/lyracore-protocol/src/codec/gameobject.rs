@@ -57,7 +57,7 @@ fn set_gameobject_pose(fields: &mut UpdateMaskValues, x: f32, y: f32, z: f32, or
         .set_f32(idx::GAMEOBJECT_FACING, orientation);
 }
 
-pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
+fn gameobject_create_fields(go: &GameObjectView) -> UpdateMaskValues {
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::OBJECT_ENTRY, go.template_entry)
@@ -67,6 +67,10 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id))
         .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
     set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
+    fields
+}
+
+fn gameobject_create(go: &GameObjectView, fields: UpdateMaskValues) -> ObjectCreate {
     ObjectCreate::new(
         go.guid,
         ObjectKind::GameObject,
@@ -74,6 +78,42 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
         placed(go.x, go.y, go.z, go.orientation),
         fields,
     )
+}
+
+pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
+    gameobject_create(go, gameobject_create_fields(go))
+}
+
+/// The Duel flag of vmangos `Spell::EffectDuel`: its CREATE also names its creator, carries the
+/// creator's faction and the creator's level plus one, and holds the rotation its facing gives.
+pub fn build_duel_flag_create_object(
+    go: &GameObjectView,
+    creator_guid: u64,
+    creator_faction: u32,
+    creator_level: u32,
+) -> ObjectCreate {
+    let mut fields = gameobject_create_fields(go);
+    fields
+        .set_u64(idx::GAMEOBJECT_CREATED_BY, creator_guid)
+        .set_u32(idx::GAMEOBJECT_FACTION, creator_faction)
+        .set_u32(idx::GAMEOBJECT_LEVEL, creator_level + 1);
+    for (offset, value) in (0..).zip(rotation(go)) {
+        if value != 0.0 {
+            fields.set_f32(idx::GAMEOBJECT_ROTATION + offset, value);
+        }
+    }
+    gameobject_create(go, fields)
+}
+
+/// The stored quaternion, or the one the facing gives when none is stored.
+fn rotation(go: &GameObjectView) -> [f32; 4] {
+    if go.rotation_0 == 0.0 && go.rotation_1 == 0.0 && go.rotation_2 == 0.0 && go.rotation_3 == 0.0
+    {
+        let half = go.orientation * 0.5;
+        [0.0, 0.0, half.sin(), half.cos()]
+    } else {
+        [go.rotation_0, go.rotation_1, go.rotation_2, go.rotation_3]
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -140,19 +180,18 @@ pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
     build_values_update_raw(go.guid, &fields)
 }
 
+/// SMSG_GAMEOBJECT_DESPAWN_ANIM: the client plays a gameobject's despawn animation, as vmangos
+/// `GameObject::SendObjectDeSpawnAnim` sends before it removes a Duel flag.
+pub fn build_gameobject_despawn_anim(guid: u64) -> (u16, Vec<u8>) {
+    (
+        super::opcodes::SMSG_GAMEOBJECT_DESPAWN_ANIM_OPCODE,
+        guid.to_le_bytes().to_vec(),
+    )
+}
+
 pub fn build_gameobject_rotation_values(go: &GameObjectView) -> (u16, Vec<u8>) {
-    let (rot0, rot1, rot2, rot3) = if go.rotation_0 == 0.0
-        && go.rotation_1 == 0.0
-        && go.rotation_2 == 0.0
-        && go.rotation_3 == 0.0
-    {
-        let half = go.orientation * 0.5;
-        (0.0, 0.0, half.sin(), half.cos())
-    } else {
-        (go.rotation_0, go.rotation_1, go.rotation_2, go.rotation_3)
-    };
     let mut fields = UpdateMaskValues::new();
-    for (offset, value) in (0..).zip([rot0, rot1, rot2, rot3]) {
+    for (offset, value) in (0..).zip(rotation(go)) {
         fields.set_f32(idx::GAMEOBJECT_ROTATION + offset, value);
     }
     build_values_update_raw(go.guid, &fields)
@@ -284,6 +323,27 @@ mod tests {
         assert_eq!(create.field(idx::GAMEOBJECT_STATE), Some(1));
         assert_eq!(create.field(idx::GAMEOBJECT_TYPE_ID), Some(3));
         assert_eq!(create.float(idx::OBJECT_SCALE_X), Some(0.7));
+    }
+
+    #[test]
+    fn a_duel_flag_create_names_its_creator_faction_level_and_rotation() {
+        let flag = GameObjectView {
+            guid: lyracore_shared::guid::compose(lyracore_shared::guid::GAMEOBJECT, 1),
+            template_entry: 21680,
+            state: 1,
+            type_id: 16,
+            display_id: 787,
+            size: 1.0,
+            ..Default::default()
+        };
+        let create = sent(&build_duel_flag_create_object(&flag, 4, 1, 1).packet());
+        assert_eq!(create.field(idx::GAMEOBJECT_CREATED_BY), Some(4));
+        assert_eq!(create.field(idx::GAMEOBJECT_CREATED_BY + 1), Some(0));
+        assert_eq!(create.field(idx::GAMEOBJECT_FACTION), Some(1));
+        assert_eq!(create.field(idx::GAMEOBJECT_LEVEL), Some(2));
+        // The identity quaternion omits zero components from the CREATE.
+        assert_eq!(create.float(idx::GAMEOBJECT_ROTATION + 3), Some(1.0));
+        assert_eq!(create.field(idx::GAMEOBJECT_ROTATION), None);
     }
 
     #[test]

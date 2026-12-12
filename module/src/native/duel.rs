@@ -1,4 +1,4 @@
-use crate::duel::{completion_kind, event_kind};
+use crate::duel::{completion_kind, event_kind, state, Duel};
 use lyracore_protocol::{
     codec,
     messages::{
@@ -13,7 +13,7 @@ use lyracore_protocol::{
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::Unhandled;
-use crate::{duel::DuelEvent, gameobject::game_gameobject_template};
+use crate::{duel::DuelEvent, game_world_entity, gameobject::game_gameobject_template};
 
 pub(super) fn receive(
     ctx: &ReducerContext,
@@ -34,9 +34,51 @@ pub(super) fn receive(
     Ok(())
 }
 
-pub(crate) fn event(ctx: &ReducerContext, row: &DuelEvent) {
+pub(super) fn flag_create(
+    ctx: &ReducerContext,
+    duel: &Duel,
+) -> Result<(codec::ObjectCreate, u8), String> {
+    let Some(template) = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(duel.flag_entry)
+    else {
+        return Err(format!(
+            "duel {} has no flag template {}",
+            duel.id, duel.flag_entry
+        ));
+    };
+    let flag = codec::GameObjectView {
+        guid: duel.flag_guid,
+        template_entry: duel.flag_entry,
+        x: duel.flag_x,
+        y: duel.flag_y,
+        z: duel.flag_z,
+        orientation: duel.flag_orientation,
+        state: 1,
+        type_id: template.type_id,
+        display_id: template.display_id,
+        size: 1.0,
+        ..Default::default()
+    };
+    let (faction, level) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(duel.initiator_guid)
+        .map_or((0, 0), |initiator| {
+            (initiator.faction_template, initiator.level)
+        });
+    Ok((
+        codec::build_duel_flag_create_object(&flag, duel.initiator_guid, faction, level),
+        template.type_id,
+    ))
+}
+
+pub(crate) fn event(ctx: &ReducerContext, row: &DuelEvent, duel: &Duel) {
     if let Some(player) = super::world_session(ctx, row.recipient_guid) {
-        participant(ctx, player.connection_id, row);
+        participant(ctx, player.connection_id, row, duel);
     }
     if row.kind != event_kind::COMPLETE || row.recipient_guid != row.initiator_guid {
         return;
@@ -54,7 +96,7 @@ pub(crate) fn event(ctx: &ReducerContext, row: &DuelEvent) {
     }
 }
 
-fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent) {
+fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent, duel: &Duel) {
     let send = |message| {
         let packet = super::bounded(message);
         super::send_raw(ctx, connection, packet.opcode, packet.body, false);
@@ -65,39 +107,24 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent) 
     };
     match row.kind {
         event_kind::REQUESTED => {
-            let Some(template) = ctx
-                .db
-                .game_gameobject_template()
-                .entry()
-                .find(row.flag_entry)
-            else {
-                spacetimedb::log::warn!(
-                    "duel {} has no flag template {}",
-                    row.duel_id,
-                    row.flag_entry
-                );
-                return;
+            let (flag, _type_id) = match flag_create(ctx, duel) {
+                Ok(flag) => flag,
+                Err(error) => {
+                    spacetimedb::log::warn!("{error}");
+                    return;
+                }
             };
-            let flag = codec::GameObjectView {
-                guid: row.flag_guid,
-                template_entry: row.flag_entry,
-                x: row.flag_x,
-                y: row.flag_y,
-                z: row.flag_z,
-                orientation: row.flag_orientation,
-                state: 1,
-                type_id: template.type_id,
-                display_id: template.display_id,
-                rotation_0: 0.0,
-                rotation_1: 0.0,
-                rotation_2: 0.0,
-                rotation_3: 0.0,
-                size: 1.0,
-            };
-            let create = codec::build_gameobject_create_object(&flag).packet();
-            super::send_raw(ctx, connection, create.opcode, create.body, false);
-            let (opcode, body) = codec::build_gameobject_rotation_values(&flag);
-            super::send_raw(ctx, connection, opcode, body, false);
+            let create = flag.packet();
+            let _packet_id = super::send_raw(ctx, connection, create.opcode, create.body, false);
+            #[cfg(feature = "conformance_test_fixture")]
+            super::debug::note_create(
+                ctx,
+                _packet_id,
+                row.flag_guid,
+                row.recipient_guid,
+                crate::aoi::GAME_OBJECT,
+                _type_id,
+            );
             values(row.initiator_guid, Some(row.flag_guid), None);
             values(row.challenged_guid, Some(row.flag_guid), None);
             send(ServerOpcodeMessage::SMSG_DUEL_REQUESTED(Box::new(
@@ -116,9 +143,11 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent) 
                 },
             ));
         }
+        // vmangos `Player::UpdateDuelFlag` gives team 1 to the duelist its map updates first, which
+        // the Golden Trace shows is the challenged Character.
         event_kind::ACTIVE => {
-            values(row.initiator_guid, None, Some(1));
-            values(row.challenged_guid, None, Some(2));
+            values(row.initiator_guid, None, Some(2));
+            values(row.challenged_guid, None, Some(1));
         }
         event_kind::OUT_OF_BOUNDS => send(ServerOpcodeMessage::SMSG_DUEL_OUTOFBOUNDS),
         event_kind::IN_BOUNDS => send(ServerOpcodeMessage::SMSG_DUEL_INBOUNDS),
@@ -131,8 +160,13 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent) 
             if let Some(winner) = winner(row) {
                 send(ServerOpcodeMessage::SMSG_DUEL_WINNER(Box::new(winner)));
             }
-            values(row.initiator_guid, Some(0), Some(0));
-            values(row.challenged_guid, Some(0), Some(0));
+            // vmangos `GameObject::Delete` plays the flag's despawn animation before it goes.
+            let (opcode, body) = codec::build_gameobject_despawn_anim(row.flag_guid);
+            super::send_raw(ctx, connection, opcode, body, false);
+            // A team write that changes nothing sends nothing, and only a started Duel set teams.
+            let team = (duel.state == state::ACTIVE).then_some(0);
+            values(row.initiator_guid, Some(0), team);
+            values(row.challenged_guid, Some(0), team);
             send(ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
                 codec::build_destroy_object(row.flag_guid),
             ));

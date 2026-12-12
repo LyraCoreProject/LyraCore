@@ -88,6 +88,7 @@ pub(crate) fn cast_launch(
     launch: &SpellCastEvent,
     ground_point: Option<(f32, f32, f32)>,
     units: &[(u64, u8)],
+    triggered: bool,
 ) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -101,7 +102,23 @@ pub(crate) fn cast_launch(
         ),
         other => other,
     };
-    for (audience, packet) in launch_messages(launch, projectile(ctx, launch), go_targets) {
+    let ammo = projectile(ctx, launch);
+    if triggered {
+        let explicit_self =
+            matches!(go_targets, GoTargets::Units(_)) && launch.caster_guid == launch.target_guid;
+        let mut go = spell_go(launch, ammo, go_targets);
+        if explicit_self {
+            go.targets = codec::unit_spell_target(launch.caster_guid);
+        }
+        deliver(
+            ctx,
+            launch.caster_guid,
+            EventAudience::Everyone,
+            message(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(go))),
+        );
+        return;
+    }
+    for (audience, packet) in launch_messages(launch, ammo, go_targets) {
         deliver(ctx, launch.caster_guid, audience, packet);
     }
 }

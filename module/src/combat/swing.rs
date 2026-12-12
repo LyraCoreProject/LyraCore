@@ -1071,7 +1071,7 @@ fn send_strike_go(
         .chain(chained.iter().map(|unit| (unit.target.guid, unit.hit_info)))
         .map(|(unit, outcome)| (unit, crate::spell::cast::resolve::cast_miss(outcome, true)))
         .collect();
-    crate::native::spell::cast_launch(ctx, &row, None, &units);
+    crate::native::spell::cast_launch(ctx, &row, None, &units, false);
     SpellCastEvent::insert_at(ctx, row, crate::native::spell::GoDelivery::Sent);
 }
 

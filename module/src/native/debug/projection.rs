@@ -149,6 +149,13 @@ fn entity_projection(
         .find(guid)
         .ok_or("projected WorldEntity is missing")?;
     let mut view = native::view::entity(ctx, &entity);
+    let duel = crate::duel::duel_involving(ctx, viewer)
+        .filter(|row| guid == row.initiator_guid || guid == row.challenged_guid)
+        .map(|row| {
+            let team = (row.state == crate::duel::state::ACTIVE)
+                .then_some(if guid == row.initiator_guid { 2 } else { 1 });
+            (row.flag_guid, team)
+        });
     let items = if entity.is_player() {
         native::view::items(ctx, guid)
     } else {
@@ -224,7 +231,7 @@ fn entity_projection(
             &stats,
             &damage_bonuses,
             &power_costs,
-            (&defence, ammo, field_bytes),
+            (&defence, ammo, field_bytes, duel),
             stats.as_ref().map(|stats| stats.crit_pct.to_bits()),
             resistances.as_ref().map(|values| {
                 (
@@ -241,6 +248,9 @@ fn entity_projection(
                 None => codec::build_peer_create_object(&view, &items),
             }
             .map_err(|error| error.to_string())?;
+            if let Some((flag, team)) = duel {
+                codec::set_create_duel(&mut create, flag, team);
+            }
             if let Some(values) = &damage_bonuses {
                 codec::set_create_damage_bonuses(&mut create, values);
             }
@@ -337,6 +347,7 @@ pub fn debug_native_project(
         .iter()
         .map(|row| native::economy::buyback_item(ctx, row))
         .collect::<Vec<_>>();
+    let duel = crate::duel::duel_involving(ctx, viewer);
     let guids = ctx
         .db
         .game_aoi_grant()
@@ -350,6 +361,7 @@ pub fn debug_native_project(
                 .filter(viewer)
                 .map(|item| item.guid),
         )
+        .chain(duel.iter().map(|duel| duel.flag_guid))
         .chain(buyback.iter().map(|item| item.guid))
         .collect::<std::collections::BTreeSet<_>>();
     let cache = ctx.db.game_native_conformance_cache();
@@ -458,6 +470,14 @@ pub fn debug_native_project(
                 ),
                 _ => return Err("unknown AOI layer".into()),
             }
+        } else if let Some(duel) = duel.as_ref().filter(|duel| duel.flag_guid == guid) {
+            let (flag, _) = native::duel::flag_create(ctx, duel)?;
+            (
+                hex(&flag.packet().body),
+                String::new(),
+                5,
+                duel.initiator_guid,
+            )
         } else if let Some(item) = ctx.db.game_item_instance().guid().find(guid) {
             if item.owner_guid != viewer {
                 return Err("item is not visible to conformance Character".into());

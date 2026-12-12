@@ -479,6 +479,7 @@ fn relay(ctx: &ReducerContext, unit_guid: u64, change: &UnitChange) {
     crate::spell::charm::control_auras_changed(ctx, unit_guid, &auras, &changed, || {
         change.before(&auras)
     });
+    crate::spell::stun_auras_changed(ctx, unit_guid, &auras, &changed);
     for packet in movement(ctx, unit_guid, &auras, &changed, false) {
         super::visibility::broadcast(ctx, unit_guid, packet.opcode, packet.body, true);
     }

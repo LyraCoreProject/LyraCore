@@ -1,6 +1,14 @@
 use super::update_mask;
 use super::values::build_values_update_raw;
 
+pub fn set_create_duel(create: &mut super::ObjectCreate, arbiter: u64, team: Option<u32>) {
+    let fields = create.fields_mut();
+    fields.set_u64(update_mask::idx::PLAYER_DUEL_ARBITER, arbiter);
+    if let Some(team) = team {
+        fields.set_u32(update_mask::idx::PLAYER_DUEL_TEAM, team);
+    }
+}
+
 pub fn build_duel_player_values(
     guid: u64,
     arbiter: Option<u64>,
