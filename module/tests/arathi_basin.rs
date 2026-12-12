@@ -488,6 +488,40 @@ fn a_defender_takes_back_its_assaulted_node_at_once() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_deciding_resource_tick_precedes_a_short_handed_finish() {
+    let (shard, instance_id) = started("arathi-short-handed");
+    // Neither side can win by attendance. The countdown starts on the first update.
+    shard.assert_sql("UPDATE game_battleground_template SET min_players_per_team = 2");
+    advance(&shard, 300);
+    let timers =
+        shard.query_rows("SELECT started_micros, short_handed_micros FROM game_battleground");
+    let started: i64 = number(&timers[0], "started_micros");
+    assert_eq!(
+        number::<i64>(&timers[0], "short_handed_micros"),
+        started + 1_000_000
+    );
+    for node in 0..5 {
+        set_node(&shard, instance_id, node, 3);
+    }
+    shard.assert_call(
+        "debug_set_battleground_score",
+        &[&instance_id.to_string(), "1990", "0"],
+    );
+
+    advance(&shard, 1);
+    let boundary = battleground(&shard);
+    assert_eq!(number::<u32>(&boundary, "status"), IN_PROGRESS);
+    assert_eq!(boundary["alliance_score"], "1990");
+
+    advance(&shard, 1);
+    let ended = battleground(&shard);
+    assert_eq!(number::<u32>(&ended, "status"), WAIT_LEAVE);
+    assert_eq!(ended["alliance_score"], "2000");
+    assert_eq!(ended["winner"], "1", "the Alliance won on resources");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn two_thousand_resources_win_and_marks_that_do_not_fit_come_by_mail() {
     let (shard, instance_id) = started("arathi-victory");
     for node in 0..5 {
@@ -497,7 +531,7 @@ fn two_thousand_resources_win_and_marks_that_do_not_fit_come_by_mail() {
         "debug_set_battleground_score",
         &[&instance_id.to_string(), "1790", "0"],
     );
-    advance(&shard, 1);
+    advance(&shard, 2);
     let near = shard.query_rows("SELECT near_victory_announced FROM game_arathi_basin");
     assert_eq!(near[0]["near_victory_announced"], "true", "past 1800");
     assert_eq!(number::<u32>(&battleground(&shard), "status"), IN_PROGRESS);

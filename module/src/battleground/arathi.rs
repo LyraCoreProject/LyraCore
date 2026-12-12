@@ -261,12 +261,12 @@ fn ticked(
         Side::Alliance => ab::LEAGUE_OF_ARATHOR,
         Side::Horde => ab::DEFILERS,
     };
-    for _ in 0..earned.reputation_awards {
+    if earned.reputation {
         for guid in &members {
             rewards::reputation(ctx, *guid, faction, ab::TICK_REPUTATION);
         }
     }
-    for _ in 0..earned.honor_awards {
+    if earned.honor {
         for guid in &members {
             rewards::grant(ctx, battleground, *guid, Reward::ResourcesGathered);
         }
@@ -307,7 +307,7 @@ fn gather(ctx: &ReducerContext, instance_id: u64, now_micros: i64) {
         let mut gathered = gathering(&basin, &battleground, side);
         let earned = gathered.advance(occupied(&held, side), diff_ms);
         keep(&mut basin, &mut battleground, side, gathered);
-        if earned.ticks > 0 {
+        if let Some(earned) = earned {
             battleground = ctx
                 .db
                 .game_battleground()
