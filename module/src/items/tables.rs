@@ -255,6 +255,30 @@ impl ItemInstance {
         row
     }
 
+    /// A bag move changes only the flat address. The normal slot notification
+    /// would look up the old container by its now reassigned equipment slot.
+    pub(super) fn move_with_bag(
+        mut self,
+        ctx: &ReducerContext,
+        target: super::inventory::BagTarget,
+    ) {
+        use super::inventory::BagTarget;
+        use lyracore_shared::item::{bag_content_parts, bag_content_slot};
+        let slot = match target {
+            BagTarget::SameBag(slot) => slot,
+            BagTarget::Replacement { old, new, position } => {
+                let (bag, previous) = bag_content_parts(self.slot).unwrap();
+                crate::native::inventory::bag_replaced(ctx, &self, old, previous, new, position);
+                bag_content_slot(bag, position).unwrap()
+            }
+        };
+        if self.slot != slot {
+            self.slot = slot;
+            let row = ctx.db.game_item_instance().guid().update(self);
+            super::equipped::forget(row.owner_guid);
+        }
+    }
+
     pub(crate) fn update(self, ctx: &ReducerContext) -> Self {
         self.update_as(ctx, Some(ItemPush::LOOTED))
     }

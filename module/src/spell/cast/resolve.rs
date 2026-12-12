@@ -3233,7 +3233,12 @@ pub(crate) fn global_cooldown_end(
         .max()
 }
 
-fn start_global_cooldown(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell, now: Timestamp) {
+pub(crate) fn start_global_cooldown(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    hdr: &Spell,
+    now: Timestamp,
+) {
     if hdr.gcd_ms == 0 {
         return;
     }

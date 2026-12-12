@@ -243,19 +243,49 @@ pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
     crate::spell::shed_auras(ctx, auras);
 }
 
-fn cooldown(ctx: &ReducerContext, item: &ItemInstance) {
-    if ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(item.owner_guid)
-        .is_none()
-    {
+// SharedDefines.h, builds after 1.8.4. The weapon timer is independent of
+// the global cooldown, which another spell can already have started.
+fn weapon_switch_spell(class: u8) -> u32 {
+    if class == 4 {
+        6123
+    } else {
+        6119
+    }
+}
+
+pub(super) fn weapon_switch_ready(ctx: &ReducerContext, owner: &crate::WorldEntity) -> bool {
+    spell_ready(ctx, owner.guid, weapon_switch_spell(owner.class()), 0)
+}
+
+fn weapon_switch(ctx: &ReducerContext, owner: &crate::WorldEntity) {
+    let id = weapon_switch_spell(owner.class());
+    let Some(spell) = ctx.db.game_spell().spell_id().find(id) else {
+        return;
+    };
+    if spell.gcd_ms == 0 || !weapon_switch_ready(ctx, owner) {
         return;
     }
+    crate::spell::record_spell_cooldown(ctx, owner.guid, id, spell.gcd_ms);
+    let now = crate::time::now(ctx);
+    if crate::spell::global_cooldown_end(ctx, owner.guid, spell.gcd_category, now).is_none() {
+        crate::spell::cast::resolve::start_global_cooldown(ctx, owner.guid, &spell, now);
+    }
+    crate::native::inventory::weapon_switch_cooldown(ctx, owner.guid, id);
+}
+
+fn cooldown(ctx: &ReducerContext, item: &ItemInstance) {
+    let Some(owner) = ctx.db.game_world_entity().guid().find(item.owner_guid) else {
+        return;
+    };
     let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {
         return;
     };
+    if owner.combat_active
+        && (template.class == lyracore_shared::item::item_class::WEAPON
+            || template.inventory_type == super::invtype::RELIC)
+    {
+        weapon_switch(ctx, &owner);
+    }
     if template.item_flags & NO_EQUIP_COOLDOWN != 0 {
         return;
     }

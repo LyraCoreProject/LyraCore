@@ -156,6 +156,7 @@ pub mod invtype {
     pub const AMMO: u8 = 24;
     pub const THROWN: u8 = 25;
     pub const RANGED_RIGHT: u8 = 26; // Gun or wand.
+    pub const RELIC: u8 = 28;
 }
 
 pub(crate) fn inventory_type_to_slot(inventory_type: u8) -> Option<u8> {
@@ -177,10 +178,16 @@ pub(crate) fn inventory_type_to_slot(inventory_type: u8) -> Option<u8> {
         t::CLOAK => e::BACK,
         t::WEAPON | t::TWO_HAND_WEAPON | t::WEAPON_MAINHAND => e::MAINHAND,
         t::WEAPON_OFFHAND | t::SHIELD | t::HOLDABLE => e::OFFHAND,
-        t::RANGED | t::RANGED_RIGHT | t::THROWN => e::RANGED,
+        t::RANGED | t::RANGED_RIGHT | t::THROWN | t::RELIC => e::RANGED,
         t::TABARD => e::TABARD,
         _ => return None,
     })
+}
+
+/// ItemPrototype::GetAllowedEquipSlots uses the class in place of an
+/// armor proficiency for librams, idols, totems and miscellaneous relics.
+pub(super) fn can_equip_relic(class: u8, subclass: u8) -> bool {
+    matches!((class, subclass), (2, 7) | (11, 8) | (7, 9) | (9, 0))
 }
 
 pub(crate) fn paired_equip_slot(slot: u8) -> Option<u8> {
@@ -476,6 +483,7 @@ pub(crate) mod tests {
         assert_eq!(inventory_type_to_slot(t::RANGED), Some(e::RANGED));
         assert_eq!(inventory_type_to_slot(t::RANGED_RIGHT), Some(e::RANGED));
         assert_eq!(inventory_type_to_slot(t::THROWN), Some(e::RANGED));
+        assert_eq!(inventory_type_to_slot(t::RELIC), Some(e::RANGED));
         assert_eq!(inventory_type_to_slot(t::NON_EQUIP), None);
         assert_eq!(inventory_type_to_slot(99), None);
     }

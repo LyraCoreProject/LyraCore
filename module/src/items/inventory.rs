@@ -25,7 +25,11 @@ pub(super) fn bag_has_contents(ctx: &ReducerContext, character_guid: u64, slot: 
 }
 
 /// Player::CanUnequipItem guards both sides of a swap and even a partial destroy.
-fn check_unequip(ctx: &ReducerContext, item: &ItemInstance) -> Result<(), ItemRefusal> {
+fn check_unequip(
+    ctx: &ReducerContext,
+    item: &ItemInstance,
+    swapping_bags: bool,
+) -> Result<(), ItemRefusal> {
     if item.slot > BAG_SLOT_END_INCL {
         return Ok(());
     }
@@ -47,7 +51,7 @@ fn check_unequip(ctx: &ReducerContext, item: &ItemInstance) -> Result<(), ItemRe
     if crate::native::logout::is_logging_out(ctx, owner) {
         return Err(ItemRefusal::YouAreStunned);
     }
-    if bag_has_contents(ctx, owner, item.slot) {
+    if !swapping_bags && bag_has_contents(ctx, owner, item.slot) {
         return Err(ItemRefusal::BagNotEmpty);
     }
     Ok(())
@@ -74,7 +78,7 @@ pub(crate) fn apply_item_destroy(
         .entry()
         .find(item.entry)
         .ok_or(ItemRefusal::ItemNotFound)?;
-    check_unequip(ctx, &item)?;
+    check_unequip(ctx, &item, false)?;
     if template.item_flags & 0x20 != 0 {
         return Err(ItemRefusal::Indestructible);
     }
@@ -213,14 +217,77 @@ pub(crate) fn apply_item_move(
     from_slot: u8,
     to_slot: u8,
 ) -> Result<(), ItemRefusal> {
-    if from_slot != to_slot
-        && (!is_unequipped_carried_slot(from_slot) || !is_unequipped_carried_slot(to_slot))
-        && crate::helpers::live_entity(ctx, player_guid)
-            .is_ok_and(|actor| actor.dead || actor.health == 0)
+    move_item(ctx, player_guid, from_slot, to_slot, MoveKind::Swap)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MoveKind {
+    Swap,
+    AutoEquip,
+    Store,
+}
+
+/// Worn bags keep their local positions. A spare takes the worn bag's
+/// contents in position order, closing holes only after every item fits.
+fn bag_moves(
+    ctx: &ReducerContext,
+    src: &ItemInstance,
+    to_slot: u8,
+    dst: Option<&ItemInstance>,
+) -> Result<Vec<(ItemInstance, BagTarget)>, ItemRefusal> {
+    let mut moves = Vec::new();
+    for (bag, other_slot, other) in
+        std::iter::once((src, to_slot, dst)).chain(dst.map(|item| (item, src.slot, Some(src))))
     {
-        return Err(ItemRefusal::PlayerDead);
+        if !is_equipped_bag_slot(bag.slot) {
+            continue;
+        }
+        let mut items: Vec<_> = bag_content_runs(bag.slot)
+            .flat_map(|run| super::items_in_slots(ctx, bag.owner_guid, run))
+            .collect();
+        items.sort_unstable_by_key(|item| item.slot);
+        if is_equipped_bag_slot(other_slot) {
+            for item in items {
+                let (_, position) = bag_content_parts(item.slot).unwrap();
+                let slot = bag_content_slot(other_slot, position).unwrap();
+                moves.push((item, BagTarget::SameBag(slot)));
+            }
+            continue;
+        }
+        let spare = other.ok_or(ItemRefusal::BagNotEmpty)?;
+        let templates = ctx.db.game_item_template();
+        let template = templates
+            .entry()
+            .find(spare.entry)
+            .ok_or(ItemRefusal::ItemNotFound)?;
+        if items.iter().any(|item| {
+            !templates
+                .entry()
+                .find(item.entry)
+                .is_some_and(|item| item_fits_bag(&item, &template))
+        }) {
+            return Err(ItemRefusal::BagInBag);
+        }
+        if items.len() > usize::from(template.container_slots) {
+            return Err(ItemRefusal::CantSwap);
+        }
+        for (position, item) in items.into_iter().enumerate() {
+            moves.push((
+                item,
+                BagTarget::Replacement {
+                    old: bag.guid,
+                    new: spare.guid,
+                    position: position as u8,
+                },
+            ));
+        }
     }
-    move_item(ctx, player_guid, from_slot, to_slot)
+    Ok(moves)
+}
+
+pub(super) enum BagTarget {
+    SameBag(u8),
+    Replacement { old: u64, new: u64, position: u8 },
 }
 
 fn move_item(
@@ -228,9 +295,17 @@ fn move_item(
     player_guid: u64,
     from_slot: u8,
     to_slot: u8,
+    kind: MoveKind,
 ) -> Result<(), ItemRefusal> {
     if from_slot == to_slot {
         return Ok(());
+    }
+    if kind != MoveKind::Store
+        && (!is_unequipped_carried_slot(from_slot) || !is_unequipped_carried_slot(to_slot))
+        && crate::helpers::live_entity(ctx, player_guid)
+            .is_ok_and(|actor| actor.dead || actor.health == 0)
+    {
+        return Err(ItemRefusal::PlayerDead);
     }
     if is_bank_slot(from_slot) || is_bank_slot(to_slot) {
         bank_access(ctx, player_guid)?;
@@ -242,17 +317,41 @@ fn move_item(
         )
     })?;
     let mut destination = item_in_slot(ctx, player_guid, to_slot);
-    check_unequip(ctx, &src)?;
+    let worn = is_equipped_bag_slot;
+    let is_bag = |item: &ItemInstance| {
+        ctx.db
+            .game_item_template()
+            .entry()
+            .find(item.entry)
+            .is_some_and(|template| template.inventory_type == invtype::BAG)
+    };
+    let swapping_bags = (worn(from_slot)
+        && (worn(to_slot) || destination.as_ref().is_some_and(is_bag)))
+        || (worn(to_slot) && is_bag(&src));
+    check_unequip(ctx, &src, swapping_bags)?;
+    if bag_content_parts(to_slot).is_some_and(|(bag, _)| bag == from_slot)
+        || bag_content_parts(from_slot).is_some_and(|(bag, _)| bag == to_slot)
+    {
+        return Err(ItemRefusal::BagInBag);
+    }
     if let Some(dst) = &destination {
-        check_unequip(ctx, dst)?;
+        check_unequip(ctx, dst, swapping_bags)?;
     }
     // Set when the move merges two stacks, for which vmangos checks no bag family.
     let merge_limit = destination
         .as_ref()
+        .filter(|_| to_slot > BAG_SLOT_END_INCL)
         .filter(|dst| dst.entry == src.entry && dst.random_property_id == src.random_property_id)
-        .and_then(|_| ctx.db.game_item_template().entry().find(src.entry))
-        .map(|template| template.max_stack)
-        .filter(|&max_stack| max_stack > 1);
+        .and_then(|dst| {
+            let max = ctx
+                .db
+                .game_item_template()
+                .entry()
+                .find(src.entry)?
+                .max_stack;
+            (dst.stack_count < max).then_some(max)
+        });
+    let mut return_slot = from_slot;
     // Check both placements before storing either item.
     for (src, to_slot) in
         std::iter::once((&mut src, to_slot)).chain(destination.as_mut().map(|dst| (dst, from_slot)))
@@ -267,11 +366,24 @@ fn move_item(
             ));
         }
         validate_bag_dest_slot(ctx, player_guid, to_slot)?;
-        if bag_content_parts(to_slot).is_some_and(|(bag, _)| bag == src.slot) {
-            return Err(ItemRefusal::WrongSlot);
-        }
         if merge_limit.is_none() {
-            check_slot_family(ctx, player_guid, src.entry, to_slot)?;
+            match check_slot_family(ctx, player_guid, src.entry, to_slot) {
+                // HandleAutoEquipItemOpcode retries outside the source bag when
+                // its family rejects the displaced equipment. Explicit swaps do not.
+                Err(ItemRefusal::WrongBag)
+                    if kind == MoveKind::AutoEquip && to_slot == from_slot =>
+                {
+                    let template = ctx
+                        .db
+                        .game_item_template()
+                        .entry()
+                        .find(src.entry)
+                        .ok_or(ItemRefusal::ItemNotFound)?;
+                    return_slot = free_slot_for(ctx, player_guid, &template)
+                        .ok_or(ItemRefusal::InventoryFull)?;
+                }
+                result => result?,
+            }
         }
         if to_slot <= BAG_SLOT_END_INCL {
             let tmpl = ctx
@@ -310,7 +422,7 @@ fn move_item(
                 if item.guid == src.guid {
                     item.slot = to_slot;
                 } else if Some(item.guid) == destination_guid {
-                    item.slot = from_slot;
+                    item.slot = return_slot;
                 }
                 item
             })
@@ -319,6 +431,19 @@ fn move_item(
     } else {
         None
     };
+    let contents = if swapping_bags {
+        bag_moves(ctx, &src, to_slot, destination.as_ref())?
+    } else {
+        Vec::new()
+    };
+    // SwapItem returns before the loot check on a move to an empty slot. After a
+    // replacement, the formerly worn bag is empty and the spare was not worn.
+    let release = destination.is_some()
+        && worn(from_slot)
+        && worn(to_slot)
+        && contents
+            .iter()
+            .any(|(item, _)| crate::loot::has_generated_loot(ctx, item.guid));
     if let Some(mut dst) = destination {
         if let Some(max_stack) = merge_limit {
             let moved = merge_amount(src.stack_count, dst.stack_count, max_stack);
@@ -343,11 +468,17 @@ fn move_item(
             }
             return Ok(());
         }
-        dst.slot = from_slot;
+        dst.slot = return_slot;
         dst.update(ctx);
     }
     src.slot = to_slot;
     src.update(ctx);
+    for (item, target) in contents {
+        item.move_with_bag(ctx, target);
+    }
+    if release {
+        crate::native::loot::close_window(ctx, player_guid);
+    }
     if let Some(off_hand) = displaced_off_hand {
         off_hand.update(ctx);
     }
@@ -375,6 +506,15 @@ pub(super) fn validate_equipment(
     if character.combat_active && !changes_equip_state_in_combat(template) {
         return Err(InventoryResult::NotInCombat);
     }
+    if crate::native::logout::is_logging_out(ctx, character_guid) {
+        return Err(InventoryResult::YouAreStunned);
+    }
+    if character.combat_active
+        && template.class == lyracore_shared::item::item_class::WEAPON
+        && !super::equip::weapon_switch_ready(ctx, &character)
+    {
+        return Err(InventoryResult::CantDoRightNow);
+    }
     let can_dual_wield = crate::spell::knows_spell(
         ctx,
         character_guid,
@@ -384,6 +524,9 @@ pub(super) fn validate_equipment(
         matches!(template.class, 1 | 11)
             && template.inventory_type == invtype::BAG
             && template.container_slots > 0
+    } else if template.inventory_type == invtype::RELIC {
+        slot == equip_slot::RANGED
+            && super::rules::can_equip_relic(character.class(), template.subclass)
     } else {
         can_equip_into(
             template.class,
@@ -402,7 +545,9 @@ pub(super) fn validate_equipment(
     let proficiency = Proficiency::from_spellbook(character.class(), |spell_id| {
         crate::spell::knows_spell(ctx, character_guid, spell_id)
     });
-    if !proficiency.can_equip(template.class, template.subclass) {
+    if template.inventory_type != invtype::RELIC
+        && !proficiency.can_equip(template.class, template.subclass)
+    {
         return Err(InventoryResult::NoRequiredProficiency);
     }
     if template.class == QUIVER_CLASS {
@@ -488,6 +633,7 @@ fn equipment_refusal(result: lyracore_protocol::messages::vanilla::InventoryResu
         InventoryResult::CantEquipRank => ItemRefusal::CantEquipRank,
         InventoryResult::CanEquipOnly1Quiver => ItemRefusal::CanEquipOnlyOneQuiver,
         InventoryResult::CanEquipOnly1Ammopouch => ItemRefusal::CanEquipOnlyOneAmmoPouch,
+        InventoryResult::CantDoRightNow => ItemRefusal::NotRightNow,
         InventoryResult::NotInCombat => ItemRefusal::NotInCombat,
         InventoryResult::YouAreStunned => ItemRefusal::YouAreStunned,
         _ => ItemRefusal::CannotEquip,
@@ -551,7 +697,7 @@ pub(crate) fn apply_equip_item(
         })?;
     if tmpl.inventory_type == invtype::BAG {
         let to_slot = first_free_bag_equip_slot(ctx, player_guid)
-            .ok_or_else(|| refuse(ItemRefusal::InventoryFull, "all four bag slots are full"))?;
+            .ok_or_else(|| refuse(ItemRefusal::CannotEquip, "all four bag slots are full"))?;
         return apply_item_move(ctx, player_guid, from_slot, to_slot);
     }
     let to_slot = auto_equip_slot(ctx, player_guid, tmpl.inventory_type).ok_or_else(|| {
@@ -560,7 +706,7 @@ pub(crate) fn apply_equip_item(
             format!("item {} is not equippable", src.entry),
         )
     })?;
-    apply_item_move(ctx, player_guid, from_slot, to_slot)
+    move_item(ctx, player_guid, from_slot, to_slot, MoveKind::AutoEquip)
 }
 
 pub(super) fn displaced_off_hand(
@@ -732,7 +878,7 @@ fn store_item(
     if is_bank_slot(from_slot) || matches!(room, Room::Bank) {
         bank_access(ctx, player_guid)?;
     }
-    check_unequip(ctx, &src)?;
+    check_unequip(ctx, &src, false)?;
     if crate::loot::has_generated_loot(ctx, src.guid) {
         return Err(ItemRefusal::AlreadyLooted);
     }
@@ -776,7 +922,7 @@ fn store_item(
         return Ok(false);
     }
     for (to_slot, _) in destinations {
-        move_item(ctx, player_guid, from_slot, to_slot)?;
+        move_item(ctx, player_guid, from_slot, to_slot, MoveKind::Store)?;
     }
     Ok(true)
 }
