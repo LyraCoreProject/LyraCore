@@ -76,14 +76,21 @@ enum PlayerCommand {
     Dismount,
 }
 
-// Match full player command names only. Account subcommands have separate handlers in vmangos.
+// FindCommand takes the first prefix in table order, before checking availability.
+// "s" belongs to server, "d" to debug and "di" to die. Never expand tool names.
 fn player_command(body: &str) -> Option<PlayerCommand> {
     let (name, args) = body.split_once(' ').unwrap_or((body, ""));
-    if name.eq_ignore_ascii_case("account") && args.trim_matches(' ').is_empty() {
+    let matches = |full: &str, min: usize| {
+        name.len() >= min
+            && full
+                .get(..name.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))
+    };
+    if matches("account", 1) && args.trim_matches(' ').is_empty() {
         Some(PlayerCommand::Account)
-    } else if name.eq_ignore_ascii_case("save") {
+    } else if matches("save", 2) {
         Some(PlayerCommand::Save)
-    } else if name.eq_ignore_ascii_case("dismount") {
+    } else if matches("dismount", 3) {
         Some(PlayerCommand::Dismount)
     } else {
         None
@@ -526,41 +533,125 @@ pub(crate) fn system_message(ctx: &ReducerContext, event: &SystemMessageEvent) {
     super::send_raw_to_character(ctx, event.recipient_guid, packet.opcode, packet.body);
 }
 
-fn nearby(
-    ctx: &ReducerContext,
-    speaker: &WorldEntity,
-    radius: f32,
-    hears: impl Fn(&WorldEntity, crate::world::Position, crate::world::Position) -> bool,
-) -> Vec<WorldEntity> {
-    // A viewer's cell can lag its position by the AOI hysteresis margin.
-    let speaker_at = crate::world::position(ctx, speaker);
-    let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(
-        speaker_at.x,
-        speaker_at.y,
-        radius + lyracore_shared::spatial::AOI_HYSTERESIS_YD,
-    );
+/// ListenRange and YellRange from the reference realm's mangosd.conf.dist.in.
+struct ListenRanges {
+    say: f32,
+    yell: f32,
+    emote: f32,
+    linear: u32,
+    quadratic: u32,
+    minimum: u32,
+}
+
+impl Default for ListenRanges {
+    fn default() -> Self {
+        Self {
+            say: 40.0,
+            yell: 300.0,
+            emote: broadcast_chat::TEXT_EMOTE_RANGE_YD,
+            linear: 0,
+            quadratic: 0,
+            minimum: 0,
+        }
+    }
+}
+
+impl ListenRanges {
+    fn load(ctx: &ReducerContext) -> Self {
+        use crate::package_config::game_package_config;
+        let mut ranges = Self::default();
+        for row in ctx.db.game_package_config().by_package_key().filter("chat") {
+            ranges.set(&row.key, &row.value);
+        }
+        ranges
+    }
+
+    fn set(&mut self, key: &str, value: &str) {
+        let range = || {
+            value
+                .parse::<f32>()
+                .ok()
+                .filter(|r| r.is_finite() && *r > 0.0)
+        };
+        match key {
+            "ListenRange.Say" => self.say = range().unwrap_or(self.say),
+            "ListenRange.Yell" => self.yell = range().unwrap_or(self.yell),
+            "ListenRange.TextEmote" => self.emote = range().unwrap_or(self.emote),
+            "YellRange.LinearScale.MaxLevel" => self.linear = value.parse().unwrap_or(self.linear),
+            "YellRange.QuadraticScale.MaxLevel" => {
+                self.quadratic = value.parse().unwrap_or(self.quadratic)
+            }
+            "YellRange.Min" => self.minimum = value.parse().unwrap_or(self.minimum),
+            _ => {}
+        }
+    }
+
+    // Player::GetYellRange applies both factors before the minimum. MonsterYell
+    // and boss emotes use the unscaled range.
+    fn speech(&self, kind: u8, player_level: Option<u32>) -> f32 {
+        let mut yell = self.yell;
+        if let Some(level) = player_level {
+            if level < self.linear {
+                yell *= level as f32 / self.linear as f32;
+            }
+            if level < self.quadratic {
+                yell *= (level as f32).powi(2) / (self.quadratic as f32).powi(2);
+            }
+            yell = yell.max(self.minimum as f32);
+        }
+        match kind {
+            broadcast_chat::SAY if player_level.is_some() => self.say.min(yell),
+            broadcast_chat::SAY => self.say,
+            broadcast_chat::YELL => yell,
+            broadcast_chat::CREATURE_BOSS_EMOTE => self.yell,
+            _ => self.emote,
+        }
+    }
+}
+
+fn hears(distance_sq: f32, range: f32, speaker_radius: f32, listener_radius: f32) -> bool {
+    let limit = range + (speaker_radius + listener_radius);
+    distance_sq < limit * limit
+}
+
+// MessageDistDeliverer and CameraDistWorker both use WorldObject::IsWithinDist.
+fn nearby(ctx: &ReducerContext, speaker: &WorldEntity, range: f32) -> Vec<WorldEntity> {
+    use crate::combat::reach::bounding_radius;
+    use lyracore_shared::spatial::{
+        covering_cell_box, grid_cell_id, AOI_HYSTERESIS_YD, GRID_CELL_SIZE,
+    };
+    let at = crate::world::position(ctx, speaker);
+    let radius = bounding_radius(ctx, speaker);
     let mut listeners = Vec::new();
-    for gx in gx0..=gx1 {
-        for gy in gy0..=gy1 {
-            let cell = lyracore_shared::spatial::grid_cell_id(gx, gy);
-            for viewer in ctx.db.game_aoi_viewer().by_cell().filter((
-                speaker.map_id,
-                speaker.instance_id,
-                cell,
-            )) {
-                if let Some(listener) = ctx.db.game_world_entity().guid().find(viewer.guid) {
-                    if crate::helpers::in_same_partition(
-                        &listener,
-                        speaker.map_id,
-                        speaker.instance_id,
-                    ) && hears(
-                        &listener,
-                        speaker_at,
-                        crate::world::position(ctx, &listener),
-                    ) {
-                        listeners.push(listener);
-                    }
-                }
+    let mut consider = |viewer: crate::aoi::AoiViewer| {
+        let Some(listener) = ctx.db.game_world_entity().guid().find(viewer.guid) else {
+            return;
+        };
+        if !crate::helpers::in_same_partition(&listener, speaker.map_id, speaker.instance_id) {
+            return;
+        }
+        let d2 = at.dist_sq(&crate::world::position(ctx, &listener));
+        // Listeners within the base range need no model lookup.
+        if d2 < range * range || hears(d2, range, radius, bounding_radius(ctx, &listener)) {
+            listeners.push(listener);
+        }
+    };
+    let viewers = ctx.db.game_aoi_viewer();
+    let partition = (speaker.map_id, speaker.instance_id);
+    // Include an extra cell for listener size, plus the margin a viewer can move
+    // before changing cells. Large custom ranges use one partition index read.
+    let search = range + radius + GRID_CELL_SIZE + AOI_HYSTERESIS_YD;
+    if search > 8.0 * GRID_CELL_SIZE {
+        viewers.by_cell().filter(partition).for_each(consider);
+    } else {
+        let (gx0, gx1, gy0, gy1) = covering_cell_box(at.x, at.y, search);
+        for gx in gx0..=gx1 {
+            for gy in gy0..=gy1 {
+                let cell = grid_cell_id(gx, gy);
+                viewers
+                    .by_cell()
+                    .filter((speaker.map_id, speaker.instance_id, cell))
+                    .for_each(&mut consider);
             }
         }
     }
@@ -636,17 +727,11 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
             }
         }
     } else {
-        let radius = if matches!(
+        let range = ListenRanges::load(ctx).speech(
             event.chat_type,
-            broadcast_chat::YELL | broadcast_chat::CREATURE_BOSS_EMOTE
-        ) {
-            300.0
-        } else {
-            25.0
-        };
-        for listener in nearby(ctx, speaker, radius, |_, from, to| {
-            to.dist_2d_sq(&from) <= radius * radius
-        }) {
+            speaker.is_player().then_some(speaker.level),
+        );
+        for listener in nearby(ctx, speaker, range) {
             if event.chat_type != broadcast_chat::EMOTE
                 || lyracore_shared::faction::same_team(speaker.race(), listener.race())
             {
@@ -705,11 +790,6 @@ fn animate(ctx: &ReducerContext, guid: u64, animation: u32) {
     }
 }
 
-fn hears_emote(distance_sq: f32, speaker_radius: f32, listener_radius: f32) -> bool {
-    let limit = broadcast_chat::TEXT_EMOTE_RANGE_YD + (speaker_radius + listener_radius);
-    distance_sq < limit * limit
-}
-
 pub(crate) fn text_emote(
     ctx: &ReducerContext,
     mut speaker: WorldEntity,
@@ -758,20 +838,7 @@ pub(crate) fn text_emote(
     }
 
     let text = packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(message)));
-    let radius = crate::combat::reach::bounding_radius(ctx, &speaker);
-    let listeners = nearby(
-        ctx,
-        &speaker,
-        lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS,
-        |unit, from, to| {
-            hears_emote(
-                from.dist_sq(&to),
-                radius,
-                crate::combat::reach::bounding_radius(ctx, unit),
-            )
-        },
-    );
-    for listener in listeners {
+    for listener in nearby(ctx, &speaker, ListenRanges::load(ctx).emote) {
         super::send_raw_to_character(ctx, listener.guid, text.opcode, text.body.clone());
     }
     if speaker.is_player() && target.is_some_and(|unit| !unit.is_player()) {
@@ -1000,6 +1067,34 @@ mod tests {
     }
 
     #[test]
+    fn player_abbreviations_stop_at_the_first_command_in_table_order() {
+        for (word, short, command) in [
+            ("account", 1, PlayerCommand::Account),
+            ("save", 2, PlayerCommand::Save),
+            ("dismount", 3, PlayerCommand::Dismount),
+        ] {
+            for n in 1..=word.len() {
+                let prefix = word[..n].to_ascii_uppercase();
+                assert_eq!(
+                    player_command(&prefix).as_ref(),
+                    (n >= short).then_some(&command)
+                );
+            }
+        }
+        for other in [
+            "",
+            " a",
+            "a set",
+            "acc password",
+            "saVeall",
+            "dié",
+            "disTance",
+        ] {
+            assert_eq!(player_command(other), None);
+        }
+    }
+
+    #[test]
     fn literal_prefixes_away_text_and_addon_payloads_are_not_commands() {
         use CMSG_MESSAGECHAT_ChatType as Chat;
         for text in [
@@ -1015,8 +1110,48 @@ mod tests {
     }
 
     #[test]
+    fn player_yell_scales_twice_before_the_floor_and_caps_only_player_say() {
+        use broadcast_chat::{CREATURE_BOSS_EMOTE, CREATURE_TEXT_EMOTE, EMOTE, SAY, YELL};
+        let mut ranges = ListenRanges::default();
+        assert_eq!(ranges.speech(SAY, Some(1)), 40.0);
+        assert_eq!(ranges.speech(YELL, Some(1)), 300.0);
+        ranges.set("ListenRange.Say", "60");
+        ranges.set("ListenRange.TextEmote", "33");
+        ranges.set("ListenRange.Yell", "320");
+        ranges.set("YellRange.LinearScale.MaxLevel", "20");
+        ranges.set("YellRange.QuadraticScale.MaxLevel", "10");
+        ranges.set("YellRange.Min", "8");
+        for (level, expected) in [
+            (1, 8.0_f32),
+            (5, 20.0),
+            (10, 160.0),
+            (20, 320.0),
+            (60, 320.0),
+        ] {
+            assert_eq!(ranges.speech(YELL, Some(level)), expected);
+            assert_eq!(ranges.speech(SAY, Some(level)), expected.min(60.0));
+            assert_eq!(ranges.speech(EMOTE, Some(level)), 33.0);
+        }
+        assert_eq!(ranges.speech(CREATURE_TEXT_EMOTE, None), 33.0);
+        assert_eq!(ranges.speech(CREATURE_BOSS_EMOTE, None), 320.0);
+        assert_eq!(ranges.speech(YELL, None), 320.0);
+        assert_eq!(ranges.speech(SAY, None), 60.0);
+    }
+
+    #[test]
+    fn invalid_listen_ranges_do_not_replace_the_reference_defaults() {
+        let mut ranges = ListenRanges::default();
+        for bad in ["-5", "NaN", "inf", "not a range"] {
+            ranges.set("ListenRange.Say", bad);
+            ranges.set("YellRange.LinearScale.MaxLevel", bad);
+        }
+        assert_eq!(ranges.speech(broadcast_chat::SAY, Some(1)), 40.0);
+        assert_eq!(ranges.speech(broadcast_chat::YELL, Some(1)), 300.0);
+    }
+
+    #[test]
     fn text_emote_range_includes_both_radii_and_excludes_the_boundary() {
-        assert!(hears_emote(40.75_f32.powi(2), 0.5, 0.5));
-        assert!(!hears_emote(41.0_f32.powi(2), 0.5, 0.5));
+        assert!(hears(40.75_f32.powi(2), 40.0, 0.5, 0.5));
+        assert!(!hears(41.0_f32.powi(2), 40.0, 0.5, 0.5));
     }
 }

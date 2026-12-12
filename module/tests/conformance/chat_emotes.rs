@@ -261,7 +261,9 @@ fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
         assert!(lines.next().is_none());
     };
     command(0, ".account", Some("Your account level is: 0"));
+    command(5, "!Acc", Some("Your account level is: 0"));
     command(5, "!save", Some("Player saved."));
+    command(0, ".sa", Some("Player saved."));
     command(0, ".save", Some("Player saved."));
     command(
         0,
@@ -298,6 +300,70 @@ fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
             .is_empty()
     };
     assert!(mounted());
-    command(0, "!DiSmOuNt", None);
+    command(0, "!DiS", None);
     assert!(!mounted());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn local_chat_checks_height_and_the_configured_range_of_each_route() {
+    use lyracore_shared::chat::chat_kind::{EMOTE, SAY, YELL};
+    let (shard, guid, _) = fixture("local-speech-range");
+    let viewer = add_observer(&shard, 35, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET x = 0, y = 0, z = 0 WHERE guid = {guid}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET z = 0 WHERE guid = {viewer}"
+    ));
+    let mut speaker = enter(&shard, guid);
+    let listener = enter(&shard, viewer);
+    let mut heard = |kind: u8| {
+        let mut body = u32::from(kind).to_le_bytes().to_vec();
+        body.extend(7_u32.to_le_bytes());
+        body.extend(b"hello\0");
+        let result = speaker
+            .call("native_world_receive", json!([0x95, body]))
+            .unwrap();
+        let receives = |audience| {
+            result.packets().iter().any(|packet| {
+                packet.opcode == Some(0x96)
+                    && packet.audience == NativeAudience::Connection(audience)
+            })
+        };
+        assert!(receives(speaker.connection_id()));
+        receives(listener.connection_id())
+    };
+    assert!(heard(SAY));
+    assert!(heard(EMOTE));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET z = 35 WHERE guid = {viewer}"
+    ));
+    assert!(!heard(SAY));
+    assert!(!heard(EMOTE));
+    assert!(heard(YELL));
+
+    for (key, value) in [
+        ("ListenRange.Say", "60"),
+        ("ListenRange.Yell", "80"),
+        ("YellRange.LinearScale.MaxLevel", "4"),
+    ] {
+        shard.assert_call(
+            "set_package_config",
+            &[
+                r#""chat""#,
+                &format!(r#""{key}""#),
+                &format!(r#""{value}""#),
+                "true",
+            ],
+        );
+    }
+    assert!(!heard(YELL));
+    assert!(
+        !heard(SAY),
+        "the level-one speaker's yell range also limits Say"
+    );
+    shard.assert_call("debug_set_level", &[&guid.to_string(), "4"]);
+    assert!(heard(SAY));
+    assert!(!heard(EMOTE));
 }
