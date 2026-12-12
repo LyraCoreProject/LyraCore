@@ -10,6 +10,7 @@ use lyracore_shared::spell::taxonomy::{
     A_SPELLMOD_PCT, E_SCRIPTED, P_MECHANIC, SPEED_CAST, SPEED_SWING,
 };
 
+use super::cast::resolve::{cast_triggered_with_origin, CastOrigin, CastRequest};
 use super::control::is_mechanic_immunity_mask;
 use super::*;
 use crate::{
@@ -120,8 +121,8 @@ pub(crate) struct ProcHit {
     pub spell: Option<TriggeringSpell>,
     /// The PROC_EX_* result bits of the hit.
     pub result: u32,
-    /// Whether any damage landed; a fully absorbed hit still raises PROC_EX_NORMAL_HIT.
-    pub dealt_damage: bool,
+    /// Direct damage after absorbs. Other events use 1 for a successful effect and 0 for none.
+    pub amount: u32,
     pub attack_slot: u8,
     pub attack_time_ms: u32,
 }
@@ -200,6 +201,11 @@ pub(crate) fn hit_bits(hit: &Hit) -> (u32, u32) {
             PROC_FLAG_TAKEN_MELEE_HIT,
         ),
         HitSource::Ranged => (PROC_FLAG_SUCCESSFUL_RANGED_HIT, PROC_FLAG_TAKEN_RANGED_HIT),
+        // Execute casts its damage child directly, outside an Aura proc.
+        HitSource::Triggered if hit.spell_id == 20647 => (
+            PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT,
+            PROC_FLAG_TAKEN_MELEE_SPELL_HIT,
+        ),
         HitSource::MeleeSpell => (
             PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT,
             PROC_FLAG_TAKEN_MELEE_SPELL_HIT,
@@ -363,7 +369,7 @@ pub(crate) fn decide(
     }
     // Auto Shot and Shoot arrive as weapon hits but run through Spell in vmangos.
     let spell_hit = hit.spell.is_some() || hit.dealer_bits & PROC_FLAG_SUCCESSFUL_RANGED_HIT != 0;
-    if spell_hit && !hit.dealt_damage && !fires_without_damage(profile, hit.result) {
+    if spell_hit && hit.amount == 0 && !fires_without_damage(profile, hit.result) {
         return None;
     }
     if profile.ready_micros > now_micros {
@@ -463,14 +469,14 @@ pub(crate) fn run_proc_pass(
     target_guid: u64,
     hit: &Hit,
     target_survived: bool,
-    absorbed: u32,
+    (dealt, absorbed): (u32, u32),
 ) {
     fire_aura_procs(
         ctx,
         attacker_guid,
         target_guid,
         hit,
-        (landed_result(hit, absorbed), true),
+        (landed_result(hit, absorbed), dealt),
         target_survived,
     );
 }
@@ -487,7 +493,7 @@ pub(crate) fn run_unlanded_proc_pass(
     (dealt, absorbed): (u32, u32),
 ) {
     if let Some(result) = unlanded_result(outcome, hit, dealt, absorbed) {
-        fire_aura_procs(ctx, attacker_guid, target_guid, hit, (result, false), true);
+        fire_aura_procs(ctx, attacker_guid, target_guid, hit, (result, 0), true);
     }
 }
 
@@ -522,7 +528,7 @@ pub(crate) fn run_immune_proc_pass(
         caster_guid,
         target_guid,
         &hit,
-        (PROC_EX_IMMUNE, false),
+        (PROC_EX_IMMUNE, 0),
         true,
     );
 }
@@ -541,7 +547,7 @@ pub(crate) fn run_trap_activation_proc_pass(
         (caster_guid, unit_guid),
         &Hit::spell(HitSource::Spell, spell_id, false),
         (PROC_FLAG_ON_TRAP_ACTIVATION, 0),
-        (PROC_EX_NORMAL_HIT, true),
+        (PROC_EX_NORMAL_HIT, 1),
         true,
     );
 }
@@ -600,7 +606,7 @@ impl PeriodicHits {
                 tick.caster_guid,
                 tick.target_guid,
                 &tick.hit,
-                (PROC_EX_NORMAL_HIT, tick.dealt_damage),
+                (PROC_EX_NORMAL_HIT, u32::from(tick.dealt_damage)),
                 !killed(tick.target_guid),
             );
         }
@@ -627,12 +633,12 @@ fn fire_aura_procs(
     attacker_guid: u64,
     target_guid: u64,
     hit: &Hit,
-    outcome: (u32, bool),
+    outcome: (u32, u32),
     target_survived: bool,
 ) {
     let (dealer_bits, victim_bits) = hit_bits(hit);
     let dealer_bits = secondary_target_dealer_bits(hit, dealer_bits);
-    let victim_bits = taken_damage_bits(hit, victim_bits, outcome.1);
+    let victim_bits = taken_damage_bits(hit, victim_bits, outcome.1 > 0);
     fire_procs_for_bits(
         ctx,
         (attacker_guid, target_guid),
@@ -648,7 +654,7 @@ fn fire_procs_for_bits(
     (attacker_guid, target_guid): (u64, u64),
     hit: &Hit,
     (dealer_bits, victim_bits): (u32, u32),
-    (result, dealt_damage): (u32, bool),
+    (result, amount): (u32, u32),
     target_survived: bool,
 ) {
     // Whether the hit's Spell is a trap effect is known only once its row is read.
@@ -688,7 +694,7 @@ fn fire_procs_for_bits(
         victim_bits,
         spell,
         result,
-        dealt_damage,
+        amount,
         attack_slot: match attack {
             HitSource::OffHand => equip_slot::OFFHAND,
             HitSource::Ranged => equip_slot::RANGED,
@@ -955,6 +961,9 @@ fn aura_proc(
                 AuraProc::Failed
             }
         }
+        A_FLAG if SWEEPING_STRIKES.contains(&row.spell_id) => {
+            sweeping_strikes(ctx, row, counterparty_guid, raising_spell, hit.amount)
+        }
         A_FLAG => dummy_proc(ctx, row, charges, hit),
         A_RETALIATE => retaliation_proc(ctx, row, counterparty_guid),
         _ => effect_proc(row, spell, charges, hit),
@@ -980,7 +989,7 @@ fn effect_proc(row: &Aura, spell: &HolderSpell, charges: u8, hit: &ProcHit) -> A
             if spell.family_name == SPELL_FAMILY_PRIEST
                 && spell.family_flags & FAMILY_FLAG_PRIEST_INNER_FIRE != 0 =>
         {
-            hit.dealt_damage
+            hit.amount > 0
         }
         // HandleHasteAuraProc: Flurry's talent applies it again on a crit, so the last charge stays.
         A_MOD_SPEED if row.eff_p0 == i32::from(SPEED_SWING) && spell.visual_id == FLURRY_VISUAL => {
@@ -1023,9 +1032,6 @@ pub(super) fn cancel_combustion(ctx: &ReducerContext, owner: u64, cancelled: &mu
 
 // vmangos HandleDummyAuraProc and the spell's AuraScript, where LyraCore has one.
 fn dummy_proc(ctx: &ReducerContext, row: &Aura, charges: u8, hit: &ProcHit) -> AuraProc {
-    if SWEEPING_STRIKES.contains(&row.spell_id) {
-        return AuraProc::Failed;
-    }
     if row.spell_id != COMBUSTION {
         return AuraProc::Fired;
     }
@@ -1055,6 +1061,111 @@ fn dummy_proc(ctx: &ReducerContext, row: &Aura, charges: u8, hit: &ProcHit) -> A
     } else {
         AuraProc::Failed
     }
+}
+
+// Unit::SelectRandomUnfriendlyTarget measures from the warrior, excluding the first victim.
+fn sweep_target(
+    ctx: &ReducerContext,
+    warrior: &crate::WorldEntity,
+    first: u64,
+    radius: f32,
+) -> Option<crate::WorldEntity> {
+    let at = crate::world::position(ctx, warrior);
+    let reach = radius + crate::combat::reach::bounding_radius(ctx, warrior);
+    // CanAttackWithoutEnablingPvP also protects flagged players from an unflagged sweep.
+    let unflagged = crate::pvp::affecting_character(ctx, warrior).filter(|by| !by.flagged);
+    let mut targets: Vec<_> = crate::helpers::area_candidates(
+        ctx,
+        warrior.map_id,
+        warrior.instance_id,
+        at.x,
+        at.y,
+        reach,
+    )
+    .into_iter()
+    .filter(|unit| !unit.dead && unit.guid != first && unit.guid != warrior.guid)
+    .filter(|unit| {
+        let other = crate::world::position(ctx, unit);
+        at.dist_sq(&other) <= (reach + crate::combat::reach::bounding_radius(ctx, unit)).powi(2)
+            && crate::combat::flags_allow_harm(ctx, warrior, unit)
+            && crate::combat::may_harm(ctx, warrior, unit)
+            && unflagged.is_none_or(|by| {
+                crate::pvp::affecting_character(ctx, unit).is_none_or(|other| {
+                    by.both_ffa(other) || crate::duel::active_opponents(ctx, by.guid, other.guid)
+                })
+            })
+            && crate::nav::has_los(
+                ctx,
+                warrior.map_id,
+                warrior.instance_id,
+                at.point(),
+                other.point(),
+            )
+    })
+    .collect();
+    let last = targets.len().checked_sub(1)?;
+    targets.sort_unstable_by_key(|unit| unit.guid);
+    let pick = super::rolls::integer_roll(ctx, warrior.guid, last as u32);
+    Some(targets.swap_remove(pick as usize))
+}
+
+// Unit::HandleDummyAuraProc cases 12292 and 18765. Undo the first target's armor before
+// the triggered spell applies the second target's armor.
+fn sweeping_strikes(
+    ctx: &ReducerContext,
+    row: &Aura,
+    victim: u64,
+    raising_spell: u32,
+    amount: u32,
+) -> AuraProc {
+    if amount <= 1 || matches!(raising_spell, 12723 | 26654) {
+        return AuraProc::Failed;
+    }
+    let units = ctx.db.game_world_entity();
+    let (Some(warrior), Some(first)) = (
+        units.guid().find(row.target_guid),
+        units.guid().find(victim),
+    ) else {
+        return AuraProc::Failed;
+    };
+    let radius = if raising_spell == 1680 { 8.0 } else { 5.0 };
+    let Some(second) = sweep_target(ctx, &warrior, victim, radius) else {
+        return AuraProc::Failed;
+    };
+    // Execute copies a normal weapon swing against a second victim above 20% health.
+    let weapon = raising_spell == 20647
+        && first.health <= first.max_health / 5
+        && second.health > second.max_health / 5;
+    let strike = if weapon { 26654 } else { 12723 };
+    let Ok(mut spell) = super::cast::LoadedSpell::load(ctx, strike) else {
+        return AuraProc::Failed;
+    };
+    if !weapon {
+        let Some(effect) = spell.effects.iter_mut().find(|e| e.effect_index == 0) else {
+            return AuraProc::Failed;
+        };
+        let mitigation = crate::combat::armor_mitigation_pct(
+            crate::modifiers::effective_armor(ctx, &first),
+            warrior.level,
+        );
+        let reduced = crate::combat::armor_mitigated(100, mitigation);
+        effect.base_points =
+            (u64::from(amount) * 100 / u64::from(reduced)).min(i32::MAX as u64) as i32;
+    }
+    let request = CastRequest::new(warrior.guid, strike, row.level, second.guid);
+    let origin = CastOrigin::AuraTriggered {
+        source_spell: row.spell_id,
+        periodic: false,
+        raising_spell,
+        added_points: 0,
+    };
+    if let Err(err) = cast_triggered_with_origin(ctx, &request, &spell, origin) {
+        log::info!(
+            "Sweeping Strikes {strike} could not strike {}: {err}",
+            second.guid
+        );
+    }
+    AuraProc::Fired
 }
 
 const RETALIATION_STRIKE: u32 = 22858;
@@ -1192,7 +1303,7 @@ pub(super) fn shaman_heal(
         } else {
             PROC_EX_NORMAL_HIT
         },
-        dealt_damage: amount > 0,
+        amount: amount.max(0) as u32,
         attack_slot: equip_slot::MAINHAND,
         attack_time_ms: 0,
     };
@@ -1554,7 +1665,7 @@ mod tests {
             victim_bits: PROC_FLAG_TAKEN_MELEE_HIT,
             spell: None,
             result: PROC_EX_NORMAL_HIT,
-            dealt_damage: true,
+            amount: 1,
             attack_slot: equip_slot::MAINHAND,
             attack_time_ms: 2000,
         }
@@ -1605,12 +1716,12 @@ mod tests {
             victim_bits: PROC_FLAG_TAKE_HARMFUL_PERIODIC,
             spell: Some(spell_facts()),
             result: PROC_EX_NORMAL_HIT,
-            dealt_damage: false,
+            amount: 0,
             attack_slot: equip_slot::MAINHAND,
             attack_time_ms: 2000,
         };
         let damaging_tick = ProcHit {
-            dealt_damage: true,
+            amount: 1,
             ..absorbed_tick
         };
         assert!(decide(&plain, ProcSide::Victim, &damaging_tick, 0, 9_999).is_some());
@@ -1702,6 +1813,14 @@ mod tests {
             secondary_target_dealer_bits(&secondary, 0x40),
             0x40,
             "a hit without the melee ability bit keeps its bits"
+        );
+    }
+
+    #[test]
+    fn execute_damage_raises_a_melee_ability_event_even_as_a_triggered_cast() {
+        assert_eq!(
+            hit_bits(&Hit::spell(HitSource::Triggered, 20647, false)),
+            hit_bits(&Hit::spell(HitSource::MeleeSpell, 20647, false))
         );
     }
 
@@ -1915,7 +2034,7 @@ mod tests {
     #[test]
     fn a_zero_damage_spell_needs_a_matching_exception_but_a_white_swing_does_not() {
         let hit = ProcHit {
-            dealt_damage: false,
+            amount: 0,
             ..spell_hit(spell_facts(), PROC_EX_NORMAL_HIT | PROC_EX_BLOCK)
         };
         for (proc_ex, fires) in [
@@ -2143,7 +2262,7 @@ mod tests {
         let row = aura(588, A_MOD_RESISTANCE, 20);
         let absorbed = ProcHit {
             result: PROC_EX_NORMAL_HIT | PROC_EX_ABSORB,
-            dealt_damage: false,
+            amount: 0,
             ..melee_hit()
         };
         assert_eq!(

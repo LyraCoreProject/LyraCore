@@ -601,7 +601,7 @@ pub(crate) fn apply_hit(
             target_guid,
             &hit,
             true,
-            damage.absorbed,
+            (dmg, damage.absorbed),
         );
         return HitOutcome {
             killed: false,
@@ -625,7 +625,7 @@ pub(crate) fn apply_hit(
             target_guid,
             &hit,
             false,
-            damage.absorbed,
+            (dmg, damage.absorbed),
         );
         return HitOutcome {
             killed: true,
@@ -671,7 +671,14 @@ pub(crate) fn apply_hit(
             crate::spell::arm_spell_retaliation(ctx, attacker_guid, target_guid);
         }
     }
-    crate::spell::proc::run_proc_pass(ctx, attacker_guid, target_guid, &hit, true, damage.absorbed);
+    crate::spell::proc::run_proc_pass(
+        ctx,
+        attacker_guid,
+        target_guid,
+        &hit,
+        true,
+        (dmg, damage.absorbed),
+    );
     HitOutcome {
         killed: false,
         duel_completed: false,

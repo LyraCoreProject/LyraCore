@@ -267,9 +267,10 @@ impl Spell {
         }
     }
 
-    /// vmangos `SpellEntry::IsRemovedOnShapeLostSpell`.
+    /// vmangos `SpellEntry::IsRemovedOnShapeLostSpell` with WarriorSweepingStrikesAuraScript.
     pub(crate) fn removed_on_shape_lost(&self, requirement: FormRequirement) -> bool {
-        requirement.requires_any
+        self.spell_id != 12292
+            && requirement.requires_any
             && !self.allowed_unshifted()
             && self.attributes & SPELL_ATTR_NOT_SHAPESHIFT == 0
     }

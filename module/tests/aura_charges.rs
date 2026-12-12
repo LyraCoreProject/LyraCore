@@ -176,6 +176,121 @@ const ATTR_EX3_IGNORE_RESTRICTIONS: u32 = 0x1000_0000;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sweeping_strikes_spends_only_when_a_second_enemy_is_in_reach() {
+    const SWEEP: u32 = 12292;
+    const STRIKE: u32 = 12723;
+    let mut shard = Standalone::start("aura-charges-sweeping-strikes");
+    let first = stage(&mut shard);
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: SWEEP,
+            school_mask: PHYSICAL,
+            target: T_SELF,
+            proc_flags: DEAL_MELEE_SWING | 0x10,
+            charges: 5,
+        },
+        &[(A_FLAG, 0, 0, P_NONE)],
+    );
+    let flags = CAST_FLAG_ALWAYS_HIT | CAST_FLAG_CANNOT_CRIT;
+    bolt(&shard, STRIKE, PHYSICAL, flags);
+    effect_spell(
+        &shard,
+        COSTLY_BOLT,
+        (E_DAMAGE, T_TARGET_ENEMY, 0, P_NONE),
+        &format!(
+            "damage_class = {DAMAGE_CLASS_MELEE}, school_mask = {PHYSICAL}, \
+             attributes = {ATTR_NO_ACTIVE_DEFENSE}, cast_flags = {flags}"
+        ),
+    );
+    cast(&shard, SWEEP, PLAYER);
+    cast(&shard, COSTLY_BOLT, first);
+    assert_eq!(charges(&shard, PLAYER, SWEEP), Some(5));
+
+    let second = spawn_wolf(&shard);
+    assert_ne!(first, second);
+    let before = health(&shard, first);
+    cast(&shard, COSTLY_BOLT, first);
+    let dealt = before - health(&shard, first);
+    assert!(dealt > 1);
+    assert_eq!(WOLF_HEALTH - health(&shard, second), dealt);
+    assert_eq!(charges(&shard, PLAYER, SWEEP), Some(4));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn warriors_wrath_discounts_the_next_matching_ability_once() {
+    const WRATH: u32 = 21977;
+    const MODIFIER: u32 = 21887;
+    let mut shard = Standalone::start("aura-charges-warriors-wrath");
+    let wolf = stage(&mut shard);
+    effect_spell(
+        &shard,
+        WRATH,
+        (E_SCRIPTED, T_SELF, 0, P_NONE),
+        "visual_id = 2736",
+    );
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: MODIFIER,
+            school_mask: PHYSICAL,
+            target: T_SELF,
+            proc_flags: 87376,
+            charges: 1,
+        },
+        &[(A_SPELLMOD_FLAT, -50, SPELLMOD_OP_COST, P_SPELLMOD_OP)],
+    );
+    set_spell(
+        &shard,
+        MODIFIER,
+        &format!("family_name = {SPELL_FAMILY_WARRIOR}"),
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = {} WHERE spell_id = {MODIFIER}",
+        3_999_289_070u32 as i32
+    ));
+    bolt(&shard, COSTLY_BOLT, PHYSICAL, CAST_FLAG_ALWAYS_HIT);
+    set_spell(
+        &shard,
+        COSTLY_BOLT,
+        &format!(
+            "family_name = {SPELL_FAMILY_WARRIOR}, family_flags = 2, power_type = 1, cost = 100"
+        ),
+    );
+    shard.assert_call("debug_set_power", &["1", "250"]);
+    // The set bonus normally has a 20% chance. Force its first proc and remove it
+    // before spending the modifier so the discounted ability cannot refresh it.
+    const SET_BONUS: u32 = 21890;
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: SET_BONUS,
+            school_mask: PHYSICAL,
+            target: T_SELF,
+            proc_flags: DEAL_HARMFUL_SPELL,
+            charges: 0,
+        },
+        &[(A_PROC_TRIGGER, 0, 0, P_NONE)],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET trigger_spell = {WRATH} WHERE spell_id = {SET_BONUS}"
+    ));
+    bolt(&shard, FIRE_BOLT, FIRE, CAST_FLAG_ALWAYS_HIT);
+    cast(&shard, SET_BONUS, PLAYER);
+    cast(&shard, FIRE_BOLT, wolf);
+    shard.assert_call("debug_shed_spell_auras", &["1", &SET_BONUS.to_string()]);
+    cast(&shard, FIRE_BOLT, wolf);
+    assert_eq!(charges(&shard, PLAYER, MODIFIER), Some(1));
+    cast(&shard, COSTLY_BOLT, wolf);
+    assert_eq!(power(&shard), 200);
+    assert_eq!(charges(&shard, PLAYER, MODIFIER), None);
+    cast(&shard, COSTLY_BOLT, wolf);
+    assert_eq!(power(&shard), 100);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn flurry_spends_a_charge_on_each_of_three_swings_hit_or_miss() {
     let mut standalone = Standalone::start("aura-charges-flurry");
     let wolf = stage(&mut standalone);
@@ -1558,13 +1673,13 @@ fn insight_makes_one_costly_magic_spell_free_and_that_spell_spends_it() {
     );
     cast(&standalone, COSTLY_BOLT, wolf);
     assert_eq!(
-        mana(&standalone),
+        power(&standalone),
         MANA,
         "Insight's -500 makes the spell free"
     );
     assert_eq!(charges(&standalone, PLAYER, INSIGHT), None);
     cast(&standalone, COSTLY_BOLT, wolf);
-    assert_eq!(mana(&standalone), MANA - BOLT_COST);
+    assert_eq!(power(&standalone), MANA - BOLT_COST);
 }
 
 #[test]
@@ -1625,7 +1740,7 @@ fn school_power_cost_auras_change_the_cost_of_a_spell_by_its_first_school() {
 
     cast(&standalone, COSTLY_BOLT, wolf);
     assert_eq!(
-        mana(&standalone),
+        power(&standalone),
         MANA - (BOLT_COST - 2) * 2,
         "vmangos CalculatePowerCost reads the first school, adds the flat cost, then multiplies"
     );
@@ -1647,7 +1762,7 @@ fn a_flat_modifier_charges_a_spell_with_zero_base_cost() {
     advance(&standalone);
 
     cast(&standalone, MAGE_BOLT, wolf);
-    assert_eq!(mana(&standalone), MANA - 5);
+    assert_eq!(power(&standalone), MANA - 5);
     assert_eq!(charges(&standalone, PLAYER, CLEARCASTING), None);
 }
 
@@ -1669,7 +1784,7 @@ fn clearcasting_makes_one_spell_free_and_that_spell_spends_it() {
 
     cast(&standalone, MAGE_BOLT, wolf);
     assert_eq!(
-        mana(&standalone),
+        power(&standalone),
         MANA,
         "Clearcasting's -100% cost makes the spell free"
     );
@@ -1679,7 +1794,7 @@ fn clearcasting_makes_one_spell_free_and_that_spell_spends_it() {
         "vmangos RemoveSpellMods removes the Aura when the cast takes its last charge"
     );
     cast(&standalone, MAGE_BOLT, wolf);
-    assert_eq!(mana(&standalone), MANA - BOLT_COST);
+    assert_eq!(power(&standalone), MANA - BOLT_COST);
 }
 
 #[test]
@@ -1745,7 +1860,7 @@ fn an_interrupted_cast_keeps_clearcasting_for_the_cast_that_completes() {
     begin_cast(&standalone, SLOW_MAGE_BOLT, wolf);
     standalone.assert_call("debug_advance_roll_batch", &["40"]);
     assert!(!is_casting(&standalone, PLAYER), "the cast completes");
-    assert_eq!(mana(&standalone), MANA);
+    assert_eq!(power(&standalone), MANA);
     assert_eq!(charges(&standalone, PLAYER, CLEARCASTING), None);
 }
 
@@ -1773,10 +1888,10 @@ fn only_a_matching_high_family_bit_applies_and_spends_clearcasting() {
     advance(&standalone);
 
     cast(&standalone, UNMASKED_MAGE_BOLT, wolf);
-    assert_eq!(mana(&standalone), MANA - BOLT_COST);
+    assert_eq!(power(&standalone), MANA - BOLT_COST);
     assert_eq!(charges(&standalone, PLAYER, CLEARCASTING), Some(1));
     cast(&standalone, MAGE_BOLT, wolf);
-    assert_eq!(mana(&standalone), MANA - BOLT_COST);
+    assert_eq!(power(&standalone), MANA - BOLT_COST);
     assert_eq!(charges(&standalone, PLAYER, CLEARCASTING), None);
 }
 
@@ -1797,7 +1912,7 @@ fn a_spell_outside_the_family_mask_spends_no_clearcasting() {
     advance(&standalone);
 
     cast(&standalone, UNMASKED_MAGE_BOLT, wolf);
-    assert_eq!(mana(&standalone), MANA - BOLT_COST);
+    assert_eq!(power(&standalone), MANA - BOLT_COST);
     assert_eq!(charges(&standalone, PLAYER, CLEARCASTING), Some(1));
 }
 
@@ -2787,7 +2902,7 @@ fn use_mana(standalone: &Standalone) {
     ));
 }
 
-fn mana(standalone: &Standalone) -> u32 {
+fn power(standalone: &Standalone) -> u32 {
     standalone.query_rows(&format!(
         "SELECT power FROM game_world_entity WHERE guid = {PLAYER}"
     ))[0]["power"]
