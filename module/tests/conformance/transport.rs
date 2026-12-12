@@ -343,6 +343,14 @@ fn prepare_fixtures(
                     &[&guid.to_string(), &spell_id.to_string()],
                 );
             }
+            FixtureVerb::GameEvent { event, state } => {
+                use wire_client::scenario::EventState;
+                let reducer = match state {
+                    EventState::Start => "debug_event_start",
+                    EventState::Stop => "debug_event_stop",
+                };
+                shard.assert_call(reducer, &[&event.to_string()]);
+            }
             FixtureVerb::KnownFlightNode { node_id } => {
                 shard.assert_call(
                     "debug_learn_taxi_node",
