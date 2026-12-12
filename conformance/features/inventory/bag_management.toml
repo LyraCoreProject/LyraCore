@@ -352,3 +352,21 @@ description = "LyraCore never sends SMSG_OPEN_CONTAINER, which vmangos sends whe
 path = "module/src/native/inventory.rs"
 symbol = "receive"
 evidence = "bag_management step equip_bag; vmangos d9173eca src/game/Objects/Player.cpp:11552 Player::SendOpenContainer"
+
+[[known_gaps]]
+description = "Moving an item between slots omits the two item creation updates that show it leaving one container and entering the next."
+path = "module/src/native/inventory.rs"
+symbol = "item_changed"
+evidence = "bag_management take_out and move, two missing opcode 169 packets each on modified 6f1ecce66. At 867dc2487 the slot-change path sends links and a container value. vmangos d9173eca Player.cpp SwapItem and RemoveItem."
+
+[[known_gaps]]
+description = "The item GUID high word is 0x40008000 in LyraCore and 0x40000000 in the Golden Trace, including references to a bag."
+path = "module/src/items/guids.rs"
+symbol = "allocate_item_guids"
+evidence = "bag_management split, opcode 169 fields 1, 9 and 51 on modified fb8e9b7cf. FORMAT_BIT at 867dc2487 sets bit 47. vmangos d9173eca Item.cpp 209 Item::Create."
+
+[[known_gaps]]
+description = "The starter food fixture omits the spell charge on item 117. Its move updates lack field 16, which is -1 in vmangos."
+path = "conformance/support/transaction_world.rs"
+symbol = "STATEMENTS"
+evidence = "bag_management move, opcode 169 on modified fb8e9b7cf. The 867dc2487 fixture omits spellcharges_1. vmangos d9173eca Item.cpp 226 copies template charges."
