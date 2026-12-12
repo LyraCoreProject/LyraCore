@@ -233,7 +233,9 @@ pub(crate) fn release_item(ctx: &ReducerContext, looter_guid: u64, item_guid: u6
             .collect();
         rows.sort_unstable_by_key(|row| row.slot);
         for row in rows {
-            let refusal = match super::take::store_row(ctx, looter_guid, &row, false, |_| {}) {
+            let refusal = match super::take::store_row(ctx, looter_guid, &row, false, |_| {
+                crate::items::ItemPush::LOOTED
+            }) {
                 Ok(()) | Err(super::LootRefusal::ItemUnavailable) => continue,
                 Err(super::LootRefusal::InventoryFull) => ItemRefusal::InventoryFull,
                 Err(super::LootRefusal::UniqueItemHeld) => ItemRefusal::CantCarryMore,

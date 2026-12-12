@@ -1129,16 +1129,7 @@ fn quests_collecting<'a>(
         .game_character_quest()
         .by_character_active()
         .filter((guid, false, false))
-        .filter(move |quest| {
-            ctx.db
-                .game_quest_objective()
-                .by_quest()
-                .filter(quest.quest_entry)
-                .any(|objective| {
-                    objective.kind == objective_kind::COLLECT_ITEM
-                        && objective.target_entry == entry
-                })
-        })
+        .filter(move |quest| quest_collects(ctx, quest.quest_entry, entry))
         .map(|quest| quest.quest_entry)
 }
 
