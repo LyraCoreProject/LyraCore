@@ -121,6 +121,26 @@ path = "module/src/spell/proc.rs"
 function = "shaman_dummy_procs_participate_without_charges_and_cool_down_only_on_success"
 rung = "unit"
 
+[[tests]]
+path = "module/src/spell/cast/encounter.rs"
+function = "meteor_splits_only_among_targets_carrying_effect_zero"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/encounter.rs"
+function = "encounter_filters_check_the_target_before_hit_rolls"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/encounter.rs"
+function = "only_the_matching_aura_changes_the_first_damage_effect"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/cast/encounter.rs"
+function = "decimate_preserves_five_percent_and_thundercrash_has_a_damage_floor"
+rung = "unit"
+
 [[known_gaps]]
 description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
 path = "importer/src/vmangos_spell.rs"
@@ -1773,22 +1793,10 @@ symbol = "resolve_effect_kind"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/boss_nefarian.cpp:673 spell_nefarian_class_call_mage (registration 813). The importer maps the Aura without this callback."
 
 [[known_gaps]]
-description = "Blackwing Lair’s Suppression Aura (22247) lacks the target check that skips units with a stealth Aura."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "select_targets"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1101 spell_bwl_suppression_aura (registration 1472). The Module selects from the imported target and radius without this encounter rule."
-
-[[known_gaps]]
 description = "Collecting Fallout (12709) lacks the random choice made once per cast that allows exactly one of its two triggers, 11637 or 11638."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:889 spell_gnomeregan_collecting_fallout (registration 928). importer/src/vmangos_spell.rs:343-348 records this binding as unsupported and the generic effect lacks this rule."
-
-[[known_gaps]]
-description = "Gluth’s Decimate (28375) uses ordinary spell points instead of the target’s current health above 5% of maximum health, floored at zero damage."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "roll_spell_damage"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_gluth.cpp:379 spell_gluth_decimate (registration 411). The Module scales the supplied points without this damage rule."
 
 [[known_gaps]]
 description = "Removing Mutating Injection (28169) does not make its caster cast Mutagen Explosion (28206) on the target and the target summon Poison Cloud (28240) on itself. A dispel omits the triggering Aura from the explosion."
@@ -1809,40 +1817,16 @@ symbol = "roll_spell_damage"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_grobbulus.cpp:291 spell_grobbulus_mutagen_explosion (registration 335). The Module scales the supplied points without this damage rule."
 
 [[known_gaps]]
-description = "Void Blast (27812) does not zero its first effect’s damage against targets under Chains of Kel’Thuzad (28410)."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "roll_spell_damage"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_kelthuzad.cpp:1124 spell_kelthuzad_void_blast (registration 1207). The Module scales the supplied points without this damage rule."
-
-[[known_gaps]]
 description = "Loatheb’s Corrupted Mind (29201) lacks the class check that casts 29194 on priests and druids, 29196 on paladins and 29198 on shamans, skipping other classes."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_loatheb.cpp:515 spell_loatheb_corrupted_mind_aoe (registration 568). importer/src/vmangos_spell.rs:343-348 records this binding as unsupported and the generic effect lacks this rule."
 
 [[known_gaps]]
-description = "Maexxna’s Web Spray (29484) lacks the target check that skips units holding Aura 17624 or 28622."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "select_targets"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_maexxna.cpp:435 spell_maexxna_web_spray (registration 498). The Module selects from the imported target and radius without this encounter rule."
-
-[[known_gaps]]
 description = "Spider Web (28434) lacks Maexxna’s pull toward the caster. Horizontal speed is horizontal distance divided by 1.5 and vertical speed is 12 plus half the caster’s height above the target."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_reposition_effect"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_maexxna.cpp:452 spell_maexxna_spider_web (registration 503). importer/src/vmangos_spell.rs:343-348 records this binding as unsupported and the generic effect lacks this rule."
-
-[[known_gaps]]
-description = "Thaddius’s Positive Charge (28062) does not zero its first effect’s damage against targets already holding Positive Charge (28059)."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "roll_spell_damage"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:1216 spell_thaddius_positive_charge (registration 1301). The Module scales the supplied points without this damage rule."
-
-[[known_gaps]]
-description = "Negative Charge (28085) lacks the zero-damage exception for targets carrying Negative Charge (28084)."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_damage_effect"
-evidence = "vmangos d9173eca spell_thaddius_negative_charge src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_thaddius.cpp:1236. The damage roll has no matching polarity check."
 
 [[known_gaps]]
 description = "Magnetic Pull (28337) does not throw the target toward the caster at horizontal speed 30 with vertical speed scaled by distance."
@@ -1861,12 +1845,6 @@ description = "Gargoyle Stoneform (29153) does not make the gargoyle unselectabl
 path = "module/src/spell/cast/targeting.rs"
 symbol = "place_aura"
 evidence = "vmangos d9173eca spell_gargoyle_stoneform src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2088. UnitDefines.h:114 defines MAX_UNIT_STAND_STATE as 10. The dummy aura has no stand-state or selection flag transition on placement or removal."
-
-[[known_gaps]]
-description = "Unrelenting Rider Shadow Bolt Volley (27831) lacks the requirement that targets carry Shadow Mark (27825)."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "select_targets"
-evidence = "vmangos d9173eca spell_unrelenting_rider_shadow_bolt_volley src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2112. The area selection has no Shadow Mark filter."
 
 [[known_gaps]]
 description = "Haunting Phantoms (16336) and Haunting Spirits (7057) lack the 5% summon roll every five seconds. Phantoms chooses equally between 16334 and 16335, while Spirits casts 7067."
@@ -1903,18 +1881,6 @@ description = "Moam’s Summon Mana Fiends (25684) omits casts 25681, 25682 and 
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca spell_moam_summon_mana_fiends src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp:227. Effect 77 has no handler for the three destination casts."
-
-[[known_gaps]]
-description = "Rajaxx’s Thundercrash (25599) does not set its damage to half the target’s current health with a minimum of 200."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_damage_effect"
-evidence = "vmangos d9173eca spell_rajaxx_thundercrash src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1025. The build 5875 script replaces effect zero’s amount. The Module rolls the ordinary spell amount."
-
-[[known_gaps]]
-description = "Simone’s Chain Lightning (23206) lacks the 75% damage reduction against targets with Aspect of the Wild rank 2 (20190)."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_damage_effect"
-evidence = "vmangos d9173eca spell_simone_seductress_chain_lightning src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:916. The damage roll has no target aura 20190 adjustment."
 
 [[known_gaps]]
 description = "Druid Enrage (5229) omits the triggered armor reduction spell (25503). Its effective amount in Dire Bear Form needs verification."
@@ -2084,12 +2050,6 @@ path = "importer/src/spell_overrides.rs"
 symbol = "NAMED_SPELLS"
 evidence = "vmangos d9173eca src/scripts/spells/spell_paladin.cpp:179 PaladinReckoningScript (spell_paladin_reckoning). The Reckoning override changes effect 19 from E_ADD_EXTRA_ATTACKS to E_SCRIPTED. The generic grant_extra_attacks also refuses to add to pending swings."
 
-
-[[known_gaps]]
-description = "Meteor and Shard of the Fallen Star (24340, 26558, 28884, 26789) do not divide effect zero damage among its selected targets."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:21 MeteorScript (spell_meteor). OnEffectExecute counts unique targets carrying that effect. The Module passes the rolled points to each selected unit without dividing by that count."
 
 [[known_gaps]]
 description = "Starting Darkmoon Steam Tonk Control Console (24934) does not temporarily unsummon the player’s active pet."
