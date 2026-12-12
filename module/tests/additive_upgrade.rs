@@ -255,6 +255,10 @@ fn populated_old_module_upgrades_without_clearing() {
         "attributes_ex",
         "cost_per_second",
         "min_range_yd",
+        "base_level",
+        "cost_per_level",
+        "cost_percentage",
+        "cost_per_second_per_level",
     ] {
         assert!(
             !spell_before[0].contains_key(column),
@@ -335,6 +339,10 @@ fn populated_old_module_upgrades_without_clearing() {
         "attributes_ex",
         "cost_per_second",
         "min_range_yd",
+        "base_level",
+        "cost_per_level",
+        "cost_percentage",
+        "cost_per_second_per_level",
     ] {
         assert_eq!(
             spell_after[0].remove(column).as_deref(),

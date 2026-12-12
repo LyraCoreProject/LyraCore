@@ -1938,6 +1938,18 @@ spends its charges when its swing pays. The cast uses these rows:
 - A crit chance row, only when the Spell's crit roll reads it. A Spell whose effects deal or heal
   nothing keeps it for the next Spell that can crit.
 
+### Spell base cost
+
+Before school and spell modifiers, add `cost_per_level * (rank / 5 - base_level)` to
+`game_spell.cost`. A Character uses the effective skill of the first SkillLineAbility by ID
+or zero without a matching skill. Other units use their level as rank. A nonzero `max_level`
+caps the quotient. Keep the difference signed through the modifiers.
+
+Add `cost_percentage` percent of class-level base mana or health before Intellect or Stamina,
+truncating fractional points. Other power types use the named pool maximum. Creatures and
+Characters missing class-level stats use pool maxima for mana and health too. The drain-all
+flag bypasses these calculations.
+
 ### School power cost Auras
 
 `A_MOD_POWER_COST_FLAT` (0xD8, aura 73) and `A_MOD_POWER_COST_PCT` (0xD9, aura 72) change what a
@@ -1951,7 +1963,7 @@ that deficit: a cost of 100 under Insight's -500 and a +500 modifier costs 100. 
 modifier skips a base of 0, and its charge stays.
 
 A charged row, as on Insight, is spent by the proc pass, not by the cost: vmangos
-`HandleModPowerCostSchoolAuraProc` counts a spell with a nonzero base cost whose mask meets the
+`HandleModPowerCostSchoolAuraProc` counts a spell with nonzero `cost` or `cost_percentage` whose mask meets the
 row's mask. Equipment does not apply these kinds; no Item at patch 10 has an equip spell with them.
 
 The Character's own CREATE and an Aura change send `UNIT_FIELD_POWER_COST_MODIFIER` (fields 173 to
@@ -1979,7 +1991,8 @@ publish that adds the wake. A Ground Area's Auras tick in the Ground Area pass.
 
 ### Channel per-second cost
 
-`game_spell.cost_per_second` is the verbatim Spell.dbc manaPerSecond, paid in the spell's
+Each payment adds `cost_per_second_per_level` times the caster’s current level to
+`game_spell.cost_per_second` (Spell.dbc manaPerSecond), paid in the spell's
 `power_type`. vmangos `SpellAuraHolder::Update` charges it once a second for each unit that holds
 the spell's Auras. Health pays while it exceeds the cost and power while it covers it; otherwise the
 channel ends, its Auras go and the caster gets `SPELL_FAILED_FIZZLE`.

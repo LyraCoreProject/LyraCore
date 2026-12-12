@@ -53,7 +53,7 @@ pub(crate) fn charge(
     // vmangos casts a queued strike at the swing, so the swing spends its charged modifiers.
     let modifier_charges = crate::spell::ModifierCharges::used_by(
         ctx,
-        payer.guid,
+        &payer,
         strike,
         crate::spell::ModifiedCast {
             began_at: crate::time::now(ctx),

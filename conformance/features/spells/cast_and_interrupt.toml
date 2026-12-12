@@ -1072,6 +1072,26 @@ function = "a_channel_whose_auras_sit_on_its_caster_runs_on_when_the_unit_it_aim
 rung = "durable_module"
 
 [[tests]]
+path = "importer/src/spell.rs"
+function = "spell_headers_keep_both_level_costs_and_the_percentage_from_dbc"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/spell_modifier.rs"
+function = "spell_cost_caps_rank_and_keeps_the_signed_level_difference"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
+function = "a_percentage_cost_checks_and_spends_base_mana_before_intellect"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channel_per_second_cost.rs"
+function = "a_channel_with_only_a_per_level_cost_uses_the_live_caster_level"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/spell_cost_pools.rs"
 function = "a_use_all_mana_spell_with_no_base_cost_drains_current_mana"
 rung = "durable_module"
@@ -1488,6 +1508,12 @@ symbol = "WorldSession::HandleCastSpellOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Percentage health and mana costs use pool maxima for creatures and for Characters missing class-level stats. The maximum can differ from the creation value."
+path = "module/src/spell/spell_modifier.rs"
+symbol = "percentage_pool"
+evidence = "Source reading at d9173eca. Spell.cpp:6986-6989 reads GetCreateHealth and GetCreateMana. Creature.cpp:1802-1819 sets creation values separately from the scaled maxima. The creature import carries only scaled health and mana."
 
 [[known_gaps]]
 description = "An Aura goes at the first Aura pass at or after its end, up to a second late, so its holder keeps its effect, and a channel's caster keeps channelling, until then. vmangos Unit::_UpdateSpells removes a holder on the map update its duration reaches zero. In the World Source 4,305 spells apply an Aura with a finite duration."

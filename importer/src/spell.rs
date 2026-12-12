@@ -1018,6 +1018,10 @@ fn push_spell_header_row(
         speed_yps: s.speed,
         attributes_ex: s.attributes_ex1,
         cost_per_second: s.mana_per_second,
+        base_level: s.base_level,
+        cost_per_level: s.cost_per_level,
+        cost_percentage: s.cost_percentage,
+        cost_per_second_per_level: s.cost_per_second_per_level,
         min_range_yd,
     });
     if spell_overrides::binding_summon(
@@ -3498,6 +3502,22 @@ pub(crate) mod tests {
         assert_eq!(header.duration_index, 21);
         assert_eq!((header.category, header.category_cooldown_ms), (30, 60000));
         assert_eq!(header.cost_per_second, 52);
+    }
+
+    #[test]
+    fn spell_headers_keep_both_level_costs_and_the_percentage_from_dbc() {
+        let mut bytes = source_spell_fixture();
+        for (column, value) in [(28, 6u32), (33, 3), (35, 2), (156, 14)] {
+            bytes[20 + column * 4..24 + column * 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let mut dbc = fixture_tables();
+        dbc.spells = read_spells(&bytes).unwrap();
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let header = &rows.headers[0];
+        assert_eq!(header.base_level, 6);
+        assert_eq!(header.cost_per_level, 3);
+        assert_eq!(header.cost_per_second_per_level, 2);
+        assert_eq!(header.cost_percentage, 14);
     }
 
     #[test]

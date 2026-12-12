@@ -58,6 +58,10 @@ pub(crate) struct GameSpell {
     pub(crate) attributes_ex: u32,
     pub(crate) cost_per_second: u32,
     pub(crate) min_range_yd: f32,
+    pub(crate) base_level: u32,
+    pub(crate) cost_per_level: u32,
+    pub(crate) cost_percentage: u32,
+    pub(crate) cost_per_second_per_level: u32,
 }
 
 impl GameSpell {
@@ -133,6 +137,13 @@ impl GameSpell {
             ("attributes_ex", FieldValue::U32(self.attributes_ex)),
             ("cost_per_second", FieldValue::U32(self.cost_per_second)),
             ("min_range_yd", FieldValue::F32(self.min_range_yd)),
+            ("base_level", FieldValue::U32(self.base_level)),
+            ("cost_per_level", FieldValue::U32(self.cost_per_level)),
+            ("cost_percentage", FieldValue::U32(self.cost_percentage)),
+            (
+                "cost_per_second_per_level",
+                FieldValue::U32(self.cost_per_second_per_level),
+            ),
         ]
     }
 }

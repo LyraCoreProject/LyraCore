@@ -202,7 +202,7 @@ fn resolve_in_pass(
         && !queues_next_swing(effects);
     let modifier_charges = crate::spell::ModifierCharges::used_by(
         ctx,
-        caster_guid,
+        &caster,
         hdr,
         crate::spell::ModifiedCast {
             began_at,

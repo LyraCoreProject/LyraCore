@@ -108,6 +108,36 @@ fn a_mana_payment_can_leave_the_existing_regeneration_timer_unchanged() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_percentage_cost_checks_and_spends_base_mana_before_intellect() {
+    let shard = fixture("cost-pool-percentage", MANA);
+    let level = number::<u32>(&entity(&shard), "level");
+    shard.insert_row(
+        "game_class_level_stats",
+        &[
+            ("class_level", &((MAGE_CLASS << 8) | level)),
+            ("class", &MAGE_CLASS),
+            ("level", &level),
+            ("base_health", &500u32),
+            ("base_mana", &109u32),
+        ],
+    );
+    shard.assert_sql("UPDATE game_world_entity SET power = 12, max_power = 300 WHERE guid = 1");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cost = 0, cost_percentage = 12 WHERE spell_id = {FIREBALL}"
+    ));
+    refused(
+        &shard,
+        "gw_cast_spell",
+        &[ACTOR, FIREBALL, &WOLF.to_string()],
+        "not enough power: have 12, need 13",
+    );
+    shard.assert_call("debug_set_power", &["1", "13"]);
+    cast_fireball(&shard);
+    assert_eq!(number::<u32>(&entity(&shard), "power"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_level_scaled_cost_is_checked_and_paid_at_the_casters_level() {
     let shard = fixture("cost-pool-level", MANA);
     let level = number::<u32>(&entity(&shard), "level");
