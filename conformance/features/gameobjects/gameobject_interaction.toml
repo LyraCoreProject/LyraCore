@@ -18,6 +18,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "implemented_object_scripts_leave_only_unknown_names_in_the_manifest", rung = "unit" },
+    { path = "module/src/gameobject/named_use.rs", function = "the_landmark_has_three_fixed_pirates_and_two_independent_rolls", rung = "unit" },
+    { path = "module/src/gameobject/named_use.rs", function = "a_grave_roll_includes_one_hundred_and_can_summon_nothing", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "lards_basket_rearms_only_after_its_timer_expires", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "herods_lever_toggles_the_armory_door_without_toggling_itself", rung = "durable_module" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "linked_traps_use_the_column_for_each_source_type", rung = "unit" },
     { path = "module/src/gameobject.rs", function = "a_linked_trap_checks_vertical_range_and_never_skips_a_spent_neighbour", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "opening_a_chest_springs_its_local_trap_and_still_shows_loot", rung = "durable_module" },
@@ -128,12 +133,6 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/instance_scholomance.cpp:258-275 GOOpen_brazier_herald. LyraCore 9b976670f has no named open callback or Kirtonos state check in the object use path."
 
 [[known_gaps]]
-description = "Using the Resonite Cask as a goober does not summon Goggeroc (11920) with a five-minute out-of-combat despawn timer."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:52-64 GOHello_go_resonite_cask. LyraCore 9b976670f handles goober quest credit and database scripts at lines 1803-1808 and 1874-1909 without the named summon."
-
-[[known_gaps]]
 description = "Camera events start their database scripts without first offering the event to a named handler."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
@@ -170,22 +169,10 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_cannon_master_willey.cpp:288-296 (go_scarlet_cannon). Goobers 176216 and 176217 have no configured spell. The script creates 176211 with trap spell 17278, which the Module never activates from these cannons."
 
 [[known_gaps]]
-description = "Using Lard's Picnic Basket does not summon three Vilebranch kidnappers at the player and prevent another ambush for five minutes."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/hinterlands/hinterlands.cpp:237-296 go_lards_picnic_basket. LyraCore daa2fe6e9 Goober 179910 has no summon handler for 14748 and event 8605 has no event_scripts rows."
-
-[[known_gaps]]
 description = "The Gong of Bethekk does not mark Arlokk in progress or suppress repeat event starts while the encounter is active or complete."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_arlokk.cpp:28-39 go_gong_of_bethekk. LyraCore daa2fe6e9 use_script selects event 9066 for 180526 without an encounter check. The database summon of 14515 does not provide that guard."
-
-[[known_gaps]]
-description = "Herod's lever cannot reset the nearby armory door when it is already activated."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/tirisfal_glades/scarlet_monastery/boss_herod.cpp:377-396 go_herod_lever. LyraCore daa2fe6e9 Spawn 32260 has an open-door command for 32250, but open_door_from_relay rejects an open door and the button branch toggles only the lever."
 
 [[known_gaps]]
 description = "Using the Uldaman Keystone does not record the player as Ironaya's first target and start the seal door sequence."
@@ -210,12 +197,6 @@ description = "The first use of Defias Gunpowder in an instance does not summon 
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/westfall/deadmines/deadmines.cpp:53-87 go_defias_gunpowder. LyraCore daa2fe6e9 The chest path for 17155 lacks the instance latch and movement sequence for creature 634."
-
-[[known_gaps]]
-description = "The Deadmines lever still switches state when the Iron Clad Door is missing or no longer ready."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/westfall/deadmines/deadmines.cpp:27-37 go_door_lever_dm. LyraCore daa2fe6e9 The button branch toggles 101833 before its relay runs. The open-door check for spawn 30534 cannot suppress that toggle."
 
 [[known_gaps]]
 description = "The Foulweald Totem Mound does not replace each Enraged Foulweald killed during the first 170 seconds of the defense."
@@ -278,18 +259,6 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:591-615 go_sandworm_base. LyraCore daa2fe6e9 has no two-use state for goober 180795."
 
 [[known_gaps]]
-description = "Using the available Inconspicuous Landmark with quest 2882 incomplete does not summon five pirates to attack the user or lock the event for ten minutes."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/tanaris.cpp:206-296 go_inconspicuous_landmark. LyraCore daa2fe6e9 has no ambush or event timer for 142189."
-
-[[known_gaps]]
-description = "The first opening of a Shallow Grave does not roll for a zombie or dead hero that disappears on death or after 30 seconds."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/tanaris/zulfarrak/zulfarrak.cpp:495-508 go_shallow_grave. LyraCore daa2fe6e9 opens chest 128308 without a first-use summon roll."
-
-[[known_gaps]]
 description = "Opening a Troll Cage does not advance the pyramid event to cages open, change the faction of Bly and his crew and move them to the stairs."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
@@ -324,3 +293,9 @@ description = "A grouped opener always rolls chest loot without a team or Group.
 path = "module/src/gameobject.rs"
 symbol = "roll_chest_loot"
 evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Objects/Player.cpp:7679-7700 Player::SendLoot."
+
+[[known_gaps]]
+description = "Resonite Cask, Shallow Grave and Inconspicuous Landmark summons use the player as summoner. Goggeroc appears at the cask center without a collision-adjusted contact point."
+path = "module/src/gameobject/named_use.rs"
+symbol = "resonite_cask"
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:52-64, kalimdor/tanaris/tanaris.cpp:246-296 and kalimdor/tanaris/zulfarrak/zulfarrak.cpp:495-508 summon through the object. src/game/Objects/Object.cpp:2569-2574 uses a contact offset for zero coordinates."

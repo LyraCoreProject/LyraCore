@@ -1107,6 +1107,82 @@ fn a_stack_cannot_be_gift_wrapped() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn herods_lever_toggles_the_armory_door_without_toggling_itself() {
+    let mut stage = stage("item-loot-herod");
+    let door = stage.spawn_chest(101854, &[]);
+    let lever = stage.spawn_chest(COIN_CHEST, &[]);
+    stage
+        .shard
+        .assert_sql("UPDATE game_gameobject_template SET type_id = 0 WHERE entry = 101854");
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 1 WHERE entry = {COIN_CHEST}"
+    ));
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &COIN_CHEST), ("script_name", &"go_herod_lever")],
+    );
+    for expected in ["1", "0"] {
+        stage.use_chest(lever);
+        assert_eq!(stage.chest_row(door).0, expected);
+        assert_eq!(stage.chest_row(lever).0, "0");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn lards_basket_rearms_only_after_its_timer_expires() {
+    let mut stage = stage("item-loot-picnic");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    let basket = stage.spawn_chest(179910, &[]);
+    stage
+        .shard
+        .assert_sql("UPDATE game_gameobject_template SET type_id = 10 WHERE entry = 179910");
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[
+            ("entry", &179910),
+            ("script_name", &"go_lards_picnic_basket"),
+        ],
+    );
+    stage.shard.insert_row(
+        "game_creature_template",
+        &[
+            ("entry", &14748),
+            ("name", &"Vilebranch Kidnapper"),
+            ("display_id", &1),
+            ("level", &1),
+            ("health", &100),
+            ("faction_template", &35),
+            ("creature_type", &7),
+            ("scale", &1),
+            ("base_attack_time_ms", &2000),
+            ("max_level", &1),
+            ("max_level_health", &100),
+        ],
+    );
+    let kidnappers = "SELECT guid FROM game_world_entity WHERE entry = 14748";
+    stage.use_chest(basket);
+    assert_eq!(stage.shard.query_rows(kidnappers).len(), 3);
+    stage.use_chest(basket);
+    assert_eq!(stage.shard.query_rows(kidnappers).len(), 3);
+    assert_eq!(
+        stage.chest_row(basket),
+        (
+            "1".to_string(),
+            VIRTUAL_START_MICROS.parse::<u64>().unwrap() + 300_000_000
+        )
+    );
+    stage.force_due(basket);
+    assert_eq!(stage.chest_row(basket), ("0".to_string(), 0));
+    let remaining = stage.shard.query_rows(kidnappers).len();
+    stage.use_chest(basket);
+    assert_eq!(stage.shard.query_rows(kidnappers).len(), remaining + 3);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_silithyst_carrier_leaves_the_next_mound_untouched() {
     let mut stage = stage("item-loot-silithyst");
     stage.define_flag_aura(29519);
