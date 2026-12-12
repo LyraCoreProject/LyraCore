@@ -2,9 +2,8 @@ pub fn bid_increment(current_bid: u32) -> u32 {
     if current_bid == 0 {
         0
     } else {
-        u32::try_from(u64::from(current_bid).div_ceil(20))
-            .unwrap_or(u32::MAX)
-            .max(1)
+        // GetAuctionOutBid counts only whole silver before applying five percent.
+        ((current_bid / 100) * 5).max(1)
     }
 }
 
@@ -136,18 +135,24 @@ mod tests {
     }
 
     #[test]
-    fn bid_increment_is_five_percent_rounded_up() {
-        assert_eq!(super::bid_increment(0), 0);
-        assert_eq!(super::bid_increment(1), 1);
-        assert_eq!(super::bid_increment(20), 1);
-        assert_eq!(super::bid_increment(21), 2);
-        assert_eq!(super::bid_increment(u32::MAX), 214_748_365);
+    fn bid_increment_counts_whole_silver_with_a_one_copper_floor() {
+        for (bid, increment) in [
+            (0, 0),
+            (1, 1),
+            (99, 1),
+            (100, 5),
+            (199, 5),
+            (200, 10),
+            (u32::MAX, 214_748_360),
+        ] {
+            assert_eq!(super::bid_increment(bid), increment, "bid {bid}");
+        }
     }
 
     #[test]
     fn minimum_next_bid_is_the_full_required_offer() {
         assert_eq!(super::minimum_next_bid(100, 0), Some(100));
-        assert_eq!(super::minimum_next_bid(100, 201), Some(212));
+        assert_eq!(super::minimum_next_bid(100, 201), Some(211));
         assert_eq!(super::minimum_next_bid(100, u32::MAX), None);
     }
 
