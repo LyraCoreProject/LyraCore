@@ -5075,7 +5075,8 @@ def check_combo_points(host):
 def check_progression(host):
     client, peer = native_and_peer(host, at=(0, 0, 0, 0))
     guid, peer_guid = client.guid, peer.guid
-    host.call('debug_set_level', [guid, 2])
+    host.call('debug_set_level', [guid, 1])
+    host.sql(f'UPDATE game_world_entity SET xp = 350 WHERE guid = {guid}')
     host.call('debug_set_money', [guid, 50000])
     packed = host.rows(f'SELECT player_bytes_2 FROM game_world_entity WHERE guid = {guid}')[0][0]
     host.sql(f'UPDATE game_world_entity SET bank_bag_slots = 1, player_bytes_2 = {packed & 0xff00ffff | 1 << 16} WHERE guid = {guid}')
@@ -5083,16 +5084,23 @@ def check_progression(host):
     spell_target = spawn(host, guid, 51000, 35)
     client.collect()
     peer.collect()
-    host.sql("INSERT INTO game_area (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) VALUES (5090901,0,0,1000,0,1,0,'Native exploration')")
+    host.sql("INSERT INTO game_area (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) VALUES (5090901,0,0,2048,0,1,0,'Native exploration')")
     terrain_chunk(host, 512, 512, 5090901)
     host.call('debug_explore_at', [guid, 0, -1, -1])
+    # The first bit outside the 64 exploration words grants neither credit nor XP.
+    assert not any(opcode in (0x1d0, 0x1d4, 0x1f8) for opcode, _ in client.collect())
+    assert not host.rows(f'SELECT id FROM game_character_explored WHERE character_guid = {guid} AND area_bit = 2048')
+    host.sql('UPDATE game_area SET area_bit = 1000 WHERE id = 5090901')
+    host.call('debug_explore_at', [guid, 0, -1, -1])
     explored = client.collect()
+    order = [opcode for opcode, _ in explored if opcode in (0x1d0, 0x1d4, 0x1f8)]
+    assert order == [0x1d0, 0x1d4, 0x1f8], order
     assert (0x1f8, struct.pack('<II', 5090901, 50)) in explored
     assert (0x1d0, struct.pack('<QIB', 0, 50, 1)) in explored
     assert values(explored, guid)[1142] == 256
     host.call('debug_explore_at', [guid, 0, -1, -1])
-    assert not any(opcode in (0x1f8, 0x1d0) for opcode, _ in client.collect())
-    assert not any(opcode in (0x1f8, 0x1d0) for opcode, _ in peer.collect())
+    assert not any(opcode in (0x1d0, 0x1d4, 0x1f8) for opcode, _ in client.collect())
+    assert not any(opcode in (0x1d0, 0x1d4, 0x1f8) for opcode, _ in peer.collect())
     host.restore('game_area_trigger', 'id = 5090902')
     host.restore('game_tavern_area_trigger', 'trigger_id = 5090902')
     host.sql('INSERT INTO game_area_trigger (id,map_id,x,y,z,radius,box_length,box_width,box_height,box_yaw) VALUES (5090902,0,-9464,42,56,20,0,0,0,0)')
