@@ -83,11 +83,12 @@ pub(crate) struct ScriptWorld {
     /// Each imported creature spawn's source guid and the entry its Shard guid packs.
     pub(crate) creature_spawns: BTreeMap<u32, u32>,
     /// The source guids of the imported GameObject spawns that keep their own Shard guid.
-    pub(crate) gameobject_spawns: BTreeSet<u32>,
-    pub(crate) gameobject_templates: BTreeSet<u32>,
+    pub(crate) gameobject_spawns: BTreeMap<u32, u32>,
     /// The imported spawns of `gameobject_spawns` that show only while a script summons them.
     pub(crate) summoned_gameobjects: BTreeSet<u32>,
     pub(crate) doors: BTreeSet<u32>,
+    /// Template entry to object type and trap spell, for scripted uses.
+    pub(crate) object_types: BTreeMap<u32, (u8, u32)>,
 }
 
 fn summon_row(
@@ -948,6 +949,9 @@ impl Source {
                 _ => return Err(unsupported()),
             };
             return Ok(format!("respawn-creature:{guid}:{}", u8::from(a != 0)));
+        }
+        if matches!(c.kind, 12 | 13 | 87) {
+            return delayed::direct_object_command(self, templates, c);
         }
         // The practicing guard stops itself, then the victim captured for the same action.
         if c.kind == 73 && c.target == 0 && c.target_params == [0, 0] {

@@ -3053,13 +3053,27 @@ fn script_world(
     Ok(eventai::vmangos::ScriptWorld {
         roots,
         creature_spawns,
-        gameobject_spawns: placed.iter().map(|placement| placement.db_guid).collect(),
         // vmangos `ScriptCommand_RespawnGameObject` refuses a door or a fishing node.
         summoned_gameobjects: placed
             .iter()
             .copied()
             .filter(|placement| placement.summoned_only && !of_type(placement, &[GO_DOOR, 17]))
             .map(|placement| placement.db_guid)
+            .collect(),
+        gameobject_spawns: placed
+            .iter()
+            .filter_map(|p| Some((p.db_guid, u32::try_from(p.entry).ok()?)))
+            .collect(),
+        object_types: gameobjects
+            .used_go
+            .iter()
+            .filter_map(|entry| {
+                let meta = gameobjects.go_meta.get(entry)?;
+                Some((
+                    u32::try_from(*entry).ok()?,
+                    (meta.stored_type, meta.trap_spell_id),
+                ))
+            })
             .collect(),
         doors: placed
             .iter()

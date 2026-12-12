@@ -835,6 +835,25 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 value: parse_u32(value)?,
             },
         )),
+        ["close-door", guid, secs] => Ok(CreatureInstruction::Object(
+            super::ObjectCommand::CloseDoor(super::relay::RelayObjectTimer {
+                gameobject_guid: parse_u64(guid)?,
+                secs: parse_u32(secs)?.max(3),
+            }),
+        )),
+        ["activate-object", "use", selector @ ..] | ["reset-door-or-button", selector @ ..] => {
+            let subject = super::relay::parse_subject(&selector.join(":"))?;
+            if !subject.is_gameobject() {
+                return Err("expected a gameobject selector".into());
+            }
+            Ok(CreatureInstruction::Object(
+                if fields[0] == "activate-object" {
+                    super::ObjectCommand::Activate(subject)
+                } else {
+                    super::ObjectCommand::Reset(subject)
+                },
+            ))
+        }
         ["map-event", fields @ .., target] => {
             Ok(CreatureInstruction::MapEvent(super::MapEventInstruction {
                 command: parse_map_event(fields)?,
@@ -1660,6 +1679,39 @@ mod tests {
         );
         assert!(parse_instruction("set-variable:0:-1").is_err());
         assert!(parse_instruction("set-variable:1").is_err());
+    }
+    fn object_commands_require_an_object_selector_or_a_named_door() {
+        use crate::creatures::eventai::{
+            relay::{RelayNearby, RelayObjectTimer, RelaySubject},
+            ObjectCommand,
+        };
+        for (wire, command) in [
+            (
+                "close-door:55:1",
+                ObjectCommand::CloseDoor(RelayObjectTimer {
+                    gameobject_guid: 55,
+                    secs: 3,
+                }),
+            ),
+            (
+                "activate-object:use:gameobject-guid:55",
+                ObjectCommand::Activate(RelaySubject::GameObjectGuid(55)),
+            ),
+            (
+                "reset-door-or-button:nearby-gameobject:170353:10",
+                ObjectCommand::Reset(RelaySubject::NearbyGameObject(RelayNearby {
+                    entry: 170353,
+                    radius_yd: 10,
+                })),
+            ),
+        ] {
+            assert_eq!(
+                parse_instruction(wire),
+                Ok(CreatureInstruction::Object(command))
+            );
+        }
+        assert!(parse_instruction("activate-object:use:source").is_err());
+        assert!(parse_instruction("reset-door-or-button:creature-guid:55").is_err());
     }
 
     #[test]

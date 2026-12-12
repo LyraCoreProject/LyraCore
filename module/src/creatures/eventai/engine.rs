@@ -195,6 +195,7 @@ pub(crate) trait EventAiWorld {
         source: u64,
         anim: crate::gameobject::script::SpawnAnimation,
     ) -> bool;
+    fn eventai_object(&mut self, source: u64, command: super::ObjectCommand) -> bool;
     fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand);
     fn eventai_start_relay(
         &mut self,
@@ -794,6 +795,13 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         CreatureInstruction::CustomAnimation(anim) => {
             action_outcome(world.eventai_custom_animation(context.creature_guid, *anim))
         }
+        CreatureInstruction::Object(command) => {
+            if world.eventai_object(context.creature_guid, *command) {
+                ActionResult::Applied
+            } else {
+                ActionResult::Refused
+            }
+        }
         CreatureInstruction::MapEvent(event) => {
             let Some(target) = script_target(event.target) else {
                 return ActionResult::Refused;
@@ -1155,6 +1163,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::Movement(_)
         | CreatureInstruction::TurnTo(_)
         | CreatureInstruction::DistanceFromTarget(_)
+        | CreatureInstruction::Object(_)
         | CreatureInstruction::NotifyEncounter(_) => false,
     }
 }
@@ -2171,6 +2180,9 @@ impl EventAiWorld for DatabaseWorld<'_> {
         anim: crate::gameobject::script::SpawnAnimation,
     ) -> bool {
         anim.execute(self.ctx, source)
+    }
+    fn eventai_object(&mut self, source: u64, command: super::ObjectCommand) -> bool {
+        super::relay::direct_object_command(self.ctx, source, command).is_ok()
     }
 
     fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand) {

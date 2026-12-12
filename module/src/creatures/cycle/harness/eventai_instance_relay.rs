@@ -282,3 +282,20 @@ fn object_commands_run_from_the_creature_without_an_invoker() {
         assert_eq!(world.eventai_objects, [(CREATURE, instruction)]);
     }
 }
+#[test]
+fn object_commands_keep_the_creature_as_the_user_without_an_invoker() {
+    let command = ObjectCommand::Activate(relay::RelaySubject::GameObjectGuid(55));
+    let mut world = Scenario::new(1_000_000)
+        .creature(
+            CREATURE,
+            Point {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        )
+        .entry(CREATURE, ENTRY)
+        .eventai_native_definition(definition(CreatureInstruction::Object(command)));
+    fire(&mut world);
+    assert_eq!(world.eventai_door_commands, [(CREATURE, command)]);
+}

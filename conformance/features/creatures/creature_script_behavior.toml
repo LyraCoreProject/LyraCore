@@ -280,16 +280,16 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 10 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 12 (SCRIPT_COMMAND_CLOSE_DOOR) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers translate command 12 for a named door. They cannot close a door supplied only as a participant. An already activated door stays in use until reset."
+path = "module/src/gameobject.rs"
+symbol = "close_door_from_relay"
+evidence = "World Source 46417908, patch 10. The sole row, gameobject_scripts 15351, names initially open spawn 15576 with a 7200 second delay. Template 157923 has zero auto-close time, so GameObject::Update does not reopen it. See vmangos d9173eca Map::ScriptCommand_CloseDoor and GameObject::UseDoorOrButton."
 
 [[known_gaps]]
-description = "Script command 13 (SCRIPT_COMMAND_ACTIVATE_OBJECT) is refused by both the EventAI and delayed script compilers."
+description = "Both compilers translate command 13 for doors, buttons, goobers and traps selected by spawn or nearby entry. Inherited object targets, linked objects and trap charge consumption remain unsupported. Trap uses retain the Module’s user-cast and cooldown rules."
 path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 200 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+symbol = "object_command"
+evidence = "World Source 46417908, patch 10. Of 200 rows, 189 target a spawn, eight search by entry and generic scripts 1589103, 1589203 and 175266 provide no selector. Movement script 1439202 swaps the final participants. See vmangos d9173eca Map::ScriptCommand_ActivateGameObject and GameObject::Use."
 
 [[known_gaps]]
 description = "Script command 17 (SCRIPT_COMMAND_CREATE_ITEM) is refused by both the EventAI and delayed script compilers."
@@ -478,10 +478,10 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 87 (SCRIPT_COMMAND_RESET_DOOR_OR_BUTTON) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 9 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers translate command 87 for doors and buttons selected by spawn or nearby entry. The Module infers activation from the template’s starting state, so a spawn with a different initial state can reset incorrectly."
+path = "module/src/gameobject.rs"
+symbol = "reset_from_relay_in"
+evidence = "World Source 46417908, patch 10. Four rows name a spawn and five search by entry, including gossip script 575 for the dwarf hologram within ten yards. See vmangos d9173eca Map::ScriptCommand_ResetDoorOrButton and GameObject::ResetDoorOrButton."
 
 [[known_gaps]]
 description = "Both compilers support command 88 Stay and Follow. Attack and Dismiss remain unsupported. Common Kitten’s script can order a guardian, but the guardian spell importer excludes its summon spells 15647 and 16502."
