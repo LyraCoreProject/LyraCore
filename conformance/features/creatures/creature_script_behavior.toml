@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "distancing_runs_to_the_victims_radius_once_then_resumes_chase", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "a_command_guard_is_not_promoted_to_an_event_condition", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "a_failed_command_condition_skips_only_its_step_unless_marked_to_abort", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_sound_flags_separate_from_script_flags", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "sound_keeps_the_player_selector_separate_from_the_source", rung = "unit" },
@@ -287,7 +289,7 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 55 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius. Waypoint, chase, home, follow and distancing motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset."
+description = "Both compilers translate command 20 (SCRIPT_COMMAND_MOVEMENT) for idle and random movement with a whole-yard or default radius. EventAI also supports distancing against the supplied target. Delayed distancing, waypoint, chase, home and follow motions remain unsupported. The Module keeps one idle motion, so it cannot restore a previous motion from the Reference Server’s stack when clear is unset."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. Of 218 rows in the eleven tables in conformance/script_breadth.py, 73 request idle, 48 random with an explicit radius, 2 random with the default radius, 36 waypoint, 2 chase, 7 home, 10 follow and 40 distancing. Targets, conditions and other commands can still block a script. vmangos d9173eca Map::ScriptCommand_SetMovementType, RandomMovementGenerator.h, Creature::GetRespawnCoord and WorldObject::GetRandomPoint. Quest end scripts 857 and 4505 use spawn distances 0 and 12. Spell 9079 starts event 1653, whose 23 summons each start generic script 6550 with condition 117 and radius 8. See importer/src/eventai_vmangos.rs idle_movement."
