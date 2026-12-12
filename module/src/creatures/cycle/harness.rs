@@ -2598,6 +2598,14 @@ impl EventAiWorld for Scenario {
         }
     }
 
+    fn eventai_add_aura(&mut self, guid: u64, aura: eventai::ScriptAura) -> bool {
+        if self.eventai_unit(guid).is_none() {
+            return false;
+        }
+        self.auras.borrow_mut().insert((guid, aura.spell_id));
+        true
+    }
+
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool {
         if self.eventai_unit(target_guid).is_none() {
             return false;

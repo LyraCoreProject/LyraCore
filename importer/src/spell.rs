@@ -1605,9 +1605,9 @@ fn resolve_effect_kind(
         E_TRIGGER if period_ms > 0 && effect_id == EFFECT_PERSISTENT_AREA_AURA => {
             A_PERIODIC_SELF_TRIGGER
         }
-        // Mana Tide and Earthshatterer trigger on the aura holder each tick.
+        // Mana Tide, Aura of Fear and Earthshatterer trigger on the aura holder each tick.
         E_TRIGGER
-            if matches!(s.id, 16191 | 28820)
+            if matches!(s.id, 16191 | 28313 | 28820)
                 && aura == AuraMod::PeriodicTriggerSpell
                 && period_ms > 0 =>
         {
@@ -4591,8 +4591,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn shaman_periodic_triggers_stay_on_the_aura_holder() {
-        for (id, trigger) in [(28820, 18350), (28820, 0), (16191, 42)] {
+    fn periodic_self_triggers_stay_on_the_aura_holder() {
+        for (id, trigger, period, target) in [
+            (28820, 18350, 1000, 1),
+            (28820, 0, 1000, 1),
+            (16191, 42, 1000, 1),
+            (28313, 28315, 10000, 15),
+        ] {
             let mut dbc = fixture_tables();
             dbc.spells = vec![Spell {
                 id,
@@ -4600,16 +4605,16 @@ pub(crate) mod tests {
                 duration: 1,
                 effect: [6, 0, 0],
                 effect_aura: [23, 0, 0],
-                effect_amplitude: [1000, 0, 0],
+                effect_amplitude: [period, 0, 0],
                 effect_trigger_spell: [trigger, 0, 0],
-                implicit_target_a: [1, 0, 0],
+                implicit_target_a: [target, 0, 0],
                 ..Default::default()
             }];
             let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
             let effect = &rows.effects[0];
             assert_eq!(
                 (effect.kind, effect.period_ms, effect.trigger_spell),
-                (A_PERIODIC_SELF_TRIGGER, 1000, trigger)
+                (A_PERIODIC_SELF_TRIGGER, period, trigger)
             );
         }
     }

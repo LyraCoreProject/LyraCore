@@ -884,6 +884,19 @@ impl Source {
         Ok(format!("notify-encounter:{binding}:{signal}"))
     }
 
+    fn add_aura(&self, command: &Command) -> std::result::Result<String, String> {
+        let [spell, flags, ..] = command.longs;
+        if spell == 0 || !self.spells.contains(&spell) {
+            return Err("command:74:missing-spell".into());
+        }
+        // Unit::AddAura also has polarity and passive overrides. Only permanence
+        // occurs in this source and can be represented by our Aura expiry.
+        if !matches!(flags, 0 | 8) {
+            return Err("command:74:aura-flags".into());
+        }
+        Ok(format!("add-aura:{spell}:{}", u8::from(flags == 8)))
+    }
+
     fn interrupt_casts(&self, command: &Command) -> std::result::Result<String, String> {
         let [with_delayed, spell, ..] = command.longs;
         // Pending impacts have no current-cast identity. Cancelling every missile of
@@ -1145,6 +1158,7 @@ impl Source {
             {
                 compile_summon(c, compiled)
             }
+            74 if target == "self" => self.add_aura(c),
             14 if actor && b == 0 && self.spells.contains(&a) => {
                 Ok(format!("remove-aura:{a}:self"))
             }

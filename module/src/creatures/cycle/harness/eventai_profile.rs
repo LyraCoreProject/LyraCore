@@ -211,6 +211,25 @@ fn hendel_respawns_only_the_named_sentry_and_respects_even_alive() {
 }
 
 #[test]
+fn lumbering_horror_gains_aura_of_fear_without_interrupting_or_casting_at_its_victim() {
+    let rule = definition(
+        EventAiSubject::Entry(ENTRY),
+        1469704,
+        InstructionSelection::All,
+        vec![CreatureInstruction::AddAura(ScriptAura {
+            spell_id: 28313,
+            permanent: true,
+        })],
+    );
+    let mut scenario = world().eventai_native_definition(rule);
+    scenario.casting.borrow_mut().insert(CREATURE, 20815);
+    dispatch(&mut scenario, CREATURE);
+    assert!(scenario.eventai_has_aura(CREATURE, 28313));
+    assert!(!scenario.eventai_has_aura(TARGET, 28313));
+    assert_eq!(scenario.casting.borrow().get(&CREATURE), Some(&20815));
+}
+
+#[test]
 fn interrupt_casts_filters_each_source_slot_and_continues_even_without_a_match() {
     for (spell, casting, channeling) in [
         (0, false, false),

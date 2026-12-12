@@ -4162,7 +4162,7 @@ pub(crate) fn apply_spell_auras(
     level: u8,
     rank: u8,
 ) {
-    place_spell_auras(ctx, spell_id, target_guid, level, rank, None);
+    place_spell_auras(ctx, spell_id, target_guid, level, AuraGrant::Rank(rank));
 }
 
 /// As vmangos `CastCustomSpell` with another Aura's `m_amount` as the first base points: effect 0
@@ -4174,7 +4174,39 @@ pub(crate) fn apply_spell_auras_with_amount(
     level: u8,
     amount: i32,
 ) {
-    place_spell_auras(ctx, spell_id, target_guid, level, 1, Some(amount));
+    place_spell_auras(
+        ctx,
+        spell_id,
+        target_guid,
+        level,
+        AuraGrant::FirstEffect(amount),
+    );
+}
+
+/// Map::ScriptCommand_AddAura places only aura effects, without starting a spell cast.
+pub(crate) fn apply_script_auras(
+    ctx: &ReducerContext,
+    spell_id: u32,
+    recipient: u64,
+    caster: &WorldEntity,
+    permanent: bool,
+) {
+    place_spell_auras(
+        ctx,
+        spell_id,
+        recipient,
+        caster.level as u8,
+        AuraGrant::Script {
+            caster: caster.guid,
+            permanent,
+        },
+    );
+}
+
+enum AuraGrant {
+    Rank(u8),
+    FirstEffect(i32),
+    Script { caster: u64, permanent: bool },
 }
 
 fn place_spell_auras(
@@ -4182,15 +4214,19 @@ fn place_spell_auras(
     spell_id: u32,
     target_guid: u64,
     level: u8,
-    rank: u8,
-    first_effect_amount: Option<i32>,
+    grant: AuraGrant,
 ) {
     let Some(mut hdr) = ctx.db.game_spell().spell_id().find(spell_id) else {
         log::info!("apply_spell_auras: unknown spell {spell_id}");
         return;
     };
-    // Passive duration zero means permanent; u32::MAX is the infinite-duration sentinel.
-    if hdr.duration_ms == 0 {
+    let (caster, rank, first_effect_amount, permanent) = match grant {
+        AuraGrant::Rank(rank) => (target_guid, rank, None, hdr.duration_ms == 0),
+        AuraGrant::FirstEffect(amount) => (target_guid, 1, Some(amount), hdr.duration_ms == 0),
+        AuraGrant::Script { caster, permanent } => (caster, 1, None, permanent),
+    };
+    // Passive duration zero means permanent. Scripts override duration only for ADD_AURA_PERMANENT.
+    if permanent {
         hdr.duration_ms = u32::MAX;
     }
     let effects: Vec<SpellEffect> = ctx
@@ -4208,17 +4244,26 @@ fn place_spell_auras(
     }
     crate::native::aura::relay_scope(ctx, || {
         for e in effects {
-            let (t, l) = (target_guid, level);
             match first_effect_amount.filter(|_| e.effect_index == 0) {
-                Some(amount) => aura_apply_amount(ctx, &e, &hdr, t, t, t, l, amount, 0),
+                Some(amount) => aura_apply_amount(
+                    ctx,
+                    &e,
+                    &hdr,
+                    caster,
+                    target_guid,
+                    target_guid,
+                    level,
+                    amount,
+                    0,
+                ),
                 None => aura_apply(
                     ctx,
                     &e,
                     &hdr,
-                    t,
-                    t,
-                    t,
-                    l,
+                    caster,
+                    target_guid,
+                    target_guid,
+                    level,
                     i32::from(rank) * e.base_points,
                     0,
                 ),

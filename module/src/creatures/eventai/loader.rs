@@ -1,5 +1,7 @@
 use crate::gameobject::script::{animation_id, ObjectSummon, SpawnAnimation};
-use crate::{game_gameobject, game_gameobject_template, game_item_template, CreatureAiDefinition};
+use crate::{
+    game_gameobject, game_gameobject_template, game_item_template, game_spell, CreatureAiDefinition,
+};
 use std::collections::HashSet;
 
 use spacetimedb::{reducer, ReducerContext, Table};
@@ -176,6 +178,12 @@ fn validate_definition_dependencies(
                             ));
                         }
                         continue;
+                    }
+                    CreatureInstruction::AddAura(aura) if !aura.available(ctx) => {
+                        return Err(format!(
+                            "EventAI rule {rule_id} needs aura spell {}",
+                            aura.spell_id
+                        ));
                     }
                     CreatureInstruction::SetSpellList(choices) => {
                         crate::creatures::spell_list::validate_choices(ctx, choices)?;
@@ -747,6 +755,20 @@ pub(super) fn parse_map_event(fields: &[&str]) -> Result<super::MapEventCommand,
     Ok(event)
 }
 
+impl super::ScriptAura {
+    pub(super) fn available(self, ctx: &ReducerContext) -> bool {
+        ctx.db.game_spell().spell_id().find(self.spell_id).is_some()
+            && crate::creatures::rest::holds_aura(ctx, self.spell_id)
+    }
+}
+
+pub(super) fn parse_script_aura(spell: &str, permanent: &str) -> Result<super::ScriptAura, String> {
+    Ok(super::ScriptAura {
+        spell_id: nonzero_u32(spell, "aura spell")?,
+        permanent: parse_bool(permanent)?,
+    })
+}
+
 #[allow(clippy::too_many_lines)]
 fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
     if let Some(action) = encoded.strip_prefix("gameobject:") {
@@ -1013,6 +1035,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 },
             ))
         }
+        ["add-aura", spell, permanent] => Ok(CreatureInstruction::AddAura(parse_script_aura(
+            spell, permanent,
+        )?)),
         ["interrupt-casts", spell] => Ok(CreatureInstruction::InterruptCasts(parse_u32(spell)?)),
         ["remove-aura", spell, target] => {
             Ok(CreatureInstruction::RemoveAura(RemoveAuraInstruction {
@@ -2402,6 +2427,19 @@ mod tests {
         assert!(RelayCreatureControl::parse(&["command-state", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["zone-combat", "2"]).is_err());
         assert!(RelayCreatureControl::parse(&["help", "-1"]).is_err());
+    }
+
+    #[test]
+    fn add_aura_requires_a_spell_and_a_permanence_bit() {
+        assert_eq!(
+            parse_instruction("add-aura:28313:1").unwrap(),
+            CreatureInstruction::AddAura(super::super::ScriptAura {
+                spell_id: 28313,
+                permanent: true
+            })
+        );
+        assert!(parse_instruction("add-aura:0:0").is_err());
+        assert!(parse_instruction("add-aura:28313:8").is_err());
     }
 
     #[test]
