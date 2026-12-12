@@ -39,3 +39,15 @@ path = "module/src/areatrigger.rs"
 symbol = "apply_enter_areatrigger"
 evidence = "portal_entry steps below_level, enter. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:622 HandleAreaTriggerOpcode"
 
+
+[[known_gaps]]
+description = "The level 10 Character entering Ragefire Chasm misses SMSG_CANCEL_COMBAT before the transfer."
+path = "module/src/native/teleport.rs"
+symbol = "changed"
+evidence = "portal_entry, enter, ready, trigger 2230. The vmangos d9173eca Golden Trace at harness 050b2854 sends 0x014E before 0x003F. The survey at af56e35f5 with local changes lacks 0x014E. The earlier below_level step also diverged in this run."
+
+[[known_gaps]]
+description = "The portal_entry comparison reports visible objects without fresh projections for the travelling Character."
+path = "conformance/support/properties/mod.rs"
+symbol = "run"
+evidence = "portal_entry, harness 050b2854, vmangos d9173eca. The survey at af56e35f5 with local changes reports three client_view_consistency violations. On the modified branch at 521c7f9e4 with local changes, recipient 7 still has violations for GUIDs 2 and 7 despite matching packets. This is a property failure with no confirmed gameplay cause."
