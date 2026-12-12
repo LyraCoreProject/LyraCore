@@ -18,9 +18,3 @@ symbol = "WorldSession::HandleGuildPromoteOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with guild_authority; the implementer measures it with tier 1."
-path = "module/src/native/guild.rs"
-symbol = "request"
-evidence = "guild_authority step promote_one; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:267 WorldSession::HandleGuildPromoteOpcode"
