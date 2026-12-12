@@ -6,11 +6,10 @@ use crate::game_melee_attack;
 
 use super::formulas::{drain_mana_shields, ManaShield};
 use super::{
-    add_flat_pool_bonus, apply_spell_mod, bonuses, dispel_category_matches, drain_shields,
-    rederive_pool, shed_auras, should_arm_spell_retaliation, A_ABSORB, COMBAT_ATTACK_POWER,
-    DISPEL_MAGIC, DISPEL_POISON,
+    add_flat_pool_bonus, apply_spell_mod, bonuses, drain_shields, rederive_pool, shed_auras,
+    should_arm_spell_retaliation, A_ABSORB, COMBAT_ATTACK_POWER,
 };
-use crate::{game_aura, game_spell, Aura, WorldEntity};
+use crate::{game_aura, game_spell, Aura};
 use lyracore_shared::packing::power_type;
 use lyracore_shared::spell::taxonomy::{P_MANA_SHIELD_MASK, SPELLMOD_OP_MULTIPLE_VALUE};
 
@@ -32,75 +31,6 @@ pub(crate) fn arm_spell_retaliation(ctx: &ReducerContext, caster_guid: u64, targ
     if should_arm_spell_retaliation(caster_is_player, target_is_player, already_engaged) {
         crate::combat::arm_creature_engagement(ctx, target_guid, caster_guid, false);
     }
-}
-
-pub(crate) fn dispel_target(
-    ctx: &ReducerContext,
-    caster_guid: u64,
-    target_guid: u64,
-    category: u8,
-) -> u32 {
-    let entities = ctx.db.game_world_entity();
-    let (Some(caster), Some(target)) = (
-        entities.guid().find(caster_guid),
-        entities.guid().find(target_guid),
-    ) else {
-        return 0;
-    };
-    let friendly = dispels_as_friend(ctx, &caster, &target);
-    let spells = ctx.db.game_spell();
-    let dispelled: Vec<Aura> = ctx
-        .db
-        .game_aura()
-        .by_target()
-        .filter(target_guid)
-        .filter(|aura| {
-            spells
-                .spell_id()
-                .find(aura.spell_id)
-                .is_some_and(|spell| dispel_removes(&spell, category, friendly))
-        })
-        .collect();
-    let removed = dispelled.len() as u32;
-    shed_auras(ctx, dispelled);
-    removed
-}
-
-/// A dispel at a friend removes negative magic and poison, and one at anyone else positive.
-fn dispels_as_friend(ctx: &ReducerContext, caster: &WorldEntity, target: &WorldEntity) -> bool {
-    matches!(
-        crate::combat::relation(ctx, target, caster),
-        crate::combat::Relation::SelfUnit | crate::combat::Relation::Friendly
-    )
-}
-
-fn dispel_removes(spell: &crate::Spell, category: u8, friendly: bool) -> bool {
-    spell.dispel_type != 0
-        && dispel_category_matches(category, spell.dispel_type)
-        && (!matches!(spell.dispel_type, DISPEL_MAGIC | DISPEL_POISON)
-            || spell.negative() == friendly)
-}
-
-/// vmangos `Spell::CheckCast`: an enemy immune to the dispel's school holds nothing to dispel.
-pub(crate) fn holds_something_to_dispel(
-    ctx: &ReducerContext,
-    caster: &WorldEntity,
-    target: &WorldEntity,
-    categories: &[u8],
-    school_mask: u8,
-) -> bool {
-    let friendly = dispels_as_friend(ctx, caster, target);
-    if !friendly && super::school_immunity::immune_to_school(ctx, target, school_mask) {
-        return false;
-    }
-    let spells = ctx.db.game_spell();
-    super::auras_on(ctx, target.guid).any(|aura| {
-        spells.spell_id().find(aura.spell_id).is_some_and(|spell| {
-            categories
-                .iter()
-                .any(|&category| dispel_removes(&spell, category, friendly))
-        })
-    })
 }
 
 pub(crate) fn recompute_vitals(ctx: &ReducerContext, unit_guid: u64) {

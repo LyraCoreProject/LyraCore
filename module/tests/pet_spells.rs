@@ -589,6 +589,67 @@ fn a_dispel_at_a_unit_holding_nothing_it_removes_is_refused_with_nothing_to_disp
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dispel_takes_one_stack_from_each_effect_of_the_same_aura_holder() {
+    let hunter = owner("pet-spells-stacked-dispel");
+    seed_spell(
+        &hunter.shard,
+        CLEANSE,
+        "Cleanse",
+        &[("cast_flags", &CAST_FLAG_ALWAYS_HIT)],
+    );
+    seed_effect(
+        &hunter.shard,
+        CLEANSE,
+        &[
+            ("kind", &E_DISPEL),
+            ("target", &T_SELF),
+            ("p_0", &DISPEL_MAGIC),
+        ],
+    );
+    seed_spell(
+        &hunter.shard,
+        HEX,
+        "Stacking Hex",
+        &[
+            ("duration_ms", &60_000),
+            ("is_negative", &true),
+            ("dispel_type", &DISPEL_MAGIC),
+            ("max_stacks", &2),
+        ],
+    );
+    for index in 0..2 {
+        hunter.shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(HEX, index)),
+                ("spell_id", &HEX),
+                ("effect_index", &index),
+                ("kind", &A_INERT),
+                ("target", &T_SELF),
+            ],
+        );
+    }
+    let held = format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {HEX}",
+        hunter.guid
+    );
+    let rows = |stacks: u8| {
+        hunter
+            .shard
+            .query_rows(&format!("{held} AND stacks = {stacks}"))
+            .len()
+    };
+    hunter.cast_on_self(&HEX.to_string());
+    hunter.cast_on_self(&HEX.to_string());
+    assert_eq!(rows(2), 2);
+    hunter.cast_on_self(&CLEANSE.to_string());
+    assert_eq!(rows(1), 2);
+    hunter.cast_on_self(&CLEANSE.to_string());
+    assert!(hunter.shard.query_rows(&held).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_dispel_a_character_casts_on_itself_without_a_target_checks_its_own_auras() {
     let mut hunter = owner("pet-spells-self-dispel");
     seed_spell(

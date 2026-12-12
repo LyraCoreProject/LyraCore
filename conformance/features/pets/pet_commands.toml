@@ -65,8 +65,13 @@ path = "module/src/creatures/pet_training.rs"
 symbol = "owner_aura_changed"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp Spell::EffectDummy; World Source census at vmangos db 464179081673cfd240f7ffe7f0daf96bca0b5a70: spell_pet_auras against spell_template effect1..3 and effectApplyAuraName1..3 at the latest build up to 5875."
 
+[[tests]]
+path = "module/src/spell/dispel.rs"
+function = "anti_venom_checks_the_poison_spell_level_against_its_rank"
+rung = "unit"
+
 [[known_gaps]]
-description = "The dispel refusal leaves out two vmangos checks: a dispel at an enemy finds a charm Aura on a unit whose original faction is friendly to the caster, and Anti-Venom (7932), Strong Anti-Venom (7933) and Powerful Anti-Venom (23786) refuse a poison above spell level 25, 35 and 60 with SPELL_FAILED_HIGHLEVEL. A spell counts as a dispel by its imported effects, so one whose other effects the Module does not import is checked as a dispel."
+description = "The Module classifies a spell from its imported effects. If the importer drops every non-dispel effect, the cast can wrongly require an Aura to dispel."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_something_to_dispel"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CheckCast and https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellMgr.cpp SpellInternal::IsNonPeriodicDispel"

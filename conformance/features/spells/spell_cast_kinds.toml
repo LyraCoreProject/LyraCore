@@ -1502,23 +1502,35 @@ path = "module/src/spell/proc.rs"
 symbol = "hit_bits"
 evidence = "vmangos d9173eca Spell.cpp Spell::prepareDataForTriggerSystem gives the victim this bit in the harmful non-magic, non-periodic ability branch. The build-5875 masks for Lightning Shield carry it."
 
-[[known_gaps]]
-description = "A one-effect dispel clears every eligible Aura. vmangos limits attempts to the effect value or one for zero, choosing randomly unless a charm has priority."
-path = "module/src/spell/effects.rs"
-symbol = "dispel_target"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2512. The Module collects every match without receiving the effect value."
+[[tests]]
+path = "importer/src/spell.rs"
+function = "instant_param_decodes_power_and_dispel"
+rung = "unit"
 
-[[known_gaps]]
-description = "Dispelling one stack removes the entire stacked Aura. vmangos subtracts only successful attempts from that caster’s stack."
-path = "module/src/spell/effects.rs"
-symbol = "dispel_target"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2586 and Objects/Unit.cpp:3636 RemoveAuraHolderDueToSpellByDispel. The Module sheds all matching rows."
+[[tests]]
+path = "module/src/spell/dispel.rs"
+function = "zero_points_draws_one_holder_without_weighting_stacks"
+rung = "unit"
 
-[[known_gaps]]
-description = "An Aura caster’s dispel resistance modifier cannot save the Aura. vmangos rolls SPELLMOD_RESIST_DISPEL_CHANCE for each attempt."
-path = "module/src/spell/effects.rs"
-symbol = "dispel_target"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2543. The Module goes from category and polarity checks directly to shed_auras."
+[[tests]]
+path = "module/src/spell/dispel.rs"
+function = "a_resist_spends_an_attempt_and_the_same_stack_cannot_be_retried"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/dispel.rs"
+function = "a_friendly_units_charm_has_priority_for_only_the_first_attempt"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/dispel.rs"
+function = "spellstone_ignores_polarity_and_shield_slam_uses_the_high_family_word"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/pet_spells.rs"
+function = "a_dispel_takes_one_stack_from_each_effect_of_the_same_aura_holder"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "A dispel sends neither SMSG_SPELLDISPELLOG for successes nor SMSG_DISPEL_FAILED for resisted attempts. The Module logs only a local count."
@@ -1561,18 +1573,6 @@ description = "Scarab Brooch’s Persistent Shield (26467) lacks its replacement
 path = "module/src/spell/proc.rs"
 symbol = "fire_proc"
 evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1214 sets spell 26470 and custom base points. The Module uses the configured trigger without a scaled amount."
-
-[[known_gaps]]
-description = "Shield Slam attempts a dispel on every execution of its dispel effect. vmangos first rolls a separate 50 percent chance."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_dispel"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:2461 Spell::EffectDispel checks CF_WARRIOR_SHIELD_SLAM. The Module dispatches by dispel category alone."
-
-[[known_gaps]]
-description = "A Warlock using a Spellstone keeps beneficial magic Auras. vmangos disables the friend and enemy polarity filter for Spellstone so both positive and negative magic can be removed."
-path = "module/src/spell/effects.rs"
-symbol = "dispel_removes"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:2469 Spell::EffectDispel checks CF_WARLOCK_SPELLSTONE. The Module always applies polarity to magic."
 
 [[known_gaps]]
 description = "Cannon Ball (4170) in Death From Below lacks the exclusion for Characters and units a Character owns or charms."
