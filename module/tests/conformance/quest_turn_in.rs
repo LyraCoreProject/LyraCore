@@ -1134,6 +1134,44 @@ fn quest_reputation_spills_over_to_the_related_factions() {
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn quest_rates_and_repeated_spillover_slots_send_each_final_standing_once() {
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-spillover-rates");
+    stage_spillover(&shard);
+    for (faction, rate) in [(9301, 1.5f32), (9304, 0.0)] {
+        shard.insert_row(
+            "game_reputation_reward_rate",
+            &[
+                ("faction", &faction),
+                ("quest_rate", &rate),
+                ("creature_rate", &1.0f32),
+                ("spell_rate", &1.0f32),
+            ],
+        );
+    }
+    // The self-share still qualifies at Neutral before the primary gain crosses into Friendly.
+    shard.assert_call(
+        "debug_grant_reputation",
+        &[&guid.to_string(), "9301", "2950"],
+    );
+    shard.assert_sql(
+        "UPDATE game_reputation_spillover SET faction_2 = 9302, faction_3 = 9301, rate_3 = 0.5, max_rank_3 = 3 WHERE faction = 9301"
+    );
+    grant_quest(&shard, guid, QUEST);
+
+    let replies = choose_reward(&mut connection, giver);
+
+    assert_eq!(
+        standing_packets(&replies),
+        [vec![(32, 3175), (31, 112)], vec![(33, 0), (34, 0)],],
+    );
+    assert_eq!(
+        fixture_standings(&shard, guid),
+        [(9301, 3175), (9302, 112), (9304, 0), (9305, 0)]
+    );
+}
+
 /// The `(reputation index, standing)` entries of each SMSG_SET_FACTION_STANDING, in send order.
 fn standing_packets(replies: &[(u16, Vec<u8>)]) -> Vec<Vec<(u32, i32)>> {
     replies

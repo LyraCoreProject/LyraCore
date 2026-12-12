@@ -1,14 +1,14 @@
 schema_version = 1
 id = "reputation_gain"
 system = "reputation"
-scope = "A quest, a battleground, a creature kill or a spell changes a Character's standing with a faction and, by reputation_spillover_template, with up to four related factions. The two reputation gain Auras raise a gain; a grey kill and a quest below the Character's level lower it; a quest's spillover mask keeps a reward from spilling over."
+scope = "A quest, a battleground, a creature kill or a spell changes a Character's standing with a faction and, by reputation_spillover_template, with up to four related factions. Faction rates scale gains and losses once before spillover. The two reputation gain Auras raise a gain; a grey kill and a quest below the Character's level lower it; a quest's spillover mask keeps a reward from spilling over."
 requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["reputation_gain"]
 deliberate_deviations = []
-prerequisites = ["The `globals` Import Family has loaded game_creature_onkill_reputation; before it a kill changes no reputation.", "The `spell` Import Family has been reimported, so reputation effects have a handler; before it they do nothing and Cenarion Favor raises nothing.", "The `globals` Import Family has loaded game_reputation_spillover and the `quests` family game_quest_no_spillover; before them nothing spills over."]
+prerequisites = ["Reimport `globals` for custom reputation_reward_rate rows. Without a row each source uses 1.0.", "The `globals` Import Family has loaded game_creature_onkill_reputation; before it a kill changes no reputation.", "The `spell` Import Family has been reimported, so reputation effects have a handler; before it they do nothing and Cenarion Favor raises nothing.", "The `globals` Import Family has loaded game_reputation_spillover and the `quests` family game_quest_no_spillover; before them nothing spills over."]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -128,6 +128,26 @@ path = "module/tests/conformance/quest_turn_in.rs"
 function = "a_quest_spillover_mask_bit_keeps_that_reward_from_spilling_over"
 rung = "durable_module"
 
+[[tests]]
+path = "importer/src/world_import_source_tests.rs"
+function = "reputation_rates_keep_zero_and_skip_unknown_factions_and_negative_rows"
+rung = "unit"
+
+[[tests]]
+path = "module/src/reputation.rs"
+function = "fractional_losses_round_by_magnitude_and_zero_rates_cancel_them"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/reputation_gains.rs"
+function = "faction_rates_scale_kills_and_spell_losses_once_before_spillover"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "quest_rates_and_repeated_spillover_slots_send_each_final_standing_once"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "A Group member more than 74 yards from the death of a creature with CREATURE_STATIC_FLAG_CORPSE_RAID in a dungeon gets no kill reputation; vmangos pays every member in the instance. LyraCore does not import the flag. 13 of the 640 creatures with on-kill reputation carry it and spawn on a non-raid dungeon map."
 path = "module/src/loot/mod.rs"
@@ -151,12 +171,6 @@ description = "LyraCore never sends SMSG_SET_FACTION_VISIBLE (0x0123). vmangos s
 path = "module/src/reputation.rs"
 symbol = "write_standing"
 evidence = "At d9173eca, ReputationMgr.cpp ReputationMgr::SetVisible and ReputationMgr::SendVisible, reached from ReputationMgr::SetOneFactionReputation, MiscHandler.cpp WorldSession::HandleSetSelectionOpcode and Player.cpp Player::AddQuest. Client DBC Faction.dbc; vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 quest_template at patch 10."
-
-[[known_gaps]]
-description = "The Module ignores configured faction rates for quests, kills and spells. A zero quest rate still permits reputation gains. The patch-10 reputation_reward_rate table is empty, so this difference requires custom data."
-path = "module/src/reputation.rs"
-symbol = "GainModifiers"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:6325-6351 Player::CalculateReputationGain applies the source rate loaded in ObjectMgr.cpp:8832. reputation.rs:492-539 reads only level and Aura modifiers."
 
 [[known_gaps]]
 description = "A grey kill always uses a 20% reputation multiplier. Changing Rate.Reputation.LowLevel.Kill in vmangos changes that multiplier. This difference requires a nondefault setting."

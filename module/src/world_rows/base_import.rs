@@ -30,7 +30,9 @@ use crate::creatures::patrol::game_creature_formation;
 use crate::creatures::population::{
     game_creature_population, game_creature_population_member, game_creature_population_selection,
 };
-use crate::faction::{game_creature_onkill_reputation, game_reputation_spillover};
+use crate::faction::{
+    game_creature_onkill_reputation, game_reputation_reward_rate, game_reputation_spillover,
+};
 use crate::form::tables::{game_form, game_form_spell};
 use crate::game_events::mail::game_event_mail;
 use crate::game_events::{
@@ -604,6 +606,11 @@ fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> 
         }
         "game_graveyard_zone" => keyed!(db, mode, rows, game_graveyard_zone.row_id, |_| true),
         "game_level_stats" => keyed!(db, mode, rows, game_level_stats.race_class_level, |_| true),
+        "game_reputation_reward_rate" => {
+            keyed!(db, mode, rows, game_reputation_reward_rate.faction, |_| {
+                true
+            })
+        }
         "game_reputation_spillover" => {
             keyed!(db, mode, rows, game_reputation_spillover.faction, |_| true)
         }

@@ -3,8 +3,8 @@ use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::{
     faction::{
-        game_creature_onkill_reputation, game_reputation_spillover, CreatureOnKillReputation,
-        Faction,
+        game_creature_onkill_reputation, game_reputation_reward_rate, game_reputation_spillover,
+        CreatureOnKillReputation, Faction,
     },
     game_character, game_faction, game_faction_template, game_world_entity,
 };
@@ -490,6 +490,7 @@ impl ReputationSource {
 
 /// What vmangos `CalculateReputationGain` reads of one Character.
 struct GainModifiers {
+    source: ReputationSource,
     level_percent: i64,
     /// Aura percents, each for the one faction it names or for every faction.
     raises: Vec<(Option<u32>, i32)>,
@@ -516,6 +517,7 @@ impl GainModifiers {
             })
             .collect();
         Self {
+            source,
             level_percent: source.level_percent(level),
             raises,
         }
@@ -523,27 +525,38 @@ impl GainModifiers {
 
     /// Neither the Auras nor the level difference changes a loss.
     fn apply(&self, ctx: &ReducerContext, faction_id: u32, amount: i32) -> i32 {
-        if amount <= 0 {
-            return amount;
-        }
-        let raise: i64 = self
-            .raises
-            .iter()
-            .filter(|(only, _)| only.is_none_or(|only| only == faction_id))
-            .map(|&(_, percent)| i64::from(percent))
-            .sum();
-        scaled_gain(amount, (100 + raise).max(0) * self.level_percent, || {
-            ctx.random::<u32>()
-        })
+        let rate = ctx
+            .db
+            .game_reputation_reward_rate()
+            .faction()
+            .find(faction_id)
+            .map_or(1.0, |rates| match self.source {
+                ReputationSource::Kill { .. } => rates.creature_rate,
+                ReputationSource::Quest { .. } => rates.quest_rate,
+                ReputationSource::Spell => rates.spell_rate,
+            });
+        let percent = if amount > 0 {
+            let raise: i64 = self
+                .raises
+                .iter()
+                .filter(|(only, _)| only.is_none_or(|only| only == faction_id))
+                .map(|&(_, percent)| i64::from(percent))
+                .sum();
+            (100 + raise).max(0) as f32 * (self.level_percent as f32 / 100.0)
+        } else {
+            100.0
+        };
+        scaled_gain(amount, percent * rate.max(0.0), || ctx.random())
     }
 }
 
-/// vmangos `rand_dither`: the fraction of a point is the chance of one point more.
-fn scaled_gain(amount: i32, ten_thousandths: i64, draw: impl FnOnce() -> u32) -> i32 {
-    let scaled = i64::from(amount) * ten_thousandths;
-    let remainder = scaled % 10_000;
-    let one_more = remainder > 0 && i64::from(draw() % 10_000) < remainder;
-    i32::try_from(scaled / 10_000 + i64::from(one_more)).unwrap_or(i32::MAX)
+/// vmangos `rand_dither` rounds the magnitude before restoring the sign.
+fn scaled_gain(amount: i32, percent: f32, draw: impl FnOnce() -> f32) -> i32 {
+    let scaled = amount as f32 * percent / 100.0;
+    if scaled.fract() == 0.0 {
+        return scaled as i32;
+    }
+    (scaled.abs() + draw()).floor().copysign(scaled) as i32
 }
 
 /// Changes a Character's standings as vmangos scales them for `source`; a zero entry is skipped.
@@ -668,12 +681,17 @@ fn change_standing(
     amount: i32,
     spillover: bool,
 ) {
-    let own = write_standing(ctx, character_guid, faction_id, amount);
-    let mut sent: Vec<_> = own.into_iter().collect();
+    let mut sent = Vec::new();
     if spillover {
         spill_over(ctx, character_guid, faction_id, amount, &mut sent);
     }
-    crate::native::reputation::standings_changed(ctx, character_guid, &sent);
+    // SetReputation applies the template first, but SendState leads with the primary faction.
+    if let Some(own) = write_standing(ctx, character_guid, faction_id, amount) {
+        sent.retain(|&(index, _)| index != own.0);
+        sent.sort_by_key(|&(index, _)| index);
+        sent.insert(0, own);
+        crate::native::reputation::standings_changed(ctx, character_guid, &sent);
+    }
 }
 
 /// Gives each `reputation_spillover_template` faction its share if the rank there allows it.
@@ -702,21 +720,16 @@ fn spill_over(
     {
         return;
     }
-    let mut shares: Vec<_> = template
-        .slots()
-        .filter_map(|(related, rate, max_rank)| {
-            let faction = ctx.db.game_faction().faction_id().find(related)?;
-            Some((faction.reputation_index, related, rate, max_rank))
-        })
-        .filter(|&(index, ..)| index >= 0)
-        .collect();
-    shares.sort_by_key(|&(index, ..)| index);
-    for (_, related, rate, max_rank) in shares {
+    for (related, rate, max_rank) in template.slots() {
         if reputation(ctx, character_guid, related)
             .is_some_and(|standing| reputation_rank(standing) <= max_rank)
         {
             let share = spilled_amount(amount, rate);
-            sent.extend(write_standing(ctx, character_guid, related, share));
+            if let Some(updated) = write_standing(ctx, character_guid, related, share) {
+                // A repeated slot changes standing again but only its final value is sent.
+                sent.retain(|&(index, _)| index != updated.0);
+                sent.push(updated);
+            }
         }
     }
 }
@@ -1015,10 +1028,16 @@ mod rep_tests {
 
     #[test]
     fn a_raised_gain_rounds_its_fraction_up_as_often_as_the_fraction_says() {
-        assert_eq!(scaled_gain(10, 11_000, || 0), 11);
-        assert_eq!(scaled_gain(10, 11_000, || 9_999), 11);
-        assert_eq!(scaled_gain(35, 11_000, || 4_999), 39);
-        assert_eq!(scaled_gain(35, 11_000, || 5_000), 38);
+        assert_eq!(scaled_gain(10, 110.0, || 0.0), 11);
+        assert_eq!(scaled_gain(35, 110.0, || 0.49), 38);
+        assert_eq!(scaled_gain(35, 110.0, || 0.5), 39);
+    }
+
+    #[test]
+    fn fractional_losses_round_by_magnitude_and_zero_rates_cancel_them() {
+        assert_eq!(scaled_gain(-5, 50.0, || 0.49), -2);
+        assert_eq!(scaled_gain(-5, 50.0, || 0.5), -3);
+        assert_eq!(scaled_gain(-5, 0.0, || unreachable!()), 0);
     }
 
     #[test]
