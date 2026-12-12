@@ -3,15 +3,17 @@ use lyracore_protocol::{
     messages::{
         vanilla::{
             opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-            MSG_TABARDVENDOR_ACTIVATE,
+            BuyResult, MSG_TABARDVENDOR_ACTIVATE,
         },
         Guid,
     },
+    world::Packet,
 };
 use lyracore_shared::constants::{gossip_option, npc_flags, player_flags};
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
+use crate::talent::ResetOutcome;
 use crate::{game_gossip_menu, game_gossip_menu_profile_option, game_gossip_option, Refusal};
 
 #[derive(SpacetimeType)]
@@ -329,19 +331,8 @@ fn select(
         }
         gossip_option::UNLEARNTALENTS => {
             complete(ctx, connection)?;
-            let character =
-                crate::helpers::character_by_guid(ctx, guid).ok_or("Character is unavailable")?;
-            let mut body = npc.to_le_bytes().to_vec();
-            body.extend_from_slice(
-                &crate::talent::respec_cost_copper(character.respec_count).to_le_bytes(),
-            );
-            super::send_raw(
-                ctx,
-                connection,
-                codec::MSG_TALENT_WIPE_CONFIRM_OPCODE,
-                body,
-                false,
-            );
+            let packet = wipe_confirm(npc, crate::talent::reset_offer(ctx, guid)?);
+            super::send_raw(ctx, connection, packet.opcode, packet.body, false);
             Ok(())
         }
         gossip_option::UNLEARNPETSKILLS => {
@@ -380,6 +371,36 @@ fn select(
         }
         _ => complete(ctx, connection),
     }
+}
+
+fn wipe_confirm(trainer: u64, cost: u32) -> Packet {
+    let mut body = trainer.to_le_bytes().to_vec();
+    body.extend_from_slice(&cost.to_le_bytes());
+    Packet {
+        opcode: codec::MSG_TALENT_WIPE_CONFIRM_OPCODE,
+        body,
+    }
+}
+
+fn wipe_replies(
+    outcome: ResetOutcome,
+    quote: impl FnOnce() -> Result<u32, String>,
+) -> Result<Vec<Packet>, String> {
+    let mut replies = Vec::new();
+    match outcome {
+        ResetOutcome::Paid(_) => return Ok(replies),
+        ResetOutcome::NothingSpent => {}
+        ResetOutcome::NotEnoughMoney(_) => {
+            let failure = ServerOpcodeMessage::SMSG_BUY_FAILED(Box::new(codec::build_buy_failed(
+                0,
+                0,
+                BuyResult::NotEnoughMoney,
+            )));
+            replies.push(lyracore_protocol::world::encode(&failure).map_err(|e| e.to_string())?);
+        }
+    }
+    replies.push(wipe_confirm(0, quote()?));
+    Ok(replies)
 }
 
 fn interaction_refusal(reason: String) -> Rollback {
@@ -432,13 +453,40 @@ pub(super) fn receive(
             Ok(complete(ctx, connection)?)
         }
         ClientOpcodeMessage::MSG_TALENT_WIPE_CONFIRM(c) => {
-            super::actor(ctx, guid)
-                .map_err(String::from)
-                .and_then(|_| crate::talent::do_reset_talents(ctx, guid, c.wiping_npc.guid()))
-                .map_err(interaction_refusal)?;
-            Ok(complete(ctx, connection)?)
+            super::actor(ctx, guid)?;
+            let outcome = crate::talent::do_reset_talents(ctx, guid, c.wiping_npc.guid())
+                .map_err(Rollback::silent)?;
+            // Refusals commit Feign Death removal and any price decay.
+            for packet in wipe_replies(outcome, || crate::talent::reset_offer(ctx, guid))? {
+                super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+            }
+            Ok(())
         }
         other => return Err(Unhandled::Declined(other)),
     };
     Ok(handled?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wipe_refusals_quote_the_price_with_an_empty_guid_after_any_buy_error() {
+        let confirm = Packet {
+            opcode: 0x02aa,
+            body: vec![0, 0, 0, 0, 0, 0, 0, 0, 0x50, 0xc3, 0, 0],
+        };
+        let nothing = wipe_replies(ResetOutcome::NothingSpent, || Ok(50_000)).unwrap();
+        assert_eq!(nothing.as_slice(), std::slice::from_ref(&confirm));
+        let short = wipe_replies(ResetOutcome::NotEnoughMoney(50_000), || Ok(50_000)).unwrap();
+        let failure = Packet {
+            opcode: 0x01a5,
+            body: vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2],
+        };
+        assert_eq!(short, [failure, confirm]);
+        assert!(wipe_replies(ResetOutcome::Paid(50_000), || panic!())
+            .unwrap()
+            .is_empty());
+    }
 }
