@@ -114,7 +114,13 @@ pub(crate) fn check_item_lock(
     cast_item: Option<u64>,
     rolls_attempt: bool,
 ) -> Result<(), CastGateRefusal> {
-    let Some((effect, item_guid)) = open_lock_effect(effects).zip(item_target) else {
+    let Some(effect) = open_lock_effect(effects) else {
+        return Ok(());
+    };
+    if effect.spell_id == crate::instance::molten_core::DOUSE {
+        return crate::instance::molten_core::check_douse(ctx, caster_guid, item_target, cast_item);
+    }
+    let Some(item_guid) = item_target else {
         return Ok(());
     };
     let refuse = |reason| {
@@ -147,6 +153,10 @@ pub(crate) fn unlock_item_target(
     let Some((effect, item_guid)) = open_lock_effect(effects).zip(item_target) else {
         return;
     };
+    if effect.spell_id == crate::instance::molten_core::DOUSE {
+        crate::instance::molten_core::douse(ctx, caster_guid, item_guid);
+        return;
+    }
     let Ok((item, opening)) = item_opening(ctx, caster_guid, effect, item_guid, cast_item) else {
         return;
     };

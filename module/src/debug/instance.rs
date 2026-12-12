@@ -868,6 +868,7 @@ pub fn debug_stage_instance_removal_fixture(
         reset_requested: false,
         holder_guid: 0,
         blackwing_done: 0,
+        molten_core_progress: 0,
     });
     let (home_map, home_x, home_y, home_z, home_zone) = REMOVAL_FIXTURE_HOME;
     for (guid, name, gm_level, inside, online) in REMOVAL_FIXTURE_CHARACTERS {

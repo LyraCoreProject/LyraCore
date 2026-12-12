@@ -190,6 +190,7 @@ impl GameObject {
     /// collider; `Err` on a guid already in use.
     pub(crate) fn try_insert(mut self, ctx: &ReducerContext) -> Result<Self, String> {
         crate::instance::blackwing_lair::restore_object(ctx, &mut self);
+        crate::instance::molten_core::restore(ctx, &mut self);
         crate::encounter::blackrock_depths::restore_exit(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
@@ -2002,6 +2003,11 @@ fn use_resolved_gameobject(
     }
     if tmpl.type_id == go_type::GENERIC {
         return Err("generic gameobjects cannot be used".to_string());
+    }
+    // PlayerCanUse checks door keys only. Rune buttons run GOHello before normal button use.
+    if crate::instance::molten_core::is_rune(go.map_id, go.template_entry) {
+        crate::instance::molten_core::use_rune(ctx, caster_guid, go);
+        return Ok(());
     }
     let (used_go_guid, used_go_entry, used_go_instance) =
         (go.guid, go.template_entry, go.instance_id);

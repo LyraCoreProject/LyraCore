@@ -2,6 +2,7 @@ use lyracore_protocol::{
     codec,
     messages::vanilla::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
+        SpellCastTargets_SpellCastTargetFlags_Gameobject as GoTarget,
         SpellCastTargets_SpellCastTargetFlags_Item as ItemTarget, CMSG_WRAP_ITEM,
     },
     world::Packet,
@@ -607,7 +608,15 @@ pub(super) fn receive(
                     (_, Some(unit)) if unit.unit_target.guid() != 0 => {
                         ItemUseTarget::Unit(unit.unit_target.guid())
                     }
-                    _ => ItemUseTarget::User,
+                    _ => match c.targets.target_flags.get_gameobject() {
+                        Some(GoTarget::Gameobject { gameobject }) => {
+                            ItemUseTarget::GameObject(gameobject.guid())
+                        }
+                        Some(GoTarget::ObjectUnk { object_unk }) => {
+                            ItemUseTarget::GameObject(object_unk.guid())
+                        }
+                        None => ItemUseTarget::User,
+                    },
                 };
                 crate::items::apply_item_use_on(ctx, guid, source, Some(c.spell_index), target)
             }
