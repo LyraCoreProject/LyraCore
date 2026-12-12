@@ -57,6 +57,7 @@ pub(crate) struct GameSpell {
     pub(crate) speed_yps: f32,
     pub(crate) attributes_ex: u32,
     pub(crate) cost_per_second: u32,
+    pub(crate) min_range_yd: f32,
 }
 
 impl GameSpell {
@@ -131,6 +132,7 @@ impl GameSpell {
             ("speed_yps", FieldValue::F32(self.speed_yps)),
             ("attributes_ex", FieldValue::U32(self.attributes_ex)),
             ("cost_per_second", FieldValue::U32(self.cost_per_second)),
+            ("min_range_yd", FieldValue::F32(self.min_range_yd)),
         ]
     }
 }

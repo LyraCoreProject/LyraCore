@@ -134,6 +134,9 @@ pub struct Spell {
     // Spell.dbc manaPerSecond, in the spell's power type (docs/schema.md#channel-per-second-cost).
     #[default(0u32)]
     pub cost_per_second: u32,
+    // SpellRange.dbc RangeMin. Existing rows have no minimum until spell reimport.
+    #[default(0.0f32)]
+    pub min_range_yd: f32,
 }
 
 impl Spell {

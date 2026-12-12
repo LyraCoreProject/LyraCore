@@ -862,11 +862,11 @@ fn push_spell_header_row(
     let cast_time_ms = ranged_slot_cast_time(cast_time_ms, s.attributes, auto_repeat);
     // Either spell or category recovery can carry the real cooldown.
     let cooldown_ms = s.recovery_time.max(s.category_recovery_time);
-    let range_yd = dbc
+    let (min_range_yd, range_yd) = dbc
         .ranges
         .get(SpellRangeKey::new(s.range))
-        .map(|r| r.range_max.max(0.0) as u32)
-        .unwrap_or(0);
+        .map(|r| (r.range_min.max(0.0), r.range_max.max(0.0) as u32))
+        .unwrap_or_default();
     // DBC duration -1 means infinite; u32::MAX preserves that sentinel.
     let duration_row = dbc.durations.get(SpellDurationKey::new(s.duration));
     let duration_ms = duration_row
@@ -1012,6 +1012,7 @@ fn push_spell_header_row(
         speed_yps: s.speed,
         attributes_ex: s.attributes_ex1,
         cost_per_second: s.mana_per_second,
+        min_range_yd,
     });
     if spell_overrides::binding_summon(
         spell_id,
@@ -3466,6 +3467,18 @@ pub(crate) mod tests {
             (rows.effects[0].p0, rows.effects[0].p0_kind),
             (2, P_STAT_ID)
         );
+    }
+
+    #[test]
+    fn spell_range_keeps_both_bounds_and_defaults_a_missing_row_to_zero() {
+        let mut dbc = fixture_tables();
+        dbc.ranges = authored_table(22, &[&[114, 8.0f32.to_bits(), 35.0f32.to_bits()]]);
+        for (index, expected) in [(114, (8.0, 35)), (0, (0.0, 0))] {
+            dbc.spells[0].range = index;
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            let header = &rows.headers[0];
+            assert_eq!((header.min_range_yd, header.range_yd), expected);
+        }
     }
 
     #[test]

@@ -2441,13 +2441,7 @@ impl GateCheck<'_> {
             }
             CastGate::Range => self.check_range(),
             CastGate::Facing => self.check_facing(),
-            CastGate::GroundPointRange if aims_at_ground_point => {
-                let (x, y, z) = ground_point(request.dest)?;
-                let at = crate::world::position(ctx, caster);
-                let dist = distance_3d(at.x, at.y, at.z, x, y, z);
-                check_cast_range("ground point", dist, hdr.range_yd, self.range_leeway_yd())
-            }
-            CastGate::GroundPointRange => Ok(()),
+            CastGate::GroundPointRange => self.check_ground_range(aims_at_ground_point),
             CastGate::Power => check_power(ctx, caster, spell, request),
             CastGate::CasterControl => {
                 if crate::spell::caster_is_blocked(ctx, caster.guid, hdr, effects) {
@@ -2516,17 +2510,47 @@ impl GateCheck<'_> {
 
     /// vmangos `Spell::CheckRange` measures a spell aimed at the caster's pet to the pet.
     fn check_range(&self) -> Result<(), CastGateRefusal> {
-        let (caster, range_yd) = (self.caster, self.spell.header.range_yd);
+        let (ctx, caster, hdr) = (self.ctx, self.caster, &self.spell.header);
         let pet = aims_at_caster_pet(&self.spell.effects)
-            .then(|| crate::creatures::caster_pet(self.ctx, caster))
+            .then(|| crate::creatures::caster_pet(ctx, caster))
             .flatten();
-        match pet.as_ref().or(self.target) {
-            Some(target) if range_yd > 0 => {
-                let dist = crate::world::distance_sq(self.ctx, caster, target).sqrt();
-                check_cast_range("target", dist, range_yd, self.range_leeway_yd())
-            }
-            _ => Ok(()),
+        let Some(target) = pet.as_ref().or(self.target) else {
+            return Ok(());
+        };
+        let minimum = caster.is_player() && hdr.min_range_yd > 0.0 && target.guid != caster.guid;
+        if hdr.range_yd == 0 && !minimum {
+            return Ok(());
         }
+        let dist = crate::world::distance_sq(ctx, caster, target).sqrt();
+        if hdr.range_yd > 0 {
+            check_cast_range("target", dist, hdr.range_yd, self.range_leeway_yd())?;
+        }
+        if minimum {
+            use crate::combat::reach::combat_reach;
+            let reach = combat_reach(ctx, caster) + combat_reach(ctx, target);
+            check_min_range("target", dist, hdr.min_range_yd, reach)?;
+        }
+        Ok(())
+    }
+
+    fn check_ground_range(&self, aims_at_ground_point: bool) -> Result<(), CastGateRefusal> {
+        let (ctx, caster, hdr) = (self.ctx, self.caster, &self.spell.header);
+        let minimum =
+            caster.is_player() && hdr.min_range_yd > 0.0 && destination_only(self.request);
+        if !aims_at_ground_point && !minimum {
+            return Ok(());
+        }
+        let (x, y, z) = ground_point(self.request.dest)?;
+        let at = crate::world::position(ctx, caster);
+        let dist = distance_3d(at.x, at.y, at.z, x, y, z);
+        if aims_at_ground_point {
+            check_cast_range("ground point", dist, hdr.range_yd, self.range_leeway_yd())?;
+        }
+        if minimum {
+            let radius = crate::combat::reach::bounding_radius(ctx, caster);
+            check_min_range("ground point", dist, hdr.min_range_yd, radius)?;
+        }
+        Ok(())
     }
 
     fn range_leeway_yd(&self) -> f32 {
@@ -3300,6 +3324,29 @@ fn ground_point(dest: Option<(f32, f32, f32)>) -> Result<(f32, f32, f32), CastGa
     })
 }
 
+// Spell::CheckRange tests a destination alone only when all three coordinates are nonzero.
+// apply_cast_spell_at represents an absent unit target by the caster.
+fn destination_only(request: &CastRequest) -> bool {
+    (request.target_guid == 0 || request.target_guid == request.caster_guid)
+        && request.item_target.is_none()
+        && request
+            .dest
+            .is_some_and(|(x, y, z)| x != 0.0 && y != 0.0 && z != 0.0)
+}
+
+// GetCombatDistance discounts both units' reaches. IsWithinDist3d adds just the caster's
+// bounding radius for a point. Neither minimum gets the extra yards allowed at completion.
+fn check_min_range(what: &str, dist: f32, minimum: f32, size: f32) -> Result<(), CastGateRefusal> {
+    if dist < minimum + size {
+        return Err(CastGateRefusal::new(
+            CastRefusalKind::OutOfRange,
+            CastRefusalReason::TooClose,
+            format!("{what} too close ({dist:.1} yd < {minimum} + {size:.1} yd)"),
+        ));
+    }
+    Ok(())
+}
+
 fn check_cast_range(
     what: &str,
     dist: f32,
@@ -3657,6 +3704,31 @@ mod ground_point_tests {
             &effects(E_DAMAGE),
             Some((0.0, 0.0, 0.0))
         ));
+    }
+
+    #[test]
+    fn minimum_range_allows_the_boundary_without_completion_leeway() {
+        for size in [3.0, 0.375] {
+            let refusal = check_min_range("target", 7.99 + size, 8.0, size).unwrap_err();
+            assert_eq!(refusal.reason, CastRefusalReason::TooClose);
+            assert!(check_min_range("target", 8.0 + size, 8.0, size).is_ok());
+        }
+    }
+
+    #[test]
+    fn only_a_destination_alone_with_nonzero_coordinates_checks_the_point_minimum() {
+        let mut request = CastRequest::new(1, 10, 1, 1);
+        for point in [(0., 1., 1.), (1., 0., 1.), (1., 1., 0.)] {
+            request.dest = Some(point);
+            assert!(!destination_only(&request));
+        }
+        request.dest = Some((-1., 1., 1.));
+        assert!(destination_only(&request));
+        request.target_guid = 2;
+        assert!(!destination_only(&request));
+        request.target_guid = 0;
+        request.item_target = Some(3);
+        assert!(!destination_only(&request));
     }
 
     #[test]

@@ -364,6 +364,12 @@ both Shards before moving active World Sessions. The older Item row codecs remai
 `game_creature_assistance_call` schedule starts empty. Reimport the `dbc` family straight after the
 publish. Until then no creature answers a Call for Assistance.
 
+### Spell minimum range migration
+
+`game_spell.min_range_yd` is appended with default 0. Reimport `spell` after publishing to
+restore minimum ranges from SpellRange.dbc. Older rows keep their previous unrestricted minimum
+until reimport. Regenerate spell inserts from a fresh Base Snapshot to carry the new column.
+
 ### Channel per-second cost migration
 
 `game_spell.cost_per_second` is END-appended with default 0. Until a `spell` reimport, Health Funnel

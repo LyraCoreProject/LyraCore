@@ -102,6 +102,7 @@ const GAME_SPELL: &[Column] = &[
     Column { name: "speed_yps", ty: FieldType::F32, has_default: true },
     Column { name: "attributes_ex", ty: FieldType::U32, has_default: true },
     Column { name: "cost_per_second", ty: FieldType::U32, has_default: true },
+    Column { name: "min_range_yd", ty: FieldType::F32, has_default: true },
 ];
 
 const GAME_SPELL_EFFECT: &[Column] = &[

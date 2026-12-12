@@ -17,6 +17,7 @@ const START_REACH_YD: f32 = RANGE_YD + 2.0 + 8.0 / 3.0;
 // `CastRefusalReason` failure codes in `game_spell_cast_event_live.failure_reason`.
 const NO_POWER: &str = "1";
 const OUT_OF_RANGE: &str = "7";
+const TOO_CLOSE: &str = "8";
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
@@ -26,6 +27,28 @@ fn a_target_that_leaves_range_during_the_cast_is_refused_out_of_range() {
     cast_fireball(&shard);
     place_wolf(&shard, 80.0);
     assert_eq!(refusal(&shard, &casts)["failure_reason"], OUT_OF_RANGE);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_target_inside_minimum_combat_distance_is_too_close_at_start_and_completion() {
+    let shard = fixture("cast-too-close");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET min_range_yd = 8 WHERE spell_id = {FIREBALL}"
+    ));
+    // Ten yards between centres leaves seven after both default combat reaches.
+    let result = shard.call("gw_cast_spell", &[ACTOR, FIREBALL, &WOLF.to_string()]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success() && stderr.contains("too close"),
+        "{stderr}"
+    );
+
+    place_wolf(&shard, 11.0);
+    let casts = subscribe_casts(&shard);
+    cast_fireball(&shard);
+    place_wolf(&shard, 10.0);
+    assert_eq!(refusal(&shard, &casts)["failure_reason"], TOO_CLOSE);
 }
 
 #[test]

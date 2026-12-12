@@ -51,7 +51,8 @@
         {"column":"max_affected_targets","defaultValue":0,"type":"u32"},
         {"column":"speed_yps","defaultValue":0.0,"type":"f32"},
         {"column":"attributes_ex","defaultValue":0,"type":"u32"},
-        {"column":"cost_per_second","defaultValue":0,"type":"u32"}
+        {"column":"cost_per_second","defaultValue":0,"type":"u32"},
+        {"column":"min_range_yd","defaultValue":0.0,"type":"f32"}
       ]
     },
     "game_spell_effect": {
