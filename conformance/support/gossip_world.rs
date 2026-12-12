@@ -1,5 +1,11 @@
 // See conformance/README.md#scenario-batch-s1-data for provenance and scope.
 pub const STATEMENTS: &[&str] = &[
+    // Gossip checks for a nonempty training list before testing the Character's class.
+    // One build-5875 offer each from npc_trainer_template 23 (warrior) and 8 (priest).
+    "DELETE FROM game_trainer_spell WHERE trainer_entry = 914",
+    "DELETE FROM game_trainer_spell WHERE trainer_entry = 5484",
+    "INSERT INTO game_trainer_spell (id,trainer_entry,spell_id,cost,required_level,learn_skill_line,learn_skill_cap,required_skill,required_skill_value) VALUES (900001,914,797,4000,20,0,75,0,0)",
+    "INSERT INTO game_trainer_spell (id,trainer_entry,spell_id,cost,required_level,learn_skill_line,learn_skill_cap,required_skill,required_skill_value) VALUES (900002,5484,1252,800,12,0,75,0,0)",
     "DELETE FROM game_creature_level_stats WHERE entry = 10445",
     "DELETE FROM game_creature_defense WHERE entry = 10445",
     "DELETE FROM game_creature_display WHERE entry = 10445",
