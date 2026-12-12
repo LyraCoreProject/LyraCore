@@ -2820,11 +2820,12 @@ pub(crate) mod tests {
 
     #[test]
     fn a_script_only_list_loads_slots_without_a_template_link() {
-        let source = spell_list_source("spellId_1 = 133");
+        let source = spell_list_source("spellId_1 = 116");
         source
             .fixture_connection()
             .execute_batch(
-                "INSERT INTO generic_scripts VALUES (55,0,0,0,1001);
+                "UPDATE spell_template SET rangeIndex = 7 WHERE entry = 133;
+                 INSERT INTO generic_scripts VALUES (55,0,0,0,1001);
                  INSERT INTO creature_ai_scripts VALUES (55,1001,0,0,0);",
             )
             .unwrap();
@@ -2832,9 +2833,9 @@ pub(crate) mod tests {
         assert_eq!(
             loaded(&plan, "game_creature_spell_list_slot")
                 .iter()
-                .map(|row| int(row, "list_id"))
+                .map(|row| (int(row, "list_id"), int(row, "range_index")))
                 .collect::<Vec<_>>(),
-            [1000, 1001]
+            [(1000, 54), (1001, 7)]
         );
         assert!(loaded(&plan, "game_creature_spell_list")
             .iter()
