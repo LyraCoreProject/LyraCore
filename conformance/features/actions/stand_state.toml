@@ -3,13 +3,12 @@ id = "stand_state"
 system = "actions"
 scope = "A Character can change its standing or sitting state."
 requests = ["0x0101"]
-replies = []
+replies = ["0x029D", "0x00A9"]
 dependencies = []
-required_rungs = ["tier1", "conformance_audit", "real_client"]
+required_rungs = ["unit", "durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["stand_state"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -20,19 +19,39 @@ symbol = "WorldSession::HandleStandStateChangeOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The stand state handler omits the UNIT_FLAG_PREVENT_ANIM check that makes vmangos ignore a request."
-path = "module/src/world.rs"
-symbol = "apply_set_stand_state"
-evidence = "CMSG_STANDSTATECHANGE in module/src/native/world.rs:707 and module/src/world.rs:1126 (LyraCore 867dc2487). vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456."
+description = "An Aura with SPELL_ATTR_EX_PREVENTS_ANIM does not set UNIT_FLAG_PREVENT_ANIM. The stand state handler checks the flag, but the affected Character can still change posture."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "aura_apply"
+evidence = "At b3de96a6a, world.rs:1135 reads the flag and the stand_state test sets it through SQL. vmangos d9173eca SpellAuras.cpp:6808–6809,6900–6901 sets it on application and clears it when the last such Aura ends."
 
 [[known_gaps]]
-description = "The stand state handler omits the channel and Aura interruptions that vmangos applies for AURA_INTERRUPT_ANIM_CANCELS."
-path = "module/src/world.rs"
-symbol = "apply_set_stand_state"
-evidence = "CMSG_STANDSTATECHANGE in module/src/native/world.rs:707 and module/src/world.rs:1126 (LyraCore 867dc2487). vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456."
+description = "Applying a seated Aura to a standing Character leaves the Character standing. A repeated stand request then leaves the Aura active."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "aura_apply"
+evidence = "vmangos d9173eca SpellAuras.cpp:6805–6806 seats the target for AURA_INTERRUPT_STANDING_CANCELS. At b3de96a6a, aura_apply leaves posture unchanged and world.rs set_stand_state returns early for the same posture."
 
 [[known_gaps]]
-description = "Standing up from a seated position leaves Auras with AURA_INTERRUPT_STANDING_CANCELS active. vmangos removes them when the new posture counts as standing."
-path = "module/src/world.rs"
-symbol = "apply_set_stand_state"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456 HandleStandStateChangeOpcode calls Objects/Unit.cpp:9301-9316 Unit::SetStandState, which checks the distinct standing flag in Spells/SpellDefines.h:595. LyraCore e5550d70a module/src/world.rs:1126-1140 changes only the packed state and updates the entity."
+description = "Cancelling logout can stand a seated Character without removing Auras that end on standing."
+path = "module/src/native/logout.rs"
+symbol = "show_logging_out"
+evidence = "At b3de96a6a, logout.rs:141 writes the posture byte directly. vmangos d9173eca MiscHandler.cpp:360 calls Unit::SetStandState, which removes these Auras at Unit.cpp:9308–9309."
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "aura_interrupt_keeps_the_flags_the_module_acts_on"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/stand_state.rs"
+function = "a_player_sits_and_stands_but_cannot_pick_a_server_state"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/stand_state.rs"
+function = "damage_stands_a_seated_player"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/stand_state.rs"
+function = "an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura"
+rung = "durable_module"
