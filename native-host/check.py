@@ -1229,6 +1229,30 @@ def check_trade(host):
         assert not trading(first.collect())
         assert status(4) in second.collect()
 
+    def refused_both_ways(own, target):
+        first.send(0x116, struct.pack('<Q', second_guid))
+        assert trading(first.collect()) == [status(own)]
+        assert not trading(second.collect())
+        second.send(0x116, struct.pack('<Q', first_guid))
+        assert trading(second.collect()) == [status(target)]
+        assert not trading(first.collect())
+        assert not host.rows('SELECT id FROM game_trade_session')
+
+    host.call('debug_fill_aura_slots', [first_guid, first_guid, True, 1])
+    stun = f'target_guid = {first_guid} AND spell_id = 9000032'
+    # A_CONTROL with M_STUN.
+    host.sql(f'UPDATE game_aura SET eff_kind = 176, eff_p0 = 1 WHERE {stun}')
+    refused_both_ways(15, 16)
+    host.sql(f'DELETE FROM game_aura WHERE {stun}')
+
+    first.send(0x4b)
+    assert (0x4c, bytes(5)) in first.collect()
+    refused_both_ways(19, 20)
+    first.send(0x4e)
+    assert (0x4f, b'') in first.collect()
+    propose()
+    cancel()
+
     for target in [0, first_guid]:
         first.send(0x116, struct.pack('<Q', target))
         packets = first.collect()
