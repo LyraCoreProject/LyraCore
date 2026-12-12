@@ -1,4 +1,5 @@
 pub(crate) mod blackrock_depths;
+pub(crate) mod conditions;
 
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -27,13 +28,20 @@ pub enum EncounterBinding {
     ZulGurubOhgan,
     RuinsOfAhnQirajRajaxx,
     BlackrockDepthsLyceum,
+    ZulGurubThekal,
+    ZulGurubDeathTime,
+    ZulGurubRezTime,
+    RuinsOfAhnQirajAndorov,
+    StratholmeBaron,
+    StratholmeAurius,
+    ZulFarrakZumrah,
 }
 
 pub(crate) type EncounterPackageHandler =
     fn(&ReducerContext, u64, EncounterSignal) -> Result<(), String>;
 
 impl EncounterBinding {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 23] = [
         Self::BlackfathomDeepsKelris,
         Self::BlackrockDepthsTombOfSeven,
         Self::DireMaulAlzzin,
@@ -50,6 +58,13 @@ impl EncounterBinding {
         Self::ZulGurubOhgan,
         Self::RuinsOfAhnQirajRajaxx,
         Self::BlackrockDepthsLyceum,
+        Self::ZulGurubThekal,
+        Self::ZulGurubDeathTime,
+        Self::ZulGurubRezTime,
+        Self::RuinsOfAhnQirajAndorov,
+        Self::StratholmeBaron,
+        Self::StratholmeAurius,
+        Self::ZulFarrakZumrah,
     ];
 
     pub(crate) fn map_id(self) -> u32 {
@@ -67,8 +82,13 @@ impl EncounterBinding {
             | Self::WailingCavernsPythas
             | Self::WailingCavernsSerpentis
             | Self::WailingCavernsMutanus => 43,
-            Self::ZulGurubOhgan => 309,
-            Self::RuinsOfAhnQirajRajaxx => 509,
+            Self::ZulGurubOhgan
+            | Self::ZulGurubThekal
+            | Self::ZulGurubDeathTime
+            | Self::ZulGurubRezTime => 309,
+            Self::StratholmeBaron | Self::StratholmeAurius => 329,
+            Self::ZulFarrakZumrah => 209,
+            Self::RuinsOfAhnQirajRajaxx | Self::RuinsOfAhnQirajAndorov => 509,
         }
     }
 }
@@ -82,6 +102,7 @@ pub enum EncounterSignal {
     InterruptAvatarSuppression,
     SendMandokirDownstairs,
     Reset,
+    RecordTime,
 }
 
 pub(crate) fn notify_from_eventai(
@@ -147,6 +168,12 @@ fn notify(
         return blackrock_depths::apply(ctx, source, binding, signal);
     }
 
+    if instance.reset_requested {
+        return Err("instance is resetting".into());
+    }
+    if conditions::record(ctx, source.instance_id, binding, signal) {
+        return Ok(());
+    }
     spacetimedb::log::warn!(
         "encounter binding {binding:?} has no installed package authority — {signal:?} not consumed"
     );

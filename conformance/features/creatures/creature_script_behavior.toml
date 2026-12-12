@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "instance_conditions_keep_unknown_fields_unavailable_under_negation", rung = "unit" },
+    { path = "module/src/encounter/conditions.rs", function = "thekal_waits_past_both_ten_second_deadlines", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_saved_variable_zeroes_and_unsigned_values", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "saved_variable_operands_are_unsigned_and_allow_zero", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "windreaver_death_sets_the_saved_variable_without_an_invoker", rung = "unit" },
@@ -158,7 +160,7 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command-condition; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "The eventai.condition gap covers 15 of 377 conditioned creature_ai_events rows. Nine need instance data (34) and six need an instance script (18)."
+description = "All 377 conditioned creature_ai_events rows use recognized condition types. Instance script criteria only cover Thekal. Instance data depends on modeled field writes, with other fields and package-owned state unavailable. Missing encounter transitions can still leave a supported field at its initial value."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind"
 evidence = "World Source 46417908, patch 10. Event 1518402 uses condition 1385, which now checks saved variable 30050 through conditions 1383 and 1384."

@@ -484,6 +484,22 @@ impl ConditionFacts for Check<'_> {
         Some(crate::saved_variable::get(self.ctx, index))
     }
 
+    fn instance_data(&mut self, source: Subject, field: u32) -> Option<u32> {
+        let (map, instance) = self.event_location(source)?;
+        crate::encounter::conditions::data(self.ctx, map, instance, field)
+    }
+    fn instance_criteria(
+        &mut self,
+        target: Subject,
+        expected: u32,
+        criterion: u32,
+    ) -> Option<bool> {
+        let (map, instance) = self.event_location(target)?;
+        if map != expected {
+            return Some(false);
+        }
+        crate::encounter::conditions::criteria(self.ctx, map, instance, criterion)
+    }
     fn map_event_active(&mut self, source: Subject, event: u32) -> Option<bool> {
         let (map, instance) = self.event_location(source)?;
         Some(crate::map_event::active(self.ctx, map, instance, event))

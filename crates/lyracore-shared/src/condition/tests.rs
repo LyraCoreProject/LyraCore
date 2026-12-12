@@ -78,6 +78,12 @@ impl ConditionFacts for Facts {
         })
     }
 
+    fn instance_data(&mut self, _: Subject, field: u32) -> Option<u32> {
+        (field == 6).then_some(3)
+    }
+    fn instance_criteria(&mut self, _: Subject, map: u32, criterion: u32) -> Option<bool> {
+        (map == 309).then_some(criterion == 1)
+    }
     fn map_event_active(&mut self, _: Subject, event: u32) -> Option<bool> {
         Some(event == 4021)
     }
@@ -688,4 +694,25 @@ fn creature_groups_require_a_creature_source_after_swapping() {
         assert_eq!(evaluate(1, &mut facts, |_| Some(condition)), Ok(!expected));
         std::mem::swap(&mut facts.source, &mut facts.target);
     }
+}
+
+#[test]
+fn instance_conditions_keep_unknown_fields_unavailable_under_negation() {
+    let mut facts = Facts::default();
+    let mut unknown = row(ConditionKind::InstanceData, 7, 0);
+    unknown.flags = flag::REVERSE_RESULT;
+    let mut threshold = row(ConditionKind::from_code(34), 6, 2);
+    threshold.values[2] = 1;
+    let rows = HashMap::from([
+        (1, row(ConditionKind::from_code(18), 309, 1)),
+        (2, row(ConditionKind::InstanceScript, 309, 2)),
+        (3, threshold),
+        (4, unknown),
+        (5, row(ConditionKind::InstanceData, 6, 3)),
+    ]);
+    for id in [1, 3, 5] {
+        assert_eq!(eval(id, &mut facts, &rows), Ok(true));
+    }
+    assert_eq!(eval(2, &mut facts, &rows), Ok(false));
+    assert_eq!(eval(4, &mut facts, &rows), Err(Unavailable::Fact(34)));
 }
