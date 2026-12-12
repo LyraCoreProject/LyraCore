@@ -441,7 +441,7 @@ status = "unverified"
 [[known_gaps]]
 description = "UNIT_FIELD_POWER4 differs because vmangos regenerates energy for every Character, so the reference value depends on time since the Character was saved. The data rule records it; no fixed value exists to match."
 path = "crates/lyracore-protocol/src/codec/entity.rs"
-symbol = "build_create_object"
+symbol = "set_character_fields"
 evidence = "Tier 1 two_character_visibility at harness 004d8d74: field_26 is 60 in the reference and 100 in core; the opposite-faction variant records 80. At d9173eca, Player.cpp Player::RegenerateAll regenerates POWER_ENERGY for all classes."
 
 [[known_gaps]]
