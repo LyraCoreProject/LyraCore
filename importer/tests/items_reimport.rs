@@ -95,6 +95,7 @@ fn fields(shard: &Standalone) -> Value {
                             | "money_max"
                             | "required_spell"
                             | "required_honor_rank"
+                            | "duration_secs"
                     )
                     && !key.starts_with("spellppmrate_")
                     && !key.starts_with("spellcategory_")

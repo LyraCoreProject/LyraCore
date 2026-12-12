@@ -12,6 +12,10 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/mail.rs", function = "only_the_recipient_can_discard_a_creature_letter_by_returning_it", rung = "unit" },
+    { path = "module/tests/reward_letter.rs", function = "a_turn_in_files_one_reward_letter_that_arrives_from_its_quest_giver", rung = "durable_module" },
+    { path = "module/tests/item_state_transfers.rs", function = "a_timed_attachment_even_when_wrapped_stays_with_the_sender", rung = "durable_module" },
+    { path = "importer/src/world_import_items_tests.rs", function = "vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_offers", rung = "unit" },
     { path = "module/src/native/realm_auction.rs", function = "a_pending_listing_keeps_the_letter_author_separate_from_seller_and_gift_creator", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/item/tests.rs", function = "a_copied_letters_create_block_carries_its_item_text_id", rung = "unit" },
     { path = "module/tests/item_state_transfers.rs", function = "a_transfer_keeps_a_gift_in_the_inbox_wrapped", rung = "durable_module" },
@@ -82,18 +86,6 @@ description = "A letter copied to the bags lacks the sender GUID in ITEM_FIELD_C
 path = "module/src/mail_text.rs"
 symbol = "apply_copy_letter"
 evidence = "mail_delivery step keep_text, packet 169 lacks fields 10 and 11 and extra packet 358 (tier 1 at 8bf0c62fe). vmangos d9173eca src/game/Handlers/MailHandler.cpp:853-897 HandleMailCreateTextItem."
-
-[[known_gaps]]
-description = "A return request for delivered creature Mail fails and keeps the letter. vmangos removes the letter without forwarding it and replies MAIL_OK. The client normally hides this action."
-path = "module/src/mail.rs"
-symbol = "plan_return"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L500-L547"
-
-[[known_gaps]]
-description = "An otherwise tradeable, non-conjured item with a remaining lifetime passes the attachment checks. vmangos refuses it with MAIL_ERR_INTERNAL_ERROR when ITEM_FIELD_DURATION is nonzero."
-path = "module/src/mail.rs"
-symbol = "detach_item"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L301-L311"
 
 [[known_gaps]]
 description = "Ordinary Characters can send otherwise valid Mail without either Account passing a trial restriction check. vmangos returns MAIL_ERR_DISABLED_FOR_TRIAL_ACC for a restricted sender or recipient, including an offline recipient."

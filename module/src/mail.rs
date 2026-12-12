@@ -222,15 +222,23 @@ pub(crate) fn detach_item(
     if inst.soulbound {
         return Err(MailRefusal::ItemIsSoulbound);
     }
-    // vmangos HandleSendMailCallback refuses ITEM_FLAG_CONJURED beside Item::CanBeTraded.
-    if ctx
-        .db
-        .game_item_template()
-        .entry()
-        .find(inst.entry)
-        .is_some_and(|template| crate::items::is_conjured(template.item_flags))
+    let templates = ctx.db.game_item_template();
+    let template = templates.entry().find(inst.entry);
+    if template
+        .as_ref()
+        .is_some_and(|t| crate::items::is_conjured(t.item_flags))
     {
         return Err(lyracore_shared::mail::ITEM_IS_CONJURED.to_string().into());
+    }
+    // vmangos Item::UpdateDuration destroys the item at zero. Wrapping changes its entry
+    // but leaves ITEM_FIELD_DURATION on the original instance.
+    let dynflags = dynflags::carried(ctx, inst.guid);
+    let original = match dynflags {
+        Some(flags) if flags.wrapped_entry != 0 => templates.entry().find(flags.wrapped_entry),
+        _ => template,
+    };
+    if original.is_some_and(|t| t.duration_secs != 0) {
+        return Err(lyracore_shared::mail::ITEM_HAS_DURATION.to_string().into());
     }
     // vmangos HandleSendMailCallback answers MAIL_ERR_INTERNAL_ERROR when Item::CanBeTraded refuses.
     if crate::loot::has_generated_loot(ctx, inst.guid) {
@@ -243,7 +251,7 @@ pub(crate) fn detach_item(
             .into());
     }
     let snapshot = ItemSnapshot {
-        dynflags: dynflags::carried(ctx, inst.guid),
+        dynflags,
         ..ItemSnapshot::from(&inst)
     };
     if snapshot.item_text_id != 0 {
@@ -809,16 +817,18 @@ pub(crate) fn apply_delete(
 pub(crate) enum ReturnPlan {
     NotYours,
     NoCharacterSender,
+    Discard,
     Return,
 }
 pub(crate) fn plan_return(row: Option<&Mail>, caller_guid: u64) -> ReturnPlan {
     let Some(row) = row.filter(|m| m.recipient_guid == caller_guid) else {
         return ReturnPlan::NotYours;
     };
-    if !matches!(row.sender(), MailSender::Character(guid) if guid != 0) {
-        return ReturnPlan::NoCharacterSender;
+    match row.sender() {
+        MailSender::Character(guid) if guid != 0 => ReturnPlan::Return,
+        MailSender::Creature(_) => ReturnPlan::Discard,
+        _ => ReturnPlan::NoCharacterSender,
     }
-    ReturnPlan::Return
 }
 pub(crate) fn apply_return(
     ctx: &ReducerContext,
@@ -841,6 +851,10 @@ fn return_to_sender(
         ReturnPlan::NotYours => return Err(lyracore_shared::mail::NOT_YOUR_MAIL.into()),
         ReturnPlan::NoCharacterSender => {
             return Err(lyracore_shared::mail::NO_SENDER_TO_RETURN_TO.into())
+        }
+        ReturnPlan::Discard => {
+            delete_mail(ctx, mail_id);
+            return Ok(());
         }
         ReturnPlan::Return => {}
     }
@@ -1086,11 +1100,18 @@ mod tests {
     }
 
     #[test]
+    fn only_the_recipient_can_discard_a_creature_letter_by_returning_it() {
+        let mail = row(7, MailSender::Creature(11_811));
+        assert_eq!(plan_return(Some(&mail), 7), ReturnPlan::Discard);
+        assert_eq!(plan_return(Some(&mail), 8), ReturnPlan::NotYours);
+        assert!(!can_return_automatically(&mail));
+    }
+
+    #[test]
     fn only_a_mail_from_a_character_with_a_guid_can_be_returned() {
         for sender in [
             MailSender::Character(0),
             MailSender::AuctionHouse(7),
-            MailSender::Creature(11_811),
             MailSender::Gameobject(176_582),
         ] {
             assert_eq!(

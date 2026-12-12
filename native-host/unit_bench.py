@@ -425,7 +425,7 @@ OUTFIT_ITEMS = (
 )
 # ItemTemplate columns that `operator_apply_item_edits` keeps out of an edit.
 ITEM_KEPT_COLUMNS = (
-    'entry', 'damage_school', 'lock_id', 'money_min', 'money_max', 'required_spell', 'required_honor_rank',
+    'entry', 'damage_school', 'lock_id', 'money_min', 'money_max', 'required_spell', 'required_honor_rank', 'duration_secs',
     *(f'spellppmrate_{n}' for n in range(1, 6)), *(f'spellcategory_{n}' for n in range(1, 6)),
     *(f'spellcharges_{n}' for n in range(1, 6)),
 )

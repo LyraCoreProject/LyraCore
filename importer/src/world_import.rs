@@ -1520,7 +1520,8 @@ fn build_items_and_loot_with_spells(
                 .with("spellcharges_4", row.number::<i32>(it::SPELLCHARGES_4)?)
                 .with("spellcharges_5", row.number::<i32>(it::SPELLCHARGES_5)?)
                 .with("required_spell", req_spell)
-                .with("required_honor_rank", req_honor_rank),
+                .with("required_honor_rank", req_honor_rank)
+                .with("duration_secs", row.number::<u32>(it::DURATION)?),
         );
     }
     eprintln!(

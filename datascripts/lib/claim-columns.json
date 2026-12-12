@@ -163,7 +163,8 @@
         {"column":"spellcharges_4","defaultValue":0,"type":"i32"},
         {"column":"spellcharges_5","defaultValue":0,"type":"i32"},
         {"column":"required_spell","defaultValue":0,"type":"u32"},
-        {"column":"required_honor_rank","defaultValue":0,"type":"u32"}
+        {"column":"required_honor_rank","defaultValue":0,"type":"u32"},
+        {"column":"duration_secs","defaultValue":0,"type":"u32"}
       ]
     },
     "game_quest_template": {
