@@ -15,7 +15,9 @@ fn gameobject_source() -> WorldSource {
         ("data1", "INTEGER"),
         ("data2", "INTEGER"),
         ("data3", "INTEGER"),
+        ("data4", "INTEGER DEFAULT 0"),
         ("data5", "INTEGER"),
+        ("data11", "INTEGER DEFAULT 0"),
         ("data6", "INTEGER"),
         ("size", "REAL"),
         ("script_name", "TEXT"),
@@ -230,6 +232,20 @@ fn vmangos_gameobjects_select_versions_and_ranges_skip_disabled_and_translate_st
     assert!(sql.contains("(5090043,10,1,'Fixture goober',0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0)"));
     assert!(sql.contains("(1731,25,1,'Copper node',2770,1,186,300,100,0,1,0,0,0,0,0,0,0,0,0)"));
     assert!(sql.contains("(5090042,3,1,'Fixture mug',0,5090042,0,300,0,0,1,40,40,0,0,0,0,0,0,0)"));
+}
+
+#[test]
+fn activation_keeps_fixed_point_time_separate_from_locks_and_goober_scripts() {
+    let source = gameobject_source();
+    edit_gameobject_source(
+        &source,
+        "UPDATE gameobject_template SET data0=1,data1=42,data2=65537 WHERE entry=7;
+         UPDATE gameobject_template SET data2=77,data3=131072,data4=1,data5=1 WHERE entry=5090043",
+    );
+    let sql = loaded_tuples(&gameobject_plan(&source));
+    assert!(sql.contains("(7,0,1,'Door',65537,8,0,0,0,42,"));
+    assert!(sql.contains("(5090043,10,1,'Fixture goober',131072,7,0,0,0,0,"));
+    assert!(sql.contains("(5090043,77,0)"));
 }
 
 fn chest_template_row(source: &WorldSource) -> String {

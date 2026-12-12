@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use lyracore_shared::constants::go_type;
+use lyracore_shared::constants::{go_activation, go_type};
 use lyracore_shared::eventai::ScriptTable;
 use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration, Timestamp};
 
@@ -1302,14 +1302,82 @@ pub(crate) fn loot_window_open(ctx: &ReducerContext, go_guid: u64) -> bool {
         .is_some()
 }
 
+// GameObject::Update compares time(nullptr) strictly past the whole-second cooldown.
+// A zero delay disables door/button resets, but a goober still deactivates next second.
+fn reset_deadline(now: u64, kind: u8, auto_close: u32, lifetime: u64) -> u64 {
+    let seconds = auto_close >> 16;
+    if seconds == 0 && kind != go_type::GOOBER {
+        return lifetime;
+    }
+    let reset = (now / 1_000_000 + u64::from(seconds) + 1) * 1_000_000;
+    if lifetime == 0 {
+        reset
+    } else {
+        reset.min(lifetime)
+    }
+}
+
+fn reset_activation(ctx: &ReducerContext, mut object: GameObject, template: &GameObjectTemplate) {
+    if object.animation_progress != 0 || template.data1 & go_activation::CONSUMABLE != 0 {
+        crate::native::object::despawn_anim(ctx, object.guid);
+    }
+    object.state = 0;
+    object.respawn_at_micros = 0;
+    if summoned_only(ctx, &object) {
+        hide(ctx, object);
+        return;
+    }
+    if object.instance_id == 0 {
+        ctx.db
+            .game_gameobject_unlocked()
+            .go_guid()
+            .delete(object.guid);
+    }
+    if template.data1 & go_activation::DESPAWN != 0 {
+        let delay = spawn_respawn_secs(
+            object.respawn_min_secs,
+            object.respawn_max_secs,
+            0,
+            ctx.random(),
+        );
+        if delay != 0 {
+            if pool_member_used_up(ctx, object.guid) {
+                return;
+            }
+            object.despawned = true;
+            object.respawn_at_micros = now_micros(ctx) + u64::from(delay) * 1_000_000;
+        }
+    }
+    object.update(ctx);
+}
+
 /// Runs an object's elapsed respawn timer: an opened chest despawns once no Loot Window is open on
 /// it, a summoned spawn hides again, and a despawned or used object respawns.
 pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
     let Some(object) = ctx.db.game_gameobject().guid().find(go_guid) else {
         return;
     };
+    if object.respawn_at_micros == 0 || object.respawn_at_micros > now_micros(ctx) {
+        return;
+    }
     if !crate::game_events::spawn_shows(ctx, go_guid) {
         hide(ctx, object);
+        return;
+    }
+    let template = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(object.template_entry);
+    if let Some(template) = template.as_ref().filter(|template| {
+        !object.despawned
+            && object.state == 1
+            && matches!(
+                template.type_id,
+                go_type::DOOR | go_type::BUTTON | go_type::GOOBER
+            )
+    }) {
+        reset_activation(ctx, object, template);
         return;
     }
     if summoned_only(ctx, &object) {
@@ -1319,13 +1387,7 @@ pub(crate) fn respawn_timer_elapsed(ctx: &ReducerContext, go_guid: u64) {
         }
         return;
     }
-    if let Some(template) = ctx
-        .db
-        .game_gameobject_template()
-        .entry()
-        .find(object.template_entry)
-        .filter(|template| template.type_id == go_type::CHEST)
-    {
+    if let Some(template) = template.filter(|template| template.type_id == go_type::CHEST) {
         if chest_phase(object.state, object.respawn_at_micros, object.despawned)
             == ChestPhase::Opened
         {
@@ -1404,6 +1466,19 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) {
 fn hide(ctx: &ReducerContext, mut object: GameObject) {
     crate::loot::reap_corpse_loot_family(ctx, object.guid);
     close_loot_windows(ctx, object.guid);
+    // Hiding cancels the activation timer. A later event or summon must not
+    // reveal a permanently active object.
+    if object.state == 1
+        && object.respawn_at_micros != 0
+        && ctx
+            .db
+            .game_gameobject_template()
+            .entry()
+            .find(object.template_entry)
+            .is_some_and(|t| matches!(t.type_id, go_type::DOOR | go_type::BUTTON | go_type::GOOBER))
+    {
+        object.state = 0;
+    }
     object.despawned = true;
     object.respawn_at_micros = 0;
     object.update(ctx);
@@ -1929,15 +2004,41 @@ fn use_resolved_gameobject(
     }
     let (used_go_guid, used_go_entry, used_go_instance) =
         (go.guid, go.template_entry, go.instance_id);
-    // A goober's quest must be incomplete, which the use itself can end.
-    let script = use_script(ctx, caster_guid, &go, &tmpl);
+    let mut script = use_script(ctx, &go, &tmpl);
     match tmpl.type_id {
         go_type::CHEST => use_chest(ctx, caster_guid, go, &tmpl)?,
         go_type::GOOBER => {
             if locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
             }
+            if let Some(start) = ctx
+                .db
+                .game_gameobject_script_start()
+                .entry()
+                .find(tmpl.entry)
+            {
+                if start.quest_id != 0
+                    && !crate::quest::quest_is_incomplete(ctx, caster_guid, start.quest_id)
+                {
+                    return Ok(());
+                }
+                if start.event_id != 0 {
+                    script = Some((ScriptTable::Event, start.event_id));
+                }
+            }
             crate::quest::on_gameobject_cast(ctx, caster_guid, go.template_entry, 0);
+            if tmpl.data1 & go_activation::CUSTOM_ANIM != 0 {
+                crate::native::object::custom_anim(ctx, go.guid);
+            }
+            let lifetime = if summoned_only(ctx, &go) {
+                go.respawn_at_micros
+            } else {
+                0
+            };
+            go.state = 1;
+            go.respawn_at_micros =
+                reset_deadline(now_micros(ctx), tmpl.type_id, tmpl.data0, lifetime);
+            go.update(ctx);
         }
         go_type::GATHER => {
             if go.state != 0 {
@@ -1980,6 +2081,12 @@ fn use_resolved_gameobject(
             }
             // UseDoorOrButton skips reactivation, but GameObject::Use still starts the script.
             if activate_door_or_button(&mut go.state) {
+                go.respawn_at_micros = reset_deadline(
+                    now_micros(ctx),
+                    tmpl.type_id,
+                    tmpl.data0,
+                    go.respawn_at_micros,
+                );
                 go.update(ctx);
             }
         }
@@ -2008,43 +2115,21 @@ fn use_resolved_gameobject(
     Ok(())
 }
 
-/// The script a use of `object` by `user_guid` starts, as vmangos `GameObject::Use` chooses it.
+/// vmangos keys gameobject_scripts by the original spawn, including inside instances.
 fn use_script(
     ctx: &ReducerContext,
-    user_guid: u64,
     object: &GameObject,
     template: &GameObjectTemplate,
 ) -> Option<(ScriptTable, u32)> {
-    // vmangos keys `gameobject_scripts` by the spawn's guid.
-    let own = || {
-        u32::try_from(lyracore_shared::guid::low(spawn_guid_of(ctx, object)))
-            .ok()
-            .map(|spawn| (ScriptTable::GameObject, spawn))
-    };
-    match template.type_id {
-        go_type::DOOR | go_type::BUTTON | go_type::CHEST => own(),
-        go_type::GOOBER => {
-            let Some(start) = ctx
-                .db
-                .game_gameobject_script_start()
-                .entry()
-                .find(template.entry)
-            else {
-                return own();
-            };
-            if start.quest_id != 0
-                && !crate::quest::quest_is_incomplete(ctx, user_guid, start.quest_id)
-            {
-                return None;
-            }
-            if start.event_id == 0 {
-                own()
-            } else {
-                Some((ScriptTable::Event, start.event_id))
-            }
-        }
-        _ => None,
+    if !matches!(
+        template.type_id,
+        go_type::DOOR | go_type::BUTTON | go_type::CHEST | go_type::GOOBER
+    ) {
+        return None;
     }
+    u32::try_from(lyracore_shared::guid::low(spawn_guid_of(ctx, object)))
+        .ok()
+        .map(|spawn| (ScriptTable::GameObject, spawn))
 }
 
 /// A summoned chest's timer counts down to its hiding, so only an opener shows it was opened.
@@ -2414,6 +2499,27 @@ mod tests {
         assert_eq!(go_type::GENERIC, 5);
         assert_eq!(go_type::TRAP, 6);
         assert_eq!(go_type::GOOBER, 10);
+    }
+
+    #[test]
+    fn auto_close_truncates_fixed_point_delay_and_waits_past_the_deadline() {
+        for kind in [go_type::DOOR, go_type::BUTTON] {
+            assert_eq!(reset_deadline(1_900_000, kind, 0xffff, 0), 0);
+            assert_eq!(reset_deadline(1_900_000, kind, 0x2ffff, 0), 4_000_000);
+        }
+        assert_eq!(reset_deadline(1_900_000, go_type::GOOBER, 0, 0), 2_000_000);
+    }
+
+    #[test]
+    fn activation_never_extends_a_summoned_objects_lifetime() {
+        assert_eq!(
+            reset_deadline(1_000_000, go_type::BUTTON, 0, 2_000_000),
+            2_000_000
+        );
+        assert_eq!(
+            reset_deadline(1_000_000, go_type::GOOBER, 0x50000, 2_000_000),
+            2_000_000
+        );
     }
 
     #[test]

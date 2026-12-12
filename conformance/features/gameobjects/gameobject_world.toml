@@ -9,6 +9,13 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
+    { path = "module/src/native/object.rs", function = "goober_custom_animation_keeps_ready_and_clears_in_use_on_reset", rung = "unit" },
+    { path = "module/tests/world_scripts.rs", function = "another_pull_does_not_extend_a_buttons_auto_close_timer", rung = "durable_module" },
+    { path = "module/tests/goober_lock.rs", function = "locked_goober_use_is_atomic_until_an_opener_unlocks_it", rung = "durable_module" },
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "activation_keeps_fixed_point_time_separate_from_locks_and_goober_scripts", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "auto_close_truncates_fixed_point_delay_and_waits_past_the_deadline", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "activation_never_extends_a_summoned_objects_lifetime", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "using_an_active_door_or_button_again_leaves_it_open", rung = "unit" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "static_and_pooled_spawns_keep_their_own_animation_progress", rung = "unit" },
     { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "gameobject_animation_progress_omits_zero_only_on_create", rung = "unit" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later", rung = "durable_module" },
@@ -103,24 +110,6 @@ symbol = "sees_object"
 evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::IsVisibleForInState hides a GAMEOBJECT_TYPE_TRAP with trap.stealthed from a unit it IsHostileTo without bit 3 of m_detectInvisibilityMask, and GameObject::IsHostileTo is hostile to every unit for an ownerless object of faction 0. gameobject_template (highest patch) and gameobject (patch_min <= 10) at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 29 type 6 templates set data9, 12 of them the Hunter Traps, and 12 others have spawns, 615 in all."
 
 [[known_gaps]]
-description = "LyraCore does not close a door or button that a Character used after its auto-close time."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "gameobject_world step closes_itself; vmangos d9173eca src/game/Objects/GameObject.cpp:579 GameObject::Update"
-
-[[known_gaps]]
-description = "LyraCore never sends SMSG_GAMEOBJECT_DESPAWN_ANIM when a used button resets."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "gameobject_world step closes_itself; vmangos d9173eca src/game/Objects/GameObject.cpp:656 GameObject::Update"
-
-[[known_gaps]]
-description = "A use of an already used button toggles it back; vmangos ignores it."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "gameobject_world step pull_while_used; vmangos d9173eca src/game/Handlers/SpellHandler.cpp HandleGameObjectUseOpcode (Opcodes.cpp:258)"
-
-[[known_gaps]]
 description = "Ordinary Characters can see server-only world objects. The importer drops the serverOnly setting on generic objects, traps, spell foci and aura generators."
 path = "importer/src/world_import.rs"
 symbol = "collect_gameobject_spawns"
@@ -155,12 +144,6 @@ description = "Aura generators (type 30) lose their radius, aura IDs and conditi
 path = "importer/src/world_import.rs"
 symbol = "go_template_row"
 evidence = "vmangos d9173eca GameObjectDefines.h defines auraGenerator data1 through data5. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
-
-[[known_gaps]]
-description = "An eligible goober never enters its timed in-use state. vmangos sends its custom animation or switches it to active, then clears the in-use flag and deactivates it after the cooldown."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1591-1608 GameObject::Use and 581-589 GameObject::Update. LyraCore 9b976670f handles goober quest credit at lines 1803-1808 without changing the state or arming a restore timer."
 
 [[known_gaps]]
 description = "A Containment Coffer with the named object AI does not despawn 20 seconds after its AI is created."

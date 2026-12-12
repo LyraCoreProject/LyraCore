@@ -61,6 +61,23 @@ pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessag
             .map(|row| {
                 use lyracore_shared::constants::go_type;
                 let (data0, data1, data2) = match row.type_id {
+                    go_type::DOOR | go_type::BUTTON => Some((
+                        u32::from(
+                            row.data1 & lyracore_shared::constants::go_activation::START_OPEN != 0,
+                        ),
+                        row.lock_id,
+                        row.data0,
+                    )),
+                    // The activation settings are internal, not the goober query fields.
+                    go_type::GOOBER => {
+                        use crate::gameobject::game_gameobject_script_start;
+                        let start = ctx.db.game_gameobject_script_start().entry().find(entry);
+                        Some((
+                            row.lock_id,
+                            start.as_ref().map_or(0, |s| s.quest_id),
+                            start.map_or(0, |s| s.event_id),
+                        ))
+                    }
                     go_type::MEETINGSTONE => ctx
                         .db
                         .game_meeting_stone()
