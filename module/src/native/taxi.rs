@@ -48,7 +48,14 @@ pub(crate) fn spline_changed(ctx: &ReducerContext, row: &TaxiPassengerSpline) {
 }
 
 pub(crate) fn resumed(ctx: &ReducerContext, row: &TaxiPassengerSpline) -> Result<(), String> {
-    if let Some(owner) = super::world_session(ctx, row.character_guid) {
+    mounted(ctx, row.character_guid)?;
+    spline_changed(ctx, row);
+    Ok(())
+}
+
+/// vmangos `Player::SendMountResult(MOUNTRESULT_OK)`, for a flight or a mount Aura.
+pub(crate) fn mounted(ctx: &ReducerContext, character_guid: u64) -> Result<(), String> {
+    if let Some(owner) = super::world_session(ctx, character_guid) {
         super::send(
             ctx,
             owner.connection_id,
@@ -58,7 +65,6 @@ pub(crate) fn resumed(ctx: &ReducerContext, row: &TaxiPassengerSpline) -> Result
             false,
         )?;
     }
-    spline_changed(ctx, row);
     Ok(())
 }
 

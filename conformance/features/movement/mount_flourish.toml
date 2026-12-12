@@ -20,7 +20,7 @@ symbol = "WorldSession::HandleMountSpecialAnimOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The Module returns an unavailable response for CMSG_MOUNTSPECIAL_ANIM."
-path = "module/src/native/unavailable.rs"
-symbol = "responses"
-evidence = "module/src/native/unavailable.rs; docs/benilla-compatibility.md#missing-gameplay-and-deliberate-responses; scenario mount_flourish steps unmounted and mounted: vmangos d9173eca src/game/Handlers/MovementHandler.cpp:974 HandleMountSpecialAnimOpcode sends SMSG_MOUNTSPECIAL_ANIM to the rider and nearby players, mounted or not"
+description = "Summon Felsteed and Summon Dreadsteed run no spell script, so no Summon Nightmare (31725) follows the mount: its SMSG_SPELL_GO and the 5 s ground effect and Aura are missing."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "run_spell_effects"
+evidence = "mount_flourish step mount. vmangos World Source spell_scripts 5784 and 23161 cast 31725 from SPELL_EFFECT_SCRIPT_EFFECT"
