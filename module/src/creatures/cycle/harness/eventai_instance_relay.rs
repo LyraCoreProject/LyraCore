@@ -304,10 +304,12 @@ fn object_commands_keep_the_creature_as_the_user_without_an_invoker() {
 fn a_reveler_starts_the_relay_from_another_living_reveler_in_its_instance() {
     let instruction = CreatureInstruction::StartRelay(StartRelayInstruction {
         relay_ids: vec![1569406],
-        target: InstructionTarget::NearbyRelaySource {
-            entry: ENTRY,
-            radius: 25,
-        },
+        target: InstructionTarget::NearbyRelaySource(
+            crate::creatures::eventai::relay::RelayNearby {
+                entry: ENTRY,
+                radius_yd: 25,
+            },
+        ),
         catalogue_version: 1,
     });
     let point = |z| Point { x: 0.0, y: 0.0, z };
