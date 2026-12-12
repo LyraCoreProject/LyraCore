@@ -9,7 +9,11 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["channel_membership"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/tests/chat_channels.rs", function = "silent_gm_joins_and_leaves_keep_personal_notices", rung = "durable_module" },
+    { path = "module/src/native/channel.rs", function = "offline_invite_reports_the_normalized_player_name", rung = "unit" },
+    { path = "module/src/native/channel.rs", function = "invite_names_follow_the_internal_length_and_case_rules", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -62,12 +66,6 @@ symbol = "apply_op"
 evidence = "Static comparison at e5550d70a module/src/channel.rs:134 with vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:39-50, src/game/Handlers/ChannelHandler.cpp:58-70."
 
 [[known_gaps]]
-description = "An announcing channel reports GM arrivals and departures like any other member’s. vmangos suppresses both announcements when silent GM joins are enabled."
-path = "module/src/channel.rs"
-symbol = "join"
-evidence = "Static comparison at e5550d70a module/src/channel.rs:181 with vmangos d9173eca src/game/Chat/Channel.cpp:126-133, src/game/Chat/Channel.cpp:179-185."
-
-[[known_gaps]]
 description = "A GM in the channel without moderator status gets NotModerator when unbanning a player. vmangos lets the GM remove the ban on an online target."
 path = "module/src/channel.rs"
 symbol = "unban"
@@ -78,9 +76,3 @@ description = "The Module always refuses an invite to a player on the opposite f
 path = "module/src/channel.rs"
 symbol = "invite"
 evidence = "Static comparison at e5550d70a module/src/channel.rs:427 with vmangos d9173eca src/game/Chat/Channel.cpp:716-738."
-
-[[known_gaps]]
-description = "An invite to an offline player echoes the typed name in the player-not-found notice. vmangos normalizes the name before lookup and returns the normalized spelling."
-path = "module/src/native/channel.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a module/src/native/channel.rs:18 with vmangos d9173eca src/game/Handlers/ChannelHandler.cpp:170-182, src/game/Chat/Channel.cpp:690-696."
