@@ -79,3 +79,9 @@ description = "A talent reset sends the Character's talent points and coinage in
 path = "module/src/talent.rs"
 symbol = "do_reset_talents"
 evidence = "PR #1676 run 48944803673 shows a field_shape difference for PLAYER_FIELD_COINAGE (1176) and an extra SMSG_UPDATE_OBJECT (169) at checkpoint reset. Main still sends the talent points separately. At vmangos d9173eca, Object::BuildUpdateData sends changed fields together on the map update."
+
+[[known_gaps]]
+description = "The price of a talent reset never falls with time. vmangos reduces the multiplier for whole months since the last reset, subject to its minimum."
+path = "module/src/talent.rs"
+symbol = "do_reset_talents"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GetResetTalentsCost and Player::UpdateResetTalentsMultiplier. respec_cost_copper reads only the reset count."

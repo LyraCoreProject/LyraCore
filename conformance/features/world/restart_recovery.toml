@@ -1,0 +1,20 @@
+schema_version = 1
+id = "restart_recovery"
+system = "world"
+scope = "After a server restart, Characters retain Auction ownership, guild ranks and group membership. Expired mail is returned or deleted as applicable. A reconnect alone does not exercise startup recovery."
+requests = []
+replies = ["0x025D", "0x008A", "0x007D", "0x023B"]
+dependencies = []
+required_rungs = ["tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = []
+tests = []
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/game/World.cpp"
+symbol = "World::SetInitialWorldSettings"
+
+[real_client]
+status = "unverified"

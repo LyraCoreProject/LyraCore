@@ -30,3 +30,9 @@ description = "After a Character reads a new letter, the mailbox still shows abo
 path = "module/src/mail.rs"
 symbol = "apply_mark_read"
 evidence = "mailbox steps mark_read and list_read, packet 571, mails[0].days_left (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/MailHandler.cpp:435-460 HandleMailMarkAsRead."
+
+[[known_gaps]]
+description = "Mail can expire and return to its sender or be deleted while the recipient is online. The vmangos expiry sweep skips online recipients until a later sweep after logout."
+path = "module/src/mail_timer.rs"
+symbol = "fire"
+evidence = "vmangos d9173eca src/game/ObjectMgr.cpp:6987-7006 OldMailsReturner::Callback and :7029 ObjectMgr::ReturnOrDeleteOldMails."

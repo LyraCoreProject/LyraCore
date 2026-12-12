@@ -105,3 +105,21 @@ description = "When the second Character accepts, the first misses TRADE_STATUS_
 path = "module/src/trade.rs"
 symbol = "apply_accept_trade"
 evidence = "direct_trade complete, missing opcode 288 on modified 6f1ecce66. At 867dc2487 the second accept goes straight to run_trade_commit. vmangos d9173eca TradeHandler.cpp 422 and 526-527."
+
+[[known_gaps]]
+description = "Accepting in the same clock second as a money offer can advance the trade. vmangos answers BACK_TO_TRADE because it measures the 200 ms delay in whole seconds."
+path = "module/src/trade.rs"
+symbol = "apply_accept_trade"
+evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:245-258,657-658,666-681 HandleAcceptTradeOpcode, HandleInitiateTradeOpcode and HandleSetTradeGoldOpcode."
+
+[[known_gaps]]
+description = "The first acceptance tells the partner TRADE_ACCEPT even after the two Characters move out of range. vmangos checks range on each acceptance and tells the acceptor the target is too far away."
+path = "module/src/trade.rs"
+symbol = "apply_accept_trade"
+evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:269-276 HandleAcceptTradeOpcode. LyraCore checks distance in run_trade_commit after both accept."
+
+[[known_gaps]]
+description = "A trade invitation to a Character who ignores the initiator is refused immediately. vmangos sends the invitation and reports IGNORE_YOU when the target sends CMSG_IGNORE_TRADE."
+path = "module/src/trade.rs"
+symbol = "initiate_verdict"
+evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:44-47 HandleIgnoreTradeOpcode and :567-664 HandleInitiateTradeOpcode."
