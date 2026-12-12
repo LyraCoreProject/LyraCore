@@ -13,6 +13,7 @@ use crate::game_creature_spawn_map;
 use crate::game_gameobject_loot;
 use crate::game_item_instance;
 use crate::game_map;
+use crate::game_spell;
 use crate::game_world_entity;
 use crate::native::game_native_player;
 use crate::spell::{CastGateRefusal, CastRefusalReason};
@@ -2307,6 +2308,9 @@ fn use_resolved_gameobject(
     }
     let (used_go_guid, used_go_entry, used_go_instance) =
         (go.guid, go.template_entry, go.instance_id);
+    // A consumed chest or gathering node may already be gone when its script returns.
+    let linked_trap = settings.as_ref().map_or(0, |s| s.linked_trap);
+    let origin = (go.map_id, go.instance_id, [go.x, go.y, go.z]);
     let mut script = use_script(ctx, &go, &tmpl);
     let mut show_loot = false;
     match tmpl.type_id {
@@ -2445,6 +2449,9 @@ fn use_resolved_gameobject(
     if let Some((table, script_id)) = script {
         crate::creatures::start_script(ctx, table, script_id, caster_guid, used_go_guid);
     }
+    if linked_trap != 0 {
+        trigger_linked_trap(ctx, &user, linked_trap, origin);
+    }
     crate::hooks::fire_on_go_used(
         ctx,
         &crate::hooks::GoUsedPayload {
@@ -2455,6 +2462,81 @@ fn use_resolved_gameobject(
         },
     );
     Ok(show_loot)
+}
+
+/// GameObject::TriggerLinkedGameObject checks the nearest matching placement, even
+/// when it is hidden. A spent trap does not redirect its link to a more distant one.
+fn nearest_linked_trap(
+    objects: impl Iterator<Item = GameObject>,
+    [x, y, z]: [f32; 3],
+    spell_range: f32,
+) -> Option<GameObject> {
+    // IsWithinDistInMap adds both GameObjects' bounding radii.
+    let range = spell_range + 2.0 * 0.389;
+    objects
+        .filter_map(|object| {
+            let (dx, dy, dz) = (object.x - x, object.y - y, object.z - z);
+            let distance = dx * dx + dy * dy + dz * dz;
+            (distance < range * range).then_some((distance, object))
+        })
+        .min_by(|(a, left), (b, right)| a.total_cmp(b).then_with(|| left.guid.cmp(&right.guid)))
+        .map(|(_, object)| object)
+        .filter(|object| !object.despawned)
+}
+
+fn trigger_linked_trap(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    entry: u32,
+    (map, instance, center): (u32, u64, [f32; 3]),
+) {
+    let Some(template) = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(entry)
+        .filter(|t| t.type_id == go_type::TRAP)
+    else {
+        return;
+    };
+    let trap = ctx.db.game_gameobject_trap().entry().find(entry);
+    let spell = trap
+        .as_ref()
+        .and_then(|t| ctx.db.game_spell().spell_id().find(t.spell_id));
+    let range = spell.as_ref().map_or(0.5, |s| s.range_yd as f32);
+    let candidates = ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((entry, map, instance));
+    let Some(object) = nearest_linked_trap(candidates, center, range) else {
+        return;
+    };
+    // GameObject::Use applies only explicit cooldowns, before attempting the cast.
+    if let Some(trap) = trap.filter(|t| t.cooldown_secs != 0) {
+        if trap_cooling_down(ctx, object.guid) {
+            return;
+        }
+        start_trap_cooldown(ctx, &object, trap.cooldown_secs);
+    }
+    if let Some(spell) = spell {
+        let mut request =
+            crate::spell::CastRequest::new(user.guid, spell.spell_id, user.level as u8, user.guid);
+        request.dest = Some((object.x, object.y, object.z));
+        if let Err(reason) = crate::spell::cast_from_trap(ctx, &request) {
+            spacetimedb::log::info!(
+                "linked trap {} spell {}: {reason}",
+                object.guid,
+                spell.spell_id
+            );
+        }
+    }
+    if template.data1 & go_activation::CUSTOM_ANIM != 0 {
+        crate::native::object::custom_anim(ctx, object.guid, 0);
+    }
+    if template.data0 == 1 {
+        deactivate_from_script(ctx, object, 0);
+    }
 }
 
 /// vmangos keys gameobject_scripts by the original spawn, including inside instances.
@@ -2631,13 +2713,7 @@ pub(crate) fn activate_from_relay(
         .find(template.entry)
         .filter(|trap| trap.spell_id != 0)
         .ok_or_else(|| format!("trap metadata {} is missing", template.entry))?;
-    if ctx
-        .db
-        .game_gameobject_trap_cooldown()
-        .go_guid()
-        .find(go_guid)
-        .is_some_and(|cooldown| cooldown.ready_at > crate::time::now(ctx))
-    {
+    if trap_cooling_down(ctx, go_guid) {
         return Ok(());
     }
     crate::spell::start_creature_spell(
@@ -2652,7 +2728,20 @@ pub(crate) fn activate_from_relay(
             admission: crate::spell::CreatureSpellCasterAdmission::Living,
         },
     )?;
-    let cooldown_secs = trap_cooldown_secs(trap.cooldown_secs);
+    start_trap_cooldown(ctx, &object, trap_cooldown_secs(trap.cooldown_secs));
+    Ok(())
+}
+
+fn trap_cooling_down(ctx: &ReducerContext, go_guid: u64) -> bool {
+    ctx.db
+        .game_gameobject_trap_cooldown()
+        .go_guid()
+        .find(go_guid)
+        .is_some_and(|cooldown| cooldown.ready_at > crate::time::now(ctx))
+}
+
+fn start_trap_cooldown(ctx: &ReducerContext, object: &GameObject, cooldown_secs: u32) {
+    let go_guid = object.guid;
     let ready_at = crate::time::now(ctx)
         .checked_add(TimeDuration::from_micros(
             i64::from(cooldown_secs) * 1_000_000,
@@ -2670,7 +2759,6 @@ pub(crate) fn activate_from_relay(
     } else {
         cooldowns.insert(row);
     }
-    Ok(())
 }
 
 fn trap_cooldown_secs(source_cooldown_secs: u32) -> u32 {
@@ -2797,9 +2885,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_stamp_derives_the_grid_cell_from_the_position() {
-        let mut object = GameObject {
+    fn fixture_object() -> GameObject {
+        GameObject {
             guid: 1,
             template_entry: 0,
             map_id: 1,
@@ -2822,7 +2909,31 @@ mod tests {
             respawn_min_secs: 0,
             respawn_max_secs: 0,
             despawned: false,
+        }
+    }
+
+    #[test]
+    fn a_linked_trap_checks_vertical_range_and_never_skips_a_spent_neighbour() {
+        let origin = [0.0; 3];
+        let at = |z, despawned| GameObject {
+            x: 0.0,
+            y: 0.0,
+            z,
+            despawned,
+            ..fixture_object()
         };
+        let nearest = |objects: Vec<_>| nearest_linked_trap(objects.into_iter(), origin, 0.0);
+        assert!(nearest(vec![at(0.78, false)]).is_none());
+        assert_eq!(
+            nearest(vec![at(0.77, false), at(0.2, false)]).unwrap().z,
+            0.2
+        );
+        assert!(nearest(vec![at(0.77, false), at(0.2, true)]).is_none());
+    }
+
+    #[test]
+    fn a_stamp_derives_the_grid_cell_from_the_position() {
+        let mut object = fixture_object();
         object.stamp_cell();
         let (grid_x, grid_y) = lyracore_shared::spatial::grid_cell(2_133.0, -4_477.0);
         assert_eq!((object.grid_x, object.grid_y), (grid_x, grid_y));

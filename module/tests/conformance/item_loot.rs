@@ -1138,6 +1138,48 @@ fn a_silithyst_carrier_leaves_the_next_mound_untouched() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn opening_a_chest_springs_its_local_trap_and_still_shows_loot() {
+    let mut stage = stage("item-loot-linked-trap");
+    stage.define_flag_aura(PREVENT_FLEEING_SELF);
+    let chest = stage.spawn_chest_with_jerky(RESPAWNING_CHEST);
+    let trap = stage.spawn_chest(COIN_CHEST, &[("data_0", &1), ("respawn_secs", &300)]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 6 WHERE entry = {COIN_CHEST}"
+    ));
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &RESPAWNING_CHEST), ("linked_trap", &COIN_CHEST)],
+    );
+    stage.shard.insert_row(
+        "game_gameobject_trap",
+        &[
+            ("entry", &COIN_CHEST),
+            ("spell_id", &PREVENT_FLEEING_SELF),
+            ("cooldown_secs", &30),
+        ],
+    );
+    let packets = stage.use_chest(chest);
+    assert!(packets
+        .iter()
+        .any(|(opcode, _)| *opcode == SMSG_LOOT_RESPONSE));
+    assert!(stage.despawned(trap));
+    assert!(!stage.despawned(chest));
+    assert_eq!(stage.shard.query_rows(&format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}", stage.character
+    )).len(), 1);
+    assert_eq!(
+        stage
+            .shard
+            .query_rows(&format!(
+                "SELECT go_guid FROM game_gameobject_trap_cooldown WHERE go_guid = {trap}"
+            ))
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_warpwood_pod_casts_its_trap_instead_of_rolling_chest_loot() {
     let mut stage = stage("item-loot-warpwood");
     stage.define_flag_aura(PREVENT_FLEEING_SELF);

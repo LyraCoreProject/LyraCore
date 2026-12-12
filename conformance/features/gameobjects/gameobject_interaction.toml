@@ -18,6 +18,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gameobjects_tests.rs", function = "linked_traps_use_the_column_for_each_source_type", rung = "unit" },
+    { path = "module/src/gameobject.rs", function = "a_linked_trap_checks_vertical_range_and_never_skips_a_spent_neighbour", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "opening_a_chest_springs_its_local_trap_and_still_shows_loot", rung = "durable_module" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "named_object_uses_keep_the_script_and_chest_trap_entry", rung = "unit" },
     { path = "module/src/gameobject/named_use.rs", function = "repair_bot_checks_permanent_engineering_and_known_recipe", rung = "unit" },
     { path = "module/src/gameobject/named_use.rs", function = "a_supply_crate_rolls_one_species_and_one_to_four_creatures", rung = "unit" },
@@ -77,10 +80,10 @@ symbol = "use_resolved_gameobject"
 evidence = "LyraCore 867dc2487 gameobject.rs:1803-1809 handles the lock and quest credit for type 10. vmangos d9173eca GameObject.cpp:1541-1562 sends SMSG_GAMEOBJECT_PAGETEXT or prepares gossip before the quest check."
 
 [[known_gaps]]
-description = "Using a button or chest does not activate its linked trap."
+description = "Linked world traps cast through the user, so effects that depend on the original trap or its owner can differ. Single-use traps deactivate, but traps with several charges do not count down to deactivation."
 path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "LyraCore 867dc2487 gameobject.rs:1791-1871 handles the object and its script without triggering a linked object. vmangos d9173eca GameObject.cpp:1441-1456,1472-1479 calls TriggerLinkedGameObject for both types."
+symbol = "trigger_linked_trap"
+evidence = "vmangos d9173eca GameObject.cpp:1284-1319,1487-1514 selects the nearest trap and casts through the owner or object, counting uses against GetCharges(). trigger_linked_trap sets the trap destination and uses the interacting unit as caster."
 
 [[known_gaps]]
 description = "A successful GameObject use leaves Auras that should end on looting active."
