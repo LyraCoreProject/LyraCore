@@ -6,7 +6,14 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["loot_muddy_churning_waters", "loot_plugger_spazzring", "world_loot"]
+scenarios = [
+  "loot_dragons_eye",
+  "loot_muddy_churning_waters",
+  "loot_plugger_spazzring",
+  "loot_weavil_control",
+  "loot_weavil_diary",
+  "world_loot",
+]
 deliberate_deviations = []
 prerequisites = []
 tests = [

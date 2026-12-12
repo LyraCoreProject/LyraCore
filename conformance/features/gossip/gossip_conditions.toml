@@ -11,7 +11,12 @@ scenarios = [
   "gossip_conditions",
   "gossip_event_conditions",
   "gossip_greeting_conditions",
+  "gossip_nearby_condition",
+  "gossip_option_conditions",
   "gossip_quest_item",
+  "gossip_skill_condition",
+  "gossip_state_conditions",
+  "gossip_world_conditions",
 ]
 deliberate_deviations = []
 prerequisites = ["Gossip options and their referenced conditions are imported."]
