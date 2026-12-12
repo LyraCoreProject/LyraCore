@@ -64,7 +64,7 @@ pub(super) fn script_roots(
     let mut roots = BTreeSet::new();
     for option in dump.rows("gossip_menu_option")?.iter() {
         let script = option.number::<u32>("action_script_id")?;
-        // The plan imports no quest-giver option, so nothing selects one.
+        // A quest-giver condition gates the quest list without a selectable option.
         if script != 0
             && option.number::<u32>("option_id")? != gossip_option::QUESTGIVER
             && menus.contains(&option.number::<u64>("menu_id")?)
@@ -304,7 +304,9 @@ fn options(
     for ((menu, id), row) in ordered {
         menus.entry(menu).or_default();
         let action = row.number::<u32>("option_id")?;
-        if action == gossip_option::QUESTGIVER {
+        let condition = row.number::<u32>("condition_id")?;
+        // Only a failed quest-giver condition affects the menu. The row is never clickable.
+        if action == gossip_option::QUESTGIVER && condition == 0 {
             continue;
         }
         let key = format!("{menu}:{id}");
@@ -313,7 +315,11 @@ fn options(
         let icon = row.number::<u32>("option_icon")?;
         let target = row.number::<i64>("action_menu_id")?;
         let (mut kind, mut a, mut b) = conditions::resolve(row, conditions)?;
-        let script = row.number::<u32>("action_script_id")?;
+        let script = if action == gossip_option::QUESTGIVER {
+            0
+        } else {
+            row.number::<u32>("action_script_id")?
+        };
         if script != 0 && !runs(menu, script) {
             finding(findings, "gossip.option-script", &key);
         }
@@ -321,11 +327,11 @@ fn options(
             finding(findings, "gossip.option-input", &key);
             (kind, a, b) = (gossip_condition::NEVER, 0, 0);
         }
-        if !matches!(action, 1 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 11 | 16 | 17) {
+        // Player::PrepareGossipMenu hides the regular armorer row (15).
+        if !matches!(action, 1..=14 | 16 | 17) {
             finding(findings, "gossip.option-action", &key);
             (kind, a, b) = (gossip_condition::NEVER, 0, 0);
         }
-        let condition = row.number::<u32>("condition_id")?;
         if condition != 0 && condition_unavailable(condition, conditions) {
             finding(findings, "gossip.option-condition", &key);
         }
@@ -334,7 +340,12 @@ fn options(
         } else {
             u32::try_from(target).context("gossip action menu outside u32 or close sentinel -1")?
         };
-        let npc_flags = row.number::<u32>("npc_option_npcflag")?;
+        // Player::PrepareGossipMenu evaluates this condition before the row's flag mask.
+        let npc_flags = if action == gossip_option::QUESTGIVER {
+            lyracore_shared::constants::npc_flags::QUESTGIVER
+        } else {
+            row.number::<u32>("npc_option_npcflag")?
+        };
         menus.entry(menu).or_default().push(OptionRow {
             key,
             npc_flags,

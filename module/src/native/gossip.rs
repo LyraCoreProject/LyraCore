@@ -13,6 +13,7 @@ use lyracore_shared::constants::{gossip_option, npc_flags, player_flags};
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType};
 
 use super::{game_native_player, Rollback, Unhandled};
+use crate::gossip::OptionSource;
 use crate::talent::ResetOutcome;
 use crate::{game_gossip_menu, game_gossip_menu_profile_option, game_gossip_option, Refusal};
 
@@ -130,6 +131,7 @@ fn send_menu(
     options.sort_by_key(|(index, option)| (*index, option.row_id));
     // Quests and the synthesized service options belong to the menu the creature opens with.
     let opening = source == root;
+    let mut show_quests = opening && npc.npc_flags & npc_flags::QUESTGIVER != 0;
     let mut options: Vec<_> = codec::gossip_menu_options(
         options.into_iter().map(|(_, option)| option).collect(),
         opening && npc.npc_flags & npc_flags::VENDOR != 0,
@@ -141,6 +143,18 @@ fn send_menu(
         else {
             return false;
         };
+        if option.action == gossip_option::QUESTGIVER {
+            // PrepareGossipMenu suppresses the list if any quest-giver condition fails.
+            show_quests = show_quests
+                && crate::gossip::condition_gate(
+                    ctx,
+                    &actor,
+                    &target,
+                    (option.cond_type, option.cond_value1, option.cond_value2),
+                )
+                .is_ok();
+            return false;
+        }
         crate::gossip::select_gate(
             ctx,
             &actor,
@@ -152,12 +166,13 @@ fn send_menu(
                 root_menu_id: root,
                 action: option.action,
             },
+            OptionSource::Unchecked,
         )
         .is_ok()
     })
     .collect();
     use_female_labels(ctx, guid, source, &mut options);
-    let quests = if opening && npc.npc_flags & npc_flags::QUESTGIVER != 0 {
+    let quests = if show_quests {
         codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid))
     } else {
         Vec::new()
@@ -295,6 +310,7 @@ fn select(
             root_menu_id: player.gossip_root_menu_id,
             action,
         },
+        OptionSource::Displayed,
     )?;
     // vmangos `Player::OnGossipSelect` marks the point before the next menu, for this action only.
     if action == gossip_option::GOSSIP {
@@ -360,9 +376,13 @@ fn select(
             complete(ctx, connection)?;
             super::death::confirm_spirit_healer(ctx, connection, npc)
         }
-        gossip_option::BATTLEFIELD => {
-            complete(ctx, connection)?;
-            super::battleground::hello(ctx, connection, guid, npc)
+        gossip_option::SPIRITGUIDE => hello(ctx, connection, guid, npc).map_err(Into::into),
+        gossip_option::BATTLEFIELD => super::battleground::hello(ctx, connection, guid, npc),
+        gossip_option::AUCTIONEER => super::auction::hello(ctx, connection, guid, npc),
+        gossip_option::STABLEPET => {
+            let pets = crate::creatures::stable::list_stabled_pets(ctx, guid, npc)
+                .map_err(|reason| reason.to_string())?;
+            super::send(ctx, connection, super::stable::listing(npc, pets), false)
         }
         gossip_option::TABARDDESIGNER => {
             complete(ctx, connection)?;

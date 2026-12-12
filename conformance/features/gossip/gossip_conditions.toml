@@ -1,7 +1,7 @@
 schema_version = 1
 id = "gossip_conditions"
 system = "gossip"
-scope = "Gossip menu options depend on the Character's current conditions. Selecting an offered option produces its configured result."
+scope = "A gossip menu checks conditions when it opens. Clicking a displayed option still checks the NPC, menu, action and service availability."
 requests = ["0x017B", "0x017C"]
 replies = ["0x017D", "0x017E"]
 dependencies = []
@@ -39,11 +39,10 @@ path = "module/tests/gossip_conditions.rs"
 function = "a_menu_switch_refuses_colliding_rows_and_synthesized_options_before_the_hook"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "If an option requires an Aura and it expires while the menu is open, selecting the displayed option closes the window without performing its action. The default vmangos handler uses the stored option without testing its condition again."
-path = "module/src/gossip.rs"
-symbol = "select_gate"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:11986-11996 Player::PrepareGossipMenu tests conditions, then Player::OnGossipSelect at 12180-12222 reads the displayed item and action. At e5550d70a gossip.rs:324,355-367,526-533 checks again and native/gossip.rs:407-411 returns SMSG_GOSSIP_COMPLETE on refusal."
+[[tests]]
+path = "module/tests/gossip_options.rs"
+function = "a_displayed_option_keeps_its_condition_result_until_the_next_menu"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "A Game Master cannot see an otherwise valid gossip option whose condition is false. vmangos shows it with a localized GM marker."

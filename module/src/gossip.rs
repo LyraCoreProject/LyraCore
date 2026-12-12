@@ -280,11 +280,19 @@ pub(crate) fn interaction(
     }
 }
 
+/// Native clicks address an option the server already offered. Direct selections
+/// have no prepared menu and must evaluate its visibility first.
+pub(crate) enum OptionSource {
+    Unchecked,
+    Displayed,
+}
+
 pub(crate) fn select_gate(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
     npc: &crate::WorldEntity,
     selection: &Selection,
+    source: OptionSource,
 ) -> Result<u32, String> {
     let Selection {
         row_id: option_row_id,
@@ -347,7 +355,14 @@ pub(crate) fn select_gate(
     if action != selected_action {
         return Err("gossip option action has changed".into());
     }
-    condition_gate(ctx, actor, npc, (kind, value1, value2))?;
+    // Player::OnGossipSelect uses the prepared item. Keep the explicit import
+    // lock and Doom'rel's encounter guard even for an already displayed line.
+    if matches!(source, OptionSource::Unchecked)
+        || kind == lyracore_shared::constants::gossip_condition::NEVER
+        || npc.entry == crate::encounter::blackrock_depths::DOOMREL
+    {
+        condition_gate(ctx, actor, npc, (kind, value1, value2))?;
+    }
     Ok(target_menu)
 }
 
@@ -378,7 +393,7 @@ fn condition_check<'a>(
         .source(crate::condition::Party::Unit(npc.guid))
 }
 
-fn condition_gate(
+pub(crate) fn condition_gate(
     ctx: &ReducerContext,
     actor: &crate::WorldEntity,
     npc: &crate::WorldEntity,
@@ -592,6 +607,27 @@ fn service_available(
                 })
                 && crate::creatures::pet_training::untrain_offer(ctx, actor.guid).is_some()
         }
+        // A quest-giver row only controls whether the menu includes quests.
+        gossip_option::QUESTGIVER => false,
+        gossip_option::SPIRITGUIDE => npc.npc_flags & npc_flags::SPIRITGUIDE != 0,
+        gossip_option::AUCTIONEER => npc.npc_flags & npc_flags::AUCTIONEER != 0,
+        gossip_option::STABLEPET => {
+            npc.npc_flags & npc_flags::STABLEMASTER != 0
+                && actor.class() == crate::creatures::hunter_pet::CLASS_HUNTER
+        }
+        gossip_option::BATTLEFIELD => {
+            use crate::battleground;
+            npc.npc_flags & npc_flags::BATTLEMASTER != 0
+                && battleground::offered(ctx)
+                && battleground::battlemaster_kind(ctx, npc.entry)
+                    .and_then(lyracore_shared::battleground::map_of)
+                    .and_then(|map| battleground::playable_on(ctx, map))
+                    .is_some_and(|template| {
+                        crate::helpers::character_by_guid(ctx, actor.guid).is_some_and(
+                            |character| battleground::level_admits(&template, character.level),
+                        )
+                    })
+        }
         gossip_option::TAXI => npc.npc_flags & npc_flags::TAXI != 0,
         gossip_option::BANKER => npc.npc_flags & npc_flags::BANKER != 0,
         gossip_option::PETITIONER => npc.npc_flags & npc_flags::PETITIONER != 0,
@@ -607,7 +643,7 @@ pub(crate) fn apply_gossip_select(
     selection: Selection,
 ) -> Result<u32, String> {
     let (actor, npc) = interaction(ctx, character_guid, npc_guid, selection.action)?;
-    apply_selection(ctx, &actor, &npc, selection)
+    apply_selection(ctx, &actor, &npc, selection, OptionSource::Unchecked)
 }
 
 pub(crate) fn apply_selection(
@@ -615,8 +651,9 @@ pub(crate) fn apply_selection(
     actor: &crate::WorldEntity,
     npc: &crate::WorldEntity,
     selection: Selection,
+    source: OptionSource,
 ) -> Result<u32, String> {
-    let target_menu = select_gate(ctx, actor, npc, &selection)?;
+    let target_menu = select_gate(ctx, actor, npc, &selection, source)?;
     let character_guid = actor.guid;
     let npc_guid = npc.guid;
     crate::hooks::fire_on_gossip_select(

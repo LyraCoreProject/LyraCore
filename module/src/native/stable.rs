@@ -24,7 +24,7 @@ fn stable_refused(refusal: StableRefusal) -> Rollback {
     refused(refusal, code)
 }
 
-fn listing(npc: u64, listing: StableListing) -> ServerOpcodeMessage {
+pub(super) fn listing(npc: u64, listing: StableListing) -> ServerOpcodeMessage {
     ServerOpcodeMessage::MSG_LIST_STABLED_PETS(Box::new(MSG_LIST_STABLED_PETS_Server {
         npc: lyracore_protocol::messages::Guid::new(npc),
         stable_slots: listing.purchased_slots,

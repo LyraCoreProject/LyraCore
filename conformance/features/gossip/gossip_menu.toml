@@ -15,6 +15,12 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/world_import_gossip_tests.rs", function = "service_options_and_the_quest_list_keep_their_source_conditions", rung = "unit" },
+    { path = "module/tests/gossip_options.rs", function = "a_quest_giver_condition_controls_the_list_without_a_clickable_line", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "a_spirit_guide_prepares_the_menu_again_for_a_ghost", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "the_stable_option_offers_only_a_hunter_their_pets", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "an_auctioneer_option_opens_the_creatures_auction_house", rung = "durable_module" },
+    { path = "module/tests/gossip_options.rs", function = "a_battlemaster_offers_the_list_only_at_the_battleground_level", rung = "durable_module" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "escort_failure_checks_requested_deaths_and_distance", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "movement_conditions_read_the_source_and_compare_the_authored_point_first", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "source_flags_match_any_bit_and_reactions_follow_the_viewer", rung = "unit" },
@@ -118,37 +124,7 @@ symbol = "menu"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 QuestHandler.cpp WorldSession::HandleQuestgiverHelloOpcode, Player.cpp Player::SendPreparedGossip and Player::SendPreparedQuest."
 
 [[known_gaps]]
-description = "Gossip option kind 2 (quest giver) is dropped on import. vmangos uses its condition to suppress the quest list on a gossip hello, while the Module prepares quests independently."
-path = "importer/src/world_import_gossip.rs"
-symbol = "options"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::PrepareGossipMenu."
-
-[[known_gaps]]
-description = "Gossip option kind 7 (spirit guide) stays unavailable. Selecting it in vmangos prepares and sends the guide's menu again."
-path = "module/src/native/gossip.rs"
-symbol = "select"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
-
-[[known_gaps]]
-description = "Gossip option kind 12 (battlemaster) is locked by the importer, so selecting a source option cannot open the battleground list."
-path = "importer/src/world_import_gossip.rs"
-symbol = "options"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
-
-[[known_gaps]]
-description = "Gossip option kind 13 (auctioneer) has no selection path to open the Auction House."
-path = "module/src/native/gossip.rs"
-symbol = "select"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
-
-[[known_gaps]]
-description = "Gossip option kind 14 (stable master) has no selection path to open the Pet Stable."
-path = "module/src/native/gossip.rs"
-symbol = "select"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."
-
-[[known_gaps]]
-description = "Gossip option kind 15 (armorer) has no selection path to open the configured vendor list."
+description = "Ordinary armorer rows (kind 15) are hidden as in Player::PrepareGossipMenu. A special script that creates a selectable armorer line still lacks the corresponding vendor action."
 path = "module/src/native/gossip.rs"
 symbol = "select"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 src/game/Objects/Player.cpp Player::OnGossipSelect. See Compatibility Manifest gossip.option-action in conformance/vmangos-port-census/gossip.md for the aggregate."

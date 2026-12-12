@@ -55,6 +55,23 @@ pub(super) fn browse(
     )?)
 }
 
+pub(super) fn hello(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    npc: u64,
+) -> Result<(), String> {
+    super::actor(ctx, guid)?;
+    let Some(house) = auctions::auction_house_for_interaction(ctx, guid, npc) else {
+        return Ok(());
+    };
+    let packet = ServerOpcodeMessage::MSG_AUCTION_HELLO(Box::new(MSG_AUCTION_HELLO_Server {
+        auctioneer: Guid::new(npc),
+        auction_house: AuctionHouse::try_from(house.id).map_err(|cause| cause.to_string())?,
+    }));
+    super::send(ctx, connection, packet, false)
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -64,17 +81,7 @@ pub(super) fn receive(
     use ClientOpcodeMessage as C;
     let packet = match message {
         C::MSG_AUCTION_HELLO(request) => {
-            super::actor(ctx, guid)?;
-            let Some(house) =
-                auctions::auction_house_for_interaction(ctx, guid, request.auctioneer.guid())
-            else {
-                return Ok(());
-            };
-            ServerOpcodeMessage::MSG_AUCTION_HELLO(Box::new(MSG_AUCTION_HELLO_Server {
-                auctioneer: request.auctioneer,
-                auction_house: AuctionHouse::try_from(house.id)
-                    .map_err(|cause| cause.to_string())?,
-            }))
+            return Ok(hello(ctx, connection, guid, request.auctioneer.guid())?);
         }
         C::CMSG_AUCTION_LIST_OWNER_ITEMS(request) => {
             if forwards(ctx, guid)? {
