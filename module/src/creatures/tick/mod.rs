@@ -169,6 +169,9 @@ fn creature_pass(ctx: &ReducerContext, schedule: CreatureMoveSchedule) {
         Some(tick) => TickCadence::of_cycle(tick / u64::from(slice.count), period_micros),
         None => TickCadence::for_interval(now_micros, interval_micros),
     };
+    if slice.index == 0 && cadence.proximity() {
+        crate::map_event::tick(ctx, |instance| scope.covers(instance));
+    }
     let tick = crate::creatures::cycle::TickContext {
         now_micros: now_micros as u64,
         now_ms: (now_micros / 1000) as u32,
