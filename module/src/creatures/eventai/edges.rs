@@ -92,6 +92,14 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
         return;
     }
     reset_creature_lifecycle(ctx, payload.guid);
+    // Creature::LoadFromDB sets the initial state. OnSpawn scripts may change it.
+    if let Some(spawn) = ctx.db.game_creature_spawn().guid().find(payload.guid) {
+        if spawn.spawn_flags & lyracore_shared::constants::creature_spawn_flags::ACTIVE != 0 {
+            let mut state = super::mobility::initial_state(payload.guid, spawn.life_seq);
+            state.active_object = true;
+            ctx.db.game_creature_ai_state().insert(state);
+        }
+    }
     evaluate_edge(
         ctx,
         EventKind::OnSpawn,
