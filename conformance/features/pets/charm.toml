@@ -61,7 +61,7 @@ symbol = "act"
 evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/AI/PlayerAI.cpp PlayerControlledAI::UpdateAI."
 
 [[known_gaps]]
-description = "A Character charmer is not sent its charmed Character's owner-only fields and Aura list, and its CMSG_REQUEST_PET_INFO bar for that Character shows the charm's first command and reaction, not the current ones. vmangos sends the owner-only VALUES when the charm lands."
+description = "A Character charmer is not sent its charmed Character's owner-only fields and Aura list. vmangos sends the owner-only VALUES when the charm lands."
 path = "module/src/native/pet.rs"
 symbol = "charm_bar"
 evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp Aura::HandleModCharm calls BuildValuesUpdateBlockForPlayerWithFlags with UF_FLAG_OWNER_ONLY."
@@ -95,12 +95,6 @@ description = "A possessed creature whose fear ends goes back to its possessor a
 path = "module/src/spell/charm/mod.rs"
 symbol = "control_auras_changed"
 evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::IsMovedByPlayer; https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleMovementOpcodes."
-
-[[known_gaps]]
-description = "Eyes of the Beast measures the pet's distance from its Character centre to centre. vmangos IsWithinDistInMap subtracts both bounding radii, so it keeps a pet up to their sum beyond the grid activation distance."
-path = "module/src/spell/charm/mod.rs"
-symbol = "mover_returned"
-evidence = "Source reading, not measured. https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp WorldSession::HandleSetActiveMoverOpcode; https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.h WorldObject::IsWithinDistInMap with SizeFactor::BoundingRadius."
 
 [[known_gaps]]
 description = "A charm channel sends no SMSG_SPELL_UPDATE_CHAIN_TARGETS."

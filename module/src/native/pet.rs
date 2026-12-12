@@ -396,13 +396,14 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Packet {
 
 /// Sends the bar of the unit a Character just charmed or possessed; a Character offers no spell.
 pub(super) fn charm_bar(ctx: &ReducerContext, charm: &Charm, unit: &crate::WorldEntity) {
-    use crate::creatures::pet::{CMD_FOLLOW, CMD_STAY, REACT_DEFENSIVE, REACT_PASSIVE};
+    use crate::creatures::pet::{pet_command_state, CMD_FOLLOW, CMD_STAY};
     let bar = if unit.is_player() {
         let possessed = charm.moves_the_unit();
-        let (command, react) = if possessed {
-            (CMD_STAY, REACT_PASSIVE)
+        let (command, react, _) = pet_command_state(ctx, charm.charmer_guid);
+        let command = if command == CMD_STAY {
+            CMD_STAY
         } else {
-            (CMD_FOLLOW, REACT_DEFENSIVE)
+            CMD_FOLLOW
         };
         let (opcode, body) = codec::build_pet_spells(&codec::PetSpellsView {
             pet_guid: unit.guid,
