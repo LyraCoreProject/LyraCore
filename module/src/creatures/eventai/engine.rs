@@ -147,6 +147,7 @@ pub(crate) trait EventAiWorld {
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32);
     fn eventai_add_aura(&mut self, guid: u64, aura: super::ScriptAura) -> bool;
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
+    fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool;
     fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool;
     fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool;
     fn eventai_throw_ai_event(
@@ -689,6 +690,9 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
+        CreatureInstruction::SendNearbyEvent(send) => {
+            action_outcome(world.eventai_send_nearby(context.creature_guid, *send))
+        }
         CreatureInstruction::RespawnCreature(respawn) => {
             if world.eventai_respawn(
                 context.creature_guid,
@@ -1180,6 +1184,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetRangedPosture(_)
         | CreatureInstruction::SetLethalDamageFloor(_)
         | CreatureInstruction::ForceDeath
+        | CreatureInstruction::SendNearbyEvent(_)
         | CreatureInstruction::RespawnCreature(_)
         | CreatureInstruction::ForceDespawn(_)
         | CreatureInstruction::SetStandState(_)
@@ -2084,6 +2089,30 @@ impl EventAiWorld for DatabaseWorld<'_> {
         true
     }
 
+    fn eventai_send_nearby(&mut self, source: u64, send: super::NearbyEvent) -> bool {
+        let Some(actor) = self.ctx.db.game_world_entity().guid().find(source) else {
+            return false;
+        };
+        let Some(receiver) = super::relay::creatures_in_range(
+            self.ctx,
+            actor.map_id,
+            actor.instance_id,
+            crate::world::position(self.ctx, &actor),
+            send.search,
+        )
+        .into_iter()
+        .next() else {
+            return false;
+        };
+        super::edges::send_script_event(
+            self.ctx,
+            receiver,
+            send.event.id,
+            send.event.data,
+            Some(source),
+        );
+        true
+    }
     fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool {
         let Some(actor) = self.ctx.db.game_world_entity().guid().find(source) else {
             return false;

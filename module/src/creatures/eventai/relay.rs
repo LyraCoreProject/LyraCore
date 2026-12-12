@@ -457,6 +457,7 @@ pub enum RelayInstruction {
     AddAura(super::ScriptAura),
     TerminateCondition(super::model::TerminateCondition),
     CreateItem(ScriptItem),
+    SendScriptEvent(super::model::ScriptEventCondition),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1557,6 +1558,12 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["respawn-creature", even_alive] => {
             Ok(RelayInstruction::RespawnCreature(parse_bool(even_alive)?))
         }
+        ["send-script-event", id, data] => Ok(RelayInstruction::SendScriptEvent(
+            super::model::ScriptEventCondition {
+                id: parse_u32(id)?,
+                data: parse_u32(data)?,
+            },
+        )),
         ["combat-stop"] => Ok(RelayInstruction::CombatStop),
         ["assist-unit"] => Ok(RelayInstruction::AssistUnit),
         ["add-threat"] => Ok(RelayInstruction::AddThreat),
@@ -2367,6 +2374,21 @@ fn apply_leaf_for_pair(
                 .then_some(())
                 .ok_or_else(|| format!("cannot set spell list {list} for creature {guid}"))
         }
+        RelayInstruction::SendScriptEvent(event) => {
+            let unit = live_unit_in_run(ctx, run, guid)?;
+            if unit.is_player() {
+                return Err("script events need a creature".into());
+            }
+            let invoker = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target_guid)
+                .filter(|u| u.map_id == run.map_id && u.instance_id == run.instance_id)
+                .map(|u| u.guid);
+            super::edges::send_script_event(ctx, guid, event.id, event.data, invoker);
+            Ok(())
+        }
         RelayInstruction::CombatStop => {
             let unit = live_unit_in_run(ctx, run, guid)?;
             crate::combat::engage::script_combat_stop(ctx, &unit);
@@ -3164,10 +3186,20 @@ fn nearby_creatures(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby) -
     let Ok(center) = search_center(ctx, run) else {
         return Vec::new();
     };
+    creatures_in_range(ctx, run.map_id, run.instance_id, center, nearby)
+}
+
+pub(super) fn creatures_in_range(
+    ctx: &ReducerContext,
+    map: u32,
+    instance: u64,
+    center: crate::world::Position,
+    nearby: RelayNearby,
+) -> Vec<u64> {
     let radius = nearby.radius_yd as f32;
     let radius_sq = radius * radius;
     nearest_first(
-        crate::helpers::entities_near(ctx, run.map_id, run.instance_id, center.x, center.y, radius)
+        crate::helpers::entities_near(ctx, map, instance, center.x, center.y, radius)
             .into_iter()
             .filter(|candidate| candidate.entry == nearby.entry && !candidate.dead)
             .map(|candidate| {

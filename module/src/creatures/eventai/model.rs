@@ -235,6 +235,12 @@ pub enum EventCondition {
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NearbyEvent {
+    pub search: super::relay::RelayNearby,
+    pub event: ScriptEventCondition,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScriptEventCondition {
     pub id: u32,
     pub data: u32,
@@ -874,6 +880,7 @@ pub enum CreatureInstruction {
     AddAura(ScriptAura),
     TerminateCondition(TerminateCondition),
     CreateItem(CreateItemInstruction),
+    SendNearbyEvent(NearbyEvent),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
