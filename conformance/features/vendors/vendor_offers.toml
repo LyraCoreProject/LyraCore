@@ -10,6 +10,8 @@ scenarios = ["vendor_offers"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/buy_in_slot.rs", function = "vendor_visibility_checks_race_pickup_class_and_vendor_rank", rung = "durable_module" },
+    { path = "module/tests/conformance/buy_in_slot.rs", function = "vendor_lists_only_the_first_128_visible_offers_before_reading_stock", rung = "durable_module" },
     { path = "importer/src/world_import_items_tests.rs", function = "vendor_stock_import_retains_direct_and_shared_restock_policies", rung = "unit" },
     { path = "module/tests/conditions.rs", function = "a_vendor_offer_is_sold_only_to_a_character_its_condition_holds_for", rung = "durable_module" },
 ]
@@ -21,15 +23,3 @@ symbol = "ObjectMgr::LoadVendors"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "A vendor lists offers hidden by vmangos for the wrong race, the wrong class on a bind-on-pickup item, or insufficient rank with the vendor when the item specifies no reputation faction."
-path = "module/src/items/economy.rs"
-symbol = "vendor_offers"
-evidence = "Source comparison at 867dc2487, vendor_offers filters conditions and missing templates. vmangos d9173eca Player.cpp 18316 IsVendorItemVisible. vendor_offers condition_list does not exercise these filters."
-
-[[known_gaps]]
-description = "For a vendor with 129 visible offers, LyraCore can send all 129. vmangos stops at 128."
-path = "module/src/native/economy.rs"
-symbol = "vendor"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. vendor collects the full vendor_offers result and crates/lyracore-protocol/src/codec/npc.rs 182-184 build_list_inventory_raw caps it at 255. ItemHandler.cpp 747-777 WorldSession::SendListInventory stops at MAX_VENDOR_ITEMS, defined in CreatureDefines.h 624. This is a constructed boundary, not a measured vendor population."

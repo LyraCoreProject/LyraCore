@@ -10,6 +10,11 @@ scenarios = ["vendor_transactions"]
 prerequisites = []
 
 [[tests]]
+path = "module/tests/conformance/buy_in_slot.rs"
+function = "vendor_visibility_checks_race_pickup_class_and_vendor_rank"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/starting_inventory.rs"
 function = "starting_items_fill_the_backpack_including_the_hearthstone"
 rung = "durable_module"
@@ -165,13 +170,7 @@ symbol = "receive"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L447-L459 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L618-L630"
 
 [[known_gaps]]
-description = "An ordinary Character can buy an otherwise eligible carried item excluded by race or a bind-on-pickup item excluded by class. vmangos refuses the purchase with BUY_ERR_CANT_FIND_ITEM."
+description = "The purchase reply uses the visible slot from before the sale. If buying an item reveals an earlier offer that requires carrying that item, vmangos counts the newly visible offer and reports the next slot."
 path = "module/src/items/economy.rs"
 symbol = "apply_buy_item_to"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 458-511 select by entry from condition-filtered vendor_offers and check reputation, honor, cost and storage. Player.cpp 18403-18407 Player::BuyItemFromVendor calls IsVendorItemVisible at 18316-18330 before stock checks."
-
-[[known_gaps]]
-description = "For an offer requiring a reputation rank without an explicit faction, an ordinary buyer below the vendor's rank requirement receives ReputationRequire. vmangos returns BUY_ERR_CANT_FIND_ITEM first."
-path = "module/src/items/economy.rs"
-symbol = "apply_buy_item_to"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 469-484 resolve the vendor faction and return Reputation, mapped by native/economy.rs buy_result. Player.cpp 18332-18335 Player::IsVendorItemVisible filters this offer in BuyItemFromVendor at 18403-18407 before its separate rank check."
+evidence = "At cf8b8cd7 the offer index is selected before the inventory plan commits. vmangos d9173eca src/game/Objects/Player.cpp:18466-18512 stores the item before recounting visible offers for SMSG_BUY_ITEM."
