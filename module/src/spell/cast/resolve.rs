@@ -1222,6 +1222,14 @@ fn run_spell_effects(
     let (level, dest) = (request.level, request.dest);
     let (hdr, effects) = (&spell.header, spell.effects.as_slice());
     let mut landed = Vec::new();
+    if hdr.channelled() {
+        crate::spell::record_channel_origin(
+            ctx,
+            caster_guid,
+            hdr.spell_id,
+            origin.is_triggered() || matches!(origin, CastOrigin::Direct(CastPhase::Trigger)),
+        );
+    }
     let triggered = origin.hits_as_triggered(hdr);
     let mut unit_logs = UnitLogs::default();
     let mut created_items = Vec::new();

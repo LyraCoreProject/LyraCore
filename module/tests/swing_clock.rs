@@ -286,6 +286,29 @@ fn auto_shot_between_two_melee_swings_keeps_the_main_hand_swing_clock() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cancel_cast_stops_only_the_matching_auto_repeat_and_never_a_melee_swing() {
+    let fight = Fight::start("cancel-cast-repeat");
+    fight.equip_wand(3_000);
+    let cancel = |spell: u32| {
+        fight
+            .connection
+            .borrow_mut()
+            .call("native_world_receive", json!([0x012F, spell.to_le_bytes()]))
+            .unwrap();
+    };
+    fight.shoot(fight.far);
+    assert_eq!(fight.attack_target(fight.warrior), Some(fight.far));
+    cancel(SHOOT + 1);
+    assert_eq!(fight.attack_target(fight.warrior), Some(fight.far));
+    cancel(SHOOT);
+    assert_eq!(fight.attack_target(fight.warrior), None);
+    fight.attack(fight.near[0]);
+    cancel(0);
+    assert_eq!(fight.attack_target(fight.warrior), Some(fight.near[0]));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn recasting_auto_shot_keeps_the_ranged_swing_clock() {
     let fight = Fight::start("swing-clock-auto-shot");
     fight.equip_wand(3_000);

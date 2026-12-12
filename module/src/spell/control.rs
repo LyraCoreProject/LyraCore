@@ -23,7 +23,40 @@ pub struct ChannelDelay {
     pub delays: u8,
 }
 
-crate::outside_table_catalog!(game_channel_delay);
+/// Only the current channel needs its origin after the cast has resolved. The same
+/// spell can be cast directly or triggered (e.g. a ritual owner and a helper).
+#[table(accessor = game_triggered_channel)]
+pub struct TriggeredChannel {
+    #[primary_key]
+    caster_guid: u64,
+    spell_id: u32,
+}
+
+crate::outside_table_catalog!(game_channel_delay, game_triggered_channel);
+
+pub(crate) fn record_channel_origin(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell_id: u32,
+    triggered: bool,
+) {
+    let channels = ctx.db.game_triggered_channel();
+    channels.caster_guid().delete(caster_guid);
+    if triggered {
+        channels.insert(TriggeredChannel {
+            caster_guid,
+            spell_id,
+        });
+    }
+}
+
+pub(super) fn triggered_channel(ctx: &ReducerContext, caster_guid: u64) -> Option<u32> {
+    ctx.db
+        .game_triggered_channel()
+        .caster_guid()
+        .find(caster_guid)
+        .map(|row| row.spell_id)
+}
 
 fn has_control_mechanic(ctx: &ReducerContext, unit_guid: u64, mechanic: i32) -> bool {
     auras_on(ctx, unit_guid).any(|a| a.eff_kind == A_CONTROL && a.eff_p0 == mechanic)
@@ -1436,6 +1469,10 @@ pub(crate) fn break_channel(ctx: &ReducerContext, caster_guid: u64) -> bool {
         .game_channel_delay()
         .caster_guid()
         .delete(caster_guid);
+    ctx.db
+        .game_triggered_channel()
+        .caster_guid()
+        .delete(caster_guid);
     let mut broke_channel = false;
     for spell_id in spell_ids {
         broke_channel |= end_channel(ctx, caster_guid, spell_id);
@@ -1479,6 +1516,12 @@ pub(super) fn close_channel(ctx: &ReducerContext, caster_guid: u64, spell_id: u3
         .game_channel_delay()
         .caster_guid()
         .delete(caster_guid);
+    if triggered_channel(ctx, caster_guid) == Some(spell_id) {
+        ctx.db
+            .game_triggered_channel()
+            .caster_guid()
+            .delete(caster_guid);
+    }
     super::tables::shed_auras_of_ending_channel(ctx, auras);
     for area in &areas {
         super::ground_area::end(ctx, area);

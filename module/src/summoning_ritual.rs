@@ -211,6 +211,13 @@ fn join(ctx: &ReducerContext, ritual: &SummoningRitual, character_guid: u64, cha
     let duration_ms = spell_duration_micros(ctx, channel_spell).map_or(u32::MAX, |us| {
         (us / 1_000).clamp(0, i64::from(u32::MAX)) as u32
     });
+    // GameObject::AddUniqueUse triggers the helper's visual, even when it uses the owner's spell.
+    crate::spell::record_channel_origin(
+        ctx,
+        character_guid,
+        channel_spell,
+        character_guid != ritual.owner_guid,
+    );
     crate::native::aura::channel_started(ctx, character_guid, channel_spell, duration_ms);
 }
 

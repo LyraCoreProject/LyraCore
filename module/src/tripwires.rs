@@ -233,6 +233,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_school_lockout",
                 "game_self_resurrect_option",
                 "game_spell_cd",
+                "game_triggered_channel",
             ],
             "transient spell state removed, consumed, or made inert by its deadline",
         ),

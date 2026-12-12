@@ -1200,7 +1200,8 @@ pub fn gw_cancel_cast(
     require_operator(ctx)?;
     let actor_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
     let caster = actor(ctx, actor_guid)?;
-    Ok(crate::spell::do_cancel_cast(ctx, caster)?)
+    crate::spell::do_cancel_cast(ctx, caster.guid, 0);
+    Ok(())
 }
 
 #[reducer]

@@ -5,13 +5,16 @@ use std::time::{Duration, Instant};
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_TRIGGER, CAST_FLAG_CHANNELED, T_SELF,
+    A_MOD_HEALTH_REGEN_PCT, A_PERIODIC_TRIGGER, CAST_FLAG_CHANNELED, E_TRIGGER, T_SELF,
 };
 use serde_json::json;
 use support::{actor, number, NativePacket, ReducerConnection, Standalone, WorldSessionObserver};
 
 const CHARACTER: u64 = 1;
 const CHANNEL: u32 = 5_143_501;
+const CANCEL_CAST: u32 = 0x012F;
+const CANCEL_CHANNEL: u32 = 0x013B;
+const OTHER: u32 = CHANNEL + 1;
 const CHANNEL_MS: u32 = 3_000;
 const MSG_CHANNEL_UPDATE: u16 = 0x013A;
 const SMSG_SPELL_FAILED_OTHER: u16 = 0x02A6;
@@ -257,6 +260,126 @@ fn assert_cancelled(staged: &mut Staged) {
         [spell_failed_other()],
         "the Character beside the caster sees the channel fail"
     );
+}
+
+fn cancel(staged: &mut Staged, opcode: u32, spell: u32) {
+    staged
+        .caster
+        .call("native_world_receive", json!([opcode, spell.to_le_bytes()]))
+        .unwrap();
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cancel_cast_matches_the_channel_by_spell_id() {
+    let mut staged = stage("cancel-cast-channel-id", Aim::Caster);
+    cancel(&mut staged, CANCEL_CAST, OTHER);
+    assert!(channelling(&staged.shard));
+    cancel(&mut staged, CANCEL_CAST, CHANNEL);
+    assert!(!channelling(&staged.shard));
+    assert_cancelled(&mut staged);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn channel_cancel_ignores_the_id_and_leaves_a_cast_and_queued_strike_alone() {
+    let mut staged = stage("cancel-channel-slots", Aim::Caster);
+    cancel(&mut staged, CANCEL_CHANNEL, OTHER);
+    assert!(!channelling(&staged.shard));
+    assert_cancelled(&mut staged);
+
+    staged.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &OTHER),
+            ("name", &"Timed cast"),
+            ("cast_time_ms", &10_000),
+            ("duration_ms", &CHANNEL_MS),
+            ("gcd_ms", &0),
+        ],
+    );
+    staged.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(OTHER, 0)),
+            ("spell_id", &OTHER),
+            ("kind", &A_MOD_HEALTH_REGEN_PCT),
+            ("target", &T_SELF),
+        ],
+    );
+    staged
+        .shard
+        .assert_call("debug_begin_cast", &["1", &OTHER.to_string(), "1"]);
+    staged
+        .shard
+        .assert_sql("UPDATE game_world_entity SET next_swing_spell = 78 WHERE guid = 1");
+    let pending = |shard: &Standalone| {
+        shard
+            .query_rows("SELECT spell_id FROM game_pending_cast WHERE caster_guid = 1")
+            .len()
+    };
+    let queued = |shard: &Standalone| {
+        number::<u32>(
+            &shard.query_rows("SELECT next_swing_spell FROM game_world_entity WHERE guid = 1")[0],
+            "next_swing_spell",
+        )
+    };
+    assert_eq!(pending(&staged.shard), 1);
+    cancel(&mut staged, CANCEL_CHANNEL, OTHER);
+    assert_eq!(pending(&staged.shard), 1);
+    assert_eq!(queued(&staged.shard), 78);
+    cancel(&mut staged, CANCEL_CAST, CHANNEL);
+    assert_eq!(pending(&staged.shard), 1);
+    assert_eq!(queued(&staged.shard), 0);
+    cancel(&mut staged, CANCEL_CAST, OTHER);
+    assert_eq!(pending(&staged.shard), 0);
+
+    staged
+        .shard
+        .assert_call("debug_begin_cast", &["1", &OTHER.to_string(), "1"]);
+    assert_eq!(pending(&staged.shard), 1);
+    cancel(&mut staged, CANCEL_CAST, 0);
+    assert_eq!(pending(&staged.shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn channel_cancel_preserves_a_triggered_channel_until_a_direct_recast() {
+    let mut staged = stage("cancel-triggered-channel", Aim::Caster);
+    cancel(&mut staged, CANCEL_CHANNEL, CHANNEL);
+    assert!(!channelling(&staged.shard));
+    staged.shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &OTHER),
+            ("name", &"Trigger channel"),
+            ("gcd_ms", &0),
+        ],
+    );
+    staged.shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(OTHER, 0)),
+            ("spell_id", &OTHER),
+            ("kind", &E_TRIGGER),
+            ("target", &T_SELF),
+            ("trigger_spell", &CHANNEL),
+        ],
+    );
+    staged
+        .shard
+        .assert_call("debug_force_cast", &["1", &OTHER.to_string()]);
+    assert!(channelling(&staged.shard));
+    cancel(&mut staged, CANCEL_CHANNEL, CHANNEL);
+    assert!(channelling(&staged.shard));
+    cancel(&mut staged, CANCEL_CAST, CHANNEL);
+    assert!(!channelling(&staged.shard));
+    staged
+        .shard
+        .assert_call("debug_force_cast", &["1", &CHANNEL.to_string()]);
+    assert!(channelling(&staged.shard));
+    cancel(&mut staged, CANCEL_CHANNEL, CHANNEL);
+    assert!(!channelling(&staged.shard));
 }
 
 #[test]

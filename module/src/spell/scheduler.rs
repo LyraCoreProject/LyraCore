@@ -173,14 +173,46 @@ pub(crate) fn do_resurrect_response(
     Ok(())
 }
 
-pub(crate) fn do_cancel_cast(
-    ctx: &ReducerContext,
-    caster: crate::WorldEntity,
-) -> Result<(), crate::Refusal> {
-    interrupt_cast(ctx, caster.guid);
-    break_channel(ctx, caster.guid);
-    crate::combat::queued_strike::interrupt_of(ctx, caster.guid);
-    Ok(())
+pub(crate) fn cancel_repeat(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    use crate::game_melee_attack;
+
+    if ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(guid)
+        .is_some_and(|row| {
+            row.ranged_spell_id != 0 && (spell_id == 0 || row.ranged_spell_id == spell_id)
+        })
+    {
+        crate::MeleeAttack::end_auto_repeat(ctx, guid);
+    }
+}
+
+/// vmangos HandleCancelCastOpcode filters each non-melee slot by spell ID. The queued
+/// melee strike is independent of that filter, even when the named cast already ended.
+pub(crate) fn do_cancel_cast(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    let matches = |id| spell_id == 0 || spell_id == id;
+    if pending_cast(ctx, guid).is_some_and(|cast| matches(cast.spell_id)) {
+        interrupt_cast(ctx, guid);
+    }
+    cancel_repeat(ctx, guid, spell_id);
+    for id in super::control::channel_spell_ids(ctx, guid) {
+        if matches(id) {
+            super::control::end_channel(ctx, guid, id);
+        }
+    }
+    crate::combat::queued_strike::interrupt_of(ctx, guid);
+}
+
+/// vmangos HandleCancelChanneling ignores the packet ID and leaves triggered channels alone.
+pub(crate) fn do_cancel_channel(ctx: &ReducerContext, guid: u64) {
+    let triggered = super::control::triggered_channel(ctx, guid);
+    for id in super::control::channel_spell_ids(ctx, guid) {
+        if Some(id) != triggered {
+            super::control::end_channel(ctx, guid, id);
+        }
+    }
 }
 
 pub(crate) fn do_cancel_aura(
