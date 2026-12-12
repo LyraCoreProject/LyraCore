@@ -3015,7 +3015,9 @@ def check_party(host):
         assert command(0, name, result) in client.collect()
 
     client.send(0x7b)
-    assert (0x7c, b'') in client.collect()
+    disbanded = client.collect()
+    assert (0x7c, b'') in disbanded
+    assert values(disbanded, guid)[190] & 1 == 0
     assert (0x7c, b'') in peer.collect()
     invite('Missinggroupmember', 1)
     invite('Native', 1)
@@ -3047,8 +3049,16 @@ def check_party(host):
     invite()
     peer.collect()
     peer.send(0x72)
-    assert roster(peer.collect()) == (0, 0, {guid: ('Native', 1, 0)}, guid, (3, 0, 2, 0))
-    assert roster(client.collect()) == (0, 0, {peer_guid: ('Peer', 1, 0)}, guid, (3, 0, 2, 0))
+    accepted = peer.collect()
+    formed = client.collect()
+    assert roster(accepted) == (0, 0, {guid: ('Native', 1, 0)}, guid, (3, 0, 2, 0))
+    assert roster(formed) == (0, 0, {peer_guid: ('Peer', 1, 0)}, guid, (3, 0, 2, 0))
+    for member in (guid, peer_guid):
+        faction = host.rows(f'SELECT faction_template FROM game_world_entity WHERE guid = {member}')[0][0]
+        for packets in (accepted, formed):
+            fields = values(packets, member)
+            assert fields[190] & 1 == (member == guid)
+            assert fields[35] == faction
     invite('Peer', 4)
     peer.send(0x75, b'Native\0')
     assert command(2, 'Native', 6) in peer.collect()
@@ -3119,7 +3129,8 @@ def check_party(host):
     peer.send(0x27e, b'Native\0\x08')
     assert not any(op == 0x7d for op, _ in peer.collect() + client.collect())
     client.send(0x78, struct.pack('<Q', peer_guid))
-    for packets in (client.collect(), peer.collect()):
+    for member, packets in ((guid, client.collect()), (peer_guid, peer.collect())):
+        assert values(packets, member)[190] & 1 == (member == peer_guid)
         assert [op for op, _ in packets if op in (0x79, 0x7d)] == [0x79, 0x7d]
         assert (0x79, b'Peer\0') in packets
         assert roster(packets)[3] == peer_guid

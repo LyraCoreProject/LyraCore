@@ -170,12 +170,17 @@ pub fn sync_group_mirror(
     };
     match groups.group_id().find(group_id) {
         Some(mut g) => {
+            let old_leader = g.leader_guid;
             g.leader_guid = effective_leader;
             g.loot_method = loot_method_setting;
             g.loot_threshold = loot_threshold;
             g.master_looter_guid = master_looter_guid;
             g.group_type = kind.wire();
             groups.group_id().update(g);
+            if old_leader != effective_leader && membership_changed.is_empty() {
+                crate::native::visibility::refresh_player_flags(ctx, old_leader);
+                crate::native::visibility::refresh_player_flags(ctx, effective_leader);
+            }
         }
         None => {
             groups.insert(Group {

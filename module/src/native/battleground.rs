@@ -409,11 +409,13 @@ pub(crate) fn scoreboard(ctx: &ReducerContext, guid: u64) {
 pub(crate) fn roster(ctx: &ReducerContext, guid: u64, roster: &RosterPayload) {
     if let Some(owner) = super::world_session(ctx, guid) {
         super::party::send_roster(ctx, owner.connection_id, guid, roster);
+        super::visibility::refresh_player_flags(ctx, guid);
     }
 }
 
 /// The Character left its Battleground Raid: it sees its own Group again, or none.
 pub(crate) fn roster_left(ctx: &ReducerContext, guid: u64) {
+    super::visibility::refresh_player_flags(ctx, guid);
     let Some(owner) = super::world_session(ctx, guid) else {
         return;
     };

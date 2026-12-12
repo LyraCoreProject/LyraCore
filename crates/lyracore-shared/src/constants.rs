@@ -30,6 +30,7 @@ pub mod unit_dynamic_flags {
 }
 
 pub mod player_flags {
+    pub const GROUP_LEADER: u32 = 0x0001;
     pub const AFK: u32 = 0x0002;
     pub const DND: u32 = 0x0004;
 
