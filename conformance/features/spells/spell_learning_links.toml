@@ -38,7 +38,13 @@ symbol = "plan"
 evidence = "Compatibility Manifest spellmeta.proc-mask; conformance/vmangos-port-census/spellmeta.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Not yet compared field by field with spell_learning_links; the implementer measures it with tier 1."
-path = "module/src/native/trainer.rs"
-symbol = "receive"
-evidence = "spell_learning_links steps linked_reward, higher_rank, already_known; vmangos d9173eca src/game/Handlers/NPCHandler.cpp:262 HandleTrainerBuySpellOpcode, src/game/Handlers/QuestHandler.cpp:239 HandleQuestgiverChooseRewardOpcode"
+description = "When a Hunter turns in Training the Beast, LyraCore announces Beast Training before its linked pet spells. vmangos announces the linked spells first."
+path = "module/src/spell/spellbook.rs"
+symbol = "learn_spell_with_dependents"
+evidence = "spell_learning_links step linked_reward and vmangos d9173eca Player::AddSpell and Player::LearnSpell (Player.cpp:3725-3783). The order fix is in parked PR #1668. https://github.com/LyraCoreProject/LyraCore/pull/1668"
+
+[[known_gaps]]
+description = "A Hunter starts with Beast Mastery at 1/1, so learning Feed Pet gives no Beast Mastery skill update. vmangos adds Beast Mastery at 60/60 in skill slot 12 for the level 12 Hunter."
+path = "crates/lyracore-protocol/src/codec/entity.rs"
+symbol = "class_static_skills"
+evidence = "spell_learning_links step linked_reward is missing PLAYER_SKILL_INFO fields 754 and 755 in saved Tier 1 run 48766479094 on the parked learning fix. vmangos d9173eca Player::UpdateSpellTrainedSkills (Player.cpp:5770). https://github.com/LyraCoreProject/LyraCore/actions/runs/48766479094"

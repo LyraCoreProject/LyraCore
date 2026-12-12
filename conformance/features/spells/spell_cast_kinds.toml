@@ -208,10 +208,10 @@ symbol = "begin_loaded_cast"
 evidence = "Source reading, not measured; the World Source count is a spell_template query at 464179081673cfd240f7ffe7f0daf96bca0b5a70. At d9173eca, Spell.cpp Spell::cast calls handle_immediate for a channeled spell, which sends SMSG_SPELL_GO and then SendChannelStart. LyraCore: begin_loaded_cast schedules a completed_channel cast and inserts a Start row with cast_time_ms set to the duration; launch_cast sends the GO at completion."
 
 [[known_gaps]]
-description = "A Triggered Cast that is not a periodic trigger's tick, such as a Proc or a spell another spell triggers, always sends SMSG_SPELL_START and SMSG_SPELL_GO. vmangos sends them for a triggered spell only when it has a spell visual, channels or travels. A periodic trigger's tick, a channel's or a Ground Area's, already follows that rule."
+description = "A resolving nonperiodic Triggered Cast, such as the Training the Beast reward cast, can send SMSG_SPELL_START and sends SMSG_SPELL_GO even without a visual, channel or travel time. vmangos skips START for triggered casts and sends GO only when one of those is present."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "sends_launch"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp:7705 Spell::IsNeedSendToClient returns true for a triggered spell only with SpellVisual, m_channeled or speed; SendSpellStart and SendSpellGo return early otherwise (Spell.cpp:4494, 4532)."
+evidence = "LyraCore CastOrigin::sends_launch and native::spell::launch_messages. vmangos d9173eca Spell.cpp:3487-3492 Spell::prepare and :7705-7709 Spell::IsNeedSendToClient. https://github.com/LyraCoreProject/LyraCore/pull/1668"
 
 [[known_gaps]]
 description = "A cast with an instant-kill or spawn effect sends its SMSG_SPELL_GO before its effects. vmangos sends that GO after the effects."
@@ -1423,3 +1423,9 @@ description = "When Corruption or Mind Flay puts the Character in combat, its UN
 path = "module/src/pvp.rs"
 symbol = "is_pvp_realm"
 evidence = "Tier 1 signature exact_field objects.0.values.field_46 at cast_time_periodic (spell_cast_kinds) and channel (spell_cast_channel). vmangos d9173eca src/mangosd/mangosd.conf.dist.in GameType = 1; wire-harness 050b2854 adapters/vmangos/setup.py keeps it."
+
+[[known_gaps]]
+description = "When a Character comes into view during Mind Flay, the caster's CREATE omits UNIT_FIELD_CHANNEL_OBJECT and UNIT_CHANNEL_SPELL. Incremental updates carry both fields."
+path = "module/src/native/view.rs"
+symbol = "entity"
+evidence = "Saved spell_cast_channel Tier 1 run 48766479094 failed client_view_consistency on fields 20, 21 and 144 with a matching packet baseline. The CREATE fix in parked PR #1686 clears the violations in run 48946900789. https://github.com/LyraCoreProject/LyraCore/pull/1686"
