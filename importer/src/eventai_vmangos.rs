@@ -1140,7 +1140,7 @@ impl Source {
                 "set-react-state:{}",
                 ["passive", "defensive", "aggressive"][a as usize]
             )),
-            61..=65 | 69 => {
+            61..=66 | 69 => {
                 let (instruction, callbacks) = self.map_event(c)?;
                 compiled.relays.extend(callbacks);
                 Ok(format!("{instruction}:{target}"))
@@ -1360,6 +1360,7 @@ impl Event {
             25 => format!("summoned-death:{a}"),
             27 => format!("missing-aura:{a}:{b}"),
             28 => format!("target-missing-aura:{a}:{b}"),
+            31 => format!("script-event:{a}:{b}"),
             33 => "target-rooted".into(),
             34 if a < lyracore_shared::eventai::TOTAL_AURAS => format!("hit-by-aura:{a}"),
             35 => "stealth-alert".into(),
@@ -1377,7 +1378,7 @@ impl Event {
             };
             match window {
                 Some((min, max)) if min <= max => format!("repeat:{min}:{max}"),
-                None if matches!(self.kind, 11 | 22) => "repeat-event".into(),
+                None if matches!(self.kind, 11 | 22 | 31) => "repeat-event".into(),
                 _ => return Err(unsupported()),
             }
         };
@@ -1875,6 +1876,18 @@ mod tests {
         );
         event.params[0] = 193;
         assert!(event.compile().is_err());
+    }
+
+    #[test]
+    fn script_event_filters_on_both_id_and_data_without_a_timer() {
+        let mut event = event([492201, 0, 0]);
+        event.kind = 31;
+        event.flags = 1;
+        event.params = [4400, 1, 0, 0];
+        assert_eq!(
+            event.compile().unwrap(),
+            ("script-event:4400:1".into(), "repeat-event".into())
+        );
     }
 
     #[test]

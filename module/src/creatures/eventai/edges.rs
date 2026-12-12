@@ -224,6 +224,32 @@ pub(crate) fn eventai_on_stealth_alert(
     );
 }
 
+pub(crate) fn eventai_on_script_event(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    event: u32,
+    data: u32,
+) {
+    let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
+        return;
+    };
+    if !runs_eventai(ctx, &creature) {
+        return;
+    }
+    // ScriptedEvent sends no invoker, including for additional targets.
+    let mut context = edge_context(
+        ctx,
+        EventKind::OnScriptEvent,
+        creature_guid,
+        None,
+        None,
+        (creature.target_guid != 0).then_some(creature.target_guid),
+        false,
+    );
+    context.script_event = Some((event, data));
+    super::evaluate_context(ctx, EventAiRequest::Edge(context));
+}
+
 pub(crate) fn eventai_on_receive_emote(
     ctx: &ReducerContext,
     creature_guid: u64,

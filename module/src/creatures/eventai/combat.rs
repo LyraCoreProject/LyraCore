@@ -252,6 +252,9 @@ pub(crate) fn condition<W: EventAiWorld>(
             })
             .filter(|is_player| !kill.character_only || *is_player)
             .map(|_| *context),
+        EventCondition::OnScriptEvent(id, data) => {
+            (context.script_event == Some((id, data))).then_some(*context)
+        }
         EventCondition::OnHitByAura(aura) => context
             .spell_id
             .filter(|id| aura == 0 || world.eventai_spell_has_aura(*id, aura))

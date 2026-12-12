@@ -505,6 +505,10 @@ fn parse_event(encoded: &str) -> Result<EventCondition, String> {
         ["target-health", min, max] => Ok(EventCondition::TargetHealth(percent(min, max)?)),
         ["target-casting"] => Ok(EventCondition::TargetCasting),
         ["target-rooted"] => Ok(EventCondition::TargetRooted),
+        ["script-event", id, data] => Ok(EventCondition::OnScriptEvent(
+            parse_u32(id)?,
+            parse_u32(data)?,
+        )),
         ["hit-by-aura", aura] => {
             let aura = parse_u32(aura)?;
             if aura >= lyracore_shared::eventai::TOTAL_AURAS {
@@ -1539,7 +1543,7 @@ mod tests {
 
     #[test]
     fn map_event_commands_keep_their_operand_order_and_target() {
-        for kind in [61, 62, 63, 64, 65, 69] {
+        for kind in [61, 62, 63, 64, 65, 66, 69] {
             let wire = format!("map-event:{kind}:590:1:2:1:5:6:7:8:opponent");
             let CreatureInstruction::MapEvent(event) = parse_instruction(&wire).unwrap() else {
                 panic!("expected map event");
@@ -1560,7 +1564,7 @@ mod tests {
                 }
             );
         }
-        assert!(parse_instruction("map-event:66:1:0:0:0:0:0:0:0:provided").is_err());
+        assert!(parse_instruction("map-event:66:1:0:3:0:0:0:0:0:provided").is_err());
         assert!(parse_instruction("map-event:65:1:0:0:3:0:0:0:0:provided").is_err());
         assert!(parse_instruction("map-event:64:1:0:2:0:0:0:0:0:provided").is_err());
     }
