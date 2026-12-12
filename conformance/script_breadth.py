@@ -3,7 +3,7 @@
 from collections import defaultdict
 from struct import pack, unpack
 
-from ai_breadth import event_commands, field, golden
+from ai_breadth import event_commands, field, fixture_entry, golden, opening_units
 
 
 KEY = 'db_script_commands'
@@ -258,10 +258,149 @@ def _facing_moves(connection, trace, quest, giver, initial_point, command):
             yield command, f'quest_start_scripts:{script}@{row}'
 
 
+def _opening_creature(trace, entry, position):
+    matches = [(guid, _field(unit, 'values')) for guid, unit in opening_units(trace)
+               if fixture_entry(guid, entry) and _field(unit, 'object_type') == 3
+               and _point(_field(_field(unit, 'movement'), 'position', {})) == position]
+    return matches[0] if len(matches) == 1 else (None, {})
+
+
+def _waypoint(db, trace, checkpoint, guid, entry):
+    rows = db.execute('''
+        SELECT position_x, position_y, position_z FROM creature_movement_template
+        WHERE entry = ? AND point = 1 AND path_id = 0
+    ''', (entry,)).fetchall()
+    if len(rows) != 1:
+        return
+    point = tuple(map(_wire_float, rows[0]))
+    for p in trace['packets']:
+        if (p['checkpoint'] == checkpoint and p['opcode'] == 221 and field(p, 'guid') == guid
+                and _point(field(p, 'destination') or {}) == point):
+            return p
+
+
+def _keeshan(db, trace):
+    guid, values = _opening_creature(trace, 349, (-8748, -2187, 140))
+    if not guid or not _accepted(trace, 219):
+        return
+    move = _waypoint(db, trace, 'accept', guid, 349)
+    for command, arg, row in db.execute('''
+        SELECT s.command, s.datalong, s.rowid FROM quest_start_scripts s
+        JOIN quest_template q ON q.StartScript = s.id
+        JOIN creature_questrelation r ON r.quest = q.entry
+        WHERE q.entry = 219 AND r.id = 349 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch = (SELECT max(patch) FROM quest_template WHERE entry = 219 AND patch <= 10)
+          AND s.condition_id = 0 AND s.target_type = 0 AND s.delay = 1 AND s.id = 219
+    '''):
+        if command == 20 and arg == 2 and move:
+            yield command, row_id('quest_start_scripts', 219, row)
+        if command == 22 and _field(values, 'field_35') == 12 and arg != 12 and any(
+            _field(u, 'guid') == guid and _field(_field(u, 'values', {}), 'field_35') == arg
+            for u in _updates(trace, 'accept')
+        ):
+            yield command, row_id('quest_start_scripts', 219, row)
+
+
+def _credit(db, trace):
+    guid, _ = _opening_creature(trace, 10668, (15702, 16600, 200))
+    if not guid:
+        return
+    packets = [(p['checkpoint'], p['opcode'], field(p, 'text_id'), field(p, 'entry'),
+                field(p, 'target'), field(p, 'count')) for p in trace['packets']
+               if p['opcode'] in (381, 409) and field(p, 'guid') == guid]
+    if packets != [('hello', 381, 3557, None, None, None),
+                   ('inspect', 381, 3558, None, None, None),
+                   ('inspect', 409, None, 4921, 10668, 1)]:
+        return
+    rows = db.execute('''
+        SELECT s.id, s.rowid FROM gossip_menu_option o
+        JOIN gossip_menu m ON m.entry = o.menu_id
+        JOIN gossip_menu n ON n.entry = o.action_menu_id
+        JOIN gossip_scripts s ON s.id = o.action_script_id
+        JOIN conditions c ON c.condition_entry = o.condition_id
+        WHERE o.action_menu_id = 2882 AND m.entry = 2881 AND m.text_id = 3557 AND n.text_id = 3558 AND o.id = 0
+          AND c.type = 9 AND c.value1 = 4921 AND s.command = 83 AND s.condition_id = 0
+    ''').fetchall()
+    if len(rows) == 1:
+        yield 83, row_id('gossip_scripts', *rows[0])
+
+
+def _projections(db, trace):
+    guid, _ = _opening_creature(trace, 5693, (1777, 59, -61.5))
+    if not guid or not _accepted(trace, 1476):
+        return
+    rows = db.execute('''
+        SELECT s.id, s.rowid, s.datalong, s.x, s.y, s.z, s.o
+        FROM quest_start_scripts s JOIN quest_template q ON q.StartScript = s.id
+        JOIN creature_questrelation r ON r.quest = q.entry
+        WHERE q.entry = 1476 AND r.id = 5693 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch = (SELECT max(patch) FROM quest_template WHERE entry = 1476 AND patch <= 10)
+          AND s.command = 10 AND s.target_type = 0 AND s.condition_id = 0 ORDER BY s.delay
+    ''').fetchall()
+    if [r[2] for r in rows] != [5691, 5692]:
+        return
+    creates = [u for u in _updates(trace, 'accept')
+               if _field(u, 'kind') in (2, 3) and _field(u, 'object_type') == 3]
+    if len(creates) != len(rows):
+        return
+    for unit, (_, _, entry, *position) in zip(creates, rows):
+        movement = _field(unit, 'movement', {})
+        values = _field(unit, 'values', {})
+        spawned = _field(unit, 'guid', 0)
+        if (not fixture_entry(spawned, entry) or _field(values, 'field_3') != entry
+                or _field(values, 'field_0') != spawned & 0xffffffff
+                or (*_point(_field(movement, 'position', {})), _field(movement, 'orientation'))
+                != tuple(map(_wire_float, position))):
+            return
+    for script, row, *_ in rows:
+        yield 10, row_id('quest_start_scripts', script, row)
+
+
+def _zamek(db, trace):
+    guid, _ = _opening_creature(trace, 4709, (-6218, -3910, -60.5))
+    if not guid or not any(p['checkpoint'] == 'reward' and p['opcode'] == 401
+                           and field(p, 'entry') == 1191 for p in trace['packets']):
+        return
+    move = _waypoint(db, trace, 'reward', guid, 4709)
+    run = any(p['checkpoint'] == 'reward' and p['opcode'] == 781
+              and field(p, 'guid') == guid for p in trace['packets'])
+    for command, script, row in db.execute('''
+        SELECT s.command, s.id, s.rowid FROM quest_end_scripts s
+        JOIN quest_template q ON q.CompleteScript = s.id
+        JOIN creature_involvedrelation r ON r.quest = q.entry
+        WHERE q.entry = 1191 AND r.id = 4709 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch = (SELECT max(patch) FROM quest_template WHERE entry = 1191 AND patch <= 10)
+          AND s.condition_id = 0 AND s.target_type = 0
+          AND ((s.command = 25 AND s.datalong = 1 AND s.delay = 0)
+            OR (s.command = 60 AND s.datalong = 2 AND s.dataint2 = 4709 AND s.delay = 1))
+    '''):
+        if (command == 25 and run) or (command == 60 and move):
+            yield command, row_id('quest_end_scripts', script, row)
+
+
 def quest_command_evidence(connection, trace):
     """Yield (command, row ID) pairs from these scenarios' Golden Traces."""
     header = trace['header']
-    if header['origin']['kind'] != 'golden':
+    if not golden(trace):
+        return
+    witness = {
+        'quest_keeshan': ('quest_progress', _keeshan),
+        'quest_dalin_projection': ('quest_progress', _projections),
+        'quest_zamek': ('quest_reward', _zamek),
+        'quest_creature_credit': ('quest_progress', _credit),
+    }.get(header['scenario'])
+    if witness:
+        behavior, observe = witness
+        if not header.get('character_guid') or header.get('behavior') != behavior:
+            return
+        rows = defaultdict(list)
+        for command, row in observe(connection, trace):
+            rows[command].append(row)
+        for command, matches in rows.items():
+            # The projection creates two distinct creatures in script order.
+            if len(matches) == (2 if command == 10 else 1):
+                for row in matches:
+                    yield command, row
         return
     if header['scenario'] == 'quest_demon_seed_hall':
         yield from _facing_moves(connection, trace, 924, 3521, (255.0, -3696.0, 26.4771), 3)
