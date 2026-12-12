@@ -80,6 +80,11 @@ pub struct Appearance {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CharCreateOutcome {
+    InvalidAppearance,
+    NoName,
+    TooShort,
+    TooLong,
+    MixedLanguages,
     ThreeConsecutive,
     Success,
     NameInUse,
@@ -90,6 +95,11 @@ pub enum CharCreateOutcome {
 pub fn build_char_create_response(outcome: CharCreateOutcome) -> SMSG_CHAR_CREATE {
     SMSG_CHAR_CREATE {
         result: match outcome {
+            CharCreateOutcome::InvalidAppearance => WorldResult::CharCreateFailed,
+            CharCreateOutcome::NoName => WorldResult::CharNameNoName,
+            CharCreateOutcome::TooShort => WorldResult::CharNameTooShort,
+            CharCreateOutcome::TooLong => WorldResult::CharNameTooLong,
+            CharCreateOutcome::MixedLanguages => WorldResult::CharNameMixedLanguages,
             CharCreateOutcome::ThreeConsecutive => WorldResult::CharNameThreeConsecutive,
             CharCreateOutcome::Success => WorldResult::CharCreateSuccess,
             CharCreateOutcome::NameInUse => WorldResult::CharCreateNameInUse,
