@@ -751,19 +751,14 @@ pub(crate) fn apply_delete(
 pub(crate) enum ReturnPlan {
     NotYours,
     NoCharacterSender,
-    AlreadyReturned,
     Return,
 }
-// The client hides Return on non-Character and returned Mail; refuse crafted packets too.
 pub(crate) fn plan_return(row: Option<&Mail>, caller_guid: u64) -> ReturnPlan {
     let Some(row) = row.filter(|m| m.recipient_guid == caller_guid) else {
         return ReturnPlan::NotYours;
     };
     if !matches!(row.sender(), MailSender::Character(guid) if guid != 0) {
         return ReturnPlan::NoCharacterSender;
-    }
-    if row.check_flags & CHECK_MASK_RETURNED != 0 {
-        return ReturnPlan::AlreadyReturned;
     }
     ReturnPlan::Return
 }
@@ -789,7 +784,6 @@ fn return_to_sender(
         ReturnPlan::NoCharacterSender => {
             return Err(lyracore_shared::mail::NO_SENDER_TO_RETURN_TO.into())
         }
-        ReturnPlan::AlreadyReturned => return Err(lyracore_shared::mail::ALREADY_RETURNED.into()),
         ReturnPlan::Return => {}
     }
     let row = row.expect("Return is only reachable with a row");
@@ -805,11 +799,13 @@ pub(crate) fn send_back(ctx: &ReducerContext, row: Mail, delay_secs: u32) {
     let back = ctx.db.game_mail().id().update(returned(row, arrives));
     deliver_or_route(ctx, &back);
 }
+fn can_return_automatically(mail: &Mail) -> bool {
+    mail.check_flags & CHECK_MASK_RETURNED == 0
+        && plan_return(Some(mail), mail.recipient_guid) == ReturnPlan::Return
+}
 // vmangos Player::DeleteFromDB returns only a Character's Mail that has an item and a price.
 fn returns_at_deletion(mail: &Mail) -> bool {
-    plan_return(Some(mail), mail.recipient_guid) == ReturnPlan::Return
-        && !mail.snapshot().is_empty()
-        && mail.cod > 0
+    can_return_automatically(mail) && !mail.snapshot().is_empty() && mail.cod > 0
 }
 /// Sends back a deleted Character's priced item Mail; call before `drop_character_letters`.
 pub(crate) fn return_before_deletion(ctx: &ReducerContext, character_guid: u64) {
@@ -832,8 +828,7 @@ pub(crate) fn return_before_deletion(ctx: &ReducerContext, character_guid: u64) 
 }
 // A bounce stands in for the send vmangos refuses; vmangos pays no deleted COD seller.
 pub(crate) fn bounces_from_deleted(mail: &Mail) -> bool {
-    plan_return(Some(mail), mail.recipient_guid) == ReturnPlan::Return
-        && mail.check_flags & CHECK_MASK_COD_PAYMENT == 0
+    can_return_automatically(mail) && mail.check_flags & CHECK_MASK_COD_PAYMENT == 0
 }
 pub(crate) fn delete_mail(ctx: &ReducerContext, mail_id: u64) {
     if let Some(row) = ctx.db.game_mail().id().find(mail_id) {
@@ -888,7 +883,10 @@ pub fn operator_delete_oldest_mail(
         if !valuable {
             delete_mail(ctx, mail.id);
             deleted += 1;
-        } else if include_valuables && apply_return(ctx, character_guid, mail.id).is_ok() {
+        } else if include_valuables
+            && can_return_automatically(&mail)
+            && apply_return(ctx, character_guid, mail.id).is_ok()
+        {
             returned += 1;
         }
     }
@@ -1042,12 +1040,19 @@ mod tests {
     }
 
     #[test]
-    fn a_returned_mail_cannot_be_returned_again() {
+    fn a_returned_item_can_be_returned_by_request_but_is_deleted_at_expiry() {
         let returned = Mail {
-            check_flags: lyracore_shared::mail::CHECK_MASK_RETURNED,
+            item_entry: 509_0001,
+            item_stack_count: 1,
+            check_flags: CHECK_MASK_RETURNED,
             ..row(7, MailSender::Character(9))
         };
-        assert_eq!(plan_return(Some(&returned), 7), ReturnPlan::AlreadyReturned);
+        assert_eq!(plan_return(Some(&returned), 7), ReturnPlan::Return);
+        assert!(!can_return_automatically(&returned));
+        assert_eq!(
+            crate::mail_timer::expiry_of(&returned),
+            crate::mail_timer::Expiry::Delete
+        );
         let with_body = Mail {
             check_flags: lyracore_shared::mail::CHECK_MASK_HAS_BODY,
             ..row(7, MailSender::Character(9))

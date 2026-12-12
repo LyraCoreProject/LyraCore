@@ -12,6 +12,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/mail_delivery.rs", function = "only_the_recipient_can_return_a_delivered_item_again", rung = "durable_module" },
+    { path = "module/src/mail.rs", function = "a_returned_item_can_be_returned_by_request_but_is_deleted_at_expiry", rung = "unit" },
     { path = "module/tests/item_state_transfers.rs", function = "a_conjured_item_cannot_be_mailed", rung = "durable_module" },
     { path = "module/tests/mail_attachment_slots.rs", function = "a_sender_short_of_postage_is_refused_for_money_before_its_attachment_is_checked", rung = "durable_module" },
     { path = "module/tests/client_strings.rs", function = "a_letter_of_257_bytes_carries_the_money_its_sender_attached", rung = "durable_module" },
@@ -81,12 +83,6 @@ description = "An item sent to another Character on the same Account arrives imm
 path = "module/src/mail.rs"
 symbol = "send"
 evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:404-417 HandleSendMailCallback. Mail/Mail.cpp:267-290 SendReturnToSender applies the Account check on returns."
-
-[[known_gaps]]
-description = "A second return request for already returned, delivered Character Mail fails and leaves the letter in place. vmangos accepts the request and sends it back again when the sender still exists. The client normally hides this action."
-path = "module/src/mail.rs"
-symbol = "plan_return"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L500-L547"
 
 [[known_gaps]]
 description = "A return request for delivered creature Mail fails and keeps the letter. vmangos removes the letter without forwarding it and replies MAIL_OK. The client normally hides this action."
