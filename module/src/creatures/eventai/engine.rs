@@ -469,29 +469,37 @@ fn evaluate_rule<W: EventAiWorld>(
         for (group, &end) in lists.ends.iter().enumerate() {
             if selected.is_none_or(|selected| selected == group) {
                 for index in start..end as usize {
-                    if let Some(&condition) = guards.get(index) {
-                        let target = context.invoker_guid.or(context.current_target_guid);
-                        if condition != 0
-                            && !world.eventai_condition_holds(
-                                context.creature_guid,
-                                target,
-                                condition,
-                            )
-                        {
-                            if lists.abort_on_failure.contains(&(index as u32)) {
-                                aborted = true;
-                                break;
-                            }
-                            continue;
-                        }
-                    }
+                    let condition = guards.get(index).copied().unwrap_or(0);
                     let instruction = &rule.instructions[index];
+                    if condition != 0
+                        && !matches!(
+                            instruction,
+                            CreatureInstruction::Cast(_) | CreatureInstruction::ForcedCast(_)
+                        )
+                        && !world.eventai_condition_holds(
+                            context.creature_guid,
+                            context.invoker_guid.or(context.current_target_guid),
+                            condition,
+                        )
+                    {
+                        if lists.abort_on_failure.contains(&(index as u32)) {
+                            aborted = true;
+                            break;
+                        }
+                        continue;
+                    }
                     let choice = if instruction_uses_linked_choice(instruction) {
                         u64::from(world.eventai_roll())
                     } else {
                         linked_choice
                     };
-                    let result = execute_instruction(world, &context, instruction, choice);
+                    let result = execute_guarded_instruction(
+                        world,
+                        &context,
+                        instruction,
+                        choice,
+                        condition,
+                    );
                     if result == ActionResult::Terminate
                         || (result != ActionResult::Applied
                             && lists.abort_on_failure.contains(&(index as u32)))
@@ -597,6 +605,16 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
     instruction: &CreatureInstruction,
     linked_choice: u64,
 ) -> ActionResult {
+    execute_guarded_instruction(world, context, instruction, linked_choice, 0)
+}
+
+fn execute_guarded_instruction<W: EventAiWorld>(
+    world: &mut W,
+    context: &EventContext,
+    instruction: &CreatureInstruction,
+    linked_choice: u64,
+    condition: u32,
+) -> ActionResult {
     let script_target = |target| {
         super::combat::unit_target(world, context, target, None, linked_choice)
             .or_else(|| (target == super::InstructionTarget::ProvidedTarget).then_some(0))
@@ -621,6 +639,15 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
             else {
                 return ActionResult::Refused;
             };
+            // Resolve once so a random selector cannot reroll between the check and cast.
+            if condition != 0 {
+                let super::SpellCastTarget::Unit(guid) = target else {
+                    return ActionResult::Refused;
+                };
+                if !world.eventai_condition_holds(context.creature_guid, Some(guid), condition) {
+                    return ActionResult::Refused;
+                }
+            }
             if cast.spell_id == 0 {
                 ActionResult::Refused
             } else {

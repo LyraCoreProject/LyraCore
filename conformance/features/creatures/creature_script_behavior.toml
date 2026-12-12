@@ -43,6 +43,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "a_charge_condition_checks_the_selected_enemy_instead_of_the_current_victim", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "direct_cast_guards_keep_their_selected_unit_and_abort_bit", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "object_removal_uses_the_final_source_and_rejects_a_player", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "script_event_delivery_keeps_swapped_receivers_and_zero_ids", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_threat_selector_and_signed_x_percentage", rung = "unit" },
@@ -172,7 +174,7 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command, 467 full-world in conformance/vmangos-port-census/creature-ai.md, less the 11 rules a model of the compiler keeps since emote 0 and every TempSummonType translate; the next manifest confirms it. vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "EventAI command predicates on retargeted or swapped commands and predicates unavailable to the shared evaluator still prevent translation."
+description = "EventAI command predicates on retargeted non-cast commands or swapped commands and predicates unavailable to the shared evaluator still prevent translation."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command-condition; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
