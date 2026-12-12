@@ -73,7 +73,9 @@ pub(crate) use model::{
     SummonInstruction, SummonLocation, TargetRangeCondition, ThrowAiEventInstruction, TimeWindow,
     TurnTo, WalkingMode,
 };
-pub(crate) use model::{PlaySoundInstruction, ScriptSound, SoundPlayback};
+pub(crate) use model::{
+    MapEventCommand, MapEventInstruction, PlaySoundInstruction, ScriptSound, SoundPlayback,
+};
 pub(crate) use presentation::{
     CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride, ScriptDisplay,
     ScriptDisplayAction,

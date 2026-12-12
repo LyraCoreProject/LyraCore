@@ -201,3 +201,35 @@ fn random_relay_selection_keeps_the_invocations_linked_random_state() {
     assert_eq!(starts[0].2, CREATURE);
     assert_eq!(starts[0].3 % 3, 1);
 }
+
+#[test]
+fn map_event_keeps_signed_edit_operands_and_an_absent_invoker() {
+    let command = MapEventCommand {
+        command: 69,
+        event_id: 590,
+        datalong2: 0,
+        datalong3: 0,
+        datalong4: 0,
+        success_condition: 0,
+        success_script: -1,
+        failure_condition: 0,
+        failure_script: 0,
+    };
+    let instruction = CreatureInstruction::MapEvent(MapEventInstruction {
+        command,
+        target: InstructionTarget::ProvidedTarget,
+    });
+    let mut world = Scenario::new(1_000_000)
+        .creature(
+            CREATURE,
+            Point {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            },
+        )
+        .entry(CREATURE, ENTRY)
+        .eventai_native_definition(definition(instruction));
+    fire(&mut world);
+    assert_eq!(world.eventai_map_events, [(CREATURE, 0, command)]);
+}

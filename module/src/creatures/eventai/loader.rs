@@ -171,6 +171,18 @@ fn validate_definition_dependencies(
                         crate::creatures::spell_list::validate_choices(ctx, choices)?;
                         continue;
                     }
+                    CreatureInstruction::MapEvent(event) => {
+                        for id in event.command.callbacks()? {
+                            if !current.is_some_and(|version| {
+                                super::relay::catalogue_contains(ctx, version, id)
+                            }) {
+                                return Err(format!(
+                                    "EventAI rule {rule_id} needs map event callback {id}"
+                                ));
+                            }
+                        }
+                        continue;
+                    }
                     CreatureInstruction::StartRelay(start) => start,
                     _ => continue,
                 };
@@ -665,6 +677,25 @@ pub(super) fn parse_script_display(
     })
 }
 
+pub(super) fn parse_map_event(fields: &[&str]) -> Result<super::MapEventCommand, String> {
+    let [command, a, b, c, d, w, x, y, z] = fields else {
+        return Err("expected a map event command and eight operands".into());
+    };
+    let event = super::MapEventCommand {
+        command: parse_u32(command)?,
+        event_id: parse_u32(a)?,
+        datalong2: parse_u32(b)?,
+        datalong3: parse_u32(c)?,
+        datalong4: parse_u32(d)?,
+        success_condition: parse_i32(w)?,
+        success_script: parse_i32(x)?,
+        failure_condition: parse_i32(y)?,
+        failure_script: parse_i32(z)?,
+    };
+    event.callbacks()?;
+    Ok(event)
+}
+
 #[allow(clippy::too_many_lines)]
 fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
     let fields: Vec<&str> = encoded.split(':').collect();
@@ -754,6 +785,12 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 target_must_be_casting: parse_bool(casting)?,
                 main_spell: parse_bool(main)?,
                 distance_after_start: parse_bool(distance)?,
+            }))
+        }
+        ["map-event", fields @ .., target] => {
+            Ok(CreatureInstruction::MapEvent(super::MapEventInstruction {
+                command: parse_map_event(fields)?,
+                target: parse_target(target)?,
             }))
         }
         ["play-sound", id, flags, target] => Ok(CreatureInstruction::PlaySound(
@@ -1498,6 +1535,34 @@ pub fn debug_verify_eventai_revision_fixture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn map_event_commands_keep_their_operand_order_and_target() {
+        for kind in [61, 62, 63, 64, 65, 69] {
+            let wire = format!("map-event:{kind}:590:1:2:1:5:6:7:8:opponent");
+            let CreatureInstruction::MapEvent(event) = parse_instruction(&wire).unwrap() else {
+                panic!("expected map event");
+            };
+            assert_eq!(event.target, InstructionTarget::CurrentOpponent);
+            assert_eq!(
+                event.command,
+                super::super::MapEventCommand {
+                    command: kind,
+                    event_id: 590,
+                    datalong2: 1,
+                    datalong3: 2,
+                    datalong4: 1,
+                    success_condition: 5,
+                    success_script: 6,
+                    failure_condition: 7,
+                    failure_script: 8,
+                }
+            );
+        }
+        assert!(parse_instruction("map-event:66:1:0:0:0:0:0:0:0:provided").is_err());
+        assert!(parse_instruction("map-event:65:1:0:0:3:0:0:0:0:provided").is_err());
+        assert!(parse_instruction("map-event:64:1:0:2:0:0:0:0:0:provided").is_err());
+    }
 
     #[test]
     fn dwarf_home_and_tomb_failure_are_distinct_on_map_230() {
