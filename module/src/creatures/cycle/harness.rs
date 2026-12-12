@@ -3744,7 +3744,7 @@ impl PetSink for Scenario {
         };
         if previous != Some(victim) {
             if let Some(autocast) = self.pet_autocasts.borrow_mut().get_mut(&pet) {
-                if autocast.due_micros == NEVER_DUE {
+                if autocast.due_micros > self.now_micros.get() {
                     autocast.due_micros = self.now_micros.get();
                 }
             }
@@ -7336,7 +7336,6 @@ const BLOOD_PACT: PetSpell = PetSpell {
     attack: false,
 };
 const SLICE_FIRING: u64 = crate::creatures::SLICED_TICK_MICROS as u64;
-const AUTOCAST_RETRY: u64 = 500_000;
 
 fn imp_fighting_the_wolf(spells: &[PetSpell]) -> Scenario {
     warlock_and_imp(p(0.0, 0.0, 10.0))
@@ -7450,39 +7449,34 @@ fn a_pet_whose_spells_all_need_a_victim_is_parked_until_it_takes_one() {
 }
 
 #[test]
-fn a_due_pet_with_a_buff_it_cannot_cast_is_not_read_again_for_500_ms() {
-    let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
-        .autocasting(IMP, &[BLOOD_PACT])
-        .carrying(IMP, BLOOD_PACT.spell_id);
-    run_sliced_firings(&mut w, 0..9);
-
-    assert!(w.autocasts_started().is_empty());
-    assert_eq!(
-        w.pet_bar_reads(),
-        [
-            SETTLED,
-            SETTLED + AUTOCAST_RETRY,
-            SETTLED + 2 * AUTOCAST_RETRY
-        ]
-    );
-}
-
-#[test]
-fn a_cooldown_that_ends_inside_the_500_ms_pulls_the_due_time_in() {
+fn a_blocked_buff_retries_at_the_next_firing_even_with_another_spell_on_cooldown() {
     let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
         .autocasting(IMP, &[TORMENT, BLOOD_PACT])
         .carrying(IMP, BLOOD_PACT.spell_id)
         .cooling_until(IMP, TORMENT, SETTLED + 250_000);
-    run_sliced_firings(&mut w, 0..7);
-
+    run_sliced_firings(&mut w, 0..1);
+    assert!(w.autocasts_started().is_empty());
+    w.auras.borrow_mut().remove(&(IMP, BLOOD_PACT.spell_id));
+    run_sliced_firings(&mut w, 1..2);
     assert_eq!(
-        w.pet_bar_reads(),
-        [
-            SETTLED,
-            SETTLED + 250_000,
-            SETTLED + 250_000 + AUTOCAST_RETRY
-        ],
-        "the pet is read when Torment comes off cooldown, not 500 ms after the first read"
+        w.autocasts_started(),
+        [(SETTLED + SLICE_FIRING, (IMP, BLOOD_PACT.spell_id, IMP))]
+    );
+}
+
+#[test]
+fn taking_a_victim_wakes_a_ready_attack_even_while_another_spell_cools_down() {
+    let mut w = warlock_and_imp(p(0.0, 0.0, 10.0))
+        .creature(WOLF, p(20.0, 0.0, 10.0))
+        .autocasting(IMP, &[FIREBOLT, BLOOD_PACT])
+        .cooling_until(IMP, BLOOD_PACT, SETTLED + 5_000_000);
+    run_sliced_firings(&mut w, 0..1);
+    assert_eq!(w.autocast_due(IMP), SETTLED + 5_000_000);
+    w.take_victim(IMP, WOLF);
+    run_sliced_firings(&mut w, 1..2);
+    assert_eq!(
+        w.autocasts_started(),
+        [(SETTLED + SLICE_FIRING, (IMP, FIREBOLT.spell_id, WOLF))]
     );
 }
 
@@ -7499,19 +7493,9 @@ fn a_dead_pet_a_helpless_pet_and_a_pet_whose_owner_is_between_maps_cast_nothing(
     let with_owner = |w: Scenario| w.player(HUNTER, p(0.0, 0.0, 10.0));
     let cases: [(&str, Twist, bool, u64); 5] = [
         ("free", |w| w, true, NOW + 2_000_000),
-        ("dead", |w| w.slain(IMP), false, NOW + AUTOCAST_RETRY),
-        (
-            "crowd controlled",
-            |w| w.crowd_controlled(IMP),
-            false,
-            NOW + AUTOCAST_RETRY,
-        ),
-        (
-            "feared",
-            |w| w.feared_by(IMP, WOLF).rolls([0, 0]),
-            false,
-            NOW + AUTOCAST_RETRY,
-        ),
+        ("dead", |w| w.slain(IMP), false, 0),
+        ("crowd controlled", |w| w.crowd_controlled(IMP), false, 0),
+        ("feared", |w| w.feared_by(IMP, WOLF).rolls([0, 0]), false, 0),
         (
             "in a cast time",
             |w| w.casting_until(IMP, NOW + 1_000_000),
@@ -7535,7 +7519,7 @@ fn a_dead_pet_a_helpless_pet_and_a_pet_whose_owner_is_between_maps_cast_nothing(
         w.autocasts_started().is_empty() && w.pet_bar_reads().is_empty(),
         "an owner between maps has no entity, and its pet waits"
     );
-    assert_eq!(w.autocast_due(IMP), NOW + AUTOCAST_RETRY);
+    assert_eq!(w.autocast_due(IMP), 0);
 }
 
 #[test]

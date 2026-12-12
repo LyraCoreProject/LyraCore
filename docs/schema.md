@@ -2257,33 +2257,37 @@ after the casts of the pets before it, and each visit moves the due time:
   leaves the pet due, so the next firing finds it free. `interrupt_cast` makes a pet whose cast
   time is cut short due at once.
 - A pet that is dead, unable to react or channelling, or whose owner is dead or has no entity,
-  as an owner between maps has none, is due again 500 ms later. Its bar is not read.
+  as an owner between maps has none, stays due for the next firing. Its bar is not read.
 - Any other due pet reads its bar. A switched-on spell on its own cooldown, its category cooldown
   or its global cooldown is skipped before a target is sought, as vmangos skips it. One of the
   spells that can be cast is chosen by a roll from the pet's caster stream
   (`conformance_rolls::RollStream::Caster`), as vmangos draws `urand(0, n - 1)`. The pet turns to
   its target and the cast starts. The pet is then due when the cast time ends, and at once after
   an instant spell or the start of a channel.
-- A pet that starts no cast is due when the first cooldown of a switched-on spell ends, or
-  500 ms later when a spell that is off cooldown and does not wait for a victim lacks a target,
-  range, line of sight or power, whichever comes first.
-- With neither, the pet is parked: `due_micros` is `u64::MAX` and no firing visits it. That is
-  a pet with no spell switched on, and a pet without a victim whose spells all need one (a
-  harmful spell, or a buff vmangos keeps for combat). `MeleeAttack::insert`, and
-  `MeleeAttack::update` when it changes the target, make a parked pet due, so a pet considers
-  its spells in the firing that follows its new victim. A parked pet costs nothing.
+- If a ready spell lacks a target, range, line of sight or power, the pet stays due for the
+  next firing. Otherwise it sleeps until the first cooldown ends.
+- With no cooldown and no spell to retry, the pet is parked at `u64::MAX`. This covers a bar
+  with no switched-on spells and a pet whose spells all require a missing victim. Taking a
+  victim wakes even a pet sleeping on another spell's cooldown.
 - A due row whose pet has no entity is deleted.
 
-A firing lists its due pets once, so it visits a pet once. A visit that starts no cast stores a
-due time later than the firing, unless a cast is about to complete, so the other firings of
-those 500 ms do not read the pet again. A pet that polls costs two visits and two row writes a
-second: a pet with a victim and no spell it can cast, a pet with a switched-on buff that has no
-target, and a pet that is held.
+A firing lists its due pets once. Leaving a row due costs one visit per firing and no due-time
+write. The default schedule gives a waiting pet eight visits per second.
 
-A harmful spell is cast at the pet's victim only while `can_attack` holds, part of vmangos
-`PetAI::CanAttack`: the owner may attack the victim, the pet is not Passive without an attack
-order, and no stun, confuse or transform that damage ends is on the victim. A positive spell
-cast at an enemy follows the same rule.
+The row caches `ally_guids` at build. The first friendly target search at or after
+`allies_due_micros` refreshes the list and sets the next deadline ten seconds later. As in
+`PetAI::UpdateAllies`, a non-raid party of unchanged size keeps its list. Life and location are
+checked at cast time. Old rows with no list refresh on their first friendly target search.
+
+An enemy must be a valid target and the pet's bar must be enabled. Without an attack order,
+Passive pets, unflagged pets facing a PvP-flagged enemy and pets on Stay outside melee reach
+skip the enemy, as do pets facing control that damage would break. Harmful spells need a victim.
+Positive spells try the pet's victim, an attacker of the pet, the owner's victim or an attacker
+of the owner, in that order. Only the first available enemy is tried before checking allies.
+Fire Shield requires the recipient to have a victim or attacker. The importer marks icon 153
+and instakill effects with `CAST_FLAG_PET_COMBAT_BUFF` for Tainted Blood and Sacrifice. Other
+buffs wait for a victim when their longer spell or category cooldown exceeds their duration,
+except Fire Shield. A flat damage bonus always waits on combat-capable buffs.
 
 Pet orders act at the request (`creatures::pet::apply_pet_command`), as vmangos
 `Unit::HandlePetCommand` and `HandlePetAction` do. Follow and the Passive reaction end the pet's

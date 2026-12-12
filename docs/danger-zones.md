@@ -1335,7 +1335,9 @@ that tick arms the wake. No reimport or repair is needed.
 ### Pet autocast migration
 
 The private `game_pet_autocast` table starts empty; a pet that is out gets its row at the next
-sense tick. No import or repair is needed.
+sense tick. Existing spell headers need a spell reimport for the
+`CAST_FLAG_PET_COMBAT_BUFF` bit used by Tainted Blood and Sacrifice. This bit controls autocast
+eligibility only. It does not implement the instakill effect.
 
 ### Pet learn migration
 

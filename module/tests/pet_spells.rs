@@ -821,6 +821,47 @@ fn a_pet_autocasts_a_buff_on_itself_out_of_combat_and_an_attack_spell_at_its_vic
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn fire_shield_skips_an_idle_target_but_accepts_one_with_a_victim() {
+    let mut hunter = owner("pet-spells-fire-shield");
+    hunter.shard.assert_sql(&format!(
+        "UPDATE game_spell SET family_name = 5, family_flags = 8388608, visual_id = 289 WHERE spell_id = {HOWL}"
+    ));
+    hunter.tame();
+    hunter.set_autocast(HOWL, true);
+    hunter.advance_seconds(1);
+    assert!(!hunter.pet_holds(HOWL));
+
+    let boar = hunter.wild_boar_at(20);
+    hunter
+        .press(button(COMMAND_ATTACK, ACT_COMMAND), boar)
+        .expect("the attack order");
+    hunter.advance_seconds(1);
+    assert!(hunter.pet_holds(HOWL));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_autocast_bar_edit_preserves_the_ten_second_ally_refresh() {
+    let mut hunter = owner("pet-spells-allies");
+    hunter.tame();
+    let deadline = |hunter: &Owner| -> u64 {
+        let rows = hunter.shard.query_rows(&format!(
+            "SELECT allies_due_micros FROM game_pet_autocast WHERE pet_guid = {}",
+            hunter.pet()
+        ));
+        number(&rows[0], "allies_due_micros")
+    };
+    let first = deadline(&hunter);
+    hunter.advance_seconds(1);
+    hunter.set_autocast(HOWL, true);
+    hunter.advance_seconds(8);
+    assert_eq!(deadline(&hunter), first);
+    hunter.advance_seconds(2);
+    assert!((first + 10_000_000..=first + 11_000_000).contains(&deadline(&hunter)));
+}
+
 /// A Hunter whose pet has `spell` on autocast and an order to attack a boar 20 yd away.
 fn autocast_fight(name: &str, spell: u32) -> Owner {
     let mut hunter = owner(name);
