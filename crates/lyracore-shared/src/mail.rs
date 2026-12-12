@@ -122,8 +122,8 @@ const POSTAGE_COPPER: u32 = 30;
 pub fn postage() -> u32 {
     POSTAGE_COPPER
 }
-pub fn total_cost(attached_money: u32) -> u32 {
-    postage().saturating_add(attached_money)
+pub fn total_cost(attached_money: u32) -> Option<u32> {
+    postage().checked_add(attached_money)
 }
 // vmangos HandleSendMail drops, unanswered, a send that exceeds the client's subject and body
 // edit boxes (in bytes) or asks more than 10,000 gold cash on delivery.
@@ -277,13 +277,14 @@ mod tests {
     #[test]
     fn a_text_only_letter_costs_the_flat_postage() {
         assert_eq!(postage(), 30);
-        assert_eq!(total_cost(0), 30);
+        assert_eq!(total_cost(0), Some(30));
     }
 
     #[test]
-    fn attached_money_adds_to_the_postage_and_the_total_saturates() {
-        assert_eq!(total_cost(100), 130);
-        assert_eq!(total_cost(u32::MAX), u32::MAX);
+    fn postage_overflow_refuses_the_send() {
+        assert_eq!(total_cost(100), Some(130));
+        assert_eq!(total_cost(u32::MAX - 30), Some(u32::MAX));
+        assert_eq!(total_cost(u32::MAX - 29), None);
     }
 
     #[test]

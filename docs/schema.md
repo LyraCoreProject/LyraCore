@@ -1020,6 +1020,10 @@ of the original expiry and three days after reading applies. The deadline follow
 Transfer and is removed on return or deletion. Older rows without a deadline retain their
 original expiry until the recipient marks them read.
 
+`game_mail_item_guid` reserves the original GUID of an Item sent by a Character until collection
+or removal. It follows the Mail on return, Transfer and peer delivery. Older attachments and
+generated rewards without a row receive a GUID when stored in a new stack.
+
 `game_mail_dynflags` holds the `game_item_dynflags` state of an attached Item: a picked lock or a
 gift's contents. The row goes when the Item is taken or the Mail is removed. A Transfer adds it to
 the payload only when a departing Mail has one, and a Mail Parcel carries it in its own variant.

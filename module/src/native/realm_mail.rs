@@ -26,6 +26,13 @@ pub struct FlaggedParcel {
     pub dynflags: DynFlags,
 }
 
+#[derive(SpacetimeType)]
+pub struct IdentifiedParcel {
+    pub parcel: MailParcel,
+    pub item_guid: u64,
+    pub dynflags: Option<DynFlags>,
+}
+
 /// Peer Call kind 12. `Mail` is a table row, so a column added to `game_mail` needs a new kind.
 #[derive(SpacetimeType)]
 pub enum Message {
@@ -34,10 +41,18 @@ pub enum Message {
     Parcel(MailParcel),
     /// A `Parcel` whose Item has dynflags.
     FlaggedParcel(FlaggedParcel),
+    IdentifiedParcel(IdentifiedParcel),
 }
 
 impl Message {
-    fn new(parcel: MailParcel, dynflags: Option<DynFlags>) -> Self {
+    fn new(parcel: MailParcel, item_guid: u64, dynflags: Option<DynFlags>) -> Self {
+        if item_guid != 0 {
+            return Self::IdentifiedParcel(IdentifiedParcel {
+                parcel,
+                item_guid,
+                dynflags,
+            });
+        }
         match dynflags {
             Some(dynflags) => Self::FlaggedParcel(FlaggedParcel { parcel, dynflags }),
             None => Self::Parcel(parcel),
@@ -48,6 +63,7 @@ impl Message {
         match self {
             Self::Parcel(parcel) => parcel,
             Self::FlaggedParcel(flagged) => &flagged.parcel,
+            Self::IdentifiedParcel(item) => &item.parcel,
         }
     }
 
@@ -55,13 +71,15 @@ impl Message {
         match self {
             Self::Parcel(parcel) => parcel,
             Self::FlaggedParcel(flagged) => &mut flagged.parcel,
+            Self::IdentifiedParcel(item) => &mut item.parcel,
         }
     }
 
-    fn into_parts(self) -> (MailParcel, Option<DynFlags>) {
+    fn into_parts(self) -> (MailParcel, u64, Option<DynFlags>) {
         match self {
-            Self::Parcel(parcel) => (parcel, None),
-            Self::FlaggedParcel(flagged) => (flagged.parcel, Some(flagged.dynflags)),
+            Self::Parcel(parcel) => (parcel, 0, None),
+            Self::FlaggedParcel(flagged) => (flagged.parcel, 0, Some(flagged.dynflags)),
+            Self::IdentifiedParcel(item) => (item.parcel, item.item_guid, item.dynflags),
         }
     }
 }
@@ -108,11 +126,13 @@ const LAST_WAIT_MICROS: i64 = 30_000_000;
 // A parcel this Shard cannot read or send is kept and logged every minute.
 const KEPT_MICROS: i64 = 60_000_000;
 
-// A retry row holds a `MailParcel`, followed by its Item's dynflags when it has any.
+// Legacy retry rows end after the parcel or its fixed-width DynFlags. An identified
+// attachment adds a GUID and optional flags, whose encoded sizes differ from both.
 fn encode(message: &Message) -> Vec<u8> {
     match message {
         Message::Parcel(parcel) => bsatn::to_vec(parcel),
         Message::FlaggedParcel(flagged) => bsatn::to_vec(flagged),
+        Message::IdentifiedParcel(item) => bsatn::to_vec(item),
     }
     .expect("Mail parcel encodes")
 }
@@ -120,12 +140,13 @@ fn encode(message: &Message) -> Vec<u8> {
 fn decode(bytes: &[u8]) -> Result<Message, String> {
     let mut rest = bytes;
     let parcel: MailParcel = bsatn::from_reader(&mut rest).map_err(|error| error.to_string())?;
-    let dynflags = if rest.is_empty() {
-        None
-    } else {
-        Some(peer_call::decode(rest)?)
-    };
-    Ok(Message::new(parcel, dynflags))
+    if rest.is_empty() {
+        return Ok(Message::Parcel(parcel));
+    }
+    if let Ok(flags) = peer_call::decode::<DynFlags>(rest) {
+        return Ok(Message::new(parcel, 0, Some(flags)));
+    }
+    peer_call::decode(bytes).map(Message::IdentifiedParcel)
 }
 
 // A parcel goes only to a Peer Shard. A call to a Shard that is not one could wait in the outbox,
@@ -186,7 +207,11 @@ pub(crate) fn route(ctx: &ReducerContext, row: &Mail) -> bool {
         mail: row.clone(),
         text,
     };
-    let message = Message::new(parcel, mail::attached_dynflags(ctx, row.id));
+    let message = Message::new(
+        parcel,
+        mail::attached_guid(ctx, row.id),
+        mail::attached_dynflags(ctx, row.id),
+    );
     let sent = match realm_shard(ctx) {
         Some(realm) => forward(ctx, realm, message),
         None => dispatch(ctx, message),
@@ -238,7 +263,7 @@ fn receive(ctx: &ReducerContext, message: Message) -> Result<(), String> {
         dispatch(ctx, message)?;
         return Ok(());
     }
-    let (mut parcel, dynflags) = message.into_parts();
+    let (mut parcel, item_guid, dynflags) = message.into_parts();
     let guid = parcel.mail.recipient_guid;
     if crate::helpers::character_by_guid(ctx, guid).is_none()
         || crate::transfer::is_in_transit(ctx, guid)
@@ -250,7 +275,8 @@ fn receive(ctx: &ReducerContext, message: Message) -> Result<(), String> {
         None if parcel.mail.item_text_id == 0 => 0,
         None => return Err("Mail attachment is missing its Item Text".into()),
     };
-    mail::receive_letter(ctx, parcel.mail, dynflags);
+    let received = mail::receive_letter(ctx, parcel.mail, dynflags);
+    mail::attach_guid(ctx, received.id, item_guid)?;
     Ok(())
 }
 
@@ -420,13 +446,19 @@ mod tests {
             text: None,
         };
 
-        let waited = decode(&encode(&Message::new(parcel(), Some(dynflags)))).unwrap();
-        assert_eq!(waited.into_parts().1, Some(dynflags));
+        let waited = decode(&encode(&Message::new(parcel(), 0, Some(dynflags)))).unwrap();
+        assert_eq!(waited.into_parts().2, Some(dynflags));
+
+        for flags in [None, Some(dynflags)] {
+            let waited = decode(&encode(&Message::new(parcel(), 42, flags))).unwrap();
+            let (_, guid, restored) = waited.into_parts();
+            assert_eq!((guid, restored), (42, flags));
+        }
 
         // A parcel without dynflags has the bytes a retry row held before they existed.
         let plain = bsatn::to_vec(&parcel()).unwrap();
-        assert_eq!(encode(&Message::new(parcel(), None)), plain);
-        assert_eq!(decode(&plain).unwrap().into_parts().1, None);
+        assert_eq!(encode(&Message::new(parcel(), 0, None)), plain);
+        assert_eq!(decode(&plain).unwrap().into_parts().2, None);
     }
 
     #[test]

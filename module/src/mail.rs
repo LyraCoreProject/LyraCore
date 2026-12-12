@@ -94,6 +94,40 @@ pub struct Mail {
     #[default(0u32)]
     pub item_text_id: u32,
 }
+// Keep the original GUID out of the frozen game_mail parcel layout.
+#[table(accessor = game_mail_item_guid)]
+pub struct MailItemGuid {
+    #[primary_key]
+    pub mail_id: u64,
+    #[unique]
+    pub item_guid: u64,
+}
+crate::outside_table_catalog!(game_mail_item_guid);
+
+pub(crate) fn attached_guid(ctx: &ReducerContext, mail_id: u64) -> u64 {
+    ctx.db
+        .game_mail_item_guid()
+        .mail_id()
+        .find(mail_id)
+        .map_or(0, |row| row.item_guid)
+}
+
+pub(crate) fn attach_guid(
+    ctx: &ReducerContext,
+    mail_id: u64,
+    item_guid: u64,
+) -> Result<(), String> {
+    if item_guid != 0 {
+        if crate::items::item_guid_exists(ctx, item_guid) {
+            return Err(format!("ITEM_GUID_CONFLICT: item {item_guid}"));
+        }
+        ctx.db
+            .game_mail_item_guid()
+            .insert(MailItemGuid { mail_id, item_guid });
+    }
+    Ok(())
+}
+
 /// The `game_item_dynflags` state of the Item a Mail carries; no row means none.
 #[table(accessor = game_mail_dynflags)]
 pub struct MailDynFlags {
@@ -130,7 +164,7 @@ crate::character_owned!(transfer, fn sweep_transfer_game_mail(ctx, character_gui
     crate::transfer::move_rows(
         ctx, io,
         || ctx.db.game_mail().by_recipient().filter(character_guid).collect::<Vec<_>>(),
-        // `transfer::mail_dynflags` takes these rows first when any carry dynflags or a read deadline.
+        // `transfer::mail_dynflags` handles Mail with attachment state or a read deadline first.
         |ctx, row| { receive_letter(ctx, row, None); },
     );
 });
@@ -253,6 +287,7 @@ pub(crate) fn can_unequip_now(
 pub(crate) fn grant_snapshot(
     ctx: &ReducerContext,
     payee_guid: u64,
+    item_guid: u64,
     snapshot: &ItemSnapshot,
 ) -> Result<(), MailRefusal> {
     if snapshot.is_empty() {
@@ -267,7 +302,7 @@ pub(crate) fn grant_snapshot(
         .find(snapshot.entry)
         .ok_or_else(|| format!("mail: no template for attached item {}", snapshot.entry))?;
     Ok(crate::items::store_snapshot(
-        ctx, payee_guid, &tmpl, snapshot,
+        ctx, payee_guid, &tmpl, item_guid, snapshot,
     )?)
 }
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -349,7 +384,7 @@ impl Letter {
     }
 }
 pub(crate) const MAIL_DELIVERY_DELAY_SECS: u32 = 3_600;
-pub(crate) fn delivery_delay_secs(has_item: bool, same_account: bool) -> u32 {
+fn return_delay_secs(has_item: bool, same_account: bool) -> u32 {
     if has_item && !same_account {
         MAIL_DELIVERY_DELAY_SECS
     } else {
@@ -360,6 +395,14 @@ fn after_delay(now_micros: i64, delay_secs: u32) -> i64 {
     now_micros.saturating_add(i64::from(delay_secs) * 1_000_000)
 }
 pub(crate) fn insert_letter(ctx: &ReducerContext, letter: Letter) -> u64 {
+    insert_letter_with_guid(ctx, 0, letter).expect("a generated attachment has no GUID conflict")
+}
+
+fn insert_letter_with_guid(
+    ctx: &ReducerContext,
+    item_guid: u64,
+    letter: Letter,
+) -> Result<u64, String> {
     let (sender_kind, sender_guid, sender_entry) = letter.sender.columns();
     let mail = store_letter(
         ctx,
@@ -387,9 +430,10 @@ pub(crate) fn insert_letter(ctx: &ReducerContext, letter: Letter) -> u64 {
             deliver_micros: letter.deliver_micros,
         },
     );
+    attach_guid(ctx, mail.id, item_guid)?;
     attach_dynflags(ctx, mail.id, letter.item.dynflags);
     deliver_or_route(ctx, &mail);
-    mail.id
+    Ok(mail.id)
 }
 fn store_letter(ctx: &ReducerContext, mut mail: Mail) -> Mail {
     use crate::mail_text::game_item_text;
@@ -501,13 +545,14 @@ pub(crate) fn check_postage(
     ctx: &ReducerContext,
     sender_guid: u64,
     money: u32,
-) -> Result<(), MailRefusal> {
+) -> Result<u32, MailRefusal> {
     let sender = crate::helpers::acting_entity_by_guid(ctx, sender_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
-    if sender.money < lyracore_shared::mail::total_cost(money) {
+    let cost = lyracore_shared::mail::total_cost(money).ok_or(MailRefusal::NotEnoughMoney)?;
+    if sender.money < cost {
         return Err(MailRefusal::NotEnoughMoney);
     }
-    Ok(())
+    Ok(cost)
 }
 pub(crate) fn mailbox_is_full(ctx: &ReducerContext, recipient_guid: u64) -> bool {
     ctx.db
@@ -563,20 +608,13 @@ pub(crate) fn apply_send(
     sender_guid: u64,
     mail: OutgoingMail,
 ) -> Result<(), MailRefusal> {
-    let same_account = same_account(ctx, sender_guid, mail.recipient_guid);
-    send(ctx, sender_guid, mail, same_account)
-}
-
-fn send(
-    ctx: &ReducerContext,
-    sender_guid: u64,
-    mail: OutgoingMail,
-    same_account: bool,
-) -> Result<(), MailRefusal> {
     if !lyracore_shared::mail::within_send_limits(&mail.subject, &mail.body, mail.cod) {
         return Err(lyracore_shared::mail::OVER_SEND_LIMITS.to_string().into());
     }
-    check_postage(ctx, sender_guid, mail.money)?;
+    if mail.recipient_guid == sender_guid {
+        return Err("mail: cannot send to self".to_string().into());
+    }
+    let cost = check_postage(ctx, sender_guid, mail.money)?;
     if mailbox_is_full(ctx, mail.recipient_guid) {
         return Err(MailRefusal::RecipientMailboxFull);
     }
@@ -585,29 +623,30 @@ fn send(
         return Err(lyracore_shared::mail::SENDER_IS_TRADING.to_string().into());
     }
     let item = detach_item(ctx, sender_guid, mail.item_guid)?;
-    debit_purse(
+    debit_purse(ctx, sender_guid, cost, MailRefusal::NotEnoughMoney)?;
+    // HandleSendMailCallback delays valuables even between alts. Only returns compare Accounts.
+    let delay_secs = if item.is_empty() && mail.money == 0 {
+        0
+    } else {
+        MAIL_DELIVERY_DELAY_SECS
+    };
+    insert_letter_with_guid(
         ctx,
-        sender_guid,
-        lyracore_shared::mail::total_cost(mail.money),
-        MailRefusal::NotEnoughMoney,
-    )?;
-    let delay_secs = delivery_delay_secs(!item.is_empty(), same_account);
-    insert_letter(
-        ctx,
+        mail.item_guid,
         Letter::from_character(
             sender_guid,
             mail.recipient_guid,
             mail.subject,
             mail.body,
             mail.money,
-            mail.cod,
+            lyracore_shared::mail::cod_at_send(mail.cod, !item.is_empty()),
             item,
         )
         .delayed(
             crate::time::now(ctx).to_micros_since_unix_epoch(),
             delay_secs,
         ),
-    );
+    )?;
     Ok(())
 }
 pub(crate) fn clear_mail_item(ctx: &ReducerContext, mail_id: u64) {
@@ -624,6 +663,7 @@ pub(crate) fn clear_mail_item(ctx: &ReducerContext, mail_id: u64) {
             ..row
         });
     }
+    ctx.db.game_mail_item_guid().mail_id().delete(mail_id);
     ctx.db.game_mail_dynflags().mail_id().delete(mail_id);
 }
 pub(crate) fn clear_mail_cod(ctx: &ReducerContext, mail_id: u64) {
@@ -649,12 +689,18 @@ pub(crate) fn apply_take_money(
         .filter(|mail| mail.recipient_guid == recipient_guid)
         .ok_or(lyracore_shared::mail::NOT_YOUR_MAIL)?
         .money;
-    if money == 0 {
-        return Err(lyracore_shared::mail::NOTHING_TO_TAKE.into());
-    }
     let mut taker = crate::helpers::acting_entity_by_guid(ctx, recipient_guid)
         .ok_or_else(|| lyracore_shared::mail::NOT_IN_WORLD.to_string())?;
-    taker.money = taker.money.saturating_add(money);
+    // Player::GetMaxMoney for ordinary Accounts.
+    const MAX_MONEY: u32 = 0x7fff_fffe;
+    taker.money = taker
+        .money
+        .checked_add(money)
+        .filter(|&sum| sum <= MAX_MONEY)
+        .ok_or("mail: money cap exceeded")?;
+    if money == 0 {
+        return Ok(());
+    }
     taker.update(ctx);
     clear_mail_money(ctx, mail_id);
     Ok(())
@@ -683,7 +729,7 @@ pub(crate) fn apply_take_item(
         dynflags: attached_dynflags(ctx, mail_id),
         ..row.snapshot()
     };
-    grant_snapshot(ctx, recipient_guid, &attached)?;
+    grant_snapshot(ctx, recipient_guid, attached_guid(ctx, mail_id), &attached)?;
     clear_mail_item(ctx, mail_id);
     if let Some(s) = settlement {
         clear_mail_cod(ctx, mail_id);
@@ -789,7 +835,7 @@ fn return_to_sender(
         ReturnPlan::Return => {}
     }
     let row = row.expect("Return is only reachable with a row");
-    let delay_secs = delivery_delay_secs(!row.snapshot().is_empty(), same_account);
+    let delay_secs = return_delay_secs(!row.snapshot().is_empty(), same_account);
     send_back(ctx, row, delay_secs);
     Ok(())
 }
@@ -826,7 +872,7 @@ pub(crate) fn return_before_deletion(ctx: &ReducerContext, character_guid: u64) 
             continue;
         }
         let same_account = same_account(ctx, character_guid, mail.sender_guid);
-        send_back(ctx, mail, delivery_delay_secs(true, same_account));
+        send_back(ctx, mail, return_delay_secs(true, same_account));
     }
 }
 // A bounce stands in for the send vmangos refuses; vmangos pays no deleted COD seller.
@@ -841,6 +887,7 @@ pub(crate) fn delete_mail(ctx: &ReducerContext, mail_id: u64) {
 }
 fn remove_mail(ctx: &ReducerContext, mail_id: u64) {
     ctx.db.game_mail().id().delete(mail_id);
+    ctx.db.game_mail_item_guid().mail_id().delete(mail_id);
     ctx.db.game_mail_dynflags().mail_id().delete(mail_id);
     crate::mail_timer::clear_deadline(ctx, mail_id);
     crate::mail_timer::stop(ctx, mail_id);
@@ -926,7 +973,9 @@ pub fn realm_mail_send(
 ) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
     let sender_guid = crate::account_ownership::require_actor(ctx, request_actor)?;
-    send(
+    // Keep the reducer signature compatible with existing callers.
+    let _ = same_account;
+    apply_send(
         ctx,
         sender_guid,
         OutgoingMail {
@@ -937,7 +986,6 @@ pub fn realm_mail_send(
             cod,
             item_guid,
         },
-        same_account,
     )
     .map_err(String::from)
 }
@@ -1229,20 +1277,20 @@ mod tests {
     }
 
     #[test]
-    fn only_an_item_sent_to_another_account_waits_an_hour() {
+    fn only_an_item_returned_to_another_account_waits_an_hour() {
         assert_eq!(
-            delivery_delay_secs(true, false),
+            return_delay_secs(true, false),
             3_600,
-            "an item to another Account (mangoszero MailHandler.cpp:306-318)"
+            "an item returned to another Account"
         );
-        assert_eq!(delivery_delay_secs(true, true), 0, "an item to an alt");
+        assert_eq!(return_delay_secs(true, true), 0, "an item to an alt");
         assert_eq!(
-            delivery_delay_secs(false, false),
+            return_delay_secs(false, false),
             0,
             "copper or text to another Account"
         );
         assert_eq!(
-            delivery_delay_secs(false, true),
+            return_delay_secs(false, true),
             0,
             "copper or text to an alt"
         );

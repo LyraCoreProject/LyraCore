@@ -12,6 +12,14 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/item_state_transfers.rs", function = "a_transfer_keeps_a_gift_in_the_inbox_wrapped", rung = "durable_module" },
+    { path = "module/tests/client_strings.rs", function = "mail_checks_the_mailbox_before_the_recipient_and_drops_an_empty_name", rung = "durable_module" },
+    { path = "module/tests/mail_delivery.rs", function = "valuables_wait_an_hour_on_send_and_only_cross_account_items_wait_on_return", rung = "durable_module" },
+    { path = "module/tests/mail_delivery.rs", function = "taking_money_respects_the_cap_and_an_empty_letter_succeeds", rung = "durable_module" },
+    { path = "module/tests/mail_letter_copy.rs", function = "a_mailed_plain_letter_keeps_its_text_until_it_is_destroyed", rung = "durable_module" },
+    { path = "module/tests/mail_letter_copy.rs", function = "a_transfer_keeps_the_text_of_the_letters_it_carries", rung = "durable_module" },
+    { path = "module/src/native/realm_mail.rs", function = "a_waiting_parcel_keeps_its_items_dynflags", rung = "unit" },
+    { path = "crates/lyracore-shared/src/mail.rs", function = "postage_overflow_refuses_the_send", rung = "unit" },
     { path = "module/tests/mail_delivery.rs", function = "only_the_recipient_can_return_a_delivered_item_again", rung = "durable_module" },
     { path = "module/src/mail.rs", function = "a_returned_item_can_be_returned_by_request_but_is_deleted_at_expiry", rung = "unit" },
     { path = "module/tests/item_state_transfers.rs", function = "a_conjured_item_cannot_be_mailed", rung = "durable_module" },
@@ -67,22 +75,10 @@ symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:553 HandleMailTakeItem and :679 HandleMailTakeMoney"
 
 [[known_gaps]]
-description = "Mail with money and no item arrives at once on another Account. vmangos delays it for one hour."
-path = "module/src/mail.rs"
-symbol = "delivery_delay_secs"
-evidence = "mail_delivery steps send_money and list_held, extra packet 645 and mail_count 1 instead of 0 on separate Accounts (tier 1 at 8bf0c62fe). vmangos d9173eca src/game/Handlers/MailHandler.cpp:404-406."
-
-[[known_gaps]]
 description = "A letter copied to the bags lacks the sender GUID in ITEM_FIELD_CREATOR and produces an extra SMSG_ITEM_PUSH_RESULT."
 path = "module/src/mail_text.rs"
 symbol = "apply_copy_letter"
 evidence = "mail_delivery step keep_text, packet 169 lacks fields 10 and 11 and extra packet 358 (tier 1 at 8bf0c62fe). vmangos d9173eca src/game/Handlers/MailHandler.cpp:853-897 HandleMailCreateTextItem."
-
-[[known_gaps]]
-description = "An item sent to another Character on the same Account arrives immediately. vmangos applies its configured delivery delay (one hour by default) even on the same Account."
-path = "module/src/mail.rs"
-symbol = "send"
-evidence = "vmangos d9173eca src/game/Handlers/MailHandler.cpp:404-417 HandleSendMailCallback. Mail/Mail.cpp:267-290 SendReturnToSender applies the Account check on returns."
 
 [[known_gaps]]
 description = "A return request for delivered creature Mail fails and keeps the letter. vmangos removes the letter without forwarding it and replies MAIL_OK. The client normally hides this action."
@@ -91,34 +87,10 @@ symbol = "plan_return"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L500-L547"
 
 [[known_gaps]]
-description = "Mail deletes the original item and stores a snapshot without its GUID. Collecting an intact attachment into an empty slot allocates a new GUID. vmangos transfers the original item to the recipient."
-path = "module/src/mail.rs"
-symbol = "detach_item"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L385-L393 https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L660-L665"
-
-[[known_gaps]]
 description = "An otherwise tradeable, non-conjured item with a remaining lifetime passes the attachment checks. vmangos refuses it with MAIL_ERR_INTERNAL_ERROR when ITEM_FIELD_DURATION is nonzero."
 path = "module/src/mail.rs"
 symbol = "detach_item"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MailHandler.cpp#L301-L311"
-
-[[known_gaps]]
-description = "Taking money again from a delivered letter already emptied returns MAIL_ERR_INTERNAL_ERROR. vmangos replies MAIL_OK for a zero balance on the letter."
-path = "module/src/mail.rs"
-symbol = "apply_take_money"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 643-656 return NOTHING_TO_TAKE for zero. native/mail.rs receive maps this to a failed money result. MailHandler.cpp 679-708 WorldSession::HandleMailTakeMoney accepts zero after delivery and cap checks."
-
-[[known_gaps]]
-description = "Collecting one copper at the normal vmangos money cap clears the letter and credits the Character above that cap. vmangos refuses and preserves the money in the letter."
-path = "module/src/mail.rs"
-symbol = "apply_take_money"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 655-660 use saturating_add and clear_mail_money. MailHandler.cpp 695-705 WorldSession::HandleMailTakeMoney checks GetMaxMoney before success. Player.cpp 14201-14207 and Player.h 656 give 2147483646 copper for ordinary accounts."
-
-[[known_gaps]]
-description = "Taking money or an attachment or returning a letter at a missing mailbox produces a failed Mail result. vmangos silently drops each request."
-path = "module/src/native/mail.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 68-116 convert at_mailbox failures into replies. MailHandler.cpp 65-74 WorldSession::CheckMailBox returns false and HandleMailReturnToSender, HandleMailTakeItem and HandleMailTakeMoney return immediately at 502, 555 and 681."
 
 [[known_gaps]]
 description = "Ordinary Characters can send otherwise valid Mail without either Account passing a trial restriction check. vmangos returns MAIL_ERR_DISABLED_FOR_TRIAL_ACC for a restricted sender or recipient, including an offline recipient."

@@ -71,22 +71,25 @@ pub(super) fn receive(
                 codec::build_mail_delete_result(request.mail_id, ok)
             })?
         }
-        C::CMSG_MAIL_RETURN_TO_SENDER(request) => run(
-            at_mailbox(ctx, &actor()?, request.mailbox_id.guid())
-                .and_then(|()| core::apply_return(ctx, guid, request.mail_id.into())),
-            &|ok| codec::build_mail_return_result(request.mail_id, ok),
-        )?,
-        C::CMSG_MAIL_TAKE_MONEY(request) => run(
-            at_mailbox(ctx, &actor()?, request.mailbox.guid())
-                .and_then(|()| core::apply_take_money(ctx, guid, request.mail_id.into())),
-            &|ok| codec::build_mail_take_money_result(request.mail_id, ok),
-        )?,
+        C::CMSG_MAIL_RETURN_TO_SENDER(request) => {
+            at_mailbox(ctx, &actor()?, request.mailbox_id.guid())?;
+            run(
+                core::apply_return(ctx, guid, request.mail_id.into()),
+                &|ok| codec::build_mail_return_result(request.mail_id, ok),
+            )?
+        }
+        C::CMSG_MAIL_TAKE_MONEY(request) => {
+            at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
+            run(
+                core::apply_take_money(ctx, guid, request.mail_id.into()),
+                &|ok| codec::build_mail_take_money_result(request.mail_id, ok),
+            )?
+        }
         C::CMSG_MAIL_TAKE_ITEM(request) => {
-            let taken = at_mailbox(ctx, &actor()?, request.mailbox.guid())
-                .map_err(MailRefusal::from)
-                .and_then(|()| {
-                    let mail = core::delivered_mail(ctx, request.mail_id.into())
-                        .ok_or_else(|| rules::NOT_YOUR_MAIL.to_string())?;
+            at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
+            let taken = core::delivered_mail(ctx, request.mail_id.into())
+                .ok_or_else(|| MailRefusal::from(rules::NOT_YOUR_MAIL.to_string()))
+                .and_then(|mail| {
                     core::apply_take_item(ctx, guid, mail.id)?;
                     Ok((mail.item_entry, mail.item_stack_count))
                 })
@@ -115,13 +118,21 @@ pub(super) fn receive(
             ))
         }
         C::CMSG_SEND_MAIL(request) => {
-            at_mailbox(ctx, &actor()?, request.mailbox.guid())?;
+            at_mailbox(ctx, &actor()?, request.mailbox.guid()).map_err(|cause| {
+                Rollback::reply(
+                    response(codec::build_mail_send_result(MailResult::ErrInternalError)),
+                    cause,
+                )
+            })?;
             if !rules::within_send_limits(
                 &request.subject,
                 &request.body,
                 request.cash_on_delivery_amount,
             ) {
                 return Err(Rollback::silent(rules::OVER_SEND_LIMITS).into());
+            }
+            if request.receiver.is_empty() {
+                return Err(Rollback::silent("mail: empty recipient").into());
             }
             send_letter(ctx, guid, *request).map_err(|refusal| {
                 Rollback::reply(
@@ -255,7 +266,7 @@ fn send_letter(
             subject: request.subject,
             body: request.body,
             money: attached_money,
-            cod: rules::cod_at_send(request.cash_on_delivery_amount, request.item.guid() != 0),
+            cod: request.cash_on_delivery_amount,
             item_guid: request.item.guid(),
         },
     )

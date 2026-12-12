@@ -663,6 +663,9 @@ fn trade_and_mail_keep_effects_with_equipment_and_not_with_carried_items() {
         "SELECT id FROM game_mail WHERE recipient_guid = {guid} AND subject = 'Equip return'"
     ))[0]["id"]
         .clone();
+    shard.assert_sql(&format!(
+        "UPDATE game_mail SET deliver_micros = 0 WHERE id = {mail}"
+    ));
     shard.assert_call("realm_mail_take_item", &[&actor(guid), &mail]);
     assert_effect(&shard, guid, 0);
     let slot = shard.query_rows(&format!(
