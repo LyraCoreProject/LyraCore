@@ -202,10 +202,20 @@ pub(super) fn item(ctx: &ReducerContext, item: &crate::ItemInstance) -> codec::I
         .property_id()
         .find(item.random_property_id)
         .map_or([0; 3], |p| [p.enchant_id_1, p.enchant_id_2, p.enchant_id_3]);
+    use crate::mail_text::game_item_text;
     let flags = crate::items::dynflags::of(ctx, item.guid);
     codec::ItemInstanceView {
         unlocked: flags.as_ref().is_some_and(|flags| flags.unlocked),
         wrapped: flags.as_ref().is_some_and(|flags| flags.wrapped_entry != 0),
+        creator_guid: if item.item_text_id == 0 {
+            0
+        } else {
+            ctx.db
+                .game_item_text()
+                .id()
+                .find(item.item_text_id)
+                .map_or(0, |text| text.creator_guid)
+        },
         gift_creator_guid: flags.map_or(0, |flags| flags.gift_creator_guid),
         guid: item.guid,
         entry: item.entry,

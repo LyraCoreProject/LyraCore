@@ -295,6 +295,7 @@ fn a_mailed_plain_letter_keeps_its_text_until_it_is_destroyed() {
     assert_eq!(held[0]["guid"], letter);
     assert_eq!(held[0]["item_text_id"], mail_id.to_string());
     let text = shard.query_rows(&text_query);
+    assert_eq!(text[0]["creator_guid"], "2");
     assert_eq!(
         [&text[0]["text"], &text[0]["letters"]],
         ["left it at the inn", "1"],
@@ -408,7 +409,7 @@ fn a_transfer_keeps_the_text_of_the_letters_it_carries() {
     let text_id = &arrived[0]["item_text_id"];
     assert_ne!(text_id, &mail_id.to_string());
     let text = destination.query_rows(&format!(
-        "SELECT text, letters FROM game_item_text WHERE id = {text_id}"
+        "SELECT text, letters, creator_guid FROM game_item_text WHERE id = {text_id}"
     ));
     assert_eq!(
         [&text[0]["text"], &text[0]["letters"]],

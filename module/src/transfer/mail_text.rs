@@ -5,7 +5,15 @@ use spacetimedb::ReducerContext;
 use super::transport::{decode_rows, encode_rows, TableRows};
 use crate::mail_text::{game_item_text, ItemText};
 
-const TEXT_TABLE: &str = "game_item_text";
+const TEXT_TABLE: &str = "game_item_text_v2";
+const LEGACY_TEXT_TABLE: &str = "game_item_text";
+
+#[derive(spacetimedb::SpacetimeType)]
+struct LegacyItemText {
+    id: u32,
+    text: String,
+    letters: u32,
+}
 
 fn remap(
     payload: &mut [TableRows],
@@ -64,11 +72,30 @@ pub(super) fn import(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Resu
         Ok(id)
     })?;
     let mut texts = BTreeMap::new();
-    if let Some(index) = payload.iter().position(|entry| entry.table == TEXT_TABLE) {
+    if let Some(index) = payload
+        .iter()
+        .position(|entry| matches!(entry.table.as_str(), TEXT_TABLE | LEGACY_TEXT_TABLE))
+    {
         let entry = payload.remove(index);
         let mut outcome = Ok(());
-        for text in decode_rows::<ItemText>(&entry.rows, &mut outcome) {
-            if texts.insert(text.id, text.text).is_some() {
+        let rows = if entry.table == LEGACY_TEXT_TABLE {
+            decode_rows::<LegacyItemText>(&entry.rows, &mut outcome)
+                .into_iter()
+                .map(|row| ItemText {
+                    id: row.id,
+                    text: row.text,
+                    letters: row.letters,
+                    creator_guid: 0,
+                })
+                .collect()
+        } else {
+            decode_rows::<ItemText>(&entry.rows, &mut outcome)
+        };
+        for text in rows {
+            if texts
+                .insert(text.id, (text.text, text.creator_guid))
+                .is_some()
+            {
                 return Err("Transfer repeats an Item Text id".into());
             }
         }
@@ -76,10 +103,13 @@ pub(super) fn import(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Resu
     }
     let mut ids = BTreeMap::new();
     for (old, count) in counts {
-        let text = texts
+        let (text, creator) = texts
             .remove(&old)
             .ok_or_else(|| format!("Transfer is missing Item Text {old}"))?;
-        ids.insert(old, crate::mail_text::import_text(ctx, text, count)?);
+        ids.insert(
+            old,
+            crate::mail_text::import_signed_text(ctx, text, count, creator)?,
+        );
     }
     remap(payload, |id| {
         ids.get(&id)
@@ -98,7 +128,11 @@ pub(super) fn release(ctx: &ReducerContext, guid: u64, include_holds: bool) {
         .any(|out| {
             super::decode_blob(out.transfer_id, &out.blob)
                 .ok()
-                .is_some_and(|blob| blob.payload.iter().any(|entry| entry.table == TEXT_TABLE))
+                .is_some_and(|blob| {
+                    blob.payload
+                        .iter()
+                        .any(|entry| matches!(entry.table.as_str(), TEXT_TABLE | LEGACY_TEXT_TABLE))
+                })
         });
     if !carried {
         return;

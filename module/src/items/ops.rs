@@ -386,7 +386,8 @@ pub(crate) fn grant_letter_item(
         .ok_or_else(|| format!("mail: no template for letter item {item_entry}"))?;
     let slot = free_slot_for(ctx, player_guid, &tmpl).ok_or(StoreRefusal::InventoryFull)?;
     let guid = next_item_guid(ctx)?;
-    crate::ItemInstance::insert(
+    // HandleMailCreateTextItem stores the copy without SendNewItem.
+    crate::ItemInstance::insert_as(
         ctx,
         ItemInstance {
             guid,
@@ -402,6 +403,7 @@ pub(crate) fn grant_letter_item(
             random_property_id: 0,
             item_text_id,
         },
+        None,
     );
     Ok(())
 }
