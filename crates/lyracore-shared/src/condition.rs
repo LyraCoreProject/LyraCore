@@ -47,6 +47,8 @@ pub enum ConditionKind {
     Alive,
     ObjectSpawned,
     ObjectLootState,
+    InstanceScript,
+    InstanceData,
     MapEventData,
     MapEventActive,
     MapEventTargets,
@@ -85,6 +87,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (15, ConditionKind::Level),
     (16, ConditionKind::SourceEntry),
     (17, ConditionKind::Spell),
+    (18, ConditionKind::InstanceScript),
     (19, ConditionKind::QuestAvailable),
     (20, ConditionKind::NearbyCreature),
     (21, ConditionKind::NearbyGameObject),
@@ -95,6 +98,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (29, ConditionKind::SkillBelow),
     (30, ConditionKind::ReputationRankMax),
     (33, ConditionKind::MapId),
+    (34, ConditionKind::InstanceData),
     (35, ConditionKind::MapEventData),
     (36, ConditionKind::MapEventActive),
     (37, ConditionKind::LineOfSight),
@@ -202,6 +206,8 @@ impl ConditionKind {
             Self::AreaId => Needs::Either,
             Self::MapId
             | Self::ObjectFits
+            | Self::InstanceData
+            | Self::InstanceScript
             | Self::MapEventData
             | Self::MapEventActive
             | Self::MapEventTargets => Needs::Map,
@@ -332,6 +338,12 @@ pub trait ConditionFacts {
     fn map_id(&mut self) -> Option<u32>;
     /// Missing keys read as zero. None means the store is unavailable.
     fn saved_variable(&mut self, _index: u32) -> Option<u32> {
+        None
+    }
+    fn instance_data(&mut self, _source: Subject, _field: u32) -> Option<u32> {
+        None
+    }
+    fn instance_criteria(&mut self, _target: Subject, _map: u32, _criterion: u32) -> Option<bool> {
         None
     }
     fn map_event_active(&mut self, _source: Subject, _event: u32) -> Option<bool> {
@@ -831,6 +843,12 @@ fn leaf<F: ConditionFacts + ?Sized>(
                 subject.kind != ObjectKind::GameObject && subject.player_owned
             }
         }
+        K::InstanceScript => fact(kind, facts.facts.instance_criteria(target, a, b))?,
+        K::InstanceData => compare(
+            i64::from(fact(kind, facts.facts.instance_data(source, a))? as i32),
+            signed_b,
+            c,
+        ),
         K::MapEventActive => fact(kind, facts.facts.map_event_active(source, a))?,
         K::MapEventData => {
             fact(kind, facts.facts.map_event_active(source, a))?
@@ -917,6 +935,8 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         K::Any | K::All | K::ObjectFits | K::MapEventTargets => a != 0 && b != 0,
         // VAR_WE_STAGE is bounded by WAR_EFFORT_STAGE_COMPLETE.
         K::SavedVariable => c <= 2 && (a != 30050 || b <= 12),
+        K::InstanceScript => true,
+        K::InstanceData => c <= 2,
         K::MapEventActive => a != 0,
         K::MapEventData => a != 0 && d <= 2,
         K::ObjectLootState => a <= 3,

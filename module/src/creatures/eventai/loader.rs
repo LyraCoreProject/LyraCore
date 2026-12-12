@@ -1375,6 +1375,13 @@ fn parse_encounter_binding(value: &str) -> Result<crate::encounter::EncounterBin
         "wailing-caverns-pythas" => Ok(WailingCavernsPythas),
         "wailing-caverns-serpentis" => Ok(WailingCavernsSerpentis),
         "wailing-caverns-mutanus" => Ok(WailingCavernsMutanus),
+        "zul-gurub-thekal" => Ok(ZulGurubThekal),
+        "zul-gurub-death-time" => Ok(ZulGurubDeathTime),
+        "zul-gurub-rez-time" => Ok(ZulGurubRezTime),
+        "ruins-of-ahnqiraj-andorov" => Ok(RuinsOfAhnQirajAndorov),
+        "stratholme-baron" => Ok(StratholmeBaron),
+        "stratholme-aurius" => Ok(StratholmeAurius),
+        "zul-farrak-zumrah" => Ok(ZulFarrakZumrah),
         "zul-gurub-ohgan" => Ok(ZulGurubOhgan),
         "ruins-of-ahnqiraj-rajaxx" => Ok(RuinsOfAhnQirajRajaxx),
         _ => Err(format!("unknown encounter binding: {value}")),
@@ -1384,6 +1391,7 @@ fn parse_encounter_binding(value: &str) -> Result<crate::encounter::EncounterBin
 fn parse_encounter_signal(value: &str) -> Result<crate::encounter::EncounterSignal, String> {
     use crate::encounter::EncounterSignal::*;
     match value {
+        "record-time" => Ok(RecordTime),
         "reset" => Ok(Reset),
         "begin" => Ok(Begin),
         "fail" => Ok(Fail),
