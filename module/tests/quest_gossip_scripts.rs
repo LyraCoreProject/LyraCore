@@ -397,6 +397,7 @@ fn a_gossip_menu_script_runs_when_the_menu_opens_with_its_greeting() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_hello_that_only_teaches_a_flight_path_starts_no_greeting_script() {
+    const NODE: u32 = 5_117_300;
     let (shard, npc) = stage("gossip-script-taxi-hello");
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET movement_flags = 0, unit_flags = 0 WHERE guid = {CHARACTER}"
@@ -404,10 +405,6 @@ fn a_hello_that_only_teaches_a_flight_path_starts_no_greeting_script() {
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
         npc_flags::GOSSIP | npc_flags::TAXI
-    ));
-    // A quest would keep the menu open.
-    shard.assert_sql(&format!(
-        "DELETE FROM game_creature_quest WHERE creature_entry = {SCENARIO_QUESTGIVER_ENTRY}"
     ));
     shard.assert_sql(&format!(
         "DELETE FROM game_gossip_menu WHERE entry = {SCENARIO_QUESTGIVER_ENTRY}"
@@ -434,10 +431,14 @@ fn a_hello_that_only_teaches_a_flight_path_starts_no_greeting_script() {
         ))
         .remove(0);
     let coordinate = |column: &str| at[column].parse::<f32>().unwrap();
+    shard.assert_sql(&format!(
+        "UPDATE game_taxi_node SET in_taxi_network = false WHERE map_id = {}",
+        at["map_id"]
+    ));
     shard.insert_row(
         "game_taxi_node",
         &[
-            ("id", &5_117_300),
+            ("id", &NODE),
             ("client_node_id", &100),
             ("map_id", &at["map_id"].parse::<u32>().unwrap()),
             ("x", &coordinate("x")),
@@ -445,6 +446,8 @@ fn a_hello_that_only_teaches_a_flight_path_starts_no_greeting_script() {
             ("z", &coordinate("z")),
             ("name", &"Greeting fixture"),
             ("mount_display_alliance", &1147),
+            ("own_mount_alliance", &false),
+            ("own_mount_horde", &false),
         ],
     );
     shard.insert_row(
@@ -480,11 +483,36 @@ fn a_hello_that_only_teaches_a_flight_path_starts_no_greeting_script() {
         .collect::<Vec<_>>()
     };
 
-    assert_eq!(hello(), [NEW_TAXI_PATH], "the first hello only teaches");
+    // The quest relation alone cannot keep the menu open without the quest giver flag.
+    assert!(hello().is_empty(), "no usable node or visible quest");
+    assert_eq!(runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT), 0);
+
+    shard.assert_sql(&format!(
+        "UPDATE game_taxi_node SET own_mount_alliance = true, own_mount_horde = true \
+         WHERE id = {NODE}"
+    ));
+    assert_eq!(
+        hello(),
+        [NEW_TAXI_PATH],
+        "the first usable node only teaches"
+    );
     assert_eq!(runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT), 0);
 
     assert_eq!(hello(), [GOSSIP_MESSAGE]);
     assert_eq!(runs_of(&shard, ScriptTable::Gossip, GREETING_SCRIPT), 1);
+
+    shard.assert_sql(&format!(
+        "UPDATE game_taxi_node SET in_taxi_network = false WHERE id = {NODE}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {} WHERE guid = {npc}",
+        npc_flags::GOSSIP | npc_flags::TAXI | npc_flags::QUESTGIVER
+    ));
+    assert_eq!(
+        hello(),
+        [GOSSIP_MESSAGE],
+        "a visible quest keeps the menu open"
+    );
 }
 
 #[test]

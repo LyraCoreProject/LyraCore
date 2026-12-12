@@ -244,10 +244,32 @@ pub(crate) struct Selection {
     pub action: u32,
 }
 
-pub(crate) fn select_gate(
+pub(crate) fn interaction(
     ctx: &ReducerContext,
     character_guid: u64,
     npc_guid: u64,
+    action: u32,
+) -> Result<(crate::WorldEntity, crate::WorldEntity), String> {
+    if action == gossip_option::SPIRITHEALER {
+        Ok(crate::ghost::spirit_healer_gate(
+            ctx,
+            character_guid,
+            npc_guid,
+        )?)
+    } else {
+        Ok(crate::npc_interaction::gate(
+            ctx,
+            character_guid,
+            npc_guid,
+            crate::npc_interaction::NpcService::Gossip,
+        )?)
+    }
+}
+
+pub(crate) fn select_gate(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    npc: &crate::WorldEntity,
     selection: &Selection,
 ) -> Result<u32, String> {
     let Selection {
@@ -257,28 +279,18 @@ pub(crate) fn select_gate(
         action: selected_action,
         ..
     } = *selection;
-    let (actor, npc) = if selected_action == gossip_option::SPIRITHEALER {
-        crate::ghost::spirit_healer_gate(ctx, character_guid, npc_guid)?
-    } else {
-        crate::npc_interaction::gate(
-            ctx,
-            character_guid,
-            npc_guid,
-            crate::npc_interaction::NpcService::Gossip,
-        )?
-    };
-    let active_menu = active_menu(ctx, &npc);
+    let active_menu = active_menu(ctx, npc);
     if root_menu_id != active_menu.as_ref().map_or(0, |menu| menu.menu_id) {
         return Err("gossip menu has changed".into());
     }
-    if !service_available(ctx, &actor, &npc, selected_action) {
+    if !service_available(ctx, actor, npc, selected_action) {
         return Err("gossip service is no longer available".into());
     }
     // u32::MAX denotes a synthesized service line without an imported row.
     if option_row_id == u32::MAX {
         if !synthesized_service_matches(
             ctx,
-            &npc,
+            npc,
             (source_menu_id != 0).then_some(source_menu_id),
             selected_action,
         ) {
@@ -321,7 +333,7 @@ pub(crate) fn select_gate(
     if action != selected_action {
         return Err("gossip option action has changed".into());
     }
-    condition_gate(ctx, &actor, &npc, (kind, value1, value2))?;
+    condition_gate(ctx, actor, npc, (kind, value1, value2))?;
     Ok(target_menu)
 }
 
@@ -529,7 +541,19 @@ pub(crate) fn apply_gossip_select(
     npc_guid: u64,
     selection: Selection,
 ) -> Result<u32, String> {
-    let target_menu = select_gate(ctx, character_guid, npc_guid, &selection)?;
+    let (actor, npc) = interaction(ctx, character_guid, npc_guid, selection.action)?;
+    apply_selection(ctx, &actor, &npc, selection)
+}
+
+pub(crate) fn apply_selection(
+    ctx: &ReducerContext,
+    actor: &crate::WorldEntity,
+    npc: &crate::WorldEntity,
+    selection: Selection,
+) -> Result<u32, String> {
+    let target_menu = select_gate(ctx, actor, npc, &selection)?;
+    let character_guid = actor.guid;
+    let npc_guid = npc.guid;
     crate::hooks::fire_on_gossip_select(
         ctx,
         &crate::hooks::GossipSelectPayload {
