@@ -1462,11 +1462,6 @@ fn raid_convert_on(ctx: &ReducerContext, actor_guid: u64) -> Result<RosterChange
     }
     group.group_type = GroupKind::Raid.wire();
     ctx.db.game_group().group_id().update(group);
-    crate::meeting_stone::dequeue_party(
-        ctx,
-        member.group_id,
-        lyracore_shared::meeting_stone::queue_status::LEAVE_QUEUE,
-    );
     push_list_to_all(ctx, member.group_id);
     Ok(RosterChange::Changed)
 }

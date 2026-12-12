@@ -2962,18 +2962,18 @@ def check_meeting_stones(host):
         assert (0x298, b'') in world.collect()
     assert not stone_packets(fifth.collect()) and not stone_packets(horde.collect())
     first.send(0x75, b'Stonethree\0')
-    assert stone_packets(first.collect()) == [queue(0, 3), queue(0, 0)]
-    for world in [second, fourth]:
-        assert stone_packets(world.collect()) == [queue(0, 3), queue(0, 0)]
-    assert stone_packets(third.collect()) == [queue(1581, 4), queue(1581, 1)]
-    assert host.rows(f'SELECT group_id FROM game_meeting_stone_seeker WHERE character_guid = {third_guid}') == [[0]]
-    third.send(0x293)
-    assert queue(0, 0) in third.collect()
+    for world in [first, second, fourth]:
+        assert [packet for packet in stone_packets(world.collect()) if packet[0] != 0x298] == [queue(1581, 2)]
+    assert stone_packets(third.collect()) == [queue(0, 5)]
+    assert not host.rows(f'SELECT group_id FROM game_meeting_stone_seeker WHERE character_guid = {third_guid}')
     first.send(0x28e)
-    first.collect()
-    second.collect()
-    fourth.collect()
+    for world in [first, second, fourth]:
+        assert queue(0, 0) not in world.collect()
     assert (0x2bb, b'\x03') in join(first)
+    assert host.rows(f'SELECT group_id FROM game_meeting_stone_party WHERE group_id = {group}') == [[group]]
+    first.send(0x293)
+    for world in [first, second, fourth]:
+        assert queue(0, 0) in world.collect()
     assert not host.rows(f'SELECT group_id FROM game_meeting_stone_party WHERE group_id = {group}')
     horde.send(0x293)
     assert queue(0, 0) in horde.collect()

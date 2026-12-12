@@ -47,7 +47,10 @@ pub struct MeetingStoneSeeker {
     pub queued_at: Timestamp,
 }
 
-#[table(accessor = game_meeting_stone_party)]
+#[table(
+    accessor = game_meeting_stone_party,
+    index(accessor = by_reminder, btree(columns = [next_reminder_at]))
+)]
 pub struct MeetingStoneParty {
     #[primary_key]
     pub group_id: u64,
@@ -370,7 +373,7 @@ pub(crate) fn leave(ctx: &ReducerContext, actor_guid: u64) -> Result<(), StoneOp
     Ok(())
 }
 
-pub(crate) fn dequeue_party(ctx: &ReducerContext, group_id: u64, status: u8) {
+fn dequeue_party(ctx: &ReducerContext, group_id: u64, status: u8) {
     if ctx
         .db
         .game_meeting_stone_party()
@@ -454,21 +457,18 @@ fn read_bucket(
         .filter_map(|group_id| ctx.db.game_meeting_stone_party().group_id().find(group_id))
         .filter(|party| party.area_id == bucket.area_id && party.team == bucket.team)
         .filter(|party| {
-            let kind = ctx
+            // Raid admission is checked at JOIN. Conversion keeps the queued group.
+            if ctx
                 .db
                 .game_group()
                 .group_id()
                 .find(party.group_id)
-                .map(|group| crate::group::group_kind_of(&group));
-            let queueable = kind == Some(GroupKind::Party);
-            if !queueable {
-                spacetimedb::log::warn!(
-                    "meeting stone party {} left the queue: its Group is {kind:?}",
-                    party.group_id
-                );
-                dequeue_party_rows(ctx, party.group_id);
+                .is_some()
+            {
+                return true;
             }
-            queueable
+            dequeue_party_rows(ctx, party.group_id);
+            false
         })
         .collect();
     (solos, parties)
@@ -683,21 +683,19 @@ pub fn remind_queued_parties(ctx: &ReducerContext, _schedule: MeetingStoneRemind
     if !crate::time::scheduler_authorized(ctx) || crate::peer::realm_shard(ctx).is_some() {
         return;
     }
-    let mark = crate::native::realm_party::event_mark(ctx);
+    let now = crate::time::now(ctx);
+    let parties = ctx.db.game_meeting_stone_party();
+    let due: Vec<_> = parties.by_reminder().filter(..=now).collect();
+    if due.is_empty() {
+        return;
+    }
     let Some(next_reminder_at) =
-        crate::time::now(ctx).checked_add(TimeDuration::from_micros(REMINDER_INTERVAL_MICROS))
+        now.checked_add(TimeDuration::from_micros(REMINDER_INTERVAL_MICROS))
     else {
         spacetimedb::log::error!("meeting stone reminder time overflow");
         return;
     };
-    let parties = ctx.db.game_meeting_stone_party();
-    let due: Vec<MeetingStoneParty> = parties
-        .iter()
-        .filter(|party| party.next_reminder_at <= crate::time::now(ctx))
-        .collect();
-    if due.is_empty() {
-        return;
-    }
+    let mark = crate::peer::world_shard(ctx).map(|_| crate::native::realm_party::event_mark(ctx));
     for party in due {
         let members = member_guids(ctx, party.group_id);
         push_to_each(ctx, &members, event_kind::IN_PROGRESS, 0);
@@ -706,7 +704,7 @@ pub fn remind_queued_parties(ctx: &ReducerContext, _schedule: MeetingStoneRemind
             ..party
         });
     }
-    if crate::peer::world_shard(ctx).is_some() {
+    if let Some(mark) = mark {
         crate::native::realm_party::publish(ctx, BTreeSet::new(), &[], mark);
     }
 }

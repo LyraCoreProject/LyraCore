@@ -876,7 +876,7 @@ fn a_manual_fifth_member_keeps_the_party_queued_without_completion() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_queued_party_that_converts_to_a_raid_leaves_the_queue() {
+fn a_queued_party_keeps_matching_after_raid_conversion() {
     let realm = start("stone-hook-raid-convert");
     const LEADER: u64 = 509_6085;
     const MEMBER: u64 = 509_6086;
@@ -890,15 +890,20 @@ fn a_queued_party_that_converts_to_a_raid_leaves_the_queue() {
         &[(LEADER, WARRIOR), (MEMBER, PRIEST)],
     );
 
+    let group = group_of(&realm, LEADER).unwrap();
+    let before = seekers(&realm);
     let converted = heard(&realm, || group_op(&realm, RAID_CONVERT, LEADER, 0, 0, 0));
     for guid in [LEADER, MEMBER] {
-        assert_eq!(
-            converted.with_lists(guid),
-            [Event::Queue(0, LEAVE_QUEUE), Event::List]
-        );
+        assert_eq!(converted.with_lists(guid), [Event::List]);
     }
-    assert!(queued_parties(&realm).is_empty());
-    assert!(seekers(&realm).is_empty());
+    assert_eq!(queued_parties(&realm), [group]);
+    assert_eq!(seekers(&realm), before);
+
+    const DAMAGE: u64 = 509_6087;
+    stage(&realm, DAMAGE, HUMAN, MAGE);
+    join_alone(&realm, DAMAGE, MAGE, DEADMINES);
+    assert_eq!(group_of(&realm, DAMAGE), Some(group));
+    assert_eq!(seekers(&realm)[&DAMAGE], in_party(group, MAGE));
 }
 
 #[test]
