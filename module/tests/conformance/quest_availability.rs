@@ -1,17 +1,22 @@
 // Quest availability and giver marks against vmangos d9173eca: Player::CanTakeQuest,
 // Player::CanSeeStartQuest, WorldSession::GetDialogStatus and GameEventMgr::UpdateEventQuests.
-use lyracore_package_delta::{fixture_ids::SCENARIO_QUESTGIVER_ENTRY, packed_spell_effect_id};
+use lyracore_package_delta::{
+    fixture_ids::{FIXTURE_BLADE, SCENARIO_QUESTGIVER_ENTRY},
+    packed_spell_effect_id,
+};
 use lyracore_shared::constants::npc_flags;
 use lyracore_shared::spell::taxonomy::{A_MOD_STAT, P_STAT_ID, STAT_STR, T_SELF};
 use lyracore_test_support::{ReducerConnection, Standalone};
 
-use super::buy_in_slot::request;
+use super::buy_in_slot::{grant, request};
 use super::{enter, fixture};
 
 const FIRST: u32 = 5_113_000;
 const SECOND: u32 = 5_113_001;
 const EXCLUSIVE_GROUP: i32 = 5_113;
 const CMSG_QUESTGIVER_STATUS_QUERY: u32 = 0x182;
+const CMSG_QUESTGIVER_QUERY_QUEST: u32 = 0x186;
+const SMSG_QUESTGIVER_QUEST_DETAILS: u16 = 0x188;
 const CMSG_QUESTGIVER_ACCEPT_QUEST: u32 = 0x189;
 const CMSG_QUESTLOG_REMOVE_QUEST: u32 = 0x194;
 const CMSG_QUESTGIVER_CHOOSE_REWARD: u32 = 0x18e;
@@ -99,10 +104,14 @@ fn offer_repeatable(stage: &Stage, quest: u32, min_level: u32, quest_level: u32,
     );
 }
 
-fn accept(stage: &mut Stage, quest: u32) -> Vec<(u16, Vec<u8>)> {
+fn quest_request(stage: &mut Stage, opcode: u32, quest: u32) -> Vec<(u16, Vec<u8>)> {
     let mut body = stage.giver.to_le_bytes().to_vec();
     body.extend(quest.to_le_bytes());
-    request(&mut stage.connection, CMSG_QUESTGIVER_ACCEPT_QUEST, body)
+    request(&mut stage.connection, opcode, body)
+}
+
+fn accept(stage: &mut Stage, quest: u32) -> Vec<(u16, Vec<u8>)> {
+    quest_request(stage, CMSG_QUESTGIVER_ACCEPT_QUEST, quest)
 }
 
 fn status(stage: &mut Stage) -> Vec<(u16, Vec<u8>)> {
@@ -840,4 +849,113 @@ fn a_refused_accept_casts_no_start_spell() {
     refused(&mut stage, FIRST, dont_have_req());
 
     assert!(start_spell_casters(&stage).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_empty_giver_replies_but_a_missing_giver_is_silent() {
+    let mut stage = stage("quest-missing-giver");
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_NONE));
+    stage.giver = lyracore_shared::guid::creature(SCENARIO_QUESTGIVER_ENTRY, 0xFF_FFFF);
+    assert!(status(&mut stage).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn quest_queries_resolve_the_giver_in_the_characters_instance_without_a_range_check() {
+    let mut stage = stage("quest-query-instance");
+    offer(&stage, FIRST, 1, 1);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = 5000 WHERE guid = {}",
+        stage.giver
+    ));
+    assert_eq!(status(&mut stage), status_reply(&stage, STATUS_AVAILABLE));
+    let details = quest_request(&mut stage, CMSG_QUESTGIVER_QUERY_QUEST, FIRST);
+    assert_eq!(details[0].0, SMSG_QUESTGIVER_QUEST_DETAILS);
+
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET instance_id = 99 WHERE guid = {}",
+        stage.giver
+    ));
+    assert!(status(&mut stage).is_empty());
+    assert_eq!(
+        quest_request(&mut stage, CMSG_QUESTGIVER_QUERY_QUEST, FIRST),
+        [(SMSG_GOSSIP_COMPLETE, Vec::new())]
+    );
+}
+
+fn item_offer(name: &str) -> Stage {
+    let mut stage = stage(name);
+    offer(&stage, FIRST, 1, 1);
+    stage.shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {}",
+        stage.guid
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET start_quest = {FIRST} WHERE entry = {FIXTURE_BLADE}"
+    ));
+    stage.giver = grant(&stage.shard, stage.guid, FIXTURE_BLADE, 1, 23);
+    stage
+}
+
+fn starter_present(stage: &Stage) -> bool {
+    !stage
+        .shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE guid = {}",
+            stage.giver
+        ))
+        .is_empty()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_a_successful_accept_consumes_the_selected_starter() {
+    let mut stage = item_offer("quest-consume-starter");
+    let other = stage.giver;
+    stage.giver = grant(&stage.shard, stage.guid, FIXTURE_BLADE, 1, 24);
+    let details = quest_request(&mut stage, CMSG_QUESTGIVER_QUERY_QUEST, FIRST);
+    assert_eq!(details[0].0, SMSG_QUESTGIVER_QUEST_DETAILS);
+    require(&stage, FIRST, "min_level = 60");
+    refused(&mut stage, FIRST, dont_have_req());
+    assert!(starter_present(&stage));
+
+    require(&stage, FIRST, "min_level = 1");
+    accepted(&mut stage, FIRST);
+    assert!(!starter_present(&stage));
+    assert_eq!(
+        quest_request(&mut stage, CMSG_QUESTGIVER_QUERY_QUEST, FIRST),
+        [(SMSG_GOSSIP_COMPLETE, Vec::new())]
+    );
+    stage.giver = other;
+    assert!(starter_present(&stage));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_keeps_its_starter_when_it_is_the_source_or_a_required_item() {
+    let mut source = item_offer("quest-starter-source");
+    require(
+        &source,
+        FIRST,
+        &format!("src_item = {FIXTURE_BLADE}, src_item_count = 1"),
+    );
+    accepted(&mut source, FIRST);
+    assert!(starter_present(&source));
+    drop(source);
+
+    let mut required = item_offer("quest-starter-objective");
+    required.shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &u64::from(FIRST)),
+            ("quest_entry", &FIRST),
+            ("obj_index", &0),
+            ("kind", &1),
+            ("target_entry", &FIXTURE_BLADE),
+            ("required_count", &1),
+        ],
+    );
+    accepted(&mut required, FIRST);
+    assert!(starter_present(&required));
 }
