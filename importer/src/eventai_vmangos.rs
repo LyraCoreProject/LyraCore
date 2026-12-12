@@ -67,6 +67,7 @@ pub(crate) struct Source {
     evaluable: BTreeSet<u32>,
     quests: BTreeSet<u32>,
     spells: BTreeSet<u32>,
+    items: BTreeSet<u32>,
     spell_lists: BTreeSet<u32>,
     factions: BTreeSet<u32>,
     guardian_entries: BTreeMap<u32, u32>,
@@ -506,6 +507,11 @@ impl Source {
             .into_keys()
             .collect(),
             spells,
+            items: source
+                .columns("item_template", &["entry"])?
+                .iter()
+                .map(|row| row.number("entry"))
+                .collect::<Result<_>>()?,
             factions: source
                 .columns("faction_template", &["id"])?
                 .iter()
@@ -859,6 +865,18 @@ impl Source {
         Ok(format!("spell-list:{}", joined(&choices)))
     }
 
+    // ScriptMgr checks all three item references even when the command resets the template.
+    fn equipment(&self, command: &Command) -> std::result::Result<String, String> {
+        let [main, off, ranged, _] = command.ints;
+        for slot in [main, off, ranged] {
+            if slot > 0 && !self.items.contains(&(slot as u32)) {
+                return Err("command:19:missing-item".into());
+            }
+        }
+        let reset = u8::from(command.longs[0] != 0);
+        Ok(format!("set-equipment:{reset}:{main}:{off}:{ranged}"))
+    }
+
     fn compile_command(
         &self,
         command: &Command,
@@ -989,6 +1007,8 @@ impl Source {
             }
             16 => Ok(format!("play-sound:{a}:{b}:{target}")),
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
+            // The target selection never changes the source without a swap.
+            19 if c.flags & !(4 | 8) == 0 => self.equipment(c),
             20 if a == 19 && actor && c.flags == 0 && b == 0 && d <= 100 && e == 0 => {
                 let yards = c.position[0];
                 if yards.fract() != 0.0 || !(1.0..u32::MAX as f32).contains(&yards) {
@@ -1396,6 +1416,7 @@ mod tests {
             evaluable: BTreeSet::new(),
             quests: BTreeSet::from([41]),
             spells: BTreeSet::from([42]),
+            items: BTreeSet::new(),
             spell_lists: BTreeSet::new(),
             factions: BTreeSet::new(),
             world: ScriptWorld::default(),

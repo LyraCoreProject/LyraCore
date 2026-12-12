@@ -66,7 +66,7 @@ pub fn debug_verify_eventai_spell_guardian_cleanup(ctx: &ReducerContext) -> Resu
     }
 
     let catalogue_version =
-        crate::creatures::replace_single_relay_for_debug(ctx, 90_001, "set-equipment:0:50:0:0")?;
+        crate::creatures::replace_single_relay_for_debug(ctx, 90_001, "set-equipment:0:50:50:0")?;
     crate::creatures::start_imported_relay(
         ctx,
         90_001,
@@ -81,11 +81,37 @@ pub fn debug_verify_eventai_spell_guardian_cleanup(ctx: &ReducerContext) -> Resu
         .creature_guid()
         .find(FIXTURE_OWNER_GUID)
         .ok_or_else(|| "item-backed relay did not project equipment".to_string())?;
-    if (equipment.main_hand, equipment.off_hand, equipment.ranged) != (1_542, 0, 0) {
+    if (equipment.main_hand, equipment.off_hand, equipment.ranged) != (1_542, 1_542, 0) {
         return Err(format!(
             "item-backed relay projected unexpected displays: ({}, {}, {})",
             equipment.main_hand, equipment.off_hand, equipment.ranged
         ));
+    }
+
+    let catalogue_version =
+        crate::creatures::replace_single_relay_for_debug(ctx, 90_001, "set-equipment:0:0:-1:50")?;
+    crate::creatures::start_imported_relay(
+        ctx,
+        90_001,
+        FIXTURE_OWNER_GUID,
+        FIXTURE_OWNER_GUID,
+        1,
+        catalogue_version,
+    )?;
+    let equipment = ctx
+        .db
+        .game_encounter_equip()
+        .creature_guid()
+        .find(FIXTURE_OWNER_GUID)
+        .ok_or_else(|| "partial equipment change lost the kept slot".to_string())?;
+    if (equipment.main_hand, equipment.off_hand, equipment.ranged) != (0, 1_542, 1_542)
+        || (
+            equipment.main_hand_item,
+            equipment.off_hand_item,
+            equipment.ranged_item,
+        ) != (0, 50, 50)
+    {
+        return Err("partial equipment change failed to clear, keep and equip in order".into());
     }
 
     let catalogue_version =

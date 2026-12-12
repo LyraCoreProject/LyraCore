@@ -548,6 +548,7 @@ impl Compiling<'_> {
             }
             16 => Ok(format!("play-sound:{a}:{b}")),
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
+            19 => source.equipment(c),
             20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
             21 if a <= 1 => Ok(format!("set-active:{a}")),
             // vmangos TemporaryFactionFlags: 1 restores at respawn, 2 when combat stops.
@@ -799,6 +800,38 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn both_compilers_keep_signed_equipment_slots_and_check_items() {
+        let mut source = source();
+        source.items.extend([2705, 6088]);
+        for (reset, slots, expected) in [
+            (0, [2705, -1, -1, 0], "set-equipment:0:2705:-1:-1"),
+            (0, [0, 0, 6088, 0], "set-equipment:0:0:0:6088"),
+            (1, [0; 4], "set-equipment:1:0:0:0"),
+        ] {
+            let mut command = step(19, [reset, 0, 0, 0]);
+            command.ints = slots;
+            assert_eq!(
+                compiled(&source, std::slice::from_ref(&command)).unwrap(),
+                [format!("source>optional-selected,{expected}")]
+            );
+            // EventAI 1638702 selects random threat but still resets the actor.
+            command.target = if reset == 1 { 4 } else { 0 };
+            assert_eq!(
+                source
+                    .compile_command(&command, &mut Default::default(), &HashSet::new())
+                    .unwrap(),
+                expected
+            );
+        }
+        let mut missing = step(19, [0; 4]);
+        missing.ints = [-1, 999999, 0, 0];
+        assert!(source
+            .compile_command(&missing, &mut Default::default(), &HashSet::new())
+            .is_err());
+        assert!(compiled(&source, &[missing]).is_err());
     }
 
     #[test]

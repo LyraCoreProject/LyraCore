@@ -51,6 +51,46 @@ pub(crate) fn equip_swap(
     Ok(())
 }
 
+/// Map::ScriptCommand_SetEquipment leaves negative slots untouched, including their display.
+pub(crate) fn apply_equipment(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+    change: super::eventai::relay::RelayEquipment,
+) -> Result<(), String> {
+    if creature.is_player() {
+        return Err("equipment requires a creature".into());
+    }
+    if change.reset_default {
+        wear_template_equipment(ctx, creature, creature.entry);
+        return Ok(());
+    }
+    if change.main_hand < 0 && change.off_hand < 0 && change.ranged < 0 {
+        return Ok(());
+    }
+    let mut row = ctx
+        .db
+        .game_encounter_equip()
+        .creature_guid()
+        .find(creature.guid)
+        .unwrap_or_else(|| shown_equipment(creature.guid, creature.instance_id, [0; 3], [0; 3]));
+    for (slot, item, display) in [
+        (
+            change.main_hand,
+            &mut row.main_hand_item,
+            &mut row.main_hand,
+        ),
+        (change.off_hand, &mut row.off_hand_item, &mut row.off_hand),
+        (change.ranged, &mut row.ranged_item, &mut row.ranged),
+    ] {
+        if let Ok(entry) = u32::try_from(slot) {
+            *item = entry;
+            *display = item_display(ctx, entry)?;
+        }
+    }
+    row.replace(ctx);
+    Ok(())
+}
+
 /// vmangos `Creature::LoadDefaultEquipment`: `creature` shows `event` equipment when given, else a
 /// choice of its template's equipment, else none; a template whose choices weigh 0 keeps the
 /// current slots. A creature that wields its loot then rolls it and takes up its weapons. An item
@@ -358,6 +398,9 @@ pub(crate) fn apply_eventai_instruction(
         }
         CreaturePresentationInstruction::SetCreatureMount { .. }
         | CreaturePresentationInstruction::EmptyMana => {}
+        CreaturePresentationInstruction::SetEquipment(change) => {
+            return apply_equipment(ctx, &entity, change).is_ok();
+        }
         CreaturePresentationInstruction::ClearVirtualMainHand => {
             state.virtual_main_hand_cleared = true;
             crate::EncounterEquip::clear_main_hand(ctx, creature_guid);

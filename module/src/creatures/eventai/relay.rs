@@ -223,13 +223,32 @@ pub struct RelayDynamicMove {
     pub movement: RelayForcedMovement,
     pub arrival_relay_id: u32,
 }
-#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RelayEquipment {
     pub reset_default: bool,
     pub main_hand: i32,
     pub off_hand: i32,
     pub ranged: i32,
 }
+
+impl RelayEquipment {
+    pub(super) fn parse(reset: &str, main: &str, off: &str, ranged: &str) -> Result<Self, String> {
+        Ok(Self {
+            reset_default: parse_bool(reset)?,
+            main_hand: parse_i32(main)?,
+            off_hand: parse_i32(off)?,
+            ranged: parse_i32(ranged)?,
+        })
+    }
+
+    pub(super) fn missing_item(self, ctx: &ReducerContext) -> Option<u32> {
+        [self.main_hand, self.off_hand, self.ranged]
+            .into_iter()
+            .filter_map(|slot| u32::try_from(slot).ok())
+            .find(|&entry| entry != 0 && ctx.db.game_item_template().entry().find(entry).is_none())
+    }
+}
+
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, PartialEq)]
 pub struct RelayTemplateUpdate {
     pub entry: u32,
@@ -733,22 +752,9 @@ fn validate_definition_dependencies(
                         faction.faction_template,
                     ));
                 }
-                RelayInstruction::SetEquipment(equipment) if !equipment.reset_default => {
-                    for entry in [equipment.main_hand, equipment.off_hand, equipment.ranged] {
-                        let entry = u32::try_from(entry).map_err(|_| {
-                            format!(
-                                "relay dependency path {} -> row:{} -> item_template:{entry} has a negative id",
-                                definition.relay_id, step.source_order
-                            )
-                        })?;
-                        if entry != 0 && ctx.db.game_item_template().entry().find(entry).is_none() {
-                            return Err(missing_dependency(
-                                definition,
-                                step,
-                                "item_template",
-                                entry,
-                            ));
-                        }
+                RelayInstruction::SetEquipment(equipment) => {
+                    if let Some(entry) = equipment.missing_item(ctx) {
+                        return Err(missing_dependency(definition, step, "item_template", entry));
                     }
                 }
                 RelayInstruction::UpdateCreatureTemplate(RelayTemplateUpdate { entry })
@@ -1063,15 +1069,6 @@ fn validate_step_capability(relay_id: u32, step: &RelayStep) -> Result<(), Strin
                 step.source_order, change.flags
             ))
         }
-        RelayInstruction::SetEquipment(equipment)
-            if !equipment.reset_default
-                && (equipment.main_hand < 0 || equipment.off_hand < 0 || equipment.ranged < 0) =>
-        {
-            Err(format!(
-                "relay {relay_id} step {} keeps a virtual item slot, which relays cannot do",
-                step.source_order
-            ))
-        }
         RelayInstruction::Summon(RelaySummon {
             limit: Some(RelaySummonLimit { count: 0, .. }),
             ..
@@ -1323,14 +1320,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["despawn-gameobject", delay] => Ok(RelayInstruction::DespawnGameObject(RelayDelay {
             delay_ms: parse_u32(delay)?,
         })),
-        ["set-equipment", reset, main, off, ranged] => {
-            Ok(RelayInstruction::SetEquipment(RelayEquipment {
-                reset_default: parse_bool(reset)?,
-                main_hand: parse_i32(main)?,
-                off_hand: parse_i32(off)?,
-                ranged: parse_i32(ranged)?,
-            }))
-        }
+        ["set-equipment", reset, main, off, ranged] => Ok(RelayInstruction::SetEquipment(
+            RelayEquipment::parse(reset, main, off, ranged)?,
+        )),
         ["script-display", action, mode, id] => Ok(RelayInstruction::ScriptDisplay(
             super::loader::parse_script_display(action, mode, id)?,
         )),
@@ -2224,26 +2216,9 @@ fn apply_leaf_for_pair(
             timer.gameobject_guid,
             timer.secs,
         ),
-        RelayInstruction::SetEquipment(equipment) if equipment.reset_default => {
-            let creature = crate::helpers::live_entity(ctx, guid)
-                .ok()
-                .filter(|entity| !entity.is_player())
-                .ok_or_else(|| format!("relay equipment subject {guid} is unavailable"))?;
-            crate::creatures::presentation::wear_template_equipment(ctx, &creature, creature.entry);
-            Ok(())
-        }
         RelayInstruction::SetEquipment(equipment) => {
-            let slot = |entry: i32| {
-                u32::try_from(entry)
-                    .map_err(|_| format!("relay equipment item {entry} has a negative id"))
-            };
-            crate::creatures::presentation::equip_swap(
-                ctx,
-                guid,
-                slot(equipment.main_hand)?,
-                slot(equipment.off_hand)?,
-                slot(equipment.ranged)?,
-            )
+            let creature = crate::helpers::live_entity(ctx, guid)?;
+            crate::creatures::presentation::apply_equipment(ctx, &creature, *equipment)
         }
         RelayInstruction::ModifyUnitFlags(change) => {
             crate::creatures::presentation::apply_relay_unit_flags(
