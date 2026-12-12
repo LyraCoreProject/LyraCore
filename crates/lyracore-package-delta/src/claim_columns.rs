@@ -210,6 +210,7 @@ const GAME_ITEM_TEMPLATE: &[Column] = &[
     Column { name: "spellcharges_5", ty: FieldType::I32, has_default: true },
     Column { name: "required_spell", ty: FieldType::U32, has_default: true },
     Column { name: "required_honor_rank", ty: FieldType::U32, has_default: true },
+    Column { name: "duration_secs", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_QUEST_TEMPLATE: &[Column] = &[

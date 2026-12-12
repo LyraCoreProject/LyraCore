@@ -101,20 +101,29 @@ fn a_turn_in_files_one_reward_letter_that_arrives_from_its_quest_giver() {
         (from + day..=by + day).contains(&deliver),
         "the letter arrives 86,400 s after the turn-in: {mail:?}"
     );
+    let tester = actor(TESTER);
+    let args = [tester.as_str(), mail["id"].as_str(), "false"];
+    support::refused(
+        &standalone,
+        "realm_mail_return",
+        &args,
+        lyracore_shared::mail::NOT_YOUR_MAIL,
+    );
     standalone.assert_sql(&format!(
         "UPDATE game_mail SET deliver_micros = 0 WHERE id = {}",
         mail["id"]
     ));
-    let returned = standalone.call("realm_mail_return", &[&actor(TESTER), &mail["id"], "false"]);
-    let answer = format!(
-        "{}{}",
-        String::from_utf8_lossy(&returned.stdout),
-        String::from_utf8_lossy(&returned.stderr)
-    );
+    standalone.assert_call("realm_mail_return", &args);
     assert!(
-        !returned.status.success() && answer.contains("only a character's mail can be returned"),
-        "a Reward Letter has nobody to go back to: {answer}"
+        standalone.query_rows("SELECT id FROM game_mail").is_empty(),
+        "returning the delivered reward discards it without forwarding the attachment"
     );
+    assert!(standalone
+        .query_rows(&format!(
+            "SELECT mail_id FROM game_mail_timer WHERE mail_id = {}",
+            mail["id"]
+        ))
+        .is_empty());
 
     let from = now_micros();
     assert!(turn_in(&standalone, ELDER_QUEST).status.success());

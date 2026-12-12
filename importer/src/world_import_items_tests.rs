@@ -62,7 +62,7 @@ fn page_text_rows() -> [[(&'static str, rusqlite::types::Value); 3]; 5] {
 }
 
 fn item_source() -> WorldSource {
-    let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank wrapped_gift set_id";
+    let numeric = "entry patch class subclass display_id quality flags buy_count buy_price sell_price inventory_type allowable_class allowable_race item_level required_level required_skill required_skill_rank required_reputation_faction required_reputation_rank max_count stackable container_slots dmg_min1 dmg_max1 dmg_type1 armor holy_res fire_res nature_res frost_res shadow_res arcane_res delay spellid_1 spelltrigger_1 spellid_2 spelltrigger_2 spellid_3 spelltrigger_3 spellid_4 spelltrigger_4 spellid_5 spelltrigger_5 bonding page_text start_quest sheath random_property block max_durability bag_family food_type spellppmrate_1 spellppmrate_2 spellppmrate_3 spellppmrate_4 spellppmrate_5 spellcategory_1 spellcategory_2 spellcategory_3 spellcategory_4 spellcategory_5 lock_id min_money_loot max_money_loot spellcharges_1 spellcharges_2 spellcharges_3 spellcharges_4 spellcharges_5 required_spell required_honor_rank wrapped_gift set_id duration";
     let mut names = numeric
         .split_whitespace()
         .map(str::to_string)
@@ -260,6 +260,10 @@ fn item_source() -> WorldSource {
 #[test]
 fn vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_offers() {
     let source = item_source();
+    edit_source(
+        &source,
+        "UPDATE item_template SET duration = 90 WHERE patch = 10 AND entry = 1000",
+    );
     let args = crate::cli::world_import_args([
         "--dump",
         "fixture.sqlite",
@@ -273,6 +277,8 @@ fn vmangos_items_select_versions_join_vendor_templates_and_exclude_forbidden_off
     let items = loaded(&plan, "game_item_template");
     assert_eq!(items.len(), 2);
     assert_eq!(int(named(items, "Fixture broth"), "spellid_1"), 500);
+    assert_eq!(int(named(items, "Fixture broth"), "duration_secs"), 90);
+    assert_eq!(int(named(items, "Ordinary Water"), "duration_secs"), 0);
     assert_eq!(
         offers(loaded(&plan, "game_npc_vendor")),
         [[1, 100, 1001, 1, 0, 0, 0], [2, 100, 1000, 2, 0, 0, 0]]

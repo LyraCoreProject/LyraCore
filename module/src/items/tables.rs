@@ -166,6 +166,9 @@ pub struct ItemTemplate {
     // The honor rank a Character needs to use the item, as vmangos required_honor_rank.
     #[default(0u32)]
     pub required_honor_rank: u32,
+    // Initial lifetime from item_template.duration. Zero means the item never expires.
+    #[default(0u32)]
+    pub duration_secs: u32,
 }
 
 impl ItemTemplate {
