@@ -52,6 +52,7 @@ def check_operator_characters(host):
     assert guid in creates(client.collect())
     assert host.rows(f'SELECT map_id,x,y,z,orientation FROM game_world_entity WHERE guid = {guid}') == [[1, 100, 100, 10.5, 1.25]]
 
+    host.rest_for_logout(guid)
     client.send(0x4b)
     assert (0x4d, b'') in client.collect()
     assert not host.rows(f'SELECT guid FROM game_world_entity WHERE guid = {guid}')
