@@ -2250,6 +2250,15 @@ pub(crate) fn apply_eventai_credit(
     let policy = match request {
         EventAiQuestCredit::QuestEvent(request) => request.recipient_policy,
         EventAiQuestCredit::CastCredit(request) => request.recipient_policy,
+        EventAiQuestCredit::KillCredit(request)
+            if matches!(
+                request.recipient_policy,
+                QuestCreditRecipientPolicy::SelectedCharacter
+                    | QuestCreditRecipientPolicy::EligibleGroup
+            ) =>
+        {
+            return script_kill_credit(ctx, request, credit_context);
+        }
         EventAiQuestCredit::KillCredit(request) => request.recipient_policy,
         EventAiQuestCredit::ScriptEvent(request) => {
             return apply_script_event(ctx, request, credit_context)
@@ -2303,6 +2312,54 @@ pub(crate) fn apply_eventai_credit(
                     request.creature_entry,
                     0,
                 );
+            }
+        }
+    }
+    QuestCreditOutcome::Applied
+}
+
+// ScriptCommand_KillCredit prefers a player target, then a player source.
+// RewardPlayerAndGroupAtEvent measures distance from that player.
+fn script_kill_credit(
+    ctx: &ReducerContext,
+    request: KillCredit,
+    context: &EventAiQuestCreditContext,
+) -> QuestCreditOutcome {
+    let entities = ctx.db.game_world_entity();
+    let Some(player) = context
+        .selected_character
+        .into_iter()
+        .chain([context.source_creature_guid])
+        .filter_map(|guid| entities.guid().find(guid))
+        .find(crate::WorldEntity::is_player)
+    else {
+        return QuestCreditOutcome::Refused;
+    };
+    let entry = request.creature_entry;
+    if entry == 0 {
+        return QuestCreditOutcome::Refused;
+    }
+    if request.recipient_policy == QuestCreditRecipientPolicy::SelectedCharacter {
+        on_creature_killed(ctx, player.guid, entry);
+        return QuestCreditOutcome::Applied;
+    }
+    match crate::group::group_with_members(ctx, player.guid) {
+        Err(_) => return QuestCreditOutcome::Refused,
+        Ok(None) => on_creature_killed(ctx, player.guid, entry),
+        Ok(Some((_, members))) => {
+            let reach = crate::loot::LootRewardReach::of_corpse(ctx, &player);
+            for member in members {
+                let Some(character) = entities.guid().find(member.character_guid) else {
+                    continue;
+                };
+                if character.is_player()
+                    && (!character.dead
+                        || character.player_flags & lyracore_shared::constants::player_flags::GHOST
+                            == 0)
+                    && reach.includes(ctx, &character)
+                {
+                    on_creature_killed(ctx, character.guid, entry);
+                }
             }
         }
     }

@@ -540,9 +540,13 @@ impl Compiling<'_> {
                 script.quests.insert(a);
                 Ok(format!("creature-control:script-quest-event:{a}:{b}:{d}"))
             }
-            8 if b == 0 && no_extra => {
-                self.unit_target()?;
-                Ok(format!("creature-control:kill-credit:{a}"))
+            8 if a != 0 && no_extra => {
+                let kind = if b == 0 {
+                    "kill-credit"
+                } else {
+                    "group-kill-credit"
+                };
+                Ok(format!("creature-control:{kind}:{a}"))
             }
             9 => self.respawn_gameobject(),
             10 => self.summon(script),
@@ -640,9 +644,9 @@ impl Compiling<'_> {
         match c.kind {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
             9 | 11 | 16 | 31 => {}
-            // A creature or a Character can interrupt its spells, summon or turn.
-            5 | 10 | 35 if self.actor.kind().is_unit() => {}
-            5 | 10 | 35 => return Err(self.refused("source-kind")),
+            // A creature or a Character can interrupt its spells, grant credit, summon or turn.
+            5 | 8 | 10 | 35 if self.actor.kind().is_unit() => {}
+            5 | 8 | 10 | 35 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -886,6 +890,38 @@ mod tests {
             compiled_for(&source, ScriptTable::Gossip, swapped),
             Err("command:84:source-kind".into())
         );
+    }
+
+    #[test]
+    fn kill_credit_treats_any_nonzero_group_switch_as_group_credit() {
+        let source = source();
+        // Free Metzen (gossip_scripts 6763) uses 5 for isGroupCredit.
+        for (flag, kind, policy) in [
+            (0, "kill-credit", "selected-character"),
+            (1, "group-kill-credit", "eligible-group"),
+            (5, "group-kill-credit", "eligible-group"),
+        ] {
+            let command = step(8, [15664, flag, 0, 0]);
+            assert_eq!(
+                source
+                    .compile_command(
+                        &command,
+                        &mut super::super::Compiled::default(),
+                        &HashSet::new()
+                    )
+                    .unwrap(),
+                format!("kill-credit:15664:{policy}")
+            );
+            // Gossip selects a player. GameObject scripts start from the player.
+            for table in [ScriptTable::Gossip, ScriptTable::GameObject] {
+                assert_eq!(
+                    compiled_for(&source, table, step(8, [15664, flag, 0, 0])),
+                    Ok(format!(
+                        "source>optional-selected,creature-control:{kind}:15664"
+                    ))
+                );
+            }
+        }
     }
 
     #[test]

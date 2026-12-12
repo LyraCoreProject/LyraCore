@@ -2007,8 +2007,14 @@ fn apply_leaf_for_pair(
             Ok(())
         }
         RelayInstruction::CreatureControl(control) => {
+            use super::relay_control::RelayCreatureControl;
             let source = live_unit_in_run(ctx, run, guid)?;
-            if source.is_player() {
+            if source.is_player()
+                && !matches!(
+                    control,
+                    RelayCreatureControl::KillCredit(_) | RelayCreatureControl::GroupKillCredit(_)
+                )
+            {
                 return Err("script control source must be a creature".into());
             }
             let context = super::EventContext {

@@ -91,15 +91,26 @@ fn receipt(row: &ItemInstance, count: u32, stack_add: bool, push: ItemPush) -> P
     )))
 }
 
-fn quest_gain(ctx: &ReducerContext, character_guid: u64, entry: u32, count: u32) -> Option<Packet> {
-    (count != 0 && super::quest::collects(ctx, character_guid, entry)).then(|| {
-        packet(ServerOpcodeMessage::SMSG_QUESTUPDATE_ADD_ITEM(
-            lyracore_protocol::messages::vanilla::SMSG_QUESTUPDATE_ADD_ITEM {
-                required_item_id: entry,
-                items_required: count,
-            },
-        ))
-    })
+fn quest_gains(
+    ctx: &ReducerContext,
+    item: &ItemInstance,
+    count: u32,
+    already_stored: u32,
+) -> Vec<Packet> {
+    if count == 0 || !crate::items::is_carried_slot(item.slot) {
+        return Vec::new();
+    }
+    super::quest::item_gains(ctx, item.owner_guid, item.entry, count, already_stored)
+        .into_iter()
+        .map(|items_required| {
+            packet(ServerOpcodeMessage::SMSG_QUESTUPDATE_ADD_ITEM(
+                lyracore_protocol::messages::vanilla::SMSG_QUESTUPDATE_ADD_ITEM {
+                    required_item_id: item.entry,
+                    items_required,
+                },
+            ))
+        })
+        .collect()
 }
 
 fn gain(
@@ -114,18 +125,18 @@ fn gain(
         return;
     }
     packets.push(receipt(row, count, stack_add, push));
-    if let Some(toast) = quest_gain(ctx, row.owner_guid, row.entry, count) {
-        // The client's toast adds this count to its bags, so it must lead the item's update.
-        packets.insert(0, toast);
-    }
+    // This write has landed. The client adds each delta to its old bag count.
+    packets.splice(..0, quest_gains(ctx, row, count, count));
 }
 
 pub(crate) fn item_purchase_started(ctx: &ReducerContext, item: &ItemInstance, count: u32) {
     if !super::has_world_session(ctx, item.owner_guid) {
         return;
     }
-    if let Some(toast) = quest_gain(ctx, item.owner_guid, item.entry, count) {
-        super::send_packets_to_character(ctx, item.owner_guid, [toast]);
+    // Purchases announce the whole order before any stack has been written.
+    let updates = quest_gains(ctx, item, count, 0);
+    if !updates.is_empty() {
+        super::send_packets_to_character(ctx, item.owner_guid, updates);
     }
 }
 

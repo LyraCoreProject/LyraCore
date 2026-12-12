@@ -16,6 +16,7 @@ pub enum RelayCreatureControl {
     Sheath(u8),
     LethalFloor(bool),
     RemoveGuardians(u32),
+    GroupKillCredit(u32),
 }
 
 impl RelayCreatureControl {
@@ -68,6 +69,7 @@ impl RelayCreatureControl {
             })),
             "remove-aura" => Ok(Self::RemoveAura(number()?)),
             "quest-event" => Ok(Self::QuestEvent(number()?)),
+            "group-kill-credit" => Ok(Self::GroupKillCredit(number()?)),
             "kill-credit" => Ok(Self::KillCredit(number()?)),
             _ => Err(format!("invalid creature control: {kind}")),
         }
@@ -115,6 +117,12 @@ impl RelayCreatureControl {
                 crate::quest::EventAiQuestCredit::QuestEvent(crate::quest::QuestEvent {
                     quest_entry,
                     recipient_policy: crate::quest::QuestCreditRecipientPolicy::SelectedCharacter,
+                }),
+            ),
+            Self::GroupKillCredit(creature_entry) => CreatureInstruction::QuestCredit(
+                crate::quest::EventAiQuestCredit::KillCredit(crate::quest::KillCredit {
+                    creature_entry,
+                    recipient_policy: crate::quest::QuestCreditRecipientPolicy::EligibleGroup,
                 }),
             ),
             Self::KillCredit(creature_entry) => CreatureInstruction::QuestCredit(

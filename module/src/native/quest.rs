@@ -1061,10 +1061,85 @@ pub(super) fn money_changed(ctx: &ReducerContext, guid: u64, old_money: u32, new
 }
 
 /// Whether an active quest of the character has an objective to collect the item.
-pub(super) fn collects(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
+fn collects(ctx: &ReducerContext, guid: u64, entry: u32) -> bool {
     ctx.db
         .game_character_quest()
         .by_character_active()
         .filter((guid, false, false))
         .any(|quest| quest_collects(ctx, quest.quest_entry, entry))
+}
+
+// Player::ItemAddedQuestCheck sends a separate delta for each matching quest.
+pub(super) fn item_gains(
+    ctx: &ReducerContext,
+    guid: u64,
+    entry: u32,
+    gained: u32,
+    already_stored: u32,
+) -> Vec<u32> {
+    let mut updates = Vec::new();
+    let mut carried = None;
+    for quest in ctx
+        .db
+        .game_character_quest()
+        .by_character_active()
+        .filter((guid, false, false))
+    {
+        let Some(objective) = ctx
+            .db
+            .game_quest_objective()
+            .by_quest()
+            .filter(quest.quest_entry)
+            .filter(|o| o.kind == objective_kind::COLLECT_ITEM && o.target_entry == entry)
+            .min_by_key(|o| o.obj_index)
+        else {
+            continue;
+        };
+        let Some(template) = ctx.db.game_quest_template().entry().find(quest.quest_entry) else {
+            continue;
+        };
+        let total = *carried.get_or_insert_with(|| crate::items::item_count(ctx, guid, entry));
+        updates.extend(item_batches(
+            objective.required_count,
+            total.saturating_sub(already_stored),
+            gained,
+            template.src_item == entry,
+        ));
+    }
+    updates
+}
+
+fn item_batches(
+    required: u32,
+    previous: u32,
+    gained: u32,
+    source_item: bool,
+) -> impl Iterator<Item = u32> {
+    // Player::SendQuestUpdateAddItem uses six-bit batches.
+    let delta = if source_item {
+        0
+    } else {
+        gained.min(required.saturating_sub(previous))
+    };
+    (0..delta)
+        .step_by(63)
+        .map(move |sent| (delta - sent).min(63))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::item_batches;
+
+    #[test]
+    fn quest_item_updates_stop_at_the_requirement_and_skip_source_items() {
+        let batches = |required, previous, gained, source| {
+            item_batches(required, previous, gained, source).collect::<Vec<_>>()
+        };
+        assert_eq!(batches(5, 4, 5, false), [1]);
+        assert_eq!(batches(5, 0, 2, false), [2]);
+        assert!(batches(5, 5, 1, false).is_empty());
+        assert!(batches(5, 7, 1, false).is_empty());
+        assert!(batches(5, 0, 5, true).is_empty());
+        assert_eq!(batches(130, 2, 200, false), [63, 63, 2]);
+    }
 }
