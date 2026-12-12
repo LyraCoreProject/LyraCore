@@ -1212,6 +1212,16 @@ function = "divine_favor_makes_the_damage_holy_shock_casts_crit_and_ends_with_it
 rung = "durable_module"
 
 [[tests]]
+path = "module/src/spell/cast/execute.rs"
+function = "execute_ranks_scale_remaining_rage_and_dither_fractional_damage"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/execute.rs"
+function = "execute_charges_before_scaling_and_only_empties_rage_on_a_landed_child"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/retaliation.rs"
 function = "retaliation_strikes_an_attacker_in_front_and_spends_a_charge"
 rung = "durable_module"
@@ -2091,18 +2101,6 @@ description = "Shield Slam damage omits the caster’s shield block value."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "roll_spell_damage"
 evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:59 spell_warrior_shield_slam. OnEffectExecute adds block value to effect 1. The Module applies ordinary spell damage bonuses and target mitigation only."
-
-[[known_gaps]]
-description = "Execute damage spell 20647 does not empty the caster’s rage when its damage effect executes."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_damage_effect"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:77 spell_warrior_execute_damage. OnEffectExecute sets rage to zero. The E_DAMAGE handler has no such resource change."
-
-[[known_gaps]]
-description = "Execute ranks do not trigger damage spell 20647 with base points increased by the caster’s remaining rage times the rank multiplier."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:95 spell_warrior_execute_dummy. OnCast constructs the custom hit. The dummy effect stays E_SCRIPTED and the template trigger is 26651."
 
 [[known_gaps]]
 description = "Warrior’s Wrath (21977) does not grant the spell modifier from 21887."
