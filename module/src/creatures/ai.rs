@@ -44,8 +44,7 @@ pub(crate) fn wounded_slow_factor(health: u32, max_health: u32) -> f32 {
 
 const BASE_AGGRO_RADIUS: f32 = 20.0;
 const MIN_AGGRO_RADIUS: f32 = 5.0;
-const MAX_AGGRO_RADIUS: f32 = 45.0;
-const GREY_LEVEL_DIFF: i32 = 8;
+const MAX_LEVEL_BONUS: f32 = 25.0;
 
 // Infinite x or y saturates the grid index outside normal active cells.
 pub(crate) fn finite_point(x: f32, y: f32, z: f32) -> bool {
@@ -60,41 +59,74 @@ pub(crate) fn aggro_radius(
     creature_level: u32,
     player_level: u32,
     template_aggro_range: u32,
+    modifiers: f32,
 ) -> f32 {
-    if template_aggro_range > 0 {
-        return template_aggro_range as f32;
-    }
-    let leveldiff = creature_level as i32 - player_level as i32;
-    if -leveldiff >= GREY_LEVEL_DIFF {
-        return 0.0;
-    }
-    (BASE_AGGRO_RADIUS + leveldiff as f32).clamp(MIN_AGGRO_RADIUS, MAX_AGGRO_RADIUS)
+    // A zero template field means the default in Module content.
+    let base = if template_aggro_range == 0 {
+        BASE_AGGRO_RADIUS
+    } else {
+        template_aggro_range as f32
+    };
+    let bonus = (creature_level as f32 - player_level as f32).min(MAX_LEVEL_BONUS);
+    (base + bonus + modifiers).max(base.min(MIN_AGGRO_RADIUS))
 }
 
 pub(crate) const fn combat_active_radius(template_aggro_max: f32) -> f32 {
-    let ceiling = if template_aggro_max > MAX_AGGRO_RADIUS {
+    let base = if template_aggro_max > BASE_AGGRO_RADIUS {
         template_aggro_max
     } else {
-        MAX_AGGRO_RADIUS
+        BASE_AGGRO_RADIUS
     };
-    ceiling + ASSIST_RADIUS
+    base + MAX_LEVEL_BONUS + ASSIST_RADIUS
 }
 
 pub(crate) fn aggro_override_cutoff(visibility_floor: f32) -> u32 {
-    let cutoff = visibility_floor - ASSIST_RADIUS;
+    let cutoff = visibility_floor - ASSIST_RADIUS - MAX_LEVEL_BONUS;
     if cutoff < 0.0 {
         return 0;
     }
     cutoff.floor() as u32 + 1
 }
 
-const STEALTH_DETECT_BASE: f32 = 5.0;
-const STEALTH_DETECT_PER_LEVEL: f32 = 1.0;
-const STEALTH_DETECT_MAX: f32 = 30.0;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StealthResponse {
+    Detect,
+    Alert,
+    Ignore,
+}
 
-pub(crate) fn stealth_detect_range(creature_level: u32, target_level: u32) -> f32 {
-    let advantage = (creature_level as i32 - target_level as i32).max(0) as f32;
-    (STEALTH_DETECT_BASE + advantage * STEALTH_DETECT_PER_LEVEL).min(STEALTH_DETECT_MAX)
+pub(crate) fn stealth_response(
+    creature_level: u32,
+    target_level: u32,
+    detect_bonus: i32,
+    stealth: i32,
+    front: bool,
+    distance: f32,
+) -> StealthResponse {
+    if distance < 1.5 {
+        return StealthResponse::Detect;
+    }
+    if distance > 30.0 {
+        return StealthResponse::Ignore;
+    }
+    let base = 5.0 / 6.0;
+    let per_level = if creature_level > target_level.saturating_add(3) {
+        base * 2.0
+    } else {
+        base
+    };
+    let skill_diff = creature_level as f32 * 5.0 + detect_bonus as f32 - stealth as f32;
+    let mut visible = (base + skill_diff * per_level / 5.0).clamp(0.0, 30.0);
+    if !front {
+        visible -= 9.0;
+    }
+    if distance <= visible {
+        StealthResponse::Detect
+    } else if distance <= visible + 5.0 {
+        StealthResponse::Alert
+    } else {
+        StealthResponse::Ignore
+    }
 }
 
 pub(crate) fn flee_step(cx: f32, cy: f32, tx: f32, ty: f32, dist: f32) -> (f32, f32) {
@@ -238,16 +270,13 @@ mod tests {
     }
 
     #[test]
-    fn aggro_radius_scales_with_level_and_greys_out() {
-        assert_eq!(aggro_radius(10, 10, 0), BASE_AGGRO_RADIUS);
-        assert_eq!(aggro_radius(13, 10, 0), 23.0);
-        assert_eq!(aggro_radius(99, 10, 0), MAX_AGGRO_RADIUS);
-        assert_eq!(aggro_radius(8, 14, 0), 14.0);
-        assert_eq!(aggro_radius(8, 15, 0), 13.0);
-        assert_eq!(aggro_radius(1, 1 + GREY_LEVEL_DIFF as u32, 0), 0.0);
-        assert_eq!(aggro_radius(1, 60, 0), 0.0);
-        assert_eq!(aggro_radius(1, 60, 8), 8.0);
-        assert_eq!(aggro_radius(10, 10, 12), 12.0);
+    fn aggro_modifiers_and_level_apply_before_the_floor_even_on_tuned_templates() {
+        assert_eq!(aggro_radius(10, 10, 0, 0.0), 20.0);
+        assert_eq!(aggro_radius(99, 10, 0, 0.0), 45.0);
+        assert_eq!(aggro_radius(1, 60, 0, 0.0), 5.0);
+        assert_eq!(aggro_radius(13, 10, 8, 2.0), 13.0);
+        assert_eq!(aggro_radius(10, 10, 3, -20.0), 3.0);
+        assert_eq!(aggro_radius(10, 10, 20, -20.0), 5.0);
     }
 
     #[test]
@@ -256,8 +285,8 @@ mod tests {
             * lyracore_shared::spatial::GRID_CELL_SIZE;
         let cutoff = aggro_override_cutoff(floor);
         assert_eq!(
-            cutoff, 91,
-            "100yd floor − 10yd assist margin → overrides of 91+ matter"
+            cutoff, 66,
+            "100yd floor − 10yd assist margin − 25yd level bonus"
         );
         for t in 0..200u32 {
             let beats_floor = combat_active_radius(t as f32) > floor;
@@ -293,14 +322,18 @@ mod tests {
     }
 
     #[test]
-    fn stealth_detect_range_grows_with_level_advantage_and_clamps() {
-        assert_eq!(stealth_detect_range(10, 10), 5.0);
-        assert_eq!(stealth_detect_range(20, 10), 15.0);
-        assert_eq!(stealth_detect_range(11, 10), 6.0);
-        assert_eq!(stealth_detect_range(5, 10), 5.0);
-        assert_eq!(stealth_detect_range(1, 60), 5.0);
-        assert_eq!(stealth_detect_range(99, 1), STEALTH_DETECT_MAX);
-        assert_eq!(stealth_detect_range(10, 10), MIN_AGGRO_RADIUS);
+    fn stealth_collision_skill_scaling_rear_penalty_and_alert_edges() {
+        use StealthResponse::*;
+        assert_eq!(stealth_response(1, 60, 0, 300, false, 1.49), Detect);
+        assert_eq!(stealth_response(1, 60, 0, 300, false, 1.5), Ignore);
+        assert_eq!(stealth_response(4, 1, 0, 5, true, 3.3), Detect);
+        assert_eq!(stealth_response(4, 1, 0, 5, true, 3.4), Alert);
+        assert_eq!(stealth_response(5, 1, 0, 5, true, 7.5), Detect);
+        assert_eq!(stealth_response(10, 10, 1, 45, true, 1.8), Detect);
+        assert_eq!(stealth_response(60, 1, 0, 5, false, 21.0), Detect);
+        assert_eq!(stealth_response(60, 1, 0, 5, false, 26.0), Alert);
+        assert_eq!(stealth_response(60, 1, 0, 5, false, 26.01), Ignore);
+        assert_eq!(stealth_response(60, 1, 0, 5, true, 30.01), Ignore);
     }
 
     #[test]

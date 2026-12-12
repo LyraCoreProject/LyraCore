@@ -181,6 +181,7 @@ struct Scenario {
     effects: RefCell<Vec<MoveEffect>>,
     last_carrier: RefCell<HashMap<u64, (u64, MoveEffect)>>,
     players: RefCell<Vec<AggroTarget>>,
+    alerts: Vec<(u64, Point)>,
     eventai_player_health: RefCell<HashMap<u64, (u32, u32)>>,
     fights: RefCell<Vec<Engagement>>,
     rout_clock: RefCell<HashMap<u64, u32>>,
@@ -616,7 +617,11 @@ impl Scenario {
             dead: false,
             godmode: false,
             taxi_flying: false,
-            stealthed: false,
+            unit_flags: 0,
+            stealth: None,
+            moving: false,
+            detected_range_mod: 0.0,
+            bounding_radius: 0.5,
         });
         self
     }
@@ -652,7 +657,7 @@ impl Scenario {
     }
 
     fn stealthed(self, guid: u64) -> Self {
-        self.tweak_player(guid, |p| p.stealthed = true)
+        self.tweak_player(guid, |p| p.stealth = Some(p.level as i32 * 5))
     }
 
     fn at_war(self, a: u32, b: u32) -> Self {
@@ -2841,6 +2846,11 @@ impl EngageSink for Scenario {
                 instance_id: c.instance_id,
                 aggro_range: c.aggro_range,
                 detect_range_mod: c.detect_range_mod,
+                orientation: c.orientation,
+                unit_flags: 0,
+                detect_bonus: 0,
+                flying: false,
+                can_alert: true,
                 would_rout: c.would_rout,
                 cannot_act: c.cannot_act || self.cc(guid).0,
                 react_state: self
@@ -2873,6 +2883,12 @@ impl EngageSink for Scenario {
                     .map(|p| p.guid)
             });
         seen.is_none_or(|seen| !self.blind.borrow().contains(&(looker, seen)))
+    }
+    fn sensor_radius(&self, _creature: u64) -> f32 {
+        0.5
+    }
+    fn alert(&mut self, creature: u64, target: Point) {
+        self.alerts.push((creature, target));
     }
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull) {
         self.pulls.borrow_mut().push((creature, victim, pull));
@@ -4844,7 +4860,7 @@ fn a_creature_outside_every_active_cell_notices_nobody() {
 
 #[test]
 fn a_stealthed_player_is_noticed_only_from_inside_the_detection_range() {
-    for (dist, noticed) in [(4.0f32, true), (9.0, false)] {
+    for (dist, noticed) in [(1.49f32, true), (1.5, false), (9.0, false)] {
         let mut w = wolf_and_player(p(dist, 0.0, 10.0)).stealthed(HUNTER);
         let tick = w.tick(true, catch_all());
         run_cycle(&mut w, tick);
@@ -4858,7 +4874,65 @@ fn a_stealthed_player_is_noticed_only_from_inside_the_detection_range() {
 }
 
 #[test]
-fn the_aggro_radius_scales_with_level_honors_the_template_override_and_greys_out() {
+fn a_moving_stealthed_character_can_warn_without_pulling() {
+    let at = p(4.0, 0.0, 10.0);
+    let approach = || {
+        wolf_and_player(at)
+            .stealthed(HUNTER)
+            .tweak_player(HUNTER, |p| p.moving = true)
+    };
+    let mut w = approach().tuned_aggro_range(WOLF, 2);
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+    assert_eq!(w.alerts, [(WOLF, at)]);
+    assert!(w.pulls().is_empty());
+
+    for mut w in [
+        approach().wall_between(WOLF, HUNTER),
+        approach().facing(WOLF, std::f32::consts::PI),
+        approach().crowd_controlled(WOLF),
+        approach().faction(WOLF, ALLIANCE),
+        approach().tweak_player(HUNTER, |p| p.moving = false),
+        approach().tweak_player(HUNTER, |p| {
+            p.unit_flags = lyracore_shared::constants::unit_flags::NOT_SELECTABLE
+        }),
+    ] {
+        let tick = w.tick(true, catch_all());
+        run_cycle(&mut w, tick);
+        assert!(w.alerts.is_empty() && w.pulls().is_empty());
+    }
+
+    let mut w = approach().player(RANGER, p(12.0, 0.0, 10.0));
+    let tick = w.tick(true, catch_all());
+    run_cycle(&mut w, tick);
+    assert_eq!(w.pulls(), [(WOLF, RANGER, Pull::Noticed)]);
+    assert!(w.alerts.is_empty());
+}
+
+#[test]
+fn proximity_allows_three_vertical_yards_beyond_both_bounding_radii() {
+    for (z, noticed) in [(14.0, true), (14.01, false), (5.99, false)] {
+        let mut w = wolf_and_player(p(2.0, 0.0, z));
+        let tick = w.tick(true, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(!w.pulls().is_empty(), noticed);
+    }
+}
+
+#[test]
+fn both_detection_modifiers_apply_before_the_five_yard_floor() {
+    for (distance, modifier, noticed) in [(4.99, 0.0, true), (5.0, 0.0, false), (6.0, 7.0, true)] {
+        let mut w = wolf_and_player(p(distance, 0.0, 10.0))
+            .soothed(WOLF, -20.0)
+            .tweak_player(HUNTER, |p| p.detected_range_mod = modifier);
+        let tick = w.tick(true, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(!w.pulls().is_empty(), noticed);
+    }
+}
+
+#[test]
+fn the_aggro_radius_scales_with_level_and_template_range() {
     let cases = [
         (
             "equal levels, inside the base radius",
@@ -4886,12 +4960,12 @@ fn the_aggro_radius_scales_with_level_honors_the_template_override_and_greys_out
             false,
         ),
         (
-            "grey: the player out-levels it too far",
+            "a high-level player still pulls within five yards",
             5,
             20,
             None,
             3.0,
-            false,
+            true,
         ),
     ];
     for (case, creature_level, player_level, tuned, dist, noticed) in cases {

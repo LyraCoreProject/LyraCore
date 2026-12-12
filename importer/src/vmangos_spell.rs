@@ -53,6 +53,7 @@ fn source_spell(row: &Row, script_name: &str) -> Result<Spell> {
         single_target_key: lyracore_shared::spell_custom::single_target_key(family, icon, category),
         custom_flags: row.number("customFlags")?,
         min_target_level: row.number("minTargetLevel")?,
+        max_target_level: row.number("maxTargetLevel")?,
         bonus_coefficient: Some(array(row, "effectBonusCoefficient")?),
         id: row.number("entry")?,
         school: row.number("school")?,
@@ -205,6 +206,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
         "preventionType",
         "customFlags",
         "minTargetLevel",
+        "maxTargetLevel",
         "effectBonusCoefficient1",
         "effectBonusCoefficient2",
         "effectBonusCoefficient3",
@@ -366,7 +368,7 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
 #[cfg(test)]
 pub(crate) fn fixture() -> crate::world_source::WorldSource {
     let connection = rusqlite::Connection::open_in_memory().unwrap();
-    let mut columns = "customFlags minTargetLevel spellIconId activeIconId baseLevel spellVisual1 preventionType school dispel mechanic attributes attributesEx attributesEx2 attributesEx3 attributesEx4 dmgClass stances stancesNot category targets requiresSpellFocus castingTimeIndex recoveryTime categoryRecoveryTime startRecoveryCategory startRecoveryTime interruptFlags auraInterruptFlags channelInterruptFlags maxAffectedTargets speed procFlags procChance procCharges maxLevel spellLevel durationIndex powerType manaCost manaPerSecond rangeIndex stackAmount equippedItemClass equippedItemSubClassMask equippedItemInventoryTypeMask spellFamilyName spellFamilyFlags".split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    let mut columns = "customFlags minTargetLevel maxTargetLevel spellIconId activeIconId baseLevel spellVisual1 preventionType school dispel mechanic attributes attributesEx attributesEx2 attributesEx3 attributesEx4 dmgClass stances stancesNot category targets requiresSpellFocus castingTimeIndex recoveryTime categoryRecoveryTime startRecoveryCategory startRecoveryTime interruptFlags auraInterruptFlags channelInterruptFlags maxAffectedTargets speed procFlags procChance procCharges maxLevel spellLevel durationIndex powerType manaCost manaPerSecond rangeIndex stackAmount equippedItemClass equippedItemSubClassMask equippedItemInventoryTypeMask spellFamilyName spellFamilyFlags".split_whitespace().map(str::to_owned).collect::<Vec<_>>();
     for prefix in [
         "effectBonusCoefficient",
         "effect",
@@ -567,10 +569,11 @@ mod tests {
     fn source_behavior_fields_are_checked_and_unknown_bits_are_refused() {
         let source = fixture();
         let connection = source.fixture_connection();
-        connection.execute("UPDATE spell_template SET customFlags=1024,minTargetLevel=8,effectBonusCoefficient1=0.5,effectBonusCoefficient2=-1,effectBonusCoefficient3=0 WHERE build=5875", []).unwrap();
+        connection.execute("UPDATE spell_template SET customFlags=1024,minTargetLevel=8,maxTargetLevel=70,effectBonusCoefficient1=0.5,effectBonusCoefficient2=-1,effectBonusCoefficient3=0 WHERE build=5875", []).unwrap();
         let (spells, _) = read(&source).unwrap();
         assert_eq!(spells[0].custom_flags, 1024);
         assert_eq!(spells[0].min_target_level, 8);
+        assert_eq!(spells[0].max_target_level, 70);
         assert_eq!(spells[0].bonus_coefficient, Some([0.5, -1.0, 0.0]));
         connection
             .execute(

@@ -79,6 +79,17 @@ pub(super) fn stop(ctx: &ReducerContext, guid: u64) -> Result<(), Rollback> {
     Ok(crate::actor::stop_attack(ctx, guid)?)
 }
 
+pub(crate) fn stealth_alert(ctx: &ReducerContext, creature_guid: u64) {
+    emit(
+        ctx,
+        creature_guid,
+        ServerOpcodeMessage::SMSG_AI_REACTION(Box::new(codec::build_ai_reaction_alert(
+            creature_guid,
+        ))),
+        false,
+    );
+}
+
 fn emit(ctx: &ReducerContext, source: u64, message: ServerOpcodeMessage, source_only: bool) {
     if ctx.db.game_native_player().count() == 0 {
         return;

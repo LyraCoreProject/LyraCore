@@ -148,6 +148,8 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | ModTaunt
         | ModStealth
         | ModStealthDetect
+        | ModStealthLevel
+        | ModDetectedRange
         | ModInvisibility
         | ModInvisibilityDetection
         | ModShapeshift

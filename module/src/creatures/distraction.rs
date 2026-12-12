@@ -10,6 +10,53 @@ pub struct CreatureDistraction {
     pub ends_ms: u64,
 }
 
+// An alert outlives its distraction, including when combat cuts the distraction short.
+#[table(accessor = game_creature_stealth_alert)]
+pub struct CreatureStealthAlert {
+    #[primary_key]
+    pub creature_guid: u64,
+    pub ready_ms: u64,
+}
+
+impl CreatureStealthAlert {
+    fn start(creature_guid: u64, now: u64) -> Self {
+        Self {
+            creature_guid,
+            ready_ms: now + 10_000,
+        }
+    }
+
+    fn ready(&self, now: u64) -> bool {
+        now >= self.ready_ms
+    }
+}
+
+pub(crate) fn clear_alert(ctx: &ReducerContext, guid: u64) {
+    ctx.db
+        .game_creature_stealth_alert()
+        .creature_guid()
+        .delete(guid);
+}
+
+pub(crate) fn alert(ctx: &ReducerContext, creature_guid: u64, dest: (f32, f32, f32)) {
+    let now = crate::time::now_ms(ctx);
+    let alerts = ctx.db.game_creature_stealth_alert();
+    let prior = alerts.creature_guid().find(creature_guid);
+    if prior.as_ref().is_some_and(|row| !row.ready(now))
+        || active(ctx, creature_guid)
+        || !distract(ctx, creature_guid, dest, 5)
+    {
+        return;
+    }
+    let row = CreatureStealthAlert::start(creature_guid, now);
+    if prior.is_some() {
+        alerts.creature_guid().update(row);
+    } else {
+        alerts.insert(row);
+    }
+    crate::native::combat::stealth_alert(ctx, creature_guid);
+}
+
 fn length_ms(seconds: i32) -> Option<u64> {
     u64::try_from(seconds)
         .ok()
@@ -22,13 +69,13 @@ pub(crate) fn distract(
     creature_guid: u64,
     dest: (f32, f32, f32),
     seconds: i32,
-) {
+) -> bool {
     let Some(length_ms) = length_ms(seconds) else {
-        return;
+        return false;
     };
     let entities = ctx.db.game_world_entity();
     let Some(mut creature) = entities.guid().find(creature_guid) else {
-        return;
+        return false;
     };
     if creature.is_player()
         || creature.dead
@@ -44,7 +91,7 @@ pub(crate) fn distract(
             crate::world::position(ctx, &creature).point(),
         )
     {
-        return;
+        return false;
     }
     super::leg::stop_facing(ctx, &mut creature, (dest.0, dest.1));
     creature.update(ctx);
@@ -58,6 +105,7 @@ pub(crate) fn distract(
     } else {
         table.insert(row);
     }
+    true
 }
 
 fn ends_ms(ctx: &ReducerContext, guid: u64) -> Option<u64> {
@@ -110,6 +158,14 @@ pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_warning_stays_on_cooldown_after_its_distraction_ends() {
+        let alert = CreatureStealthAlert::start(42, 1000);
+        assert!(!alert.ready(6000));
+        assert!(!alert.ready(10999));
+        assert!(alert.ready(11000));
+    }
 
     #[test]
     fn the_effect_amount_is_the_length_in_seconds() {

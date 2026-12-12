@@ -481,6 +481,13 @@ pub fn build_ai_reaction_hostile(creature_guid: u64) -> SMSG_AI_REACTION {
     }
 }
 
+pub fn build_ai_reaction_alert(creature_guid: u64) -> SMSG_AI_REACTION {
+    SMSG_AI_REACTION {
+        guid: Guid::new(creature_guid),
+        reaction: AiReaction::Alert,
+    }
+}
+
 pub fn build_attack_start(attacker_guid: u64, victim_guid: u64) -> SMSG_ATTACKSTART {
     SMSG_ATTACKSTART {
         attacker: Guid::new(attacker_guid),
@@ -818,6 +825,14 @@ mod tests {
             msg.cooldowns[0].cooldown_time,
             std::time::Duration::from_millis(6000)
         );
+    }
+
+    #[test]
+    fn a_stealth_warning_is_an_alert_from_the_creature() {
+        let creature = lyracore_shared::guid::creature(620, 1);
+        let msg = build_ai_reaction_alert(creature);
+        assert_eq!(msg.guid.guid(), creature);
+        assert_eq!(msg.reaction, AiReaction::Alert);
     }
 
     #[test]

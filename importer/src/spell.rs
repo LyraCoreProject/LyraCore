@@ -1195,7 +1195,9 @@ fn push_spell_effect_rows(
         // Trainers identify profession ranks from the taught spell's second effect.
         let skill_effect =
             kind == E_SCRIPTED && effect_id == lyracore_shared::trainer::SPELL_EFFECT_SKILL;
-        let p0 = if skill_effect {
+        let p0 = if kind == lyracore_shared::spell::taxonomy::A_MOD_DETECT_RANGE {
+            s.max_target_level.min(i32::MAX as u32) as i32
+        } else if skill_effect {
             s.effect_misc_value[i] as i32
         } else {
             p0
@@ -4034,6 +4036,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn proximity_detection_keeps_level_limit_and_target_aura_types() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            Spell {
+                max_target_level: 40,
+                ..aura_spell(10001, "Soothe", 91, 0)
+            },
+            aura_spell(10002, "Detected", 152, 0),
+            aura_spell(10003, "Stealth bonus", 154, 0),
+        ];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!(first_effect(&rows, 10001).p0, 40);
+        for (id, source) in [(10002, 152), (10003, 154)] {
+            let effect = first_effect(&rows, id);
+            assert_eq!((effect.kind, effect.p1), (A_FLAG, source));
+        }
+    }
+
+    #[test]
     fn furor_is_an_entry_chance_for_the_feral_forms_that_stays_outside_them() {
         let mut dbc = fixture_tables();
         dbc.spells = vec![Spell {
@@ -5606,6 +5627,8 @@ pub(crate) mod tests {
         assert_eq!(aura_mod_to_kind(AddFlatModifier), A_SPELLMOD_FLAT);
         assert_eq!(aura_mod_to_kind(AddPctModifier), A_SPELLMOD_PCT);
         assert_eq!(aura_mod_to_kind(ModRating), A_INERT);
+        assert_eq!(aura_mod_to_kind(ModStealthLevel), A_FLAG);
+        assert_eq!(aura_mod_to_kind(ModDetectedRange), A_FLAG);
     }
 
     #[test]
