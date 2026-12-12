@@ -1,3 +1,4 @@
+use lyracore_shared::packing::power_type;
 use spacetimedb::{log, table, Identity, ReducerContext, Timestamp};
 
 use crate::game_character;
@@ -230,7 +231,7 @@ fn progression_after_award(
     if level >= LEVEL_CAP {
         return XpProgression {
             level,
-            xp: 0,
+            xp: current_xp,
             next_level_xp: 0,
         };
     }
@@ -241,13 +242,6 @@ fn progression_after_award(
     while next > 0 && bank >= next as u64 {
         bank -= next as u64;
         level += 1;
-        if level >= LEVEL_CAP {
-            return XpProgression {
-                level,
-                xp: 0,
-                next_level_xp: 0,
-            };
-        }
         next = xp_to_next_level(level);
     }
 
@@ -469,12 +463,7 @@ pub(crate) fn grant_xp_with_notice(
     amount: u32,
     announce: impl FnOnce(u32),
 ) {
-    if p.level >= LEVEL_CAP {
-        p.xp = 0;
-        p.next_level_xp = 0;
-        return;
-    }
-    if amount == 0 {
+    if p.dead || p.level >= LEVEL_CAP || amount == 0 {
         return;
     }
     let amount = (amount as u64 * crate::gm::xprate_bp(ctx) as u64) / 10_000;
@@ -484,47 +473,22 @@ pub(crate) fn grant_xp_with_notice(
     announce(u32::try_from(amount).unwrap_or(u32::MAX));
     let progression = progression_after_award(p.level, p.xp, p.next_level_xp, amount);
     p.xp = progression.xp;
+    if p.level == progression.level {
+        return;
+    }
     let race = p.race();
     let class = p.class();
-    let mut leveled = false;
+    let mut old = crate::stats::level_base(ctx, race, class, p.level);
     while p.level < progression.level {
-        leveled = true;
-        let old_base_health = crate::stats::max_health_for(ctx, race, class, p.level);
         p.level += 1;
         crate::skill::raise_combat_caps(ctx, p.guid, p.level);
-        let delta = crate::stats::apply_level_stats(ctx, p, race, class, p.level);
-        let strength_gained = p.strength.saturating_sub(delta.old_strength);
-        let agility_gained = p.agility.saturating_sub(delta.old_agility);
-        let stamina_gained = p.stamina.saturating_sub(delta.old_stamina);
-        let intellect_gained = p.intellect.saturating_sub(delta.old_intellect);
-        let spirit_gained = p.spirit.saturating_sub(delta.old_spirit);
-        let gained = delta.base_max_health.saturating_sub(old_base_health);
-        p.health = p.max_health;
-        let own = p.own_pool();
-        let mana_gained = if own.power_type == lyracore_shared::packing::power_type::MANA {
-            p.set_own_pool(own.max, own.max);
-            own.max.saturating_sub(delta.old_max_power)
-        } else {
-            0
-        };
-        p.next_level_xp = xp_to_next_level(p.level);
+        let new = crate::stats::apply_level_stats(ctx, p, race, class, p.level);
         LevelupEvent::send(
             ctx,
             p.guid,
-            LevelupEvent {
-                id: 0,
-                recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
-                new_level: p.level,
-                health_gained: gained,
-                created_at: crate::time::now(ctx),
-                mana_gained,
-                strength_gained,
-                agility_gained,
-                stamina_gained,
-                intellect_gained,
-                spirit_gained,
-            },
+            levelup_event(p, &old, &new, crate::time::now(ctx)),
         );
+        old = new;
         // Level-up hooks read the payload; the entity row is persisted only after this loop.
         crate::hooks::fire_on_levelup(
             ctx,
@@ -535,30 +499,65 @@ pub(crate) fn grant_xp_with_notice(
         );
         crate::battleground::level_changed(ctx, p.guid, p.level);
     }
-    if leveled {
-        crate::character::restart_level_played_time(ctx, p.guid);
-    }
+    crate::character::restart_level_played_time(ctx, p.guid);
     p.next_level_xp = progression.next_level_xp;
-    if leveled {
-        // Persist level and stat changes before recompute_sheet re-reads the entity.
-        let entities = ctx.db.game_world_entity();
-        if let Some(placeholder) = entities.guid().find(p.guid) {
-            let moved = std::mem::replace(p, placeholder);
-            moved.update(ctx);
-            crate::spell::recompute_sheet(ctx, p.guid);
-            if let Some(fresh) = entities.guid().find(p.guid) {
-                *p = fresh;
-            }
+    // Keep current power within the base maximum until vitals restore gear and aura bonuses.
+    refill_level_pools(p);
+    let entities = ctx.db.game_world_entity();
+    if let Some(placeholder) = entities.guid().find(p.guid) {
+        let moved = std::mem::replace(p, placeholder);
+        moved.update(ctx);
+        crate::spell::recompute_vitals(ctx, p.guid);
+        crate::spell::recompute_sheet(ctx, p.guid);
+        if let Some(fresh) = entities.guid().find(p.guid) {
+            *p = fresh;
         }
-        crate::creatures::owner_levelled(ctx, p.guid, p.level);
     }
-    if leveled && p.level >= LEVEL_CAP {
+    refill_level_pools(p);
+    crate::creatures::owner_levelled(ctx, p.guid, p.level);
+    if p.level >= LEVEL_CAP {
         if let Some(mut character) = crate::helpers::character_by_guid(ctx, p.guid) {
             character.level = p.level as u8;
             character.rest_state = lyracore_shared::packing::REST_STATE_NORMAL;
             ctx.db.game_character().guid().update(character);
         }
         crate::rest::set_rest_state_byte(p, lyracore_shared::packing::REST_STATE_NORMAL);
+    }
+}
+
+fn refill_level_pools(p: &mut WorldEntity) {
+    p.health = p.max_health;
+    p.set_each_pool(|pool| match pool.power_type {
+        power_type::MANA | power_type::ENERGY => pool.max,
+        power_type::RAGE => pool.current,
+        _ => 0,
+    });
+}
+
+fn levelup_event(
+    p: &WorldEntity,
+    old: &crate::stats::LevelBase,
+    new: &crate::stats::LevelBase,
+    created_at: Timestamp,
+) -> LevelupEvent {
+    let (strength, agility, stamina, intellect, spirit) = new.attributes;
+    let (old_strength, old_agility, old_stamina, old_intellect, old_spirit) = old.attributes;
+    LevelupEvent {
+        id: 0,
+        recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
+        new_level: p.level,
+        health_gained: new.health.saturating_sub(old.health),
+        created_at,
+        mana_gained: if p.power_type() == power_type::MANA {
+            new.power.saturating_sub(old.power)
+        } else {
+            0
+        },
+        strength_gained: strength.saturating_sub(old_strength),
+        agility_gained: agility.saturating_sub(old_agility),
+        stamina_gained: stamina.saturating_sub(old_stamina),
+        intellect_gained: intellect.saturating_sub(old_intellect),
+        spirit_gained: spirit.saturating_sub(old_spirit),
     }
 }
 
@@ -737,24 +736,91 @@ mod tests {
     }
 
     #[test]
-    fn xp_progression_discards_awards_and_bank_at_the_level_cap() {
+    fn level_up_refills_energy_and_health_but_preserves_rage_up_to_max() {
+        use lyracore_shared::packing::{power_type, unit_bytes_0};
+
+        let mut p = crate::helpers::tests::entity(7, 0, 0, 0, 0);
+        p.unit_bytes_0 = unit_bytes_0(1, 4, 0, power_type::ENERGY);
+        p.health = 1;
+        p.max_health = 350;
+        p.power = 13;
+        p.max_power = 100;
+        super::refill_level_pools(&mut p);
+        assert_eq!((p.health, p.power), (350, 100));
+
+        p.unit_bytes_0 = unit_bytes_0(1, 1, 0, power_type::RAGE);
+        p.max_power = 1000;
+        p.power = 230;
+        super::refill_level_pools(&mut p);
+        assert_eq!(p.power, 230);
+        p.power = 1010;
+        super::refill_level_pools(&mut p);
+        assert_eq!(p.power, 1000);
+    }
+
+    #[test]
+    fn level_up_reports_creation_gains_and_refills_both_cat_form_pools() {
+        use crate::stats::LevelBase;
+        use lyracore_shared::packing::{power_type, unit_bytes_0};
+        use spacetimedb::Timestamp;
+
+        let mut p = crate::helpers::tests::entity(7, 0, 0, 0, 0);
+        p.unit_bytes_0 = unit_bytes_0(4, 11, 0, power_type::MANA);
+        p.level = 21;
+        p.max_power = 850;
+        p.spirit = 60;
+        let old = LevelBase {
+            health: 480,
+            power: 700,
+            attributes: (20, 21, 22, 23, 24),
+        };
+        let new = LevelBase {
+            health: 505,
+            power: 730,
+            attributes: (20, 22, 23, 25, 25),
+        };
+        let gain = super::levelup_event(&p, &old, &new, Timestamp::UNIX_EPOCH);
         assert_eq!(
-            progression_after_award(60, u32::MAX, 0, u32::MAX as u64),
+            (gain.new_level, gain.health_gained, gain.mana_gained),
+            (21, 25, 30)
+        );
+        assert_eq!(
+            (
+                gain.strength_gained,
+                gain.agility_gained,
+                gain.stamina_gained,
+                gain.intellect_gained,
+                gain.spirit_gained
+            ),
+            (0, 1, 1, 2, 1)
+        );
+
+        p.show_pool(power_type::ENERGY);
+        let gain = super::levelup_event(&p, &old, &new, Timestamp::UNIX_EPOCH);
+        assert_eq!(gain.mana_gained, 0);
+        super::refill_level_pools(&mut p);
+        assert_eq!((p.power, p.own_pool().current), (100, 850));
+    }
+
+    #[test]
+    fn xp_progression_preserves_the_bank_and_ignores_awards_at_the_cap() {
+        assert_eq!(
+            progression_after_award(60, 37, 0, 500),
             XpProgression {
                 level: 60,
-                xp: 0,
+                xp: 37,
                 next_level_xp: 0,
             }
         );
     }
 
     #[test]
-    fn xp_progression_discards_a_large_remainder_when_the_award_reaches_the_cap() {
+    fn xp_progression_keeps_the_remainder_when_the_award_reaches_the_cap() {
         assert_eq!(
-            progression_after_award(59, 209_799, 209_800, u32::MAX as u64),
+            progression_after_award(59, 209_799, 209_800, 38),
             XpProgression {
                 level: 60,
-                xp: 0,
+                xp: 37,
                 next_level_xp: 0,
             }
         );
