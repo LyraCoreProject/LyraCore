@@ -43,11 +43,14 @@ jobs:
           status=0
           for scenario in $SCENARIOS; do
             case "$scenario" in *[!a-z0-9_]*) echo "bad scenario id: $scenario"; exit 2 ;; esac
-            # Exit 1 means the comparison ran and found differences; only a higher code is a failure.
+            # Exit 1 covers both baseline changes and property violations. Only the former are expected.
             rc=0
             ./conformance/run "$scenario" --result "$out/$scenario.json" > "$out/$scenario.log" 2>&1 || rc=$?
             [ "$rc" -le 1 ] || status=1
-            if [ -f "$out/$scenario.json" ]; then
+            if ! jq -e '.scenarios[0].properties == []' "$out/$scenario.json" > /dev/null; then
+              echo "::error::$scenario has missing or failed property checks"
+              status=1
+            elif [ "$rc" -le 1 ]; then
               cargo run --quiet --locked -p lyracore-conformance --example baseline -- \
                 regenerate "$scenario" "$out/$scenario.json" >> "$out/$scenario.log" 2>&1 || status=1
             fi
