@@ -656,26 +656,30 @@ fn result_updates_preserve_other_scenarios_and_clear_failed_setup() -> Result<()
     Ok(())
 }
 
-fn seed_area_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
-    // The tavern trigger the Character stands in, and one far away on the same map. The shapes are
-    // fixture-authored.
-    for (id, x, y, z) in [
-        (4090, 2716.6, 1496.82, 236.828),
-        (743, -2000.0, -2000.0, 0.0),
-    ] {
+fn seed_area_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    let FixtureVerb::Character { at, .. } = &scenario.fixtures[0] else {
+        anyhow::bail!("expected a Character at the inn");
+    };
+    let (inn, far) = match scenario.id.as_str() {
+        "area_updates" => (4090, 743),
+        "map_and_trigger_rules" => (562, 710),
+        _ => anyhow::bail!("unknown inn scenario"),
+    };
+    // Both triggers are taverns so a missing distance check also grants rest at the far one.
+    for (id, x) in [(inn, at.x), (far, at.x + 500.0)] {
         shard.insert_row(
             "game_area_trigger",
             &[
                 ("id", &id),
-                ("map_id", &1),
+                ("map_id", &at.map),
                 ("x", &x),
-                ("y", &y),
-                ("z", &z),
+                ("y", &at.y),
+                ("z", &at.z),
                 ("radius", &10.0),
             ],
         );
+        shard.insert_row("game_tavern_area_trigger", &[("trigger_id", &id)]);
     }
-    shard.insert_row("game_tavern_area_trigger", &[("trigger_id", &4090)]);
     Ok(())
 }
 
@@ -937,6 +941,8 @@ golden_trace_tests! {
         run_scenario("area_updates", seed_area_world, None);
     fn cinematics_matches_its_golden_trace() =
         run_scenario("cinematics", seed_cinematic_world, None);
+    fn map_and_trigger_rules_matches_its_golden_trace() =
+        run_scenario("map_and_trigger_rules", seed_area_world, None);
     fn connection_identity_matches_its_golden_trace() =
         run_scenario("connection_identity", |_, _| Ok(()), None);
     fn world_state_controls_matches_its_golden_trace() =
