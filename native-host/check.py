@@ -3164,7 +3164,10 @@ def check_party(host):
     accepted = peer.collect()
     formed = client.collect()
     assert roster(accepted) == (0, 0, {guid: ('Native', 1, 0)}, guid, (3, 0, 2, 0))
-    assert roster(formed) == (0, 0, {peer_guid: ('Peer', 1, 0)}, guid, (3, 0, 2, 0))
+    assert [roster([packet]) for packet in formed if packet[0] == 0x7d] == [
+        (0, 0, {}, guid, None),
+        (0, 0, {peer_guid: ('Peer', 1, 0)}, guid, (3, 0, 2, 0)),
+    ]
     for member in (guid, peer_guid):
         faction = host.rows(f'SELECT faction_template FROM game_world_entity WHERE guid = {member}')[0][0]
         for packets in (accepted, formed):

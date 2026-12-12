@@ -1230,6 +1230,9 @@ impl JoinPlan {
                     owner_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     raid_slot: RaidSlot::default().wire(),
                 });
+                // Group::Create adds the leader first. Only that client sees the
+                // initial solo roster. The durable revision describes the completed join.
+                crate::native::party::roster(ctx, leader_guid, false);
                 let invites = ctx.db.game_group_invite();
                 let pending: Vec<GroupInvite> = invites
                     .iter()
