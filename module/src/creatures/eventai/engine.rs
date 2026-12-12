@@ -206,6 +206,18 @@ pub(crate) fn evaluate<W: EventAiWorld>(world: &mut W, request: EventAiRequest<'
         world.reap_eventai_rule_state(creature_guid, &valid_rule_ids);
         for rule in &definition.rules {
             let Some(context) = contexts.for_kind(rule.event.kind()) else {
+                // UpdateEventsOn_UpdateAI also ticks cooldowns for callback-only events.
+                if matches!(contexts, RequestContexts::Cycle(_))
+                    && rule.allowed_phases.bits != u32::MAX
+                    && matches!(rule.recurrence, RecurrencePolicy::Repeat(_))
+                {
+                    if let Some(state) =
+                        world.eventai_rule_state(creature_guid, rule.source_rule_id)
+                    {
+                        let phase = world.eventai_creature_state(creature_guid).phase;
+                        update_phase_timer(world, creature_guid, rule, state, phase);
+                    }
+                }
                 continue;
             };
             let creature_state = world.eventai_creature_state(creature_guid);
@@ -229,6 +241,45 @@ impl RequestContexts {
     }
 }
 
+fn timer_checkpoint(rule: &EventAiRule, now_ms: u64) -> u64 {
+    if rule.allowed_phases.bits == u32::MAX {
+        0
+    } else {
+        now_ms.saturating_add(1)
+    }
+}
+
+fn phase_allowed(rule: &EventAiRule, phase: u8) -> bool {
+    phase < 32 && rule.allowed_phases.bits & (1u32 << phase) != 0
+}
+
+// Store the last update plus one so a timer can start at time zero. An excluded
+// phase freezes only delays longer than this update. Once due, a timer stays due.
+fn update_phase_timer<W: EventAiWorld>(
+    world: &mut W,
+    guid: u64,
+    rule: &EventAiRule,
+    mut state: RuleState,
+    phase: u8,
+) {
+    let now = world.eventai_now_ms();
+    if state.next_eligible_ms <= now || state.consumed || state.executing {
+        return;
+    }
+    if let Some(previous) = state.paused_at_ms.checked_sub(1) {
+        if previous == now {
+            return;
+        }
+        if !phase_allowed(rule, phase) {
+            state.next_eligible_ms = state
+                .next_eligible_ms
+                .saturating_add(now.saturating_sub(previous));
+        }
+    }
+    state.paused_at_ms = now.saturating_add(1);
+    world.put_eventai_rule_state(guid, rule.source_rule_id, state);
+}
+
 fn evaluate_rule<W: EventAiWorld>(
     world: &mut W,
     context: &EventContext,
@@ -247,7 +298,6 @@ fn evaluate_rule<W: EventAiWorld>(
     if state.is_none() {
         world.delete_eventai_rule_state(context.creature_guid, rule.source_rule_id);
     }
-    let mut initialized = false;
     if let (Some(window), None) = (initial_window(rule, context.engaged), state) {
         let delay = roll_window(world, window.min_ms, window.max_ms);
         let initial = RuleState {
@@ -259,35 +309,31 @@ fn evaluate_rule<W: EventAiWorld>(
             invocation_started: false,
             executing: false,
             invocation_branch: 0,
-            paused_at_ms: 0,
+            paused_at_ms: timer_checkpoint(rule, context.now_ms),
         };
         world.put_eventai_rule_state(context.creature_guid, rule.source_rule_id, initial);
+        // A zero-delay script timer is due on the first update. Native rules
+        // reserve that update for initialization.
+        if delay != 0 || !matches!(rule.execution, ExecutionPolicy::ScriptEvent(_)) {
+            return;
+        }
         state = Some(initial);
-        initialized = true;
     }
-    let phase_allowed =
-        creature_state.phase < 32 && rule.allowed_phases.bits & (1u32 << creature_state.phase) != 0;
-    if !phase_allowed {
-        if let Some(mut paused) = state.filter(|state| !state.consumed && state.paused_at_ms == 0) {
-            paused.paused_at_ms = context.now_ms.saturating_add(1);
-            world.put_eventai_rule_state(context.creature_guid, rule.source_rule_id, paused);
+    if let Some(waiting) = state.filter(|state| context.now_ms < state.next_eligible_ms) {
+        if rule.allowed_phases.bits != u32::MAX && context.kind.runs_in_cycle() {
+            update_phase_timer(
+                world,
+                context.creature_guid,
+                rule,
+                waiting,
+                creature_state.phase,
+            );
         }
         return;
     }
-    if let Some(mut resumed) = state.filter(|state| state.paused_at_ms != 0) {
-        let pause_started_ms = resumed.paused_at_ms - 1;
-        resumed.next_eligible_ms = resumed
-            .next_eligible_ms
-            .saturating_add(context.now_ms.saturating_sub(pause_started_ms));
-        resumed.paused_at_ms = 0;
-        world.put_eventai_rule_state(context.creature_guid, rule.source_rule_id, resumed);
-        state = Some(resumed);
-    }
-    if state.is_some_and(|state| state.consumed || state.executing) {
-        return;
-    }
-
-    if state.is_some_and(|state| context.now_ms < state.next_eligible_ms) {
+    if !phase_allowed(rule, creature_state.phase)
+        || state.is_some_and(|state| state.consumed || state.executing)
+    {
         return;
     }
 
@@ -323,9 +369,6 @@ fn evaluate_rule<W: EventAiWorld>(
         if !held {
             return;
         }
-    }
-    if initialized {
-        return;
     }
 
     if super::combat::condition(world, context, rule, 0).is_none() {
@@ -835,7 +878,7 @@ fn repeat_state<W: EventAiWorld>(
                 invocation_started: false,
                 executing: false,
                 invocation_branch: 0,
-                paused_at_ms: 0,
+                paused_at_ms: timer_checkpoint(rule, context.now_ms),
             })
         }
         RecurrencePolicy::RepeatOnEvent => Some(RuleState {
@@ -869,7 +912,8 @@ fn initial_window(rule: &EventAiRule, engaged: bool) -> Option<super::TimeWindow
         | EventCondition::FriendlyCrowdControlled(_)
         | EventCondition::FriendlyMissingAura(_)
         | EventCondition::SelectAttackingTarget(_)
-            if engaged =>
+            // EnterCombat clears script conditions. Their window is a repeat delay only.
+            if engaged && !matches!(rule.execution, ExecutionPolicy::ScriptEvent(_)) =>
         {
             match rule.recurrence {
                 RecurrencePolicy::Repeat(window) => Some(window),
