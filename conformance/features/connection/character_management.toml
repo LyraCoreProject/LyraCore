@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/native/character.rs", function = "creation_normalizes_before_checking_for_repeated_letters", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -26,16 +28,10 @@ symbol = "character_deletion_gate"
 evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:324-368 HandleCharDeleteOpcode and Objects/Player.cpp:4314 Player::DeleteFromDB."
 
 [[known_gaps]]
-description = "Creation preserves the spelling sent by the client. vmangos capitalizes the first letter and lowercases the rest before saving the name."
-path = "module/src/character.rs"
-symbol = "insert_new_character"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:247-257,313-319 and ObjectMgr.cpp:64-82 normalizePlayerName. Module folds a copy for comparison and stores the original at character.rs:198-207,266."
-
-[[known_gaps]]
-description = "A free name containing three identical consecutive letters can be created. The Module also skips the length, language and reserved-name checks and lacks the corresponding name-specific replies."
+description = "The Module skips the length, language and reserved-name checks and lacks the corresponding name-specific replies."
 path = "module/src/character.rs"
 symbol = "check_new_character"
-evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:247-269 HandleCharCreateOpcode and ObjectMgr.cpp:9580-9604 CheckPlayerName. See module/src/native/character.rs:8-51 for the request and reply mapping."
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:247-269 HandleCharCreateOpcode and ObjectMgr.cpp:9580-9604 CheckPlayerName. See module/src/native/character.rs for the request and reply mapping."
 
 [[known_gaps]]
 description = "Creation stores skin, face, hairstyle, color and facial hair without checking their combination against race and gender. vmangos rejects an unavailable combination with CHAR_CREATE_FAILED."

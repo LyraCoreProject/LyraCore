@@ -4051,12 +4051,15 @@ def check_character_create(host):
     host.account('NATIVE')
     client = host.connect()
     assert client.read() == (0x1ee, bytes([12]) + bytes(9))
-    character_body = b'Native\0' + bytes([1, 1, 0, 0, 0, 0, 0, 0, 0])
+    appearance = bytes([1, 1, 0, 0, 0, 0, 0, 0, 0])
+    client.send(0x36, b'BaAa\0' + appearance)
+    assert client.read() == (0x3a, bytes([0x4e]))
+    character_body = b'nAtIvE\0' + appearance
     client.send(0x36, character_body)
     assert client.read() == (0x3a, bytes([0x2e]))
     client.send(0x36, character_body)
     assert client.read() == (0x3a, bytes([0x31]))
-    client.send(0x36, b'nAtIvE\0' + bytes([1, 1, 0, 0, 0, 0, 0, 0, 0]))
+    client.send(0x36, b'Native\0' + appearance)
     assert client.read() == (0x3a, bytes([0x31]))
     allocator = host.rows('SELECT high_water FROM game_guid_allocator WHERE id = 0')[0][0]
     old_size = host.rows('SELECT size FROM game_guid_range WHERE id = 0')[0][0]
