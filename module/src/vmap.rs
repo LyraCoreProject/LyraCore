@@ -951,6 +951,18 @@ fn fetcher(
     }
 }
 
+// GameObject levers use checkDynLos=false so their own collider cannot block use.
+pub(crate) fn static_los_clear(
+    ctx: &ReducerContext,
+    map_id: u32,
+    a: [f32; 3],
+    b: [f32; 3],
+) -> bool {
+    !rays_enabled(ctx)
+        || lyracore_shared::vmap::cast_ray(&mut fetcher(ctx, map_id), a, b, RayFlavor::Los)
+            .is_none()
+}
+
 pub(crate) fn los_ray(
     ctx: &ReducerContext,
     map_id: u32,

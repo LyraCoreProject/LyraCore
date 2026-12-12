@@ -17,7 +17,7 @@ scenarios = [
 ]
 deliberate_deviations = []
 prerequisites = []
-tests = [{ path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "gate_changes_preserve_template_flags_and_send_only_the_activation_fields", rung = "unit" }]
+tests = [{ path = "module/src/gameobject.rs", function = "interaction_range_expands_rotated_bounds_and_uses_center_for_unbounded_gates", rung = "unit" }, { path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "gate_changes_preserve_template_flags_and_send_only_the_activation_fields", rung = "unit" }]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -41,10 +41,10 @@ symbol = "apply_pick_lock"
 evidence = "vmangos Spell::SendLoot uses the chest and sends LOOT_SKINNING, which Player::SendLoot writes as LOOT_PICKPOCKETING."
 
 [[known_gaps]]
-description = "A gameobject is in reach at 10 yards here (INTERACTION_RANGE_SQ = 100), so the 5.25 yard gate opens; vmangos refuses that use."
+description = "Locked objects use the template interaction radius even when a learned unlocking spell has a different range."
 path = "module/src/gameobject.rs"
 symbol = "reachable_go"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
+evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp GameObject::IsAtInteractDistance"
 
 [[known_gaps]]
 description = "The recordings show a seated Character, a goober activation, a quest offer and a spell that despawns a chest. Opening a chest for loot, buttons with linked traps, automatic closing and the silent response to CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE remain unverified."
@@ -53,9 +53,9 @@ symbol = "receive"
 evidence = "wire-harness 46d6173 gameobject_chair, gameobject_goober, gameobject_questgiver and gameobject_chest. See also https://github.com/LyraCoreProject/wire-harness/pull/61"
 
 [[known_gaps]]
-description = "A Character can pull a lever with display 295 through an obstruction. vmangos requires line of sight to that lever."
+description = "Lever visibility uses the standard eye height instead of the Character’s current collision height."
 path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
+symbol = "reachable_go"
 evidence = "LyraCore 867dc2487 reachable_go and the BUTTON arm at gameobject.rs:1838-1847 check distance, locks and battleground ownership without checking sight. vmangos d9173eca GameObject.cpp:1441-1449 checks IsWithinLOSInMap."
 
 [[known_gaps]]

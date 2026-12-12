@@ -118,7 +118,7 @@ fn overlaps_sphere(a: [f32; 3], b: [f32; 3], center: [f32; 3], radius: f32) -> b
     dot(offset, offset) <= radius * radius + 0.0001
 }
 
-fn local_point(
+pub(crate) fn local_point(
     point: [f32; 3],
     position: [f32; 3],
     rotation: [f32; 4],
