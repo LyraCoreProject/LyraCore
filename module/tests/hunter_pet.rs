@@ -1198,7 +1198,7 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     let tamed_at: u32 = number(&tamed, "name_timestamp");
     assert!(tamed_at > 0, "taming stamps the name");
     assert_eq!(protocol_name(&shard), (family_name.clone(), tamed_at));
-    assert_ne!(live_pet_flags(&shard) & PET_RENAME_FLAG, 0);
+    assert_eq!(live_pet_flags(&shard) & 0x38, 0x38);
 
     for (pet_guid, name, reason) in [
         (wild.parse().unwrap(), "Fang", "has no live pet"),
@@ -1209,7 +1209,7 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
         assert_refused(rename(&shard, HUNTER, pet_guid, name), reason);
         assert_eq!(identity(&shard), tamed, "{name:?} changed the identity");
         assert_eq!(protocol_name(&shard), (family_name.clone(), tamed_at));
-        assert_ne!(live_pet_flags(&shard) & PET_RENAME_FLAG, 0);
+        assert_eq!(live_pet_flags(&shard) & 0x38, 0x38);
     }
 
     assert!(rename(&shard, HUNTER, pet, "Fang").status.success());
@@ -1286,7 +1286,7 @@ fn existing_live_pet_recovers_rename_eligibility_without_losing_other_flags() {
     assert!(poll_until(POLL_TIMEOUT, || live_pet_flags(&shard)
         & PET_RENAME_FLAG
         != 0));
-    assert_ne!(live_pet_flags(&shard) & 512, 0);
+    assert_eq!(live_pet_flags(&shard) & 0x238, 0x238);
     assert_eq!(protocol_name(&shard), original_name);
 
     assert!(rename(&shard, HUNTER, pet, "Fang").status.success());
@@ -1298,6 +1298,6 @@ fn existing_live_pet_recovers_rename_eligibility_without_losing_other_flags() {
     assert!(poll_until(POLL_TIMEOUT, || live_pet_flags(&shard)
         & PET_RENAME_FLAG
         == 0));
-    assert_ne!(live_pet_flags(&shard) & 512, 0);
+    assert_eq!(live_pet_flags(&shard) & 0x238, 0x228);
     assert_eq!(protocol_name(&shard), renamed_name);
 }
