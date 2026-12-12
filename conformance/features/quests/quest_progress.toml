@@ -6,7 +6,13 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["quest_progress"]
+scenarios = [
+  "quest_cave_mushrooms_turn",
+  "quest_creature_credit",
+  "quest_demon_seed_hall",
+  "quest_lore_event",
+  "quest_progress",
+]
 prerequisites = []
 
 [vmangos]
