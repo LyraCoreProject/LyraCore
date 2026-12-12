@@ -25,6 +25,145 @@ const ENLARGER: u32 = 5_098_405;
 const TRIGGER_DEPTH_LIMIT: usize = 8;
 const NESTED_RESOLUTION_BUDGET: usize = 1024;
 
+const VANISH: u32 = 1856;
+const VANISH_PURGE: u32 = 18461;
+
+fn stage_vanish(name: &str) -> Standalone {
+    use lyracore_shared::spell::taxonomy::SPELL_FAMILY_ROGUE;
+
+    let shard = stage(name);
+    spell(&shard, VANISH, &[("cast_flags", &CAST_FLAG_STEALTH_SAFE)]);
+    for (index, child) in [(0, CHILD), (1, VANISH_PURGE)] {
+        effect(
+            &shard,
+            VANISH,
+            index,
+            &[
+                ("kind", &E_TRIGGER),
+                ("target", &T_SELF),
+                ("trigger_spell", &child),
+            ],
+        );
+        spell(&shard, child, &[("duration_ms", &10_000u32)]);
+        effect(&shard, child, 0, &[("kind", &A_INERT), ("target", &T_SELF)]);
+    }
+    for rank in [STEALTH, STEALTH + 1] {
+        spell(
+            &shard,
+            rank,
+            &[
+                ("family_name", &SPELL_FAMILY_ROGUE),
+                ("family_flags", &0x0040_0000u64),
+                ("dispel_type", &5u8),
+                ("duration_ms", &600_000u32),
+            ],
+        );
+        effect(
+            &shard,
+            rank,
+            0,
+            &[("kind", &A_STEALTH), ("target", &T_SELF)],
+        );
+    }
+    shard.insert_row(
+        "game_spell_book_successor",
+        &[
+            ("spell_id", &STEALTH),
+            ("successor_spell_id", &(STEALTH + 1)),
+        ],
+    );
+    for id in [VANISH, STEALTH, STEALTH + 1] {
+        shard.assert_call("debug_learn_spell", &[PLAYER, &id.to_string()]);
+    }
+    shard
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn vanish_replaces_only_the_purge_trigger_and_casts_the_visible_stealth_rank() {
+    use lyracore_shared::spell::taxonomy::{A_MOD_SPEED, M_ROOT, P_SPEED_KIND, SPEED_MOVE};
+
+    let shard = stage_vanish("vanish-stealth");
+    // Put the active rank on cooldown, then make the next cast start no new timer.
+    let rank = STEALTH + 1;
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cooldown_ms = 60000 WHERE spell_id = {rank}"
+    ));
+    shard.assert_call("debug_force_cast", &[PLAYER, &rank.to_string()]);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cooldown_ms = 0 WHERE spell_id = {rank}"
+    ));
+    assert_eq!(cooldowns(&shard, PLAYER, rank), 1);
+    for (id, kind, source, param, value) in [
+        (1130u32, A_FLAG, 68, 0, 0),
+        (PARENT, A_MOD_SPEED, 33, P_SPEED_KIND, i32::from(SPEED_MOVE)),
+        (4285, A_MOD_SPEED, 0, P_SPEED_KIND, i32::from(SPEED_MOVE)),
+        (ENLARGER, A_CONTROL, 26, P_MECHANIC, M_ROOT),
+    ] {
+        spell(&shard, id, &[("duration_ms", &60_000u32)]);
+        effect(
+            &shard,
+            id,
+            0,
+            &[
+                ("kind", &kind),
+                ("target", &T_SELF),
+                ("p_1", &source),
+                ("p_0_kind", &param),
+                ("p_0", &value),
+                ("base_points", &-20),
+            ],
+        );
+        if id == 1130 {
+            effect(&shard, id, 1, &[("kind", &A_INERT), ("target", &T_SELF)]);
+        }
+        shard.assert_call("debug_force_cast", &[PLAYER, &id.to_string()]);
+    }
+    assert_eq!(auras(&shard, rank), 0);
+    assert_eq!(auras(&shard, 1130), 2);
+    for id in [PARENT, 4285, ENLARGER] {
+        assert_eq!(auras(&shard, id), 1);
+    }
+    shard.assert_call("debug_cast_spell", &[PLAYER, &VANISH.to_string(), PLAYER]);
+    assert_eq!(cooldowns(&shard, PLAYER, rank), 0);
+    for id in [1130, PARENT, ENLARGER, VANISH_PURGE, STEALTH] {
+        assert_eq!(auras(&shard, id), 0, "spell {id}");
+    }
+    for id in [4285, CHILD, STEALTH + 1] {
+        assert_eq!(auras(&shard, id), 1, "spell {id}");
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn vanish_purges_tracking_even_when_dispel_immunity_prevents_stealth() {
+    let shard = stage_vanish("vanish-immunity");
+    for (id, source) in [(PARENT, 41), (1130, 68)] {
+        spell(
+            &shard,
+            id,
+            &[("duration_ms", &60_000u32), ("attributes_ex", &0x10000u32)],
+        );
+        effect(
+            &shard,
+            id,
+            0,
+            &[
+                ("kind", &A_FLAG),
+                ("target", &T_SELF),
+                ("p_1", &source),
+                ("p_0", &5),
+            ],
+        );
+        shard.assert_call("debug_force_cast", &[PLAYER, &id.to_string()]);
+    }
+    assert_eq!(auras(&shard, 1130), 1);
+    shard.assert_call("debug_cast_spell", &[PLAYER, &VANISH.to_string(), PLAYER]);
+    assert_eq!(auras(&shard, 1130), 0);
+    assert_eq!(auras(&shard, PARENT), 1);
+    assert_eq!(auras(&shard, STEALTH + 1), 0);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_trigger_child_cast_on_cooldown_still_applies() {

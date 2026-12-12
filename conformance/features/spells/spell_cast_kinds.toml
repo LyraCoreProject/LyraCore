@@ -362,6 +362,21 @@ symbol = "cast_entry_chance_spell"
 evidence = "At d9173eca, SpellAuras.cpp:2552 and :2558 cast 17099 and 17057 with the Furor Aura as triggeredByAura. cast_entry_chance_spell uses cast_triggered."
 
 [[tests]]
+path = "importer/src/vmangos_spell.rs"
+function = "vanish_is_supported_only_with_its_second_purge_trigger"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/trigger_child_cast.rs"
+function = "vanish_replaces_only_the_purge_trigger_and_casts_the_visible_stealth_rank"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trigger_child_cast.rs"
+function = "vanish_purges_tracking_even_when_dispel_immunity_prevents_stealth"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/spell_flight.rs"
 function = "a_travelling_spells_slow_lands_with_its_damage_not_at_launch"
 rung = "durable_module"
@@ -2021,11 +2036,6 @@ path = "importer/src/spell_overrides.rs"
 symbol = "NAMED_SPELLS"
 evidence = "vmangos d9173eca src/scripts/spells/spell_paladin.cpp:179 PaladinReckoningScript (spell_paladin_reckoning). The Reckoning override changes effect 19 from E_ADD_EXTRA_ATTACKS to E_SCRIPTED. The generic grant_extra_attacks also refuses to add to pending swings."
 
-[[known_gaps]]
-description = "Vanish (1856, 1857, 27617) lacks the cast of the player’s highest learned Stealth rank and the removal of tracking auras such as Hunter’s Mark."
-path = "importer/src/spell.rs"
-symbol = "resolve_effect_kind"
-evidence = "vmangos d9173eca src/scripts/spells/spell_rogue.cpp:49 RogueVanishScript (spell_rogue_vanish). OnEffectExecute replaces the second trigger with a purge including MOD_STALKED and CastHighestStealthRank. The ordinary trigger 18461 lists only mechanics 7 and 11. This is separate from the Sanctuary effect."
 
 [[known_gaps]]
 description = "Meteor and Shard of the Fallen Star (24340, 26558, 28884, 26789) do not divide effect zero damage among its selected targets."

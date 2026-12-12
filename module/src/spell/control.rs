@@ -614,6 +614,20 @@ fn auras_of_spells_holding(
         .collect()
 }
 
+/// RogueVanishScript removes entire spells, including the other effects of Hunter's Mark.
+pub(super) fn purge_for_vanish(ctx: &ReducerContext, target: u64) {
+    const MOD_ROOT: i32 = 26;
+    const MOD_DECREASE_SPEED: i32 = 33;
+    const MOD_STALKED: i32 = 68;
+    let purged = auras_of_spells_holding(ctx, target, |aura| {
+        matches!(
+            (aura.eff_kind, aura.eff_p1),
+            (A_CONTROL, MOD_ROOT) | (A_MOD_SPEED, MOD_DECREASE_SPEED) | (A_FLAG, MOD_STALKED)
+        )
+    });
+    shed_auras(ctx, purged);
+}
+
 /// vmangos `Unit::DealDamage` ends, at an attacker's damage that is not periodic, a miss or a 0
 /// included, every spell that holds a `SPELL_AURA_MOD_STEALTH` Aura on it: Stealth, Prowl,
 /// Shadowmeld and Vanish alike.

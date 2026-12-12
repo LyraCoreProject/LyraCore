@@ -2543,6 +2543,52 @@ fn reset_cooldowns(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) {
     }
 }
 
+/// vmangos RogueVanishScript replaces effect 1, leaving the temporary buff in effect 0.
+fn vanish(ctx: &ReducerContext, target: u64) {
+    use crate::game_spell_cd;
+    use lyracore_shared::spell::taxonomy::SPELL_FAMILY_ROGUE;
+
+    control::purge_for_vanish(ctx, target);
+    let Some(player) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(target)
+        .filter(|u| u.is_player())
+    else {
+        return;
+    };
+    // Player::CastHighestStealthRank reads only ranks still shown in the spellbook.
+    let spells = ctx.db.game_spell();
+    let Some(stealth) = active_spells(ctx, target)
+        .into_iter()
+        .filter_map(|id| spells.spell_id().find(id))
+        .find(|s| s.family_name == SPELL_FAMILY_ROGUE && s.family_flags & 0x0040_0000 != 0)
+    else {
+        return;
+    };
+    let id = stealth.spell_id;
+    let effects: Vec<_> = ctx.db.game_spell_effect().by_spell().filter(id).collect();
+    if control::is_immune_to_spell(ctx, target, target, &stealth, &effects) {
+        return;
+    }
+    if !crate::items::equip::spell_ready(ctx, target, id, stealth.category) {
+        let cooldowns = ctx.db.game_spell_cd();
+        if let Some(row) = cooldowns
+            .by_caster()
+            .filter(target)
+            .find(|row| row.spell_id == id)
+        {
+            cooldowns.id().delete(row.id);
+            crate::native::spell::clear_cooldown(ctx, target, id);
+        }
+    }
+    let request = CastRequest::new(target, id, player.level as u8, target);
+    if let Err(err) = super::resolve::resolve_trigger_cast(ctx, &request) {
+        log::info!("Vanish could not trigger Stealth {id}: {err}");
+    }
+}
+
 fn apply_delegating_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -2552,7 +2598,12 @@ fn apply_delegating_effect(
 ) -> EffectHit {
     match e.kind {
         E_TRIGGER => {
-            if e.trigger_spell != 0 && e.trigger_spell != e.spell_id {
+            if matches!(e.spell_id, 1856 | 1857 | 27617)
+                && e.effect_index == 1
+                && e.trigger_spell == 18461
+            {
+                vanish(ctx, target_guid);
+            } else if e.trigger_spell != 0 && e.trigger_spell != e.spell_id {
                 if let Err(err) = super::resolve::resolve_trigger_cast(
                     ctx,
                     &CastRequest::new(caster_guid, e.trigger_spell, level, target_guid),
