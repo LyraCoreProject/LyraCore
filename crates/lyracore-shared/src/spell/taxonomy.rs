@@ -348,6 +348,8 @@ pub const CAST_FLAG_JUDGEMENT_OF_COMMAND: u32 = 0x0200_0000;
 pub const CAST_FLAG_AIMS_AT_ENEMIES: u32 = 0x0400_0000;
 // Spell::SendChannelStart broadcasts the unit targets for this channel visual.
 pub const CAST_FLAG_CHANNEL_TARGETS: u32 = 0x0800_0000;
+// PetAI::UpdateAI keeps Tainted Blood and instakill spells for combat.
+pub const CAST_FLAG_PET_COMBAT_BUFF: u32 = 0x1000_0000;
 
 #[cfg(test)]
 mod tests {

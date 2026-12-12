@@ -90,6 +90,7 @@ const ATTR_EX2_AUTOREPEAT: u32 = 0x0000_0020;
 const ATTR_ON_NEXT_SWING_MASK: u32 = 0x0000_0404;
 
 const SCHOOL_MASK_PHYSICAL: u8 = 1;
+const EFFECT_INSTAKILL: i32 = 1;
 const EFFECT_SCHOOL_DAMAGE: i32 = 2;
 const EFFECT_NORMALIZED_WEAPON_DAMAGE: i32 = 121;
 const EFFECT_WEAPON_PERCENT_DAMAGE: i32 = 31;
@@ -938,6 +939,9 @@ fn push_spell_header_row(
         cast_flags |= CAST_FLAG_LEVEL_SKILL;
     }
     cast_flags |= roll_cast_flags(s);
+    if s.icon_id == 153 || s.effect.contains(&EFFECT_INSTAKILL) {
+        cast_flags |= lyracore_shared::spell::taxonomy::CAST_FLAG_PET_COMBAT_BUFF;
+    }
     if s.family_name == 10 && s.family_flags & 0x0800_0000 != 0 && s.icon_id == 25 {
         cast_flags |= CAST_FLAG_RIGHTEOUSNESS;
     }
@@ -3568,6 +3572,22 @@ pub(crate) mod tests {
             let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
             assert_eq!(
                 rows.headers[0].cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn pet_combat_buffs_keep_their_icon_or_instakill_rule_on_the_header() {
+        use lyracore_shared::spell::taxonomy::CAST_FLAG_PET_COMBAT_BUFF;
+        for (icon, effect, expected) in [(0, 0, false), (153, 0, true), (0, EFFECT_INSTAKILL, true)]
+        {
+            let mut dbc = fixture_tables();
+            dbc.spells[0].icon_id = icon;
+            dbc.spells[0].effect[2] = effect;
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(
+                rows.headers[0].cast_flags & CAST_FLAG_PET_COMBAT_BUFF != 0,
                 expected
             );
         }

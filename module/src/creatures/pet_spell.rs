@@ -2,8 +2,8 @@
 //! casts and its autocast.
 
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_DAMAGE_DONE_FLAT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CHAIN_ALLY,
-    T_CHAIN_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    A_MOD_DAMAGE_DONE_FLAT, CAST_FLAG_PET_COMBAT_BUFF, T_AREA_ALLY, T_AREA_ENEMY,
+    T_AREA_NOT_HOSTILE, T_CHAIN_ALLY, T_CHAIN_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
 };
 use lyracore_shared::spell_custom::FACE_TARGET;
 use spacetimedb::{table, ReducerContext, Table};
@@ -69,6 +69,10 @@ pub struct PetAutocast {
     pub pet_guid: u64,
     /// Unix microseconds; `NEVER_DUE` while no switched-on spell can be cast without a victim.
     pub due_micros: u64,
+    #[default(0u64)]
+    pub allies_due_micros: u64,
+    #[default(None::<Vec<u64>>)]
+    pub ally_guids: Option<Vec<u64>>,
 }
 
 pub(crate) const NEVER_DUE: u64 = u64::MAX;
@@ -536,26 +540,29 @@ pub(crate) fn edit_bar(
     let before = bar.clone();
     if change(ctx, &mut bar) && bar != before {
         store(ctx, pet, &bar);
-        consider_autocast(ctx, pet.guid, &bar);
+        consider_autocast(ctx, pet, &bar);
     }
 }
 
 /// Makes the pet's autocast due now, or never while its bar has no spell switched on.
-fn consider_autocast(ctx: &ReducerContext, pet_guid: u64, bar: &Bar) {
+fn consider_autocast(ctx: &ReducerContext, pet: &WorldEntity, bar: &Bar) {
     let due_micros = if bar.autocast_spells().next().is_some() {
         crate::time::now_micros(ctx)
     } else {
         NEVER_DUE
     };
     let autocasts = ctx.db.game_pet_autocast();
-    let row = PetAutocast {
-        pet_guid,
-        due_micros,
-    };
-    if autocasts.pet_guid().find(pet_guid).is_some() {
-        autocasts.pet_guid().update(row);
+    if let Some(row) = autocasts.pet_guid().find(pet.guid) {
+        autocasts
+            .pet_guid()
+            .update(PetAutocast { due_micros, ..row });
     } else {
-        autocasts.insert(row);
+        autocasts.insert(PetAutocast {
+            pet_guid: pet.guid,
+            due_micros,
+            allies_due_micros: crate::time::now_micros(ctx) + ALLY_REFRESH_MICROS,
+            ally_guids: Some(ally_guids(ctx, pet, Vec::new())),
+        });
     }
 }
 
@@ -577,7 +584,7 @@ pub(crate) fn watch_autocast(ctx: &ReducerContext, pet_guid: u64) {
         .find(pet_guid)
         .filter(has_bar);
     if let Some((pet, bar)) = pet.and_then(|pet| bar_of(ctx, &pet).map(|bar| (pet, bar))) {
-        consider_autocast(ctx, pet.guid, &bar);
+        consider_autocast(ctx, &pet, &bar);
     }
 }
 
@@ -613,13 +620,15 @@ pub(crate) fn cast_cut_short(ctx: &ReducerContext, pet_guid: u64) {
 /// A pet that waits for a victim is due as soon as it takes one.
 pub(crate) fn victim_taken(ctx: &ReducerContext, pet_guid: u64) {
     let autocasts = ctx.db.game_pet_autocast();
-    let parked = autocasts
+    // A different spell may have put this pet to sleep until its cooldown ends.
+    let now_micros = crate::time::now_micros(ctx);
+    let waiting = autocasts
         .pet_guid()
         .find(pet_guid)
-        .filter(|row| row.due_micros == NEVER_DUE);
-    if let Some(row) = parked {
+        .filter(|row| row.due_micros > now_micros);
+    if let Some(row) = waiting {
         autocasts.pet_guid().update(PetAutocast {
-            due_micros: crate::time::now_micros(ctx),
+            due_micros: now_micros,
             ..row
         });
     }
@@ -704,7 +713,7 @@ pub(super) fn learn_spell(ctx: &ReducerContext, pet: &WorldEntity, spell: &Spell
         .collect();
     crate::spell::strip_spell_auras(ctx, pet.guid, &replaced);
     store(ctx, pet, &bar);
-    consider_autocast(ctx, pet.guid, &bar);
+    consider_autocast(ctx, pet, &bar);
     crate::native::pet::bar_changed(ctx, pet);
     if passive {
         crate::spell::apply_spell_auras(ctx, spell.spell_id, pet.guid, pet.level as u8, 1);
@@ -720,7 +729,7 @@ pub(super) fn unlearn_all(ctx: &ReducerContext, pet: &WorldEntity) {
     let forgotten = bar.forget_spells();
     crate::spell::strip_spell_auras(ctx, pet.guid, &forgotten);
     store(ctx, pet, &bar);
-    consider_autocast(ctx, pet.guid, &bar);
+    consider_autocast(ctx, pet, &bar);
     crate::native::pet::bar_changed(ctx, pet);
 }
 
@@ -754,7 +763,7 @@ pub(super) fn pet_built(ctx: &ReducerContext, pet: &WorldEntity) {
     if stored(ctx, pet).is_none_or(|row| bar_from(&row) != bar) {
         store(ctx, pet, &bar);
     }
-    consider_autocast(ctx, pet.guid, &bar);
+    consider_autocast(ctx, pet, &bar);
     take_cooldowns(ctx, pet);
     if let Some(react) = super::pet_training::stored_react(ctx, pet) {
         super::pet::restore_react(ctx, pet.owner_guid, react);
@@ -853,7 +862,7 @@ pub(crate) fn charm_built(ctx: &ReducerContext, charm: &WorldEntity, possessed: 
         Bar::of_charm(&spells, chain)
     };
     store(ctx, charm, &bar);
-    consider_autocast(ctx, charm.guid, &bar);
+    consider_autocast(ctx, charm, &bar);
     for spell in spells.iter().filter(|spell| spell.passive) {
         crate::spell::apply_spell_auras(ctx, spell.spell_id, charm.guid, charm.level as u8, 1);
     }
@@ -1107,14 +1116,24 @@ fn has_aura_effect(effects: &[SpellEffect]) -> bool {
         .any(|effect| effect.kind & KIND_AURA_BIT != 0)
 }
 
+fn fire_shield(hdr: &Spell) -> bool {
+    // SPELLFAMILY_WARLOCK, CF_WARLOCK_IMP_BUFFS and the Fire Shield visual.
+    hdr.family_name == 5 && hdr.family_flags & (1 << 23) != 0 && hdr.visual_id == 289
+}
+
 /// vmangos `PetAI::UpdateAI`: a positive spell the pet keeps for combat.
 fn waits_for_combat(spell: &LoadedSpell) -> bool {
     let hdr = &spell.header;
-    hdr.cooldown_ms > hdr.duration_ms
-        || spell
-            .effects
-            .iter()
-            .any(|effect| effect.kind == A_MOD_DAMAGE_DONE_FLAT)
+    if spell
+        .effects
+        .iter()
+        .any(|effect| effect.kind == A_MOD_DAMAGE_DONE_FLAT)
+    {
+        return true;
+    }
+    let recovery = hdr.cooldown_ms.max(hdr.category_cooldown_ms);
+    !fire_shield(hdr)
+        && (hdr.cast_flags & CAST_FLAG_PET_COMBAT_BUFF != 0 || recovery > hdr.duration_ms)
 }
 
 /// A spell vmangos autocasts only while the pet has a victim: a harmful one, or a kept buff.
@@ -1144,12 +1163,18 @@ fn can_attack(
     owner: &WorldEntity,
     target: &WorldEntity,
 ) -> bool {
-    if !super::pet::may_attack(ctx, owner.guid, pet.guid, target.guid) {
+    if super::pet::disabled_by_mount(ctx, owner, pet.guid)
+        || !super::pet::may_attack(ctx, owner.guid, pet.guid, target.guid)
+    {
         return false;
     }
     let (command, react, _) = super::pet::pet_command_state(ctx, owner.guid);
     command == CMD_ATTACK
-        || (react != REACT_PASSIVE && !damage_breaks_its_control(ctx, target.guid))
+        || (react != REACT_PASSIVE
+            && (crate::pvp::is_flagged(pet) || !crate::pvp::is_flagged(target))
+            && !damage_breaks_its_control(ctx, target.guid)
+            && (command != CMD_STAY
+                || in_melee_reach(&MeleeBody::of(ctx, pet), &MeleeBody::of(ctx, target))))
 }
 
 fn within(ctx: &ReducerContext, pet: &WorldEntity, target: &WorldEntity, radius_yd: f32) -> bool {
@@ -1188,6 +1213,22 @@ fn reaches(
     })
 }
 
+/// vmangos `Unit::GetAttackerForHelper` prefers the victim to an incoming attacker.
+fn helper_enemy(ctx: &ReducerContext, guid: u64) -> Option<u64> {
+    let attacks = ctx.db.game_melee_attack();
+    attacks
+        .attacker_guid()
+        .find(guid)
+        .map(|attack| attack.target_guid)
+        .or_else(|| {
+            attacks
+                .by_target()
+                .filter(&guid)
+                .map(|attack| attack.attacker_guid)
+                .min()
+        })
+}
+
 /// vmangos `Spell::CanAutoCast`: the reasons a pet keeps a ready spell from `target`.
 fn can_autocast(
     ctx: &ReducerContext,
@@ -1198,6 +1239,9 @@ fn can_autocast(
 ) -> bool {
     let hdr = &spell.header;
     if hdr.attributes & SPELL_ATTR_CANCELS_AUTO_ATTACK_COMBAT != 0 && victim.is_some() {
+        return false;
+    }
+    if fire_shield(hdr) && helper_enemy(ctx, target.guid).is_none() {
         return false;
     }
     let deals_damage = spell.effects.iter().any(|effect| effect.kind == E_DAMAGE);
@@ -1240,33 +1284,47 @@ fn can_autocast(
         .is_ok()
 }
 
-/// vmangos `PetAI::UpdateAllies`: the pet, its owner and the owner's Subgroup, in GUID order.
-fn allies(ctx: &ReducerContext, pet: &WorldEntity, owner: &WorldEntity) -> Vec<WorldEntity> {
-    let entities = ctx.db.game_world_entity();
-    let mut allies: Vec<WorldEntity> = Vec::new();
-    if let Some(member) = crate::group::group_of(ctx, owner.guid) {
+const ALLY_REFRESH_MICROS: u64 = 10_000_000;
+
+/// vmangos `PetAI::UpdateAllies` keeps a non-raid party while its size is unchanged.
+fn ally_guids(ctx: &ReducerContext, pet: &WorldEntity, previous: Vec<u64>) -> Vec<u64> {
+    let mut guids = vec![pet.guid, pet.owner_guid];
+    if let Some(member) = crate::group::group_of(ctx, pet.owner_guid) {
+        let members = crate::group::members_of(ctx, member.group_id);
+        if previous.len() == members.len() + 1 && !crate::group::in_raid(ctx, pet.owner_guid) {
+            return previous;
+        }
         let subgroup = crate::group::raid_slot_of(&member).subgroup();
-        allies.extend(
-            crate::group::members_of(ctx, member.group_id)
+        guids.extend(
+            members
                 .into_iter()
                 .filter(|other| {
-                    other.character_guid != owner.guid
+                    other.character_guid != pet.owner_guid
                         && crate::group::raid_slot_of(other).subgroup() == subgroup
                 })
-                .filter_map(|other| entities.guid().find(other.character_guid))
-                .filter(|unit| {
-                    !unit.dead && (unit.map_id, unit.instance_id) == (pet.map_id, pet.instance_id)
-                }),
+                .map(|other| other.character_guid),
         );
     }
-    if let Some(owner) = entities.guid().find(owner.guid) {
-        allies.push(owner);
+    guids.sort_unstable();
+    guids
+}
+
+/// Cache membership only. Each cast checks the unit's current life and location.
+fn allies(ctx: &ReducerContext, pet: &WorldEntity) -> Vec<u64> {
+    let rows = ctx.db.game_pet_autocast();
+    let Some(mut row) = rows.pet_guid().find(pet.guid) else {
+        return ally_guids(ctx, pet, Vec::new());
+    };
+    let now = crate::time::now_micros(ctx);
+    let previous = row.ally_guids.take().unwrap_or_default();
+    if now < row.allies_due_micros && !previous.is_empty() {
+        return previous;
     }
-    if let Some(pet) = entities.guid().find(pet.guid) {
-        allies.push(pet);
-    }
-    allies.sort_unstable_by_key(|unit| unit.guid);
-    allies
+    let guids = ally_guids(ctx, pet, previous);
+    row.ally_guids = Some(guids.clone());
+    row.allies_due_micros = now + ALLY_REFRESH_MICROS;
+    rows.pet_guid().update(row);
+    guids
 }
 
 fn autocast_target(
@@ -1284,16 +1342,14 @@ fn autocast_target(
             && can_autocast(ctx, pet, spell, victim, Some(victim)))
         .then_some(victim.guid);
     }
-    if !hdr.non_combat() && waits_for_combat(spell) && victim.is_none() {
-        return None;
-    }
-    let owner_enemy = if victim.is_none() {
-        let guid = super::pet::owner_combat_target(ctx, owner);
-        ctx.db.game_world_entity().guid().find(guid)
+    let helper = if victim.is_none() {
+        helper_enemy(ctx, pet.guid)
+            .or_else(|| helper_enemy(ctx, owner.guid))
+            .and_then(|guid| ctx.db.game_world_entity().guid().find(guid))
     } else {
         None
     };
-    let enemy = victim.or(owner_enemy.as_ref()).filter(|enemy| {
+    let enemy = victim.or(helper.as_ref()).filter(|enemy| {
         !enemy.dead
             && can_attack(ctx, pet, owner, enemy)
             && can_autocast(ctx, pet, spell, enemy, victim)
@@ -1301,8 +1357,12 @@ fn autocast_target(
     if let Some(enemy) = enemy {
         return Some(enemy.guid);
     }
-    allies(ctx, pet, owner)
+    allies(ctx, pet)
         .into_iter()
+        .filter_map(|guid| ctx.db.game_world_entity().guid().find(guid))
+        .filter(|unit| {
+            !unit.dead && (unit.map_id, unit.instance_id) == (pet.map_id, pet.instance_id)
+        })
         .find(|ally| can_autocast(ctx, pet, spell, ally, victim))
         .map(|ally| ally.guid)
 }
@@ -1767,6 +1827,22 @@ mod tests {
             10_000,
             &[A_MOD_DAMAGE_DONE_PCT]
         )));
+    }
+
+    #[test]
+    fn pet_buffs_respect_category_recovery_permanent_duration_and_fire_shield() {
+        let mut buff = spell_with(0, 10_000, &[]);
+        buff.header.category_cooldown_ms = 20_000;
+        assert!(needs_victim(&buff));
+        buff.header.duration_ms = u32::MAX;
+        assert!(!needs_victim(&buff));
+        buff.header.cast_flags |= CAST_FLAG_PET_COMBAT_BUFF;
+        assert!(needs_victim(&buff));
+        buff.header.family_name = 5;
+        buff.header.family_flags = 1 << 23;
+        assert!(needs_victim(&buff));
+        buff.header.visual_id = 289;
+        assert!(!needs_victim(&buff));
     }
 
     #[test]
