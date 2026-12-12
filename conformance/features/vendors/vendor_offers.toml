@@ -22,3 +22,8 @@ symbol = "ObjectMgr::LoadVendors"
 [real_client]
 status = "unverified"
 
+[[known_gaps]]
+description = "A vendor lists offers hidden by vmangos for the wrong race, the wrong class on a bind-on-pickup item, or insufficient rank with the vendor when the item specifies no reputation faction."
+path = "module/src/items/economy.rs"
+symbol = "vendor_offers"
+evidence = "Source comparison at 867dc2487, vendor_offers filters conditions and missing templates. vmangos d9173eca Player.cpp 18316 IsVendorItemVisible. vendor_offers condition_list does not exercise these filters."
