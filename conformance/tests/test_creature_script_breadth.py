@@ -235,3 +235,27 @@ class PhaseEvidenceTests(unittest.TestCase):
         self.assertEqual(evidence(hit, start, attack, volley), [])
         volley['received_after_ms'] = 10000
         self.assertEqual(evidence(hit, attack, start, volley), [])
+
+
+class HologramFixtureTests(unittest.TestCase):
+    def test_hologram_needs_one_idle_object_at_the_expected_location(self):
+        entry = 142488
+        position = (16204, 16500, 500)
+        guid = (0xF110 << 48) | (entry << 24) | 5
+        point = {axis: {'value': v} for axis, v in zip('xyz', position)}
+        values = {f'field_{index}': {'value': v} for index, v in
+                  [(0, guid & 0xffffffff), (1, guid >> 32), (3, entry), (9, 32), (14, 1)]}
+        unit = {'guid': {'value': guid}, 'object_type': {'value': 5}, 'values': {'value': values},
+                'movement': {'value': {'position': {'value': point}}}}
+
+        def identify(*objects):
+            opening = packet('opening', 169, objects=[{'value': obj} for obj in objects])
+            return script_breadth._opening_object(trace('gossip_holograms', opening), entry, position)
+
+        self.assertEqual(identify(unit), (guid, 32))
+        self.assertEqual(identify(unit, unit), (None, None))
+        values['field_14']['value'] = 0
+        self.assertEqual(identify(unit), (None, None))
+        values['field_14']['value'] = 1
+        point['x']['value'] += 1
+        self.assertEqual(identify(unit), (None, None))

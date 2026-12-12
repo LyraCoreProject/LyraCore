@@ -580,7 +580,89 @@ def _phase_lasher(db, packets, subject, player):
             return
 
 
+def _opening_object(trace, entry, position):
+    objects = []
+    for guid, unit in opening_units(trace):
+        values = _field(unit, 'values', {})
+        movement = _field(unit, 'movement', {})
+        if (guid >> 24 == (0xF110 << 24) | entry and _field(unit, 'object_type') == 5
+                and _field(values, 'field_3') == entry and _field(values, 'field_14') == 1
+                and _field(values, 'field_0') == guid & 0xffffffff
+                and _field(values, 'field_1') == guid >> 32
+                and _point(_field(movement, 'position', {})) == position):
+            objects.append((guid, _field(values, 'field_9', 0)))
+    return objects[0] if len(objects) == 1 else (None, None)
+
+
+def hologram_evidence(db, trace):
+    header = trace['header']
+    if (header['scenario'] != 'gossip_holograms' or header.get('behavior') != 'gossip_menu'
+            or not golden(trace) or not header.get('character_guid')
+            # The reviewed dialogue timing rules out a 30-second automatic reset.
+            or header.get('scenario_sha256') != '7f35c6fcb4263c3b1c49545401f9786ff51109534c74134fbfbc2f5e2c0527ae'):
+        return
+    keeper, _ = _opening_creature(trace, 7172, (16202, 16500, 500))
+    trogg, tflags = _opening_object(trace, 142488, (16204, 16500, 500))
+    dwarf, dflags = _opening_object(trace, 170353, (16206, 16500, 500))
+    if not (keeper and trogg and dwarf) or tflags != 32 or dflags != 32:
+        return
+    rows = db.execute('''
+        SELECT s.id, s.command, s.target_param1, s.rowid
+        FROM gossip_menu_option o
+        JOIN gossip_menu m ON m.entry = o.menu_id
+        JOIN gossip_menu n ON n.entry = o.action_menu_id
+        JOIN gossip_scripts s ON s.id = o.action_script_id
+        JOIN gameobject_template g ON g.entry = s.target_param1
+        WHERE o.id = 0 AND o.condition_id = 0 AND o.action_script_id = o.menu_id
+          AND o.menu_id IN (569, 571) AND o.action_menu_id = o.menu_id + 1
+          AND m.text_id = o.menu_id + 518 AND n.text_id = m.text_id + 1
+          AND s.condition_id = 0 AND s.delay = 0 AND s.target_type = 13
+          AND s.target_param2 = 10 AND s.data_flags = 0
+          AND g.type = 1 AND g.flags = 0 AND g.data2 = 1966080
+          AND g.patch = (SELECT max(patch) FROM gameobject_template WHERE entry = g.entry AND patch <= 10)
+    ''').fetchall()
+    keys = {(script, cmd, entry): row_id('gossip_scripts', script, row)
+            for script, cmd, entry, row in rows}
+    if len(keys) != len(rows):
+        return
+    # Both buttons reset automatically after 30 seconds. The switch is a
+    # second scripted option only 1.05 seconds after the first activation.
+    pages = []
+    changes = []
+    resets = []
+    for packet in trace['packets']:
+        step = packet['checkpoint']
+        if packet['opcode'] == 381:
+            if field(packet, 'guid') != keeper:
+                return
+            pages.append((step, field(packet, 'text_id')))
+        if packet['opcode'] == 533:
+            resets.append((step, field(packet, 'guid')))
+        if packet['opcode'] != 169 or step == 'opening':
+            continue
+        for obj in field(packet, 'objects') or ():
+            unit = obj['value']
+            guid = _field(unit, 'guid')
+            if guid not in (trogg, dwarf):
+                continue
+            values = _field(unit, 'values', {})
+            if _field(unit, 'kind') != 0:
+                return
+            changes.append((step, guid, _field(values, 'field_9'), _field(values, 'field_14')))
+    steps = ['hello', *(f'page_{i}' for i in range(2, 10)), 'trogg', 'page_11', 'dwarf']
+    if pages != list(zip(steps, range(1079, 1091))) or resets != [('dwarf', trogg)]:
+        return
+    if (changes[:1] != [('trogg', trogg, tflags | 1, 0)] or len(changes) != 3
+            or set(changes[1:]) != {('dwarf', trogg, 0, 1), ('dwarf', dwarf, dflags | 1, 0)}):
+        return
+    expected = ((569, 13, 142488), (571, 87, 142488), (571, 13, 170353))
+    if all(key in keys for key in expected):
+        for key in expected:
+            yield key[1], keys[key]
+
+
 def trace_evidence(connection, trace):
+    yield from hologram_evidence(connection, trace)
     yield from linked_script_evidence(connection, trace)
     yield from quest_command_evidence(connection, trace)
     if not golden(trace):
