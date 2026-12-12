@@ -246,3 +246,9 @@ rung = "unit"
 path = "module/src/native/cast.rs"
 function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result"
 rung = "unit"
+
+[[known_gaps]]
+description = "A recalled pet can regain a negative Aura with less than one second left. vmangos drops it even when the recorded time away is zero seconds."
+path = "module/src/creatures/hunter_pet_aura.rs"
+symbol = "restored"
+evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::_LoadAuras divides remaining milliseconds by 1000 before comparing with timediff. restored compares the expiry and current time in microseconds."

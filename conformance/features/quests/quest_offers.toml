@@ -61,3 +61,9 @@ description = "Item 6075 and item 6497 start a disabled quest (1288 and 1). The 
 path = "importer/src/world_import.rs"
 symbol = "build_quests"
 evidence = "vmangos d9173eca QuestHandler.cpp HandleQuestgiverQueryQuestOpcode shows any quest template, and Player::CanTakeQuest refuses an inactive one. Counted against the pinned World Source at patch 10, because local imports are paused."
+
+[[known_gaps]]
+description = "Accepting a quest from an item leaves the starter in inventory. vmangos consumes the starter when it is neither the source item nor a required turn-in item."
+path = "module/src/quest.rs"
+symbol = "accept_offered_quest"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12894-12916 Player::AddQuest destroys the unused item giver. quest.rs:1327-1382,1468-1528 checks the item giver and grants source items without consuming the starter."

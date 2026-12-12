@@ -91,3 +91,9 @@ description = "When a party forms, members in view do not get each other's healt
 path = "module/src/group.rs"
 symbol = "JoinPlan::apply"
 evidence = "quest_sharing step join: field_22, field_28, field_35 and field_190 on both members and the SMSG_GROUP_LIST order; vmangos d9173eca src/game/Group/Group.cpp AddMember, Player::ForceValuesUpdateAtIndex."
+
+[[known_gaps]]
+description = "Accepting a timed quest shared directly by a party member starts a fresh full timer. vmangos gives the recipient only the whole seconds left on the sharer’s timer."
+path = "module/src/quest.rs"
+symbol = "accept_offered_quest"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12851-12861 Player::AddQuest reads the player giver’s timer. quest.rs:1361,1391-1396 uses the template limit for every giver."
