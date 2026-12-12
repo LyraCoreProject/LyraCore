@@ -191,10 +191,10 @@ pub fn build_spline_speed(guid: u64, kind: ObservedSpeed, speed: f32) -> ServerO
 }
 
 /// 0x00E8/0x00EA, packed guid and counter; the client misreads the library's full guid.
-pub fn build_force_move_root_raw(guid: u64, rooted: bool) -> (u16, Vec<u8>) {
+pub fn build_force_move_root_raw(guid: u64, rooted: bool, counter: u32) -> (u16, Vec<u8>) {
     let mut body = Vec::with_capacity(13);
     super::values::write_packed_guid_u64(&mut body, guid);
-    body.extend_from_slice(&0u32.to_le_bytes());
+    body.extend_from_slice(&counter.to_le_bytes());
     (if rooted { 0x00E8 } else { 0x00EA }, body)
 }
 
@@ -202,13 +202,14 @@ pub fn build_force_move_root_raw(guid: u64, rooted: bool) -> (u16, Vec<u8>) {
 /// vertical speeds in yards per second.
 pub fn build_move_knock_back_raw(
     guid: u64,
+    counter: u32,
     (cos, sin): (f32, f32),
     horizontal_speed: f32,
     vertical_speed: f32,
 ) -> (u16, Vec<u8>) {
     let mut body = Vec::with_capacity(29);
     super::values::write_packed_guid_u64(&mut body, guid);
-    body.extend_from_slice(&0u32.to_le_bytes());
+    body.extend_from_slice(&counter.to_le_bytes());
     for value in [cos, sin, horizontal_speed, vertical_speed] {
         body.extend_from_slice(&value.to_le_bytes());
     }
@@ -237,15 +238,12 @@ pub fn build_spline_move_root_raw(guid: u64, rooted: bool) -> (u16, Vec<u8>) {
     (if rooted { 0x031A } else { 0x0304 }, body)
 }
 
-pub fn build_move_water_walk(guid: u64, water_walk: bool) -> ServerOpcodeMessage {
+pub fn build_move_water_walk(guid: u64, water_walk: bool, counter: u32) -> ServerOpcodeMessage {
     let guid = Guid::new(guid);
     if water_walk {
-        ServerOpcodeMessage::SMSG_MOVE_WATER_WALK(Box::new(SMSG_MOVE_WATER_WALK {
-            guid,
-            counter: 0,
-        }))
+        ServerOpcodeMessage::SMSG_MOVE_WATER_WALK(Box::new(SMSG_MOVE_WATER_WALK { guid, counter }))
     } else {
-        ServerOpcodeMessage::SMSG_MOVE_LAND_WALK(Box::new(SMSG_MOVE_LAND_WALK { guid, counter: 0 }))
+        ServerOpcodeMessage::SMSG_MOVE_LAND_WALK(Box::new(SMSG_MOVE_LAND_WALK { guid, counter }))
     }
 }
 
@@ -442,12 +440,12 @@ mod control_tests {
     #[test]
     fn forced_root_and_unroot_carry_a_packed_guid_and_the_counter() {
         let body = [0x03, 0x02, 0x01, 0, 0, 0, 0];
-        let (opcode, raw) = build_force_move_root_raw(0x0102, true);
+        let (opcode, raw) = build_force_move_root_raw(0x0102, true, 0);
         assert_eq!(
             framed(opcode, &raw),
             [0x00, 0x09, 0xE8, 0x00, 0x03, 0x02, 0x01, 0, 0, 0, 0]
         );
-        let (opcode, raw) = build_force_move_root_raw(0x0102, false);
+        let (opcode, raw) = build_force_move_root_raw(0x0102, false, 0);
         assert_eq!((opcode, raw.as_slice()), (0x00EA, body.as_slice()));
     }
 
@@ -469,12 +467,12 @@ mod control_tests {
     #[test]
     fn water_walk_and_land_walk_carry_a_packed_guid_and_the_counter() {
         assert_eq!(
-            typed(build_move_water_walk(7, true)),
+            typed(build_move_water_walk(7, true, 0)),
             [0x00, 0x08, 0xDE, 0x00, 0x01, 0x07, 0, 0, 0, 0]
         );
         assert_eq!(
-            typed(build_move_water_walk(7, false)),
-            [0x00, 0x08, 0xDF, 0x00, 0x01, 0x07, 0, 0, 0, 0]
+            typed(build_move_water_walk(7, false, 1)),
+            [0x00, 0x08, 0xDF, 0x00, 0x01, 0x07, 1, 0, 0, 0]
         );
     }
 
@@ -545,7 +543,7 @@ mod control_tests {
     // 1.0 is 0x3F800000, 25.0 is 0x41C80000 and -25.0 is 0xC1C80000.
     #[test]
     fn a_knock_back_carries_its_direction_and_both_speeds_after_the_counter() {
-        let (opcode, raw) = build_move_knock_back_raw(7, (1.0, 0.0), 25.0, -25.0);
+        let (opcode, raw) = build_move_knock_back_raw(7, 0, (1.0, 0.0), 25.0, -25.0);
         assert_eq!(
             framed(opcode, &raw),
             [

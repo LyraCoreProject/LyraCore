@@ -37,7 +37,7 @@ pub(crate) fn client_control(
 /// SMSG_FORCE_MOVE_ROOT or UNROOT for the unit a Character's client moves, as vmangos
 /// `MovementPacketSender::AddMovementFlagChangeToController` sends its controller.
 pub(crate) fn rooted(ctx: &ReducerContext, possessor_guid: u64, unit_guid: u64, rooted: bool) {
-    let (opcode, body) = codec::build_force_move_root_raw(unit_guid, rooted);
+    let (opcode, body) = super::movement_orders::force_root(ctx, possessor_guid, unit_guid, rooted);
     super::send_raw_to_character(ctx, possessor_guid, opcode, body);
 }
 

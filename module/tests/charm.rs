@@ -586,10 +586,10 @@ fn packed(guid: u64) -> Vec<u8> {
     out
 }
 
-/// SMSG_FORCE_MOVE_ROOT and UNROOT: the packed GUID and a zero movement counter.
-fn move_root(guid: u64) -> Vec<u8> {
+/// SMSG_FORCE_MOVE_ROOT and UNROOT: the packed GUID and the movement counter.
+fn move_root(guid: u64, counter: u32) -> Vec<u8> {
     let mut body = packed(guid);
-    body.extend(0u32.to_le_bytes());
+    body.extend(counter.to_le_bytes());
     body
 }
 
@@ -1234,7 +1234,7 @@ fn a_possessors_client_is_rooted_while_its_possessed_creature_is_held() {
     priest.force_cast(stunner, STUN, boar);
     assert_eq!(
         priest.own_packets(SMSG_FORCE_MOVE_ROOT),
-        vec![move_root(boar)],
+        vec![move_root(boar, 0)],
         "vmangos SetRooted queues the root for the client that moves the unit"
     );
     assert_eq!(priest.permitted_mover(), None);
@@ -1242,7 +1242,7 @@ fn a_possessors_client_is_rooted_while_its_possessed_creature_is_held() {
     priest.end_aura(boar, STUN);
     assert_eq!(
         priest.own_packets(SMSG_FORCE_MOVE_UNROOT),
-        vec![move_root(boar)]
+        vec![move_root(boar, 1)]
     );
     assert_eq!(priest.permitted_mover(), Some(boar));
 
@@ -1251,7 +1251,7 @@ fn a_possessors_client_is_rooted_while_its_possessed_creature_is_held() {
     priest.take_mover(boar);
     assert_eq!(
         priest.own_packets(SMSG_FORCE_MOVE_ROOT),
-        vec![move_root(boar)],
+        vec![move_root(boar, 3)],
         "vmangos HandleSetActiveMoverOpcode roots a held creature its client takes"
     );
 }
@@ -1470,6 +1470,17 @@ fn a_possessors_root_ack_places_its_creature_and_observers_see_it_rooted_there()
         "SendMovementFlagChangeToObservers skips the controller"
     );
     assert!(relays[0].body.ends_with(&info));
+
+    priest.time += 100;
+    let mut repeat = boar.to_le_bytes().to_vec();
+    repeat.extend(0u32.to_le_bytes());
+    repeat.extend(movement_info(ROOT, priest.time, at));
+    priest.send(CMSG_FORCE_MOVE_ROOT_ACK, repeat);
+    assert_eq!(position(&priest.unit(boar)), acked);
+    assert!(!priest
+        .settled()
+        .iter()
+        .any(|packet| packet.opcode == Some(m::MSG_MOVE_ROOT as u16)));
 }
 
 #[test]
@@ -1484,7 +1495,7 @@ fn eyes_of_the_beast_on_a_held_pet_roots_its_hunters_client_when_it_lands() {
     hunter.cast(EYES, pet);
     assert_eq!(
         hunter.own_packets(SMSG_FORCE_MOVE_ROOT),
-        vec![move_root(pet)],
+        vec![move_root(pet, 0)],
         "vmangos Player::ModPossessPet roots a rooted pet for its controller"
     );
 }

@@ -195,6 +195,16 @@ pub(crate) fn channel_updated(ctx: &ReducerContext, guid: u64, remaining_ms: u32
     );
 }
 
+fn water_walk(ctx: &ReducerContext, guid: u64, enabled: bool) -> ServerOpcodeMessage {
+    let counter = super::movement_orders::issue(
+        ctx,
+        guid,
+        guid,
+        super::movement_orders::MovementChange::WaterWalk(enabled),
+    );
+    codec::build_move_water_walk(guid, enabled, counter)
+}
+
 fn movement(
     ctx: &ReducerContext,
     guid: u64,
@@ -226,7 +236,7 @@ fn movement(
                 });
         let rooted = corpse || current.iter().any(holds);
         let (opcode, body) = if own {
-            codec::build_force_move_root_raw(guid, rooted)
+            super::movement_orders::force_root(ctx, guid, guid, rooted)
         } else {
             codec::build_spline_move_root_raw(guid, rooted)
         };
@@ -305,14 +315,14 @@ pub(super) fn life_changed(
         .any(|aura| crate::modifiers::holds_in_place(aura.eff_kind, aura.eff_p0));
     let rooted = (new.dead && !ghost) || held;
     if old.dead != new.dead || ((old.dead && !was_ghost) || held) != rooted {
-        let (opcode, body) = codec::build_force_move_root_raw(new.guid, rooted);
+        let (opcode, body) = super::movement_orders::force_root(ctx, new.guid, new.guid, rooted);
         super::send_raw_to_character(ctx, new.guid, opcode, body);
     }
     if was_ghost != ghost {
         super::send_to_character(
             ctx,
             new.guid,
-            codec::build_move_water_walk(new.guid, ghost),
+            water_walk(ctx, new.guid, ghost),
             super::EncodeFailure::Panic,
         );
     }
@@ -560,11 +570,11 @@ pub(super) fn replay(ctx: &ReducerContext, connection: ConnectionId, guid: u64) 
     if let Some(entity) = ctx.db.game_world_entity().guid().find(guid) {
         let ghost = entity.player_flags & lyracore_shared::constants::player_flags::GHOST != 0;
         if entity.dead && !ghost {
-            let (opcode, body) = codec::build_force_move_root_raw(guid, true);
+            let (opcode, body) = super::movement_orders::force_root(ctx, guid, guid, true);
             packets.push(Packet { opcode, body });
         }
         if ghost {
-            packets.push(packet(codec::build_move_water_walk(guid, true)));
+            packets.push(packet(water_walk(ctx, guid, true)));
         }
     }
     for packet in packets {
