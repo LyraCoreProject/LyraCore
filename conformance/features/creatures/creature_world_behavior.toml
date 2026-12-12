@@ -4192,12 +4192,6 @@ symbol = "leash_pass"
 evidence = "Source comparison with vmangos d9173eca Objects/Creature.cpp:2796–2818 IsOutOfThreatArea. See module/src/combat/engage.rs:258–275 refresh_leash and module/src/combat/tables.rs:10–12."
 
 [[known_gaps]]
-description = "Time Lapse (23310 and 23312) does not lower a victim's selection priority in the Module. vmangos skips that victim on the first pass and considers it again when no higher-priority target is available."
-path = "module/src/threat.rs"
-symbol = "is_low_priority"
-evidence = "vmangos d9173eca Spells/SpellAuras.cpp:6710–6719, Objects/Unit.cpp:9644–9651 and Threat/ThreatManager.cpp:322–338. Both spell rows selected for build 5875 (build 5302) have Aura types 12 and 133 and no damage interrupt flag, so neither meets makes_low_priority."
-
-[[known_gaps]]
 description = "Stitches does not summon watchmen along his route into Darkshire at waypoints 31, 39 and 61."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"

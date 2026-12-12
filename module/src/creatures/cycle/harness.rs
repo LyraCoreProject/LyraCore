@@ -6091,7 +6091,7 @@ fn a_creature_turns_from_a_low_priority_victim_to_a_free_source() {
 }
 
 #[test]
-fn a_low_priority_victim_yields_to_a_free_source_inside_the_margin() {
+fn a_low_priority_victim_stays_when_a_higher_ranked_challenger_misses_the_margin() {
     let mut w = wolf_fighting(p(3.0, 0.0, 10.0))
         .player(RANGER, p(4.0, 0.0, 10.0))
         .attacking(WOLF, HUNTER)
@@ -6103,8 +6103,8 @@ fn a_low_priority_victim_yields_to_a_free_source_inside_the_margin() {
 
     assert_eq!(
         w.victims(),
-        [(WOLF, RANGER)],
-        "vmangos keeps a feared victim at 100 against a free 105; LyraCore turns"
+        [(WOLF, HUNTER)],
+        "the free challenger at 105 is checked before the feared victim at 100"
     );
 }
 
