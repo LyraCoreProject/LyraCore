@@ -70,46 +70,42 @@ pub(super) fn moved(ctx: &ReducerContext, guid: u64, permitted: bool, boarding_m
     refresh_character(ctx, guid);
 }
 
-/// CMSG_SET_ACTIVE_MOVER. A guid other than the Character or the unit it possesses changes nothing;
-/// the `charm` Ledger gap "A mover guid the client does not control" gives vmangos's answer.
-pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, mover_guid: u64) {
+/// vmangos HandleSetActiveMoverOpcode corrects a wrong nonempty guid to the server's mover,
+/// skipping the root acknowledgement and pet dismissal. An empty guid confirms no mover.
+pub(super) fn client_took_mover(ctx: &ReducerContext, player: &NativePlayer, requested: u64) {
     let (connection_id, guid) = (player.connection_id, player.character_guid);
+    let server = match crate::spell::charm::mover_of(ctx, guid) {
+        Mover::Unit(unit) => unit,
+        Mover::Itself | Mover::Nothing => guid,
+    };
+    let mover_guid = if requested == 0 { 0 } else { server };
     let movers = ctx.db.game_native_client_mover();
+    let previous = movers.connection_id().find(connection_id);
     if mover_guid == guid {
-        // vmangos refuses "Incorrect mover guid" while the Character moves another unit, and a
-        // client that names its own Character and named no other unit changes nothing.
-        if crate::spell::charm::mover_of(ctx, guid) != Mover::Itself {
+        if previous.is_none() {
             return;
         }
-        let Some(previous) = (movers.count() != 0)
-            .then(|| movers.connection_id().find(connection_id))
-            .flatten()
-        else {
-            return;
-        };
         movers.connection_id().delete(connection_id);
-        refresh_character(ctx, guid);
-        crate::spell::charm::mover_returned(ctx, guid, previous.mover_guid);
-        return;
-    }
-    if crate::spell::charm::mover_of(ctx, guid) != Mover::Unit(mover_guid) {
-        return;
-    }
-    let row = NativeClientMover {
-        connection_id,
-        mover_guid,
-    };
-    if movers.connection_id().find(connection_id).is_some() {
-        movers.connection_id().update(row);
     } else {
-        movers.insert(row);
+        let row = NativeClientMover {
+            connection_id,
+            mover_guid,
+        };
+        if previous.is_some() {
+            movers.connection_id().update(row);
+        } else {
+            movers.insert(row);
+        }
     }
     refresh_character(ctx, guid);
-    // vmangos roots a creature its client takes while the creature is held in place.
-    if lyracore_shared::guid::is_unit(mover_guid)
-        && crate::spell::is_movement_blocked(ctx, mover_guid)
-    {
-        super::charm::rooted(ctx, guid, mover_guid, true);
+    if requested != server {
+        return;
+    }
+    if lyracore_shared::guid::is_unit(server) && crate::spell::is_movement_blocked(ctx, server) {
+        super::charm::rooted(ctx, guid, server, true);
+    }
+    if let Some(previous) = previous.filter(|row| row.mover_guid != 0 && row.mover_guid != server) {
+        crate::spell::charm::mover_returned(ctx, guid, previous.mover_guid);
     }
 }
 

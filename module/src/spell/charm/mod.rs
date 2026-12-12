@@ -372,6 +372,17 @@ pub(crate) fn control_auras_changed(
     }
 }
 
+// The shipped Visibility.Distance.BG overrides the core default of 533 yards.
+fn pet_in_range(map_id: u32, distance_sq: f32, radii: f32) -> bool {
+    let activation = if lyracore_shared::instance::BATTLEGROUND_MAPS.contains(&map_id) {
+        180.0
+    } else {
+        crate::combat::grid_activation_distance(map_id)
+    };
+    let reach = activation + radii;
+    distance_sq < reach * reach
+}
+
 /// vmangos `HandleSetActiveMoverOpcode`: a client that takes its Character back from its pet after
 /// Eyes of the Beast dismisses a pet beyond the map's grid activation distance.
 pub(crate) fn mover_returned(ctx: &ReducerContext, character_guid: u64, unit_guid: u64) {
@@ -383,10 +394,15 @@ pub(crate) fn mover_returned(ctx: &ReducerContext, character_guid: u64, unit_gui
     let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
     };
-    let reach = crate::combat::grid_activation_distance(character.map_id);
+    let radii = crate::combat::reach::bounding_radius(ctx, &pet)
+        + crate::combat::reach::bounding_radius(ctx, &character);
     let near = pet.map_id == character.map_id
         && pet.instance_id == character.instance_id
-        && crate::world::distance_sq(ctx, &character, &pet) <= reach * reach;
+        && pet_in_range(
+            character.map_id,
+            crate::world::distance_sq(ctx, &character, &pet),
+            radii,
+        );
     if !near {
         crate::creatures::dismiss_live_pet(ctx, character_guid);
     }
@@ -623,12 +639,22 @@ fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
         return;
     }
     // vmangos `HandleModCharm` does this for a creature, `ModPossess` for any unit.
-    if !unit.is_player() || hold == Hold::Possession {
-        remove_attackers_threat(ctx, unit.guid, charm.charmer_guid);
-    }
+    let retained = if !unit.is_player() || hold == Hold::Possession {
+        remove_attackers_threat(
+            ctx,
+            charm,
+            hold == Hold::Possession && turns_on_charmer && !unit.dead,
+        )
+    } else {
+        Vec::new()
+    };
     crate::creatures::pet::call_off(ctx, unit.guid);
     super::interrupt_cast(ctx, unit.guid);
     crate::combat::disengage_keeping_tag(ctx, unit.guid);
+    // ModPossess stops combat but only HandleModCharm also deletes hostile references.
+    for attacker in retained {
+        crate::threat::add_charm_threat(ctx, attacker, unit.guid, 0);
+    }
     let stays_in_combat = unit.is_player()
         && hold == Hold::Charm
         && !unit.dead
@@ -664,8 +690,9 @@ fn lift(ctx: &ReducerContext, charm: &Charm, turns_on_charmer: bool) {
             && crate::combat::may_harm(ctx, &unit, charmer)
     }) {
         // vmangos `AttackedBy(caster)` and `AddThreat(caster, GetMaxHealth())`.
+        crate::creatures::eventai::movement::end_return(ctx, unit.guid);
         crate::combat::arm_creature_engagement(ctx, unit.guid, charmer.guid, false);
-        crate::threat::add_threat(ctx, unit.guid, charmer.guid, i64::from(unit.max_health));
+        crate::threat::add_charm_threat(ctx, unit.guid, charmer.guid, unit.max_health);
     }
 }
 
@@ -717,28 +744,31 @@ fn lift_pet_possession(ctx: &ReducerContext, charm: &Charm, mut pet: WorldEntity
 
 /// vmangos `Unit::RemoveAttackersThreat`: each creature attacking the freed unit drops its threat
 /// on it and gains one threat on its former charmer.
-fn remove_attackers_threat(ctx: &ReducerContext, unit_guid: u64, charmer_guid: u64) {
-    let attackers: Vec<u64> = ctx
+fn remove_attackers_threat(ctx: &ReducerContext, charm: &Charm, retain: bool) -> Vec<u64> {
+    let mut retained = Vec::new();
+    for attack in ctx
         .db
         .game_melee_attack()
         .by_target()
-        .filter(&unit_guid)
-        .map(|attack| attack.attacker_guid)
-        .filter(|&attacker| attacker != charmer_guid && lyracore_shared::guid::high(attacker) != 0)
-        .collect();
-    let threats = ctx.db.game_threat();
-    for attacker in attackers {
-        let rows: Vec<u64> = threats
-            .by_creature()
-            .filter(&attacker)
-            .filter(|row| row.source_guid == unit_guid)
-            .map(|row| row.id)
-            .collect();
-        for id in rows {
-            threats.id().delete(id);
+        .filter(&charm.charmed_guid)
+    {
+        let attacker = attack.attacker_guid;
+        if attacker == charm.charmer_guid || lyracore_shared::guid::high(attacker) == 0 {
+            continue;
         }
-        crate::threat::add_threat(ctx, attacker, charmer_guid, 1);
+        if retain
+            && ctx
+                .db
+                .game_threat()
+                .by_creature()
+                .filter(&attacker)
+                .any(|row| row.source_guid == charm.charmed_guid)
+        {
+            retained.push(attacker);
+        }
+        crate::threat::add_charm_threat(ctx, attacker, charm.charmer_guid, 1);
     }
+    retained
 }
 
 fn refresh_motion_permits(ctx: &ReducerContext, charm: &Charm) {
@@ -753,6 +783,20 @@ fn refresh_motion_permits(ctx: &ReducerContext, charm: &Charm) {
 mod tests {
     use super::*;
     use lyracore_shared::spell::taxonomy::M_POLY;
+
+    #[test]
+    fn pet_return_uses_the_configured_map_distance_and_excludes_the_outer_boundary() {
+        for (map, distance) in [
+            (0, 100.0_f32),
+            (33, 170.0),
+            (30, 180.0),
+            (489, 180.0),
+            (529, 180.0),
+        ] {
+            assert!(pet_in_range(map, (distance + 0.5).powi(2), 0.75));
+            assert!(!pet_in_range(map, (distance + 0.75).powi(2), 0.75));
+        }
+    }
 
     #[test]
     fn only_a_charm_control_aura_charms_and_an_area_charm_only_for_chains_of_kelthuzad() {
