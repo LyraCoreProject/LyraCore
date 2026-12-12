@@ -18,3 +18,9 @@ symbol = "Player::CheckAreaExploreAndOutdoor"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Indoor movement checks dismount a rider but do not remove other outdoor-only Auras. With indoor checks enabled, vmangos removes outdoor-only Auras from non-GMs indoors and reapplies eligible passive spells and item set bonuses outdoors. Four spells in build 5875 have both the passive and outdoor-only flags."
+path = "module/src/mount.rs"
+symbol = "dismount_where_refused"
+evidence = "vmangos d9173eca Player.cpp CheckAreaExploreAndOutdoor and SpellEntry.h IsNeedCastSpellAtOutdoor. World Source 46417908 spells 17002, 24866, 23218 and 19596. LyraCore 9b976670f checks SPELL_ATTR_ONLY_OUTDOORS in mount.rs."
