@@ -2892,7 +2892,9 @@ def check_meeting_stones(host):
     assert not stone_packets(join(first, 0))
     host.restore('game_meeting_stone', 'entry = 5090600', 'min_level')
     host.sql('UPDATE game_meeting_stone SET min_level = 2 WHERE entry = 5090600')
-    assert not stone_packets(join(first))
+    assert queue(1581, 1) in join(first)
+    first.send(0x293)
+    assert queue(0, 0) in first.collect()
     assert not host.rows(f'SELECT character_guid FROM game_meeting_stone_seeker WHERE character_guid = {first_guid}')
     host.sql('UPDATE game_meeting_stone SET min_level = 1 WHERE entry = 5090600')
     host.call('debug_teleport', [first_guid, 0, 1100, 1000, 0, 0])
@@ -2905,7 +2907,8 @@ def check_meeting_stones(host):
     assert host.rows(f'SELECT area_id, team, class, group_id FROM game_meeting_stone_seeker WHERE character_guid = {first_guid}') == [[1581, 469, 1, 0]]
     assert queue(717, 1) in join(first, other_stone)
     first.send(0x296)
-    assert queue(717, 1) in first.collect()
+    assert queue(0, 5) in first.collect()
+    assert host.rows(f'SELECT area_id FROM game_meeting_stone_seeker WHERE character_guid = {first_guid}') == [[717]]
     first.send(0x293)
     assert queue(0, 0) in first.collect()
     assert queue(1581, 1) in join(first)

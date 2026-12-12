@@ -881,6 +881,13 @@ pub enum CreatureInstruction {
     TerminateCondition(TerminateCondition),
     CreateItem(CreateItemInstruction),
     SendNearbyEvent(NearbyEvent),
+    MeetingStone(MeetingStoneInstruction),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MeetingStoneInstruction {
+    pub area: u32,
+    pub target: InstructionTarget,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]

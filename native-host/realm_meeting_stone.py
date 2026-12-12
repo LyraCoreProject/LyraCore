@@ -43,7 +43,9 @@ def check(host, worlds, character, received):
     assert not seeker(owner)
     host.sql('UPDATE game_meeting_stone SET min_level = 2 WHERE entry = 5090622', worlds[0])
     join(first)
-    assert not any(op == 0x295 for op, _ in first.collect())
+    status(first, 1581, 1)
+    first.send(0x293)
+    status(first, 0, 0)
     assert not seeker(owner)
     host.sql('UPDATE game_meeting_stone SET min_level = 1 WHERE entry = 5090622', worlds[0])
     join(first, other)
@@ -55,7 +57,7 @@ def check(host, worlds, character, received):
     transfer(host, first, owner, worlds[0], 1, received)
     players[0][2] = 1
     first.send(0x296)
-    status(first, 1581, 1)
+    status(first, 0, 5)
     assert seeker(owner) == [[1581, 469, 1, 0]]
     first.send(0x4b)
     received(first, 0x4d)

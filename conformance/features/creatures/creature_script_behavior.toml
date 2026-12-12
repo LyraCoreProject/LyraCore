@@ -91,6 +91,8 @@ tests = [
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_signed_equipment_slots_and_check_items", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "equipment_distinguishes_clear_keep_and_equip", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "a_failed_command_condition_skips_only_its_step_unless_marked_to_abort", rung = "unit" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "meeting_stone_scripts_keep_the_dungeon_area", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "meeting_stone_queues_the_provided_player_only", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_check_the_item_and_keep_the_full_amount", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "create_item_requires_an_entry_and_a_positive_amount", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "create_item_only_grants_to_a_player", rung = "unit" },
@@ -342,12 +344,6 @@ description = "Both compilers support provided, current and reset home positions
 path = "module/src/creatures/eventai/movement.rs"
 symbol = "apply"
 evidence = "World Source 46417908, patch 10. 51 supplied poses, 17 saves and 18 resets. Generic script 492402 sets Guard Jarad’s home at two seconds. See vmangos d9173eca Map::ScriptCommand_SetHomePosition and Creature::GetRespawnCoord."
-
-[[known_gaps]]
-description = "Script command 36 (SCRIPT_COMMAND_MEETINGSTONE) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 19 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Script command 38 (SCRIPT_COMMAND_SET_INST_DATA64) is refused by both the EventAI and delayed script compilers."

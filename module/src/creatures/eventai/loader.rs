@@ -908,6 +908,12 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
             id: animation_id(id)?,
             spawn: parse_u64(spawn)?,
         })),
+        ["meeting-stone", area, target] => Ok(CreatureInstruction::MeetingStone(
+            super::MeetingStoneInstruction {
+                area: nonzero_u32(area, "meeting stone area")?,
+                target: parse_target(target)?,
+            },
+        )),
         ["create-item", entry, count, target] => Ok(CreatureInstruction::CreateItem(
             super::CreateItemInstruction {
                 item: super::relay::ScriptItem::parse(entry, count)?,

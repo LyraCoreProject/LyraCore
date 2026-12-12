@@ -37,7 +37,7 @@ pub(crate) mod logon;
 pub(crate) mod logout;
 pub(crate) mod loot;
 pub(crate) mod mail;
-mod meeting_stone;
+pub(crate) mod meeting_stone;
 pub(crate) mod member_stats;
 pub(crate) mod motion_permit;
 mod movement_orders;

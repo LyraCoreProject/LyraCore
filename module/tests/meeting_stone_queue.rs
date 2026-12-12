@@ -238,20 +238,11 @@ fn the_stone_admission_refuses_without_writing_anything() {
     admission(&session(BRAM), &deadmines, "meeting_stone:out_of_range");
     stage_character(&realm, BRAM, MAGE, 15, 1, 0.0);
     admission(&session(BRAM), &deadmines, "meeting_stone:other_partition");
-    stage_character(&realm, BRAM, MAGE, 14, 0, 0.0);
-    admission(
-        &session(BRAM),
-        &deadmines,
-        "meeting_stone:level_out_of_range",
-    );
-    stage_character(&realm, BRAM, MAGE, 21, 0, 0.0);
-    admission(
-        &session(BRAM),
-        &deadmines,
-        "meeting_stone:level_out_of_range",
-    );
-    stage_character(&realm, BRAM, MAGE, 20, 0, 0.0);
-    admit(&realm, &session(BRAM), DEADMINES_STONE);
+    // The suggested level range is not an admission requirement.
+    for level in [14, 20, 21] {
+        stage_character(&realm, BRAM, MAGE, level, 0, 0.0);
+        admit(&realm, &session(BRAM), DEADMINES_STONE);
+    }
 
     realm.insert_row(
         "game_active_taxi_flight",

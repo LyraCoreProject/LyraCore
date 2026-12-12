@@ -338,7 +338,7 @@ fn five_seekers_with_every_role_complete_a_party_at_once() {
 
     let fifth = heard(&realm, || join_alone(&realm, DPS[2], MAGE, DEADMINES));
 
-    let group = group_of(&realm, TANK).expect("the longest wait leads a new party");
+    let group = group_of(&realm, TANK).expect("the lowest GUID leads a new party");
     assert_eq!(leader_of(&realm, group), TANK);
     assert_eq!(
         members(&realm, group),
@@ -406,6 +406,31 @@ fn five_mages_form_a_party_that_waits_for_a_tank_and_a_healer() {
             (mages[4], alone(DEADMINES, ALLIANCE, MAGE)),
         ])
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_lower_group_id_takes_the_only_healer_even_when_queued_last() {
+    let realm = start("stone-match-order");
+    let mut leaders = [509_6200, 509_6210];
+    for leader in leaders {
+        stage(&realm, leader, HUMAN, WARRIOR);
+        stage(&realm, leader + 1, HUMAN, MAGE);
+        stage_group(&realm, leader, &[leader + 1]);
+    }
+    leaders.sort_by_key(|&leader| group_of(&realm, leader).unwrap());
+    for leader in leaders.into_iter().rev() {
+        join_party(
+            &realm,
+            leader,
+            DEADMINES,
+            &[(leader, WARRIOR), (leader + 1, MAGE)],
+        );
+    }
+    let healer = 509_6220;
+    stage(&realm, healer, HUMAN, PRIEST);
+    join_alone(&realm, healer, PRIEST, DEADMINES);
+    assert_eq!(group_of(&realm, healer), group_of(&realm, leaders[0]));
 }
 
 #[test]

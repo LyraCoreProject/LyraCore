@@ -920,6 +920,14 @@ impl Source {
         Ok(format!("spell-list:{}", joined(&choices)))
     }
 
+    fn meeting_stone(&self, command: &Command) -> std::result::Result<String, String> {
+        let area = command.longs[0];
+        if area == 0 {
+            return Err("command:36:area".into());
+        }
+        Ok(format!("meeting-stone:{area}"))
+    }
+
     fn create_item(&self, command: &Command) -> std::result::Result<String, String> {
         let [entry, count, ..] = command.longs;
         if entry == 0 || !self.items.contains(&entry) {
@@ -1193,6 +1201,7 @@ impl Source {
                 ))
             }
             16 => Ok(format!("play-sound:{a}:{b}:{target}")),
+            36 => Ok(format!("{}:{target}", self.meeting_stone(c)?)),
             17 => Ok(format!("{}:{target}", self.create_item(c)?)),
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
             // The target selection never changes the source without a swap.

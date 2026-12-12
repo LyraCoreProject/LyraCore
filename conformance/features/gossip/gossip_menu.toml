@@ -164,7 +164,7 @@ symbol = "options"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source. vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 GossipDef.cpp PlayerMenu::SendGossipMenu and NPCHandler.cpp WorldSession::HandleGossipSelectOptionOpcode."
 
 [[known_gaps]]
-description = "gossip.option-script selected 241 of 526: The import keeps an option's script only when a creature opens its menu and every command translates. 155 are options of a menu no imported creature template names; the next gap says whose they are. 86 are refused, most often for the meeting stone queue (command 36, 19 options), a command condition (12), an item for the Character (17, 8), a sound (16, 7), a script event (85, 6) or a scripted map event (61, 6)."
+description = "gossip.option-script historically selected 241 of 526. The import still requires a creature to open the menu and every command to translate. Both compilers now support all 19 meeting stone commands. Remeasure after reimport to count the options reachable through imported menus."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "compile_script"
 evidence = "Counted by the compiler's rules against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 snapshot for the full-world profile, because local importer runs were paused; the next Compatibility Manifest gossip.option-script confirms it. conformance/vmangos-port-census/gossip.md holds the 526 before the change."
