@@ -40,7 +40,7 @@ const BYTES_1: &str = "field_138";
 const EMOTE_STATE: &str = "field_148";
 // UPDATETYPE_VALUES; 2 and 3 are the CREATE kinds.
 const VALUES: u64 = 0;
-const CORPSE_DECAY_MICROS: i64 = 60_000_000;
+const CORPSE_DECAY_MICROS: i64 = 300_000_000;
 
 fn publish(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
@@ -761,7 +761,7 @@ fn a_creature_whose_fight_lapses_walks_home_and_rests_again() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_killed_creature_respawns_inside_its_spawns_range() {
-    const MIN_SECS: i64 = 300;
+    const MIN_SECS: i64 = 600;
     const MAX_SECS: i64 = 3_000_000;
     let shard = stage("creature-rest-respawn-range");
     let wolf = wolf_beside(&shard, 0);
@@ -774,24 +774,23 @@ fn a_killed_creature_respawns_inside_its_spawns_range() {
     let died_micros =
         micros(&shard.query_rows(&spawn_query)[0], "despawn_at") - CORPSE_DECAY_MICROS;
 
-    shard.assert_call("debug_advance_roll_batch", &["1250"]);
+    let body = format!("SELECT guid FROM game_world_entity WHERE guid = {wolf}");
+    shard.assert_call("debug_advance_roll_batch", &["4000"]);
+    assert_eq!(
+        shard.query_rows(&body).len(),
+        1,
+        "still there at 200 seconds"
+    );
+    shard.assert_call("debug_advance_roll_batch", &["2050"]);
     assert!(
-        shard
-            .query_rows(&format!(
-                "SELECT guid FROM game_world_entity WHERE guid = {wolf}"
-            ))
-            .is_empty(),
-        "the corpse decays a minute after the kill"
+        shard.query_rows(&body).is_empty(),
+        "gone after five minutes"
     );
     let delay_secs =
         (micros(&shard.query_rows(&spawn_query)[0], "respawn_at") - died_micros) / 1_000_000;
     assert!(
         (MIN_SECS..=MAX_SECS).contains(&delay_secs),
         "the respawn is {delay_secs} s after the death"
-    );
-    assert_ne!(
-        delay_secs, MIN_SECS,
-        "the delay is rolled across the range, where a spawn with no range waits its minimum"
     );
 }
 

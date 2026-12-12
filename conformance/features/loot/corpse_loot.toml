@@ -10,6 +10,10 @@ scenarios = ["corpse_loot", "loot_dig_rat"]
 deliberate_deviations = []
 prerequisites = ["Creature loot rows and item templates are imported."]
 tests = [
+    { path = "module/src/creatures/tick/lifecycle.rs", function = "a_looted_corpse_uses_the_base_delay_in_whole_milliseconds", rung = "unit" },
+    { path = "module/src/creatures/tick/lifecycle.rs", function = "only_a_long_respawn_can_extend_the_remaining_corpse_time", rung = "unit" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "release_shortens_an_empty_corpse_only_after_the_last_item_leaves", rung = "durable_module" },
+    { path = "module/tests/conformance/loot_refusals.rs", function = "release_preserves_a_skinnable_body_until_the_skinning_window_closes", rung = "durable_module" },
     { path = "module/src/professions.rs", function = "skinning_switches_level_curves_at_skill_100", rung = "unit" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "a_corpse_whose_only_drop_is_an_unneeded_quest_item_is_not_lootable_and_can_be_skinned", rung = "durable_module" },
     { path = "module/tests/conformance/loot_refusals.rs", function = "a_beast_needs_a_populated_skinning_table_and_an_empty_roll_grants_nothing", rung = "durable_module" },
@@ -84,9 +88,3 @@ description = "An otherwise eligible Character flagged PLAYER_FLAGS_NO_PLAY_TIME
 path = "module/src/native/loot.rs"
 symbol = "receive"
 evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/LootHandler.cpp:357-363 WorldSession::HandleLootOpcode. The Module checks death, reach and access in module/src/loot/mod.rs:960-1056."
-
-[[known_gaps]]
-description = "Closing a fully looted, non-skinnable creature corpse leaves its removal deadline unchanged. With the shipped looted decay rate of zero, vmangos uses one third of the respawn delay after looting. It caps this by the remaining corpse timer for short respawns and can extend the timer for long respawns."
-path = "module/src/native/loot.rs"
-symbol = "release_source"
-evidence = "Core c16fa4b8f module/src/native/loot.rs:301-310 calls loot/rolls.rs:687 release_designated_rows for creatures without revising the despawn_at set in combat/death.rs:178. vmangos d9173eca src/game/Handlers/LootHandler.cpp:577-585 calls Creature::AllLootRemovedFromCorpse in src/game/Objects/Creature.cpp:3355-3390 when the body is empty. src/mangosd/mangosd.conf.dist.in:1542 selects the respawn-based branch."

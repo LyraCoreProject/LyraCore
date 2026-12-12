@@ -306,6 +306,7 @@ pub(super) fn release_source(ctx: &ReducerContext, looter_guid: u64, source: u64
         crate::gameobject::chest_loot_released(ctx, looter_guid, source);
     } else {
         crate::loot::release_designated_rows(ctx, looter_guid, source);
+        crate::creatures::corpse_looted(ctx, source);
     }
 }
 

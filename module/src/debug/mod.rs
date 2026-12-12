@@ -250,7 +250,7 @@ fn spawn_at_feet(
     let new_guid = packed_creature_spawn_guid(creature_entry, next_low as u32);
 
     let (sin_o, cos_o) = player.orientation.sin_cos();
-    let spawn = CreatureSpawn::temporary(
+    let mut spawn = CreatureSpawn::temporary(
         ctx,
         new_guid,
         creature_entry,
@@ -263,6 +263,8 @@ fn spawn_at_feet(
             player.orientation,
         ],
     );
+    // Give fixture corpses a minute for loot before their spawn is due again.
+    spawn.respawn_secs = 60;
     let entity = build_creature_entity(ctx, &spawn, &tmpl, 0, player.instance_id);
     ctx.db.game_creature_spawn().insert(spawn);
     crate::creatures::insert_creature_entity(ctx, entity);

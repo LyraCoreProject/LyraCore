@@ -511,7 +511,7 @@ fn a_script_the_import_refused_runs_nothing() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_script_summon_that_dies_keeps_its_corpse_and_a_timed_one_goes_at_its_time() {
-    const STAYING_MS: u32 = 300_000;
+    const STAYING_MS: u32 = 600_000;
     let (shard, npc) = stage("quest-script-summons");
     let [staying, timed] = script_summons(
         &shard,
@@ -528,10 +528,10 @@ fn a_script_summon_that_dies_keeps_its_corpse_and_a_timed_one_goes_at_its_time()
         poll_until(POLL_TIMEOUT, || dead(&shard, &timed).is_none()),
         "the timed summon outlived its time"
     );
-    // A corpse counts down the 60 s corpse time, far below the summon's own five minutes.
+    // A normal corpse lasts five minutes, half the summon's own lifetime.
     assert!(
         poll_until(POLL_TIMEOUT, || expiries(&shard, STAYING_MS).iter().any(
-            |row| { row["remaining_ms"].parse::<u32>().unwrap() <= 59_000 }
+            |row| { (290_000..=300_000).contains(&row["remaining_ms"].parse::<u32>().unwrap()) }
         )),
         "the dead summon never took the corpse time"
     );

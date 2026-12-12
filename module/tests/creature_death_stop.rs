@@ -5,7 +5,7 @@ use std::time::Duration;
 use spacetimedb::Timestamp;
 use support::{leg, leg_destination, lone_wolf, number, Row, Standalone, LEG_YD};
 
-const CORPSE_DECAY_MICROS: i64 = 60_000_000;
+const FIXTURE_RESPAWN_MICROS: i64 = 60_000_000;
 
 fn timestamp_micros(value: &str) -> i64 {
     Timestamp::parse_from_rfc3339(value)
@@ -53,7 +53,7 @@ fn a_creature_killed_mid_leg_stops_where_the_client_renders_it() {
         "SELECT despawn_at FROM game_creature_spawn WHERE guid = {guid}"
     ));
     assert_eq!(spawn.len(), 1, "{spawn:?}");
-    let killed_micros = timestamp_micros(&spawn[0]["despawn_at"]) - CORPSE_DECAY_MICROS;
+    let killed_micros = timestamp_micros(&spawn[0]["despawn_at"]) - FIXTURE_RESPAWN_MICROS;
     let started_micros: i64 = number(&leg, "start_micros");
     let walked =
         ((killed_micros - started_micros) as f32 / (dur_ms as f32 * 1_000.0)).clamp(0.0, 1.0);

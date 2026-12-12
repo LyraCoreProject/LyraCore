@@ -3750,6 +3750,16 @@ symbol = "shown_items"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::SetVirtualItem."
 
 [[tests]]
+path = "module/src/creatures/tick/lifecycle.rs"
+function = "a_persistent_corpse_leaves_when_its_respawn_is_due"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/tick/lifecycle.rs"
+function = "corpse_lifetime_follows_creature_rank"
+rung = "unit"
+
+[[tests]]
 path = "importer/src/world_import_creatures.rs"
 function = "mechanic_immune_mask_reaches_the_template_and_is_no_finding"
 rung = "unit"
@@ -4946,12 +4956,6 @@ description = "A creature’s return cannot bring back the other members of its 
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Core c16fa4b8f lines 1360-1366 discard creature_groups options. vmangos d9173eca src/game/CreatureGroups.h:34-41 and CreatureGroups.cpp:114-219 OnLeaveCombat, OnRespawn, RespawnAll and Respawn check pending respawn time and battleground permission."
-
-[[known_gaps]]
-description = "An ordinary unlooted creature corpse with a long respawn delay and no open rolls disappears after one minute regardless of rank. vmangos gives normal, elite, rare, rare elite and world boss corpses 5, 10, 15, 20 and 60 minutes respectively, and removes a persistent non-pet corpse sooner if its respawn is due."
-path = "module/src/creatures/tick/lifecycle.rs"
-symbol = "corpse_decay_micros"
-evidence = "Core c16fa4b8f lifecycle.rs:10-17,63-117 and combat/death.rs:160-181 set despawn_at from a fixed 60 seconds except instant despawns, then arm respawn after decay. vmangos d9173eca src/game/Objects/Creature.cpp:1326-1343,2250-2259,901-915 selects the rank timer and checks both deadlines. src/mangosd/mangosd.conf.dist.in:1537-1541 supplies the five delays."
 
 [[known_gaps]]
 description = "A linked follower can wait too long when its master’s respawn delay expires before corpse decay. The Core treats a corpse with no armed respawn as pending until decay."

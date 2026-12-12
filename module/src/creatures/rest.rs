@@ -410,21 +410,21 @@ mod tests {
             respawn_max_secs: 600,
             ..spawn()
         };
-        assert_eq!(ranged.respawn_delay_secs(0, 0), 300);
-        assert_eq!(ranged.respawn_delay_secs(300, 0), 600);
-        assert_eq!(ranged.respawn_delay_secs(301, 0), 300);
+        assert_eq!(ranged.respawn_delays(0, 0), (300, 300));
+        assert_eq!(ranged.respawn_delays(300, 0), (600, 600));
+        assert_eq!(ranged.respawn_delays(301, 0), (300, 300));
         let fixed = CreatureSpawn {
             respawn_secs: 300,
             ..spawn()
         };
-        assert_eq!(fixed.respawn_delay_secs(12_345, 0), 300);
+        assert_eq!(fixed.respawn_delays(12_345, 0), (300, 300));
         let spread = CreatureSpawn {
             spawn_flags: constants::creature_spawn_flags::RANDOM_RESPAWN_TIME,
             ..fixed
         };
-        assert_eq!(spread.respawn_delay_secs(0, 0), 270);
-        assert_eq!(spread.respawn_delay_secs(0, 20), 330);
-        assert_eq!(spread.respawn_delay_secs(0, 21), 270);
+        assert_eq!(spread.respawn_delays(0, 0), (300, 270));
+        assert_eq!(spread.respawn_delays(0, 20), (300, 330));
+        assert_eq!(spread.respawn_delays(0, 21), (300, 270));
     }
 
     #[test]
