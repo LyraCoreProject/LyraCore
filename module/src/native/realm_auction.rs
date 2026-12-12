@@ -40,10 +40,19 @@ pub enum Request {
     Import(ListingImport),
     /// A `List` whose Item has dynflags.
     ListFlagged(FlaggedListing),
+    /// A letter whose original author is known, even if the seller is someone else.
+    ListSigned(SignedListing),
 }
 
 impl Request {
-    fn list(listing: ListingRequest, dynflags: Option<DynFlags>) -> Self {
+    fn list(listing: ListingRequest, dynflags: Option<DynFlags>, creator_guid: u64) -> Self {
+        if creator_guid != 0 {
+            return Self::ListSigned(SignedListing {
+                listing,
+                dynflags,
+                creator_guid,
+            });
+        }
         match dynflags {
             Some(dynflags) => Self::ListFlagged(FlaggedListing { listing, dynflags }),
             None => Self::List(listing),
@@ -54,6 +63,7 @@ impl Request {
         match self {
             Self::List(listing) => Some((listing, None)),
             Self::ListFlagged(flagged) => Some((flagged.listing, Some(flagged.dynflags))),
+            Self::ListSigned(signed) => Some((signed.listing, signed.dynflags)),
             Self::Query(_)
             | Self::RepeatListing(_)
             | Self::Bid(_)
@@ -382,22 +392,27 @@ fn operation(ctx: &ReducerContext) -> Result<u64, String> {
     Ok(*crate::auth::reserve_guids(ctx, 1, u64::MAX)?.start())
 }
 
-fn text(ctx: &ReducerContext, id: u32) -> Result<Option<String>, String> {
+fn text(ctx: &ReducerContext, id: u32) -> Result<(Option<String>, u64), String> {
     if id == 0 {
-        return Ok(None);
+        return Ok((None, 0));
     }
     ctx.db
         .game_item_text()
         .id()
         .find(id)
-        .map(|row| Some(row.text))
+        .map(|row| (Some(row.text), row.creator_guid))
         .ok_or("Listing is missing its Item Text".into())
 }
 
-fn import_text(ctx: &ReducerContext, id: u32, text: Option<String>) -> Result<u32, String> {
+fn import_text(
+    ctx: &ReducerContext,
+    id: u32,
+    text: Option<String>,
+    creator_guid: u64,
+) -> Result<u32, String> {
     match (id, text) {
         (0, None) => Ok(0),
-        (_, Some(text)) => crate::mail_text::import_text(ctx, text, 1),
+        (_, Some(text)) => crate::mail_text::import_signed_text(ctx, text, 1, creator_guid),
         (_, None) => Err("Listing is missing its Item Text".into()),
     }
 }
@@ -601,13 +616,13 @@ pub(super) fn receive(
                 )
             })?;
             let copper = receipt.deposit;
-            let text = text(ctx, receipt.item_text_id)?;
+            let (text, creator_guid) = text(ctx, receipt.item_text_id)?;
             start(
                 ctx,
                 operation,
                 guid,
                 connection,
-                Request::list(ListingRequest { receipt, text }, dynflags),
+                Request::list(ListingRequest { receipt, text }, dynflags, creator_guid),
                 copper,
             )?;
             Ok(())
@@ -743,10 +758,15 @@ fn request(
                 )),
             })
         }
-        Request::List(listing) => list(ctx, operation, guid, listing, None)?,
+        Request::List(listing) => list(ctx, operation, guid, listing, None, 0)?,
         Request::ListFlagged(FlaggedListing { listing, dynflags }) => {
-            list(ctx, operation, guid, listing, Some(dynflags))?
+            list(ctx, operation, guid, listing, Some(dynflags), 0)?
         }
+        Request::ListSigned(SignedListing {
+            listing,
+            dynflags,
+            creator_guid,
+        }) => list(ctx, operation, guid, listing, dynflags, creator_guid)?,
         Request::Bid(BidRequest { house, id, offer }) => {
             let accepted =
                 auctions::realm::bid(ctx, operation, guid, house, id, offer).map_err(|error| {
@@ -821,11 +841,12 @@ fn list(
     guid: u64,
     ListingRequest { mut receipt, text }: ListingRequest,
     dynflags: Option<DynFlags>,
+    creator_guid: u64,
 ) -> Result<Answer, String> {
     if receipt.actor_guid != guid || receipt.operation_id != operation {
         return Err("Listing owner changed".into());
     }
-    receipt.item_text_id = import_text(ctx, receipt.item_text_id, text)?;
+    receipt.item_text_id = import_text(ctx, receipt.item_text_id, text, creator_guid)?;
     Ok(Answer::Listed(auctions::realm::accept_listing(
         ctx, receipt, dynflags,
     )))
@@ -1255,6 +1276,13 @@ pub struct FlaggedListing {
 }
 
 #[derive(SpacetimeType)]
+pub struct SignedListing {
+    listing: ListingRequest,
+    dynflags: Option<DynFlags>,
+    creator_guid: u64,
+}
+
+#[derive(SpacetimeType)]
 pub struct BidRequest {
     house: u32,
     id: u32,
@@ -1478,13 +1506,13 @@ pub(super) mod fixture_parts {
         )
         .map_err(|error| error.as_tag().to_string())?;
         let copper = receipt.deposit;
-        let text = text(ctx, receipt.item_text_id)?;
+        let (text, creator_guid) = text(ctx, receipt.item_text_id)?;
         start(
             ctx,
             operation,
             seller,
             ConnectionId::from_u128(u128::from(seller)),
-            Request::list(ListingRequest { receipt, text }, dynflags),
+            Request::list(ListingRequest { receipt, text }, dynflags, creator_guid),
             copper,
         )?;
         Ok(operation)
@@ -1562,5 +1590,62 @@ pub(super) mod fixture_parts {
             deliver(ctx, world, operation, guid, u128::from(guid), answer)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pending_listing_keeps_the_letter_author_separate_from_seller_and_gift_creator() {
+        let listing = || ListingRequest {
+            receipt: AuctionOperationReceipt {
+                operation_id: 1,
+                auction_id: 0,
+                actor_guid: 7,
+                item_guid: 42,
+                item_entry: 8383,
+                item_stack_count: 1,
+                item_durability: 0,
+                item_enchant_id: 0,
+                item_soulbound: false,
+                start_bid: 1,
+                buyout: 0,
+                duration_minutes: 120,
+                deposit: 0,
+                created_micros: 0,
+                expires_micros: 7_200_000_000,
+                house: 1,
+                deposit_rate: 15,
+                consignment_rate: 5,
+                random_property_id: 0,
+                item_text_id: 8,
+            },
+            text: Some("Hello".into()),
+        };
+        let flags = DynFlags {
+            unlocked: false,
+            wrapped_entry: 8383,
+            wrapped_unlocked: false,
+            gift_creator_guid: 9,
+        };
+        assert!(matches!(Request::list(listing(), None, 0), Request::List(_)));
+        assert!(matches!(
+            Request::list(listing(), Some(flags), 0),
+            Request::ListFlagged(_)
+        ));
+        for dynflags in [None, Some(flags)] {
+            let bytes = encode(&Request::list(listing(), dynflags, 11));
+            let request = peer_call::decode::<Request>(&bytes).unwrap();
+            let Request::ListSigned(signed) = &request else {
+                panic!("letter author missing");
+            };
+            assert_eq!(signed.creator_guid, 11);
+            let (listing, restored_flags) = request.into_listing().unwrap();
+            assert_eq!(listing.receipt.item_text_id, 8);
+            assert_eq!(listing.text.as_deref(), Some("Hello"));
+            assert_eq!(restored_flags, dynflags);
+        }
     }
 }
