@@ -108,6 +108,59 @@ fn an_off_hand_swing_delays_a_nearly_ready_main_hand() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dodged_off_hand_swing_gives_rage_and_opens_both_reaction_windows() {
+    let fight = Fight::start("swing-clock-off-hand-dodge");
+    fight.equip_off_hand(1_000);
+    let warrior = fight.warrior;
+    let wolf = fight.near[0];
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET power = 0, level = 1 WHERE guid = {warrior}"
+    ));
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET damage_min = 40.0, damage_max = 40.0 WHERE entry = {OFF_HAND_BLADE}"
+    ));
+    fight.shard.assert_call(
+        "debug_compute_swing",
+        &[&warrior.to_string(), &wolf.to_string()],
+    );
+    let readout = |key: &str| {
+        fight
+            .shard
+            .query_rows(&format!(
+                "SELECT * FROM game_debug_readout WHERE key = '{key}'"
+            ))
+            .remove(0)
+    };
+    let table = readout("swing");
+    let dodge = number::<u32>(&table, "hit_miss_bp") + number::<u32>(&table, "dodge_bp") / 2;
+    let prevented = number::<u32>(&readout("offhand_swing"), "base_min");
+    assert!(prevented >= 20);
+    // The main hand misses. The off hand draws a dodge and minimum damage.
+    fight.shard.assert_call(
+        "debug_script_swing_draws",
+        &[
+            &warrior.to_string(),
+            &json!([0, 0, 0, dodge, 0, 0]).to_string(),
+        ],
+    );
+    let state = |guid| {
+        fight.shard.query_rows(&format!(
+            "SELECT power, overpower_until_ms, revenge_until_ms FROM game_world_entity WHERE guid = {guid}"
+        )).remove(0)
+    };
+    fight.attack(wolf);
+    fight.advance(STEP_MS);
+    assert_eq!(number::<u32>(&state(warrior), "power"), 0);
+    fight.advance(1_000);
+    let after = state(warrior);
+    // Level one converts this damage range to ten power units per credited point.
+    assert_eq!(number::<u32>(&after, "power"), (prevented * 3 / 4) * 10);
+    assert!(number::<u64>(&after, "overpower_until_ms") > 0);
+    assert!(number::<u64>(&state(wolf), "revenge_until_ms") > 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn parrying_a_white_swing_brings_the_next_swing_check_forward() {
     let fight = Fight::with_first_parry("swing-clock-parry", true);
     let events = fight.watch();

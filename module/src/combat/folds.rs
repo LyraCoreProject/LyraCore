@@ -809,6 +809,25 @@ pub(crate) fn ranged_projectile(ctx: &ReducerContext, player_guid: u64) -> Optio
     Some((ammo.display_id, u32::from(ammo.inventory_type)))
 }
 
+pub(crate) struct SwingRoll {
+    pub rolled: u32,
+    pub hit_info: AttackOutcome,
+    pub blocked: u32,
+    /// Damage prevented by a white dodge or parry, including what armor would have stopped.
+    pub avoided: u32,
+}
+
+impl SwingRoll {
+    fn zero(hit_info: AttackOutcome) -> Self {
+        Self {
+            rolled: 0,
+            hit_info,
+            blocked: 0,
+            avoided: 0,
+        }
+    }
+}
+
 // `strike` is a firing queued strike; `None` rolls a white swing.
 pub(crate) fn roll_swing(
     ctx: &ReducerContext,
@@ -816,7 +835,7 @@ pub(crate) fn roll_swing(
     target: &WorldEntity,
     strike: Option<QueuedStrike>,
     target_faces_attacker: bool,
-) -> (u32, AttackOutcome, u32) {
+) -> SwingRoll {
     let range = crate::creatures::scale_hunter_pet_swing(
         ctx,
         attacker.guid,
@@ -832,15 +851,15 @@ pub(crate) fn roll_swing_with_range(
     range: (u32, u32),
     strike: Option<QueuedStrike>,
     target_faces_attacker: bool,
-) -> (u32, AttackOutcome, u32) {
+) -> SwingRoll {
     // vmangos RollMeleeOutcomeAgainst and SpellHitResult answer evade before any other outcome.
     if crate::creatures::eventai::movement::returning_home(ctx, target.guid) {
-        return (0, AttackOutcome::Evade, 0);
+        return SwingRoll::zero(AttackOutcome::Evade);
     }
     let school_mask = attacker.melee_school_mask();
     // vmangos refuses a white swing in CalculateMeleeDamage and a queued strike in SpellHitResult.
     if crate::spell::immune_to_school(ctx, target, school_mask) {
-        return (0, AttackOutcome::Immune, 0);
+        return SwingRoll::zero(AttackOutcome::Immune);
     }
     let (outcome, table) = roll_attack(
         ctx,
@@ -898,7 +917,6 @@ struct Defender {
     block_value: u32,
 }
 
-// Returns (damage, outcome, blocked).
 fn resolve_swing(
     outcome: AttackOutcome,
     partial_block_bp: u32,
@@ -906,7 +924,7 @@ fn resolve_swing(
     (min, max): (u32, u32),
     strike: Option<QueuedStrikeDamage>,
     defender: Defender,
-) -> (u32, AttackOutcome, u32) {
+) -> SwingRoll {
     let weapon = min + rolls.weapon % (max - min + 1);
     let base = strike.map_or(weapon, |strike| {
         crate::spell::apply_spell_mod(
@@ -917,11 +935,15 @@ fn resolve_swing(
     });
     let base = defender.taken.apply(base);
     let pre_mit = match outcome {
-        AttackOutcome::Miss
-        | AttackOutcome::Dodge
-        | AttackOutcome::Parry
-        | AttackOutcome::Immune
-        | AttackOutcome::Evade => return (0, outcome, 0),
+        AttackOutcome::Dodge | AttackOutcome::Parry => {
+            return SwingRoll {
+                avoided: if strike.is_none() { base } else { 0 },
+                ..SwingRoll::zero(outcome)
+            };
+        }
+        AttackOutcome::Miss | AttackOutcome::Immune | AttackOutcome::Evade => {
+            return SwingRoll::zero(outcome);
+        }
         AttackOutcome::Crit => base * CRIT_MULT,
         AttackOutcome::Glancing if base > 0 => (base * GLANCING_DAMAGE_PCT / 100).max(1),
         AttackOutcome::Glancing => 0,
@@ -934,11 +956,16 @@ fn resolve_swing(
         Some(_) => rolls.block < partial_block_bp,
         None => outcome == AttackOutcome::Block,
     };
-    if !blocks {
-        return (dmg, outcome, 0);
+    let blocked = if blocks {
+        defender.block_value.min(dmg)
+    } else {
+        0
+    };
+    SwingRoll {
+        rolled: dmg - blocked,
+        blocked,
+        ..SwingRoll::zero(outcome)
     }
-    let blocked = defender.block_value.min(dmg);
-    (dmg - blocked, outcome, blocked)
 }
 
 pub(crate) fn ranged_school(ctx: &ReducerContext, guid: u64) -> u8 {
@@ -1238,7 +1265,7 @@ mod queued_strike_tests {
         armor_pct: u32,
         block_value: u32,
     ) -> (u32, AttackOutcome, u32) {
-        super::resolve_swing(
+        let roll = super::resolve_swing(
             outcome,
             partial_block_bp,
             rolls,
@@ -1249,7 +1276,8 @@ mod queued_strike_tests {
                 armor_pct,
                 block_value,
             },
-        )
+        );
+        (roll.rolled, roll.hit_info, roll.blocked)
     }
 
     fn rolls(block: u32) -> SwingRolls {
@@ -1261,6 +1289,41 @@ mod queued_strike_tests {
             bonus,
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn only_white_dodges_and_parries_preserve_pre_armor_damage_for_rage() {
+        let roll = |outcome, strike| {
+            super::resolve_swing(
+                outcome,
+                0,
+                SwingRolls {
+                    weapon: 7,
+                    block: 0,
+                },
+                (100, 110),
+                strike,
+                super::Defender {
+                    taken: crate::spell::bonuses::WeaponDamageTaken::NONE,
+                    armor_pct: 50,
+                    block_value: 200,
+                },
+            )
+        };
+        for outcome in [AttackOutcome::Dodge, AttackOutcome::Parry] {
+            let white = roll(outcome, None);
+            assert_eq!((white.rolled, white.blocked, white.avoided), (0, 0, 107));
+            assert_eq!(roll(outcome, heroic_strike(11)).avoided, 0);
+        }
+        for outcome in [
+            AttackOutcome::Miss,
+            AttackOutcome::Immune,
+            AttackOutcome::Evade,
+            AttackOutcome::Block,
+        ] {
+            let white = roll(outcome, None);
+            assert_eq!((white.rolled, white.avoided), (0, 0));
+        }
     }
 
     #[test]
