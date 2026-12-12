@@ -30,3 +30,9 @@ description = "After a rank edit, addition or deletion, all nine other members r
 path = "module/src/native/guild.rs"
 symbol = "event"
 evidence = "guild_authority steps edit_rank, add_rank and delete_rank, 27 unexpected copies of packet 85 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GuildHandler.cpp:594-595,624-625,645-646."
+
+[[known_gaps]]
+description = "Deleting an occupied lowest rank moves its members to the new lowest rank immediately. vmangos leaves their rank IDs unchanged until the guild reloads and corrects out-of-range IDs."
+path = "module/src/guild/settings.rs"
+symbol = "delete_rank"
+evidence = "vmangos d9173eca src/game/Guild/Guild.cpp:696-708 Guild::DelRank and :430-460 Guild::LoadMembersFromDB."

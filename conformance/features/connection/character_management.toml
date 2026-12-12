@@ -18,3 +18,9 @@ symbol = "WorldSession::HandleCharCreateOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "An active listing or highest bid blocks Character deletion. vmangos allows the owner to delete an offline Character with either, provided the Character is not a guild leader."
+path = "module/src/character.rs"
+symbol = "character_deletion_gate"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:324-368 HandleCharDeleteOpcode and Objects/Player.cpp:4314 Player::DeleteFromDB."

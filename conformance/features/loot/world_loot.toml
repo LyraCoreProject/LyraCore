@@ -47,7 +47,7 @@ evidence = "Compatibility Manifest loot.unconsumed-table; conformance/vmangos-po
 description = "Disenchanting grants fixed materials and skips the World Source loot window. At patch 10, disenchant_loot_template has 81 rows across 36 loot IDs before static-condition selection."
 path = "module/src/professions.rs"
 symbol = "apply_disenchant"
-evidence = "Patch-10 World Source disenchant_loot_template; vmangos d9173eca Player::SendLoot selects LootTemplates_Disenchant by the item template DisenchantID."
+evidence = "Patch-10 World Source disenchant_loot_template; vmangos d9173eca Player::SendLoot selects LootTemplates_Disenchant by the item template DisenchantID. Argus recorded spell 13262 on item 10829 returning one item 14344 from template 48, group 1. LyraCore uses material 10940. Scenario loot_dragons_eye SHA-256 3bf097bcc0ecc5b8f35e1afa68c0b463ba1f66af528ae48877bd409ba9b7654c."
 
 [[known_gaps]]
 description = "Quest reward mail requires one unconditional, guaranteed attachment with a maximum count of one. Grouped drops and references are also rejected."

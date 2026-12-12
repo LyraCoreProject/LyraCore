@@ -1,0 +1,32 @@
+schema_version = 1
+id = "character_leveling"
+system = "world"
+scope = "Experience advances a Character through level thresholds, updates stats and resources and applies the level cap."
+requests = []
+replies = ["0x01D4", "0x00A9"]
+dependencies = []
+required_rungs = ["tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = []
+tests = []
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/game/Objects/Player.cpp"
+symbol = "Player::GiveXP"
+
+[real_client]
+status = "unverified"
+
+[[known_gaps]]
+description = "A Rogue who levels up from a quest keeps partial energy. vmangos fills energy on level-up."
+path = "module/src/xp.rs"
+symbol = "grant_xp"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GiveLevel. module/src/stats.rs apply_level_stats preserves current power and grant_xp refills only mana."
+
+[[known_gaps]]
+description = "When a quest grants more XP than needed to reach level 60, LyraCore clears the excess. vmangos stores the remaining XP in PLAYER_XP."
+path = "module/src/xp.rs"
+symbol = "progression_after_award"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GiveXP writes newXP after the level loop. progression_after_award returns zero XP as soon as the Character reaches the cap."

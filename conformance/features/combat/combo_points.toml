@@ -1,0 +1,26 @@
+schema_version = 1
+id = "combo_points"
+system = "combat"
+scope = "A Character builds combo points on a target, spends them on finishing moves and starts a new count when earning points on a different target."
+requests = []
+replies = ["0x00A9"]
+dependencies = []
+required_rungs = ["tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = []
+tests = []
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/game/Objects/Player.cpp"
+symbol = "Player::AddComboPoints"
+
+[real_client]
+status = "unverified"
+
+[[known_gaps]]
+description = "Cheap Shot (1833) grants one combo point even with room for two. vmangos grants both points from the effect amount."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_effect"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectAddComboPoints. World Source spell_template at build 5875, effect 2. E_ADD_COMBO calls add_combo_point once."
