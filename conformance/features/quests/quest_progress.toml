@@ -321,3 +321,51 @@ description = "Picking up five items with only one still needed reports five to 
 path = "module/src/native/inventory.rs"
 symbol = "quest_gain"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13905-13938 Player::ItemAddedQuestCheck caps the delta at the remaining requirement. native/inventory.rs:94-103 sends the gain count and native/quest.rs:1074-1091 checks only for a matching objective."
+
+[[known_gaps]]
+description = "Fallen Sky Lords (7301 and 7302) lacks objective credit when a player comes within 10 horizontal yards of the corresponding Alterac Valley trigger 14026–14031."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_av_trigger_for_quest, src/scripts/battlegrounds/battleground_alterac.cpp:4853-4870."
+
+[[known_gaps]]
+description = "Accepting Sunken Treasure (665) does not start Phizzlethorpe’s escort, summon two Vengeful Surges at waypoint 9 or award group credit at waypoint 20."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_professor_phizzlethorpe, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:69-119."
+
+[[known_gaps]]
+description = "Death From Below (667) lacks Shakes O’Breen’s three waves of Daggerspine attackers and group credit once the last wave is clear."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_shakes_o_breen, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:190-218, 272-307."
+
+[[known_gaps]]
+description = "Accepting Hints of a New Plague? (660) does not remove Kinelory’s NPC immunity and start her escort to group credit at waypoint 34."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_kinelory, src/scripts/eastern_kingdoms/arathi_highlands/arathi_highlands.cpp:392-394, 440-450."
+
+[[known_gaps]]
+description = "Dughal Stormwing does not signal his escape at waypoint 1 to release Marshal Windsor from the Jail Break! pause at waypoint 7."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_dughal_stormwing, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1785-1799, 2166-2179."
+
+[[known_gaps]]
+description = "Marshal Reginald Windsor’s second Jail Break! escort does not award group credit at waypoint 32 or fail the group quest on his death."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_marshal_reginald_windsor, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:1855-1859, 1934-1939, 1968-1973."
+
+[[known_gaps]]
+description = "Accepting Jail Break! (4322) does not start Marshal Windsor’s escort through the supply room and hand it over to the summoned Marshal Reginald Windsor."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_marshal_windsor, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2095-2135, 2186-2205."
+
+[[known_gaps]]
+description = "Tobias Seecher does not signal his escape at waypoint 2 to resume Marshal Reginald Windsor’s Jail Break! escort."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca npc_tobias_seecher, src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp:2041-2043, 2226-2240."
