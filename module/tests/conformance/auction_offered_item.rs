@@ -329,6 +329,8 @@ fn invalid_listing_prices_and_zero_bids_leave_the_purse_unchanged() {
         (2_000_000_001, 0, 120, Some(3u32)),
         (1, 2_000_000_001, 120, Some(3)),
         (2_000_000_000, 0, 120, Some(4)),
+        (100, 90, 120, Some(5)),
+        (100, 100, 120, Some(4)),
     ] {
         let mut sell = auctioneer.to_le_bytes().to_vec();
         sell.extend(0u64.to_le_bytes());
@@ -342,6 +344,9 @@ fn invalid_listing_prices_and_zero_bids_leave_the_purse_unchanged() {
         if let Some(code) = result {
             let mut body = vec![0; 8];
             body.extend(code.to_le_bytes());
+            if code == 5 {
+                body.extend([0; 16]); // No bidder, bid or increment on a refused Listing.
+            }
             assert_eq!(results.next(), Some(&(SMSG_AUCTION_COMMAND_RESULT, body)));
         }
         assert_eq!(results.next(), None);
@@ -356,4 +361,86 @@ fn invalid_listing_prices_and_zero_bids_leave_the_purse_unchanged() {
     )));
     assert_eq!(money(&shard, guid), SELLER_MONEY.to_string());
     assert!(shard.query_rows("SELECT id FROM game_auction").is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn auction_search_filters_and_orders_before_paging_and_counts_bidder_refreshes() {
+    const BROWSE: u32 = 0x258;
+    const LIST: u16 = 0x25c;
+    const BIDDER: u32 = 0x264;
+    const BIDDER_LIST: u16 = 0x265;
+    let (shard, guid, _account, auctioneer) = auction_fixture("auction-search");
+    let mut connection = enter(&shard, guid);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_item_instance WHERE owner_guid = {guid}"
+    ));
+    let mut list = |buyout: u32| {
+        shard.assert_call(
+            "debug_grant_item",
+            &[&guid.to_string(), &FIXTURE_BLADE.to_string(), "1"],
+        );
+        let item: u64 = shard.query_rows(&format!(
+            "SELECT guid FROM game_item_instance WHERE owner_guid = {guid}"
+        ))[0]["guid"]
+            .parse()
+            .unwrap();
+        let mut sell = sell_item_body(auctioneer, item);
+        sell[20..24].copy_from_slice(&buyout.to_le_bytes());
+        request(&mut connection, CMSG_AUCTION_SELL_ITEM, sell);
+        shard.query_rows(&format!(
+            "SELECT id FROM game_auction WHERE item_guid = {item}"
+        ))[0]["id"]
+            .parse::<u32>()
+            .unwrap()
+    };
+    let expensive = list(100);
+    let cheap = list(10);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET inventory_type = 20, quality = 3, required_level = 12 WHERE entry = {FIXTURE_BLADE}"
+    ));
+
+    let browse = |npc: u64, minimum: u8, quality: u32| {
+        let mut body = npc.to_le_bytes().to_vec();
+        body.extend(1u32.to_le_bytes()); // Skip the cheaper Listing.
+        body.extend([0, minimum, 10]); // Empty name, then level bounds.
+        for field in [5, u32::MAX, u32::MAX, quality] {
+            body.extend(field.to_le_bytes());
+        }
+        body.push(0);
+        body
+    };
+    let missing = request(&mut connection, BROWSE, browse(0, 0, 2));
+    assert!(missing.iter().all(|(opcode, _)| *opcode != LIST));
+    for body in [browse(auctioneer, 1, 2), browse(auctioneer, 0, 4)] {
+        assert!(request(&mut connection, BROWSE, body).contains(&(LIST, vec![0; 8])));
+    }
+    let assert_page = |packets: Vec<(u16, Vec<u8>)>, opcode: u16, expected: &[u32], total: u32| {
+        let (_, body) = packets.iter().find(|(op, _)| *op == opcode).unwrap();
+        assert_eq!(body.len(), 8 + 64 * expected.len());
+        assert_eq!(&body[..4], &(expected.len() as u32).to_le_bytes());
+        for (row, id) in body[4..body.len() - 4].chunks_exact(64).zip(expected) {
+            assert_eq!(&row[..4], &id.to_le_bytes());
+        }
+        assert_eq!(&body[body.len() - 4..], &total.to_le_bytes());
+    };
+    assert_page(
+        request(&mut connection, BROWSE, browse(auctioneer, 0, 2)),
+        LIST,
+        &[expensive],
+        2,
+    );
+
+    // The missing ID takes no position. The repeated ID counts again as a current bid.
+    shard.assert_sql(&format!("UPDATE game_auction SET highest_bidder_guid = {guid}, highest_bid = 1 WHERE id = {expensive}"));
+    let mut bidder = auctioneer.to_le_bytes().to_vec();
+    for field in [1, 3, expensive, u32::MAX, cheap] {
+        bidder.extend(field.to_le_bytes());
+    }
+    assert_page(
+        request(&mut connection, BIDDER, bidder),
+        BIDDER_LIST,
+        &[cheap, expensive],
+        3,
+    );
 }

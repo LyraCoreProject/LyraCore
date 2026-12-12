@@ -9,6 +9,8 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["auction_house"]
 prerequisites = []
 tests = [
+    { path = "module/src/native/auction.rs", function = "realm_bidder_queries_preserve_offsets_and_ordered_refresh_ids", rung = "unit" },
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "auction_search_filters_and_orders_before_paging_and_counts_bidder_refreshes", rung = "durable_module" },
     { path = "module/src/auction/tests.rs", function = "listing_deposit_uses_the_imported_rate_and_supported_duration_ladder", rung = "unit" },
     { path = "module/src/auction/tests.rs", function = "seller_proceeds_apply_the_imported_cut_and_return_the_deposit_checked", rung = "unit" },
     { path = "module/src/auction/tests.rs", function = "the_leader_pays_only_the_increase_without_displacing_their_own_bid", rung = "unit" },
@@ -38,6 +40,12 @@ symbol = "receive"
 evidence = "auction_house step sell; vmangos d9173eca src/game/Handlers/AuctionHouseHandler.cpp:230 HandleAuctionSellItem (Opcodes.cpp:690)"
 
 [[deliberate_deviations]]
+id = "invalid_buyout_reply"
+result = "A nonzero buyout below the starting bid answers AUCTION_ERR_HIGHER_BID with zero bidder, bid and increment. LyraCore omits the GoldDupe log."
+reason = "HandleAuctionSellItem requests this error with a null Auction. SendAuctionCommandResult dereferences that pointer for all three fields. No bid exists to report."
+source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/AuctionHouseHandler.cpp"
+
+[[deliberate_deviations]]
 id = "idempotent_relisting"
 result = "A Listing with the same item, house, bids and duration as a Listing that is still active answers OK with that Auction's id and creates nothing. The Reference Server answers AUCTION_ERR_INVENTORY with EQUIP_ERR_ITEM_NOT_FOUND, because the item already stands in an Auction. When the Auction is gone, a repeat answers the same pair."
 reason = "A retried Listing request must not list the item twice, and the retry reads the first OK."
@@ -62,24 +70,6 @@ symbol = "decide_bid"
 evidence = "vmangos d9173eca src/game/Handlers/AuctionHouseHandler.cpp:456-472 HandleAuctionPlaceBid."
 
 [[known_gaps]]
-description = "The Auction quality filter matches only the requested quality. vmangos also includes higher qualities."
-path = "module/src/native/auction.rs"
-symbol = "page_for"
-evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems line 764."
-
-[[known_gaps]]
-description = "Searching Auctions for the chest slot excludes robes. vmangos includes robes in chest searches."
-path = "module/src/native/auction.rs"
-symbol = "page_for"
-evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 760–762."
-
-[[known_gaps]]
-description = "An Auction search with only a maximum level filters out higher-level items. vmangos ignores the maximum when the minimum is zero."
-path = "module/src/native/auction.rs"
-symbol = "page_for"
-evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems line 767."
-
-[[known_gaps]]
 description = "The usable-only Auction filter checks level and proficiency. vmangos also checks CanUseItem and hides recipes the Character already knows."
 path = "module/src/native/auction.rs"
 symbol = "page_for"
@@ -92,12 +82,6 @@ symbol = "page_for"
 evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 781–796."
 
 [[known_gaps]]
-description = "The local bidder list omits a requested Auction after another Character outbids the viewer. vmangos counts and lists the requested refresh IDs before the viewer's current bids."
-path = "module/src/native/auction.rs"
-symbol = "receive"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 103-117 pass only the offset to Query::Bidder and page_for selects by_highest_bidder. AuctionHouseHandler.cpp 665-682 AuctionHouseClientQueryTask::operator() and 708-727 WorldSession::HandleAuctionListBidderItems process bidAuctionIdsToRefresh."
-
-[[known_gaps]]
 description = "When the sold item has a nonzero Random Property, the winner and seller see its ID in the middle field of the Auction Mail subject. vmangos writes zero there."
 path = "module/src/auction.rs"
 symbol = "auction_mail_subject"
@@ -108,18 +92,6 @@ description = "Another player on a different IP address can see a fresh Listing 
 path = "module/src/native/auction.rs"
 symbol = "page_for"
 evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 305-369 filter by market, expiry and search criteria without a posting address. AuctionHouseHandler.cpp 374-375 sets lockedIpAddress and depositTime. AuctionHouseMgr.cpp 635-636 AuctionHouseObject::Update clears the lock and BuildListAuctionItems at 726 and 779 calls AuctionEntry::IsAvailableFor at 873-879."
-
-[[known_gaps]]
-description = "Auction searches order results by Auction ID before pagination. vmangos orders by buyout price, so a later, cheaper Listing can appear on an earlier page."
-path = "module/src/native/auction.rs"
-symbol = "page_for"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 368-375 sort by id before skip and take. AuctionHouseMgr.cpp 71-76 AuctionHouseObject::AddAuction keys OrderedAuctionMap by buyout. BuildListAuctionItems traverses that multimap at 722-726 and 744."
-
-[[known_gaps]]
-description = "Browsing at a missing auctioneer produces an empty local Auction list. vmangos gives no reply."
-path = "module/src/native/auction.rs"
-symbol = "browse"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 41-55 substitute an empty page when interaction fails and send SMSG_AUCTION_LIST_RESULT. AuctionHouseHandler.cpp 769-771 WorldSession::HandleAuctionListItems returns when the auctioneer check fails."
 
 [[known_gaps]]
 description = "At the exact expiry time LyraCore refuses a bid even if the Auction row still exists. vmangos can accept it until a later Auction update removes the row."
@@ -138,12 +110,6 @@ description = "Two Characters on one Account can each post a local Listing in th
 path = "module/src/auction.rs"
 symbol = "prepare_from_source"
 evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 916-948 and prepare_listing at 1687-1727 validate the item, terms and funds without counting Account listings. Handlers/AuctionHouseHandler.cpp:273-279 checks GetAccountAuctionCount before charging. AuctionHouse/AuctionHouseMgr.h:141 and AuctionHouseMgr.cpp:71-76 index by owner Account. World.cpp:538 defaults the limit to zero."
-
-[[known_gaps]]
-description = "A starting bid of 100 copper with a 90 copper buyout returns ErrDatabase on local listing. vmangos returns AUCTION_ERR_HIGHER_BID and requests a GoldDupe log."
-path = "module/src/native/auction.rs"
-symbol = "result_two"
-evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 125-149,249-257 map InvalidTerms from module/src/auction.rs:1711-1713 to ErrDatabase. Handlers/AuctionHouseHandler.cpp:242-247 WorldSession::HandleAuctionSellItem rejects a nonzero buyout below the starting bid."
 
 [[known_gaps]]
 description = "An otherwise eligible timed item such as Immature Venom Sac can be listed with lifetime remaining. vmangos rejects it with AUCTION_ERR_INVENTORY and EQUIP_ERR_ITEM_NOT_FOUND."
