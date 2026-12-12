@@ -703,19 +703,9 @@ pub(super) fn receive(
         }
         ClientOpcodeMessage::CMSG_STANDSTATECHANGE(request) => {
             let entity = crate::helpers::live_entity(ctx, guid)?;
-            let previous = (entity.unit_bytes_1 & 0xff) as u8;
-            crate::world::apply_set_stand_state(ctx, entity, request.animation_state.as_int())
-                .map_err(|cause| {
-                    let state =
-                        lyracore_protocol::messages::vanilla::UnitStandState::try_from(previous)
-                            .unwrap_or_default();
-                    Rollback::reply(
-                        ServerOpcodeMessage::SMSG_STANDSTATE_UPDATE(
-                            codec::build_stand_state_update(state),
-                        ),
-                        cause,
-                    )
-                })?;
+            // vmangos answers nothing to a state a client may not pick, so the error is dropped.
+            let _ =
+                crate::world::apply_set_stand_state(ctx, entity, request.animation_state.as_int());
             return Ok(());
         }
         ClientOpcodeMessage::CMSG_SET_SELECTION(selection) => {

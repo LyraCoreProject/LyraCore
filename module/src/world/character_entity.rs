@@ -32,6 +32,16 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
         native_display_id: display,
         scale_x: crate::spell::native_character_scale(ctx, display),
         unit_flags: constants::unit_flags::PLAYER_CONTROLLED,
+        // vmangos stores the pet loyalty byte 0xEE on a rage or mana Character, so every later
+        // update of the field carries it, not only the CREATE.
+        unit_bytes_1: if matches!(
+            power_type,
+            packing::power_type::MANA | packing::power_type::RAGE
+        ) {
+            0x0000_ee00
+        } else {
+            0
+        },
         player_bytes: packing::player_bytes(
             character.skin,
             character.face,

@@ -18,9 +18,3 @@ symbol = "WorldSession::HandleStandStateChangeOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Not yet compared field by field with stand_state; the implementer measures it with tier 1."
-path = "module/src/native/world.rs"
-symbol = "receive"
-evidence = "stand_state steps sit, kneel, sleep, stand, refused_chair; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:338 HandleStandStateChangeOpcode; src/game/Objects/Unit.cpp:9301 Unit::SetStandState"
