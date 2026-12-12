@@ -7,6 +7,7 @@ pub const KIND_FATIGUE_DRAIN: u8 = 3;
 pub const KIND_FATIGUE_RECOVER: u8 = 4;
 pub const KIND_FATIGUE_STOP: u8 = 5;
 pub const KIND_EXHAUSTION_DAMAGE: u8 = 6;
+pub const KIND_BREATH_RECOVER: u8 = 7;
 
 #[table(accessor = game_breath_relay_event, public)]
 pub struct BreathRelayEvent {
@@ -55,13 +56,18 @@ fn relay(
 pub(crate) fn start(
     ctx: &ReducerContext,
     character_guid: u64,
+    draining: bool,
     time_remaining_ms: u32,
     duration_ms: u32,
 ) {
     relay(
         ctx,
         character_guid,
-        KIND_START,
+        if draining {
+            KIND_START
+        } else {
+            KIND_BREATH_RECOVER
+        },
         time_remaining_ms,
         duration_ms,
         0,

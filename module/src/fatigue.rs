@@ -6,7 +6,6 @@ use crate::{game_world_entity, world::WorldEntity};
 use lyracore_shared::constants::player_flags;
 
 const FULL_FATIGUE_MICROS: i64 = 60_000_000;
-const FATIGUE_RECOVERY_MICROS: i64 = FULL_FATIGUE_MICROS / 10;
 
 fn advance_fatigue(
     remaining_micros: i64,
@@ -16,7 +15,6 @@ fn advance_fatigue(
     advance_mirror_timer(
         remaining_micros,
         FULL_FATIGUE_MICROS,
-        FATIGUE_RECOVERY_MICROS,
         in_deep_water,
         elapsed_micros,
     )
@@ -44,6 +42,12 @@ pub(crate) fn feels_fatigue(entity: &WorldEntity) -> bool {
     entity.is_player()
         && !entity.godmode
         && (!entity.dead || entity.player_flags & player_flags::GHOST != 0)
+}
+
+pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
+    if ctx.db.game_fatigue_state().entity_guid().delete(guid) {
+        crate::breath_relay::fatigue_stop(ctx, guid);
+    }
 }
 
 // Exhaustion is left to the tick: the caller still holds the mover and writes it back.
@@ -92,8 +96,7 @@ pub(crate) fn tick_fatigue(ctx: &ReducerContext) {
             continue;
         };
         if !feels_fatigue(&entity) {
-            states.entity_guid().delete(guid);
-            crate::breath_relay::fatigue_stop(ctx, guid);
+            clear(ctx, guid);
             continue;
         }
         let draining = state.in_deep_water && !crate::taxi::is_in_flight(ctx, guid);
@@ -104,8 +107,7 @@ pub(crate) fn tick_fatigue(ctx: &ReducerContext) {
         state.last_evaluated = advanced.evaluated_at(now);
         let ended = advanced.pulse && exhaust(ctx, entity);
         if ended || (!state.in_deep_water && state.remaining_micros == FULL_FATIGUE_MICROS) {
-            states.entity_guid().delete(guid);
-            crate::breath_relay::fatigue_stop(ctx, guid);
+            clear(ctx, guid);
             continue;
         }
         states.entity_guid().update(state);
@@ -126,15 +128,14 @@ fn exhaust(ctx: &ReducerContext, entity: WorldEntity) -> bool {
         return true;
     }
     let nominal = mirror_timer_damage(entity.max_health, entity.level, ctx.random::<u32>());
-    match crate::combat::deal_environmental_damage(ctx, guid, nominal) {
-        EnvironmentalHit::Hurt(lost) => {
-            crate::breath_relay::exhaustion_damage(ctx, guid, lost);
-            crate::combat::wear_for_environmental_damage(ctx, guid, 1);
-        }
-        EnvironmentalHit::Killed(health) => {
-            crate::breath_relay::exhaustion_damage(ctx, guid, health);
-            return true;
-        }
+    match crate::combat::deal_environmental_damage(
+        ctx,
+        guid,
+        nominal,
+        crate::breath_relay::exhaustion_damage,
+    ) {
+        EnvironmentalHit::Hurt => crate::combat::wear_for_environmental_damage(ctx, guid, 1),
+        EnvironmentalHit::Killed => return true,
         EnvironmentalHit::Unhurt => {}
     }
     false

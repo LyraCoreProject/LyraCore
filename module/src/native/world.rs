@@ -233,6 +233,7 @@ pub(super) fn enter_character(
     if carrier.is_none() {
         crate::transport::rejoin(ctx, guid);
     }
+    crate::breath::update_environment(ctx, &live);
     replay_features(ctx, connection.connection_id, account_id, guid, entry)?;
     if let Some(sequence) = cinematic {
         let (opcode, body) = codec::build_trigger_cinematic(sequence);

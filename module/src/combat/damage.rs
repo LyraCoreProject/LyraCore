@@ -809,10 +809,10 @@ pub(crate) fn engage_hit_units(ctx: &ReducerContext, attacker_guid: u64, target_
 pub(crate) enum EnvironmentalHit {
     /// Nothing landed: the Character is gone, dead or in godmode, or the damage was 0.
     Unhurt,
-    /// The Character lost this much health and lives.
-    Hurt(u32),
-    /// The hit killed the Character, which had this much health.
-    Killed(u32),
+    /// The Character lost health and lives.
+    Hurt,
+    /// The hit killed the Character.
+    Killed,
 }
 
 /// vmangos `Player::EnvironmentalDamage`; docs/schema.md#environmental-damage gives its reactions.
@@ -820,6 +820,7 @@ pub(crate) fn deal_environmental_damage(
     ctx: &ReducerContext,
     victim_guid: u64,
     dmg: u32,
+    log: fn(&ReducerContext, u64, u32),
 ) -> EnvironmentalHit {
     let entities = ctx.db.game_world_entity();
     let hurtable = || {
@@ -830,6 +831,8 @@ pub(crate) fn deal_environmental_damage(
     if hurtable().is_none() {
         return EnvironmentalHit::Unhurt;
     }
+    // Player::EnvironmentalDamage logs the whole hit before death or a duel can cap it.
+    log(ctx, victim_guid, dmg);
     crate::spell::break_stealth(ctx, victim_guid);
     let Some(mut victim) = hurtable().filter(|_| dmg > 0) else {
         return EnvironmentalHit::Unhurt;
@@ -839,7 +842,7 @@ pub(crate) fn deal_environmental_damage(
     let finish = match damage_result(before, dmg, duel, || false) {
         DamageResult::Dies => {
             super::death::kill_player(ctx, victim_guid, victim_guid);
-            return EnvironmentalHit::Killed(before);
+            return EnvironmentalHit::Killed;
         }
         DamageResult::EndsDuel(finish) => {
             victim.health = 1;
@@ -850,7 +853,6 @@ pub(crate) fn deal_environmental_damage(
             None
         }
     };
-    let lost = before - victim.health;
     victim.update(ctx);
     crate::spell::break_auras_on_damage(ctx, victim_guid, 0, false, 0);
     crate::spell::pushback_on_damage(ctx, victim_guid, victim_guid);
@@ -863,7 +865,7 @@ pub(crate) fn deal_environmental_damage(
             victim_guid,
         );
     }
-    EnvironmentalHit::Hurt(lost)
+    EnvironmentalHit::Hurt
 }
 
 /// vmangos `Player::EnvironmentalDamage`: immunity to SPELL_SCHOOL_MASK_NORMAL stops all of it.

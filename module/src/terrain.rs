@@ -1,29 +1,26 @@
 use crate::game_area;
 use crate::geometry_generation::{self, GeometryKind};
-use lyracore_shared::movement_flags::{ON_TRANSPORT, SWIMMING};
 use lyracore_shared::terrain::{cell_index, cell_key};
 use spacetimedb::{reducer, table, ReducerContext, Table};
 
-// Collision height in yards.
-const UNDERWATER_HEAD_HEIGHT: f32 = 2.0;
+// Player::UpdateTerainEnvironmentFlags samples just above the feet. GridMap
+// truncates depth to tenths before testing for underwater status.
+const LIQUID_SAMPLE_OFFSET: f32 = 0.01;
 
-pub(crate) fn is_submerged(player_z: f32, liquid_level: Option<f32>, movement_flags: u32) -> bool {
+pub(crate) fn is_submerged(player_z: f32, liquid_level: Option<f32>) -> bool {
     liquid_level.is_some_and(|level| {
-        movement_flags & SWIMMING != 0 && player_z + UNDERWATER_HEAD_HEIGHT < level
+        let depth = level - (player_z + LIQUID_SAMPLE_OFFSET);
+        (depth * 10.0) as i32 > 20
     })
 }
 
-// Deep water still counts this many yards above its surface.
-const DEEP_WATER_SURFACE_REACH: f32 = 2.0;
+fn has_liquid_at(level: f32, ground: f32, player_z: f32) -> bool {
+    level >= ground && player_z + LIQUID_SAMPLE_OFFSET >= ground - 2.0
+}
 
-pub(crate) fn is_in_deep_water(
-    player_z: f32,
-    deep_water_level: Option<f32>,
-    movement_flags: u32,
-) -> bool {
-    deep_water_level.is_some_and(|level| {
-        movement_flags & ON_TRANSPORT == 0 && player_z <= level + DEEP_WATER_SURFACE_REACH
-    })
+pub(crate) struct Liquid {
+    pub level: f32,
+    pub deep: bool,
 }
 
 /// Heights of one MCNK cell in a terrain Geometry Generation. `key` is `cell_key(map, x, y)`.
@@ -193,20 +190,33 @@ pub(crate) fn liquid_level_at(ctx: &ReducerContext, map_id: u32, x: f32, y: f32)
     cell.has_liquid.then_some(cell.liquid_level)
 }
 
-pub(crate) fn deep_water_level_at(
+pub(crate) fn liquid_at(
     ctx: &ReducerContext,
     map_id: u32,
-    x: f32,
-    y: f32,
-) -> Option<f32> {
+    at: crate::world::Position,
+) -> Option<Liquid> {
+    let (x, y, z) = at.point();
     let (cx, cy, cell, legacy) = cell_at(ctx, map_id, x, y)?;
+    if !cell.has_liquid {
+        return None;
+    }
+    let ground = lyracore_shared::terrain::interpolate(&cell.heights, cx, cy, x, y)?;
+    if !has_liquid_at(cell.liquid_level, ground, z) {
+        return None;
+    }
     let tiles = if legacy {
-        ctx.db.game_terrain_deep_water().key().find(cell.key)?.tiles
+        ctx.db
+            .game_terrain_deep_water()
+            .key()
+            .find(cell.key)
+            .map_or(0, |row| row.tiles)
     } else {
         cell.deep_water_tiles
     };
-    (cell.has_liquid && lyracore_shared::terrain::is_deep_water_at(tiles, cx, cy, x, y))
-        .then_some(cell.liquid_level)
+    Some(Liquid {
+        level: cell.liquid_level,
+        deep: lyracore_shared::terrain::is_deep_water_at(tiles, cx, cy, x, y),
+    })
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -220,8 +230,9 @@ pub fn debug_check_submerged(ctx: &ReducerContext, guid: u64) -> Result<(), Stri
     if !entity.is_player() {
         return Err(format!("guid {guid} is not a player"));
     }
-    let liquid_level = liquid_level_at(ctx, entity.map_id, entity.x, entity.y);
-    let submerged = is_submerged(entity.z, liquid_level, entity.movement_flags);
+    let liquid_level = liquid_at(ctx, entity.map_id, crate::world::Position::stored(&entity))
+        .map(|water| water.level);
+    let submerged = is_submerged(entity.z, liquid_level);
     spacetimedb::log::info!(
         "submerged probe guid {guid} at map {} ({:.2},{:.2},{:.2}): liquid_level={liquid_level:?} movement_flags=0x{:08x} submerged={submerged}",
         entity.map_id,
@@ -474,24 +485,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn submerged_requires_swimming_liquid_and_head_below_surface() {
-        let surface = 10.0;
-        let swimming = SWIMMING;
-
-        assert!(!is_submerged(8.0, Some(surface), swimming));
-        assert!(is_submerged(7.99, Some(surface), swimming));
-        assert!(!is_submerged(8.01, Some(surface), swimming));
-        assert!(!is_submerged(0.0, None, swimming));
-        assert!(!is_submerged(0.0, Some(surface), 0));
+    fn immersion_uses_truncated_tenths_at_the_offset_sample_without_swim_flags() {
+        assert!(!is_submerged(7.95, Some(10.0)));
+        assert!(!is_submerged(7.90, Some(10.0)));
+        assert!(is_submerged(7.88, Some(10.0)));
+        assert!(!is_submerged(0.0, None));
     }
 
     #[test]
-    fn deep_water_counts_below_and_just_above_the_surface_but_not_on_a_transport() {
-        assert!(is_in_deep_water(-30.0, Some(0.0), SWIMMING));
-        assert!(is_in_deep_water(2.0, Some(0.0), 0));
-        assert!(!is_in_deep_water(2.01, Some(0.0), 0));
-        assert!(!is_in_deep_water(-1.0, None, SWIMMING));
-        assert!(!is_in_deep_water(-1.0, Some(0.0), ON_TRANSPORT));
+    fn liquid_survives_surfacing_but_not_a_dry_floor_or_a_lower_cave() {
+        assert!(has_liquid_at(10.0, 5.0, 15.0));
+        assert!(has_liquid_at(10.0, 5.0, 3.0));
+        assert!(!has_liquid_at(10.0, 5.0, 2.98));
+        assert!(!has_liquid_at(10.0, 11.0, 11.0));
     }
 
     fn cell(key: u64, heights: usize) -> TerrainCell {
