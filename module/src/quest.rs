@@ -1387,6 +1387,15 @@ fn log_full(ctx: &ReducerContext, character_guid: u64, existing: Option<&Charact
         && quest_slots_used(ctx, character_guid) >= MAX_QUEST_LOG_SIZE
 }
 
+/// The item the Character receives on acceptance, or zero for none.
+pub(crate) fn source_item(ctx: &ReducerContext, quest_entry: u32) -> u32 {
+    ctx.db
+        .game_quest_template()
+        .entry()
+        .find(quest_entry)
+        .map_or(0, |tmpl| tmpl.src_item)
+}
+
 /// When an attempt accepted now fails; 0 for an untimed quest.
 fn accept_deadline(ctx: &ReducerContext, tmpl: &QuestTemplate) -> i64 {
     if tmpl.limit_time == 0 {

@@ -212,6 +212,8 @@ pub(crate) struct ItemPush {
     pub(crate) source: NewItemSource,
     pub(crate) creation_type: NewItemCreationType,
     pub(crate) alert_chat: NewItemChatAlert,
+    /// False when the caller already sent the quest progress toast.
+    pub(crate) quest_toast: bool,
 }
 
 impl ItemPush {
@@ -219,21 +221,29 @@ impl ItemPush {
         source: NewItemSource::Looted,
         creation_type: NewItemCreationType::Received,
         alert_chat: NewItemChatAlert::Show,
+        quest_toast: true,
+    };
+    pub(crate) const TAKEN_FROM_LOOT: Self = Self {
+        quest_toast: false,
+        ..Self::LOOTED
     };
     pub(crate) const FROM_NPC: Self = Self {
         source: NewItemSource::FromNpc,
         creation_type: NewItemCreationType::Received,
         alert_chat: NewItemChatAlert::Show,
+        quest_toast: true,
     };
     pub(crate) const SPELL_CREATED: Self = Self {
         source: NewItemSource::FromNpc,
         creation_type: NewItemCreationType::Created,
         alert_chat: NewItemChatAlert::Show,
+        quest_toast: true,
     };
     pub(crate) const QUEST_REWARD: Self = Self {
         source: NewItemSource::FromNpc,
         creation_type: NewItemCreationType::Received,
         alert_chat: NewItemChatAlert::DoNotShow,
+        quest_toast: true,
     };
 }
 
