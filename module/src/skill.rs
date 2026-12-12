@@ -2,10 +2,10 @@ use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use lyracore_shared::constants::starter_item;
 use lyracore_shared::race_class::{mask_admits, ZeroMask};
-use lyracore_shared::spell::taxonomy::A_MOD_SKILL;
+use lyracore_shared::spell::taxonomy::{A_MOD_SKILL, E_SKILL};
 
 use crate::skilldata::{game_skill_ability, game_skill_availability, SkillAbility};
-use crate::{game_player_spell, game_world_entity, Aura, WorldEntity};
+use crate::{game_player_spell, game_spell_effect, game_world_entity, Aura, WorldEntity};
 
 mod riding;
 mod unlearn;
@@ -809,6 +809,37 @@ pub(crate) fn learn_profession(ctx: &ReducerContext, guid: u64, skill_line: u32,
         .map(|s| s.current as u32)
         .unwrap_or(1);
     grant_autolearn_abilities(ctx, guid, skill_line, current);
+}
+
+/// vmangos `Player::UpdateSpellTrainedSkills`: a learned spell with Spell.dbc effect 118 sets its
+/// profession skill to at least 1 with a maximum of 75 per step, which teaches the skill's spells.
+/// Combat skills follow `grant_combat_skill_on_learn` and riding `learn_riding`.
+pub(crate) fn learn_spell_skill(ctx: &ReducerContext, guid: u64, spell_id: u32) {
+    let Some(effect) = ctx
+        .db
+        .game_spell_effect()
+        .by_spell()
+        .filter(spell_id)
+        .find(|effect| effect.kind == E_SKILL)
+    else {
+        return;
+    };
+    let line = effect.p0.max(0) as u32;
+    if !is_profession_line(line) {
+        return;
+    }
+    let cap = u16::try_from(effect.base_points.max(1).saturating_mul(75)).unwrap_or(u16::MAX);
+    // A skill already held at that maximum stops a spell the skill teaches from learning it again.
+    if ctx
+        .db
+        .game_player_skill()
+        .by_character()
+        .filter(&guid)
+        .any(|row| row.skill_line == line && row.max_rank >= cap)
+    {
+        return;
+    }
+    learn_profession(ctx, guid, line, cap);
 }
 
 pub(crate) fn grant_autolearn_abilities(

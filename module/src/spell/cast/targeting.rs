@@ -1693,7 +1693,8 @@ pub(crate) fn apply_effect(
         | EffectKind::Reputation => {
             apply_character_effect(ctx, e, caster_guid, target_guid, points)
         }
-        EffectKind::SetStance => EffectHit::none(),
+        // vmangos `Spell::EffectSkill` does nothing; learning the spell sets the skill.
+        EffectKind::SetStance | EffectKind::Skill => EffectHit::none(),
         EffectKind::Trigger | EffectKind::Scripted | EffectKind::CastFriendOrFoe => {
             apply_delegating_effect(ctx, e, caster_guid, target_guid, level)
         }
