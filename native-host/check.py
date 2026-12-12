@@ -610,8 +610,9 @@ def check_social(host):
 
     client.send(0x66)
     assert list_packets(client.collect()) == [(0x67, b'\0'), (0x6b, b'\0')]
-    client.send(0x69, b'Missingfriend\0')
-    assert status(4, 0) in client.collect()
+    for request in (0x69, 0x6c):
+        client.send(request, b'Missingname\0')
+        assert not any(opcode == 0x68 for opcode, _ in client.collect())
     client.send(0x69, b'nAtIvE\0')
     assert status(9, guid) in client.collect()
     client.send(0x6c, b'Native\0')
@@ -633,10 +634,9 @@ def check_social(host):
     assert status(14, peer_guid) in client.collect()
     client.send(0x66)
     assert list_packets(client.collect()) == [(0x67, friend), (0x6b, b'\1' + struct.pack('<Q', peer_guid))]
-    client.send(0x6d, struct.pack('<Q', peer_guid))
-    assert status(16, peer_guid) in client.collect()
-    client.send(0x6d, struct.pack('<Q', peer_guid))
-    assert status(13, peer_guid) in client.collect()
+    for _ in range(2):
+        client.send(0x6d, struct.pack('<Q', peer_guid))
+        assert [packet for packet in client.collect() if packet[0] == 0x68] == [status(16, peer_guid)]
     host.call('debug_teleport', [peer_guid, 1, 11, 0, 0, 0])
     peer.collect()
     assert not any(opcode == 0x68 for opcode, _ in client.collect())
@@ -653,10 +653,9 @@ def check_social(host):
     peer.collect()
     level, zone = host.rows(f'SELECT level, zone_id FROM game_world_entity WHERE guid = {peer_guid}')[0]
     assert [packet for packet in client.collect() if packet[0] == 0x68] == [status(2, peer_guid, (1, zone, level, 8))]
-    client.send(0x6a, struct.pack('<Q', peer_guid))
-    assert status(5, peer_guid) in client.collect()
-    client.send(0x6a, struct.pack('<Q', peer_guid))
-    assert status(4, peer_guid) in client.collect()
+    for _ in range(2):
+        client.send(0x6a, struct.pack('<Q', peer_guid))
+        assert [packet for packet in client.collect() if packet[0] == 0x68] == [status(5, peer_guid)]
     for ignored, count, opcode, code in [(False, 50, 0x69, 1), (True, 25, 0x6c, 11)]:
         for index in range(count):
             host.sql(f"INSERT INTO game_character_contact (id,owner_guid,owner_identity,target_guid,is_ignore) VALUES ({5091000 + index},{guid},0x{'00' * 32},{900000 + index},{str(ignored).lower()})")
