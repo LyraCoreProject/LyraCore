@@ -515,7 +515,7 @@ commit the result after a pin bump, a change to the handled kinds or a World Sou
 
 - The **dimensions** measure spell effects, auras, targets, quests, equipment, GameObjects,
   gossip, AI events, database script commands, conditions, creature movement, world events,
-  loot sources, item charges, enchantments, profession training, proc triggers and combat outcomes.
+  loot sources and generation rules, item charges, enchantments, profession training, proc triggers and combat outcomes.
   The report defines the weight and packet evidence for each one. Combat outcomes have equal
   weight. Observing an outcome does not establish its probability. A kind with no recognized
   witness remains uncovered even when its handler exists.

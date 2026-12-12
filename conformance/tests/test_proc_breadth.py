@@ -57,3 +57,27 @@ class ProcBreadthTests(unittest.TestCase):
             ]
             self.assertEqual(proc.measure(None, insufficient)[1], {})
             self.assertEqual(proc.measure(None, [trace(swing, damage)])[1], {8: ('shield', 324)})
+
+
+class InnerFireEvidenceTests(unittest.TestCase):
+    def test_charge_must_drop_on_the_defender_after_each_hit(self):
+        def update(step, charges, guid=5, **fields):
+            values = {key: {'value': value} for key, value in dict(field_113=charges, **fields).items()}
+            obj = {'guid': {'value': guid}, 'values': {'value': values}}
+            return packet(169, step, objects=[{'value': obj}])
+
+        def evidence(*packets):
+            sample = trace(*packets)
+            name = 'inner_fire_strikes'
+            sample['header'].update(scenario=name, scenario_sha256=proc.DUELS[name])
+            return [kind for kind, _ in proc.duel_evidence(sample)]
+
+        aura = update('inner_fire', 19, field_47=588)
+        melee = packet(592, 'melee', caster=4, target=5, spell=2816, damage=186)
+        ranged = packet(592, 'ranged', caster=4, target=5, spell=23675, damage=93)
+        first = update('melee', 18)
+        second = update('ranged', 17)
+        self.assertEqual(evidence(aura, melee, first, ranged, second), [0x20, 0x200])
+        self.assertEqual(evidence(aura, first, melee, ranged, second), [])
+        self.assertEqual(evidence(aura, melee, update('melee', 18, guid=4)), [])
+        self.assertEqual(evidence(aura, melee, first, ranged, update('ranged', 18)), [0x20])

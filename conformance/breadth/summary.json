@@ -120,6 +120,15 @@
       "blocked": 0
     },
     {
+      "name": "Loot generation rules",
+      "kinds": 7,
+      "covered": 2,
+      "weight": 331279,
+      "covered_weight": 211292,
+      "unhandled": 0,
+      "blocked": 0
+    },
+    {
       "name": "Item use charge policies",
       "kinds": 3,
       "covered": 1,

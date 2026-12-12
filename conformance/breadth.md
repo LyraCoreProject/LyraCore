@@ -34,8 +34,9 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 - **Database script command kinds.** Each command row in the eleven vmangos script tables in the patch-10 snapshot counts once, identified by table, script ID and SQLite row ID. Golden Trace coverage requires a recorded effect tied to a command at its known scenario trigger. Handling means the importer and Module can execute some form of the command in at least one table.
 - **Condition types.** Each nonzero ID in the unversioned conditions table counts once by its source type. Reviewed Golden Trace outcomes count for their source condition and any operands whose results follow from that outcome. Visibility alone does not count. Handled means the shared Module evaluator or patch-10 importer implements the type.
 - **Creature movement.** Each enabled patch-10 moving creature spawn counts once per default movement kind. Waypoint paths use the spawn path first, then the template for each possible entry. A Golden Trace must show a moving creature spline for the same spawn and entry. Waypoint evidence joins consecutive authored points, wander evidence shows distinct walking destinations within the spawn radius including a step away from home, and cyclic evidence requires the cyclic spline flag. Idle spawns have no movement to record.
-- **World event mechanisms.** Each enabled patch-10 event counts once per calendar or authored mechanism it uses. Event links distinguish positive and negative creature and GameObject spawns, positive pool gates, quest offers, creature overrides, mail and condition consumers. Coverage requires direct Golden Trace evidence. A quest offer must name both the event quest and an authored giver, and menu entries must have the available-quest icon. Passive spawn visibility gives no credit.
+- **World event mechanisms.** Each enabled patch-10 event counts once per calendar or authored mechanism it uses. Event links distinguish positive and negative creature and GameObject spawns, positive pool gates, quest offers, creature overrides, mail and condition consumers. Coverage requires direct Golden Trace evidence. A quest offer must name both the event quest and an authored giver, and menu entries must have the available-quest icon. Menu, option, vendor and EventAI changes require both a start and a stop trace. Passive spawn visibility gives no credit.
 - **Loot sources.** Each patch-10 row in a loot source table counts once for its source. A reference link counts in its source table, and shared reference definitions carry no separate weight. A Golden Trace must show a matching direct item and count in a successful loot response or templated mail attachment after opening. Coverage measures source kinds. Handled means the Module consumes World Source loot for that kind.
+- **Loot generation rules.** Each source row carries one unit of weight for each rule found on any of its reachable item paths. Shared reference definitions and repeat counts add no independent weight. Rule weights overlap. A post-opening Golden Trace item and count must identify a single path across plausible source templates. The witness shows a configured rule yielding an item. Condition transitions, quest eligibility checks, and drop rates require separate evidence. Handled means the Module implements the rule in some World Source loot paths.
 - **Item use charge policies.** Each item template at its latest patch through 10 counts once per on-use charge sign. Coverage requires a Golden Spell Go naming the item GUID and a matching on-use spell. Handled means the Module has a charge policy for that sign.
 - **Spell-applied item enchantments.** Each spell template at its latest build through 5875 counts once per enchantment kind. Coverage requires Golden Spell Go and the matching enchantment ID changing in the target item slot in the same checkpoint. Handled requires a World Source import and cast path.
 - **Profession skill lines.** Each profession is weighted by its distinct build-5875 SkillLineAbility spells with templates through build 5875. Coverage requires an owner skill line or rank-cap change and a matching learned or removed spell in the same Golden checkpoint. Handled means the Module has a trainer skill grant path for the line.
@@ -59,6 +60,7 @@ and vmangos C++ at `d9173eca3ea08dd985c52dabbcc826898d1d0b77`. Do not edit it by
 | Creature movement | 3 / 4 | 99.9% (45372 / 45382) | 1 | 0 | yes |
 | World event mechanisms | 1 / 19 | 5.1% (10 / 194) | 2 | 0 | no |
 | Loot sources | 1 / 8 | 88.6% (227235 / 256242) | 1 | 0 | no |
+| Loot generation rules | 2 / 7 | 63.7% (211292 / 331279) | 0 | 0 | no |
 | Item use charge policies | 1 / 3 | 79.9% (2887 / 3609) | 0 | 0 | no |
 | Spell-applied item enchantments | 0 / 2 | 0.0% (0 / 360) | 1 | 0 | no |
 | Profession skill lines | 1 / 12 | 1.6% (22 / 1342) | 0 | 0 | no |
@@ -666,6 +668,25 @@ Ranked by weight. Examples show loot row (template, item, group, patch min, patc
 | Kind | Name | Weight | Handled | First evidence |
 | ---: | --- | ---: | --- | --- |
 | creature | Creature corpse | 227235 | yes | `corpse_loot` loot row (template, item, group, patch min, patch max) (3569, 5206, 0, 0, 10) |
+
+## Loot generation rules: uncovered kinds
+
+Ranked by weight. Examples show source row per applicable rule IDs.
+
+| Rank | Kind | Name | Weight | Handled | Examples |
+| ---: | ---: | --- | ---: | --- | --- |
+| 1 | group | Grouped item roll | 47907 | yes | ('creature', 3, 0, 30008, 0, 10), ('creature', 3, 0, 30009, 0, 10), ('creature', 3, 0, 30010, 0, 10) |
+| 2 | equal_group | Zero-chance group member | 37666 | yes | ('creature', 3, 0, 30008, 0, 10), ('creature', 3, 0, 30009, 0, 10), ('creature', 3, 0, 30010, 0, 10) |
+| 3 | reference | Reference expansion | 28372 | yes | ('creature', 3, 0, 30008, 0, 10), ('creature', 3, 0, 30009, 0, 10), ('creature', 3, 0, 30010, 0, 10) |
+| 4 | condition | Condition on the item or its reference | 4197 | yes | ('creature', 3, 0, 2794, 0, 10), ('creature', 48, 0, 2794, 0, 10), ('creature', 97, 0, 1307, 0, 10) |
+| 5 | group_reference | Reference selecting a group | 1845 | yes | ('creature', 121, 5, 30041, 0, 10), ('creature', 121, 7, 30042, 0, 10), ('creature', 124, 5, 30041, 0, 10) |
+
+### Loot generation rules: covered kinds
+
+| Kind | Name | Weight | Handled | First evidence |
+| ---: | --- | ---: | --- | --- |
+| direct | Independent item roll | 208316 | yes | `corpse_loot` source row per applicable rule ('creature', 3569, 0, 5206, 0, 10) |
+| quest | Quest-gated item | 2976 | yes | `world_loot` source row per applicable rule ('creature', 5893, 0, 6655, 0, 10) |
 
 ## Item use charge policies: uncovered kinds
 

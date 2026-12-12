@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from functools import cache
+from hashlib import sha256
 
 
 KEY = 'world_events'
@@ -13,7 +14,7 @@ METHOD = (
     'pool gates, quest offers, creature overrides, mail and condition consumers. '
     'Coverage requires direct Golden Trace evidence. A quest offer must name both the '
     'event quest and an authored giver, and menu entries must have the available-quest icon. '
-    'Passive spawn visibility gives no credit.'
+    'Menu, option, vendor and EventAI changes require both a start and a stop trace. Passive spawn visibility gives no credit.'
 )
 
 LABELS = {
@@ -158,6 +159,102 @@ def offered_quests(packet):
                 yield details['entry']['value']
 
 
+# Digest of each reviewed scenario fixes the event number and fixture state.
+EVENT_PAIRS = {
+    'game_event_39_start': '1dcae3cbaa29c8c8d595fa61ea2b9f3e75ad6e7bea584536ecdb292cc123195b',
+    'game_event_39_stop': '514f0487896ace8a7ee11ce77e5c34f37c77ab3067fb66cc0beee1b675c00464',
+    'game_event_8_start': 'e8c10e40af5a930eb5adf02976ad23eced0323bdbb40917a37ede42ed27a062e',
+    'game_event_8_stop': '6356cded5956f738878fea6811db316a52aa19bc2a7c42f789a470cf505d5d24',
+    'game_event_ai_39_start': 'e76a594e5684d1f889314a9fe33328575ea431b1d867bd5178b9a536b023d5dd',
+    'game_event_ai_39_stop': '86f7c1ea4e63c112c2fe50d9482121763171569464b630249c94b9d2f96e5089',
+}
+
+
+def response(trace, checkpoint, opcode, creature):
+    packets = [p['fields'] for p in trace['packets']
+               if p['checkpoint'] == checkpoint and p['opcode'] == opcode]
+    if len(packets) == 1:
+        guid = packets[0].get('guid', {}).get('value', 0)
+        if guid >> 48 == 0xF130 and (guid >> 24) & 0xFFFFFF == creature:
+            return packets[0]
+    return None
+
+
+def event_observations(db, traces):
+    reviewed = {}
+    for trace in traces:
+        header = trace['header']
+        name = header['scenario']
+        if (name in EVENT_PAIRS and header['origin']['kind'] == 'golden'
+                and header.get('behavior') == 'game_events'
+                and header.get('scenario_sha256') == EVENT_PAIRS[name]):
+            reviewed[name] = trace
+
+    for stem, event, npc in (('game_event_8', 8, 11118), ('game_event_39', 39, 15694),
+                             ('game_event_ai_39', 39, 15694)):
+        start = stem + '_start'
+        pair = [reviewed.get(stem + '_stop'), reviewed.get(start)]
+        if not all(pair):
+            continue
+        if event == 8:
+            menus = [response(t, 'seasonal_gossip', 381, npc) for t in pair]
+            if all(menus):
+                texts = db.execute("""
+                    SELECT option_text FROM gossip_menu_option JOIN conditions
+                    ON condition_id = condition_entry WHERE menu_id = 349
+                    AND type = 12 AND value1 = 8 AND flags = 0
+                """).fetchall()
+                if len(texts) == 1:
+                    digest = sha256(texts[0][0].encode()).hexdigest()
+                    before, after = [[o['value']['text']['value'] for o in m['options']['value']]
+                                     for m in menus]
+                    if before and digest not in before and sorted(after) == sorted([*before, digest]):
+                        yield 17, (start, event)
+            shops = [response(t, 'seasonal_vendor', 415, npc) for t in pair]
+            if all(shops):
+                gated = {item for item, in db.execute("""
+                    SELECT item FROM npc_vendor JOIN conditions ON condition_id = condition_entry
+                    WHERE entry = 11118 AND type = 12 AND value1 = 8 AND flags = 0
+                """)}
+                before, after = [{i['value']['entry']['value'] for i in shop['items']['value']}
+                                 for shop in shops]
+                if before and gated and before.isdisjoint(gated) and after == before | gated:
+                    yield 18, (start, event)
+            continue
+        menus = [response(t, 'reveler_greeting', 381, npc) for t in pair]
+        if not all(menus):
+            continue
+        if stem == 'game_event_39':
+            before, after = [m['text_id']['value'] for m in menus]
+            rows = db.execute("""
+                SELECT text_id, condition_id FROM gossip_menu WHERE entry = 6811 AND
+                (condition_id = 0 OR condition_id IN (SELECT condition_entry FROM conditions
+                  WHERE type = 12 AND value1 = 39 AND flags = 0))
+            """).fetchall()
+            if (len(rows) == 2 and before != after and (before, 0) in rows
+                    and any(text == after and condition for text, condition in rows)):
+                yield 16, (start, event)
+            continue
+        spells = db.execute("""
+            SELECT s.datalong FROM creature_ai_events e JOIN conditions c
+            ON e.condition_id = c.condition_entry JOIN creature_ai_scripts s
+            ON s.id = e.action1_script WHERE e.id = 1569402 AND e.creature_id = 15694
+            AND e.event_type = 22 AND e.event_param1 = 58 AND e.event_chance = 100
+            AND c.type = 12 AND c.value1 = 39 AND c.flags = 0 AND s.command = 15
+        """).fetchall()
+        if len(spells) != 1:
+            continue
+        casts = []
+        for trace, menu in zip(pair, menus):
+            step = [p for p in trace['packets'] if p['checkpoint'] == 'kiss_reveler']
+            if not any(p['opcode'] == 261 and p['fields']['text_emote']['value'] == 58 for p in step):
+                break
+            casts.append(sum(p['opcode'] == 306 and p['fields']['caster'] == menu['guid']
+                             and p['fields']['spell']['value'] == spells[0][0] for p in step))
+        if casts == [0, 1]:
+            yield 21, (start, event)
+
+
 def measure(connection, traces):
     users, quests = universe(connection)
     givers = {
@@ -166,7 +263,7 @@ def measure(connection, traces):
         '''))
         for high, table in ((0xF130, 'creature'), (0xF110, 'gameobject'))
     }
-    covered = {}
+    covered = dict(event_observations(connection, traces))
     for trace in traces:
         if trace['header']['origin']['kind'] != 'golden':
             continue

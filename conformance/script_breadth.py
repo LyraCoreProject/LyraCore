@@ -1,8 +1,10 @@
 """Database script command breadth in the patch-10 World Source."""
 
 from collections import defaultdict
+from struct import pack, unpack
 
-from ai_breadth import field, golden, wave_evidence
+from ai_breadth import (aggro_talk_evidence, combat_timer_evidence, field, golden,
+                        hp_evidence, idle_talk_evidence, wave_evidence)
 
 
 KEY = 'db_script_commands'
@@ -178,15 +180,114 @@ def felsteed_cast(connection, trace):
                 return
 
 
+def _field(fields, name, default=None):
+    return fields.get(name, {}).get('value', default)
+
+
+def _point(fields):
+    return tuple(_field(fields, axis) for axis in ('x', 'y', 'z'))
+
+
+def _wire_float(value):
+    return unpack('<f', pack('<f', value))[0]
+
+
+def _updates(trace, checkpoint):
+    for packet in trace['packets']:
+        if packet['checkpoint'] == checkpoint and packet['opcode'] == 0xA9:
+            yield from (item['value'] for item in _field(packet['fields'], 'objects', []))
+
+
+def _creates(trace, checkpoint, entry):
+    for fields in _updates(trace, checkpoint):
+        guid = _field(fields, 'guid', 0)
+        if (_field(fields, 'kind') in (2, 3) and _field(fields, 'object_type') == 3
+                and guid >> 48 == 0xF130 and (guid >> 24) & 0xFFFFFF == entry):
+            movement = _field(fields, 'movement', {})
+            yield guid, _point(_field(movement, 'position', {}))
+
+
+def _accepted(trace, quest):
+    return any(
+        _field(update, 'guid') == trace['header']['character_guid']
+        and _field(_field(update, 'values', {}), 'field_198') == quest
+        for update in _updates(trace, 'accept')
+    )
+
+
+def _quest_rows(connection, quest, giver, command):
+    return connection.execute('''
+        SELECT s.id, s.rowid, s.datalong, s.x, s.y, s.z, s.o
+        FROM quest_template q
+        JOIN quest_start_scripts s ON s.id = q.StartScript
+        WHERE q.entry = ? AND s.command = ? AND s.condition_id = 0
+          AND q.patch = (SELECT MAX(patch) FROM quest_template
+                         WHERE entry = q.entry AND patch <= 10)
+          AND EXISTS (SELECT 1 FROM creature_questrelation r
+                      WHERE r.quest = q.entry AND r.id = ?
+                        AND r.patch_min <= 10 AND r.patch_max >= 10)
+    ''', (quest, command, giver)).fetchall()
+
+
+def _matches_movement(fields, row, command):
+    _, _, mode, x, y, z, angle = row
+    if _field(fields, 'facing_angle') != _wire_float(angle):
+        return False
+    destination = _point(_field(fields, 'destination', {}))
+    if command == 3:
+        return mode == 0 and destination == tuple(map(_wire_float, (x, y, z)))
+    return mode == 1 and destination == _point(_field(fields, 'position', {}))
+
+
+def _facing_moves(connection, trace, quest, giver, initial_point, command):
+    if not _accepted(trace, quest):
+        return
+    fixture = [guid for guid, point in _creates(trace, 'opening', giver)
+               if point == tuple(map(_wire_float, initial_point))]
+    if len(fixture) != 1:
+        return
+    rows = _quest_rows(connection, quest, giver, command)
+    for packet in trace['packets']:
+        if packet['checkpoint'] != 'accept' or packet['opcode'] != 0xDD:
+            continue
+        fields = packet['fields']
+        if _field(fields, 'guid') != fixture[0] or _field(fields, 'kind') != 4:
+            continue
+        matches = [row[:2] for row in rows if _matches_movement(fields, row, command)]
+        if len(matches) == 1:
+            script, row = matches[0]
+            yield command, f'quest_start_scripts:{script}@{row}'
+
+
+def quest_command_evidence(connection, trace):
+    """Yield (command, row ID) pairs from these scenarios' Golden Traces."""
+    header = trace['header']
+    if header['origin']['kind'] != 'golden':
+        return
+    if header['scenario'] == 'quest_demon_seed_hall':
+        yield from _facing_moves(connection, trace, 924, 3521, (255.0, -3696.0, 26.4771), 3)
+    elif header['scenario'] == 'quest_cave_mushrooms_turn':
+        yield from _facing_moves(connection, trace, 947, 3583, (15952.0, 16540.0, 200.0), 35)
+
+
 def trace_evidence(connection, trace):
+    yield from quest_command_evidence(connection, trace)
     if not golden(trace):
         return
     scenario = trace['header']['scenario']
-    if scenario == 'creature_script_behavior':
-        wave = wave_evidence(connection, trace)
-        if wave:
-            _, script, row = wave
-            yield 0, row_id('creature_ai_scripts', script, row)
+    scripts = {
+        'creature_script_behavior': (0, wave_evidence),
+        'eventai_ooc_talk': (0, idle_talk_evidence),
+        'eventai_aggro_talk': (0, aggro_talk_evidence),
+        'eventai_hp_rejuvenation': (15, hp_evidence),
+        'eventai_timer_cat': (15, combat_timer_evidence),
+    }
+    if scenario in scripts:
+        command, evidence = scripts[scenario]
+        match = evidence(connection, trace)
+        if match:
+            _, script, row = match
+            yield command, row_id('creature_ai_scripts', script, row)
     elif scenario == 'quest_lore_event':
         yield from lore_credit(connection, trace)
     elif scenario == 'mount_flourish':

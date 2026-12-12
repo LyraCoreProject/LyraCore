@@ -37,9 +37,68 @@ HANDLED = {
 # Reviewed (scenario, checkpoint, source spell, proc flag) keys map to an ordered tuple
 # of (opcode, required decoded fields). Include the trigger event and the observable
 # proc result, with enough actor and spell identity to rule out an unrelated cast.
-# The candidate set has no such sequence. Its Vampiric Embrace fixture explicitly
-# casts the party heal, and Drain Soul ends after its first nonlethal tick.
 WITNESSES = {}
+
+# These reviewed duels bind attacker 4 and defender 5. The aura slot determines
+# which byte of UNIT_FIELD_AURAAPPLICATIONS contains Inner Fire's charge count.
+DUELS = {
+    'inner_fire_swing': 'b41454d21c63236e05e90fe46a48a0dbad4e084d52e296f082447c12bcab5a14',
+    'inner_fire_strikes': 'e7d39fc5fcfbc6e9b8d562f9ec5d59f0ab0686166d93fb704a5fa49bf8f5fe7e',
+    'inner_fire_ranged': 'f0ca8e019fec24828f8d0ca467e0f475c48468d0bc26ae64aeffed3a2de67d18',
+    'cheetah_impact': 'a4a213d9f218ed00771139c4a19af347b920a5a16bb8d058787eeef853a68d4d',
+}
+
+
+def duel_evidence(trace):
+    name = trace['header']['scenario']
+    if name not in DUELS or trace['header'].get('scenario_sha256') != DUELS[name]:
+        return
+    packets = iter(trace['packets'])
+
+    def observed(step, opcode, **expected):
+        for packet in packets:
+            if packet['checkpoint'] != step or packet['opcode'] != opcode:
+                continue
+            fields = packet['fields']
+            if opcode == 169:
+                rows = (obj['value'] for obj in fields.get('objects', {}).get('value', []))
+                candidates = (row.get('values', {}).get('value', {}) for row in rows
+                              if row.get('guid', {}).get('value') == 5)
+            else:
+                candidates = [fields]
+            if any(all(row.get(key, {}).get('value') == value for key, value in expected.items())
+                   for row in candidates):
+                return True
+        return False
+
+    if name == 'cheetah_impact':
+        # Spell 6560 has damage class zero in build 5875. Compare the same hit
+        # before and after Aspect of the Cheetah, then require the triggered Daze.
+        hit = dict(caster=4, target=5, spell=6560, damage=100)
+        if (observed('unprotected', 592, **hit)
+                and observed('cheetah', 169, field_47=5118)
+                and observed('impact', 592, **hit)
+                and observed('impact', 306, caster=5, spell=15571)
+                and observed('impact', 169, field_79=15571)):
+            yield 0x2000, (name, 5118)
+        return
+
+    slot, attacks = {
+        'inner_fire_swing': (1, [('swing', 0, 2, 0x8)]),
+        'inner_fire_ranged': (2, [('shot', 75, 1, 0x80)]),
+        'inner_fire_strikes': (0, [('melee', 2816, 186, 0x20), ('ranged', 23675, 93, 0x200)]),
+    }[name]
+    shift = 8 * slot
+    if not observed('inner_fire', 169, field_113=19 << shift, **{f'field_{47 + slot}': 588}):
+        return
+    for index, (step, spell, damage, kind) in enumerate(attacks):
+        if spell:
+            hit = observed(step, 592, caster=4, target=5, spell=spell, damage=damage)
+        else:
+            hit = observed(step, 330, attacker=4, victim=5, spell=0, damage=damage)
+        if not hit or not observed(step, 169, field_113=(18 - index) << shift):
+            return
+        yield kind, (name, 588)
 
 
 def universe(connection):
@@ -66,6 +125,7 @@ def universe(connection):
 
 def witnesses_in_trace(trace, witnesses):
     scenario = trace['header']['scenario']
+    yield from duel_evidence(trace)
     for (name, checkpoint, spell, kind), sequence in witnesses.items():
         if scenario != name:
             continue

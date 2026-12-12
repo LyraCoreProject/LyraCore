@@ -1425,12 +1425,6 @@ symbol = "is_pvp_realm"
 evidence = "Tier 1 signature exact_field objects.0.values.field_46 at cast_time_periodic (spell_cast_kinds) and channel (spell_cast_channel). vmangos d9173eca src/mangosd/mangosd.conf.dist.in GameType = 1; wire-harness 050b2854 adapters/vmangos/setup.py keeps it."
 
 [[known_gaps]]
-description = "When a Character comes into view during Mind Flay, the caster's CREATE omits UNIT_FIELD_CHANNEL_OBJECT and UNIT_CHANNEL_SPELL. Incremental updates carry both fields."
-path = "module/src/native/view.rs"
-symbol = "entity"
-evidence = "Saved spell_cast_channel Tier 1 run 48766479094 failed client_view_consistency on fields 20, 21 and 144 with a matching packet baseline. The CREATE fix in parked PR #1686 clears the violations in run 48946900789. https://github.com/LyraCoreProject/LyraCore/pull/1686"
-
-[[known_gaps]]
 description = "The Module dispatches no PROC_FLAG_HEARTBEAT event for aura procs on the unit heartbeat."
 path = "module/src/spell/proc.rs"
 symbol = "fire_procs_for_bits"

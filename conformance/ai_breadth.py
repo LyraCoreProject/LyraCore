@@ -107,6 +107,148 @@ def wave_evidence(connection, trace):
     return None
 
 
+def fixture_entry(guid, entry):
+    return guid >> 48 == 0xF130 and (guid >> 24) & 0xFFFFFF == entry
+
+
+def scripted_talk_evidence(connection, trace, checkpoint, entry, kind, source_matches):
+    matches = connection.execute('''
+        SELECT e.id, s.id, s.rowid, b.male_text, b.female_text
+        FROM creature_ai_events e
+        JOIN creature_ai_scripts s
+          ON s.id IN (e.action1_script, e.action2_script, e.action3_script)
+        JOIN broadcast_text b ON b.entry = s.dataint
+        WHERE e.creature_id = ? AND e.event_type = ? AND e.condition_id = 0
+          AND e.event_inverse_phase_mask = 0 AND e.event_chance = 100
+          AND s.command = 0 AND s.delay = 0 AND s.condition_id = 0
+          AND s.datalong = 0 AND s.dataint2 = 0 AND s.dataint3 = 0 AND s.dataint4 = 0
+    ''', (entry, kind)).fetchall()
+
+    for packet in trace['packets']:
+        if packet['checkpoint'] != checkpoint or packet['opcode'] != 0x96:
+            continue
+        speaker = field(packet, 'guid') or 0
+        if (not fixture_entry(speaker, entry) or field(packet, 'kind') != 11
+                or not source_matches(speaker, field(packet, 'target'))):
+            continue
+        rows = [(event, script, row) for event, script, row, male, female in matches
+                if any(line and sha256(line.encode()).hexdigest() == field(packet, 'text')
+                       for line in (male, female))]
+        if len(rows) == 1:
+            return rows[0]
+    return None
+
+
+def idle_talk_evidence(connection, trace):
+    """Resolve Lord Ello Ebonlocke's out-of-combat timer to a single TALK row."""
+    header = trace['header']
+    if (not golden(trace) or header['scenario'] != 'eventai_ooc_talk'
+            or header['behavior'] != 'creature_script_behavior'):
+        return None
+    return scripted_talk_evidence(connection, trace, 'idle', 263, 1,
+                                  lambda _, target: target == 0)
+
+
+def aggro_talk_evidence(connection, trace):
+    """Resolve the Dark Iron Raider's answer to the player's ranged pull."""
+    header = trace['header']
+    if (not golden(trace) or header['scenario'] != 'eventai_aggro_talk'
+            or header['behavior'] != 'creature_script_behavior'):
+        return None
+    character = header.get('character_guid')
+    if not character:
+        return None
+    hit = set()
+    for packet in trace['packets']:
+        if (packet['checkpoint'] == 'pull' and packet['opcode'] == 0x132
+                and field(packet, 'caster') == character and field(packet, 'spell') == 7482):
+            hit.update(target['value'] for target in field(packet, 'hits') or ()
+                       if target['type'] == 'guid')
+    return scripted_talk_evidence(connection, trace, 'pull', 2149, 4,
+                                  lambda speaker, target: speaker in hit
+                                  and target in (0, character))
+
+
+def opening_units(trace):
+    for packet in trace['packets']:
+        if packet['checkpoint'] == 'opening' and packet['opcode'] == 169:
+            for obj in field(packet, 'objects') or ():
+                unit = obj['value']
+                if 'movement' in unit and 'values' in unit:
+                    yield unit['guid']['value'], unit
+
+
+def script_cast_evidence(connection, trace, scenario, entry, kind, pull, spell):
+    header = trace['header']
+    player = header.get('character_guid')
+    if (not golden(trace) or header['scenario'] != scenario or not player
+            or header['behavior'] != 'creature_script_behavior'):
+        return None
+    units = dict(opening_units(trace))
+    subjects = [guid for guid in units if fixture_entry(guid, entry)]
+    if len(subjects) != 1 or player not in units:
+        return None
+    subject, = subjects
+    rows = connection.execute('''
+        SELECT e.id, s.id, s.rowid, e.event_type, e.event_param1, e.event_param2
+        FROM creature_ai_events e
+        JOIN creature_ai_scripts s
+          ON s.id IN (e.action1_script, e.action2_script, e.action3_script)
+        WHERE e.creature_id = ? AND s.command = 15 AND s.datalong = ?
+          AND e.condition_id = 0 AND e.event_inverse_phase_mask = 0
+          AND e.event_chance = 100 AND e.action2_script = 0 AND e.action3_script = 0
+          AND s.target_type = ? AND s.data_flags = ? AND s.condition_id = 0 AND s.delay = 0
+    ''', (entry, spell, 0, 4)).fetchall()
+    if len(rows) != 1 or rows[0][3] != kind:
+        return None
+    first, second = rows[0][4:]
+    if kind == 0 and (first, second) != (0, 0):
+        return None
+
+    hit = combat = damaged = False
+    for packet in trace['packets']:
+        if packet['checkpoint'] != 'pull':
+            continue
+        opcode = packet['opcode']
+        if opcode == 306:
+            hits = {h['value'] for h in field(packet, 'hits') or () if h['type'] == 'guid'}
+            cast = field(packet, 'caster'), field(packet, 'spell')
+            if cast == (player, pull) and hits == {subject}:
+                hit = True
+            if cast == (subject, spell) and hits == {subject} and combat and damaged:
+                return rows[0][:3]
+        if hit and opcode == 323:
+            combat |= (field(packet, 'attacker'), field(packet, 'victim')) == (subject, player)
+        if (hit and opcode == 592 and field(packet, 'caster') == player
+                and field(packet, 'target') == subject and field(packet, 'spell') == pull):
+            damage = field(packet, 'damage') or 0
+            damaged = damage > 0
+            if kind == 2:
+                # Non-party creature health is displayed as percentages on this wire.
+                # Reconstruct the actual hit points from the fixed-level normal spawn.
+                stats = connection.execute('''
+                    SELECT c.health FROM creature_template t
+                    JOIN creature_classlevelstats c ON c.class = t.unit_class AND c.level = t.level_min
+                    WHERE t.entry = ? AND t.level_min = t.level_max AND t.rank = 0
+                      AND t.health_multiplier = 1 AND t.patch <= 10 ORDER BY t.patch DESC LIMIT 1
+                ''', (entry,)).fetchone()
+                values = units[subject]['values']['value']
+                if not stats or values['field_22']['value'] != values['field_28']['value']:
+                    return None
+                maximum, = stats
+                damaged = (0 < damage < maximum and first < 100
+                           and second <= (maximum - damage) * 100 // maximum <= first)
+    return None
+
+
+def hp_evidence(connection, trace):
+    return script_cast_evidence(connection, trace, 'eventai_hp_rejuvenation', 1993, 2, 6560, 774)
+
+
+def combat_timer_evidence(connection, trace):
+    return script_cast_evidence(connection, trace, 'eventai_timer_cat', 2038, 0, 7482, 5759)
+
+
 def measure(connection, traces):
     users = defaultdict(set)
     for event, kind in connection.execute('SELECT id, event_type FROM creature_ai_events'):
@@ -118,6 +260,13 @@ def measure(connection, traces):
         if match:
             example = (trace['header']['scenario'], match[0])
             covered[22] = min(example, covered.get(22, example))
+
+        for kind, evidence in ((1, idle_talk_evidence), (4, aggro_talk_evidence),
+                               (2, hp_evidence), (0, combat_timer_evidence)):
+            match = evidence(connection, trace)
+            if match:
+                example = (trace['header']['scenario'], match[0])
+                covered[kind] = min(example, covered.get(kind, example))
 
     return dict(users), covered, HANDLED & users.keys(), {
         kind: NAMES.get(kind, 'unknown') for kind in users

@@ -3,10 +3,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 
-from loot_breadth import (
-    ITEM_HIGH_GUID, NAMES as SOURCES, OBJECT_ENTRY, SMSG_LOOT_RESPONSE,
-    SMSG_MAIL_LIST_RESULT, UPDATE_OBJECT_OPCODES, latest_templates, source_candidates, value,
-)
+from loot_breadth import NAMES as SOURCES, loot_templates, observations
 
 
 KEY = 'loot_rules'
@@ -118,41 +115,9 @@ def candidates(paths, sources):
             yield from paths[kind].get(entry, ())
 
 
-def observations(trace, creatures, gameobjects, disenchant):
-    inventory = defaultdict(dict)
-    for packet in trace['packets']:
-        fields = packet['fields']
-        entries = inventory[packet.get('character')]
-        opcode = packet['opcode']
-        if opcode in UPDATE_OBJECT_OPCODES:
-            for block in value(fields, 'objects', []):
-                obj = block['value']
-                guid = value(obj, 'guid')
-                words = value(obj, 'values', {})
-                if guid >> 48 == ITEM_HIGH_GUID and OBJECT_ENTRY in words:
-                    entries[guid] = value(words, OBJECT_ENTRY)
-        if packet['checkpoint'] == 'opening':
-            continue
-        if opcode == SMSG_MAIL_LIST_RESULT:
-            for block in value(fields, 'mails', []):
-                mail = block['value']
-                if template := value(mail, 'template'):
-                    yield [('mail', template)], value(mail, 'item_entry'), value(mail, 'item_count')
-        elif opcode == SMSG_LOOT_RESPONSE:
-            sources = source_candidates(value(fields, 'guid'), value(fields, 'loot_type'),
-                                        creatures, gameobjects, entries, disenchant)
-            for block in value(fields, 'items', []):
-                item = block['value']
-                yield sources, value(item, 'entry'), value(item, 'count')
-
-
 def analyze(connection, traces):
     """Return rule populations, witnesses, and ambiguous observations involving references."""
-    creatures = {entry: (corpse, pocket, skin) for entry, corpse, pocket, skin in latest_templates(
-        connection, 'creature_template', 'loot_id, pickpocket_loot_id, skinning_loot_id')}
-    gameobjects = {entry: (kind, loot_id) for entry, kind, loot_id in latest_templates(
-        connection, 'gameobject_template', 'type, data1')}
-    disenchant = dict(latest_templates(connection, 'item_template', 'disenchant_id'))
+    creatures, gameobjects, disenchant = loot_templates(connection)
     forbidden = {entry for entry, in connection.execute('''
         SELECT entry FROM forbidden_items
         WHERE (after_or_before = 0 AND patch <= 10) OR (after_or_before = 1 AND patch >= 10)
@@ -191,4 +156,4 @@ def analyze(connection, traces):
 
 def measure(connection, traces):
     users, covered, _ = analyze(connection, traces)
-    return users, covered, users.keys(), NAMES
+    return users, covered, set(NAMES), NAMES

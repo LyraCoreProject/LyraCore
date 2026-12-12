@@ -26,6 +26,7 @@ import gossip_breadth  # noqa: E402
 import item_breadth  # noqa: E402
 import item_use_breadth  # noqa: E402
 import loot_breadth  # noqa: E402
+import loot_rule_breadth  # noqa: E402
 import movement_breadth  # noqa: E402
 import proc_breadth  # noqa: E402
 import profession_breadth  # noqa: E402
@@ -362,7 +363,7 @@ def run(connection, traces, table, blocked_entries):
     for source in (
         quest_breadth, item_breadth, gameobject_breadth, gossip_breadth,
         ai_breadth, script_breadth, condition_breadth, movement_breadth, event_breadth,
-        loot_breadth, item_use_breadth, item_use_breadth.Enchantments, profession_breadth,
+        loot_breadth, loot_rule_breadth, item_use_breadth, item_use_breadth.Enchantments, profession_breadth,
         proc_breadth, combat_breadth,
     ):
         dimension = Dimension(source.KEY, source.TITLE, unit=source.UNIT, method=source.METHOD)

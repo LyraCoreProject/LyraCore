@@ -75,7 +75,7 @@ def source_candidates(guid, loot_type, creatures, gameobjects, inventory, disenc
     return []
 
 
-def loot_evidence(trace, creatures, gameobjects, disenchant, rows):
+def observations(trace, creatures, gameobjects, disenchant):
     inventory = defaultdict(dict)
     for packet in trace['packets']:
         fields = packet['fields']
@@ -93,34 +93,40 @@ def loot_evidence(trace, creatures, gameobjects, disenchant, rows):
         if opcode == SMSG_MAIL_LIST_RESULT:
             for block in value(fields, 'mails', []):
                 mail = block['value']
-                template = value(mail, 'template')
-                if template:
-                    for key in direct_matches(rows['mail'].get(template, ()),
-                                              value(mail, 'item_entry'), value(mail, 'item_count')):
-                        yield 'mail', key
+                if template := value(mail, 'template'):
+                    yield [('mail', template)], value(mail, 'item_entry'), value(mail, 'item_count')
         elif opcode == SMSG_LOOT_RESPONSE:
-            candidates = source_candidates(value(fields, 'guid'), value(fields, 'loot_type'),
-                                           creatures, gameobjects, entries, disenchant)
-            sources = {kind: rows[kind].get(entry, ()) for kind, entry in candidates
-                       if entry != 0 or kind == 'fishing'}
+            sources = source_candidates(value(fields, 'guid'), value(fields, 'loot_type'),
+                                        creatures, gameobjects, entries, disenchant)
             for block in value(fields, 'items', []):
                 item = block['value']
-                matches = {kind: list(direct_matches(drops, value(item, 'entry'), value(item, 'count')))
-                           for kind, drops in sources.items()}
-                matching_kinds = [kind for kind, keys in matches.items() if keys]
-                if len(matching_kinds) == 1:
-                    kind = matching_kinds[0]
-                    if not any(minimum < 0 for other, drops in sources.items() if other != kind
-                               for _, minimum, _ in drops):
-                        yield kind, min(matches[kind])
+                yield sources, value(item, 'entry'), value(item, 'count')
 
 
-def measure(connection, traces):
+def loot_evidence(trace, creatures, gameobjects, disenchant, rows):
+    for candidates, item, count in observations(trace, creatures, gameobjects, disenchant):
+        sources = {kind: rows[kind].get(entry, ()) for kind, entry in candidates
+                   if entry != 0 or kind == 'fishing'}
+        matches = {kind: list(direct_matches(drops, item, count)) for kind, drops in sources.items()}
+        matching_kinds = [kind for kind, keys in matches.items() if keys]
+        if len(matching_kinds) == 1:
+            kind = matching_kinds[0]
+            if not any(minimum < 0 for other, drops in sources.items() if other != kind
+                       for _, minimum, _ in drops):
+                yield kind, min(matches[kind])
+
+
+def loot_templates(connection):
     creatures = {entry: (corpse, pocket, skin) for entry, corpse, pocket, skin in latest_templates(
         connection, 'creature_template', 'loot_id, pickpocket_loot_id, skinning_loot_id')}
     gameobjects = {entry: (kind, loot_id) for entry, kind, loot_id in latest_templates(
         connection, 'gameobject_template', 'type, data1')}
     disenchant = dict(latest_templates(connection, 'item_template', 'disenchant_id'))
+    return creatures, gameobjects, disenchant
+
+
+def measure(connection, traces):
+    creatures, gameobjects, disenchant = loot_templates(connection)
     users, rows = {}, {}
     for kind in NAMES:
         users[kind] = set()
