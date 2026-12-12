@@ -114,23 +114,32 @@ pub fn build_logout_values(
     pose: Option<(u32, u32)>,
     own: Option<PlayerFieldBytes>,
 ) -> (u16, Vec<u8>) {
-    // vmangos `PLAYER_FIELD_BYTE_LOGGING_OUT`.
-    const LOGGING_OUT: u8 = 0x04;
     let mut mask = UpdateMaskValues::new();
     if let Some((unit_flags, unit_bytes_1)) = pose {
         mask.set_u32(idx::UNIT_FLAGS, unit_flags)
             .set_u32(idx::UNIT_BYTES_1, unit_bytes_1);
     }
     if let Some(own) = own {
-        super::honor::set_player_field_bytes(
-            &mut mask,
-            if own.logging_out { LOGGING_OUT } else { 0 },
-            own.combo_points,
-            own.action_bars,
-            own.highest_honor_rank,
-        );
+        set_player_field_bytes(&mut mask, own);
     }
     build_values_update_raw(guid, &mask)
+}
+
+/// Only the Character's own CREATE may include PLAYER_FIELD_BYTES.
+pub fn set_create_player_field_bytes(create: &mut ObjectCreate, bytes: PlayerFieldBytes) {
+    set_player_field_bytes(create.fields_mut(), bytes);
+}
+
+fn set_player_field_bytes(fields: &mut UpdateMaskValues, bytes: PlayerFieldBytes) {
+    // vmangos `PLAYER_FIELD_BYTE_LOGGING_OUT`.
+    const LOGGING_OUT: u8 = 0x04;
+    super::honor::set_player_field_bytes(
+        fields,
+        if bytes.logging_out { LOGGING_OUT } else { 0 },
+        bytes.combo_points,
+        bytes.action_bars,
+        bytes.highest_honor_rank,
+    );
 }
 
 /// PLAYER_FIELD_BYTES alone, for the Character's own client.
@@ -138,6 +147,7 @@ pub fn build_player_field_bytes_values(guid: u64, bytes: PlayerFieldBytes) -> (u
     build_logout_values(guid, None, Some(bytes))
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct PlayerFieldBytes {
     pub logging_out: bool,
     pub combo_points: u8,

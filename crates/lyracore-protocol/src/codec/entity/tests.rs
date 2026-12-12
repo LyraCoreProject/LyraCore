@@ -1361,6 +1361,24 @@ fn self_create_preserves_non_quest_fields_and_movement() {
 }
 
 #[test]
+fn a_pending_logout_preserves_the_other_three_bytes_in_create_and_values() {
+    let mut create =
+        build_self_create_object(&warrior_entity(), &DefenceView::default(), &[], &[], &[])
+            .unwrap();
+    let bytes = crate::codec::PlayerFieldBytes {
+        logging_out: true,
+        combo_points: 2,
+        action_bars: 3,
+        highest_honor_rank: 9,
+    };
+    crate::codec::set_create_player_field_bytes(&mut create, bytes);
+    let values = crate::codec::build_logout_values(create.guid(), None, Some(bytes));
+    for update in [sent(&create.packet()), sent_raw(&values)] {
+        assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0903_0204));
+    }
+}
+
+#[test]
 fn a_self_create_carries_only_the_nonzero_power_cost_fields() {
     let mut create =
         build_self_create_object(&warrior_entity(), &DefenceView::default(), &[], &[], &[])
