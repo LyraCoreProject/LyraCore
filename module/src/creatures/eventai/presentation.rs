@@ -68,4 +68,5 @@ pub enum CreaturePresentationInstruction {
     SetRajaxxSpawnProtection(ImportVerifiedRajaxxProjection),
     ModifyNpcFlags(super::RelayFlagChange),
     ScriptDisplay(ScriptDisplay),
+    SetEquipment(super::relay::RelayEquipment),
 }

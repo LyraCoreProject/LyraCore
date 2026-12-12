@@ -723,10 +723,15 @@ fn a_trainer_purchase_dismounts_the_buyer() {
     const RECIPE: u32 = 5_091_901;
     let (shard, npc) = fixture("trainer-dismount");
     offer(&shard, RECIPE, RECIPE, 0, 75);
+    let mut wire = open_world(&shard);
     shard.assert_call("debug_force_cast", &["1", &FIXTURE_MOUNT_SPELL.to_string()]);
     assert_eq!(mount_auras(&shard), 2);
 
     let money_before = money(&shard);
+    set_money(&shard, 0);
+    refused_purchase(&shard, &mut wire, &npc, RECIPE, TRAIN_FAIL_NOT_ENOUGH_MONEY);
+    assert_eq!(mount_auras(&shard), 2);
+    set_money(&shard, money_before as u32);
     buy(&shard, &npc, RECIPE);
     assert_eq!(mount_auras(&shard), 0);
     assert_eq!(mount_display(&shard), "0");
@@ -872,6 +877,7 @@ fn a_wall_blocks_purchase_but_not_the_list_and_leaves_the_buyer_mounted() {
 }
 
 const TRAIN_FAIL_UNAVAILABLE: u32 = 0;
+const TRAIN_FAIL_NOT_ENOUGH_MONEY: u32 = 1;
 const CMSG_TRAINER_BUY_SPELL: u32 = 0x1b2;
 const SMSG_TRAINER_BUY_FAILED: u16 = 0x1b4;
 const TRAIN_FAIL_NOT_ENOUGH_SKILL: u32 = 2;

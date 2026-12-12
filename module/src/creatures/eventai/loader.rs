@@ -115,6 +115,16 @@ fn validate_definition_dependencies(
             let rule_id = rule.source_rule_id;
             for instruction in &rule.instructions {
                 let start = match instruction {
+                    CreatureInstruction::Presentation(
+                        CreaturePresentationInstruction::SetEquipment(equipment),
+                    ) => {
+                        if let Some(entry) = equipment.missing_item(ctx) {
+                            return Err(format!(
+                                "EventAI rule {rule_id} needs item template {entry}"
+                            ));
+                        }
+                        continue;
+                    }
                     CreatureInstruction::UpdateCreatureTemplate(entry)
                     | CreatureInstruction::Presentation(
                         CreaturePresentationInstruction::ShowTemplateDisplay {
@@ -932,6 +942,11 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
         ["update-creature-template", entry] => Ok(CreatureInstruction::UpdateCreatureTemplate(
             nonzero_u32(entry, "creature template")?,
         )),
+        ["set-equipment", reset, main, off, ranged] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::SetEquipment(super::relay::RelayEquipment::parse(
+                reset, main, off, ranged,
+            )?),
+        )),
         ["script-display", action, mode, id] => Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::ScriptDisplay(parse_script_display(action, mode, id)?),
         )),
@@ -1659,6 +1674,23 @@ mod tests {
         );
         assert!(parse_instruction("start-relay:9989:self").is_err());
         assert!(parse_instruction("start-relay:9989:self:0").is_err());
+    }
+
+    #[test]
+    fn equipment_distinguishes_clear_keep_and_equip() {
+        assert_eq!(
+            parse_instruction("set-equipment:0:0:-1:6088").unwrap(),
+            CreatureInstruction::Presentation(CreaturePresentationInstruction::SetEquipment(
+                crate::creatures::eventai::relay::RelayEquipment {
+                    reset_default: false,
+                    main_hand: 0,
+                    off_hand: -1,
+                    ranged: 6088,
+                },
+            ))
+        );
+        assert!(parse_instruction("set-equipment:2:0:0:0").is_err());
+        assert!(parse_instruction("set-equipment:0:0:-1:2147483648").is_err());
     }
 
     #[test]
