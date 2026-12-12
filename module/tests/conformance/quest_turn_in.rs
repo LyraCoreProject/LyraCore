@@ -1561,6 +1561,11 @@ fn a_timed_quest_that_expires_offline_reports_failure_once_on_return() {
         "UPDATE game_quest_template SET limit_time = 1 WHERE entry = {QUEST}"
     ));
     grant_quest(&shard, guid, QUEST);
+    // The debug grant bypasses the timed acceptance path.
+    shard.assert_sql(&format!(
+        "UPDATE game_character_quest SET deadline_micros = 1800000001000000 \
+         WHERE character_guid = {guid} AND quest_entry = {QUEST}"
+    ));
     drop(connection);
     assert!(lyracore_test_support::poll_until(
         lyracore_test_support::POLL_TIMEOUT,
