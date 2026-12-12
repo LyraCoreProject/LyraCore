@@ -458,6 +458,16 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
 }
 
 pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
+    grant_xp_with_notice(ctx, p, amount, |_| {});
+}
+
+/// Announce the adjusted amount before level-up messages, using the same rate as progression.
+pub(crate) fn grant_xp_with_notice(
+    ctx: &ReducerContext,
+    p: &mut WorldEntity,
+    amount: u32,
+    announce: impl FnOnce(u32),
+) {
     if p.level >= LEVEL_CAP {
         p.xp = 0;
         p.next_level_xp = 0;
@@ -470,6 +480,7 @@ pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
     if amount == 0 {
         return;
     }
+    announce(u32::try_from(amount).unwrap_or(u32::MAX));
     let progression = progression_after_award(p.level, p.xp, p.next_level_xp, amount);
     p.xp = progression.xp;
     let race = p.race();
