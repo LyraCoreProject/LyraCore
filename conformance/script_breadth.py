@@ -3,8 +3,7 @@
 from collections import defaultdict
 from struct import pack, unpack
 
-from ai_breadth import (aggro_talk_evidence, combat_timer_evidence, field, golden,
-                        hp_evidence, idle_talk_evidence, range_evidence, wave_evidence)
+from ai_breadth import event_commands, field, golden
 
 
 KEY = 'db_script_commands'
@@ -275,21 +274,9 @@ def trace_evidence(connection, trace):
     if not golden(trace):
         return
     scenario = trace['header']['scenario']
-    scripts = {
-        'creature_script_behavior': (0, wave_evidence),
-        'eventai_ooc_talk': (0, idle_talk_evidence),
-        'eventai_aggro_talk': (0, aggro_talk_evidence),
-        'eventai_hp_rejuvenation': (15, hp_evidence),
-        'eventai_range_corruption': (15, range_evidence),
-        'eventai_timer_cat': (15, combat_timer_evidence),
-    }
-    if scenario in scripts:
-        command, evidence = scripts[scenario]
-        match = evidence(connection, trace)
-        if match:
-            _, script, row = match
-            yield command, row_id('creature_ai_scripts', script, row)
-    elif scenario == 'quest_lore_event':
+    for _, command, _, script, row in event_commands(connection, trace):
+        yield command, row_id('creature_ai_scripts', script, row)
+    if scenario == 'quest_lore_event':
         yield from lore_credit(connection, trace)
     elif scenario == 'mount_flourish':
         yield from felsteed_cast(connection, trace)
