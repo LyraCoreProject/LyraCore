@@ -37,15 +37,3 @@ description = "A page reads in English for every client. vmangos HandlePageTextQ
 path = "module/src/native/query.rs"
 symbol = "page_text"
 evidence = "Census on the pinned World Source: locales_page_text holds 1,238 rows, 579 of them with a loc1 text."
-
-[[known_gaps]]
-description = "SMSG_READ_ITEM_FAILED is built as item guid and reason byte (9 bytes); vmangos sends guid, reason byte, guid. Seen by reading, not yet run."
-path = "crates/lyracore-protocol/src/codec/item.rs"
-symbol = "build_read_item_failed_raw"
-evidence = "readable_pages step too_low; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:417 HandleReadItemOpcode"
-
-[[known_gaps]]
-description = "Not yet compared field by field with readable_pages; the implementer measures it with tier 1."
-path = "module/src/native/query.rs"
-symbol = "page_text"
-evidence = "readable_pages steps read, pages, missing_page, no_text; vmangos d9173eca src/game/Handlers/QueryHandler.cpp:263 HandlePageTextQueryOpcode; src/game/Handlers/ItemHandler.cpp:417 HandleReadItemOpcode"

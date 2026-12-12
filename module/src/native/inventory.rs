@@ -591,7 +591,12 @@ pub(super) fn receive(
         }
         Rollback::reply(
             ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
-                codec::build_inventory_refusal(reason, item_guids[0], item_guids[1]),
+                codec::build_inventory_refusal(
+                    reason,
+                    // vmangos names no item when the slot holds nothing to read.
+                    if reads_item { 0 } else { item_guids[0] },
+                    item_guids[1],
+                ),
             )),
             reason.as_tag(),
         )

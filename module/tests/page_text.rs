@@ -202,7 +202,7 @@ fn reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused() {
     );
     assert_eq!(
         opened,
-        [(SMSG_READ_ITEM_OK, readable.to_le_bytes().to_vec())]
+        [(SMSG_READ_ITEM_OK, [readable.to_le_bytes(); 2].concat())]
     );
 
     let refused = request(&mut connection, CMSG_READ_ITEM, vec![BACKPACK, locked_slot]);

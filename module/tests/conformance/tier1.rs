@@ -972,6 +972,8 @@ golden_trace_tests! {
         run_scenario("faction_debug_controls", |_, _| Ok(()), None);
     fn faction_preferences_matches_its_golden_trace() =
         run_multi_scenario("faction_preferences", seed_faction_world);
+    fn readable_pages_matches_its_golden_trace() =
+        run_scenario("readable_pages", seed_social_world, None);
     fn gameobject_interaction_matches_its_golden_trace() =
         run_scenario("gameobject_interaction", seed_gameobject_world, None);
     fn gossip_conditions_matches_its_golden_trace() =
