@@ -201,6 +201,7 @@ fn entity_projection(
     let defence = (viewer == guid).then(|| native::view::defence(ctx, &entity));
     let power_costs = (viewer == guid).then(|| crate::spell::power_cost_fields(ctx, guid));
     let ammo = (viewer == guid).then(|| crate::client_state::ammo(ctx, guid));
+    let field_bytes = (viewer == guid).then(|| native::logout::held_player_field_bytes(ctx, guid));
     // `aura::replay` sends the owner's resistance buff mods right after its CREATE.
     let resistances = (viewer == guid).then(|| {
         let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
@@ -221,7 +222,7 @@ fn entity_projection(
             &stats,
             &damage_bonuses,
             &power_costs,
-            (&defence, ammo),
+            (&defence, ammo, field_bytes),
             stats.as_ref().map(|stats| stats.crit_pct.to_bits()),
             resistances.as_ref().map(|values| {
                 (
@@ -246,6 +247,9 @@ fn entity_projection(
             }
             if let Some(ammo @ 1..) = ammo {
                 codec::set_create_ammo(&mut create, ammo);
+            }
+            if let Some(bytes) = field_bytes {
+                codec::set_create_player_field_bytes(&mut create, bytes);
             }
             let extra = stats.as_ref().map(|stats| {
                 let mut sheet = codec::update_mask::UpdateMaskValues::new();
@@ -316,7 +320,10 @@ pub fn debug_native_project(
             .find(connection_id)
             .map(|connection| connection.state)
         {
-            Some(native::NativeWorldState::CharacterSelection { .. }) => Ok(()),
+            Some(native::NativeWorldState::CharacterSelection { .. }) => {
+                close(ctx, connection_id);
+                Ok(())
+            }
             _ => Err("conformance Character is not in world".into()),
         };
     };

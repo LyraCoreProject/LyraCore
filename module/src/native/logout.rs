@@ -185,8 +185,8 @@ fn player_field_bytes(
     }
 }
 
-/// Sends the Character's own client PLAYER_FIELD_BYTES, which keeps the bit of a pending logout.
-pub(super) fn show_player_field_bytes(ctx: &ReducerContext, guid: u64) {
+/// PLAYER_FIELD_BYTES as the Character's own client holds it now.
+pub(super) fn held_player_field_bytes(ctx: &ReducerContext, guid: u64) -> codec::PlayerFieldBytes {
     let logging_out = super::world_session(ctx, guid).is_some_and(|session| {
         ctx.db
             .game_native_logout()
@@ -194,7 +194,12 @@ pub(super) fn show_player_field_bytes(ctx: &ReducerContext, guid: u64) {
             .find(session.connection_id)
             .is_some()
     });
-    let bytes = player_field_bytes(ctx, guid, logging_out);
+    player_field_bytes(ctx, guid, logging_out)
+}
+
+/// Sends the Character's own client PLAYER_FIELD_BYTES, which keeps the bit of a pending logout.
+pub(super) fn show_player_field_bytes(ctx: &ReducerContext, guid: u64) {
+    let bytes = held_player_field_bytes(ctx, guid);
     let (opcode, body) = codec::build_player_field_bytes_values(guid, bytes);
     super::send_raw_to_character(ctx, guid, opcode, body);
 }
