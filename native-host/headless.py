@@ -9,6 +9,8 @@ KEY = bytes([0x57] * 40)
 PRIME = bytes.fromhex('b79b3e2a87823cab8f5ebfbf8eb10108535006298b5badbd5b53e1895e644b89')
 # SMSG_AUTH_CHALLENGE header: size 6, opcode 0x1ec, sent before the cipher starts.
 AUTH_CHALLENGE = bytes([0, 6, 0xec, 1])
+# Instant success, two SMSG_CANCEL_COMBAT packets, then SMSG_LOGOUT_COMPLETE.
+INSTANT_LOGOUT = [(0x4c, bytes([0, 0, 0, 0, 1])), (0x14e, b''), (0x14e, b''), (0x4d, b'')]
 FENCE_RESEND_SECONDS = 1
 
 
