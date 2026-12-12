@@ -692,8 +692,12 @@ The stone's level range is advisory. An innkeeper's script can supply the dungeo
 through command 36. Both paths send JOIN through the same ordered command stream as Group
 requests. LEAVE and INFO use the same stream, so they cannot overtake that connection's JOIN.
 
-The Realm owns `game_meeting_stone_seeker` and `game_meeting_stone_party`. A queued party's
-INFO reports its area. Solo INFO asks to restore an offline entry. LyraCore has no offline
+The Realm owns `game_meeting_stone_seeker` and `game_meeting_stone_party`. Converting a queued
+party to a raid keeps its group ID and queue entry. A raid cannot start a new search. The
+scheduled reducer reads only due parties through the reminder index and advances their deadlines
+in the same transaction that sends the reminders.
+
+Party INFO reports the queued area. Solo INFO asks to restore an offline entry. LyraCore has no offline
 queue, so it returns area 0 and status 5 and leaves any active entry intact. A solo Seeker
 remains queued through Transfer in the same World Session. Returning to Character selection,
 disconnecting or replacing the World Session removes the entry. Drain single-Shard queues
