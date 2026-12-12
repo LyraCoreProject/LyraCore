@@ -1879,3 +1879,25 @@ fn a_rider_can_say_yell_and_emote_in_a_learned_language() {
     }
     assert_eq!(flights(&shard), 1);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn dismount_reports_flight_without_interrupting_the_taxi() {
+    let (shard, mut wire, master) = stage("taxi-chat-dismount", 1000);
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
+    let mut body = 0_u32.to_le_bytes().to_vec();
+    body.extend(7_u32.to_le_bytes());
+    body.extend(b".dismount\0");
+    let result = wire
+        .call("native_world_receive", json!([0x95, body]))
+        .unwrap();
+    let mut lines = result.packets().iter().filter(|p| p.opcode == Some(0x96));
+    let reply = lines.next().unwrap();
+    assert_eq!(
+        reply.audience,
+        lyracore_test_support::NativeAudience::Connection(wire.connection_id())
+    );
+    assert!(reply.body.ends_with(b"Cannot do that while flying.\0\0"));
+    assert!(lines.next().is_none());
+    assert_eq!(flights(&shard), 1);
+}

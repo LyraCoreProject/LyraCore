@@ -228,3 +228,76 @@ fn whisper_language_precedes_lookup_and_unknown_names_use_player_case() {
         [(0x2a9, b"aBCDEFGHIJKLMNOP\0".to_vec())]
     );
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn player_commands_answer_privately_and_dismount_removes_the_mount_spell() {
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage, world};
+    use lyracore_shared::spell::taxonomy::{A_MOUNTED, P_DISPLAY_ID, T_SELF};
+
+    const MOUNT: u32 = 5_143_716;
+    let (shard, guid, _) = fixture("chat-player-commands");
+    let mut own = enter(&shard, guid);
+    let recipient = NativeAudience::Connection(own.connection_id());
+    let mut command = |kind: u32, text: &str, reply: Option<&str>| {
+        let mut body = kind.to_le_bytes().to_vec();
+        body.extend(7_u32.to_le_bytes());
+        body.extend(text.as_bytes());
+        body.push(0);
+        let result = own
+            .call("native_world_receive", json!([0x95, body]))
+            .unwrap();
+        let mut lines = result.packets().iter().filter(|p| p.opcode == Some(0x96));
+        if let Some(reply) = reply {
+            let packet = lines.next().unwrap();
+            assert_eq!(packet.audience, recipient);
+            let expected = world::encode(&ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
+                codec::build_gm_system_message(reply.into()),
+            )))
+            .unwrap();
+            assert_eq!(packet.body, expected.body);
+        }
+        assert!(lines.next().is_none());
+    };
+    command(0, ".account", Some("Your account level is: 0"));
+    command(5, "!save", Some("Player saved."));
+    command(0, ".save", Some("Player saved."));
+    command(
+        0,
+        ".dismount",
+        Some("You are not mounted so you can't dismount."),
+    );
+
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &MOUNT),
+            ("name", &"Chat mount"),
+            ("duration_ms", &60_000),
+            ("spell_level", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(MOUNT, 0)),
+            ("spell_id", &MOUNT),
+            ("kind", &A_MOUNTED),
+            ("target", &T_SELF),
+            ("p_0", &2404),
+            ("p_0_kind", &P_DISPLAY_ID),
+        ],
+    );
+    shard.assert_call("debug_force_cast", &[&guid.to_string(), &MOUNT.to_string()]);
+    let mounted = || {
+        !shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_aura WHERE target_guid = {guid} AND spell_id = {MOUNT}"
+            ))
+            .is_empty()
+    };
+    assert!(mounted());
+    command(0, "!DiSmOuNt", None);
+    assert!(!mounted());
+}
