@@ -270,6 +270,7 @@ struct Scenario {
     eventai_relay_starts: RefCell<Vec<(u32, u64, u64, u64)>>,
     eventai_next_summon: Cell<u64>,
     eventai_speech: RefCell<Vec<(u64, u8, String)>>,
+    script_sounds: RefCell<Vec<(u64, u32, eventai::SoundPlayback)>>,
     eventai_sounds: RefCell<Vec<(u64, u32, u8)>>,
     eventai_speech_targets: RefCell<Vec<(u64, u64)>>,
     eventai_emotes: RefCell<Vec<(u64, u32, u32, u64)>>,
@@ -2060,6 +2061,16 @@ impl EventAiWorld for Scenario {
         self.eventai_speech_targets
             .borrow_mut()
             .push((speaker_guid, target_guid));
+        true
+    }
+
+    fn eventai_play_sound(
+        &mut self,
+        source: u64,
+        id: u32,
+        playback: eventai::SoundPlayback,
+    ) -> bool {
+        self.script_sounds.borrow_mut().push((source, id, playback));
         true
     }
 

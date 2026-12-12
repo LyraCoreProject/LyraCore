@@ -944,6 +944,7 @@ impl Source {
                     u8::from(b & 4 != 0)
                 ))
             }
+            16 => Ok(format!("play-sound:{a}:{b}:{target}")),
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
             20 if actor => Ok(format!("idle:{}", c.idle_movement()?)),
             22 if actor && a != 0 && b == 0 && no_extra => Ok(format!("faction:{a}")),

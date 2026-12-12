@@ -546,6 +546,7 @@ impl Compiling<'_> {
                     u8::from(b & 4 != 0)
                 ))
             }
+            16 => Ok(format!("play-sound:{a}:{b}")),
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
             20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
             21 if a <= 1 => Ok(format!("set-active:{a}")),
@@ -615,7 +616,7 @@ impl Compiling<'_> {
         }?;
         match c.kind {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
-            9 | 11 | 31 => {}
+            9 | 11 | 16 | 31 => {}
             // A creature or a Character can interrupt its spells or summon.
             5 | 10 if self.actor.kind().is_unit() => {}
             5 | 10 => return Err(self.refused("source-kind")),
@@ -795,6 +796,34 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn both_compilers_keep_sound_flags_separate_from_script_flags() {
+        let source = source();
+        let mut object = step(16, [5780, 3, 0, 0]);
+        object.flags = SWAP_INITIAL;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::GameObject, object),
+            Ok("selected>source,play-sound:5780:3".into())
+        );
+        for flags in 0..=7 {
+            let command = step(16, [5780, flags, 0, 0]);
+            assert_eq!(
+                source
+                    .compile_command(
+                        &command,
+                        &mut super::super::Compiled::default(),
+                        &HashSet::new()
+                    )
+                    .unwrap(),
+                format!("play-sound:5780:{flags}:provided")
+            );
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("source>optional-selected,play-sound:5780:{flags}")]
+            );
+        }
     }
 
     #[test]

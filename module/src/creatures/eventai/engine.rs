@@ -88,6 +88,7 @@ pub(crate) trait EventAiWorld {
         language: u8,
         message: String,
     ) -> bool;
+    fn eventai_play_sound(&mut self, source: u64, id: u32, playback: super::SoundPlayback) -> bool;
     fn eventai_deliver_sound(&mut self, source_guid: u64, sound_id: u32, chat_type: u8);
     fn eventai_deliver_emote(&mut self, source_guid: u64, emote_id: u32, target_guid: u64) -> bool;
     fn eventai_targeted_emote(&mut self, source_guid: u64, emote_id: u32, target_guid: u64)
@@ -581,6 +582,7 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
             execute_phase(world, context, instruction, linked_choice)
         }
         CreatureInstruction::AttackStart(_)
+        | CreatureInstruction::PlaySound(_)
         | CreatureInstruction::Emote(_)
         | CreatureInstruction::TargetedEmote(_)
         | CreatureInstruction::RandomEmote(_)
@@ -1018,6 +1020,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
             random_target(emote.target)
         }
+        CreatureInstruction::PlaySound(play) => random_target(play.target),
         CreatureInstruction::RandomEmote(_) => true,
         CreatureInstruction::Summon(summon) => random_target(summon.target),
         CreatureInstruction::SpawnAtActor(spawn) => random_target(spawn.target),
@@ -1691,6 +1694,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
             message,
         )
         .is_ok()
+    }
+
+    fn eventai_play_sound(&mut self, source: u64, id: u32, playback: super::SoundPlayback) -> bool {
+        crate::native::chat::script_sound(self.ctx, source, id, playback)
     }
 
     fn eventai_deliver_sound(&mut self, source_guid: u64, sound_id: u32, chat_type: u8) {

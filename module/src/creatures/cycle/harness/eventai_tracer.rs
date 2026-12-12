@@ -1223,3 +1223,36 @@ fn speech_plays_the_chosen_broadcast_sound_and_keeps_silent_defaults() {
     assert_eq!(*scenario.eventai_sounds.borrow(), vec![(CREATURE, 5780, 1)]);
     assert_eq!(scenario.eventai_speech().len(), 2);
 }
+
+#[test]
+fn aggro_sound_uses_the_creature_as_source_and_only_targets_players() {
+    let play = |flags, target| {
+        CreatureInstruction::PlaySound(PlaySoundInstruction {
+            sound: ScriptSound {
+                sound_id: 5780,
+                flags,
+            },
+            target,
+        })
+    };
+    let definition = native_definition(
+        EventAiSubject::Entry(ENTRY),
+        vec![aggro_rule(
+            10,
+            vec![
+                play(2, InstructionTarget::ProvidedTarget),
+                play(3, InstructionTarget::ProvidedTarget),
+                play(1, InstructionTarget::SelfActor),
+            ],
+        )],
+    );
+    let mut scenario = world(0).eventai_native_definition(definition);
+    EngageSink::engage(&mut scenario, CREATURE, TARGET, Pull::Noticed);
+    assert_eq!(
+        *scenario.script_sounds.borrow(),
+        vec![
+            (CREATURE, 5780, SoundPlayback::Distance(None)),
+            (CREATURE, 5780, SoundPlayback::Distance(Some(TARGET))),
+        ]
+    );
+}

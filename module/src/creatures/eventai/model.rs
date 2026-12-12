@@ -634,6 +634,43 @@ pub struct StartRelayInstruction {
     pub catalogue_version: u64,
 }
 
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptSound {
+    pub sound_id: u32,
+    pub flags: u32,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlaySoundInstruction {
+    pub sound: ScriptSound,
+    pub target: InstructionTarget,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SoundPlayback {
+    Direct(Option<u64>),
+    Distance(Option<u64>),
+    Zone,
+}
+
+impl ScriptSound {
+    // Map::ScriptCommand_PlaySound checks the target even when a zone broadcast wins.
+    pub(crate) fn playback(self, player: impl FnOnce() -> Option<u64>) -> Option<SoundPlayback> {
+        let target = if self.flags & 1 != 0 {
+            Some(player()?)
+        } else {
+            None
+        };
+        Some(if self.flags & 2 != 0 {
+            SoundPlayback::Distance(target)
+        } else if self.flags & 4 != 0 {
+            SoundPlayback::Zone
+        } else {
+            SoundPlayback::Direct(target)
+        })
+    }
+}
+
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, Eq, PartialEq)]
 pub enum CreatureInstruction {
     Speak(SpeakInstruction),
@@ -684,6 +721,7 @@ pub enum CreatureInstruction {
     TargetedEmote(EmoteInstruction),
     /// Command 5 interrupts the source's non-melee slots. Zero matches every spell.
     InterruptCasts(u32),
+    PlaySound(PlaySoundInstruction),
 }
 
 impl CreatureInstruction {

@@ -43,6 +43,11 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_sound_flags_separate_from_script_flags", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "sound_keeps_the_player_selector_separate_from_the_source", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "sound_checks_the_player_before_distance_and_zone_precedence", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "aggro_sound_uses_the_creature_as_source_and_only_targets_players", rung = "unit" },
+    { path = "module/src/native/chat.rs", function = "distance_sound_appends_the_unpacked_source_guid", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "an_initial_pulse_picks_a_nearby_player_only_if_the_creature_has_no_victim", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_source_combat_switches_pulse_and_help_radius", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "relay_and_eventai_combat_controls_decode_to_the_same_instructions", rung = "unit" },
@@ -267,12 +272,6 @@ description = "Script command 13 (SCRIPT_COMMAND_ACTIVATE_OBJECT) is refused by 
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 200 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "Script command 16 (SCRIPT_COMMAND_PLAY_SOUND) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 74 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
 description = "Script command 17 (SCRIPT_COMMAND_CREATE_ITEM) is refused by both the EventAI and delayed script compilers."

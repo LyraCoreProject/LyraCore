@@ -395,6 +395,19 @@ pub(super) fn execute<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
+        CreatureInstruction::PlaySound(play) => {
+            let Some(playback) = play.sound.playback(|| {
+                let guid = unit_target(world, context, play.target, None, choice)?;
+                world.eventai_unit(guid)?.is_player.then_some(guid)
+            }) else {
+                return ActionResult::Refused;
+            };
+            if world.eventai_play_sound(context.creature_guid, play.sound.sound_id, playback) {
+                ActionResult::Applied
+            } else {
+                ActionResult::Refused
+            }
+        }
         CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
             let Some(target_guid) = unit_target(world, context, emote.target, None, choice) else {
                 return ActionResult::Refused;
