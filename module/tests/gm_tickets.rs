@@ -351,6 +351,10 @@ fn a_ticket_moves_with_its_character_and_goes_with_a_deleted_one() {
             CMSG_GMTICKET_CREATE,
             submission(1, "I am stuck"),
         );
+        // Resting, the logout is instant.
+        source.assert_sql(&format!(
+            "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {guid}"
+        ));
         request(&mut connection, CMSG_LOGOUT_REQUEST, Vec::new());
     }
 

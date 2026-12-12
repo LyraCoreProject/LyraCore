@@ -1,0 +1,67 @@
+name: Tier 1 on demand
+
+# An implementer dispatches this on its pushed branch to measure tier 1 without a local build:
+#   gh workflow run tier1-on-demand.yml --ref <branch> -f scenarios="a b c"
+# The artifact holds each scenario's log, comparison result and the regenerated baseline.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: Space-separated scenario ids to measure and regenerate
+        required: true
+
+concurrency:
+  group: tier1-on-demand-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tier1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Place scratch files on the runner disk
+        run: |
+          echo "LYRACORE_CONFORMANCE_SCRATCH=$RUNNER_TEMP/conformance" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/conformance" "$RUNNER_TEMP/tier1-out"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: ./.github/actions/setup-spacetime
+      - name: Build the disposable Module
+        run: cargo build --release --target wasm32-unknown-unknown -p lyracore-module --features=debug_reducers,package_test_fixture,conformance_test_fixture
+      - name: Measure each scenario and regenerate its baseline entry
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
+        run: |
+          out="$RUNNER_TEMP/tier1-out"
+          status=0
+          for scenario in $SCENARIOS; do
+            case "$scenario" in *[!a-z0-9_]*) echo "bad scenario id: $scenario"; exit 2 ;; esac
+            # Exit 1 covers both baseline changes and property violations. Only the former are expected.
+            rc=0
+            ./conformance/run "$scenario" --result "$out/$scenario.json" > "$out/$scenario.log" 2>&1 || rc=$?
+            [ "$rc" -le 1 ] || status=1
+            if ! jq -e '.scenarios[0].properties == []' "$out/$scenario.json" > /dev/null; then
+              echo "::error::$scenario has missing or failed property checks"
+              status=1
+            elif [ "$rc" -le 1 ]; then
+              cargo run --quiet --locked -p lyracore-conformance --example baseline -- \
+                regenerate "$scenario" "$out/$scenario.json" >> "$out/$scenario.log" 2>&1 || status=1
+            fi
+            echo "$scenario: $(tail -1 "$out/$scenario.log")"
+          done
+          cp conformance/tier1-baseline.json "$out/"
+          git diff -- conformance/tier1-baseline.json > "$out/baseline.diff" || true
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: tier1
+          path: ${{ runner.temp }}/tier1-out
+          retention-days: 7

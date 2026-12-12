@@ -1,0 +1,32 @@
+schema_version = 1
+id = "spell_cooldowns"
+system = "spells"
+scope = "A spell can start a cooldown immediately or on a later event. A shared category can delay other spells."
+requests = []
+replies = ["0x0134", "0x0135"]
+dependencies = []
+required_rungs = ["tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = []
+tests = []
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/game/Objects/Player.cpp"
+symbol = "Player::AddCooldown"
+
+[real_client]
+status = "unverified"
+
+[[known_gaps]]
+description = "Feign Death (5384) starts its 30-second cooldown on cast. vmangos holds the cooldown while the Aura is active and starts the timer when it ends."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "resolve_in_pass"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp Spell::SendSpellCooldown and Spells/SpellAuras.cpp SpellAuraHolder::_RemoveSpellAuraHolder. World Source spell_template at build 5875 sets SPELL_ATTR_COOLDOWN_ON_EVENT."
+
+[[known_gaps]]
+description = "An ordinary spellbook cast starts no shared category cooldown, so another spell in the same category can be ready too soon. vmangos applies CategoryRecoveryTime to the category."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "record_spell_cooldown"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::AddCooldown. resolve_in_pass passes only cooldown_ms and new cooldown rows have category zero."

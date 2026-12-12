@@ -1,0 +1,113 @@
+from hashlib import sha256
+from pathlib import Path
+import sqlite3
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ai_breadth
+import script_breadth
+
+
+PLAYER = 3
+GENERAL = (0xF130 << 48) | (466 << 24) | 42
+BRAUG = (0xF130 << 48) | (4489 << 24) | 43
+GREETING = 'Greetings, citizen.'
+
+
+def packet(checkpoint, opcode, **fields):
+    return {'checkpoint': checkpoint, 'opcode': opcode,
+            'fields': {name: {'value': value} for name, value in fields.items()}}
+
+
+def trace(scenario, *packets, origin='golden'):
+    return {'header': {'scenario': scenario, 'character_guid': PLAYER,
+                       'origin': {'kind': origin}}, 'packets': packets}
+
+
+class CreatureScriptBreadthTests(unittest.TestCase):
+    def setUp(self):
+        self.connection = sqlite3.connect(':memory:')
+        self.addCleanup(self.connection.close)
+        self.connection.executescript('''
+            CREATE TABLE creature_ai_events (
+                id, creature_id, event_type, event_param1,
+                action1_script, action2_script, action3_script
+            );
+            INSERT INTO creature_ai_events VALUES (46603, 466, 22, 101, 46603, 0, 0);
+            INSERT INTO creature_ai_events VALUES (601, 6, 4, 0, 601, 0, 0);
+            INSERT INTO creature_ai_events VALUES (9503, 95, 33, 0, 9503, 0, 0);
+            CREATE TABLE broadcast_text (entry, male_text, female_text);
+            INSERT INTO broadcast_text VALUES (11389, 'Greetings, citizen.', '');
+            CREATE TABLE creature_template (entry, patch, gossip_menu_id);
+            INSERT INTO creature_template VALUES (4489, 10, 4763), (4489, 11, 9999);
+            CREATE TABLE gossip_menu_option (menu_id, id, action_script_id);
+            INSERT INTO gossip_menu_option VALUES (4763, 1, 72);
+        ''')
+        for table in script_breadth.TABLES:
+            self.connection.execute(f'''
+                CREATE TABLE {table} (
+                    id, command, delay, datalong, dataint, dataint2, dataint3, dataint4
+                )
+            ''')
+        self.connection.executescript('''
+            INSERT INTO creature_ai_scripts VALUES (46603, 0, 0, 0, 11389, 0, 0, 0);
+            INSERT INTO gossip_scripts VALUES (72, 7, 0, 6627, 0, 0, 0, 0);
+            INSERT INTO spell_scripts VALUES (5784, 15, 0, 31725, 0, 0, 0, 0);
+            INSERT INTO generic_scripts VALUES (72, 7, 0, 6627, 0, 0, 0, 0);
+            INSERT INTO generic_scripts VALUES (72, 7, 0, 6627, 0, 0, 0, 0);
+            INSERT INTO areatrigger_scripts VALUES (72, 13, 0, 6627, 0, 0, 0, 0);
+        ''')
+        self.emote = packet('wave', 0x105, guid=PLAYER, text_emote=101)
+        self.speech = packet('wave', 0x96, guid=GENERAL, kind=11, target=PLAYER,
+                             text=sha256(GREETING.encode()).hexdigest())
+
+    def test_uses_the_observed_response_to_credit_the_event_and_command(self):
+        traces = [trace('creature_script_behavior', self.emote, self.speech)]
+        users, covered, handled, _ = ai_breadth.measure(self.connection, traces)
+        self.assertEqual(users, {22: {46603}, 4: {601}, 33: {9503}})
+        self.assertEqual(covered, {22: ('creature_script_behavior', 46603)})
+        self.assertEqual(handled, {4, 22})
+        _, covered, _, _ = script_breadth.measure(self.connection, traces)
+        self.assertEqual(covered, {0: ('creature_script_behavior', 'creature_ai_scripts:46603@1')})
+
+    def test_wave_alone_or_unmatched_speech_earns_no_credit(self):
+        wrong_speech = packet('wave', 0x96, guid=GENERAL, kind=11, target=PLAYER, text='other')
+        traces = [
+            trace('creature_script_behavior', self.emote),
+            trace('creature_script_behavior', self.emote, wrong_speech),
+            trace('creature_script_behavior', self.speech, self.emote),
+            trace('creature_script_behavior', self.emote, self.speech, origin='candidate'),
+            trace('other_scenario', self.emote, self.speech),
+        ]
+        for measure in (ai_breadth.measure, script_breadth.measure):
+            _, covered, _, _ = measure(self.connection, traces)
+            self.assertEqual(covered, {})
+
+    def test_counts_duplicate_rows_and_script_ids_in_separate_tables(self):
+        users, _, handled, _ = script_breadth.measure(self.connection, [])
+        self.assertEqual(users[7], {'gossip_scripts:72@1', 'generic_scripts:72@1',
+                                    'generic_scripts:72@2'})
+        self.assertEqual(users[13], {'areatrigger_scripts:72@1'})
+        self.assertNotIn(13, handled)
+
+    def test_quest_and_spell_credit_requires_the_source_and_its_result(self):
+        quest = packet('answer', 0x198, entry=6627)
+        menu = packet('hello', 0x17D, guid=BRAUG, text_id=5820)
+        mount = packet('mount', 0x132, spell=5784, caster=PLAYER)
+        follow_on = packet('mount', 0x132, spell=31725, caster=PLAYER)
+        wrong_caster = packet('mount', 0x132, spell=31725, caster=PLAYER + 1)
+        traces = [
+            trace('quest_lore_event', quest),
+            trace('mount_flourish', mount, wrong_caster),
+            trace('mount_flourish', follow_on, mount),
+        ]
+        _, covered, _, _ = script_breadth.measure(self.connection, traces)
+        self.assertEqual(covered, {})
+        traces.extend([trace('quest_lore_event', menu, quest),
+                       trace('mount_flourish', mount, follow_on)])
+        _, covered, _, _ = script_breadth.measure(self.connection, traces)
+        self.assertEqual(covered, {
+            7: ('quest_lore_event', 'gossip_scripts:72@1'),
+            15: ('mount_flourish', 'spell_scripts:5784@1'),
+        })

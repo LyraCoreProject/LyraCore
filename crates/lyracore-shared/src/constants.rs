@@ -71,6 +71,7 @@ pub mod go_type {
     pub const TRAP: u8 = 6;
     pub const GOOBER: u8 = 10;
     pub const ELEVATOR: u8 = 11;
+    pub const CAMERA: u8 = 13;
     pub const MO_TRANSPORT: u8 = 15;
     pub const SUMMONING_RITUAL: u8 = 18;
     // Meeting Stones send CMSG_MEETINGSTONE_JOIN, not CMSG_GAMEOBJ_USE.
@@ -165,7 +166,10 @@ pub mod emote {
 pub mod unit_flags {
     pub const REMOVE_CLIENT_CONTROL: u32 = 0x0000_0004;
     pub const PLAYER_CONTROLLED: u32 = 0x0000_0008;
+    /// vmangos `UNIT_FLAG_LOOTING`: a Character with a corpse's Loot Window open.
+    pub const LOOTING: u32 = 0x0000_0400;
     pub const PVP: u32 = 0x0000_1000;
+    pub const STUNNED: u32 = 0x0004_0000;
     pub const NOT_SELECTABLE: u32 = 0x0200_0000;
     /// vmangos `UNIT_FLAG_POSSESSED`: a Character's client moves the unit.
     pub const POSSESSED: u32 = 0x0100_0000;

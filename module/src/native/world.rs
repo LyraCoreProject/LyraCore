@@ -133,6 +133,9 @@ pub(super) fn enter_character(
         if let ServerOpcodeMessage::SMSG_TUTORIAL_FLAGS(tutorials) = &mut message {
             tutorials.tutorial_data = crate::tutorial::flags(ctx, account_id);
         }
+        if let ServerOpcodeMessage::SMSG_ACCOUNT_DATA_TIMES(times) = &mut message {
+            times.data = crate::account_data::digests(ctx, guid);
+        }
         super::send(ctx, connection.connection_id, message, false)?;
     }
     for item in &items {
@@ -235,6 +238,12 @@ pub(super) fn enter_character(
         let (opcode, body) = codec::build_trigger_cinematic(sequence);
         super::send_raw(ctx, connection.connection_id, opcode, body, false);
     }
+    if entry == crate::character::WorldEntry::Login {
+        let go = super::bounded(ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(
+            codec::build_login_effect_go(guid),
+        )));
+        super::visibility::broadcast(ctx, guid, go.opcode, go.body, false);
+    }
     if reaped == super::instance_shard::ReapedReturn::Refuge {
         super::teleport::too_large_to_travel(ctx, guid);
     }
@@ -322,6 +331,7 @@ pub(super) fn leave(
     }
     super::clear_audience(ctx, connection_id);
     super::member_stats::stop(ctx, connection_id);
+    super::logout::stop(ctx, connection_id);
     super::teleport::restore_origin(ctx, guid, player.teleport_origin);
     players.connection_id().delete(connection_id);
     super::motion_permit::session_ended(ctx, connection_id);
@@ -366,6 +376,7 @@ pub(super) fn receive(
             codec::CMSG_PING_OPCODE
                 | codec::CMSG_PLAYER_LOGOUT_OPCODE
                 | codec::CMSG_LOGOUT_REQUEST_OPCODE
+                | codec::CMSG_LOGOUT_CANCEL_OPCODE
         )
     {
         return Ok(());
@@ -401,6 +412,10 @@ pub(super) fn receive(
         crate::world::apply_movement_update(ctx, entity, opcode as u16, &movement, relay_body)?;
         super::motion_permit::moved(ctx, guid, permitted, boarding_may_change);
         return Ok(());
+    }
+    // The client names a zone; vmangos ignores it and uses the server's own position.
+    if opcode == codec::CMSG_ZONEUPDATE_OPCODE {
+        return Ok(crate::world::refresh_zone(ctx, guid)?);
     }
     if opcode == codec::CMSG_PAGE_TEXT_QUERY_OPCODE {
         return Ok(super::query::page_text(
@@ -527,6 +542,9 @@ pub(super) fn receive(
         Err(Unhandled::Declined(message)) => message,
     };
     let response = match message {
+        ClientOpcodeMessage::CMSG_COMPLETE_CINEMATIC => {
+            return Ok(crate::exploration::explore_here(ctx, guid)?);
+        }
         ClientOpcodeMessage::CMSG_RESET_INSTANCES => {
             return super::instance_reset::receive(ctx, connection.connection_id, guid);
         }
@@ -659,39 +677,11 @@ pub(super) fn receive(
                 sequence_id: ping.sequence_id,
             })
         }
-        ClientOpcodeMessage::CMSG_LOGOUT_REQUEST | ClientOpcodeMessage::CMSG_PLAYER_LOGOUT => {
-            let entity = ctx.db.game_world_entity().guid().find(guid);
-            if entity.is_some_and(|entity| entity.combat_until_ms > crate::time::now_ms(ctx)) {
-                ServerOpcodeMessage::SMSG_LOGOUT_RESPONSE(codec::logout_denied_in_combat())
-            } else {
-                leave(ctx, connection.connection_id, CharacterDeparture::Logout);
-                let (connection_id, server_seed) =
-                    (connection.connection_id, connection.server_seed);
-                let NativeWorldState::InWorld(NativeActive { account_id, .. }) = connection.state
-                else {
-                    return Err("invalid world state".into());
-                };
-                ctx.db
-                    .game_native_world_connection()
-                    .connection_id()
-                    .update(NativeWorldConnection {
-                        state: NativeWorldState::CharacterSelection { account_id },
-                        ..connection
-                    });
-                if crate::peer::realm_shard(ctx).is_none() {
-                    for message in codec::logout_sequence() {
-                        super::send(ctx, connection.connection_id, message, false)?;
-                    }
-                }
-                super::realm_shard::return_to_selection(
-                    ctx,
-                    connection_id,
-                    server_seed,
-                    account_id,
-                )?;
-                return Ok(());
-            }
+        ClientOpcodeMessage::CMSG_LOGOUT_REQUEST => {
+            return Ok(super::logout::request(ctx, connection, guid)?);
         }
+        // vmangos `HandlePlayerLogoutOpcode` does nothing: the countdown logs the Character out.
+        ClientOpcodeMessage::CMSG_PLAYER_LOGOUT => return Ok(()),
         ClientOpcodeMessage::CMSG_NAME_QUERY(query) => {
             let Some(response) = super::social::name_query(ctx, query.guid.guid())? else {
                 return Ok(());
@@ -707,39 +697,24 @@ pub(super) fn receive(
             let character =
                 crate::helpers::character_by_guid(ctx, guid).ok_or("Character no longer exists")?;
             ServerOpcodeMessage::SMSG_PLAYED_TIME(codec::build_played_time(
-                character.played_total_secs,
-                character.session_start_micros,
-                crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64,
+                crate::character::played_total_now(ctx, &character),
+                character.level_played_start_secs,
             ))
         }
-        ClientOpcodeMessage::CMSG_LOGOUT_CANCEL => ServerOpcodeMessage::SMSG_LOGOUT_CANCEL_ACK,
+        ClientOpcodeMessage::CMSG_LOGOUT_CANCEL => {
+            return Ok(super::logout::cancel(ctx, connection.connection_id, guid)?);
+        }
         ClientOpcodeMessage::CMSG_STANDSTATECHANGE(request) => {
             let entity = crate::helpers::live_entity(ctx, guid)?;
-            let previous = (entity.unit_bytes_1 & 0xff) as u8;
-            crate::world::apply_set_stand_state(ctx, entity, request.animation_state.as_int())
-                .map_err(|cause| {
-                    let state =
-                        lyracore_protocol::messages::vanilla::UnitStandState::try_from(previous)
-                            .unwrap_or_default();
-                    Rollback::reply(
-                        ServerOpcodeMessage::SMSG_STANDSTATE_UPDATE(
-                            codec::build_stand_state_update(state),
-                        ),
-                        cause,
-                    )
-                })?;
+            // vmangos answers nothing to a state a client may not pick, so the error is dropped.
+            let _ =
+                crate::world::apply_set_stand_state(ctx, entity, request.animation_state.as_int());
             return Ok(());
         }
         ClientOpcodeMessage::CMSG_SET_SELECTION(selection) => {
             let mut entity = crate::helpers::live_entity(ctx, guid)?;
             entity.target_guid = selection.target.guid();
             entity.update(ctx);
-            return Ok(());
-        }
-        ClientOpcodeMessage::CMSG_REQUEST_ACCOUNT_DATA(request) => {
-            if let Some((opcode, body)) = codec::build_empty_account_data(request.data_type) {
-                super::send_raw(ctx, connection.connection_id, opcode, body, false);
-            }
             return Ok(());
         }
         _ => return Ok(()),

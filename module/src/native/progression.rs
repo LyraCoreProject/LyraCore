@@ -54,23 +54,37 @@ pub(crate) fn explored(ctx: &ReducerContext, row: &CharacterExplored) {
     super::send_packets_to_character(ctx, row.character_guid, packets);
 }
 
-pub(super) fn replay_exploration(ctx: &ReducerContext, connection: ConnectionId, guid: u64) {
+/// The Character's `PLAYER_EXPLORED_ZONES` words.
+pub(super) fn explored_words(
+    ctx: &ReducerContext,
+    guid: u64,
+) -> [u32; EXPLORED_ZONES_WORDS as usize] {
     let mut words = [0u32; EXPLORED_ZONES_WORDS as usize];
     for row in ctx.db.game_character_explored().by_character().filter(guid) {
         if (0..i32::from(EXPLORED_ZONES_WORDS) * 32).contains(&row.area_bit) {
             words[(row.area_bit / 32) as usize] |= 1 << (row.area_bit % 32);
         }
     }
+    words
+}
+
+/// Sets the explored words into `mask`; a word with no explored area stays unsent.
+pub(super) fn set_explored_words(mask: &mut codec::update_mask::UpdateMaskValues, words: &[u32]) {
+    for (index, &word) in (0u16..).zip(words).filter(|(_, word)| **word != 0) {
+        mask.set_u32(
+            codec::update_mask::idx::PLAYER_EXPLORED_ZONES_1 + index,
+            word,
+        );
+    }
+}
+
+pub(super) fn replay_exploration(ctx: &ReducerContext, connection: ConnectionId, guid: u64) {
+    let words = explored_words(ctx, guid);
     if words.iter().all(|word| *word == 0) {
         return;
     }
     let mut mask = codec::update_mask::UpdateMaskValues::new();
-    for (index, word) in words.into_iter().enumerate().filter(|(_, word)| *word != 0) {
-        mask.set_u32(
-            codec::update_mask::idx::PLAYER_EXPLORED_ZONES_1 + index as u16,
-            word,
-        );
-    }
+    set_explored_words(&mut mask, &words);
     let (opcode, body) = codec::build_values_update_raw(guid, &mask);
     super::send_raw(ctx, connection, opcode, body, false);
 }

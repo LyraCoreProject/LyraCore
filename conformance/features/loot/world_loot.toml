@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["world_loot"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -44,9 +44,15 @@ symbol = "parse"
 evidence = "Compatibility Manifest loot.unconsumed-table; conformance/vmangos-port-census/loot.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Quest reward mail with more than one item or a conditional item is unsupported."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
+description = "Disenchanting grants fixed materials and skips the World Source loot window. At patch 10, disenchant_loot_template has 81 rows across 36 loot IDs before static-condition selection."
+path = "module/src/professions.rs"
+symbol = "apply_disenchant"
+evidence = "Patch-10 World Source disenchant_loot_template; vmangos d9173eca Player::SendLoot selects LootTemplates_Disenchant by the item template DisenchantID. Argus recorded spell 13262 on item 10829 returning one item 14344 from template 48, group 1. LyraCore uses material 10940. Scenario loot_dragons_eye SHA-256 3bf097bcc0ecc5b8f35e1afa68c0b463ba1f66af528ae48877bd409ba9b7654c."
+
+[[known_gaps]]
+description = "Quest reward mail requires one unconditional, guaranteed attachment with a maximum count of one. Grouped drops and references are also rejected."
+path = "importer/src/world_import.rs"
+symbol = "build_mail_loot"
 evidence = "conformance/vmangos-port-census/quests.md: used mail loot has only one unconditional item."
 
 [[known_gaps]]
@@ -66,3 +72,15 @@ description = "CONDITION_SPAWN_GUID (52) asks for the source's World Source guid
 path = "module/src/condition.rs"
 symbol = "gameobject_spawn_guid"
 evidence = "Counted against the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source for patch 10, because local imports are paused; the next Compatibility Manifest confirms it."
+
+[[known_gaps]]
+description = "Not yet compared field by field with world_loot; the implementer measures it with tier 1."
+path = "module/src/native/loot.rs"
+symbol = "receive"
+evidence = "world_loot against vmangos d9173eca, harness 050b2854. At take the modified branch aadacc983f sent 59 extra quest log fields. The comparison marked opcode 354 both missing and extra. At open_filled it omitted item 6655. The Golden Trace lists 6655 on both corpses despite the scenario comment. Main 867dc2487 has no Tier 1 test for this scenario. See LootHandler.cpp:43 HandleAutostoreLootItemOpcode and :341 HandleLootOpcode."
+
+[[known_gaps]]
+description = "GameObject, item container, pickpocket and skinning loot cannot redistribute a rejected group member's share among the eligible equal-chance items."
+path = "module/src/loot/mod.rs"
+symbol = "group_weights"
+evidence = "At b410486f4 the LootRow conversions for those four sources set equal_chance to false after the importer allocates initial shares. vmangos d9173eca src/game/LootMgr.cpp LootGroup::Roll selects from eligible equal-chance rows."

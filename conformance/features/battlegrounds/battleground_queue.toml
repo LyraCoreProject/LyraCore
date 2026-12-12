@@ -6,7 +6,7 @@ requests = ["0x02D3"]
 replies = ["0x02D4"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["battleground_queue"]
 prerequisites = ["The battlegrounds Import Family."]
 
 [vmangos]
@@ -16,6 +16,12 @@ symbol = "WorldSession::HandleBattlefieldStatusOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A queue-status request right after a join reports the queued time up to one Reference Server world tick short. vmangos reads CMSG_BATTLEFIELD_STATUS on its next session update, so the scenario recorded 2104 ms in the queue 2000 ms after the join; LyraCore answers the request when it arrives and reports 2000 ms, 4 ms past the 100 ms time tolerance."
+path = "module/src/battleground/queue.rs"
+symbol = "statuses"
+evidence = "Scenario battleground_queue step status_waiting, SMSG_BATTLEFIELD_STATUS time_2; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:527 HandleBattlefieldStatusOpcode and src/game/Server/WorldSession.cpp WorldSession::Update."
 
 [[deliberate_deviations]]
 id = "invitation_shown_after_login"

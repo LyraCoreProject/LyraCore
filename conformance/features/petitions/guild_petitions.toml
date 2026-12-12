@@ -6,7 +6,7 @@ requests = ["0x01C2", "0x02C1", "0x02C0", "0x01BB", "0x01BD", "0x01BE", "0x01C0"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["guild_petitions"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -25,3 +25,33 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "Not yet compared field by field with guild_petitions; the implementer measures it with tier 1."
+path = "module/src/native/petition.rs"
+symbol = "receive"
+evidence = "guild_petitions step turn_in; vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:400 WorldSession::HandleTurnInPetitionOpcode"
+
+[[known_gaps]]
+description = "The high word of a new charter or copied letter GUID is 0x40008000. The Golden Trace has 0x40000000."
+path = "module/src/items/guids.rs"
+symbol = "allocate_item_guids"
+evidence = "guild_petitions step buy_charter and mail_delivery step keep_text, packet 169, objects[0].values.field_1 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:121 and src/game/Handlers/MailHandler.cpp:853 HandleMailCreateTextItem."
+
+[[known_gaps]]
+description = "The charter purchase sends SMSG_ITEM_PUSH_RESULT with received set to 0. vmangos sets it to 1."
+path = "module/src/guild/fee.rs"
+symbol = "create_charter"
+evidence = "guild_petitions step buy_charter, packet 358, received (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:130 SendNewItem."
+
+[[known_gaps]]
+description = "The charter owner sees petition number 1 in item field 22, but a fresh projection shows 0. This fails client_view_consistency in all five guild scenarios."
+path = "module/src/native/debug/projection.rs"
+symbol = "item_projection"
+evidence = "guild_petitions and guild_membership, guild_roster, guild_authority and guild_emblem, recipient 2, item 4611826755915743314 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:125-130 ITEM_FIELD_ENCHANTMENT."
+
+[[known_gaps]]
+description = "When a signer signs twice, the charter owner receives SMSG_PETITION_SIGN_RESULTS. vmangos sends the owner SMSG_GUILD_COMMAND_RESULT and sends the sign result to the signer."
+path = "module/src/native/petition.rs"
+symbol = "event_packet"
+evidence = "guild_petitions step one_signs_again, lead received 449 instead of 147 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/PetitionsHandler.cpp:273-289."

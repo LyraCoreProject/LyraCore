@@ -1,0 +1,26 @@
+schema_version = 1
+id = "resource_regeneration"
+system = "combat"
+scope = "Health and power recover or decay as combat state changes. Damage dealt and taken can generate rage."
+requests = []
+replies = ["0x00A9"]
+dependencies = []
+required_rungs = ["tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = []
+tests = []
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/game/Objects/Player.cpp"
+symbol = "Player::RegenerateAll"
+
+[real_client]
+status = "unverified"
+
+[[known_gaps]]
+description = "White swings grant a fixed amount of rage per point of damage dealt or taken. vmangos scales both gains by level and raises the gain from damage taken by 30% during Berserker Rage."
+path = "module/src/combat/tables.rs"
+symbol = "rage_from_damage"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::RewardRage. module/src/combat/damage.rs apply_hit and reward_taken_rage pass only damage and direction."

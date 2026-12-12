@@ -6,7 +6,7 @@ requests = ["0x0056", "0x0057", "0x02C4", "0x005E", "0x0060", "0x017F", "0x01CE"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["world_queries"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -25,3 +25,33 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "Not yet compared field by field with world_queries; the implementer measures it with tier 1."
+path = "module/src/native/world.rs"
+symbol = "receive"
+evidence = "world_queries all steps; vmangos d9173eca src/game/Handlers/ItemHandler.cpp:269 HandleItemQuerySingleOpcode, :1022 HandleItemNameQueryOpcode; src/game/Handlers/QueryHandler.cpp:113 HandleCreatureQueryOpcode, :134 HandleGameObjectQueryOpcode, :301 SendQueryTimeResponse"
+
+[[known_gaps]]
+description = "A query for unknown creature entry 999999 gets no reply. vmangos returns a creature query response that marks the entry as missing."
+path = "module/src/native/query.rs"
+symbol = "creature"
+evidence = "world_queries step creature_unknown, missing packet 97 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/QueryHandler.cpp:113-131."
+
+[[known_gaps]]
+description = "Item queries for entries 25 and 6948 report class and race masks 1503 and 255 instead of 0xffffffff, and a range modifier of 100 instead of 0. Entry 25 also reports language and material 0 instead of 1."
+path = "crates/lyracore-protocol/src/codec/item.rs"
+symbol = "build_item_query_response"
+evidence = "world_queries steps item and item_with_spell, packet 88, allowable_class, allowable_race, ranged_range, language and material (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/ItemHandler.cpp:311-312,351,395-399."
+
+[[known_gaps]]
+description = "The Hearthstone query reports spell category 0 and category cooldown 0. vmangos reports category 89 and a cooldown of 3600000 ms."
+path = "crates/lyracore-protocol/src/codec/item.rs"
+symbol = "build_item_query_response"
+evidence = "world_queries step item_with_spell, packet 88, spells[0].category and category_cooldown (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/ItemHandler.cpp:361-379."
+
+[[known_gaps]]
+description = "The gameobject query for entry 1731 returns zero for data words 3, 4 and 5. vmangos returns 1, 2 and 4."
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+symbol = "build_gameobject_query_response"
+evidence = "world_queries step gameobject, packet 95, data.3, data.4 and data.5 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Server/Packets/Query.cpp:230."

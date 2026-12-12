@@ -6,7 +6,7 @@ requests = ["0x01F2", "0x01F1", "0x000D", "0x000E"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["guild_emblem"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -25,3 +25,15 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "Not yet compared field by field with guild_emblem; the implementer measures it with tier 1."
+path = "module/src/native/petition.rs"
+symbol = "save_emblem"
+evidence = "guild_emblem step buy_emblem; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684 WorldSession::HandleSaveGuildEmblemOpcode"
+
+[[known_gaps]]
+description = "Buying an emblem sends a guild event to all ten members and a guild query response to all nine other members. vmangos sends the purchase result and query response only to the leader."
+path = "module/src/native/guild.rs"
+symbol = "event"
+evidence = "guild_emblem step buy_emblem, ten extra copies of packet 146 and nine of packet 85 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684-727."

@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["game_events"]
 prerequisites = []
 tests = [
     { path = "module/src/game_events.rs", function = "a_repeating_event_runs_for_its_length_from_each_occurrence", rung = "unit" },
@@ -170,7 +170,7 @@ symbol = "follow_one"
 evidence = "vmangos Creature::ApplyGameEventSpells at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "Scripted events (vmangos hardcoded: Elemental Invasions, Scourge Invasion, AQ War Effort, Fireworks, Post Firework Toasting Goblets, Lunar Festival Minions of Omen, Dragons of Nightmare) have no script, so they stay stopped: their spawns stay hidden, their quests are not offered and their absence spawns show until an Operator starts them."
+description = "Scripted events (vmangos hardcoded: Elemental Invasions, Scourge Invasion, AQ War Effort, Fireworks, Post Firework Toasting Goblets, Lunar Festival Minions of Omen, Dragons of Nightmare) have no script, so they stay stopped: their spawns stay hidden, their quests are not offered and their absence spawns show until an Operator starts them. Sixteen enabled patch-10 events use hardcoded schedules other than the Darkmoon Faire."
 path = "module/src/game_events.rs"
 symbol = "event_state"
 evidence = "Compatibility Manifest events.scripted; vmangos HardcodedEvents.cpp at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
@@ -194,7 +194,7 @@ symbol = "debug_event_start"
 evidence = "vmangos GameEventMgr::StartEvent runs for the whole world server at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "A script command's Game Event condition is not evaluated. The pinned World Source uses it in 4 creature_ai_scripts commands (Darkmaster Gandling, the Midsummer Bonfire, Bloodmage Thalnos), whose rules the import leaves out because a command keeps only a condition that is always true, and in 6 quest_end_scripts rows, which are not imported."
+description = "A script command's Game Event condition is not evaluated. Two enabled patch-10 events use this mechanism. The pinned World Source uses it in 4 creature_ai_scripts commands (Darkmaster Gandling, the Midsummer Bonfire, Bloodmage Thalnos), whose rules the import leaves out because a command keeps only a condition that is always true, and in 6 quest_end_scripts rows, which are not imported."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "conditions type 12 counted per condition_id user in the pinned World Source; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ConditionEntry::Meets CONDITION_ACTIVE_GAME_EVENT."
@@ -222,3 +222,9 @@ description = "When an event ends and a GameObject of a child pool becomes eligi
 path = "module/src/gameobject.rs"
 symbol = "show_pool_point_for_events"
 evidence = "vmangos PoolManager::UpdatePool at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
+
+[[known_gaps]]
+description = "During Children's Week, greeting creature 14450 opens quest 1468 directly. The Reference Server shows the gossip menu with text 7011 and quest 1468 as an option."
+path = "module/src/native/quest.rs"
+symbol = "menu"
+evidence = "game_events running_event_offer at harness 050b2854 expects SMSG_GOSSIP_MESSAGE (381). Tier 1 on 6d170d8be sent SMSG_QUESTGIVER_QUEST_DETAILS (392). Both event status checks matched. See vmangos d9173eca src/game/Handlers/QuestHandler.cpp HandleQuestgiverHelloOpcode."

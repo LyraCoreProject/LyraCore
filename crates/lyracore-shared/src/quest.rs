@@ -266,6 +266,8 @@ pub struct AcceptanceRequirements {
     pub dependent_breadcrumbs: Vec<u32>,
     /// vmangos `Quest::IsAutoComplete`: `Method` 0.
     pub auto_complete: bool,
+    /// Whether the quest has a time limit.
+    pub timed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,6 +317,8 @@ pub trait QuestHistory {
     fn condition_met(&self, condition_id: u32) -> bool;
     /// vmangos `CanTakeQuest` of another quest, which a breadcrumb asks of its target.
     fn can_take(&self, quest_entry: u32) -> bool;
+    /// Whether the Character holds a timed quest it has neither failed nor been rewarded for.
+    fn on_timed_quest(&self) -> bool;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -341,6 +345,7 @@ pub enum AcceptanceRefusal {
     Skill,
     Condition,
     Reputation,
+    Timed,
 }
 
 /// vmangos `Player::CanTakeQuest`, in its check order.
@@ -385,10 +390,14 @@ pub fn acceptance(
     if !reputation_met(requirements, history) {
         return Err(AcceptanceRefusal::Reputation);
     }
-    if !prerequisites_met(requirements, history)
-        || !chain_open(requirements, history)
-        || !breadcrumbs_open(requirements, history)
-    {
+    if !prerequisites_met(requirements, history) {
+        return Err(AcceptanceRefusal::Prerequisite);
+    }
+    // vmangos `SatisfyQuestTimed`: one timed quest at a time.
+    if requirements.timed && history.on_timed_quest() {
+        return Err(AcceptanceRefusal::Timed);
+    }
+    if !chain_open(requirements, history) || !breadcrumbs_open(requirements, history) {
         return Err(AcceptanceRefusal::Prerequisite);
     }
     Ok(())
@@ -559,6 +568,7 @@ impl AcceptanceRefusal {
             Self::Skill => "your skill is too low for that quest".to_string(),
             Self::Condition => "you do not meet the requirements for that quest".to_string(),
             Self::Reputation => "your reputation does not allow that quest".to_string(),
+            Self::Timed => "you are already on a timed quest".to_string(),
         }
     }
 }
@@ -655,6 +665,7 @@ mod rule_tests {
         skills: std::collections::BTreeMap<u32, u32>,
         failing_conditions: std::collections::BTreeSet<u32>,
         untakeable: std::collections::BTreeSet<u32>,
+        on_timed_quest: bool,
     }
 
     impl History {
@@ -720,6 +731,10 @@ mod rule_tests {
 
         fn can_take(&self, quest_entry: u32) -> bool {
             !self.untakeable.contains(&quest_entry)
+        }
+
+        fn on_timed_quest(&self) -> bool {
+            self.on_timed_quest
         }
     }
 
@@ -869,6 +884,22 @@ mod rule_tests {
         assert_eq!(
             acceptance(&uncapped, eligible(), None, &open_group),
             Err(AcceptanceRefusal::Prerequisite)
+        );
+        let timed = AcceptanceRequirements {
+            timed: true,
+            ..Default::default()
+        };
+        let on_timed_quest = History {
+            on_timed_quest: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            acceptance(&timed, eligible(), None, &on_timed_quest),
+            Err(AcceptanceRefusal::Timed)
+        );
+        assert_eq!(
+            acceptance(&timed, eligible(), None, &History::default()),
+            Ok(())
         );
         let gated = AcceptanceRequirements {
             required_skill: Some(SkillRequirement {

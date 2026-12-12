@@ -6,7 +6,7 @@ requests = ["0x006E", "0x0072", "0x0073", "0x0070", "0x0075", "0x0076", "0x007B"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["party_membership"]
 prerequisites = []
 tests = []
 
@@ -36,3 +36,27 @@ description = "A Transfer's source reports the Character offline when it departs
 path = "module/src/native/world.rs"
 symbol = "leave"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
+
+[[known_gaps]]
+description = "The first accepted invite gives the leader one SMSG_GROUP_LIST with the new member. vmangos first sends the leader a list with no members, then the list with the member."
+path = "module/src/group.rs"
+symbol = "JoinPlan::apply"
+evidence = "party_membership step second_accepts, party_leadership step accept; vmangos d9173eca src/game/Group/Group.cpp:161 Group::Create (calls AddMember, which calls SendUpdate)"
+
+[[known_gaps]]
+description = "A removed member, and every member of a dissolved party, gets SMSG_GROUP_DESTROYED (plus SMSG_GROUP_UNINVITE on a removal) and no empty list. vmangos sends them an empty SMSG_GROUP_LIST and neither of the other two."
+path = "module/src/group.rs"
+symbol = "remove_member"
+evidence = "party_membership steps remove_by_name, remove_by_guid and second_leaves; vmangos d9173eca src/game/Group/Group.cpp:430 Group::RemoveMember (empty list at :498, Disband with hideDestroy at :524)"
+
+[[known_gaps]]
+description = "A successful leave is not answered. vmangos sends the leaver SMSG_PARTY_COMMAND_RESULT with operation leave, their own name and result 0."
+path = "module/src/native/party.rs"
+symbol = "CommandReply::packet"
+evidence = "party_membership step second_leaves, party_status step leave; vmangos d9173eca src/game/Handlers/GroupHandler.cpp:318 WorldSession::HandleGroupDisbandOpcode"
+
+[[known_gaps]]
+description = "When the third member joins or rejoins, the leader sees that member before the second member in SMSG_GROUP_LIST. The Golden Trace lists them in join order."
+path = "module/src/group.rs"
+symbol = "members_of"
+evidence = "party_membership steps third_accepts and third_rejoins, packet 125, members.0 and members.1 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Group/Group.cpp:1344 Group::SendUpdate."

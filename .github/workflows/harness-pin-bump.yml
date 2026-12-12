@@ -49,12 +49,12 @@ jobs:
         if: steps.pin.outputs.new == 'true'
         run: |
           mkdir -p "$LYRACORE_CONFORMANCE_SCRATCH"
-          cargo test -p lyracore-module --test native_conformance tier1:: -- --ignored --test-threads=1 || test "$?" -eq 101
+          cargo test -p lyracore-module --test native_conformance tier1:: -- --ignored --test-threads="$(nproc)" || test "$?" -eq 101
       - name: Regenerate and verify the Tier 1 baseline
         if: steps.pin.outputs.new == 'true'
         run: |
           ./conformance/baseline
-          cargo test -p lyracore-module --test native_conformance tier1:: -- --ignored --test-threads=1
+          cargo test -p lyracore-module --test native_conformance tier1:: -- --ignored --test-threads="$(nproc)"
       - name: Save the pin proposal data
         if: steps.pin.outputs.new == 'true'
         id: proposal

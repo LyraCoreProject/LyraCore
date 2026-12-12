@@ -64,6 +64,22 @@ pub fn build_values_update_raw(guid: u64, mask: &UpdateMaskValues) -> (u16, Vec<
     (packet.opcode, packet.body)
 }
 
+pub(super) fn set_channel(fields: &mut UpdateMaskValues, object: Option<u64>, spell_id: u32) {
+    if let Some(object) = object {
+        fields.set_u64(idx::UNIT_CHANNEL_OBJECT, object);
+    }
+    fields.set_u32(idx::UNIT_CHANNEL_SPELL, spell_id);
+}
+
+/// `None` leaves the target unchanged. `Some(0)` clears it when the channel ends.
+pub fn build_channel_values(
+    guid: u64,
+    channel_object: Option<u64>,
+    spell_id: u32,
+) -> (u16, Vec<u8>) {
+    values(guid, |fields| set_channel(fields, channel_object, spell_id))
+}
+
 pub fn build_guild_values(guid: u64, guild_id: u32, rank_id: u32) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     mask.set_u32(idx::PLAYER_GUILDID, guild_id);
@@ -88,8 +104,56 @@ pub fn build_combo_points_values(
 ) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     mask.set_u64(idx::PLAYER_FIELD_COMBO_TARGET, target_guid);
-    super::honor::set_player_field_bytes(&mut mask, points, action_bars, highest_honor_rank);
+    super::honor::set_player_field_bytes(&mut mask, 0, points, action_bars, highest_honor_rank);
     build_values_update_raw(guid, &mask)
+}
+
+/// One logout's VALUES. `pose` is UNIT_FIELD_FLAGS and UNIT_FIELD_BYTES_1, absent for a Character
+/// that cannot move. Only its own client takes `own`.
+pub fn build_logout_values(
+    guid: u64,
+    pose: Option<(u32, u32)>,
+    own: Option<PlayerFieldBytes>,
+) -> (u16, Vec<u8>) {
+    let mut mask = UpdateMaskValues::new();
+    if let Some((unit_flags, unit_bytes_1)) = pose {
+        mask.set_u32(idx::UNIT_FLAGS, unit_flags)
+            .set_u32(idx::UNIT_BYTES_1, unit_bytes_1);
+    }
+    if let Some(own) = own {
+        set_player_field_bytes(&mut mask, own);
+    }
+    build_values_update_raw(guid, &mask)
+}
+
+/// Only the Character's own CREATE may include PLAYER_FIELD_BYTES.
+pub fn set_create_player_field_bytes(create: &mut ObjectCreate, bytes: PlayerFieldBytes) {
+    set_player_field_bytes(create.fields_mut(), bytes);
+}
+
+fn set_player_field_bytes(fields: &mut UpdateMaskValues, bytes: PlayerFieldBytes) {
+    // vmangos `PLAYER_FIELD_BYTE_LOGGING_OUT`.
+    const LOGGING_OUT: u8 = 0x04;
+    super::honor::set_player_field_bytes(
+        fields,
+        if bytes.logging_out { LOGGING_OUT } else { 0 },
+        bytes.combo_points,
+        bytes.action_bars,
+        bytes.highest_honor_rank,
+    );
+}
+
+/// PLAYER_FIELD_BYTES alone, for the Character's own client.
+pub fn build_player_field_bytes_values(guid: u64, bytes: PlayerFieldBytes) -> (u16, Vec<u8>) {
+    build_logout_values(guid, None, Some(bytes))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PlayerFieldBytes {
+    pub logging_out: bool,
+    pub combo_points: u8,
+    pub action_bars: u8,
+    pub highest_honor_rank: u8,
 }
 
 pub fn write_packed_guid_u64(out: &mut Vec<u8>, guid: u64) {
@@ -283,20 +347,32 @@ pub struct ResistanceValues {
 }
 
 pub fn build_player_resistance_values(guid: u64, resistances: &ResistanceValues) -> (u16, Vec<u8>) {
-    values(guid, |fields| {
-        for (school, offset) in (0..7).zip(0u16..) {
-            fields
-                .set_u32(idx::UNIT_RESISTANCES + offset, resistances.total[school])
-                .set_f32(
-                    idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE + offset,
-                    resistances.buff[school],
-                )
-                .set_f32(
-                    idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE + offset,
-                    resistances.malus[school],
-                );
-        }
-    })
+    build_values_update_raw(guid, &resistance_fields(resistances))
+}
+
+/// Each school's total, green buff and red malus.
+pub fn resistance_fields(resistances: &ResistanceValues) -> UpdateMaskValues {
+    let mut fields = UpdateMaskValues::new();
+    for (school, offset) in (0..7).zip(0u16..) {
+        fields.set_u32(idx::UNIT_RESISTANCES + offset, resistances.total[school]);
+    }
+    set_resistance_buff_mods(&mut fields, resistances);
+    fields
+}
+
+/// The green buff and red malus of each school, which the 1.12 client reads as integers.
+pub fn set_resistance_buff_mods(fields: &mut UpdateMaskValues, resistances: &ResistanceValues) {
+    for (school, offset) in (0..7).zip(0u16..) {
+        fields
+            .set_f32_as_int(
+                idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE + offset,
+                resistances.buff[school],
+            )
+            .set_f32_as_int(
+                idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE + offset,
+                resistances.malus[school],
+            );
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -328,7 +404,7 @@ pub struct SheetStatsValues {
     pub ranged_attack_time_ms: u32,
 }
 
-/// PLAYER_FIELD_POSSTAT and NEGSTAT hold floats; vmangos writes the bonus as one.
+/// vmangos keeps PLAYER_FIELD_POSSTAT and NEGSTAT as floats and sends them as integers.
 pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
     let stats = [s.strength, s.agility, s.stamina, s.intellect, s.spirit];
     let bonuses = [
@@ -341,8 +417,8 @@ pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
     for ((stat, bonus), offset) in stats.into_iter().zip(bonuses).zip(0u16..) {
         fields
             .set_u32(idx::UNIT_STAT0 + offset, stat)
-            .set_f32(idx::PLAYER_FIELD_POSSTAT0 + offset, bonus.max(0) as f32)
-            .set_f32(idx::PLAYER_FIELD_NEGSTAT0 + offset, bonus.min(0) as f32);
+            .set_f32_as_int(idx::PLAYER_FIELD_POSSTAT0 + offset, bonus.max(0) as f32)
+            .set_f32_as_int(idx::PLAYER_FIELD_NEGSTAT0 + offset, bonus.min(0) as f32);
     }
     fields
         .set_u32(idx::UNIT_ATTACK_POWER, s.attack_power as u32)
@@ -367,6 +443,25 @@ pub fn set_sheet_stats(fields: &mut UpdateMaskValues, s: &SheetStatsValues) {
 
 pub fn build_sheet_stats_values(guid: u64, stats: &SheetStatsValues) -> (u16, Vec<u8>) {
     values(guid, |fields| set_sheet_stats(fields, stats))
+}
+
+/// The owner's sheet update from `old` to `new`, with PLAYER_AMMO_ID when the ammunition choice
+/// caused it. vmangos marks a field for update only when its value changes.
+pub fn build_sheet_change_values(
+    guid: u64,
+    old: &SheetStatsValues,
+    new: &SheetStatsValues,
+    ammo_entry: Option<u32>,
+) -> Option<(u16, Vec<u8>)> {
+    let mut before = UpdateMaskValues::new();
+    set_sheet_stats(&mut before, old);
+    let mut changed = UpdateMaskValues::new();
+    set_sheet_stats(&mut changed, new);
+    changed.retain_changes(&before);
+    if let Some(ammo_entry) = ammo_entry {
+        changed.set_u32(idx::PLAYER_AMMO_ID, ammo_entry);
+    }
+    (!changed.is_empty()).then(|| build_values_update_raw(guid, &changed))
 }
 
 pub fn build_coinage_values(guid: u64, money: u32) -> (u16, Vec<u8>) {

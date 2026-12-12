@@ -271,6 +271,9 @@ impl Shown {
                 for packet in unit.auras.iter().chain(&unit.spline) {
                     super::send_raw(ctx, connection, packet.opcode, packet.body.clone(), false);
                 }
+                if unit.entity.is_player() {
+                    super::quest::show_party_log(ctx, unit.entity.guid, viewer);
+                }
             }
             Subject::Object { follow_up, .. } => {
                 if let Some((opcode, body)) = follow_up {
@@ -551,9 +554,12 @@ pub(crate) fn entity_changed(ctx: &ReducerContext, old: &WorldEntity, new: &Worl
                 super::send_raw_to_character(ctx, new.guid, packet.opcode, packet.body);
             }
         }
-        let sheet = super::view::sheet_stats(new);
-        if super::view::sheet_stats(old) != sheet {
-            let (opcode, body) = codec::build_sheet_stats_values(new.guid, &sheet);
+        if let Some((opcode, body)) = codec::build_sheet_change_values(
+            new.guid,
+            &super::view::sheet_stats(old),
+            &super::view::sheet_stats(new),
+            super::preferences::take_sheet_ammo(new.guid),
+        ) {
             super::send_raw_to_character(ctx, new.guid, opcode, body);
         }
     }
@@ -790,7 +796,8 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         let m = codec::build_player_flags_values(
             new.guid,
             (old.player_flags != new.player_flags).then_some(new.player_flags),
-            (old.unit_bytes_1 != new.unit_bytes_1).then_some(new.unit_bytes_1),
+            (old.unit_bytes_1 != new.unit_bytes_1)
+                .then(|| codec::client_unit_bytes_1(new.unit_bytes_1, new.unit_bytes_0)),
         );
         out.push(values(m));
     }
@@ -809,7 +816,7 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
             new.display_id,
         )));
     }
-    if !is_player && (old.display_id != new.display_id || old.scale_x != new.scale_x) {
+    if old.display_id != new.display_id || old.scale_x != new.scale_x {
         out.push(Update::ModelExtents);
     }
     out
@@ -970,7 +977,11 @@ mod tests {
         let scale = player_model_values(&druid(), &only_scale).unwrap();
         assert_eq!(parse(scale), [(4, 0.8f32.to_bits())]);
         assert!(player_model_values(&druid(), &druid()).is_none());
-        assert_eq!(updates(&druid(), &cat).len(), 1, "one mask for the model");
+        let masks = updates(&druid(), &cat)
+            .into_iter()
+            .filter(|update| !matches!(update, Update::ModelExtents))
+            .count();
+        assert_eq!(masks, 1, "one mask for the model");
     }
 
     #[test]

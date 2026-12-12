@@ -6,7 +6,7 @@ requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"
 replies = ["0x023D", "0x02D4", "0x02E8"]
 dependencies = ["battleground_queue"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["battleground_entry"]
 prerequisites = ["The battlegrounds Import Family, with the creatures, gameobjects and dbc families it refers to."]
 
 [vmangos]
@@ -105,7 +105,7 @@ symbol = "offered"
 evidence = "module/src/native/battleground.rs unoffered; docs/instance-lifecycle.md#battlegrounds"
 
 [[known_gaps]]
-description = "Alterac Valley has no rules. Its battlemasters and join requests answer 'Battlegrounds are not available on this realm.', its list is empty and its entrance does nothing. Its rules module needs the mines, towers and graveyards that change sides, the reinforcements, the captains and generals, and the quest turn-ins that summon; the pinned World Source binds 1362 creatures and 656 gameobjects on map 30 to 219 Battleground Events. Beyond its rules module, the scoreboard has two battleground columns where Alterac Valley has seven; a battleground whose side stays below the minimum ends after five minutes, which vmangos does not do in Alterac Valley; a Character inside a battleground cannot accept an invitation to another one, where vmangos lets it change battleground without Deserter; and vmangos refuses a Group join for Alterac Valley."
+description = "Alterac Valley has no rules. Its battlemasters and join requests answer 'Battlegrounds are not available on this realm.', its list is empty and its entrance does nothing. Its rules module needs mine capture and reclaim, graveyard capture, tower destruction, reinforcement scoring, general kills that end the match, and quest turn-ins that unlock reinforcements; the pinned World Source binds 1362 creatures and 656 gameobjects on map 30 to 219 Battleground Events. Beyond its rules module, the scoreboard has two battleground columns where Alterac Valley has seven; a battleground whose side stays below the minimum ends after five minutes, which vmangos does not do in Alterac Valley; a Character inside a battleground cannot accept an invitation to another one, where vmangos lets it change battleground without Deserter; and vmangos refuses a Group join for Alterac Valley."
 path = "module/src/battleground/rules.rs"
 symbol = "of"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAV.cpp"
@@ -171,3 +171,75 @@ description = "Accepting an invitation ends a taxi flight before the teleport Ga
 path = "module/src/battleground/battle.rs"
 symbol = "admit"
 evidence = "module/src/world.rs teleport_gate; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/BattleGroundHandler.cpp WorldSession::HandleBattleFieldPortOpcode"
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_UPDATE_INSTANCE_OWNERSHIP, which vmangos sends with the world port into and out of a battleground."
+path = "module/src/native/instance.rs"
+symbol = "replay"
+evidence = "Scenario battleground_entry steps accept and leave (opcode 811); vmangos d9173eca src/game/Objects/Player.cpp:16002 Player::SendSavedInstances."
+
+[[known_gaps]]
+description = "Not yet compared field by field with battleground_entry; the implementer measures it with tier 1."
+path = "module/src/native/battleground.rs"
+symbol = "receive"
+evidence = "Scenario battleground_entry steps below_level, list, join_a1 to join_h4, accept, arrive, leave and back; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:40 HandleBattlemasterHelloOpcode, :82 HandleBattlemasterJoinOpcode, :361 HandleBattleFieldPortOpcode, :510 HandleLeaveBattlefieldOpcode."
+
+[[known_gaps]]
+description = "On entry to Warsong Gulch and on departure, vmangos sends SMSG_CANCEL_COMBAT before SMSG_TRANSFER_PENDING. Both transfers lack the combat cancellation in the comparison."
+path = "module/src/native/teleport.rs"
+symbol = "changed"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry accept and leave, missing opcode 334. vmangos d9173eca Player.cpp:2019 and Unit.cpp:4639."
+
+[[known_gaps]]
+description = "Nearby Characters see the player disappear on entry to Warsong Gulch but miss the separate destroy packets for the player's equipped items."
+path = "module/src/native/visibility.rs"
+symbol = "grant_removed"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry accept, departure stream missing 20 packets with opcode 170. vmangos d9173eca Player.cpp:4189 Player::DestroyForPlayer."
+
+[[known_gaps]]
+description = "The Warsong Gulch fixture places the Alliance start over four yards from the recorded start. The Horde start also differs in all three coordinates."
+path = "conformance/support/battleground_world.rs"
+symbol = "STATEMENTS"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry accept and battleground_state accept_h1, opcode 62. Fixture rows 769 and 770 give x = 1523.81 and 933.331. The vmangos d9173eca Golden Traces give 1519.530273 and 933.331482."
+
+[[known_gaps]]
+description = "On a world port the client gets Account data times and two proficiency packets that vmangos omits. The clock precedes the action buttons and factions, and the rest and bind packets follow them. vmangos sends rest and bind first and the clock after factions."
+path = "crates/lyracore-protocol/src/codec/entity.rs"
+symbol = "login_sequence_messages"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive and back, unexpected 521 and 295, reordered 542, 341 and 66. At arrive, the raid list (125) also falls out of order. vmangos d9173eca Player.cpp:19107 Player::SendInitialPacketsBeforeAddToMap."
+
+[[known_gaps]]
+description = "The Character receives SMSG_RAID_GROUP_ONLY both on arrival in Warsong Gulch and on return to the battlemaster. Neither reply appears in the Golden Trace."
+path = "module/src/native/instance.rs"
+symbol = "replay"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive and back, unexpected opcode 646 against vmangos d9173eca."
+
+[[known_gaps]]
+description = "The world port omits the login effect on arrival in Warsong Gulch and on return. Nearby Characters also miss the effect when the player returns."
+path = "module/src/native/world.rs"
+symbol = "enter_character"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive and back, missing SMSG_SPELL_GO (306) for spell 836. vmangos d9173eca MovementHandler.cpp:146 and Player.cpp:19153."
+
+[[known_gaps]]
+description = "When a Character leaves the battleground raid without another Group, the empty SMSG_GROUP_LIST fails to decode. The Module sends 24 bytes. The recorded zero-member layout ends after the leader GUID at byte 14."
+path = "crates/lyracore-protocol/src/codec/battleground.rs"
+symbol = "build_group_list_empty"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry leave and battleground_state leave_a1 and leave_h1, packet_decode on opcode 125. vmangos d9173eca Golden Traces have member_count and leader zero. Harness 050b2854 src/decode.rs:452."
+
+[[known_gaps]]
+description = "The battleground fixture gives warriors different action buttons and initial faction flags on each world port. Faction slot 0 has flags 0 where vmangos sends 2."
+path = "module/tests/conformance/tier1.rs"
+symbol = "seed_battleground_world"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state arrive_a1, arrive_h1, back_a1 and back_h1 against vmangos d9173eca. Opcode 297 has 14 button field differences for the human and 10 for the orc. Opcode 290 has 44 flag differences per port."
+
+[[known_gaps]]
+description = "In the fixture the Character misses the 30 s Honorless Target duration on arrival and return and the 15 min Deserter duration on leaving. Peers see the returning Character without either Aura or the PvP flag."
+path = "module/tests/conformance/tier1.rs"
+symbol = "seed_battleground_world"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_entry arrive, leave and back against vmangos d9173eca. Missing opcode 311 for slots 1 and 32. At back, a2 sees field 46 = 8 instead of 4104 and lacks fields 48 (2479) and 79 (26013) in opcode 169."
+
+[[known_gaps]]
+description = "The client_view_consistency Property reports visible objects with no fresh projection in both Warsong Gulch comparisons. The saved violations do not identify the checkpoint."
+path = "conformance/support/properties/mod.rs"
+symbol = "run"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), properties in battleground_entry.json (10 for recipient 10) and battleground_state.json (8 each for recipients 2 and 34). This is a Core projection check independent of the vmangos d9173eca packet comparison."

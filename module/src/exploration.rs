@@ -79,6 +79,20 @@ pub(crate) fn check_area_exploration(
     }
 }
 
+/// vmangos `Player::CinematicEnd`: a finished cinematic explores the area under its viewer.
+pub(crate) fn explore_here(ctx: &ReducerContext, guid: u64) -> Result<(), String> {
+    let mut entity = crate::helpers::live_entity(ctx, guid)?;
+    if entity.dead || entity.is_flying() {
+        return Ok(());
+    }
+    let at = crate::world::position(ctx, &entity);
+    if let Some(area) = crate::terrain::area_at(ctx, entity.map_id, at.x, at.y) {
+        check_area_exploration(ctx, &mut entity, &area);
+        entity.update(ctx);
+    }
+    Ok(())
+}
+
 #[cfg(feature = "debug_reducers")]
 #[spacetimedb::reducer]
 #[expect(

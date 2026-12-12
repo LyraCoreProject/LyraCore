@@ -10,8 +10,8 @@ use crate::{game_character, game_world_entity, WorldEntity};
 
 pub(crate) mod catalogue;
 pub(crate) use catalogue::{
-    game_taxi_node, game_taxi_path, game_taxi_path_node, GameTaxiNode, GameTaxiPath,
-    GameTaxiPathNode,
+    game_taxi_node, game_taxi_path, game_taxi_path_node, game_taxi_path_transition, GameTaxiNode,
+    GameTaxiPath, GameTaxiPathNode, GameTaxiPathTransition,
 };
 
 #[reducer]
@@ -597,19 +597,27 @@ struct RoutePoints {
 }
 
 impl RoutePoints {
-    /// vmangos default joints: a leg ends at its next-to-last point, the next starts at its second.
-    fn join(legs: Vec<Vec<GameTaxiPathNode>>) -> Self {
+    /// vmangos `Player::ActivateTaxiPathTo`: `joints[i]` names the last point flown on leg `i` and
+    /// the first on leg `i + 1`. Without one, a leg ends at its next-to-last point and the next
+    /// starts at its second.
+    fn join(legs: Vec<Vec<GameTaxiPathNode>>, joints: &[Option<(u32, u32)>]) -> Self {
         let last = legs.len().saturating_sub(1);
         let mut joined = Self::default();
+        let mut first = 0;
         for (index, leg) in legs.into_iter().enumerate() {
+            let (in_node, out_node) = joints.get(index).copied().flatten().unwrap_or((0, 0));
+            // vmangos reads 0 as the default in either column.
             let taken = if index == last {
                 leg.len()
-            } else {
+            } else if in_node == 0 {
                 leg.len().saturating_sub(1)
+            } else {
+                leg.len().min(in_node as usize + 1)
             };
             joined
                 .points
-                .extend(leg.into_iter().take(taken).skip(usize::from(index > 0)));
+                .extend(leg.into_iter().take(taken).skip(first));
+            first = out_node.max(1) as usize;
             if index < last {
                 joined.leg_ends.push(joined.points.len().saturating_sub(1));
             }
@@ -846,10 +854,21 @@ fn leg_paths(ctx: &ReducerContext, flight: &ActiveTaxiFlight) -> Vec<u32> {
 }
 
 fn joined_route(ctx: &ReducerContext, legs: &[u32]) -> Option<RoutePoints> {
-    legs.iter()
+    let points = legs
+        .iter()
         .map(|&path_id| ordered_route(ctx, path_id))
-        .collect::<Option<Vec<_>>>()
-        .map(RoutePoints::join)
+        .collect::<Option<Vec<_>>>()?;
+    let joints: Vec<_> = legs
+        .windows(2)
+        .map(|pair| {
+            ctx.db
+                .game_taxi_path_transition()
+                .id()
+                .find(GameTaxiPathTransition::key(pair[0], pair[1]))
+                .map(|transition| (transition.in_node, transition.out_node))
+        })
+        .collect();
+    Some(RoutePoints::join(points, &joints))
 }
 
 /// An active flight's route and destination while both still lie on the flyer's map.
@@ -2280,7 +2299,7 @@ mod tests {
         let leg = |path_id: u32, len: u32| -> Vec<GameTaxiPathNode> {
             (0..len).map(|index| point(0, path_id, index, 0)).collect()
         };
-        let route = RoutePoints::join(vec![leg(1, 4), leg(2, 3), leg(3, 3)]);
+        let route = RoutePoints::join(vec![leg(1, 4), leg(2, 3), leg(3, 3)], &[]);
         let joined: Vec<_> = route
             .points
             .iter()
@@ -2295,8 +2314,36 @@ mod tests {
     }
 
     #[test]
+    fn a_transition_moves_the_joint_and_a_zero_column_keeps_the_default() {
+        let leg = |path_id: u32| -> Vec<GameTaxiPathNode> {
+            (0..5).map(|index| point(0, path_id, index, 0)).collect()
+        };
+        let joined = |joint| -> Vec<(u32, u32)> {
+            RoutePoints::join(vec![leg(1), leg(2)], &[Some(joint)])
+                .points
+                .iter()
+                .map(|point| (point.path_id, point.node_index))
+                .collect()
+        };
+        assert_eq!(joined((2, 3)), [(1, 0), (1, 1), (1, 2), (2, 3), (2, 4)]);
+        assert_eq!(
+            joined((0, 0)),
+            [
+                (1, 0),
+                (1, 1),
+                (1, 2),
+                (1, 3),
+                (2, 1),
+                (2, 2),
+                (2, 3),
+                (2, 4)
+            ]
+        );
+    }
+
+    #[test]
     fn a_single_leg_keeps_every_point() {
-        let route = RoutePoints::join(vec![vec![point(1, 9, 0, 0), point(2, 9, 1, 0)]]);
+        let route = RoutePoints::join(vec![vec![point(1, 9, 0, 0), point(2, 9, 1, 0)]], &[]);
         assert_eq!(route.points.len(), 2);
         assert!(route.leg_ends.is_empty());
     }
@@ -2548,7 +2595,7 @@ mod tests {
             fare_modifier: 1.0,
         };
 
-        let points = || RoutePoints::join(vec![vec![point(1, 99, 0, 0), point(2, 99, 1, 0)]]);
+        let points = || RoutePoints::join(vec![vec![point(1, 99, 0, 0), point(2, 99, 1, 0)]], &[]);
         assert_eq!(flight_route(&flight, points()).points[0].x, 0.0);
         flight.origin_recorded = true;
         let route = flight_route(&flight, points()).points;

@@ -34,6 +34,7 @@ pub mod idx {
     pub const UNIT_SUMMONEDBY: u16 = 12;
     pub const UNIT_CREATEDBY: u16 = 14;
     pub const UNIT_TARGET: u16 = 16;
+    pub const UNIT_CHANNEL_OBJECT: u16 = 20;
     pub const UNIT_HEALTH: u16 = 22;
     pub const UNIT_POWER1: u16 = 23;
     pub const UNIT_MAXHEALTH: u16 = 28;
@@ -75,6 +76,7 @@ pub mod idx {
     pub const UNIT_PETEXPERIENCE: u16 = 141;
     pub const UNIT_PETNEXTLEVELEXP: u16 = 142;
     pub const UNIT_DYNAMIC_FLAGS: u16 = 143;
+    pub const UNIT_CHANNEL_SPELL: u16 = 144;
     pub const UNIT_MOD_CAST_SPEED: u16 = 145;
     pub const UNIT_NPC_FLAGS: u16 = 147;
     /// The emote a unit holds until another replaces it.
@@ -340,6 +342,12 @@ impl UpdateMaskValues {
         self.set_u32(index, value.to_bits())
     }
 
+    /// A float the server keeps but the 1.12 client reads as an integer: vmangos
+    /// `Object::BuildValuesUpdate` sends `uint32(value)` for the stat and resistance buff fields.
+    pub fn set_f32_as_int(&mut self, index: u16, value: f32) -> &mut Self {
+        self.set_u32(index, value as i32 as u32)
+    }
+
     pub fn set_bytes(&mut self, index: u16, a: u8, b: u8, c: u8, d: u8) -> &mut Self {
         self.set_u32(index, u32::from_le_bytes([a, b, c, d]))
     }
@@ -353,6 +361,12 @@ impl UpdateMaskValues {
         self.fields.get(&index).copied()
     }
 
+    /// Keeps only the fields `before` does not hold with the same value.
+    pub(crate) fn retain_changes(&mut self, before: &Self) {
+        self.fields
+            .retain(|index, value| before.get(*index) != Some(*value));
+    }
+
     /// The fields in ascending index order, the order a mask writes their values.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (u16, u32)> + Clone + '_ {
         self.fields.iter().map(|(&index, &value)| (index, value))
@@ -360,6 +374,17 @@ impl UpdateMaskValues {
 
     pub fn is_empty(&self) -> bool {
         self.fields.is_empty()
+    }
+
+    /// The fields whose value differs from `before`, which a values update sends: vmangos marks a
+    /// field for the next update only when a write changes its value.
+    pub fn changed_from(&self, before: &UpdateMaskValues) -> UpdateMaskValues {
+        UpdateMaskValues {
+            fields: self
+                .iter()
+                .filter(|&(index, value)| before.get(index) != Some(value))
+                .collect(),
+        }
     }
 }
 
@@ -669,6 +694,36 @@ mod tests {
         for word in 0..12 {
             assert_eq!(mask.get(idx::UNIT_AURAAPPLICATIONS + word), Some(0));
         }
+    }
+
+    #[test]
+    fn a_new_aura_changes_only_its_own_slot_fields() {
+        let held = AuraSlot {
+            slot: 0,
+            spell_id: 6673,
+            flags: 0x09,
+            level: 60,
+            stacks: 1,
+            charges: 0,
+        };
+        let added = AuraSlot {
+            slot: 9,
+            spell_id: 687,
+            flags: 0x0D,
+            level: 60,
+            ..held
+        };
+        let before = full_aura_mask(&[held]);
+        let changed = full_aura_mask(&[held, added]).changed_from(&before);
+        assert_eq!(
+            changed.iter().collect::<Vec<_>>(),
+            vec![
+                (idx::UNIT_AURA + 9, 687),
+                (idx::UNIT_AURAFLAGS + 1, 0x0D << 4),
+                (idx::UNIT_AURALEVELS + 2, 60 << 8),
+            ]
+        );
+        assert!(full_aura_mask(&[held]).changed_from(&before).is_empty());
     }
 
     #[test]

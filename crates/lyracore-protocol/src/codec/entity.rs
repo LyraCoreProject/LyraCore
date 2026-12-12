@@ -46,6 +46,7 @@ pub struct EntityView {
     pub level: u32,
     pub faction_template: u32,
     pub target_guid: u64,
+    pub channel: Option<ChannelView>,
     pub unit_bytes_0: u32,
     pub display_id: u32,
     pub native_display_id: u32,
@@ -101,7 +102,7 @@ pub struct EntityView {
     pub virtual_items: [VirtualItemView; 3],
     /// UNIT_NPC_EMOTESTATE; a Character's stays unwritten.
     pub emote_state: u32,
-    /// A creature's bounding radius and combat reach; a Character's stay unwritten.
+    /// The bounding radius and combat reach.
     pub model_extents: Option<ModelExtents>,
 }
 
@@ -109,6 +110,12 @@ pub struct EntityView {
 pub struct ModelExtents {
     pub bounding_radius: f32,
     pub combat_reach: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChannelView {
+    pub object: Option<u64>,
+    pub spell_id: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -340,13 +347,19 @@ pub(crate) fn client_player_bytes_2(bytes: u32) -> u32 {
     }
 }
 
-fn create_packed_bytes(entity: &EntityView, power: u8) -> (u32, u32, u32) {
-    let player_bytes_2 = client_player_bytes_2(entity.player_bytes_2);
-    let unit_bytes_1 = if matches!(power, 0 | 1) && entity.unit_bytes_1 & 0x0000_ff00 == 0 {
-        entity.unit_bytes_1 | 0x0000_ee00
+/// A Character's UNIT_FIELD_BYTES_1 as its client reads it: with a mana or rage bar, byte 1 reads
+/// 0xEE where none is stored.
+pub fn client_unit_bytes_1(unit_bytes_1: u32, unit_bytes_0: u32) -> u32 {
+    if matches!(unit_bytes_0 >> 24, 0 | 1) && unit_bytes_1 & 0x0000_ff00 == 0 {
+        unit_bytes_1 | 0x0000_ee00
     } else {
-        entity.unit_bytes_1
-    };
+        unit_bytes_1
+    }
+}
+
+fn create_packed_bytes(entity: &EntityView) -> (u32, u32, u32) {
+    let player_bytes_2 = client_player_bytes_2(entity.player_bytes_2);
+    let unit_bytes_1 = client_unit_bytes_1(entity.unit_bytes_1, entity.unit_bytes_0);
     let unit_bytes_2 = if entity.unit_bytes_2 & 0x0000_ff00 == 0 {
         entity.unit_bytes_2 | 0x0000_2800
     } else {
@@ -407,6 +420,14 @@ fn build_unit_create_object(
         .set_u32(idx::UNIT_FLAGS, entity.unit_flags)
         .set_u32(idx::UNIT_BASEATTACKTIME, entity.base_attack_time_ms)
         .set_f32(idx::UNIT_MOD_CAST_SPEED, 1.0);
+    if let Some(extents) = entity.model_extents {
+        fields
+            .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
+            .set_f32(idx::UNIT_COMBATREACH, extents.combat_reach);
+    }
+    if let Some(channel) = entity.channel {
+        super::values::set_channel(&mut fields, channel.object, channel.spell_id);
+    }
     if entity.charm_guid != 0 {
         fields.set_u64(idx::UNIT_CHARM, entity.charm_guid);
     }
@@ -430,11 +451,6 @@ fn build_unit_create_object(
         }
         if entity.emote_state != 0 {
             fields.set_u32(idx::UNIT_NPC_EMOTESTATE, entity.emote_state);
-        }
-        if let Some(extents) = entity.model_extents {
-            fields
-                .set_f32(idx::UNIT_BOUNDINGRADIUS, extents.bounding_radius)
-                .set_f32(idx::UNIT_COMBATREACH, extents.combat_reach);
         }
         if entity.owner_guid != 0 {
             fields
@@ -505,7 +521,7 @@ fn set_character_fields(
     learned_skills: &[SkillView],
 ) {
     let power = (entity.unit_bytes_0 >> 24) as u8;
-    let (player_bytes_2, unit_bytes_1, unit_bytes_2) = create_packed_bytes(entity, power);
+    let (player_bytes_2, unit_bytes_1, unit_bytes_2) = create_packed_bytes(entity);
     fields
         .set_u32(idx::UNIT_BYTES_1, unit_bytes_1)
         .set_u32(idx::UNIT_BYTES_2, unit_bytes_2)

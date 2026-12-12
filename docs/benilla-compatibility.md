@@ -124,5 +124,6 @@ A VALUES block carries exactly the fields its builder sets, zero or not. A build
 services that remain absent. A Refusal or an empty reply does not establish a working gameplay
 feature.
 
-`module/src/native/taxi.rs` flies taxi chains. It joins the legs of an express request at vmangos's
-default points, because LyraCore does not import `taxi_path_transitions`.
+`module/src/native/taxi.rs` flies taxi chains. It joins the legs of an express request at the
+points that vmangos's `taxi_path_transitions` names, and at the vmangos default points where a pair
+of legs has no row.

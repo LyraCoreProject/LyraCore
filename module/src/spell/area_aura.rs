@@ -217,18 +217,38 @@ fn keep_in_step(ctx: &ReducerContext, source: &Aura) {
         .into_iter()
         .partition(|copy| keeps_copy(ctx, &area, copy.target_guid));
     crate::spell::shed_auras(ctx, leaving);
-    let holders: std::collections::BTreeSet<u64> =
-        kept.iter().map(|copy| copy.target_guid).collect();
+    let holders: std::collections::BTreeMap<u64, u32> = kept
+        .iter()
+        .map(|copy| (copy.target_guid, copy.spell_id))
+        .collect();
     for mut copy in kept {
         if copy.expires_at != source.expires_at {
             copy.expires_at = source.expires_at;
             copy.update(ctx);
         }
     }
+    // vmangos passes over a unit only when it holds the rank its level takes now, so a member
+    // who levels past its copy's rank gets the higher one.
     for unit in gains(ctx, &area) {
-        if !holders.contains(&unit.guid) {
+        let rank_held = holders.get(&unit.guid).is_some_and(|&held| {
+            rank_for(ctx, &spell, reach, &unit).is_none_or(|rank| rank.spell_id == held)
+        });
+        if !rank_held {
             give_copy(ctx, source, &spell, reach, &unit);
         }
+    }
+}
+
+/// The rank of `spell` a unit takes: vmangos `SelectAuraRankForLevel` for a party Aura.
+fn rank_for(
+    ctx: &ReducerContext,
+    spell: &Spell,
+    reach: Reach,
+    unit: &WorldEntity,
+) -> Option<Spell> {
+    match reach {
+        Reach::Party => rank_for_level(ctx, spell, unit.level),
+        Reach::Pet => Some(spell.clone()),
     }
 }
 
@@ -279,6 +299,16 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
         });
     let mut units: Vec<WorldEntity> = match area.reach {
         Reach::Pet => owner.into_iter().collect(),
+        Reach::Party if !owner_is_player => {
+            let mut units = same_faction_units(ctx, area);
+            let extra: Vec<WorldEntity> = owner
+                .into_iter()
+                .chain(crate::creatures::pet_of(ctx, caster.guid))
+                .filter(|unit| units.iter().all(|held| held.guid != unit.guid))
+                .collect();
+            units.extend(extra);
+            units
+        }
         Reach::Party => match owner_is_player
             .then(|| party_members(ctx, owner_guid))
             .flatten()
@@ -299,6 +329,31 @@ fn gains(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
     };
     units.retain(|unit| !unit.dead && area.within(ctx, unit));
     units
+}
+
+/// vmangos `AREA_AURA_CREATURE_GROUP` for a creature without a creature group (the Module has
+/// none): `AnySameFactionUnitInObjectRangeCheck`, the units of the caster's faction template.
+fn same_faction_units(ctx: &ReducerContext, area: &Area) -> Vec<WorldEntity> {
+    let caster = &area.caster;
+    crate::helpers::area_candidates(
+        ctx,
+        caster.map_id,
+        caster.instance_id,
+        area.caster_at.x,
+        area.caster_at.y,
+        area.radius_yd,
+    )
+    .into_iter()
+    .filter(|unit| unit.guid != caster.guid && unit.faction_template == caster.faction_template)
+    .collect()
+}
+
+/// vmangos `AREA_AURA_CREATURE_GROUP`: a party area Aura whose caster no Character owns.
+fn reaches_creature_group(ctx: &ReducerContext, caster: &WorldEntity) -> bool {
+    Some(caster.owner_guid)
+        .filter(|&guid| guid != 0)
+        .and_then(|guid| ctx.db.game_world_entity().guid().find(guid))
+        .map_or(!caster.is_player(), |owner| !owner.is_player())
 }
 
 /// The grouped Character's Subgroup on this Shard.
@@ -324,7 +379,8 @@ fn member_gains(ctx: &ReducerContext, area: &Area, owner_guid: u64, member: &Wor
         && (caster_flagged || !crate::pvp::is_flagged(member))
 }
 
-/// vmangos checks a copy only for range, friendliness and Subgroup, not for Duels or PvP flags.
+/// vmangos checks a copy only for range, friendliness and Subgroup, not for Duels or PvP flags, and
+/// a creature's copy for no Subgroup.
 fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
     let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return false;
@@ -337,7 +393,7 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
         || target.owner_guid == caster.guid;
     match area.reach {
         Reach::Pet => caster.owner_guid != 0 && target.guid == caster.owner_guid,
-        Reach::Party if owner_or_pet => true,
+        Reach::Party if owner_or_pet || reaches_creature_group(ctx, caster) => true,
         Reach::Party => {
             let caster_subgroup = character_of(ctx, caster).and_then(|guid| subgroup_of(ctx, guid));
             caster_subgroup.is_some()
@@ -348,11 +404,7 @@ fn keeps_copy(ctx: &ReducerContext, area: &Area, target_guid: u64) -> bool {
 }
 
 fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, unit: &WorldEntity) {
-    let rank = match reach {
-        Reach::Party => rank_for_level(ctx, spell, unit.level),
-        Reach::Pet => Some(spell.clone()),
-    };
-    let Some(rank) = rank else {
+    let Some(rank) = rank_for(ctx, spell, reach, unit) else {
         return;
     };
     if rank.attributes_ex_3 & SPELL_ATTR_EX3_ONLY_ON_PLAYER != 0 && !unit.is_player() {
@@ -361,21 +413,16 @@ fn give_copy(ctx: &ReducerContext, source: &Aura, spell: &Spell, reach: Reach, u
     let index = effect_index(source.effect_id);
     let held = family_on(ctx, unit.guid, &rank, index);
     let incoming = strength(ctx, &rank);
-    if held
-        .iter()
-        .any(|(aura, strength)| aura.caster_guid == unit.guid || *strength >= incoming)
-    {
+    // vmangos `RemoveNoStackAurasDueToAuraHolder` keeps a rank at least as high, the unit's own
+    // included, and removes a lower one, the unit's own too.
+    if held.iter().any(|(_, strength)| *strength >= incoming) {
         return;
     }
     let id = lyracore_package_delta::packed_spell_effect_id(rank.spell_id, index);
     let Some(effect) = ctx.db.game_spell_effect().id().find(id) else {
         return;
     };
-    let weaker = held
-        .into_iter()
-        .map(|(aura, _)| aura)
-        .filter(|aura| is_copy(ctx, aura.id))
-        .collect();
+    let weaker = held.into_iter().map(|(aura, _)| aura).collect();
     crate::spell::shed_auras(ctx, weaker);
     // vmangos recalculates a lower rank's base points; a totem's own Aura holds none to pass on.
     let points = if rank.spell_id == spell.spell_id && !holds_inert(ctx, spell, source.caster_guid)

@@ -6,7 +6,7 @@ requests = ["0x020A", "0x020B", "0x00FE", "0x00FF", "0x0100", "0x02BF"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["account_preferences"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -33,7 +33,13 @@ symbol = "LegacyCharacter"
 evidence = "vmangos WorldSession::LoadTutorialsData reads `character_tutorial`; the migrator reads no table of it."
 
 [[known_gaps]]
-description = "A split Realm keeps the tutorial words on each World Shard, not on the Realm Shard that owns the Account. A hint dismissed on one World Shard shows again on another until its client dismisses it there. The one-time repair after a publish marks every hint seen on each World Shard separately, so each Shard needs the repair."
+description = "A Character Migration does not carry saved account data: the migrator does not read `account_data` or `character_account_data`, so a migrated client keeps only its local settings."
+path = "migrator/src/read.rs"
+symbol = "LegacyCharacter"
+evidence = "vmangos WorldSession::LoadGlobalAccountData and LoadAccountData read `account_data` and `character_account_data`; the migrator reads neither."
+
+[[known_gaps]]
+description = "A split Realm keeps the tutorial words and the global account data on each World Shard, not on the Realm Shard that owns the Account. A hint dismissed or a global macro saved on one World Shard is missing on another until its client sends it there. The one-time repair after a publish marks every hint seen on each World Shard separately, so each Shard needs the repair."
 path = "module/src/tutorial.rs"
 symbol = "AccountTutorial"
 evidence = "Design: game_account_tutorial is a World Shard table keyed by the Realm's Account id; nothing replicates it over IDC."

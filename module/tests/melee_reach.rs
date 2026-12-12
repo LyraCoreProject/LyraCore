@@ -65,6 +65,7 @@ impl Swing {
                 ("display_id", &display_id),
                 ("combat_reach", &combat_reach),
                 ("display_scale", &scale),
+                ("bounding_radius", &0.389),
             ],
         );
     }

@@ -21,8 +21,8 @@ use crate::spell::{
     apply_effect, aura_apply, break_channel, break_stealth, cost_gate_blocks, cost_refusal_reason,
     effect_amount, faction_target_violation, ground_area, is_stealthed, level_gate_blocks,
     recipe_reagents, select_targets, CastGateRefusal, CastHandle, CastRefusalKind,
-    CastRefusalReason, CastStart, FormRefusal, ItemGrantOutcome, SpellCastEventKind, A_FLAG,
-    A_MOUNTED, CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_INCAP_OPENER,
+    CastRefusalReason, CastStart, FormRefusal, ItemGrantOutcome, Selection, SpellCastEventKind,
+    A_FLAG, A_MOUNTED, CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_INCAP_OPENER,
     CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER, CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE,
     CAST_FLAG_REQ_STEALTH, CAST_FLAG_STEALTH_SAFE, CAST_FLAG_WEAPON_PROCS, E_BLINK, E_CREATE_ITEM,
     E_DAMAGE, E_DISTRACT, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_FINISHER_DAMAGE, E_INTERRUPT,
@@ -245,6 +245,13 @@ fn resolve_in_pass(
     // Break stealth before effects so recasting Stealth can reapply its aura.
     if untriggered && hdr.cast_flags & CAST_FLAG_STEALTH_SAFE == 0 {
         break_stealth(ctx, caster_guid);
+    }
+    // A cast with a cast time ended them at its start.
+    if phase == CastPhase::Start {
+        crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
+    }
+    if untriggered {
+        crate::spell::control::break_auras_on_cast_completion(ctx, caster_guid, hdr);
     }
 
     run_spell_effects(
@@ -897,6 +904,8 @@ struct CastTargets<'a> {
     // map once, then applies its effects.
     selected: std::collections::HashMap<u8, Vec<u64>>,
     paid_cost: u32,
+    /// Neither triggered nor from an item: vmangos `Spell::CheckTarget` picks units by rank.
+    by_level: bool,
 }
 
 impl<'a> CastTargets<'a> {
@@ -928,6 +937,7 @@ impl<'a> CastTargets<'a> {
             capped: CappedPicks::default(),
             selected: std::collections::HashMap::new(),
             paid_cost: 0,
+            by_level: !origin.is_triggered() && request.cast_item.is_none(),
         }
     }
 
@@ -939,7 +949,10 @@ impl<'a> CastTargets<'a> {
         dest: Option<(f32, f32, f32)>,
     ) -> Vec<u64> {
         let (ctx, caster_guid, spell) = (self.ctx, self.caster_guid, self.spell);
-        let from_trap = matches!(self.origin, CastOrigin::Trap);
+        let selection = Selection {
+            sight_from_dest: matches!(self.origin, CastOrigin::Trap),
+            by_level: self.by_level,
+        };
         let hits = select_targets(
             ctx,
             caster_guid,
@@ -947,7 +960,7 @@ impl<'a> CastTargets<'a> {
             e,
             dest,
             &spell.header,
-            from_trap,
+            selection,
         );
         let Some(cap) = affected_target_cap(spell.header.max_affected_targets, e) else {
             return hits;
@@ -1229,6 +1242,9 @@ fn run_spell_effects(
                 let Some((roll, immune)) = targets.admit(e, t) else {
                     continue;
                 };
+                if hdr.speed_yps > 0.0 {
+                    crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, t);
+                }
                 targets.answer(t);
                 if roll.refuses_spell() {
                     continue;
@@ -1272,6 +1288,9 @@ fn run_spell_effects(
                 };
                 if alive && !is_alive(ctx, t) {
                     slain.insert(t);
+                }
+                if hit.dealt > 0 || hit.absorbed > 0 || hit.blocked > 0 || hit.resisted > 0 {
+                    crate::spell::control::break_auras_on_hostile_action(ctx, caster_guid, t);
                 }
                 match hit.item {
                     ItemGrantOutcome::None => {}
@@ -1746,7 +1765,8 @@ pub(crate) fn cast_from_trap(ctx: &ReducerContext, request: &CastRequest) -> Res
     cast_triggered_with_origin(ctx, request, &spell, CastOrigin::Trap).map_err(String::from)
 }
 
-/// A creature's addon Aura: its Triggered Cast on itself, shown by the Aura update alone.
+/// A unit's Triggered Cast on itself that the Aura update alone shows, such as a creature's addon
+/// Aura or Honorless Target.
 pub(crate) fn cast_unseen_on_self(
     ctx: &ReducerContext,
     unit_guid: u64,
@@ -2779,21 +2799,27 @@ fn check_target_faction(
     if target_guid == caster.guid {
         return Ok(());
     }
-    // Inert DBC markers can name ally targets even when the spell is hostile.
-    let hits_enemy = effects
-        .iter()
-        .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && names_enemy(e.target));
-    let hits_ally = effects
-        .iter()
-        .any(|e| e.kind != A_FLAG && e.kind != E_DUEL && helps_units(e.target));
+    // Inert DBC markers can name ally targets even when the spell is hostile. A spell of flag
+    // Auras alone, such as Unending Breath, names its targets with them, as vmangos reads every
+    // effect's target.
+    let only_flags = effects.iter().all(|e| e.kind == A_FLAG);
+    let counts = |e: &&SpellEffect| e.kind != E_DUEL && (only_flags || e.kind != A_FLAG);
+    let hits_enemy = effects.iter().filter(counts).any(|e| names_enemy(e.target));
+    let hits_ally = effects.iter().filter(counts).any(|e| helps_units(e.target));
     if !(hits_enemy || hits_ally) {
         return Ok(());
     }
     let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
         return Ok(());
     };
+    // vmangos `Unit::IsTargetableBy`: a caster no Character controls cannot single out a unit in
+    // feign death for a harmful spell.
+    let feigning = hits_enemy
+        && !crate::spell::control::controlled_by_a_character(ctx, caster.guid)
+        && crate::spell::control::feigns_death(ctx, target_guid);
     let friendly = !crate::combat::may_harm(ctx, caster, &target)
-        || (hits_enemy && !crate::combat::flags_allow_harm(ctx, caster, &target));
+        || (hits_enemy && !crate::combat::flags_allow_harm(ctx, caster, &target))
+        || feigning;
     let hostile = !crate::combat::may_help(ctx, caster, &target);
     match faction_target_violation(hits_enemy, hits_ally, friendly, hostile) {
         Some(class) => Err(CastGateRefusal::other(
@@ -3527,6 +3553,7 @@ pub(crate) fn begin_loaded_cast(
         completion_ms,
         crate::time::now(ctx),
     ));
+    crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);
     start_global_cooldown(ctx, caster_guid, hdr, request.clock(ctx));
     crate::SpellCastEvent::insert(
         ctx,

@@ -6,15 +6,15 @@ requests = ["0x01CA", "0x032A"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["bug_reports"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
-path = "src/game/Handlers/MiscHandler.cpp"
-symbol = "WorldSession::HandleBugOpcode"
+path = "src/game/Handlers/GMTicketHandler.cpp"
+symbol = "WorldSession::HandleGMSurveySubmitOpcode"
 
 [real_client]
 status = "unverified"

@@ -159,9 +159,15 @@ effect_kinds! {
     E_PLACE_TRAP => PlaceTrap = 0x36,
     // Spell.dbc effect 103: p0 is the faction whose standing the points change on a Character.
     E_REPUTATION => Reputation = 0x37,
+    // Spell.dbc effect 5 with TARGET_LOCATION_DATABASE (17) as target B: the target goes to the
+    // spell's `game_spell_target_position` row.
+    E_TELEPORT_UNITS => TeleportUnits = 0x38,
 }
 
 pub const KIND_AURA_BIT: u8 = 0x80;
+/// `p1` of an `A_PERIODIC_HEAL` or `A_PERIODIC_ENERGIZE` row whose tick restores this many percent
+/// of the unit's maximum health or mana: Spell.dbc aura 20 or 21, vmangos `SPELL_AURA_OBS_MOD_*`.
+pub const PERIODIC_PERCENT_OF_MAX: i32 = 1;
 // Spell.dbc `attributes` bits are SPELL_ATTR_*; LyraCore `cast_flags` bits are CAST_FLAG_*.
 pub const SPELL_ATTR_PASSIVE: u32 = 0x40;
 pub const SPELL_ATTR_USES_RANGED_SLOT: u32 = 0x02;
@@ -289,6 +295,8 @@ pub const SPEED_MOVE_NOT_STACK: u8 = 6;
 // SPEED_SWING is melee haste, aura 138. Ranged haste is aura 140 and 141; aura 9 is both.
 pub const SPEED_RANGED_SWING: u8 = 7;
 pub const SPEED_EVERY_SWING: u8 = 8;
+// Aura 141: ranged haste only while the ranged weapon takes ammo.
+pub const SPEED_AMMO_SWING: u8 = 9;
 pub const STAT_STR: u8 = 0;
 pub const STAT_AGI: u8 = 1;
 pub const STAT_STA: u8 = 2;
@@ -329,6 +337,9 @@ pub const CAST_FLAG_DISCOUNT_POWER_ON_MISS: u32 = 0x0080_0000;
 pub const CAST_FLAG_PET_AREA_AURA: u32 = 0x0100_0000;
 // vmangos PaladinJudgementOfCommandDamageScript; docs/schema.md#seal-judgements.
 pub const CAST_FLAG_JUDGEMENT_OF_COMMAND: u32 = 0x0200_0000;
+// vmangos Spells::IsPositiveTarget is false for the first effect's targets: its completion ends the
+// caster's AURA_INTERRUPT_ATTACKING_CANCELS Auras.
+pub const CAST_FLAG_AIMS_AT_ENEMIES: u32 = 0x0400_0000;
 
 #[cfg(test)]
 mod tests {
@@ -369,6 +380,7 @@ mod tests {
         assert_eq!(E_QUEST_COMPLETE, 0x35);
         assert_eq!(E_PLACE_TRAP, 0x36);
         assert_eq!(E_REPUTATION, 0x37);
+        assert_eq!(E_TELEPORT_UNITS, 0x38);
         assert_eq!(A_PERIODIC_DAMAGE, 0x90);
         assert_eq!(A_PERIODIC_HEAL, 0x91);
         assert_eq!(A_PERIODIC_SELF_TRIGGER, 0x94);

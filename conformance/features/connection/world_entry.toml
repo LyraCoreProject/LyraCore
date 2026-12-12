@@ -6,7 +6,7 @@ requests = ["0x01ED", "0x003D", "0x004A", "0x004B", "0x004E"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["world_entry"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,9 @@ symbol = "WorldSession::HandlePlayerLoginOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A Character frozen by Aura 9454 can start logout. vmangos refuses the request with reason 2."
+path = "module/src/native/logout.rs"
+symbol = "request"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:284-306 HandleLogoutRequestOpcode."

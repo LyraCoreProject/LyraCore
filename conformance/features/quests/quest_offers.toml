@@ -33,6 +33,7 @@ tests = [
     { path = "importer/src/world_import_quests_tests.rs", function = "acceptance_rows_keep_auto_complete_start_spells_and_breadcrumbs_to_imported_quests", rung = "unit" },
     { path = "module/tests/conformance/quest_turn_in.rs", function = "an_untaken_repeatable_auto_complete_quest_is_turned_in_again_and_again", rung = "durable_module" },
     { path = "importer/src/world_import_quests_tests.rs", function = "a_disabled_quest_is_not_imported", rung = "unit" },
+    { path = "module/tests/conformance/quest_turn_in.rs", function = "the_living_neither_see_nor_talk_to_a_ghost_giver_and_hello_ends_feign_death", rung = "durable_module" },
 ]
 
 [vmangos]
@@ -60,21 +61,3 @@ description = "Item 6075 and item 6497 start a disabled quest (1288 and 1). The 
 path = "importer/src/world_import.rs"
 symbol = "build_quests"
 evidence = "vmangos d9173eca QuestHandler.cpp HandleQuestgiverQueryQuestOpcode shows any quest template, and Player::CanTakeQuest refuses an inactive one. Counted against the pinned World Source at patch 10, because local imports are paused."
-
-[[known_gaps]]
-description = "The living see a creature the Reference Server hides from them. 2 placed quest givers hold the creature ghost Aura 9036: Franclorn Forgewright (8888) and Gaeriyan (9299). Only spirit healers are hidden."
-path = "module/src/aoi.rs"
-symbol = "sees_entity"
-evidence = "vmangos d9173eca Unit::IsInvisibleForAlive and Unit::IsVisibleForOrDetect. Counted against the pinned World Source at patch 10, because local imports are paused."
-
-[[known_gaps]]
-description = "The living can talk to a creature that holds the creature ghost Aura 9036, as with the 2 placed quest givers Franclorn Forgewright (8888) and Gaeriyan (9299). The Reference Server refuses every NPC service of such a creature to the living."
-path = "module/src/npc_interaction.rs"
-symbol = "serving_npc"
-evidence = "vmangos d9173eca Player.cpp:2494, Player::CanInteractWithNPC refuses a living Character a creature that is IsInvisibleForAlive. Counted against the pinned World Source at patch 10, because local imports are paused."
-
-[[known_gaps]]
-description = "A quest giver hello removes only a Feign Death Aura that carries AURA_INTERRUPT_INTERACTING_CANCELS. 5 of the 6 spells with SPELL_AURA_FEIGN_DEATH in the World Source carry it; Play Dead (19822) does not and stays. vmangos HandleQuestgiverHelloOpcode removes every Feign Death Aura."
-path = "module/src/native/quest.rs"
-symbol = "receive"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/QuestHandler.cpp#L88-L90"

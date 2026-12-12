@@ -6,6 +6,7 @@ pub mod update_mask;
 pub mod update_object;
 pub mod values_mask;
 
+mod account_data;
 pub mod auction;
 pub mod battleground;
 pub mod breath;
@@ -52,6 +53,7 @@ pub use social::{
     build_who_response_counted, FriendOnline, FriendView, WhoPlayerView, WHO_LISTED,
 };
 
+pub use account_data::*;
 pub use auction::*;
 pub use battleground::*;
 pub use breath::*;

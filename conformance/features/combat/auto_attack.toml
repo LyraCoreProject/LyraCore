@@ -24,6 +24,7 @@ tests = [
     { path = "module/tests/melee_reach.rs", function = "a_walking_creature_gets_no_leeway", rung = "durable_module" },
     { path = "module/src/combat/reach.rs", function = "a_stored_leg_moves_its_creature_and_a_walking_one_walks_it", rung = "unit" },
     { path = "module/tests/swing_clock.rs", function = "resending_the_attack_request_keeps_the_swing_clock", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "the_attack_request_answers_as_vmangos_handle_attack_swing_does", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "stopping_and_starting_the_attack_keeps_the_swing_clock", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "switching_to_another_target_keeps_the_main_hand_swing_clock", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "switching_between_two_targets_every_step_keeps_the_main_hand_swing_clock", rung = "durable_module" },
@@ -81,14 +82,43 @@ symbol = "attack_table_for"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/SpellCaster.cpp"
 
 [[known_gaps]]
-description = "CMSG_ATTACKSWING at the victim a Character already attacks answers SMSG_ATTACKSTART to that Character. vmangos Unit::Attack returns false for the current victim and HandleAttackSwingOpcode then sends nothing. Check whether the stock client needs the reply before removing it."
-path = "module/src/native/combat.rs"
-symbol = "attack"
-evidence = "Source reading at vmangos development: Unit.cpp Unit::Attack returns false when m_attacking is the victim and the melee state is already set; CombatHandler.cpp HandleAttackSwingOpcode sends SMSG_ATTACKSTOP only when Attack fails with no victim. LyraCore: native::combat::attack emits SMSG_ATTACKSTART to the source for AttackStart::AlreadyArmed."
-needs_real_client = true
-
-[[known_gaps]]
 description = "A Disarm that lands on a Character in Travel Form or Aquatic Form restarts its main hand, and the last one to end restarts each hand that holds a weapon. vmangos skips both in every Form whose SpellShapeshiftForm.dbc flags carry SHAPESHIFT_FLAG_DONT_USE_WEAPON 0x10. LyraCore skips only the Forms with natural attacks: Cat, Bear and Dire Bear. Of the 13 Forms LyraCore declares, 5 carry the flag and 2, Travel and Aquatic, are not skipped; 22 spells carry a Disarm Aura at build 5875 or below."
 path = "module/src/combat/engage.rs"
 symbol = "disarm_changed"
 evidence = "Source reading at d9173eca: SpellAuras.cpp Aura::HandleAuraModDisarm restarts only when !IsNoWeaponShapeShift(), and Unit.cpp Unit::IsNoWeaponShapeShift reads flags1 & SHAPESHIFT_FLAG_DONT_USE_WEAPON. Flags from the 1.12 SpellShapeshiftForm.dbc: Cat 0x70, Bear, Dire Bear, Travel and Aquatic 0x50. game_form keeps no such flag; disarm_changed tests CombatProfile::is_natural. Disarm count from spell_template, highest build at or below 5875, in the pinned vmangos World Source."
+
+[[known_gaps]]
+description = "Spell effect 22 (SPELL_EFFECT_PARRY) has no Module kind and nothing reads the Parry spell, so a Character parries before it learns Parry. vmangos lets a Character parry only after the effect runs."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:82 maps it to Spell::EffectParry (:5280), which calls Player::SetCanParry(true). LyraCore: module/src/combat/attack_table.rs folds PARRY_BP for every Character."
+
+[[known_gaps]]
+description = "Aura type 51 (SPELL_AURA_MOD_BLOCK_PERCENT) imports as A_INERT, so Shield Block and Holy Shield do not raise the block chance."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:116 maps it to Aura::HandleAuraModBlockPercent (:5000), which calls Player::UpdateBlockPercentage."
+
+[[known_gaps]]
+description = "Aura type 127 (SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS) imports as A_INERT, so Hunter's Mark gives ranged attackers no attack power against its target."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:192 (Aura::HandleNoImmediateEffect); src/game/Objects/SpellCaster.cpp SpellCaster::MeleeDamageBonusDone reads it."
+
+[[known_gaps]]
+description = "Starting a melee attack against a valid target dismounts a mounted Character and starts the attack. vmangos leaves the Character mounted and refuses the attack."
+path = "module/src/combat/engage.rs"
+symbol = "start_attack"
+evidence = "Source comparison at LyraCore 867dc2487, start_attack calls mount::dismount after the target checks. vmangos d9173eca CombatHandler.cpp:32-62 calls Unit.cpp:4473-4488, which returns false for a mounted player."
+
+[[known_gaps]]
+description = "A valid sheath request leaves channels and Auras that should end on sheathing active, including when the Character requests the same sheath state again."
+path = "module/src/world.rs"
+symbol = "apply_set_sheathed"
+evidence = "LyraCore 867dc2487 world.rs:1100-1115 only updates unit_bytes_2. vmangos d9173eca CombatHandler.cpp:80-88 interrupts channels and removes Auras with AURA_INTERRUPT_SHEATHING_CANCELS before SetSheath."
+
+[[known_gaps]]
+description = "An attack request naming a GameObject GUID gets SMSG_ATTACKSTOP with no victim. vmangos ignores a non-unit GUID."
+path = "module/src/native/combat.rs"
+symbol = "attack"
+evidence = "LyraCore 867dc2487 native/world.rs:621 passes the GUID to attack. combat/engage.rs:920-927 reports a missing unit and attack_rollback sends a stop. vmangos d9173eca CombatHandler.cpp:32-43 checks IsUnit before lookup."

@@ -1,10 +1,26 @@
-//! What the client keeps for its Account and Character between logins: dismissed tutorial hints,
-//! the extra action bars it shows, and the ammunition it chose.
+//! What the client keeps for its Account and Character between logins: its saved account data,
+//! dismissed tutorial hints, the extra action bars it shows, and the ammunition it chose.
+
+use std::cell::Cell;
 
 use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
 use spacetimedb::ReducerContext;
 
 use super::Rollback;
+
+thread_local! {
+    /// An ammunition choice waiting for the sheet update it causes: vmangos sends PLAYER_AMMO_ID
+    /// and the ranged damage it changes in one update.
+    static SHEET_AMMO: Cell<Option<(u64, u32)>> = const { Cell::new(None) };
+}
+
+pub(super) fn take_sheet_ammo(guid: u64) -> Option<u32> {
+    let (owner, ammo) = SHEET_AMMO.get()?;
+    (owner == guid).then(|| {
+        SHEET_AMMO.set(None);
+        ammo
+    })
+}
 
 /// The opcodes `receive` answers.
 pub(super) fn handles(opcode: u32) -> bool {
@@ -15,6 +31,8 @@ pub(super) fn handles(opcode: u32) -> bool {
             | codec::CMSG_TUTORIAL_RESET_OPCODE
             | codec::CMSG_SET_ACTIONBAR_TOGGLES_OPCODE
             | codec::CMSG_SET_AMMO_OPCODE
+            | codec::CMSG_REQUEST_ACCOUNT_DATA_OPCODE
+            | codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE
     )
 }
 
@@ -46,17 +64,23 @@ pub(super) fn receive(
                 return Err("invalid action bar toggles".into());
             };
             super::available_character(ctx, guid)?;
-            crate::client_state::set_action_bars(ctx, guid, *action_bars);
+            if crate::client_state::action_bars(ctx, guid) != *action_bars {
+                crate::client_state::set_action_bars(ctx, guid, *action_bars);
+                super::logout::show_player_field_bytes(ctx, guid);
+            }
         }
         codec::CMSG_SET_AMMO_OPCODE => {
             let item = u32::from_le_bytes(body.try_into().map_err(|_| "invalid ammo choice")?);
             let user = super::available_entity(ctx, guid)?;
-            match crate::client_state::choose_ammo(ctx, &user, item) {
-                Ok(true) => {
+            SHEET_AMMO.set(Some((guid, item)));
+            let choice = crate::client_state::choose_ammo(ctx, &user, item);
+            let unsent = take_sheet_ammo(guid).is_some();
+            match choice {
+                Ok(true) if unsent => {
                     let (opcode, body) = codec::build_player_ammo_id_values(guid, item);
                     super::send_raw_to_character(ctx, guid, opcode, body);
                 }
-                Ok(false) => {}
+                Ok(_) => {}
                 Err(refusal) => {
                     return Err(Rollback::reply(
                         ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(Box::new(
@@ -65,6 +89,26 @@ pub(super) fn receive(
                         refusal.as_tag(),
                     ));
                 }
+            }
+        }
+        codec::CMSG_REQUEST_ACCOUNT_DATA_OPCODE => {
+            let data_type = u32::from_le_bytes(
+                body.try_into()
+                    .map_err(|_| "invalid account data request")?,
+            );
+            let data = u8::try_from(data_type)
+                .ok()
+                .map_or_else(Vec::new, |data_type| {
+                    crate::account_data::read(ctx, guid, data_type)
+                });
+            if let Some((opcode, body)) = codec::build_account_data(data_type, &data) {
+                super::send_raw_to_character(ctx, guid, opcode, body);
+            }
+        }
+        codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE => {
+            // vmangos drops a section it cannot read and keeps the World Session.
+            if let Some((data_type, data)) = codec::parse_update_account_data(body) {
+                crate::account_data::save(ctx, guid, data_type, data);
             }
         }
         _ => return Err("invalid preference opcode".into()),

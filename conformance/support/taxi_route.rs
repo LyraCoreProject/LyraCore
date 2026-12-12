@@ -339,3 +339,18 @@ fn route_fixture_matches_every_recorded_route_point_and_mount() -> anyhow::Resul
     );
     Ok(())
 }
+
+/// What the reconnect shows of the Character itself: its level 1 stats and the food and
+/// Hearthstone in its backpack.
+pub const RECONNECT_CHARACTER: &[&str] = &[
+    "DELETE FROM game_level_stats WHERE race_class_level = 65793",
+    "INSERT INTO game_level_stats (race_class_level,race,class,level,strength,agility,stamina,intellect,spirit) VALUES (65793,1,1,1,23,20,22,20,20)",
+    "DELETE FROM game_class_level_stats WHERE class_level = 257",
+    "INSERT INTO game_class_level_stats (class_level,class,level,base_health,base_mana) VALUES (257,1,1,20,0)",
+    "DELETE FROM game_item_template WHERE entry = 117",
+    "INSERT INTO game_item_template (entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms,stat_strength,stat_agility,stat_stamina,stat_intellect,stat_spirit,stat_crit,stat_hit,stat_armor,block_value,restores_power,spellid_1,spelltrigger_1,spellid_2,spelltrigger_2,container_slots,sheath,bonding,holy_res,fire_res,nature_res,frost_res,shadow_res,arcane_res,spellid_3,spelltrigger_3,spellid_4,spelltrigger_4,spellid_5,spelltrigger_5,required_skill,required_skill_rank,required_reputation_faction,required_reputation_rank,max_count,item_flags,page_text,start_quest,bag_family,buy_count,food_type,allowed_class,allowed_race,random_property,spellppmrate_1,spellppmrate_2,spellppmrate_3,spellppmrate_4,spellppmrate_5) VALUES (117,0,0,'Fixture item 117',2473,1,0,5,1,0,25,1,20,0.0,0.0,0,0,0,0,0,0,0,0,0,0,false,433,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,1,1503,255,0,0.0,0.0,0.0,0.0,0.0)",
+    "DELETE FROM game_item_template WHERE entry = 6948",
+    "INSERT INTO game_item_template (entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms,stat_strength,stat_agility,stat_stamina,stat_intellect,stat_spirit,stat_crit,stat_hit,stat_armor,block_value,restores_power,spellid_1,spelltrigger_1,spellid_2,spelltrigger_2,container_slots,sheath,bonding,holy_res,fire_res,nature_res,frost_res,shadow_res,arcane_res,spellid_3,spelltrigger_3,spellid_4,spelltrigger_4,spellid_5,spelltrigger_5,required_skill,required_skill_rank,required_reputation_faction,required_reputation_rank,max_count,item_flags,page_text,start_quest,bag_family,buy_count,food_type,allowed_class,allowed_race,random_property,spellppmrate_1,spellppmrate_2,spellppmrate_3,spellppmrate_4,spellppmrate_5) VALUES (6948,15,0,'Fixture item 6948',6418,1,0,1,0,0,0,0,1,0.0,0.0,0,0,0,0,0,0,0,0,0,0,false,8690,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,64,0,0,0,1,0,1503,255,0,0.0,0.0,0.0,0.0,0.0)",
+    "INSERT INTO game_start_item (id,race_class,item_entry,count) VALUES (25705,257,117,4)",
+    "INSERT INTO game_start_item (id,race_class,item_entry,count) VALUES (25706,257,6948,1)",
+];

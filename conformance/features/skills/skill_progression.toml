@@ -1,0 +1,26 @@
+schema_version = 1
+id = "skill_progression"
+system = "skills"
+scope = "A Character can increase skills through combat, crafting, gathering and fishing within the active skill cap."
+requests = []
+replies = ["0x00A9"]
+dependencies = []
+required_rungs = ["tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = []
+tests = []
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/game/Objects/Player.cpp"
+symbol = "Player::UpdateCombatSkills"
+
+[real_client]
+status = "unverified"
+
+[[known_gaps]]
+description = "Weapon and defense practice use the same base chance curve. vmangos scales defense gains by opponent level and changes the weapon formula at 90% of the level cap, with an extra reduction for the last three points."
+path = "module/src/skill.rs"
+symbol = "combat_skillup_chance_bp"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::UpdateCombatSkills. gain_defense_skill receives no attacker level."

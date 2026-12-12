@@ -228,6 +228,7 @@ pub(crate) struct CharacterMigration {
     pub(crate) position: SatsOption<MigratedPosition>,
     pub(crate) home: MigratedPosition,
     pub(crate) played_total_secs: u32,
+    pub(crate) played_level_secs: u32,
     pub(crate) rested_xp: u32,
     pub(crate) logout_resting: bool,
     pub(crate) last_logout_secs: u64,
@@ -639,6 +640,7 @@ fn migrated_character(
             ..position_of(home)
         },
         played_total_secs: character.played_total_secs,
+        played_level_secs: character.played_level_secs,
         rested_xp: character.rest_bonus.max(0.0) as u32,
         logout_resting: character.logout_resting,
         last_logout_secs: character.logout_secs,
@@ -1399,6 +1401,7 @@ mod tests {
             on_transport: false,
             online: false,
             played_total_secs: 60,
+            played_level_secs: 20,
             logout_secs: 1_700_000_000,
             logout_resting: false,
             locked_for_transfer: false,

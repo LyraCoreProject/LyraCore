@@ -6,10 +6,11 @@ requests = ["0x0268"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["ammunition"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "a_sheet_change_carries_only_the_changed_fields_and_the_ammunition", rung = "unit" },
     { path = "module/tests/ammunition.rs", function = "a_chosen_ammunition_is_kept_sent_to_its_owner_and_cleared_by_zero", rung = "durable_module" },
     { path = "module/tests/ammunition.rs", function = "set_ammo_refuses_what_the_character_does_not_carry_or_cannot_use_as_ammunition", rung = "durable_module" },
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_only_the_chosen_ammunition_and_a_gun_refuses_arrows", rung = "durable_module" },

@@ -6,7 +6,7 @@ requests = ["0x00AB", "0x00AC", "0x01D3"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["item_use"]
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/item_loot.rs", function = "opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam", rung = "durable_module" },
@@ -116,8 +116,50 @@ path = "module/src/operator_content/items.rs"
 symbol = "item_fields"
 evidence = "operator_content/items.rs keeps the spellcharges, required_spell and required_honor_rank columns and a create sets them to zero; the Package Delta item schema in crates/lyracore-package-delta/src/schema.rs has none of them."
 
+[[known_gaps]]
+description = "LyraCore refuses an item above the Character's level as ItemNotUsable, where vmangos sends SMSG_INVENTORY_CHANGE_FAILURE reason 1 with the required level. Seen by reading, not yet run."
+path = "module/src/items/ops.rs"
+symbol = "apply_item_use_on"
+evidence = "item_use step too_low; vmangos d9173eca src/game/Objects/Player.cpp:11533 Player::SendEquipError"
+
+[[known_gaps]]
+description = "Not yet compared field by field with item_use; the implementer measures it with tier 1."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "item_use step drink; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:252 HandleUseItemOpcode; src/game/Spells/Spell.cpp:4492 Spell::SendSpellStart"
+
 [[deliberate_deviations]]
 id = "picked_item_without_loot_stays"
 result = "Picking a locked item that holds no loot (Practice Lock 6712, Lucius's Lockbox 7869, a wrapped Locked Gift 5046) unlocks it and keeps it. The Reference Server opens an empty Loot Window on it and destroys it at the release, with the Item inside a Locked Gift."
 reason = "Spell::EffectOpenLock calls SendLoot for every item target, and DoLootRelease destroys an item whose loot is empty. A player who picks a Locked Gift must not lose the present."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEffects.cpp"
+
+[[known_gaps]]
+description = "A level 1 warrior cannot drink Elixir of Lion's Strength. LyraCore applies spell 2367's level 7 requirement. vmangos accepts the level 1 item and applies the buff."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "gate"
+evidence = "item_use drink, item 2454. Diagnostic run on modified 61d0a64b2 logged item:not_right_now for spell level 7. CasterLevel also checks item casts at 867dc2487. vmangos d9173eca SpellHandler.cpp 36 and Spell.cpp 5492."
+
+[[known_gaps]]
+description = "An invalid spell slot can activate an item's first on-use spell. vmangos refuses an out-of-range, empty or non-use slot with EQUIP_ERR_ITEM_NOT_FOUND."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "Source comparison at 867dc2487, CMSG_USE_ITEM passes no spell index to apply_item_use_on. vmangos d9173eca SpellHandler.cpp 36-66."
+
+[[known_gaps]]
+description = "An item with several on-use spells casts only the first. vmangos triggers the remaining on-use spells too."
+path = "module/src/items/ops.rs"
+symbol = "use_spell_for"
+evidence = "Source comparison at 867dc2487, use_spell_for selects one spell for apply_item_use_on. vmangos d9173eca Player.cpp 7362 CastItemUseSpell."
+
+[[known_gaps]]
+description = "The item_use fixture omits the expendable spell charge on item 2454. A zero-charge template keeps the item, while the Golden Trace consumes one of two."
+path = "conformance/support/inventory_world.rs"
+symbol = "STATEMENTS"
+evidence = "item_use drink, field 16 is -1 and field 14 is 1. Fixture at 867dc2487 omits spellcharges_1. See items/spell_charges.rs cast_item_use and vmangos d9173eca Spell.cpp 4991 TakeCastItem."
+
+[[known_gaps]]
+description = "Imported permanent enchant spells do not apply their enchantment."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "vmangos d9173eca Spell::EffectEnchantItemPerm writes PERM_ENCHANTMENT_SLOT for effect 53. The importer maps 54 to E_ENCHANT_ITEM_TEMPORARY and leaves 53 on the scripted fallback, so the native permanent enchant route does not receive it."

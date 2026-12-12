@@ -73,6 +73,7 @@ use crate::{
     game_map, game_npc_vendor, game_race_info, game_skill_ability, game_skill_availability,
     game_skill_line, game_start_item, game_start_position, game_talent, game_talent_tab,
     game_tavern_area_trigger, game_taxi_node, game_taxi_path, game_taxi_path_node,
+    game_taxi_path_transition,
 };
 use crate::{
     game_creature_ai_broadcast_text, game_creature_ai_summon, game_creature_cast,
@@ -566,6 +567,9 @@ fn whole_dbc_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resu
         "game_taxi_node" => keyed!(db, mode, rows, game_taxi_node.id, |_| true),
         "game_taxi_path" => keyed!(db, mode, rows, game_taxi_path.id, |_| true),
         "game_taxi_path_node" => keyed!(db, mode, rows, game_taxi_path_node.id, |_| true),
+        "game_taxi_path_transition" => {
+            keyed!(db, mode, rows, game_taxi_path_transition.id, |_| true)
+        }
         "game_transport" => keyed!(db, mode, rows, game_transport.entry, |_| true),
         _ => Err(format!(
             "`{table}` is not a table the `{DBC_FAMILY}` Import Family loads"

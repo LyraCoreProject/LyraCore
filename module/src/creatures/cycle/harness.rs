@@ -4826,7 +4826,7 @@ fn a_soothed_crowd_controlled_or_near_death_creature_starts_no_fight() {
 #[test]
 fn every_unit_in_a_covered_fight_is_flagged_in_combat_and_an_aiming_player_is_not() {
     for (scope, flagged) in [
-        (catch_all(), vec![HUNTER, WOLF]),
+        (catch_all(), vec![WOLF, HUNTER]),
         (TickScope::Only(7), Vec::new()),
     ] {
         let mut w = Scenario::new(HALF_WAY)
@@ -4854,8 +4854,8 @@ fn a_creature_that_pulls_is_in_combat_before_the_same_cycle_ends() {
 
     assert_eq!(
         w.flagged(),
-        [HUNTER, WOLF],
-        "a pulling creature is flagged in combat in the same firing"
+        [WOLF, HUNTER],
+        "a pulling creature is flagged in combat in the same firing, before its victim"
     );
 }
 
@@ -4887,7 +4887,7 @@ fn assert_running_legs_to(w: &Scenario, want: &[Point], why: &str) {
 }
 
 #[test]
-fn a_sessile_creature_turns_to_its_victim_and_never_runs_to_it() {
+fn a_sessile_creature_neither_turns_to_its_victim_nor_runs_to_it() {
     let mut w = wolf_fighting(p(0.0, 15.0, 10.0))
         .sessile(WOLF)
         .awake([WOLF]);
@@ -4895,11 +4895,7 @@ fn a_sessile_creature_turns_to_its_victim_and_never_runs_to_it() {
     run_cycle(&mut w, tick);
 
     assert_eq!(w.pulls(), [(WOLF, HUNTER, Pull::Noticed)]);
-    let effects = w.effects();
-    assert!(
-        !effects.is_empty() && effects.iter().all(|effect| effect.facing),
-        "{effects:?}"
-    );
+    assert!(w.effects().is_empty(), "{:?}", w.effects());
 }
 
 #[test]

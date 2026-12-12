@@ -1,3 +1,4 @@
+use crate::creatures::catalogue::game_display_combat_reach;
 use crate::{game_aura, game_creature_template, game_world_entity, CreatureTemplate, WorldEntity};
 use lyracore_shared::faction::{team_for_race, TEAM_HORDE};
 use lyracore_shared::spell::taxonomy::{A_TRANSFORM, P_ENTRY};
@@ -64,6 +65,17 @@ fn transform_template(ctx: &ReducerContext, guid: u64) -> Option<CreatureTemplat
         .map(|(_, _, template)| template)
 }
 
+/// vmangos `Unit::InitPlayerDisplayIds`: the scale of the race's display, such as a tauren's.
+pub(crate) fn native_character_scale(ctx: &ReducerContext, native_display_id: u32) -> f32 {
+    ctx.db
+        .game_display_combat_reach()
+        .display_id()
+        .find(native_display_id)
+        .map(|display| display.display_scale)
+        .filter(|scale| *scale > 0.0)
+        .unwrap_or(1.0)
+}
+
 /// The model and scale of the unit's Form: a creature takes the Alliance model, as vmangos
 /// `GetShapeshiftDisplayInfo` does.
 fn form_display(ctx: &ReducerContext, unit: &WorldEntity) -> Option<(u32, f32)> {
@@ -78,10 +90,10 @@ fn form_display(ctx: &ReducerContext, unit: &WorldEntity) -> Option<(u32, f32)> 
 }
 
 /// The scale a model's scale multiplies: a creature's from its template, None if the template is
-/// gone, and 1 for a Character (a known gap, see the character_visibility ledger entry).
+/// gone, and a Character's native display's.
 fn base_scale(ctx: &ReducerContext, unit: &WorldEntity) -> Option<f32> {
     if unit.is_player() {
-        return Some(1.0);
+        return Some(native_character_scale(ctx, unit.native_display_id));
     }
     let template = ctx.db.game_creature_template().entry().find(unit.entry)?;
     Some(crate::creatures::catalogue::native_scale(

@@ -1,0 +1,20 @@
+schema_version = 1
+id = "area_discovery"
+system = "world"
+scope = "A Character discovers an unexplored area, receives the applicable exploration experience and gains or loses outdoor Auras when moving between indoor and outdoor areas."
+requests = []
+replies = ["0x01F8"]
+dependencies = []
+required_rungs = ["tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = []
+tests = []
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/game/Objects/Player.cpp"
+symbol = "Player::CheckAreaExploreAndOutdoor"
+
+[real_client]
+status = "unverified"

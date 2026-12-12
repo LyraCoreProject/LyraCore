@@ -501,7 +501,7 @@ pub(crate) struct Pursuit {
     pub last_move_ms: u32,
     pub routing: bool,
     pub leg: Option<LegInFlight>,
-    /// The template's SESSILE static flag: it faces its victim and never moves to it.
+    /// The template's SESSILE static flag: it neither turns to its victim nor moves to it.
     pub sessile: bool,
     /// How far from its victim a pet without melee holds; 0 closes to contact.
     pub chase_distance: f32,
@@ -1452,7 +1452,11 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         if c.routing || w.movement_suppressed(c.guid) || !w.combat_movement_enabled(c.guid) {
             continue;
         }
-        if c.sessile || w.stands_still(c.guid) {
+        // vmangos clears a sessile creature's combat movement, and only chasing turns a creature.
+        if c.sessile {
+            continue;
+        }
+        if w.stands_still(c.guid) {
             stand_and_face(w, &c);
             continue;
         }
@@ -1670,7 +1674,9 @@ fn combat_entry<W: EngageSink>(w: &mut W, scope: &TickScope) -> usize {
         units.push(e.attacker);
         units.push(e.victim);
     }
-    units.sort_unstable();
+    // vmangos updates a struck creature's combat flag before its Character's. A creature GUID
+    // carries a high type word, so it sorts above every Character GUID.
+    units.sort_unstable_by(|a, b| b.cmp(a));
     units.dedup();
     for guid in units {
         w.enter_combat(guid);

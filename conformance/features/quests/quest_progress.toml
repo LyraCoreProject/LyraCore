@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["quest_progress"]
 prerequisites = []
 
 [vmangos]
@@ -267,3 +267,27 @@ description = "6 quests whose vmangos event credit comes from a SPELL_EFFECT_QUE
 path = "importer/src/world_import_quests.rs"
 symbol = "with_module_credit_quests"
 evidence = "conformance/vmangos-port-census/event-credit-m4.md: the 39 quests of the C++ spell effect category less the 33 now gated; module/src/spell/cast/resolve.rs check_target_faction for 2561; no item_template on-use slot names 23658, 24101-24108 or 26394 in the vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70 World Source, counted by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 BattleGroundAV.h and SpellEffects.cpp."
+
+[[known_gaps]]
+description = "Not yet compared field by field with quest_progress; the implementer measures it with tier 1."
+path = "module/src/native/quest.rs"
+symbol = "receive"
+evidence = "quest_progress against vmangos d9173eca, harness 050b2854. The modified working tree at 559c27755 sent field 199 as 16777217 instead of 16777216 at explore, field 716 as 409 XP instead of 485 at turn_in and 0 instead of 1 for the received field of opcode 358 at accept_next. Main 867dc2487 has no Tier 1 test for this scenario. See QuestHandler.cpp:107 HandleQuestgiverAcceptQuestOpcode and :239 HandleQuestgiverChooseRewardOpcode."
+
+[[known_gaps]]
+description = "LyraCore calculates base exploration XP as 45 plus five times the area level. vmangos looks up the award in exploration_basexp. A level 12 area gives 105 base XP here and 90 in vmangos."
+path = "module/src/xp.rs"
+symbol = "explore_base_xp"
+evidence = "Source comparison from the quest_progress investigation at The Forgotten Pools. vmangos d9173eca src/game/Objects/Player.cpp:6192 calls ObjectMgr::GetBaseXP."
+
+[[known_gaps]]
+description = "Quest completion ignores RepObjectiveFaction and RepObjectiveValue, so a Character below the required standing can complete the quest."
+path = "module/src/quest.rs"
+symbol = "quest_is_complete"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::CanCompleteQuest checks the faction standing. importer/src/world_import.rs build_quests imports reputation gates for acceptance but omits the completion objective."
+
+[[known_gaps]]
+description = "Casting the required spell on a GameObject gives no quest credit. GameObject use passes spell id zero, which cannot match a ReqSpellCast objective."
+path = "module/src/quest.rs"
+symbol = "on_gameobject_used"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::CastedCreatureOrGO matches the spell and GameObject. LyraCore objective_matches_spell requires the spell id and apply_eventai_credit handles cast credit only for creatures."

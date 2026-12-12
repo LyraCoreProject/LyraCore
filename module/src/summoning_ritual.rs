@@ -381,14 +381,21 @@ fn rest(ctx: &ReducerContext, ritual: SummoningRitual) {
     schedule(ctx, ritual.id, ritual.expires_at);
 }
 
-/// Removes the ritual object and ends every participant's channel.
+/// Removes the ritual object and ends every participant's channel. vmangos `Spell::update` cancels
+/// a helper's visual channel once its ritual object is gone, so a helper also sees it fail.
 fn end(ctx: &ReducerContext, ritual: SummoningRitual) {
     for row in participants(ctx, ritual.id) {
+        let helper_channel = (row.character_guid != ritual.owner_guid)
+            .then(|| channel_spell(ctx, row.character_guid))
+            .flatten();
         ctx.db
             .game_summoning_ritual_participant()
             .character_guid()
             .delete(row.character_guid);
         crate::native::aura::channel_ended(ctx, row.character_guid);
+        if let Some(spell_id) = helper_channel {
+            crate::spell::channel_cancelled(ctx, row.character_guid, spell_id, None);
+        }
     }
     let schedules = ctx.db.game_summoning_ritual_schedule();
     for row in schedules.by_ritual().filter(ritual.id).collect::<Vec<_>>() {

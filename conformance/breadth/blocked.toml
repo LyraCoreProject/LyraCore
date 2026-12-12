@@ -1,0 +1,9 @@
+# Kinds the breadth measure leaves out of its universe (conformance/README.md#breadth).
+# Each entry names its dimension (effects, auras, targets, quest_objectives, inventory_types,
+# gameobjects or gossip_options), the kind's id and why
+# covering it cannot or need not be done, the same rule as a blocked Behavior.
+#
+# [[blocked]]
+# dimension = "effects"
+# kind = 0
+# reason = "..."

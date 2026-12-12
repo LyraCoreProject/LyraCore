@@ -931,6 +931,7 @@ fn taxi_catalogue(
         ));
     }
 
+    let transition_rows = taxi_transitions(mount_dump, path_nodes, &mut warnings)?;
     node_rows.sort_by_key(|(id, _)| *id);
     path_rows.sort_by_key(|(id, _)| *id);
     point_rows.sort_by_key(|(key, _)| *key);
@@ -947,6 +948,7 @@ fn taxi_catalogue(
             "game_taxi_path_node",
             point_rows.into_iter().map(|(_, row)| row).collect(),
         ),
+        catalogue("game_taxi_path_transition", transition_rows),
     ];
     dangling_points.sort_unstable();
     warnings.sort_unstable();
@@ -961,6 +963,45 @@ fn taxi_catalogue(
         counts,
         warnings,
     })
+}
+
+/// vmangos `ObjectMgr::LoadTaxiPathTransitions`: it skips a row naming a point its path lacks.
+fn taxi_transitions(
+    dump: &(impl crate::dump::TableRows + ?Sized),
+    path_nodes: &DbcTaxiPathNode,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Row>> {
+    let mut points = HashMap::<u32, u32>::new();
+    for row in path_nodes.rows() {
+        *points.entry(row.taxi_path.id).or_default() += 1;
+    }
+    let mut rows = std::collections::BTreeMap::new();
+    for row in dump.rows("taxi_path_transitions")?.iter() {
+        let [in_path, out_path, in_node, out_node] =
+            ["in_path", "out_path", "in_node", "out_node"].map(|column| row.number::<u32>(column));
+        let (in_path, out_path, in_node, out_node) = (in_path?, out_path?, in_node?, out_node?);
+        if points.get(&in_path).is_none_or(|&len| in_node >= len)
+            || points.get(&out_path).is_none_or(|&len| out_node >= len)
+        {
+            warnings.push(format!(
+                "dbc: WARN taxi_path_transitions {in_path} -> {out_path} names a point TaxiPathNode.dbc lacks; omitted"
+            ));
+            continue;
+        }
+        rows.insert(
+            u64::from(in_path) << 32 | u64::from(out_path),
+            (in_node, out_node),
+        );
+    }
+    Ok(rows
+        .into_iter()
+        .map(|(id, (in_node, out_node))| {
+            Row::new()
+                .with("id", id)
+                .with("in_node", in_node)
+                .with("out_node", out_node)
+        })
+        .collect())
 }
 
 fn taxi_path(id: u32, source_node_id: u32, destination_node_id: u32, fare: u32) -> Row {
@@ -1353,7 +1394,9 @@ pub(crate) mod tests {
                 effect1 INTEGER, effect2 INTEGER, effect3 INTEGER,
                 effectMiscValue1 INTEGER, effectMiscValue2 INTEGER, effectMiscValue3 INTEGER,
                 PRIMARY KEY (entry, build));
-             INSERT INTO spell_template VALUES (1,5875,0,0,0,0,0,0){spells};"
+             INSERT INTO spell_template VALUES (1,5875,0,0,0,0,0,0){spells};
+             CREATE TABLE taxi_path_transitions (in_path INTEGER, out_path INTEGER,
+                in_node INTEGER, out_node INTEGER, build_min INTEGER);"
         ))
     }
 
@@ -1539,6 +1582,7 @@ pub(crate) mod tests {
                 ("dbc", "game_taxi_node"),
                 ("dbc", "game_taxi_path"),
                 ("dbc", "game_taxi_path_node"),
+                ("dbc", "game_taxi_path_transition"),
             ]
         );
 

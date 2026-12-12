@@ -6,7 +6,7 @@ requests = ["0x0312"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["taxi_chains"]
 deliberate_deviations = []
 prerequisites = []
 
@@ -19,10 +19,16 @@ symbol = "WorldSession::HandleActivateTaxiExpressOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "LyraCore does not import vmangos's taxi_path_transitions, so every joint between two legs uses the vmangos default: the first leg up to its next-to-last point, the next leg from its second point. A route with a transition row in vmangos joins its legs at other points, so the client sees a different spline near that junction."
-path = "module/src/taxi.rs"
-symbol = "RoutePoints::join"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
+description = "LyraCore resends every Aura field of a unit when one Aura changes, zeros included, where vmangos sends only the changed fields. A client sees the same Auras."
+path = "module/src/native/aura.rs"
+symbol = "sync"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Object.cpp"
+
+[[known_gaps]]
+description = "vmangos sends SMSG_UPDATE_AURA_DURATION for Honorless Target twice on arrival; LyraCore sends it once."
+path = "module/src/pvp.rs"
+symbol = "landed"
+evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
 
 [[tests]]
 path = "module/src/taxi.rs"
@@ -78,3 +84,9 @@ rung = "durable_module"
 path = "module/tests/taxi_activation.rs"
 function = "the_taxi_menu_marks_every_known_node_including_one_without_a_direct_path"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "The express flight starts at x = -10515.4599609375 in LyraCore's SMSG_MONSTER_MOVE and at -10515.5 in the vmangos Golden Trace."
+path = "module/src/native/taxi.rs"
+symbol = "spline_packet"
+evidence = "taxi_chains, flight, 0x00DD position.x. Tier 1 at 43f6b7071 and 5dccd16f8 against vmangos d9173eca, harness 050b2854. The fixture specifies -10515.46. The source of the precision difference is unverified."

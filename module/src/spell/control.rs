@@ -144,7 +144,7 @@ pub(crate) fn buff_status(
     }
 }
 
-fn is_channel_aura(ctx: &ReducerContext, aura: &Aura) -> bool {
+pub(crate) fn is_channel_aura(ctx: &ReducerContext, aura: &Aura) -> bool {
     let flags = ctx
         .db
         .game_spell()
@@ -348,7 +348,7 @@ fn break_flagged_auras(
     ctx: &ReducerContext,
     target_guid: u64,
     except_spell: u32,
-    breaks: fn(&crate::Spell) -> bool,
+    breaks: impl Fn(&crate::Spell) -> bool,
 ) {
     let spells = ctx.db.game_spell();
     let to_break: Vec<_> = auras_on(ctx, target_guid)
@@ -376,6 +376,64 @@ const BREAK_ON_LEAVE_WORLD: u16 = 0x10;
 const BREAK_ON_STEALTH: u16 = 0x20;
 const BREAK_ON_INVULNERABILITY: u16 = 0x40;
 const BREAK_ON_NPC_INTERACTION: u16 = 0x80;
+// `game_spell.aura_interrupt` bit 8, vmangos AURA_INTERRUPT_ACTION_CANCELS.
+const BREAK_ON_ACTION: u16 = 0x100;
+// `game_spell.aura_interrupt` bit 9, vmangos AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS.
+const BREAK_ON_HOSTILE_ACTION: u16 = 0x200;
+const BREAK_ON_ATTACKING: u16 = 0x400;
+const BREAK_ON_ACTION_LATE: u16 = 0x800;
+// Spell.dbc Dispel values.
+const DISPEL_STEALTH: u8 = 5;
+const DISPEL_INVISIBILITY: u8 = 6;
+
+/// vmangos `Spell::HandleDelayedSpellLaunch` and `Spell::DoSpellHitOnUnit`: a travelling spell
+/// launched at the unit, hit or miss, and a spell hit that deals damage end the unit's Auras that
+/// name AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS when the caster is not friendly to it.
+pub(crate) fn break_auras_on_hostile_action(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    unit_guid: u64,
+) {
+    if caster_guid == unit_guid || !is_unfriendly(ctx, caster_guid, unit_guid) {
+        return;
+    }
+    break_flagged_auras(ctx, unit_guid, 0, |held| {
+        held.aura_interrupt & BREAK_ON_HOSTILE_ACTION != 0
+    });
+}
+
+/// vmangos `Spell::prepare`: a cast that is not triggered ends the caster's Auras that name
+/// AURA_INTERRUPT_ACTION_CANCELS, but the cast spell's own. A stealth-safe spell spares stealth
+/// Auras and one with SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE spares invisibility Auras.
+pub(crate) fn break_auras_on_action(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell) {
+    break_auras_on_cast(ctx, caster_guid, spell, BREAK_ON_ACTION);
+}
+
+/// vmangos `Spell::cast`: a cast that is not triggered ends, when it completes, the caster's Auras
+/// that name AURA_INTERRUPT_ACTION_CANCELS_LATE, and those that name ATTACKING_CANCELS when its
+/// first effect aims at enemies, with the stealth and invisibility exceptions of an action.
+pub(crate) fn break_auras_on_cast_completion(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    spell: &crate::Spell,
+) {
+    let mut bits = BREAK_ON_ACTION_LATE;
+    if spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_AIMS_AT_ENEMIES != 0 {
+        bits |= BREAK_ON_ATTACKING;
+    }
+    break_auras_on_cast(ctx, caster_guid, spell, bits);
+}
+
+fn break_auras_on_cast(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell, bits: u16) {
+    let keeps_stealth =
+        spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_STEALTH_SAFE != 0;
+    let keeps_invisibility = spell.attributes_ex_2 & SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE != 0;
+    break_flagged_auras(ctx, caster_guid, spell.spell_id, |held| {
+        held.aura_interrupt & bits != 0
+            && !(keeps_stealth && held.dispel_type == DISPEL_STEALTH)
+            && !(keeps_invisibility && held.dispel_type == DISPEL_INVISIBILITY)
+    });
+}
 
 /// vmangos `AURA_INTERRUPT_INTERACTING_CANCELS`: using an NPC ends the unit's channel and the Auras
 /// that name the flag. A cast in progress runs on.
@@ -431,6 +489,18 @@ pub(crate) fn break_auras_on_aura_landed(
     break_flagged_auras(ctx, target_guid, spell.spell_id, breaks);
 }
 
+/// vmangos `RemoveSpellsCausingAura(SPELL_AURA_FEIGN_DEATH)`: an NPC window ends every Feign
+/// Death, whatever its interrupt flags say.
+pub(crate) fn remove_feign_death(ctx: &ReducerContext, unit_guid: u64) {
+    let feigned = auras_of_spells_holding(ctx, unit_guid, |aura| {
+        matches!(
+            source_aura(aura.eff_kind, aura.eff_p1),
+            Some(AURA_FEIGN_DEATH)
+        )
+    });
+    shed_auras(ctx, feigned);
+}
+
 /// vmangos take-off ends stealth, Feign Death and the Auras that mounting ends.
 pub(crate) fn break_auras_on_take_off(ctx: &ReducerContext, unit_guid: u64) {
     let grounded = auras_of_spells_holding(ctx, unit_guid, |aura| {
@@ -443,6 +513,14 @@ pub(crate) fn break_auras_on_take_off(ctx: &ReducerContext, unit_guid: u64) {
     break_flagged_auras(ctx, unit_guid, 0, |spell| {
         spell.aura_interrupt & BREAK_ON_MOUNT != 0
     });
+}
+
+/// vmangos `HandleQuestgiverHelloOpcode` ends every Feign Death, whatever its interrupt flags.
+pub(crate) fn end_feign_death(ctx: &ReducerContext, unit_guid: u64) {
+    let feigned = auras_of_spells_holding(ctx, unit_guid, |aura| {
+        source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH)
+    });
+    shed_auras(ctx, feigned);
 }
 
 /// Every Aura on the unit of each spell that holds an Aura `holds` picks, as vmangos
@@ -462,6 +540,18 @@ fn auras_of_spells_holding(
         .into_iter()
         .filter(|aura| spells.contains(&aura.spell_id))
         .collect()
+}
+
+/// vmangos `Unit::DealDamage` ends, at an attacker's damage that is not periodic, a miss or a 0
+/// included, every spell that holds a `SPELL_AURA_MOD_STEALTH` Aura on it: Stealth, Prowl,
+/// Shadowmeld and Vanish alike.
+pub(crate) fn end_stealth_of_attacker(ctx: &ReducerContext, attacker_guid: u64) {
+    shed_auras(
+        ctx,
+        auras_of_spells_holding(ctx, attacker_guid, |aura| {
+            source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_MOD_STEALTH)
+        }),
+    );
 }
 
 // vmangos SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED, kept in `attributes_ex`.
@@ -784,6 +874,7 @@ const EFFECT_INTERRUPT_CAST: i32 = 68;
 const EFFECT_SUMMON_PLAYER: i32 = 85;
 const EFFECT_ATTACK_ME: i32 = 114;
 const AURA_PERIODIC_HEAL: i32 = 8;
+const AURA_OBS_MOD_HEALTH: i32 = 20;
 const AURA_MOD_TAUNT: i32 = 11;
 const AURA_MOD_STEALTH: i32 = 16;
 const AURA_MOD_INVISIBILITY: i32 = 18;
@@ -815,6 +906,9 @@ fn source_effect(kind: u8) -> Option<i32> {
 pub(super) fn source_aura(kind: u8, p1: i32) -> Option<i32> {
     match kind {
         A_CONTROL | A_FLAG | A_IMMUNITY => Some(p1 & SOURCE_AURA_MASK),
+        A_PERIODIC_HEAL if p1 == lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX => {
+            Some(AURA_OBS_MOD_HEALTH)
+        }
         A_PERIODIC_HEAL => Some(AURA_PERIODIC_HEAL),
         A_PERIODIC_DAMAGE if p1 > 0 => Some(AURA_PERIODIC_LEECH),
         A_STEALTH => Some(AURA_MOD_STEALTH),
@@ -1280,7 +1374,10 @@ pub(crate) fn expire_cast_attempt(
     interrupt_cast_with_outcome(ctx, caster_guid, CastFinish::Expired)
 }
 
-fn channel_auras(ctx: &ReducerContext, caster_guid: u64) -> impl Iterator<Item = Aura> + '_ {
+pub(crate) fn channel_auras(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+) -> impl Iterator<Item = Aura> + '_ {
     ctx.db
         .game_aura()
         .by_caster()
@@ -1378,12 +1475,23 @@ pub(crate) fn channel_cancelled(
     );
 }
 
-/// vmangos `RemoveSpellAuraHolder`: cancels a single-target channel that lost an Aura early.
+/// How a channel lost the Auras one shed took from it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct ChannelAuraLoss {
+    /// An Aura went before its own end: dispelled, cancelled, broken or its unit died.
+    pub removed: bool,
+    /// An Aura reached its own end before the channel's, as diminishing returns shorten one.
+    pub cut_short: bool,
+}
+
+/// vmangos `RemoveSpellAuraHolder`: cancels a single-target channel that lost an Aura early. An
+/// Aura that expires ends the channel only of a caster a Character controls; a creature's channel
+/// drops that Aura and runs on.
 pub(super) fn end_channel_that_lost_an_aura(
     ctx: &ReducerContext,
     caster_guid: u64,
     spell_id: u32,
-    before_expiry: bool,
+    loss: ChannelAuraLoss,
 ) {
     if !ctx
         .db
@@ -1392,14 +1500,52 @@ pub(super) fn end_channel_that_lost_an_aura(
         .find(spell_id)
         .is_some_and(|spell| spell.channelled())
         || super::cast::is_area_spell(ctx, spell_id)
+        || (!loss.removed && !controlled_by_a_character(ctx, caster_guid))
     {
         return;
     }
     if channel_auras(ctx, caster_guid).any(|aura| aura.spell_id == spell_id) {
         end_channel(ctx, caster_guid, spell_id);
-    } else if before_expiry {
+    } else if loss.removed || loss.cut_short {
         channel_cancelled(ctx, caster_guid, spell_id, None);
     }
+}
+
+/// Whether a channel Aura that reached its end did so before its channel's: its spell's full
+/// duration from when it landed, unless damage delayed the channel, which moves every end.
+pub(super) fn expired_before_its_channel(ctx: &ReducerContext, aura: &Aura) -> bool {
+    let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+        return false;
+    };
+    // DBC duration -1 imports as u32::MAX: a channel with no end.
+    if !spell.channelled() || spell.duration_ms == u32::MAX {
+        return false;
+    }
+    let delayed = ctx
+        .db
+        .game_channel_delay()
+        .caster_guid()
+        .find(aura.caster_guid)
+        .is_some_and(|row| row.spell_id == aura.spell_id);
+    let channel_end =
+        aura.applied_at.to_micros_since_unix_epoch() + i64::from(spell.duration_ms) * 1000;
+    !delayed && aura.expires_at.to_micros_since_unix_epoch() < channel_end
+}
+
+/// vmangos `IsCharmerOrOwnerPlayerOrPlayerItself`: a Character, or a unit a Character owns or
+/// charms.
+pub(crate) fn controlled_by_a_character(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    ctx.db
+        .game_world_entity()
+        .guid()
+        .find(unit_guid)
+        .is_some_and(|unit| unit.is_player() || unit.has_character_owner())
+}
+
+/// vmangos `UNIT_STATE_FEIGN_DEATH`: the unit holds a Feign Death Aura.
+pub(crate) fn feigns_death(ctx: &ReducerContext, unit_guid: u64) -> bool {
+    auras_on(ctx, unit_guid)
+        .any(|aura| source_aura(aura.eff_kind, aura.eff_p1) == Some(AURA_FEIGN_DEATH))
 }
 
 /// Spell ids of a unit's channel Auras, channelled ground areas and Summoning Ritual channel.
@@ -1596,6 +1742,8 @@ mod tests {
         assert_eq!(source_aura(super::A_IMMUNITY, 38 | 0x100), Some(38));
         assert_eq!(source_aura(super::A_PERIODIC_DAMAGE, 100), Some(53));
         assert_eq!(source_aura(super::A_PERIODIC_DAMAGE, 0), None);
+        assert_eq!(source_aura(super::A_PERIODIC_HEAL, 0), Some(8));
+        assert_eq!(source_aura(super::A_PERIODIC_HEAL, 1), Some(20));
         assert_eq!(source_aura(super::A_TRANSFORM, 0), Some(56));
         assert_eq!(source_aura(super::A_PERIODIC_ENERGIZE, 0), None);
     }

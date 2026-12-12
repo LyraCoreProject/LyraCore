@@ -1849,6 +1849,10 @@ fn use_resolved_gameobject(
         go_type::FLAG_STAND | go_type::FLAG_DROP => {
             crate::battleground::object_used(ctx, caster_guid, &go);
         }
+        // vmangos reads a camera's `data1` as its CinematicSequences.dbc id.
+        go_type::CAMERA if tmpl.data1 != 0 => {
+            crate::native::environment::trigger_cinematic(ctx, caster_guid, tmpl.data1);
+        }
         _ => {}
     }
     if let Some((table, script_id)) = script {

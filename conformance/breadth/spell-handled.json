@@ -1,0 +1,14 @@
+{
+  "effects": [2, 5, 6, 8, 10, 16, 17, 18, 19, 24, 27, 30, 31, 33, 35, 36, 38, 50, 54, 55, 56, 58, 59, 61, 62, 63, 64, 67, 68, 69, 80, 83, 85, 94, 98, 99, 100, 101, 102, 103, 104, 108, 109, 113, 114, 119, 121],
+  "auras": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 49, 52, 53, 54, 56, 57, 58, 60, 61, 62, 64, 65, 66, 67, 68, 69, 71, 72, 73, 75, 76, 77, 78, 79, 80, 82, 83, 84, 85, 87, 88, 89, 91, 92, 93, 94, 95, 97, 98, 99, 100, 101, 103, 104, 105, 106, 107, 108, 110, 112, 115, 116, 119, 120, 121, 124, 128, 129, 130, 134, 135, 137, 138, 140, 141, 142, 143, 144, 146, 147, 148, 149, 151, 155, 156, 159, 160, 161, 162, 166, 167, 171, 172, 173, 176, 177, 182, 190, 191],
+  "targets": [1, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 20, 21, 22, 24, 25, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 53, 54, 55, 56, 57, 61, 63],
+  "named_spells": ["Ancestral Spirit", "Backstab", "Blink", "Charge", "Create Healthstone", "Create Healthstone (Greater)", "Create Healthstone (Lesser)", "Create Healthstone (Major)", "Create Healthstone (Minor)", "Flash of Light", "Garrote", "Gouge", "Holy Light", "Judgement", "Life Tap", "Pick Pocket", "Rebirth", "Redemption", "Resurrection", "Retaliation", "Seal of Righteousness", "Sinister Strike", "Soulstone Resurrection", "Stealth"],
+  "spell_keyed": {
+    "effects": {
+      "40": "module/src/items/inventory.rs: Dual Wield is the known spell dual_wield::SPELL_ID",
+      "60": "module/src/items/inventory.rs: Proficiency::from_spellbook reads the known proficiency spells"
+    },
+    "auras": {"86": "module/src/combat/death.rs: a kill under Drain Soul (DRAIN_SOUL_SPELL_ID) grants a Soul Shard"},
+    "targets": {"26": "module/src/skill.rs: Pick Lock (PICK_LOCK_SPELL_ID) opens its locked target"}
+  }
+}
