@@ -1306,11 +1306,11 @@ pub fn debug_verify_raid_quest_credit_fixture(ctx: &ReducerContext) -> Result<()
         );
     }
 
-    on_gameobject_used(ctx, RQC_PLAYER, RQC_GAMEOBJECT_ENTRY);
-    if rqc_progress(ctx, RQC_PLAYER, RQC_NORMAL_QUEST, 1)? != 0 {
-        return Err("a Raid member's gameobject use credited a non-Raid quest".to_string());
+    on_gameobject_cast(ctx, RQC_PLAYER, RQC_GAMEOBJECT_ENTRY, 0);
+    if rqc_progress(ctx, RQC_PLAYER, RQC_NORMAL_QUEST, 1)? != 1 {
+        return Err("a Raid member's gameobject use was wrongly raid-gated".to_string());
     }
-    on_gameobject_used(ctx, RQC_RAID_OTHER, RQC_GAMEOBJECT_ENTRY);
+    on_gameobject_cast(ctx, RQC_RAID_OTHER, RQC_GAMEOBJECT_ENTRY, 0);
     if rqc_progress(ctx, RQC_RAID_OTHER, RQC_RAID_QUEST, 1)? != 1 {
         return Err("a Raid member's gameobject use did not credit its own Raid Quest".to_string());
     }

@@ -198,6 +198,26 @@ function = "a_raid_member_takes_kill_credit_on_a_quest_with_the_raid_flag"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/raid_quest_credit.rs"
+function = "raid_quest_credit_keeps_the_raid_gate_and_party_parity"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "the_rod_credit_spell_advances_only_the_first_matching_creature_slot"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "two_damage_effects_on_one_creature_credit_one_cast_at_impact"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/item_loot.rs"
+function = "only_a_successful_open_lock_cast_advances_the_gameobject_spell_objective"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/taming_rod_quests.rs"
 function = "a_taming_rod_channel_that_runs_its_course_charms_the_beast_and_meets_the_quest_event"
 rung = "durable_module"
@@ -306,10 +326,16 @@ symbol = "quest_is_complete"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::CanCompleteQuest checks the faction standing. importer/src/world_import.rs build_quests imports reputation gates for acceptance but omits the completion objective."
 
 [[known_gaps]]
-description = "Casting the required spell on a GameObject gives no quest credit. GameObject use passes spell id zero, which cannot match a ReqSpellCast objective."
-path = "module/src/quest.rs"
-symbol = "on_gameobject_used"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::CastedCreatureOrGO matches the spell and GameObject. LyraCore objective_matches_spell requires the spell id and apply_eventai_credit handles cast credit only for creatures."
+description = "GameObject spell objectives receive the spell ID only when a native Open Lock cast opens a lock. Ordinary GameObject use correctly supplies zero. Other spells lack a resolved GameObject hit for quest credit."
+path = "module/src/native/cast.rs"
+symbol = "open_lock"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:1837-1850 credits a hit GameObject with the spell ID. GameObject.cpp:1590 credits use without a spell ID. The ordinary cast route in native/cast.rs passes a unit, item or destination."
+
+[[known_gaps]]
+description = "A channel that finishes on a creature or GameObject gives no credit for the channel spell itself. A separate triggered spell can still credit its own objective."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "on_unit_hit"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4210-4248 credits the channel targets at completion. LyraCore skips channel hits at launch and has no corresponding quest callback at completion."
 
 [[known_gaps]]
 description = "A timed quest has a server deadline but the client receives zero in its quest log timer field. vmangos sends the expiration time."

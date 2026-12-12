@@ -1750,7 +1750,16 @@ pub(crate) fn apply_pick_lock(
     caster_guid: u64,
     go_guid: u64,
 ) -> Result<(), CastGateRefusal> {
-    let (_go, tmpl) = reachable_go(ctx, caster_guid, go_guid).map_err(|refusal| {
+    unlock_gameobject(ctx, caster_guid, go_guid).map(|_| ())
+}
+
+/// Returns the entry only when this action actually opens the lock.
+pub(crate) fn unlock_gameobject(
+    ctx: &ReducerContext,
+    caster_guid: u64,
+    go_guid: u64,
+) -> Result<Option<u32>, CastGateRefusal> {
+    let (go, tmpl) = reachable_go(ctx, caster_guid, go_guid).map_err(|refusal| {
         let reason = match refusal {
             ReachRefusal::OtherMap | ReachRefusal::OutOfRange => CastRefusalReason::OutOfRange,
             ReachRefusal::OtherInstance | ReachRefusal::Refused(_) => CastRefusalReason::Unreported,
@@ -1767,7 +1776,7 @@ pub(crate) fn apply_pick_lock(
         .find(go_guid)
         .is_some()
     {
-        return Ok(());
+        return Ok(None);
     }
     let mut satisfied = false;
     let mut climb: Option<(u32, u32)> = None;
@@ -1798,7 +1807,7 @@ pub(crate) fn apply_pick_lock(
     if let Some((line, required)) = climb {
         crate::skill::gain_profession_skill(ctx, caster_guid, line, required, 0);
     }
-    Ok(())
+    Ok(Some(go.template_entry))
 }
 
 pub(crate) fn request_use_gameobject(
@@ -1839,7 +1848,7 @@ fn use_resolved_gameobject(
             if locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
             }
-            crate::quest::on_gameobject_used(ctx, caster_guid, go.template_entry);
+            crate::quest::on_gameobject_cast(ctx, caster_guid, go.template_entry, 0);
         }
         go_type::GATHER => {
             if go.state != 0 {

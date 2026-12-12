@@ -5,8 +5,8 @@ mod support;
 use lyracore_package_delta::{fixture_ids::SCENARIO_QUESTGIVER_ENTRY, packed_spell_effect_id};
 use lyracore_shared::quest::quest_role;
 use lyracore_shared::spell::taxonomy::{
-    A_CONTROL, A_PERIODIC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, E_QUEST_COMPLETE,
-    M_CHARM, P_MECHANIC, P_RAW, T_SELF, T_TARGET_ENEMY,
+    A_CONTROL, A_PERIODIC_TRIGGER, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CHANNELED, E_DAMAGE,
+    E_QUEST_COMPLETE, M_CHARM, P_MECHANIC, P_RAW, T_SELF, T_TARGET_ENEMY,
 };
 use serde_json::json;
 use support::{number, ReducerConnection, Row, Standalone};
@@ -277,6 +277,93 @@ impl Hunter {
             .map(|row| number(row, "charmed_guid"))
             .collect()
     }
+}
+
+fn take_cast_quest(hunter: &Hunter, spell: u32, required: u32) {
+    // Insert matching slots in reverse order to distinguish slot order from storage order.
+    for index in [1u8, 0] {
+        let id = QUEST + u32::from(1 - index);
+        hunter.shard.insert_row(
+            "game_quest_objective",
+            &[
+                ("id", &id),
+                ("quest_entry", &QUEST),
+                ("obj_index", &index),
+                (
+                    "kind",
+                    &lyracore_shared::quest::objective_kind::KILL_CREATURE,
+                ),
+                ("target_entry", &BOAR.parse::<u32>().unwrap()),
+                ("required_count", &required),
+            ],
+        );
+        hunter.shard.insert_row(
+            "game_quest_cast_objective",
+            &[
+                ("id", &id),
+                ("quest_entry", &QUEST),
+                ("obj_index", &index),
+                ("spell_id", &spell),
+            ],
+        );
+    }
+    hunter.take_quest();
+}
+
+fn cast_counts(hunter: &Hunter) -> String {
+    hunter.shard.query_rows(&format!(
+        "SELECT counts FROM game_character_quest WHERE quest_entry = {QUEST}"
+    ))[0]["counts"]
+        .clone()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_rod_credit_spell_advances_only_the_first_matching_creature_slot() {
+    let mut hunter = hunter("rod-cast-objective");
+    take_cast_quest(&hunter, CREDIT, 1);
+    let boar = hunter.wild_boar_at(25);
+    hunter.cast_at(ROD, boar);
+    assert_eq!(cast_counts(&hunter), "00");
+    hunter.advance_seconds(3);
+    assert_eq!(cast_counts(&hunter), "10");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn two_damage_effects_on_one_creature_credit_one_cast_at_impact() {
+    let mut hunter = hunter("quest-cast-impact");
+    let bolt = 5_170_004;
+    seed_spell(
+        &hunter.shard,
+        bolt,
+        "Quest bolt",
+        &[
+            ("school_mask", &4),
+            ("speed_yps", &10),
+            ("range_yd", &30),
+            ("is_negative", &true),
+            ("cast_flags", &CAST_FLAG_ALWAYS_HIT),
+        ],
+    );
+    for index in 0..2 {
+        seed_effect(
+            &hunter.shard,
+            bolt,
+            index,
+            &[
+                ("kind", &E_DAMAGE),
+                ("target", &T_TARGET_ENEMY),
+                ("base_points", &1),
+            ],
+        );
+    }
+    take_cast_quest(&hunter, bolt, 2);
+    let boar = hunter.wild_boar_at(25);
+    hunter.cast_at(bolt, boar);
+    assert_eq!(cast_counts(&hunter), "00");
+    hunter.advance_seconds(3);
+    assert_eq!(cast_counts(&hunter), "10");
 }
 
 #[test]
