@@ -142,6 +142,73 @@ fn go_template_row(entry: u64, meta: &GoMeta, chest_respawn_secs: u32) -> Row {
         .with("money_max", money_max)
 }
 
+fn gameobject_use_rows(
+    dump: &(impl crate::dump::TableRows + ?Sized),
+    spawns: &GameobjectSpawns,
+) -> Result<Vec<Row>> {
+    let mut rows = std::collections::BTreeMap::new();
+    for row in dump
+        .columns(
+            "gameobject_template",
+            &[got::ENTRY, got::TYPE, got::FLAGS, got::DATA2],
+        )?
+        .iter()
+    {
+        let entry: u64 = row.number(got::ENTRY)?;
+        if !spawns.go_meta.contains_key(&entry) {
+            continue;
+        }
+        let flags: u32 = row.number(got::FLAGS)?;
+        // vmangos GetAutoCloseTime stores seconds in the high word of data2.
+        let auto_close_secs = if matches!(row.number::<u8>(got::TYPE)?, GO_DOOR | GO_BUTTON) {
+            row.number::<u32>(got::DATA2)? / 0x10000
+        } else {
+            0
+        };
+        if flags != 0 || auto_close_secs != 0 {
+            rows.insert(
+                entry,
+                Row::new()
+                    .with("entry", entry)
+                    .with("flags", flags)
+                    .with("auto_close_secs", auto_close_secs),
+            );
+        }
+    }
+    Ok(rows.into_values().collect())
+}
+
+/// The vmangos `gameobject_display_info_addon` bounds of each display an imported template shows;
+/// a display whose bounds are all zero has none.
+fn display_bounds_rows(
+    dump: &(impl crate::dump::TableRows + ?Sized),
+    spawns: &GameobjectSpawns,
+) -> Result<Vec<Row>> {
+    const BOUNDS: [&str; 6] = ["min_x", "min_y", "min_z", "max_x", "max_y", "max_z"];
+    let displays: std::collections::HashSet<u32> =
+        spawns.go_meta.values().map(|meta| meta.disp).collect();
+    let mut rows = std::collections::BTreeMap::new();
+    for row in dump.rows("gameobject_display_info_addon")?.iter() {
+        let display_id: u32 = row.number("display_id")?;
+        if !displays.contains(&display_id) {
+            continue;
+        }
+        let bounds = BOUNDS
+            .iter()
+            .map(|column| row.number::<f32>(column))
+            .collect::<Result<Vec<_>>>()?;
+        if bounds.iter().all(|value| *value == 0.0) {
+            continue;
+        }
+        let mut out = Row::new().with("display_id", display_id);
+        for (column, value) in BOUNDS.iter().zip(bounds) {
+            out = out.with(*column, value);
+        }
+        rows.insert(display_id, out);
+    }
+    Ok(rows.into_values().collect())
+}
+
 // -1 means every playable class or race.
 fn normalize_item_mask(source: i64, unrestricted: u32) -> Result<u32> {
     if source == -1 {
@@ -2744,6 +2811,16 @@ fn vmangos_gameobjects_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Re
     let pools = gameobject_pools::collect(dump, &spawns.placements)?;
     let templates = gameobject_template_rows(&spawns, &Default::default())?;
     let mut loads = gameobject_loads(templates);
+    loads.push(TableLoad::new(
+        lyracore_package_delta::GAMEOBJECT_FAMILY,
+        "game_gameobject_use",
+        gameobject_use_rows(dump, &spawns)?,
+    ));
+    loads.push(TableLoad::new(
+        lyracore_package_delta::GAMEOBJECT_FAMILY,
+        "game_gameobject_display_bounds",
+        display_bounds_rows(dump, &spawns)?,
+    ));
     // A pooled placement spawns under its pool point's guid; the World Source pools no such spawn.
     loads.push(TableLoad::new(
         lyracore_package_delta::GAMEOBJECT_FAMILY,
