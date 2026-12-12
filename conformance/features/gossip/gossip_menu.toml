@@ -15,6 +15,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "sight_requires_both_objects_and_movement_follows_the_swapped_target", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "target_distance_subtracts_both_radii_before_truncating_yards", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "quest_available_reads_takeability_for_the_effective_character", rung = "unit" },
     { path = "module/tests/gossip_conditions.rs", function = "quest_available_checks_acceptance_and_refuses_reversed_recursion", rung = "durable_module" },
@@ -101,17 +102,7 @@ path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 21 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
-[[known_gaps]]
-description = "Condition type 37 (Line of sight) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
-[[known_gaps]]
-description = "Condition type 39 (Is moving) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
 description = "Condition type 44 (Reaction) is unsupported by the shared evaluator."
@@ -304,3 +295,9 @@ description = "Map markers sent by gossip directions keep the base label in ever
 path = "module/src/native/gossip.rs"
 symbol = "mark_point_of_interest"
 evidence = "vmangos d9173eca src/game/GossipDef.cpp:253 PlayerMenu::SendPointOfInterest uses a nonempty session translation from locales_points_of_interest (entry 47, icon_name_loc3). importer/src/world_import_gossip.rs:230 points_of_interest imports only icon_name and module/src/native/gossip.rs:222 mark_point_of_interest sends point.name in SMSG_GOSSIP_POI."
+
+[[known_gaps]]
+description = "Sight checks for condition 37 use the shared navigation ray without model-specific eye heights. Condition 39 treats GameObjects as stationary, including moving platforms."
+path = "module/src/condition.rs"
+symbol = "line_of_sight"
+evidence = "vmangos d9173eca Conditions.cpp:445-466 and Object.cpp:1754-1774. Snapshot 46417908 uses 2319 for reversed sight and 981 and 268 for movement."
