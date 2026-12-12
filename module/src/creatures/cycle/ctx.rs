@@ -934,6 +934,7 @@ impl RegenSink for CtxWorld<'_> {
             .game_world_entity()
             .by_regeneration_pending()
             .filter(true)
+            .filter(|e| !e.is_player())
             .map(|e| Recovering {
                 guid: e.guid,
                 health: e.health,
@@ -953,9 +954,6 @@ impl RegenSink for CtxWorld<'_> {
             .guid()
             .find(u.guid)
             .map_or(u.health, |e| {
-                if e.is_player() {
-                    return e.health;
-                }
                 let health_per_five = crate::items::equipped_stat_bonus(
                     self.ctx,
                     e.guid,
@@ -966,9 +964,6 @@ impl RegenSink for CtxWorld<'_> {
     }
     fn combat_healed_to(&self, u: &Recovering) -> Option<u32> {
         let e = self.ctx.db.game_world_entity().guid().find(u.guid)?;
-        if e.is_player() {
-            return None;
-        }
         let pct =
             u32::try_from(crate::modifiers::combat_health_regen_pct(self.ctx, u.guid)).unwrap_or(0);
         let health_per_five = crate::items::equipped_stat_bonus(
@@ -1007,10 +1002,7 @@ impl RegenSink for CtxWorld<'_> {
                     }
                     return crate::combat::regen_entity_power(&e, u.in_combat, regen_rate);
                 }
-                if e.is_player()
-                    || e.power >= e.max_power
-                    || self.regen_window.creature_regenerations() == 0
-                {
+                if e.power >= e.max_power || self.regen_window.creature_regenerations() == 0 {
                     return e.power;
                 }
                 let regen = if u.in_combat || e.has_character_owner() {

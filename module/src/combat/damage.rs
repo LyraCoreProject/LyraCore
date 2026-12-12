@@ -391,10 +391,27 @@ fn landed_amount(target: Option<&WorldEntity>, amount: u32) -> u32 {
 }
 
 // vmangos rewards a Character taken rage for health lost to another unit, weapon or not.
-fn reward_taken_rage(target: &mut WorldEntity, attacker_guid: u64, health_before: u32) {
+pub(crate) fn taken_rage(ctx: &ReducerContext, target: &WorldEntity, lost: u32) -> u32 {
+    const BERSERKER_RAGE: u32 = 18499;
+    let now = crate::time::now(ctx);
+    let berserker = crate::spell::auras_on(ctx, target.guid).any(|aura| {
+        aura.spell_id == BERSERKER_RAGE
+            && aura.effect_id == lyracore_package_delta::packed_spell_effect_id(BERSERKER_RAGE, 0)
+            && aura.expires_at > now
+    });
+    rage_from_damage(target.level, lost, false, berserker)
+}
+
+fn reward_taken_rage(
+    ctx: &ReducerContext,
+    target: &mut WorldEntity,
+    attacker_guid: u64,
+    health_before: u32,
+) {
     if attacker_guid != target.guid && target.is_player() && is_rage_user(target) {
         let lost = health_before.saturating_sub(target.health);
-        target.power = (target.power + rage_from_damage(lost, false)).min(target.max_power);
+        let gain = taken_rage(ctx, target, lost);
+        target.power = target.power.saturating_add(gain).min(target.max_power);
     }
 }
 
@@ -469,9 +486,14 @@ pub(crate) fn apply_hit(
     if weapon {
         if let Some(a) = &attacker {
             // vmangos rewards dealt rage for white swings only, not for a queued strike.
-            if hit.spell_id == 0 && is_rage_user(a) {
+            if hit.spell_id == 0
+                && attacker_guid != target_guid
+                && attacker_is_player
+                && is_rage_user(a)
+            {
                 if let Some(mut fresh) = entities.guid().find(attacker_guid) {
-                    fresh.power = (fresh.power + rage_from_damage(dmg, true)).min(fresh.max_power);
+                    let gain = rage_from_damage(fresh.level, dmg, true, false);
+                    fresh.power = fresh.power.saturating_add(gain).min(fresh.max_power);
                     fresh.update(ctx);
                 }
             }
@@ -490,7 +512,7 @@ pub(crate) fn apply_hit(
     if let DamageResult::EndsDuel(finish) = result {
         let before = target.health;
         target.health = 1;
-        reward_taken_rage(&mut target, attacker_guid, before);
+        reward_taken_rage(ctx, &mut target, attacker_guid, before);
         target.update(ctx);
         // vmangos `Unit::DealDamage` breaks the loser's Auras and pushes back its cast and channel
         // before the Duel ends.
@@ -550,7 +572,7 @@ pub(crate) fn apply_hit(
     }
     let before = target.health;
     target.health = crate::spell::damaged_value(target.health, dmg as i32);
-    reward_taken_rage(&mut target, attacker_guid, before);
+    reward_taken_rage(ctx, &mut target, attacker_guid, before);
     target.update(ctx);
     super::wear::wear_for_landed_damage(ctx, attacker.as_ref(), target_guid, target_is_player);
     if damage.lethal_prevented {

@@ -737,8 +737,11 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                         .get(&a.target_guid)
                         .copied()
                         .unwrap_or(target.power);
-                    let gained = crate::combat::rage_from_damage(lost, false);
-                    pending_power.insert(a.target_guid, (power + gained).min(target.max_power));
+                    let gained = crate::combat::damage::taken_rage(ctx, &target, lost);
+                    pending_power.insert(
+                        a.target_guid,
+                        power.saturating_add(gained).min(target.max_power),
+                    );
                 }
             }
             A_PERIODIC_HEAL => {

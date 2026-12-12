@@ -292,16 +292,22 @@ pub(crate) fn is_rage_user(e: &WorldEntity) -> bool {
     ((e.unit_bytes_0 >> 24) & 0xFF) as u8 == lyracore_shared::packing::power_type::RAGE
 }
 
-// Rage uses tenths; 100 displayed rage is 1000 internal units.
-pub(crate) fn rage_from_damage(damage: u32, dealt: bool) -> u32 {
-    damage * if dealt { 8 } else { 3 }
+// Player::RewardRage converts damage to tenths, truncating only after the bonus.
+pub(crate) fn rage_from_damage(level: u32, damage: u32, dealt: bool, berserker: bool) -> u32 {
+    let level = f64::from(level);
+    let conversion = (0.0091107836 * level * level + 3.225598133 * level) as f32 + 4.265291_f32;
+    let mut rage = damage as f32 / conversion * if dealt { 7.5 } else { 2.5 };
+    if !dealt && berserker {
+        rage *= 1.3;
+    }
+    (rage * 10.0) as u32
 }
 
 // Vanilla credits 20 energy every 2 s, in and out of combat (cmangos `Player::Regenerate`).
 const ENERGY_TICK_MS: u64 = 2_000;
 const ENERGY_PER_TICK: u32 = 20;
 
-const RAGE_DECAY_PER_TICK: u32 = 50;
+const CREATURE_RAGE_DECAY_PER_TICK: u32 = 50;
 
 // vmangos REGEN_TIME_CREATURE_FULL.
 const CREATURE_REGEN_MS: u64 = 5_000;
@@ -314,7 +320,7 @@ fn scale_regen(base: u32, regen_rate: f64) -> u32 {
     (f64::from(base) * regen_rate) as u32
 }
 
-/// A unit's shown rage after one regeneration: it decays out of combat. Every other pool holds;
+/// A creature's shown rage after one regeneration: it decays out of combat. Every other pool holds;
 /// creature mana regenerates through `regen_creature_mana`.
 pub(crate) fn regen_entity_power(e: &WorldEntity, in_combat: bool, regen_rate: f64) -> u32 {
     if e.max_power == 0 || in_combat || e.power_type() != lyracore_shared::packing::power_type::RAGE
@@ -322,7 +328,7 @@ pub(crate) fn regen_entity_power(e: &WorldEntity, in_combat: bool, regen_rate: f
         return e.power;
     }
     e.power
-        .saturating_sub(scale_regen(RAGE_DECAY_PER_TICK, regen_rate))
+        .saturating_sub(scale_regen(CREATURE_RAGE_DECAY_PER_TICK, regen_rate))
 }
 
 /// How a creature's mana comes back, as vmangos `Creature::RegenerateMana` chooses.
@@ -957,11 +963,14 @@ mod tests {
     }
 
     #[test]
-    fn rage_from_damage_is_asymmetric_dealt_vs_taken() {
-        assert_eq!(rage_from_damage(10, true), 80);
-        assert_eq!(rage_from_damage(10, false), 30);
-        assert_eq!(rage_from_damage(0, true), 0);
-        assert!(rage_from_damage(10, true) > rage_from_damage(10, false));
+    fn rage_scales_with_level_and_berserker_only_boosts_damage_taken() {
+        assert_eq!(rage_from_damage(1, 10, true, false), 100);
+        assert_eq!(rage_from_damage(1, 10, false, false), 33);
+        assert_eq!(rage_from_damage(60, 100, true, false), 32);
+        assert_eq!(rage_from_damage(60, 100, true, true), 32);
+        assert_eq!(rage_from_damage(60, 100, false, false), 10);
+        assert_eq!(rage_from_damage(60, 100, false, true), 14);
+        assert_eq!(rage_from_damage(60, 0, false, true), 0);
     }
 
     fn caster_creature(power: u32, max_power: u32, mana_regen_paused_until_ms: u64) -> WorldEntity {

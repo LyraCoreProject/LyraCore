@@ -1,8 +1,14 @@
-use lyracore_shared::{packing::power_type::MANA, spell::taxonomy::*};
+use lyracore_shared::{
+    packing::power_type::{ENERGY, MANA, RAGE},
+    spell::taxonomy::*,
+};
 use spacetimedb::{table, ReducerContext, Table};
 
 use crate::modifiers::stacked_amount;
-use crate::{game_creature_template, game_spell, game_world_entity, WorldEntity};
+use crate::time::now_ms;
+use crate::{
+    game_creature_template, game_spell, game_spell_effect, game_world_entity, WorldEntity,
+};
 
 #[table(
     accessor = game_character_regeneration,
@@ -36,23 +42,17 @@ fn unparked(deadline_ms: u64) -> u64 {
     deadline_ms.checked_sub(PARKED_MS).unwrap_or(deadline_ms)
 }
 
-fn now_ms(ctx: &ReducerContext) -> u64 {
-    crate::time::now(ctx).to_micros_since_unix_epoch().max(0) as u64 / 1000
-}
-
 fn state(ctx: &ReducerContext, e: &WorldEntity) -> CharacterRegeneration {
     let rows = ctx.db.game_character_regeneration();
     rows.character_guid().find(e.guid).unwrap_or_else(|| {
         rows.insert(CharacterRegeneration {
             character_guid: e.guid,
             health_fraction: 0.0,
-            next_tick_ms: now_ms(ctx).saturating_add(
-                if e.health < e.max_health || mana_below_max(e) {
-                    0
-                } else {
-                    TICK_MS
-                },
-            ),
+            next_tick_ms: now_ms(ctx).saturating_add(if e.regeneration_pending {
+                0
+            } else {
+                TICK_MS
+            }),
         })
     })
 }
@@ -114,11 +114,14 @@ struct Bonuses {
     combat_health_pct: f32,
     casting_mana_pct: f32,
     polymorphed: bool,
+    interrupt_regen: bool,
+    power_per_tick: f32,
 }
 
 impl Bonuses {
     fn read(ctx: &ReducerContext, e: &WorldEntity) -> Self {
         let mut bonuses = Self {
+            power_per_tick: 20.0,
             spirit_mana_rate: 1.0,
             spirit_health_rate: 1.0,
             mana_per_five: crate::items::equipped_stat_bonus(
@@ -134,6 +137,7 @@ impl Bonuses {
             ..Self::default()
         };
         let now = crate::time::now(ctx);
+        let mut transform = None;
         for aura in crate::spell::auras_on(ctx, e.guid)
             .filter(|aura| !crate::spell::is_due_for_expiry(aura.eff_kind, aura.expires_at, now))
         {
@@ -153,19 +157,39 @@ impl Bonuses {
                 }
                 A_COMBAT_HEALTH_REGEN_PCT => bonuses.combat_health_pct += amount,
                 A_MANA_REGEN_INTERRUPT => bonuses.casting_mana_pct += amount,
-                A_CONTROL if aura.eff_p0 == M_POLY => {
-                    bonuses.polymorphed |= ctx
-                        .db
-                        .game_spell()
-                        .spell_id()
-                        .find(aura.spell_id)
-                        .is_some_and(|spell| spell.mechanic == 17);
+                A_MOD_POWER_REGEN_PCT if aura.eff_p0 == i32::from(e.power_type()) => {
+                    bonuses.power_per_tick *= (100.0 + amount) / 100.0;
+                }
+                // A_FLAG carries the source aura id in p1 (SPELL_AURA_INTERRUPT_REGEN).
+                A_FLAG if aura.eff_p1 == 94 => bonuses.interrupt_regen = true,
+                A_TRANSFORM => {
+                    transform = transform.max(Some((aura.applied_at, aura.id, aura.spell_id)));
                 }
                 _ => {}
             }
         }
+        if let Some((_, _, spell_id)) = transform {
+            let first = lyracore_package_delta::packed_spell_effect_id(spell_id, 0);
+            if let (Some(spell), Some(effect)) = (
+                ctx.db.game_spell().spell_id().find(spell_id),
+                ctx.db.game_spell_effect().id().find(first),
+            ) {
+                bonuses.polymorphed = mage_polymorph(&spell, &effect);
+            }
+        }
         bonuses.casting_mana_pct = bonuses.casting_mana_pct.min(100.0);
         bonuses
+    }
+
+    fn regenerate_power(&self, e: &mut WorldEntity, in_combat: bool) {
+        let amount = self.power_per_tick as u32;
+        match e.power_type() {
+            ENERGY => e.gain_power(ENERGY, amount),
+            RAGE if !in_combat && !self.interrupt_regen => {
+                e.power = e.power.saturating_sub(amount);
+            }
+            _ => {}
+        }
     }
 
     fn mana_per_tick(&self, class: u8, spirit: u32, casting: bool) -> u32 {
@@ -179,6 +203,17 @@ impl Bonuses {
                 };
         (rate * 2.0).max(0.0) as u32
     }
+}
+
+// Unit::IsPolymorphed classifies the current transform through Spells::GetSpellSpecific.
+fn mage_polymorph(spell: &crate::Spell, first: &crate::SpellEffect) -> bool {
+    const MAGE: u8 = 3;
+    const MOD_CONFUSE: i32 = 5;
+    spell.family_name == MAGE
+        && spell.family_flags & 0x1200_0000 == 0
+        && spell.silenceable()
+        && first.kind == A_CONTROL
+        && first.p1 == MOD_CONFUSE
 }
 
 // The first grid point after `now`; missed ticks are dropped, not paid out in a burst.
@@ -204,28 +239,19 @@ pub(super) fn regenerate_characters(ctx: &ReducerContext) {
             .game_world_entity()
             .guid()
             .find(row.character_guid)
-            .filter(|e| {
-                e.type_mask == lyracore_shared::constants::type_mask::PLAYER
-                    && e.regeneration_pending
-            });
+            .filter(|e| e.is_player() && e.regeneration_pending);
         let Some(mut e) = recovering else {
             row.next_tick_ms = parked(row.next_tick_ms);
             rows.character_guid().update(row);
             continue;
         };
         row.next_tick_ms = next_tick_after(row.next_tick_ms.min(now), now);
-        if e.health >= e.max_health && !mana_below_max(&e) {
-            ctx.db
-                .game_character_regeneration()
-                .character_guid()
-                .update(row);
-            continue;
-        }
         let bonuses = Bonuses::read(ctx, &e);
         let in_combat = e.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
             || super::is_engaged(ctx, e.guid);
         let class = (e.unit_bytes_0 >> 8) as u8;
         let before = (e.health, e.power, e.reserve_power);
+        bonuses.regenerate_power(&mut e, in_combat);
         if mana_below_max(&e) {
             let gain = bonuses.mana_per_tick(class, e.spirit, now < e.mana_regen_paused_until_ms);
             e.gain_power(MANA, gain);
@@ -315,7 +341,7 @@ fn health_per_tick(e: &WorldEntity, class: u8, in_combat: bool, bonuses: &Bonuse
             } else {
                 bonuses.spirit_health_rate
             };
-        if e.unit_bytes_1 & 0xff != 0 {
+        if !e.is_standing_up() {
             gain *= 1.5;
         }
         if !in_combat {
@@ -346,6 +372,66 @@ fn health_per_spirit(class: u8, spirit: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_power_ticks_decay_rage_only_when_uninterrupted_and_restore_energy_in_combat() {
+        let mut e = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+        e.unit_bytes_0 = u32::from(RAGE) << 24;
+        e.max_power = 1000;
+        e.power = 100;
+        let mut bonuses = Bonuses {
+            power_per_tick: 20.0,
+            ..Bonuses::default()
+        };
+        bonuses.regenerate_power(&mut e, false);
+        bonuses.regenerate_power(&mut e, false);
+        assert_eq!(e.power, 60);
+        bonuses.regenerate_power(&mut e, true);
+        bonuses.interrupt_regen = true;
+        bonuses.regenerate_power(&mut e, false);
+        assert_eq!(e.power, 60);
+        e.unit_bytes_0 = u32::from(ENERGY) << 24;
+        e.max_power = 100;
+        bonuses.regenerate_power(&mut e, true);
+        assert_eq!(e.power, 80);
+        bonuses.power_per_tick = 40.0;
+        bonuses.regenerate_power(&mut e, false);
+        assert_eq!(e.power, 100);
+    }
+
+    #[test]
+    fn a_mage_polymorph_restores_ten_percent_even_in_combat() {
+        let mut spell = crate::Spell::blank(118, "Polymorph");
+        spell.family_name = 3;
+        spell.prevention_type = 1;
+        let mut first = crate::SpellEffect::blank(118, 0);
+        first.kind = A_CONTROL;
+        first.p1 = 5;
+        let mut e = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+        e.max_health = 105;
+        let bonuses = Bonuses {
+            polymorphed: mage_polymorph(&spell, &first),
+            ..Bonuses::default()
+        };
+        assert_eq!(health_per_tick(&e, 8, true, &bonuses), 10.5);
+        spell.mechanic = 17;
+        spell.family_name = 0;
+        assert!(!mage_polymorph(&spell, &first));
+    }
+
+    #[test]
+    fn the_dead_pose_gets_standing_health_regeneration() {
+        let mut e = WorldEntity::blank(1, 0, 0, [0.0; 4]);
+        e.spirit = 100;
+        let bonuses = Bonuses {
+            spirit_health_rate: 1.0,
+            ..Bonuses::default()
+        };
+        e.unit_bytes_1 = 7;
+        assert_eq!(health_per_tick(&e, 8, false, &bonuses), 12.0);
+        e.unit_bytes_1 = 1;
+        assert_eq!(health_per_tick(&e, 8, false, &bonuses), 18.0);
+    }
 
     #[test]
     fn source_mana_formulas_are_class_specific_and_ignore_level() {
