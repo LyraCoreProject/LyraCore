@@ -1114,7 +1114,7 @@ golden_trace_tests! {
     fn bank_slot_purchase_matches_its_golden_trace() =
         run_scenario("bank_slot_purchase", seed_bank_world, Some(5099));
     fn action_buttons_matches_its_golden_trace() =
-        run_scenario("action_buttons", seed_social_world, None);
+        run_multi_scenario("action_buttons", seed_social_world);
     fn two_character_visibility_matches_its_golden_trace() =
         run_multi_scenario("two_character_visibility", seed_visibility_world);
     fn bank_slot_purchase__observer_matches_its_golden_trace() =

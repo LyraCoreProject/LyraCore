@@ -473,6 +473,21 @@ pub(super) fn receive(
             super::actor(ctx, guid)?;
             let outcome = crate::talent::do_reset_talents(ctx, guid, c.wiping_npc.guid())
                 .map_err(Rollback::silent)?;
+            if matches!(outcome, ResetOutcome::Paid(_)) {
+                // WorldSession::HandleTalentWipeConfirmOpcode casts the visual from the trainer.
+                let trainer_guid = c.wiping_npc.guid();
+                if let Ok(trainer) = crate::helpers::live_entity(ctx, trainer_guid) {
+                    if let Err(reason) = crate::spell::cast_triggered(
+                        ctx,
+                        trainer_guid,
+                        14_867,
+                        trainer.level as u8,
+                        guid,
+                    ) {
+                        spacetimedb::log::info!("talent wipe visual on {guid} refused: {reason}");
+                    }
+                }
+            }
             // Refusals commit Feign Death removal and any price decay.
             for packet in wipe_replies(outcome, || crate::talent::reset_offer(ctx, guid))? {
                 super::send_raw(ctx, connection, packet.opcode, packet.body, false);
