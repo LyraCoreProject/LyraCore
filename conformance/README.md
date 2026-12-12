@@ -540,6 +540,19 @@ copied mapping. Raw 5, 29 and 96 are not blanket support for Blink or Charge. Th
 kind-coverage count, not a check of parameters, targeting, quests, talents or complete spell
 behavior. Dispatch is `module/src/spell/cast/targeting.rs::apply_effect`.
 
+## Climb lane L12 data
+
+Tier 1 seeds the social, mail, ticket, page, query and meeting stone scenarios from
+`support/social_world.rs`, over the transaction world and the warrior stance Forms. Values come
+from a read-only query of the World Source snapshot at database commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70` (the highest patch at or below 10) or of the 1.12 client
+DBCs: faction templates 1 and 12, the warrior's start buttons and the two spells on them, creature,
+gameobject and item templates, page chains and meeting stone ranges. Names and page text are
+fixture-authored, and fixture rows that need a key of their own use ids from 900000.
+
+The seed moves the human warrior start to map 0, zone 0. The fixture has no area data, so the
+Reference Server reports zone 0 for the Characters, in the party member stats and guild roster.
+
 ## Quest data
 
 Tier 1 uses `support/quest_world.rs` for quests 7, 15 and 433. The numeric values were checked in
