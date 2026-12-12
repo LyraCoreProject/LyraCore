@@ -14,11 +14,15 @@ use support::{
 };
 
 const PLAYER: u64 = 1;
+const FLAG_GUID: u64 = 0xF110_2000_0000_0063;
 const DUEL: u64 = 509_0001;
 /// `state::COUNTDOWN` and `state::ACTIVE` in `module/src/duel.rs`.
 const COUNTDOWN: u8 = 1;
 const ACTIVE: u8 = 2;
 const SMSG_CANCEL_COMBAT: u16 = 0x14e;
+const SMSG_DUEL_OUTOFBOUNDS: u16 = 0x168;
+const SMSG_DUEL_INBOUNDS: u16 = 0x169;
+const SMSG_GAMEOBJECT_DESPAWN_ANIM: u16 = 0x215;
 const SMSG_DUEL_COMPLETE: u16 = 0x16a;
 const SMSG_DUEL_WINNER: u16 = 0x16b;
 /// `DuelWinnerReason::Won` and `DuelWinnerReason::Fled`.
@@ -87,6 +91,7 @@ fn stage_duel(name: &str, state: u8) -> StagedDuel {
         "game_duel",
         &[
             ("id", &DUEL),
+            ("flag_guid", &FLAG_GUID),
             ("flag_entry", &21680),
             ("initiator_guid", &PLAYER),
             ("challenged_guid", &rival),
@@ -572,4 +577,75 @@ fn a_challenged_character_teleporting_away_interrupts_the_pending_challenge_with
             .any(|packet| packet.opcode == Some(SMSG_DUEL_WINNER)),
         "a challenge nobody accepted has no winner"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_unanswered_challenge_warns_and_ends_in_flight_after_ten_seconds() {
+    let mut staged = stage_duel("duel-pending-flight", 0);
+    let shard = &staged.standalone;
+    shard.assert_call("debug_start_virtual_clock", &[&CLOCK_START.to_string()]);
+    let flag = shard.query_rows("SELECT flag_x FROM game_duel");
+    let x = number::<f32>(&flag[0], "flag_x");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {} WHERE guid = {PLAYER}",
+        x + 80.0
+    ));
+    shard.assert_call("debug_advance_roll_batch", &["5"]);
+    let warnings = wait_for_packet(&mut staged.wire, |p| {
+        p.opcode == Some(SMSG_DUEL_OUTOFBOUNDS)
+    });
+    assert!(warnings
+        .iter()
+        .any(|p| p.opcode == Some(SMSG_DUEL_OUTOFBOUNDS)));
+    shard.assert_call("debug_advance_roll_batch", &["194"]);
+    assert!(duel_exists(shard));
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert!(!duel_exists(shard));
+    let expected = duel_winner_body(
+        FLED,
+        &character_name(shard, staged.rival),
+        &character_name(shard, PLAYER),
+    );
+    let (opcode, clear) = lyracore_protocol::codec::build_duel_player_values(PLAYER, Some(0), None);
+    let cleared = |p: &NativePacket| p.opcode == Some(opcode) && p.body == clear;
+    let packets = wait_for_packet(&mut staged.wire, cleared);
+    assert!(packets.iter().any(cleared));
+    assert!(packets
+        .iter()
+        .any(|p| p.opcode == Some(SMSG_DUEL_WINNER) && p.body == expected));
+    assert!(packets.iter().any(
+        |p| p.opcode == Some(SMSG_GAMEOBJECT_DESPAWN_ANIM) && p.body == FLAG_GUID.to_le_bytes()
+    ));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_countdown_on_a_transport_warns_on_disembarking_and_clears_on_reboarding() {
+    let mut staged = stage_duel("duel-transport-boundary", COUNTDOWN);
+    let shard = &staged.standalone;
+    shard.assert_call("debug_start_virtual_clock", &[&CLOCK_START.to_string()]);
+    shard.assert_sql("UPDATE game_duel SET transport_entry = 42");
+    let board = |guid: u64| {
+        shard.insert_row(
+            "game_transport_passenger",
+            &[("character_guid", &guid), ("transport_entry", &42u32)],
+        )
+    };
+    board(staged.rival);
+    // The initiator is still beside the flag, but no longer on the boat.
+    shard.assert_call("debug_advance_roll_batch", &["5"]);
+    let packets = wait_for_packet(&mut staged.wire, |p| {
+        p.opcode == Some(SMSG_DUEL_OUTOFBOUNDS)
+    });
+    assert!(packets
+        .iter()
+        .any(|p| p.opcode == Some(SMSG_DUEL_OUTOFBOUNDS)));
+    shard.assert_sql("UPDATE game_duel SET flag_z = 10000.0");
+    board(PLAYER);
+    shard.assert_call("debug_advance_roll_batch", &["5"]);
+    let packets = wait_for_packet(&mut staged.wire, |p| p.opcode == Some(SMSG_DUEL_INBOUNDS));
+    assert!(packets.iter().any(|p| p.opcode == Some(SMSG_DUEL_INBOUNDS)));
+    shard.assert_call("debug_advance_roll_batch", &["200"]);
+    assert!(duel_exists(shard));
 }

@@ -168,6 +168,7 @@ pub mod cast_failure {
     pub const NOT_BEHIND: u8 = 0x33;
     pub const NOT_HERE: u8 = 0x35;
     pub const NOT_KNOWN: u8 = 0x38;
+    pub const NOT_ON_TRANSPORT: u8 = 0x3B;
     pub const NOT_READY: u8 = 0x3C;
     pub const NOT_SHAPESHIFT: u8 = 0x3D;
     pub const NO_AMMO: u8 = 0x43;

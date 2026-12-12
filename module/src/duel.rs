@@ -29,7 +29,7 @@ pub(crate) mod completion_kind {
 
 pub(crate) const COUNTDOWN_MICROS: i64 = 3_000_000;
 pub(crate) const DUEL_TICK_MICROS: i64 = 250_000;
-pub(crate) const DUEL_BOUNDARY_YARDS: f32 = 50.0;
+const FLAG_RADIUS_YARDS: f32 = 0.389; // GameObject::GetObjectBoundingRadius
 pub(crate) const FLEE_GRACE_MICROS: i64 = 10_000_000;
 pub(crate) const REQUEST_TIMEOUT_MICROS: i64 = 60_000_000;
 
@@ -59,6 +59,9 @@ pub struct Duel {
     pub initiator_out_of_bounds_deadline_micros: i64,
     pub challenged_out_of_bounds_deadline_micros: i64,
     pub created_at_micros: i64,
+    // Transport entries identify boats here. Zero denotes a stationary flag.
+    #[default(0u32)]
+    pub transport_entry: u32,
 }
 
 #[table(accessor = game_duel_event, public)]
@@ -122,7 +125,7 @@ pub(crate) enum RequestDenied {
     DifferentPartition,
     CrossFaction,
     TargetBusy,
-    InitiatorBusy,
+    DifferentTransport,
     Ignored,
     NoDuelingHere,
 }
@@ -132,13 +135,13 @@ impl RequestDenied {
     fn cast_refusal(self) -> Option<CastRefusalReason> {
         match self {
             Self::MissingPlayer => Some(CastRefusalReason::BadTargets),
+            Self::DifferentTransport => Some(CastRefusalReason::NotOnTransport),
             Self::TargetBusy => Some(CastRefusalReason::TargetDueling),
             Self::NoDuelingHere => Some(CastRefusalReason::NoDueling),
             Self::Dead
             | Self::SelfTarget
             | Self::DifferentPartition
             | Self::CrossFaction
-            | Self::InitiatorBusy
             | Self::Ignored => None,
         }
     }
@@ -152,6 +155,7 @@ pub(crate) struct RequestParticipant {
     map_id: u32,
     instance_id: u64,
     race: u8,
+    transport_entry: u32,
     may_duel_here: bool,
 }
 
@@ -164,6 +168,7 @@ impl RequestParticipant {
             map_id: entity.map_id,
             instance_id: entity.instance_id,
             race: entity.race(),
+            transport_entry: transport_entry(ctx, entity.guid),
             may_duel_here: may_duel_at(ctx, entity),
         }
     }
@@ -180,20 +185,15 @@ fn may_duel_at(ctx: &ReducerContext, entity: &crate::WorldEntity) -> bool {
     }
 }
 
-/// The Duel or pending challenge a new challenge meets; the challenged Character's counts first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DuelCommitment {
-    Free,
-    ChallengedBusy,
-    InitiatorBusy,
+fn transport_entry(ctx: &ReducerContext, guid: u64) -> u32 {
+    crate::transport::passenger(ctx, guid).map_or(0, |passenger| passenger.transport_entry)
 }
 
-/// The challenge checks. Those that report a cast result keep the vmangos order: `BAD_TARGETS`
-/// and `TARGET_DUELING` from `Spell::CheckCast`, then `NO_DUELING` from `Spell::EffectDuel`.
+/// CheckCast checks the target, transport and existing Duel before EffectDuel checks the area.
 pub(crate) fn request_verdict(
     initiator: Option<RequestParticipant>,
     challenged: Option<RequestParticipant>,
-    commitment: DuelCommitment,
+    challenged_busy: bool,
     challenged_ignores_initiator: bool,
 ) -> Result<(), RequestDenied> {
     let (Some(initiator), Some(challenged)) = (initiator, challenged) else {
@@ -214,10 +214,11 @@ pub(crate) fn request_verdict(
     if !lyracore_shared::faction::same_team(initiator.race, challenged.race) {
         return Err(RequestDenied::CrossFaction);
     }
-    match commitment {
-        DuelCommitment::Free => {}
-        DuelCommitment::ChallengedBusy => return Err(RequestDenied::TargetBusy),
-        DuelCommitment::InitiatorBusy => return Err(RequestDenied::InitiatorBusy),
+    if initiator.transport_entry != challenged.transport_entry {
+        return Err(RequestDenied::DifferentTransport);
+    }
+    if challenged_busy {
+        return Err(RequestDenied::TargetBusy);
     }
     if challenged_ignores_initiator {
         return Err(RequestDenied::Ignored);
@@ -237,13 +238,6 @@ fn challenge_verdict(
         initiator.map_or(0, |entity| entity.guid),
         challenged.map_or(0, |entity| entity.guid),
     );
-    let commitment = if duel_involving(ctx, challenged_guid).is_some() {
-        DuelCommitment::ChallengedBusy
-    } else if duel_involving(ctx, initiator_guid).is_some() {
-        DuelCommitment::InitiatorBusy
-    } else {
-        DuelCommitment::Free
-    };
     let challenged_ignores_initiator = ctx
         .db
         .game_character_contact()
@@ -253,7 +247,7 @@ fn challenge_verdict(
     request_verdict(
         initiator.map(|entity| RequestParticipant::of(ctx, entity)),
         challenged.map(|entity| RequestParticipant::of(ctx, entity)),
-        commitment,
+        duel_involving(ctx, challenged_guid).is_some(),
         challenged_ignores_initiator,
     )
 }
@@ -377,7 +371,7 @@ fn push_event(
             .map(|character| character.name)
             .unwrap_or_default(),
     };
-    crate::native::duel::event(ctx, &event);
+    crate::native::duel::event(ctx, &event, duel.state == state::ACTIVE);
 }
 
 fn push_both(ctx: &ReducerContext, duel: &Duel, kind: u8) {
@@ -394,7 +388,20 @@ pub(crate) fn request_duel(
     let entities = ctx.db.game_world_entity();
     let initiator = entities.guid().find(initiator_guid);
     let challenged = entities.guid().find(challenged_guid);
-    if challenge_verdict(ctx, initiator.as_ref(), challenged.as_ref()).is_err() {
+    let verdict = challenge_verdict(ctx, initiator.as_ref(), challenged.as_ref());
+    // EffectDuel replaces the caster's previous Duel after CheckCast, before social and area checks.
+    if !matches!(
+        verdict,
+        Ok(()) | Err(RequestDenied::Ignored | RequestDenied::NoDuelingHere)
+    ) {
+        return;
+    }
+    if let Some(previous) = duel_involving(ctx, initiator_guid) {
+        let (kind, winner, loser) = cancellation_result(&previous, initiator_guid);
+        // EffectDuel calls DuelComplete directly, without the /forfeit Beg cast.
+        complete_duel(ctx, previous.id, kind, winner, loser);
+    }
+    if verdict.is_err() {
         return;
     }
     let initiator = initiator.expect("request verdict resolved initiator");
@@ -413,12 +420,13 @@ pub(crate) fn request_duel(
         instance_id: initiator.instance_id,
         flag_x: (initiator_at.x + challenged_at.x) * 0.5,
         flag_y: (initiator_at.y + challenged_at.y) * 0.5,
-        flag_z: (initiator_at.z + challenged_at.z) * 0.5,
+        flag_z: initiator_at.z,
         flag_orientation: initiator_at.orientation,
         state: state::REQUESTED,
         countdown_deadline_micros: 0,
         initiator_out_of_bounds_deadline_micros: 0,
         challenged_out_of_bounds_deadline_micros: 0,
+        transport_entry: transport_entry(ctx, initiator_guid),
         created_at_micros: crate::time::now(ctx).to_micros_since_unix_epoch(),
     });
     let mut duel = inserted;
@@ -484,7 +492,7 @@ fn boundary_transition(outside: bool, deadline_micros: i64, now_micros: i64) -> 
     }
     if deadline_micros == 0 {
         BoundaryTransition::OutOfBounds {
-            deadline_micros: now_micros + FLEE_GRACE_MICROS,
+            deadline_micros: now_micros - now_micros.rem_euclid(1_000_000) + FLEE_GRACE_MICROS,
         }
     } else if now_micros >= deadline_micros {
         BoundaryTransition::Fled
@@ -493,16 +501,47 @@ fn boundary_transition(outside: bool, deadline_micros: i64, now_micros: i64) -> 
     }
 }
 
-fn outside_duel_boundary(ctx: &ReducerContext, duel: &Duel, entity: &crate::WorldEntity) -> bool {
-    let at = crate::world::position(ctx, entity);
-    outside_duel_boundary_at(duel, at.x, at.y, at.z)
+fn check_boundary(
+    ctx: &ReducerContext,
+    duel: Duel,
+    entity: &crate::WorldEntity,
+    now: i64,
+) -> Option<Duel> {
+    let deadline = if entity.guid == duel.initiator_guid {
+        duel.initiator_out_of_bounds_deadline_micros
+    } else {
+        duel.challenged_out_of_bounds_deadline_micros
+    };
+    let outside = if duel.transport_entry != 0 {
+        transport_entry(ctx, entity.guid) != duel.transport_entry
+    } else {
+        let at = crate::world::position(ctx, entity);
+        let radius = crate::combat::reach::bounding_radius(ctx, entity);
+        outside_duel_boundary_at(&duel, at.x, at.y, at.z, radius, deadline != 0)
+    };
+    apply_boundary_transition(
+        ctx,
+        duel,
+        entity.guid,
+        boundary_transition(outside, deadline, now),
+    )
 }
 
-fn outside_duel_boundary_at(duel: &Duel, x: f32, y: f32, z: f32) -> bool {
+fn outside_duel_boundary_at(
+    duel: &Duel,
+    x: f32,
+    y: f32,
+    z: f32,
+    radius: f32,
+    warned: bool,
+) -> bool {
     let dx = x - duel.flag_x;
     let dy = y - duel.flag_y;
     let dz = z - duel.flag_z;
-    dx * dx + dy * dy + dz * dz > DUEL_BOUNDARY_YARDS * DUEL_BOUNDARY_YARDS
+    // Player::CheckDuelDistance uses IsWithinDist's strict comparison and both bounding radii.
+    let limit = if warned { 70.0 } else { 75.0 };
+    let distance = limit + (radius + FLAG_RADIUS_YARDS);
+    dx * dx + dy * dy + dz * dz >= distance * distance
 }
 
 fn is_live_duel_participant(duel: &Duel, entity: Option<&crate::WorldEntity>) -> bool {
@@ -567,11 +606,7 @@ fn apply_boundary_transition(
             Some(duel)
         }
         BoundaryTransition::Fled => {
-            let winner_guid = if participant_guid == duel.initiator_guid {
-                duel.challenged_guid
-            } else {
-                duel.initiator_guid
-            };
+            let winner_guid = opponent_in(&duel, participant_guid);
             end_duel_fight(
                 ctx,
                 duel.id,
@@ -641,6 +676,10 @@ fn complete_duel(
         traps_seen_anew(ctx, &duel);
     }
     crate::combat::stop_duel_combat(ctx, duel.initiator_guid, duel.challenged_guid);
+    if completion_kind != completion_kind::INTERRUPTED {
+        crate::combat::drop_extra_attacks(ctx, duel.initiator_guid);
+        crate::combat::drop_extra_attacks(ctx, duel.challenged_guid);
+    }
     remove_duel_auras(ctx, &duel);
     crate::combo::forget_side(ctx, duel.initiator_guid, duel.challenged_guid);
     crate::combo::forget_side(ctx, duel.challenged_guid, duel.initiator_guid);
@@ -775,35 +814,21 @@ pub fn tick_duels(ctx: &ReducerContext, _schedule: DuelSchedule) {
             push_both(ctx, &duel, event_kind::ACTIVE);
             traps_seen_anew(ctx, &duel);
         }
-        if duel.state != state::ACTIVE {
-            continue;
-        }
-
-        let initiator_transition = boundary_transition(
-            outside_duel_boundary(
-                ctx,
-                &duel,
-                initiator.as_ref().expect("participant checked above"),
-            ),
-            duel.initiator_out_of_bounds_deadline_micros,
+        // CheckDuelDistance applies from the request onward, including during the countdown.
+        let Some(duel) = check_boundary(
+            ctx,
+            duel,
+            initiator.as_ref().expect("participant checked above"),
             now,
-        );
-        let initiator_guid = duel.initiator_guid;
-        let Some(duel) = apply_boundary_transition(ctx, duel, initiator_guid, initiator_transition)
-        else {
+        ) else {
             continue;
         };
-        let challenged_transition = boundary_transition(
-            outside_duel_boundary(
-                ctx,
-                &duel,
-                challenged.as_ref().expect("participant checked above"),
-            ),
-            duel.challenged_out_of_bounds_deadline_micros,
+        let _ = check_boundary(
+            ctx,
+            duel,
+            challenged.as_ref().expect("participant checked above"),
             now,
         );
-        let challenged_guid = duel.challenged_guid;
-        let _ = apply_boundary_transition(ctx, duel, challenged_guid, challenged_transition);
     }
 }
 
@@ -823,11 +848,10 @@ mod tests {
             map_id,
             instance_id,
             race: 1,
+            transport_entry: 0,
             may_duel_here: true,
         }
     }
-
-    const FREE: DuelCommitment = DuelCommitment::Free;
 
     fn duel() -> Duel {
         Duel {
@@ -847,6 +871,7 @@ mod tests {
             initiator_out_of_bounds_deadline_micros: 0,
             challenged_out_of_bounds_deadline_micros: 0,
             created_at_micros: 0,
+            transport_entry: 0,
         }
     }
 
@@ -854,7 +879,7 @@ mod tests {
     fn request_gate_accepts_two_live_players_in_one_partition() {
         let a = entity(1, 0, 4);
         let b = entity(2, 0, 4);
-        assert_eq!(request_verdict(Some(a), Some(b), FREE, false), Ok(()));
+        assert_eq!(request_verdict(Some(a), Some(b), false, false), Ok(()));
     }
 
     #[test]
@@ -862,29 +887,45 @@ mod tests {
         let a = entity(1, 0, 4);
         let mut b = entity(2, 0, 4);
         assert_eq!(
-            request_verdict(Some(a), None, FREE, false),
+            request_verdict(Some(a), None, false, false),
             Err(RequestDenied::MissingPlayer)
         );
         b.dead = true;
         assert_eq!(
-            request_verdict(Some(a), Some(b), FREE, false),
+            request_verdict(Some(a), Some(b), false, false),
             Err(RequestDenied::Dead)
         );
         let same = entity(1, 0, 4);
         assert_eq!(
-            request_verdict(Some(a), Some(same), FREE, false),
+            request_verdict(Some(a), Some(same), false, false),
             Err(RequestDenied::SelfTarget)
         );
         let elsewhere = entity(2, 1, 4);
         assert_eq!(
-            request_verdict(Some(a), Some(elsewhere), FREE, false),
+            request_verdict(Some(a), Some(elsewhere), false, false),
             Err(RequestDenied::DifferentPartition)
         );
         let b = entity(2, 0, 4);
         assert_eq!(
-            request_verdict(Some(a), Some(b), DuelCommitment::InitiatorBusy, false),
-            Err(RequestDenied::InitiatorBusy)
+            request_verdict(Some(a), Some(b), true, false),
+            Err(RequestDenied::TargetBusy)
         );
+    }
+
+    #[test]
+    fn a_challenge_requires_the_same_transport_before_checking_the_target_duel() {
+        let mut a = entity(1, 0, 4);
+        let mut b = entity(2, 0, 4);
+        a.transport_entry = 10;
+        for entry in [0, 11] {
+            b.transport_entry = entry;
+            assert_eq!(
+                request_verdict(Some(a), Some(b), true, false),
+                Err(RequestDenied::DifferentTransport)
+            );
+        }
+        b.transport_entry = 10;
+        assert_eq!(request_verdict(Some(a), Some(b), false, false), Ok(()));
     }
 
     #[test]
@@ -892,11 +933,11 @@ mod tests {
         let a = entity(1, 0, 4);
         let b = entity(2, 0, 4);
         assert_eq!(
-            request_verdict(Some(a), Some(b), DuelCommitment::ChallengedBusy, true),
+            request_verdict(Some(a), Some(b), true, true),
             Err(RequestDenied::TargetBusy)
         );
         assert_eq!(
-            request_verdict(Some(a), Some(b), FREE, true),
+            request_verdict(Some(a), Some(b), false, true),
             Err(RequestDenied::Ignored)
         );
         let in_capital = |participant: RequestParticipant| RequestParticipant {
@@ -904,11 +945,11 @@ mod tests {
             ..participant
         };
         assert_eq!(
-            request_verdict(Some(a), Some(in_capital(b)), FREE, false),
+            request_verdict(Some(a), Some(in_capital(b)), false, false),
             Err(RequestDenied::NoDuelingHere)
         );
         assert_eq!(
-            request_verdict(Some(in_capital(a)), Some(b), FREE, false),
+            request_verdict(Some(in_capital(a)), Some(b), false, false),
             Err(RequestDenied::NoDuelingHere)
         );
     }
@@ -920,7 +961,7 @@ mod tests {
             (RequestDenied::MissingPlayer, Some(R::BadTargets)),
             (RequestDenied::TargetBusy, Some(R::TargetDueling)),
             (RequestDenied::NoDuelingHere, Some(R::NoDueling)),
-            (RequestDenied::InitiatorBusy, None),
+            (RequestDenied::DifferentTransport, Some(R::NotOnTransport)),
             (RequestDenied::Ignored, None),
             (RequestDenied::DifferentPartition, None),
         ] {
@@ -934,7 +975,7 @@ mod tests {
         let mut b = entity(2, 0, 4);
         b.race = 2;
         assert_eq!(
-            request_verdict(Some(a), Some(b), FREE, false),
+            request_verdict(Some(a), Some(b), false, false),
             Err(RequestDenied::CrossFaction)
         );
     }
@@ -1038,13 +1079,23 @@ mod tests {
     }
 
     #[test]
-    fn boundary_is_inclusive_and_flee_deadline_is_exact() {
-        assert!(!outside_duel_boundary_at(&duel(), 51.0, 2.0, 3.0));
-        assert!(outside_duel_boundary_at(&duel(), 51.001, 2.0, 3.0));
+    fn duel_boundary_uses_both_radii_and_a_shorter_return_distance() {
+        let duel = duel();
+        let outside = |distance: f32, warned| {
+            outside_duel_boundary_at(&duel, 1.0, 2.0, 3.0 + distance, 0.611, warned)
+        };
+        assert!(!outside(75.999, false));
+        assert!(outside(76.0, false));
+        assert!(outside(71.0, true));
+        assert!(!outside(70.999, true));
+    }
+
+    #[test]
+    fn fleeing_uses_whole_seconds_from_the_first_warning() {
         assert_eq!(
             boundary_transition(true, 0, 1_000),
             BoundaryTransition::OutOfBounds {
-                deadline_micros: 1_000 + FLEE_GRACE_MICROS
+                deadline_micros: FLEE_GRACE_MICROS
             }
         );
         assert_eq!(
@@ -1065,9 +1116,9 @@ mod tests {
         );
         assert_eq!(boundary_transition(false, 0, 100), BoundaryTransition::None);
         assert_eq!(
-            boundary_transition(true, 0, 200),
+            boundary_transition(true, 0, 2_000_200),
             BoundaryTransition::OutOfBounds {
-                deadline_micros: 200 + FLEE_GRACE_MICROS
+                deadline_micros: 2_000_000 + FLEE_GRACE_MICROS
             }
         );
     }
