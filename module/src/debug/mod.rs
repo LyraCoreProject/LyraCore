@@ -317,8 +317,8 @@ pub fn debug_spawn_gameobject_at_feet(
         y: player.y + offset * sin_o,
         z: player.z,
         orientation,
-        // GO_STATE_READY: a door stands closed.
-        state: 1,
+        // Module state zero projects to client GO_STATE_READY (closed).
+        state: 0,
         created_at: crate::time::now(ctx),
         respawn_at_micros: 0,
         instance_id: player.instance_id,
