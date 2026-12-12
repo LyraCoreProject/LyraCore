@@ -29,7 +29,7 @@ use super::{
 };
 use crate::creatures::presentation::NpcFlagsProjection;
 use crate::quest::{KillCredit, QuestCreditRecipientPolicy, QuestEvent};
-use crate::{game_creature_ai_definition, game_creature_template};
+use crate::{game_creature_ai_definition, game_creature_template, game_gossip_menu_profile};
 #[cfg(feature = "debug_reducers")]
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_melee_attack, game_world_entity,
@@ -147,6 +147,22 @@ fn validate_definition_dependencies(
                         {
                             return Err(format!(
                                 "EventAI rule {rule_id} needs creature template {entry}"
+                            ));
+                        }
+                        continue;
+                    }
+                    CreatureInstruction::Presentation(
+                        CreaturePresentationInstruction::SetGossipMenu { menu_id },
+                    ) => {
+                        if ctx
+                            .db
+                            .game_gossip_menu_profile()
+                            .menu_id()
+                            .find(*menu_id)
+                            .is_none()
+                        {
+                            return Err(format!(
+                                "EventAI rule {rule_id} needs gossip menu {menu_id}"
                             ));
                         }
                         continue;
@@ -947,6 +963,11 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 reset, main, off, ranged,
             )?),
         )),
+        ["set-gossip-menu", menu] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::SetGossipMenu {
+                menu_id: nonzero_u32(menu, "gossip menu")?,
+            },
+        )),
         ["script-display", action, mode, id] => Ok(CreatureInstruction::Presentation(
             CreaturePresentationInstruction::ScriptDisplay(parse_script_display(action, mode, id)?),
         )),
@@ -1691,6 +1712,18 @@ mod tests {
         );
         assert!(parse_instruction("set-equipment:2:0:0:0").is_err());
         assert!(parse_instruction("set-equipment:0:0:-1:2147483648").is_err());
+    }
+
+    #[test]
+    fn gossip_menu_changes_require_a_profile_id() {
+        assert_eq!(
+            parse_instruction("set-gossip-menu:6931").unwrap(),
+            CreatureInstruction::Presentation(CreaturePresentationInstruction::SetGossipMenu {
+                menu_id: 6931
+            })
+        );
+        assert!(parse_instruction("set-gossip-menu:0").is_err());
+        assert!(parse_instruction("set-gossip-menu:-1").is_err());
     }
 
     #[test]

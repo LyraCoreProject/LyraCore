@@ -69,4 +69,5 @@ pub enum CreaturePresentationInstruction {
     ModifyNpcFlags(super::RelayFlagChange),
     ScriptDisplay(ScriptDisplay),
     SetEquipment(super::relay::RelayEquipment),
+    SetGossipMenu { menu_id: u32 },
 }

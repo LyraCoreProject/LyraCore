@@ -1043,6 +1043,7 @@ fn native_presentation_instructions_reach_the_creature_world_seam_in_order() {
         CreaturePresentationInstruction::SetNpcFlags {
             flags: NpcFlagsProjection::GossipAndQuest,
         },
+        CreaturePresentationInstruction::SetGossipMenu { menu_id: 6931 },
         CreaturePresentationInstruction::EmptyMana,
         CreaturePresentationInstruction::ClearVirtualMainHand,
         CreaturePresentationInstruction::SetNotAttackable,

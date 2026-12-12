@@ -605,6 +605,7 @@ impl Compiling<'_> {
                 "creature-control:react-state:{}",
                 ["passive", "defensive", "aggressive"][a as usize]
             )),
+            84 => source.set_gossip_menu(a),
             39 => {
                 let choices = choices(c)?;
                 script.dependencies.extend(
@@ -832,6 +833,41 @@ mod tests {
             .compile_command(&missing, &mut Default::default(), &HashSet::new())
             .is_err());
         assert!(compiled(&source, &[missing]).is_err());
+    }
+
+    #[test]
+    fn both_compilers_set_an_existing_gossip_menu_on_the_creature_source() {
+        let mut source = source();
+        source.gossip_menus.extend([0, 6931, 7167, 7228]);
+        let menu = |id| step(84, [id, 0, 0, 0]);
+        let eventai = |command: &Command| {
+            source.compile_command(
+                command,
+                &mut super::super::Compiled::default(),
+                &HashSet::new(),
+            )
+        };
+        assert_eq!(eventai(&menu(6931)), Ok("set-gossip-menu:6931".into()));
+        for (table, id) in [
+            (ScriptTable::Gossip, 7228),
+            (ScriptTable::CreatureMovement, 7167),
+        ] {
+            assert_eq!(
+                compiled_for(&source, table, menu(id)),
+                Ok(format!("source>optional-selected,set-gossip-menu:{id}"))
+            );
+        }
+        for id in [0, 9999] {
+            assert!(eventai(&menu(id)).is_err());
+            assert!(compiled_for(&source, ScriptTable::Gossip, menu(id)).is_err());
+        }
+        let mut swapped = menu(6931);
+        swapped.flags = SWAP_INITIAL;
+        assert!(eventai(&swapped).is_err());
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, swapped),
+            Err("command:84:source-kind".into())
+        );
     }
 
     #[test]
