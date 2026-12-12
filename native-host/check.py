@@ -1520,6 +1520,9 @@ def check_duels(host):
     activate(flag)
     host.call('debug_create_fixture_instance', [watcher_guid])
     watcher.collect()
+    # An active duel makes even a same-faction opponent attackable.
+    first.send(0x114, struct.pack('<Q', second_guid))
+    assert not any(opcode == 0x115 for opcode, _ in first.collect())
     host.call('debug_teleport', [first_guid, 0, 1060, 1000, 0, 0])
     assert (0x168, b'') in until(first, lambda packets: (0x168, b'') in packets)
     assert not duel_packets(second.collect()) and not duel_packets(watcher.collect())
@@ -4175,6 +4178,22 @@ def check_visibility(host):
     assert values(reentered, guid, create=True)[127] == 1300
 
 
+def check_inspection(host):
+    inspector = host.enter_world('Inspector', at=(0, 1000, 1000, 0))
+    nearby = host.enter_world('Nearby', race=2, at=(0, 1010, 1000, 0))
+    distant = host.enter_world('Distant', at=(0, 1011, 1000, 0))
+    inspector.collect()
+    nearby.collect()
+    for target, allowed in [(nearby.guid, True), (distant.guid, False), (0, False)]:
+        guid = struct.pack('<Q', target)
+        inspector.send(0x114, guid)
+        replies = inspector.collect()
+        assert [body for opcode, body in replies if opcode == 0x115] == ([guid] if allowed else [])
+        for packets in (replies, nearby.collect()):
+            fields = values(packets, inspector.guid)
+            assert fields[16] | fields[17] << 32 == target
+
+
 def check_inventory(host):
     client, peer = native_and_peer(host, at=(0, 0, 0, 0))
     guid = client.guid
@@ -5943,7 +5962,7 @@ def named(*checks):
 
 # These checks share one seeded Host and run in this order, with reset() after each.
 SHARED = named(
-    check_operator_reducers, check_operator_items, check_operator_spells, check_operator_creatures, check_operator_characters, check_logon, check_character_create, check_queries, check_visibility,
+    check_operator_reducers, check_operator_items, check_operator_spells, check_operator_creatures, check_operator_characters, check_logon, check_character_create, check_queries, check_inspection, check_visibility,
     check_inventory, check_creature_catalogue, check_pet_level_scaling, check_spell_source_behavior, check_gossip_submenus, check_enchantments, check_quest_chain, check_quest_items, check_group_loot, check_aoi, check_auras, check_ground_cast_go, check_melee,
     check_casting, check_progression, check_taxi, check_death, check_environment, check_fatigue, check_social,
     check_channels, check_party, check_instance_resets,
