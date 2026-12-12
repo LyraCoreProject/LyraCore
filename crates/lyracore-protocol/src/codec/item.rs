@@ -594,11 +594,6 @@ fn inventory_refusal(
             item2,
             bag_type_subclass,
         },
-        ItemRefusal::NotWhileDisarmed => SMSG_INVENTORY_CHANGE_FAILURE::NotWhileDisarmed {
-            item1,
-            item2,
-            bag_type_subclass,
-        },
     }
 }
 
