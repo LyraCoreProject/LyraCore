@@ -15,7 +15,7 @@ use crate::helpers::require_operator;
 
 // vmangos `TicketType` ends here; a create naming a later category is dropped.
 const CATEGORY_END: u8 = 11;
-const MICROS_PER_DAY: f32 = 86_400_000_000.0;
+const SECONDS_PER_DAY: f32 = 86_400.0;
 // vmangos `mangos_string` 2047 and 2048.
 const READ_ONLY: &str = "This ticket has already been completed. Please open a new one.";
 const ANSWERED: &str = "Your ticket has been edited with a response.";
@@ -267,8 +267,9 @@ fn ticket_packet(ctx: &ReducerContext, ticket: Option<&GmTicket>) -> (u16, Vec<u
     let Some(ticket) = ticket else {
         return codec::build_gm_ticket(None);
     };
-    let now = crate::time::now_micros(ctx);
-    let age = |since: u64| now.saturating_sub(since) as f32 / MICROS_PER_DAY;
+    // Both timestamps are whole seconds in the ticket window, even across a short clock tick.
+    let now = crate::time::now_secs(ctx);
+    let age = |micros: u64| now.saturating_sub(micros / 1_000_000) as f32 / SECONDS_PER_DAY;
     let oldest_open = oldest_open(ctx.db.game_gm_ticket().iter());
     let last_change = system(ctx).last_change_micros;
     let message = displayed(ticket);
@@ -398,7 +399,6 @@ pub fn complete_gm_ticket(
     let mut ticket = open_ticket(ctx, &character_name)?;
     ticket.answer = Some(answer);
     let ticket = ctx.db.game_gm_ticket().character_guid().update(ticket);
-    record_change(ctx);
     let guid = ticket.character_guid;
     let (opcode, body) = ticket_packet(ctx, Some(&ticket));
     super::send_raw_to_character(ctx, guid, opcode, body);
@@ -408,6 +408,8 @@ pub fn complete_gm_ticket(
         system_message(ANSWERED.into()),
         EncodeFailure::Log,
     );
+    // The immediate answer shows the previous queue change. Later reads count from this one.
+    record_change(ctx);
     log::info!(
         "complete_gm_ticket: {character_name} ticket {}",
         ticket.ticket_number

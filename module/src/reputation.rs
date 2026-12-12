@@ -807,9 +807,11 @@ pub(crate) fn apply_set_faction_at_war(
     player: crate::WorldEntity,
     reputation_index: u32,
     at_war: bool,
-) -> Result<(), String> {
-    if reputation_index >= 64 {
-        return Err(format!("invalid reputation index {reputation_index}"));
+) {
+    if player.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
+        || reputation_index >= 64
+    {
+        return;
     }
     let Some(faction) = ctx
         .db
@@ -817,7 +819,7 @@ pub(crate) fn apply_set_faction_at_war(
         .iter()
         .find(|f| f.reputation_index == reputation_index as i32)
     else {
-        return Err(format!("no faction at reputation index {reputation_index}"));
+        return;
     };
     let state = CharacterFaction::read(ctx, player.guid, &faction);
     let row = stored_row(ctx, player.guid, faction.faction_id);
@@ -825,19 +827,17 @@ pub(crate) fn apply_set_faction_at_war(
     let mut declared = flags;
     let standing = row.as_ref().map_or(state.base, |row| row.standing);
     declare_war(&mut declared, standing.saturating_sub(state.base));
-    // vmangos ignores the request in combat, for a hidden faction, under peace forced or unchanged.
-    if player.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
-        || flags & (HIDDEN | INVISIBLE_FORCED) != 0
+    if flags & (HIDDEN | INVISIBLE_FORCED) != 0
         || (flags & AT_WAR != 0) == at_war
         || (at_war && declared & AT_WAR == 0)
     {
-        return Ok(());
+        return;
     }
     if let Some(mut row) = row {
         row.at_war = at_war;
         row.reputation_index = reputation_index as i32;
         row.update(ctx);
-        return Ok(());
+        return;
     }
     PlayerReputation::insert(
         ctx,
@@ -852,7 +852,6 @@ pub(crate) fn apply_set_faction_at_war(
             visible: false,
         },
     );
-    Ok(())
 }
 
 /// vmangos `HandleSetFactionInactiveOpcode` and `ReputationMgr::SetInactive`: the client shows the
@@ -885,11 +884,6 @@ pub(crate) fn apply_set_watched_faction(
     character_guid: u64,
     reputation_index: i32,
 ) -> Result<(), String> {
-    if !(-1..=63).contains(&reputation_index) {
-        return Err(format!(
-            "invalid watched reputation index {reputation_index}"
-        ));
-    }
     let characters = ctx.db.game_character();
     let mut character = crate::helpers::character_by_guid(ctx, character_guid)
         .ok_or_else(|| "Character not found".to_string())?;

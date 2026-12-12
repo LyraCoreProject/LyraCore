@@ -1,5 +1,3 @@
-// Books, plaques and letters against vmangos d9173eca HandlePageTextQueryOpcode and
-// HandleReadItem: the whole next_page chain, the missing-page text, and the read refusals.
 mod support;
 
 use serde_json::json;
@@ -160,6 +158,13 @@ fn a_page_query_answers_every_page_of_the_chain_in_order() {
         ]
     );
 
+    let short = request(
+        &mut connection,
+        CMSG_PAGE_TEXT_QUERY,
+        100u32.to_le_bytes().to_vec(),
+    );
+    assert_eq!(short, packets);
+
     let from_the_middle = request(&mut connection, CMSG_PAGE_TEXT_QUERY, query_body(101));
     assert_eq!(pages(&from_the_middle).len(), 2);
 }
@@ -171,7 +176,11 @@ fn a_missing_page_reads_as_item_page_missing_and_ends_the_chain() {
     let (_, mut connection) = enter(&shard, "Reader");
     page(&shard, 200, "Opening", 201);
 
-    let unknown = request(&mut connection, CMSG_PAGE_TEXT_QUERY, query_body(999));
+    let unknown = request(
+        &mut connection,
+        CMSG_PAGE_TEXT_QUERY,
+        999u32.to_le_bytes().to_vec(),
+    );
     assert_eq!(pages(&unknown), [(999, "Item page missing.".to_owned(), 0)]);
 
     let broken = request(&mut connection, CMSG_PAGE_TEXT_QUERY, query_body(200));
@@ -193,7 +202,7 @@ fn reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused() {
     book(&shard, BOOK, 300, 0);
     book(&shard, HIGH_LEVEL_BOOK, 300, 60);
     let (readable, readable_slot) = grant(&shard, guid, BOOK);
-    let (_, locked_slot) = grant(&shard, guid, HIGH_LEVEL_BOOK);
+    let (locked, locked_slot) = grant(&shard, guid, HIGH_LEVEL_BOOK);
 
     let opened = request(
         &mut connection,
@@ -202,13 +211,63 @@ fn reading_a_book_opens_its_page_and_a_character_below_its_level_is_refused() {
     );
     assert_eq!(
         opened,
-        [(SMSG_READ_ITEM_OK, readable.to_le_bytes().to_vec())]
+        [(SMSG_READ_ITEM_OK, readable.to_le_bytes().repeat(2))]
     );
 
-    let refused = request(&mut connection, CMSG_READ_ITEM, vec![BACKPACK, locked_slot]);
-    let opcodes: Vec<u16> = refused.iter().map(|(opcode, _)| *opcode).collect();
+    let locked_position = vec![BACKPACK, locked_slot];
+    let refused = request(&mut connection, CMSG_READ_ITEM, locked_position.clone());
+    let mut failure = locked.to_le_bytes().to_vec();
+    failure.push(0);
+    failure.extend(locked.to_le_bytes());
+    let mut level_error = vec![1];
+    level_error.extend(60u32.to_le_bytes());
+    level_error.extend(locked.to_le_bytes());
+    level_error.extend([0; 9]);
     assert_eq!(
-        opcodes,
-        [SMSG_READ_ITEM_FAILED, SMSG_INVENTORY_CHANGE_FAILURE]
+        refused,
+        [
+            (SMSG_READ_ITEM_FAILED, failure),
+            (SMSG_INVENTORY_CHANGE_FAILURE, level_error),
+        ]
     );
+
+    shard.insert_row(
+        "game_active_taxi_flight",
+        &[
+            ("character_guid", &guid),
+            ("path_id", &5090102),
+            ("source_node_id", &5090100),
+            ("destination_node_id", &5090101),
+            ("mount_display_id", &1147),
+            ("fare", &25),
+            ("started_micros", &1),
+        ],
+    );
+    assert_eq!(
+        request(
+            &mut connection,
+            CMSG_READ_ITEM,
+            vec![BACKPACK, readable_slot]
+        ),
+        opened
+    );
+    assert_eq!(
+        request(&mut connection, CMSG_READ_ITEM, locked_position),
+        refused
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn missing_items_and_items_without_pages_return_only_an_inventory_error() {
+    let shard = realm("page-text-missing-item");
+    let (guid, mut connection) = enter(&shard, "Reader");
+    book(&shard, BOOK, 0, 0);
+    let (_, blank_slot) = grant(&shard, guid, BOOK);
+    let mut missing = vec![0; 18];
+    missing[0] = 23;
+    for position in [[BACKPACK, blank_slot], [0, 0]] {
+        let reply = request(&mut connection, CMSG_READ_ITEM, position.to_vec());
+        assert_eq!(reply, [(SMSG_INVENTORY_CHANGE_FAILURE, missing.clone())]);
+    }
 }

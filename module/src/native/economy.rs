@@ -18,11 +18,9 @@ fn interaction(
     guid: u64,
     npc: u64,
     service: NpcService,
-) -> Result<crate::WorldEntity, Refusal> {
+) -> Result<(crate::WorldEntity, crate::WorldEntity), Refusal> {
     super::actor(ctx, guid)?;
-    crate::npc_interaction::gate(ctx, guid, npc, service)
-        .map(|(_, npc)| npc)
-        .map_err(Refusal::from)
+    crate::npc_interaction::gate(ctx, guid, npc, service).map_err(Refusal::from)
 }
 
 pub(super) fn vendor(
@@ -31,11 +29,12 @@ pub(super) fn vendor(
     guid: u64,
     npc: u64,
 ) -> Result<(), Refusal> {
-    let npc = interaction(ctx, guid, npc, NpcService::Vendor)?;
+    const MAX_VENDOR_ITEMS: usize = 128;
+    let (character, npc) = interaction(ctx, guid, npc, NpcService::Vendor)?;
     crate::spell::remove_feign_death(ctx, guid);
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
-    let items = crate::items::vendor_offers(ctx, guid, &npc)
-        .into_iter()
+    let items = crate::items::vendor_offers(ctx, &character, &npc)
+        .take(MAX_VENDOR_ITEMS)
         .map(|(row, item)| codec::VendorItemView {
             item_entry: item.entry,
             display_id: item.display_id,
@@ -155,46 +154,25 @@ fn owned_slot(ctx: &ReducerContext, guid: u64, item: u64) -> Result<u8, String> 
         .ok_or_else(|| "Character does not own that item".into())
 }
 
-fn purchase_reply(
-    ctx: &ReducerContext,
-    character: u64,
-    vendor: u64,
-    entry: u32,
-    lots: u32,
-) -> Option<ServerOpcodeMessage> {
-    let npc = ctx.db.game_world_entity().guid().find(vendor)?;
-    let (index, (offer, template)) = crate::items::vendor_offers(ctx, character, &npc)
-        .into_iter()
-        .enumerate()
-        .find(|(_, (offer, _))| offer.item_entry == entry)?;
-    let amount_for_sale = if offer.max_count == 0 {
-        u32::MAX
-    } else {
-        crate::items::vendor_stock::available(ctx, vendor, &offer, &template)
-            .saturating_sub(lots.saturating_mul(template.buy_count.max(1)))
-    };
-    Some(ServerOpcodeMessage::SMSG_BUY_ITEM(Box::new(
-        lyracore_protocol::messages::vanilla::SMSG_BUY_ITEM {
-            guid: lyracore_protocol::messages::Guid::new(vendor),
-            vendor_slot: index as u32 + 1,
-            amount_for_sale,
-            amount_bought: lots,
-        },
-    )))
-}
-
 pub(crate) fn purchase_started(
     ctx: &ReducerContext,
     character: u64,
     vendor: u64,
-    entry: u32,
+    vendor_slot: u32,
+    amount_for_sale: u32,
     lots: u32,
 ) {
     if !super::has_world_session(ctx, character) {
         return;
     }
-    let reply = purchase_reply(ctx, character, vendor, entry, lots)
-        .expect("purchase preflight checked the offer");
+    let reply = ServerOpcodeMessage::SMSG_BUY_ITEM(Box::new(
+        lyracore_protocol::messages::vanilla::SMSG_BUY_ITEM {
+            guid: lyracore_protocol::messages::Guid::new(vendor),
+            vendor_slot,
+            amount_for_sale,
+            amount_bought: lots,
+        },
+    ));
     super::send_to_character(ctx, character, reply, super::EncodeFailure::Panic);
 }
 

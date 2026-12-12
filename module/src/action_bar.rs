@@ -1,6 +1,8 @@
 use spacetimedb::{table, Identity, ReducerContext, Table};
 
 use crate::spell::spellbook::createinfo_row_matches;
+use crate::spell::{knows_spell, SPELL_ATTR_PASSIVE};
+use crate::{game_item_template, game_spell};
 
 #[table(accessor = game_createinfo_action, public)]
 pub struct CreateinfoAction {
@@ -75,6 +77,40 @@ pub(crate) fn grant_createinfo_actions(ctx: &ReducerContext, guid: u64, race: u8
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ButtonChange {
+    Ignore,
+    Clear,
+    Set,
+}
+
+fn button_change(
+    button: u8,
+    action: u32,
+    action_type: u8,
+    learned: impl FnOnce(u32) -> bool,
+    spell_attributes: impl FnOnce(u32) -> Option<u32>,
+    item_exists: impl FnOnce(u32) -> bool,
+) -> ButtonChange {
+    if button >= 120 || action > 0x00ff_ffff {
+        return ButtonChange::Ignore;
+    }
+    // Only an entirely empty packed button clears the slot. Macro zero is valid.
+    match action_type {
+        ACTION_BUTTON_SPELL if action == 0 => ButtonChange::Clear,
+        ACTION_BUTTON_SPELL
+            if learned(action)
+                && spell_attributes(action)
+                    .is_some_and(|attrs| attrs & SPELL_ATTR_PASSIVE == 0) =>
+        {
+            ButtonChange::Set
+        }
+        0x40 | 0x41 => ButtonChange::Set,
+        0x80 if item_exists(action) => ButtonChange::Set,
+        _ => ButtonChange::Ignore,
+    }
+}
+
 pub(crate) fn apply_set_action_button(
     ctx: &ReducerContext,
     character: crate::WorldEntity,
@@ -82,12 +118,29 @@ pub(crate) fn apply_set_action_button(
     action: u32,
     action_type: u8,
 ) -> Result<(), crate::Refusal> {
+    let change = button_change(
+        button,
+        action,
+        action_type,
+        |id| knows_spell(ctx, character.guid, id),
+        |id| {
+            ctx.db
+                .game_spell()
+                .spell_id()
+                .find(id)
+                .map(|spell| spell.attributes)
+        },
+        |id| ctx.db.game_item_template().entry().find(id).is_some(),
+    );
+    if change == ButtonChange::Ignore {
+        return Ok(());
+    }
     let actions = ctx.db.game_player_action();
     let existing = actions
         .by_character()
         .filter(&character.guid)
         .find(|r| r.button == button);
-    if action == 0 {
+    if change == ButtonChange::Clear {
         if let Some(r) = existing {
             actions.id().delete(r.id);
         }
@@ -116,6 +169,48 @@ pub(crate) fn apply_set_action_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change(button: u8, action: u32, action_type: u8) -> ButtonChange {
+        button_change(
+            button,
+            action,
+            action_type,
+            |id| matches!(id, 78 | 81 | 99),
+            |id| match id {
+                78 | 100 => Some(0),
+                81 => Some(SPELL_ATTR_PASSIVE),
+                _ => None,
+            },
+            |id| id == 6948,
+        )
+    }
+
+    #[test]
+    fn only_learned_non_passive_spells_and_existing_items_can_replace_a_button() {
+        assert_eq!(change(20, 78, 0), ButtonChange::Set);
+        assert_eq!(change(20, 100, 0), ButtonChange::Ignore);
+        assert_eq!(change(20, 81, 0), ButtonChange::Ignore);
+        assert_eq!(change(20, 99, 0), ButtonChange::Ignore);
+        assert_eq!(change(20, 6948, 0x80), ButtonChange::Set);
+        assert_eq!(change(20, 78, 0x80), ButtonChange::Ignore);
+    }
+
+    #[test]
+    fn clearing_a_button_is_distinct_from_assigning_macro_zero() {
+        assert_eq!(change(119, 0, 0), ButtonChange::Clear);
+        assert_eq!(change(119, 0, 0x40), ButtonChange::Set);
+        assert_eq!(change(119, 0, 0x41), ButtonChange::Set);
+        assert_eq!(change(119, 0, 0x80), ButtonChange::Ignore);
+        assert_eq!(change(119, 0, 0x01), ButtonChange::Ignore);
+    }
+
+    #[test]
+    fn invalid_button_numbers_types_and_oversized_actions_are_ignored() {
+        assert_eq!(change(120, 78, 0), ButtonChange::Ignore);
+        assert_eq!(change(24, 78, 0xff), ButtonChange::Ignore);
+        assert_eq!(change(24, 0x00ff_ffff, 0x40), ButtonChange::Set);
+        assert_eq!(change(24, 0x0100_0000, 0x40), ButtonChange::Ignore);
+    }
 
     fn row(
         row_id: u64,

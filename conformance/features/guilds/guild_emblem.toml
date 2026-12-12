@@ -3,13 +3,12 @@ id = "guild_emblem"
 system = "guilds"
 scope = "A guild leader can preview and buy a tabard emblem."
 requests = ["0x01F2", "0x01F1", "0x000D", "0x000E"]
-replies = []
+replies = ["0x01F2", "0x01F1", "0x0055"]
 dependencies = []
-required_rungs = ["tier1", "conformance_audit", "real_client"]
+required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["guild_emblem"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -32,14 +31,12 @@ path = "module/src/native/petition.rs"
 symbol = "save_emblem"
 evidence = "guild_emblem step buy_emblem; vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684 WorldSession::HandleSaveGuildEmblemOpcode"
 
-[[known_gaps]]
-description = "Buying an emblem sends a guild event to all ten members and a guild query response to all nine other members. vmangos sends the purchase result and query response only to the leader."
-path = "module/src/native/guild.rs"
-symbol = "event"
-evidence = "guild_emblem step buy_emblem, ten extra copies of packet 146 and nine of packet 85 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684-727."
+[[tests]]
+path = "module/tests/guild_fee.rs"
+function = "the_guild_leader_pays_ten_gold_and_every_refusal_keeps_the_copper"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "On a single shard, an unguilded character saving an emblem at an invalid vendor gets NoGuild and a nonleader gets NotGuildMaster. vmangos checks the vendor first and returns FAIL_NO_MESSAGE in both cases."
-path = "module/src/guild/fee.rs"
-symbol = "purchase"
-evidence = "vmangos d9173eca src/game/Handlers/GuildHandler.cpp:684-712 HandleSaveGuildEmblemOpcode. Module native/petition.rs save_emblem maps the refusal after emblem_gate runs before payment_gate."
+[[tests]]
+path = "module/tests/petition_reconcile.rs"
+function = "an_accepted_emblem_charges_once_and_applies_its_design"
+rung = "durable_module"

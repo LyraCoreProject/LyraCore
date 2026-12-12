@@ -382,6 +382,8 @@ const BREAK_ON_ACTION: u16 = 0x100;
 const BREAK_ON_HOSTILE_ACTION: u16 = 0x200;
 const BREAK_ON_ATTACKING: u16 = 0x400;
 const BREAK_ON_ACTION_LATE: u16 = 0x800;
+const BREAK_ON_ANIMATION: u16 = 0x1000;
+const BREAK_ON_STANDING: u16 = 0x2000;
 // Spell.dbc Dispel values.
 const DISPEL_STEALTH: u8 = 5;
 const DISPEL_INVISIBILITY: u8 = 6;
@@ -438,14 +440,43 @@ fn break_auras_on_cast(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Sp
 /// vmangos `AURA_INTERRUPT_INTERACTING_CANCELS`: using an NPC ends the unit's channel and the Auras
 /// that name the flag. A cast in progress runs on.
 pub(crate) fn interrupt_on_npc_interaction(ctx: &ReducerContext, unit_guid: u64) {
+    interrupt_channel_and_auras(
+        ctx,
+        unit_guid,
+        crate::Spell::channel_ends_on_npc_interaction,
+        BREAK_ON_NPC_INTERACTION,
+    );
+}
+
+pub(crate) fn interrupt_on_animation(ctx: &ReducerContext, unit_guid: u64) {
+    interrupt_channel_and_auras(
+        ctx,
+        unit_guid,
+        crate::Spell::channel_ends_on_animation,
+        BREAK_ON_ANIMATION,
+    );
+}
+
+fn interrupt_channel_and_auras(
+    ctx: &ReducerContext,
+    unit_guid: u64,
+    ends_channel: fn(&crate::Spell) -> bool,
+    aura_bit: u16,
+) {
     for spell_id in channel_spell_ids(ctx, unit_guid) {
         let spell = ctx.db.game_spell().spell_id().find(spell_id);
-        if spell.is_some_and(|spell| spell.channel_ends_on_npc_interaction()) {
+        if spell.as_ref().is_some_and(ends_channel) {
             end_channel(ctx, unit_guid, spell_id);
         }
     }
     break_flagged_auras(ctx, unit_guid, 0, |spell| {
-        spell.aura_interrupt & BREAK_ON_NPC_INTERACTION != 0
+        spell.aura_interrupt & aura_bit != 0
+    });
+}
+
+pub(crate) fn break_auras_on_standing(ctx: &ReducerContext, unit_guid: u64) {
+    break_flagged_auras(ctx, unit_guid, 0, |spell| {
+        spell.aura_interrupt & BREAK_ON_STANDING != 0
     });
 }
 

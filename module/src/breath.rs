@@ -5,13 +5,22 @@ use crate::{game_world_entity, world::WorldEntity};
 
 const FULL_AIR_MICROS: i64 = 60_000_000;
 const REFILL_MICROS: i64 = 10_000_000;
-const DROWNING_INTERVAL_MICROS: i64 = 1_000_000;
-const MAX_CATCHUP_TICKS: u32 = 5;
+const PULSE_INTERVAL_MICROS: i64 = 2_000_000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct MirrorTimerAdvance {
     pub remaining_micros: i64,
-    pub expired_ticks: u32,
+    pub pulse: bool,
+    carry_micros: i64,
+}
+
+impl MirrorTimerAdvance {
+    // While empty, keep the time since the last pulse across scheduler updates.
+    pub(crate) fn evaluated_at(&self, now: Timestamp) -> Timestamp {
+        Timestamp::from_micros_since_unix_epoch(
+            now.to_micros_since_unix_epoch() - self.carry_micros,
+        )
+    }
 }
 
 fn advance_breath(
@@ -41,29 +50,32 @@ pub(crate) fn advance_mirror_timer(
         let restored = elapsed.saturating_mul(full_micros) / refill_micros;
         return MirrorTimerAdvance {
             remaining_micros: remaining.saturating_add(restored).min(full_micros),
-            expired_ticks: 0,
+            pulse: false,
+            carry_micros: 0,
         };
     }
-    if remaining >= elapsed {
+    if remaining > 0 {
         return MirrorTimerAdvance {
-            remaining_micros: remaining - elapsed,
-            expired_ticks: 0,
+            remaining_micros: (remaining - elapsed).max(0),
+            pulse: elapsed >= remaining,
+            carry_micros: 0,
         };
     }
-    let after_empty = elapsed - remaining;
-    let ticks = if remaining == 0 {
-        after_empty / DROWNING_INTERVAL_MICROS
-    } else {
-        1 + after_empty / DROWNING_INTERVAL_MICROS
-    };
+
+    let pulse = elapsed >= PULSE_INTERVAL_MICROS;
     MirrorTimerAdvance {
         remaining_micros: 0,
-        expired_ticks: ticks.min(MAX_CATCHUP_TICKS as i64) as u32,
+        pulse,
+        carry_micros: if pulse {
+            elapsed - PULSE_INTERVAL_MICROS
+        } else {
+            elapsed
+        },
     }
 }
 
-fn drowning_damage(max_health: u32) -> u32 {
-    max_health.saturating_mul(20).saturating_add(99) / 100
+pub(crate) fn mirror_timer_damage(max_health: u32, level: u32, roll: u32) -> u32 {
+    (max_health / 5).saturating_add(roll % level.max(1))
 }
 
 #[table(accessor = game_breath_state)]
@@ -73,6 +85,31 @@ pub struct BreathState {
     pub remaining_air_micros: i64,
     pub last_evaluated: Timestamp,
     pub draining: bool,
+}
+
+impl BreathState {
+    fn change_submersion(&mut self, submerged: bool, now: Timestamp) -> bool {
+        // Leave time on an unchanged timer for the scheduler to apply damage.
+        if self.draining == submerged {
+            return false;
+        }
+        let elapsed =
+            now.to_micros_since_unix_epoch() - self.last_evaluated.to_micros_since_unix_epoch();
+        self.remaining_air_micros =
+            advance_breath(self.remaining_air_micros, self.draining, elapsed).remaining_micros;
+        self.last_evaluated = now;
+        self.draining = submerged;
+        true
+    }
+
+    fn tick(&mut self, now: Timestamp) -> bool {
+        let elapsed =
+            now.to_micros_since_unix_epoch() - self.last_evaluated.to_micros_since_unix_epoch();
+        let advanced = advance_breath(self.remaining_air_micros, self.draining, elapsed);
+        self.remaining_air_micros = advanced.remaining_micros;
+        self.last_evaluated = advanced.evaluated_at(now);
+        advanced.pulse
+    }
 }
 
 crate::character_owned!(delete, fn sweep_delete_game_breath_state(ctx, character_guid) {
@@ -108,7 +145,6 @@ pub(crate) fn clear(ctx: &ReducerContext, guid: u64) {
 pub(crate) fn update_breath_edge(ctx: &ReducerContext, mover: &WorldEntity, submerged: bool) {
     let states = ctx.db.game_breath_state();
     let now = crate::time::now(ctx);
-    let now_micros = now.to_micros_since_unix_epoch();
     match states.entity_guid().find(mover.guid) {
         None if submerged => {
             states.insert(BreathState {
@@ -126,23 +162,19 @@ pub(crate) fn update_breath_edge(ctx: &ReducerContext, mover: &WorldEntity, subm
         }
         None => {}
         Some(mut state) => {
-            let elapsed = now_micros - state.last_evaluated.to_micros_since_unix_epoch();
-            let advanced = advance_breath(state.remaining_air_micros, state.draining, elapsed);
-            state.remaining_air_micros = advanced.remaining_micros;
-            state.last_evaluated = now;
-            if state.draining != submerged {
-                if submerged {
-                    crate::breath_relay::start(
-                        ctx,
-                        mover.guid,
-                        (state.remaining_air_micros / 1000) as u32,
-                        (FULL_AIR_MICROS / 1000) as u32,
-                    );
-                } else {
-                    crate::breath_relay::stop(ctx, mover.guid);
-                }
+            if !state.change_submersion(submerged, now) {
+                return;
             }
-            state.draining = submerged;
+            if submerged {
+                crate::breath_relay::start(
+                    ctx,
+                    mover.guid,
+                    (state.remaining_air_micros / 1000) as u32,
+                    (FULL_AIR_MICROS / 1000) as u32,
+                );
+            } else {
+                crate::breath_relay::stop(ctx, mover.guid);
+            }
             if !submerged && state.remaining_air_micros == FULL_AIR_MICROS {
                 states.entity_guid().delete(mover.guid);
             } else {
@@ -160,7 +192,6 @@ pub fn tick_breath(ctx: &ReducerContext, _schedule: BreathSchedule) {
     crate::fatigue::tick_fatigue(ctx);
     crate::drunk::tick_sobering(ctx);
     let now = crate::time::now(ctx);
-    let now_micros = now.to_micros_since_unix_epoch();
     let states = ctx.db.game_breath_state();
     let active: Vec<BreathState> = states.iter().collect();
     for mut state in active {
@@ -173,22 +204,18 @@ pub fn tick_breath(ctx: &ReducerContext, _schedule: BreathSchedule) {
             clear(ctx, entity_guid);
             continue;
         }
-        let elapsed = now_micros - state.last_evaluated.to_micros_since_unix_epoch();
-        let advanced = advance_breath(state.remaining_air_micros, state.draining, elapsed);
-        state.remaining_air_micros = advanced.remaining_micros;
-        state.last_evaluated = now;
-
+        let pulse = state.tick(now);
         if !state.draining && state.remaining_air_micros == FULL_AIR_MICROS {
             states.entity_guid().delete(entity_guid);
             continue;
         }
         states.entity_guid().update(state);
 
-        for _ in 0..advanced.expired_ticks {
+        if pulse {
             match crate::combat::deal_environmental_damage(
                 ctx,
                 entity_guid,
-                drowning_damage(entity.max_health),
+                mirror_timer_damage(entity.max_health, entity.level, ctx.random::<u32>()),
             ) {
                 EnvironmentalHit::Hurt(lost) => {
                     crate::breath_relay::drowning_damage(ctx, entity_guid, lost);
@@ -197,7 +224,6 @@ pub fn tick_breath(ctx: &ReducerContext, _schedule: BreathSchedule) {
                 EnvironmentalHit::Killed(health) => {
                     crate::breath_relay::drowning_damage(ctx, entity_guid, health);
                     states.entity_guid().delete(entity_guid);
-                    break;
                 }
                 EnvironmentalHit::Unhurt => {}
             }
@@ -210,59 +236,70 @@ mod tests {
     use super::*;
 
     #[test]
-    fn breath_drains_then_crosses_zero_once() {
+    fn swimming_between_ticks_does_not_postpone_drowning() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let mut state = BreathState {
+            entity_guid: 1,
+            remaining_air_micros: 500_000,
+            last_evaluated: at(0),
+            draining: true,
+        };
+        assert!(!state.change_submersion(true, at(600_000)));
+        assert!(state.tick(at(1_000_000)));
+        assert!(!state.change_submersion(true, at(1_500_000)));
+        assert!(!state.tick(at(2_000_000)));
+        assert!(!state.change_submersion(true, at(2_500_000)));
+        assert!(state.tick(at(3_000_000)));
+        assert!(state.change_submersion(false, at(3_500_000)));
+        assert!(!state.tick(at(6_000_000)));
+        assert!(state.remaining_air_micros > 0);
+    }
+
+    #[test]
+    fn draining_to_zero_pulses_once_even_when_late() {
+        assert!(!advance_breath(200_000, true, 199_999).pulse);
+        for elapsed in [200_000, 300_000, 20_000_000] {
+            let expired = advance_breath(200_000, true, elapsed);
+            assert_eq!(expired.remaining_micros, 0);
+            assert!(expired.pulse);
+            assert_eq!(expired.carry_micros, 0);
+        }
+    }
+
+    #[test]
+    fn empty_bar_accumulates_short_updates_and_preserves_late_time() {
+        let mut last = 0;
+        for (now, expected) in [
+            (500_000, false),
+            (1_999_999, false),
+            (2_000_000, true),
+            (7_000_000, true),
+            (7_500_000, true),
+            (7_999_999, false),
+            (8_000_000, true),
+        ] {
+            let advanced = advance_breath(0, true, now - last);
+            assert_eq!(advanced.pulse, expected);
+            last = advanced
+                .evaluated_at(Timestamp::from_micros_since_unix_epoch(now))
+                .to_micros_since_unix_epoch();
+        }
+    }
+
+    #[test]
+    fn refill_clears_pulse_time_and_clamps_to_full() {
+        let refill = advance_breath(0, false, 3_000_000);
+        assert!(!refill.pulse);
+        assert_eq!(refill.carry_micros, 0);
         assert_eq!(
-            advance_breath(FULL_AIR_MICROS, true, 12_000_000),
-            MirrorTimerAdvance {
-                remaining_micros: 48_000_000,
-                expired_ticks: 0
-            }
-        );
-        assert_eq!(
-            advance_breath(200_000, true, 300_000),
-            MirrorTimerAdvance {
-                remaining_micros: 0,
-                expired_ticks: 1
-            }
+            advance_breath(54_000_000, false, 2_000_000).remaining_micros,
+            FULL_AIR_MICROS
         );
     }
 
     #[test]
-    fn long_stall_has_bounded_one_second_damage_ticks() {
-        assert_eq!(
-            advance_breath(0, true, 20_000_000),
-            MirrorTimerAdvance {
-                remaining_micros: 0,
-                expired_ticks: MAX_CATCHUP_TICKS
-            }
-        );
-    }
-
-    #[test]
-    fn empty_bar_counts_one_tick_per_elapsed_second() {
-        assert_eq!(
-            advance_breath(0, true, 1_000_000),
-            MirrorTimerAdvance {
-                remaining_micros: 0,
-                expired_ticks: 1
-            }
-        );
-    }
-
-    #[test]
-    fn refill_clamps_to_full() {
-        assert_eq!(
-            advance_breath(54_000_000, false, 2_000_000),
-            MirrorTimerAdvance {
-                remaining_micros: FULL_AIR_MICROS,
-                expired_ticks: 0
-            }
-        );
-    }
-
-    #[test]
-    fn drowning_damage_is_fixed_fraction_and_capped_by_caller() {
-        assert_eq!(drowning_damage(100), 20);
-        assert_eq!(drowning_damage(101), 21);
+    fn drowning_rounds_down_before_adding_the_level_roll() {
+        assert_eq!(mirror_timer_damage(101, 1, 42), 20);
+        assert_eq!(mirror_timer_damage(101, 60, 59), 79);
     }
 }

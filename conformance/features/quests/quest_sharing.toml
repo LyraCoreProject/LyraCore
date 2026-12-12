@@ -1,7 +1,7 @@
 schema_version = 1
 id = "quest_sharing"
 system = "quests"
-scope = "A Character can share a shareable quest with party members, who can accept only the quest shared with them, and the sharer hears each member's result and answer. Accepting a party-accept quest asks each Group member on the same map to confirm it."
+scope = "A Character can share a shareable quest with party members, who can accept only the quest shared with them, and the sharer hears each member's result and answer. A direct accept inherits the whole seconds left on the sharer’s timer. Accepting a party-accept quest asks each Group member on the same map to confirm it."
 requests = ["0x019D", "0x019B", "0x0276"]
 replies = ["0x019C", "0x0276", "0x0112", "0x017E", "0x018F", "0x0192", "0x0195"]
 dependencies = []
@@ -9,9 +9,13 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_sharing"]
 prerequisites = ["Quest templates and their QuestFlags are imported, or a Package claims `game_quest_flags` for a quest it adds."]
 tests = [
+    { path = "module/tests/native_conformance.rs", function = "a_taxi_passenger_can_share_a_quest_with_a_nearby_member", rung = "durable_module" },
     { path = "crates/lyracore-shared/src/quest.rs", function = "share_result_priority_order", rung = "unit" },
     { path = "crates/lyracore-shared/src/quest.rs", function = "only_the_sharable_flag_makes_a_quest_shareable", rung = "unit" },
     { path = "module/src/quest/share.rs", function = "a_quest_share_admits_only_its_sharer_and_quest", rung = "unit" },
+    { path = "module/src/quest/share.rs", function = "a_shared_timer_with_less_than_a_second_left_is_due_now", rung = "unit" },
+    { path = "module/tests/quest_share.rs", function = "a_direct_share_inherits_whole_seconds_left_at_acceptance", rung = "durable_module" },
+    { path = "module/tests/quest_share.rs", function = "a_shared_quest_due_now_cannot_pay_out_before_the_timer_pass", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_party_member_takes_only_the_quest_shared_with_them", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_refused_accept_ends_the_share", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_quest_without_the_shareable_flag_cannot_be_pushed", rung = "durable_module" },
@@ -87,19 +91,7 @@ symbol = "finish_logout"
 evidence = "vmangos d9173eca HandleQuestConfirmAccept finds the starter with ObjectAccessor::FindPlayer. Count: quest_template at patch 10 of World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70, QuestFlags & 2."
 
 [[known_gaps]]
-description = "When a party forms, members in view do not get each other's health, faction and unit flags resent, and the health percent comes before the group list. vmangos Group::AddMember resends those fields."
+description = "When the party forms, both members receive different health and maximum health updates from the reference trace. The sharer also lacks the expected group list at this checkpoint."
 path = "module/src/group.rs"
 symbol = "JoinPlan::apply"
-evidence = "quest_sharing step join: field_22, field_28, field_35 and field_190 on both members and the SMSG_GROUP_LIST order; vmangos d9173eca src/game/Group/Group.cpp AddMember, Player::ForceValuesUpdateAtIndex."
-
-[[known_gaps]]
-description = "Accepting a timed quest shared directly by a party member starts a fresh full timer. vmangos gives the recipient only the whole seconds left on the sharer’s timer."
-path = "module/src/quest.rs"
-symbol = "accept_offered_quest"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12851-12861 Player::AddQuest reads the player giver’s timer. quest.rs:1361,1391-1396 uses the template limit for every giver."
-
-[[known_gaps]]
-description = "A Character in taxi flight cannot push a shareable quest to a nearby eligible party member. vmangos sends the offer when the party member meets its distance and quest checks."
-path = "module/src/native/quest.rs"
-symbol = "receive"
-evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:403-459 WorldSession::HandlePushQuestToParty has no flight restriction. At e5550d70a native/quest.rs:762-765 calls native/mod.rs:1048-1051 actor before apply_push_quest_to_party, which blocks the request in taxi.rs:1325-1334."
+evidence = "At the quest_sharing join checkpoint, both members have exact_field and extra_packet differences for field_22 and field_28. The sharer has a missing_packet difference for SMSG_GROUP_LIST."

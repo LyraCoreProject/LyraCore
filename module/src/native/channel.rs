@@ -187,7 +187,7 @@ fn roster(
         };
         let (opcode, body) = codec::notify(&ChannelNoticeView {
             notice: notice::CHANNEL_OWNER,
-            channel_name,
+            channel_name: channel.name,
             text,
             ..Default::default()
         });

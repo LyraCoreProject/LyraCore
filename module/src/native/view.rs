@@ -1,3 +1,4 @@
+use crate::group::game_group;
 use crate::guild::game_guild_member;
 use crate::{game_aura, game_item_instance, game_item_random_property, game_item_template};
 use crate::{Character, WorldEntity};
@@ -60,6 +61,28 @@ pub(super) fn character(ctx: &ReducerContext, character: Character) -> codec::Ch
         pvp_desired: character.pvp_desired,
     }
 }
+
+/// Derive leadership from the roster the client sees. A transfer or login may rebuild
+/// the Character without a local change to the group.
+pub(super) fn player_flags(ctx: &ReducerContext, unit: &WorldEntity) -> u32 {
+    use lyracore_shared::constants::player_flags::GROUP_LEADER;
+    if !unit.is_player() {
+        return unit.player_flags;
+    }
+    let leads = if crate::battleground::raid_of(ctx, unit.guid).is_some() {
+        crate::battleground::leads_raid(ctx, unit.guid)
+    } else {
+        crate::group::group_of(ctx, unit.guid)
+            .and_then(|member| ctx.db.game_group().group_id().find(member.group_id))
+            .is_some_and(|group| group.leader_guid == unit.guid)
+    };
+    if leads {
+        unit.player_flags | GROUP_LEADER
+    } else {
+        unit.player_flags & !GROUP_LEADER
+    }
+}
+
 pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView {
     let character = crate::helpers::character_by_guid(ctx, e.guid);
     let (main_hand_swing_ms, off_hand_swing_ms) = crate::combat::visible_swing_times(ctx, e);
@@ -111,7 +134,7 @@ pub(super) fn entity(ctx: &ReducerContext, e: &WorldEntity) -> codec::EntityView
         player_bytes: e.player_bytes,
         player_bytes_2: e.player_bytes_2,
         player_bytes_3: e.player_bytes_3,
-        player_flags: e.player_flags,
+        player_flags: player_flags(ctx, e),
         xp: e.xp,
         next_level_xp: e.next_level_xp,
         money: e.money,

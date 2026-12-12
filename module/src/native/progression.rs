@@ -32,10 +32,12 @@ pub(crate) fn levelup(ctx: &ReducerContext, guid: u64, row: &crate::xp::LevelupE
     );
 }
 
+pub(crate) fn valid_area_bit(bit: i32) -> bool {
+    (0..i32::from(EXPLORED_ZONES_WORDS) * 32).contains(&bit)
+}
+
 pub(crate) fn explored(ctx: &ReducerContext, row: &CharacterExplored) {
-    if !super::has_world_session(ctx, row.character_guid)
-        || !(0..i32::from(EXPLORED_ZONES_WORDS) * 32).contains(&row.area_bit)
-    {
+    if !super::has_world_session(ctx, row.character_guid) {
         return;
     }
     let first_bit = row.area_bit / 32 * 32;
@@ -61,7 +63,7 @@ pub(super) fn explored_words(
 ) -> [u32; EXPLORED_ZONES_WORDS as usize] {
     let mut words = [0u32; EXPLORED_ZONES_WORDS as usize];
     for row in ctx.db.game_character_explored().by_character().filter(guid) {
-        if (0..i32::from(EXPLORED_ZONES_WORDS) * 32).contains(&row.area_bit) {
+        if valid_area_bit(row.area_bit) {
             words[(row.area_bit / 32) as usize] |= 1 << (row.area_bit % 32);
         }
     }

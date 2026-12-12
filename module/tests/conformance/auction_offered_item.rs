@@ -1,10 +1,11 @@
 use lyracore_test_support::actor;
 
-use super::buy_in_slot::request;
+use super::buy_in_slot::{money, request};
 use super::{enter, fixture, Standalone};
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, SCENARIO_VENDOR_ENTRY};
 
 const CMSG_AUCTION_SELL_ITEM: u32 = 0x256;
+const CMSG_AUCTION_PLACE_BID: u32 = 0x25a;
 const SMSG_AUCTION_COMMAND_RESULT: u16 = 0x25b;
 const AUCTIONEER_AND_VENDOR: u32 = 4100;
 // Auction 0, action Started, result ErrInventory, then InventoryResult ItemNotFound as one byte.
@@ -294,4 +295,25 @@ fn a_conjured_item_cannot_be_listed() {
         1,
         "the item stays with the seller"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_bid_on_a_missing_auction_returns_item_not_found_with_id_zero() {
+    let (shard, guid, _account, auctioneer) = auction_fixture("auction-missing-bid");
+    let mut connection = enter(&shard, guid);
+    assert_eq!(money(&shard, guid), SELLER_MONEY.to_string());
+    assert!(shard.query_rows("SELECT id FROM game_auction").is_empty());
+
+    let mut bid = auctioneer.to_le_bytes().to_vec();
+    bid.extend(42u32.to_le_bytes());
+    bid.extend(100u32.to_le_bytes());
+    let replies = request(&mut connection, CMSG_AUCTION_PLACE_BID, bid);
+
+    let item_not_found = vec![0, 0, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0];
+    assert!(
+        replies.contains(&(SMSG_AUCTION_COMMAND_RESULT, item_not_found)),
+        "{replies:?}"
+    );
+    assert_eq!(money(&shard, guid), SELLER_MONEY.to_string());
 }

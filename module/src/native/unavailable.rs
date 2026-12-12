@@ -1,4 +1,3 @@
-use anyhow::Result;
 use lyracore_protocol::{
     codec::{self, *},
     messages::vanilla::opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
@@ -8,24 +7,23 @@ use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::bounded as message;
 
-/// Ignores an obsolete control or answers an unavailable service from the raw opcode, before any
-/// decode. Returns whether it did.
+/// Returns true if the request was answered or discarded before decoding.
 pub(super) fn intercept(
     ctx: &ReducerContext,
     connection_id: ConnectionId,
     opcode: u32,
     body: &[u8],
-) -> Result<bool, String> {
+) -> bool {
     if is_obsolete(opcode) {
-        return Ok(true);
+        return true;
     }
-    let Some(packets) = raw_responses(opcode, body).map_err(|error| error.to_string())? else {
-        return Ok(false);
+    let Some(packets) = raw_responses(opcode, body) else {
+        return false;
     };
     for packet in packets {
         super::send_raw(ctx, connection_id, packet.opcode, packet.body, false);
     }
-    Ok(true)
+    true
 }
 
 // Obsolete controls are discarded before readers inspect untrusted sizes, compressed data or enums.
@@ -165,13 +163,12 @@ fn unavailable(service: &str) -> Packet {
     )))
 }
 
-fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
+fn raw_responses(opcode: u32, body: &[u8]) -> Option<Vec<Packet>> {
     match opcode {
-        // vmangos runs it as `.goname NAME`, which an ordinary Account may not use, and drops a
-        // name longer than MAX_PLAYER_NAME.
+        // vmangos drops overlong names before checking permission for `.goname`.
         CMSG_TELEPORT_TO_UNIT_OPCODE => {
             let name = body.split(|byte| *byte == 0).next().unwrap_or_default();
-            Ok(Some(if name.len() <= 12 {
+            Some(if name.len() <= 12 {
                 vec![message(ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
                     codec::build_gm_system_message(
                         "This command is not available to you.".to_owned(),
@@ -179,21 +176,11 @@ fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
                 )))]
             } else {
                 vec![]
-            }))
+            })
         }
-        CMSG_SET_LOOKING_FOR_GROUP_OPCODE => {
-            anyhow::ensure!(
-                body.len() >= 13
-                    && body.last() == Some(&0)
-                    && !body[12..body.len() - 1].contains(&0),
-                "invalid CMSG_SET_LOOKING_FOR_GROUP body"
-            );
-            std::str::from_utf8(&body[12..body.len() - 1])?;
-            Ok(Some(vec![unavailable("Looking-for-group preferences")]))
-        }
-        // Unhandled in vmangos and cmangos: ground-item and loot-slot stores, faction cheats,
-        // skill-point purchases, lottery, PvP rank, medal and title cheats.
-        CMSG_DISABLE_PVP_CHEAT_OPCODE
+        // vmangos skips unhandled packets before decoding their bodies.
+        CMSG_SET_LOOKING_FOR_GROUP_OPCODE
+        | CMSG_DISABLE_PVP_CHEAT_OPCODE
         | CMSG_SET_PVP_RANK_CHEAT_OPCODE
         | CMSG_ADD_PVP_MEDAL_CHEAT_OPCODE
         | CMSG_DEL_PVP_MEDAL_CHEAT_OPCODE
@@ -204,8 +191,8 @@ fn raw_responses(opcode: u32, body: &[u8]) -> Result<Option<Vec<Packet>>> {
         | CMSG_RESET_FACTION_CHEAT_OPCODE
         | CMSG_SKILL_BUY_STEP_OPCODE
         | CMSG_SKILL_BUY_RANK_OPCODE
-        | CMSG_BUY_LOTTERY_TICKET_OBSOLETE_OPCODE => Ok(Some(vec![])),
-        _ => Ok(None),
+        | CMSG_BUY_LOTTERY_TICKET_OBSOLETE_OPCODE => Some(vec![]),
+        _ => None,
     }
 }
 
@@ -230,4 +217,18 @@ pub(super) fn is_ignored(msg: &ClientOpcodeMessage) -> bool {
             | ClientOpcodeMessage::CMSG_NEXT_CINEMATIC_CAMERA
             | ClientOpcodeMessage::CMSG_CANCEL_GROWTH_AURA
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn looking_for_group_preferences_are_discarded_without_reading_the_body() {
+        for body in [&[][..], &[0xff], &[0; 13]] {
+            let packets = raw_responses(CMSG_SET_LOOKING_FOR_GROUP_OPCODE, body)
+                .expect("the opcode must be intercepted before world decoding");
+            assert!(packets.is_empty());
+        }
+    }
 }

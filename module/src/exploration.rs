@@ -33,7 +33,7 @@ pub(crate) fn check_area_exploration(
     mover: &mut WorldEntity,
     area: &crate::GameArea,
 ) {
-    if area.area_bit < 0 {
+    if !crate::native::progression::valid_area_bit(area.area_bit) {
         return;
     }
     let already = ctx
@@ -60,9 +60,7 @@ pub(crate) fn check_area_exploration(
         area_id: area.id,
         experience: xp,
     });
-    crate::native::progression::explored(ctx, &explored);
     if xp > 0 {
-        crate::xp::grant_xp(ctx, mover, xp);
         XpEvent::send(
             ctx,
             mover.guid,
@@ -76,7 +74,9 @@ pub(crate) fn check_area_exploration(
                 rested_bonus: 0,
             },
         );
+        crate::xp::grant_xp(ctx, mover, xp);
     }
+    crate::native::progression::explored(ctx, &explored);
 }
 
 /// vmangos `Player::CinematicEnd`: a finished cinematic explores the area under its viewer.

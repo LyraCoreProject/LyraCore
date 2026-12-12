@@ -433,6 +433,47 @@ pub(crate) fn temporary_enchantment_changed(ctx: &ReducerContext, item: &ItemIns
     super::send_packets_to_character(ctx, item.owner_guid, packets);
 }
 
+fn read_item(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+    slot: Option<u8>,
+) -> Result<(), Rollback> {
+    let missing = || {
+        Rollback::replies(
+            vec![item_refusal_packet(ItemRefusal::ItemNotFound)],
+            ItemRefusal::ItemNotFound.as_tag(),
+        )
+    };
+    let item = slot
+        .and_then(|slot| item_in_slot(ctx, guid, slot))
+        .ok_or_else(missing)?;
+    let template = ctx
+        .db
+        .game_item_template()
+        .entry()
+        .find(item.entry)
+        .filter(|template| template.page_text != 0)
+        .ok_or_else(missing)?;
+    super::settled_actor(ctx, guid)
+        .map_err(|_| ItemRefusal::NotRightNow)
+        .and_then(|reader| crate::items::check_can_use(ctx, &reader, &template))
+        .map_err(|reason| {
+            Rollback::replies(
+                vec![
+                    update(codec::build_read_item_failed_raw(item.guid)),
+                    packet(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
+                        Box::new(codec::build_inventory_refusal(reason, item.guid, 0)),
+                    )),
+                ],
+                reason.as_tag(),
+            )
+        })?;
+    let (opcode, body) = codec::build_read_item_ok_raw(item.guid);
+    super::send_raw(ctx, connection, opcode, body, false);
+    Ok(())
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -463,7 +504,12 @@ pub(super) fn receive(
             [codec::inventory_slot(c.bag_index, c.bag_slot), None]
         }
         ClientOpcodeMessage::CMSG_READ_ITEM(c) => {
-            [codec::inventory_slot(c.bag_index, c.slot), None]
+            return Ok(read_item(
+                ctx,
+                connection,
+                guid,
+                codec::inventory_slot(c.bag_index, c.slot),
+            )?);
         }
         ClientOpcodeMessage::CMSG_ITEM_NAME_QUERY(c) => {
             if let Some(template) = ctx.db.game_item_template().entry().find(c.item) {
@@ -481,13 +527,12 @@ pub(super) fn receive(
         ClientOpcodeMessage::CMSG_WRAP_ITEM(c) => return Ok(wrap(ctx, guid, c)?),
         _ => return Err(Unhandled::Declined(message)),
     };
-    let reads_item = matches!(message, ClientOpcodeMessage::CMSG_READ_ITEM(_));
     let item_guids = slots.map(|slot| {
         slot.and_then(|slot| item_in_slot(ctx, guid, slot))
             .map_or(0, |item| item.guid)
     });
     let result = (|| {
-        let reader = super::actor(ctx, guid).map_err(|_| ItemRefusal::NotRightNow)?;
+        super::actor(ctx, guid).map_err(|_| ItemRefusal::NotRightNow)?;
         let source = slots[0].ok_or(ItemRefusal::WrongSlot)?;
         match message {
             ClientOpcodeMessage::CMSG_DESTROYITEM(c) => {
@@ -550,36 +595,10 @@ pub(super) fn receive(
                 };
                 crate::items::apply_item_use_on(ctx, guid, source, target)
             }
-            ClientOpcodeMessage::CMSG_READ_ITEM(_) => {
-                let item = item_in_slot(ctx, guid, source).ok_or(ItemRefusal::ItemNotFound)?;
-                let template = ctx
-                    .db
-                    .game_item_template()
-                    .entry()
-                    .find(item.entry)
-                    .filter(|t| t.page_text != 0)
-                    .ok_or(ItemRefusal::ItemNotFound)?;
-                crate::items::check_can_use(ctx, &reader, &template)?;
-                let (opcode, body) = codec::build_read_item_ok_raw(item.guid);
-                super::send_raw(ctx, connection, opcode, body, false);
-                Ok(())
-            }
             _ => Err(ItemRefusal::Internal),
         }
     })();
     let handled = result.map_err(|reason| {
-        if reads_item && reason != ItemRefusal::ItemNotFound {
-            let (opcode, body) = codec::build_read_item_failed_raw(item_guids[0]);
-            return Rollback::replies(
-                vec![
-                    Packet { opcode, body },
-                    packet(ServerOpcodeMessage::SMSG_INVENTORY_CHANGE_FAILURE(
-                        Box::new(codec::build_inventory_refusal(reason, item_guids[0], 0)),
-                    )),
-                ],
-                reason.as_tag(),
-            );
-        }
         if let Some((spell, failure)) = cast_result_refusal(ctx, reason) {
             return Rollback::replies(
                 vec![Packet {

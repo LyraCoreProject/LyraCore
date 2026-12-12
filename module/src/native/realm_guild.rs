@@ -922,13 +922,8 @@ pub(super) fn event(ctx: &ReducerContext, event: &guild::GuildEvent) -> bool {
             event.kind,
             event_kind::ROSTER_REFRESH | event_kind::ROSTER_TO_ACTOR
         ) {
-            if event.kind == event_kind::ROSTER_REFRESH {
-                if let Some(guild) = super::guild::view(ctx, event.guild_id) {
-                    let packet = super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(
-                        Box::new(codec::build_guild_query_response(&guild)),
-                    ));
-                    packets.push((packet.opcode, packet.body));
-                }
+            if let Some(query) = super::guild::rank_query(ctx, event, guid) {
+                packets.push((query.opcode, query.body));
             }
             if let Some(member) =
                 guild::member(ctx, guid).filter(|member| member.guild_id == event.guild_id)

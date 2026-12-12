@@ -27,7 +27,7 @@ fn quoted(text: &str) -> String {
 fn letter(standalone: &Standalone, recipient: &str, subject: &str) -> BTreeMap<String, String> {
     let rows: Vec<_> = standalone
         .query_rows(&format!(
-            "SELECT id, recipient_guid, sender_guid, money, cod, check_flags, deliver_micros \
+            "SELECT id, recipient_guid, sender_guid, item_entry, money, cod, check_flags, deliver_micros \
              FROM game_mail WHERE subject = '{subject}'"
         ))
         .into_iter()
@@ -148,6 +148,43 @@ fn only_an_item_sent_or_returned_to_another_account_waits_an_hour() {
         "an item returned to an alt arrives at once: {back:?}"
     );
     standalone.assert_call("realm_mail_take_item", &[&tester, &back["id"]]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_the_recipient_can_return_a_delivered_item_again() {
+    let shard = tester_with_purse("mail-return-again");
+    let account = provision(&shard, "POSTERS");
+    let sender = create(&shard, &account, "Poster");
+    let recipient = create(&shard, &account, "Reader");
+    seed_with_item(&shard, [&recipient, &sender, "Again"], 0, "");
+    let sent = letter(&shard, &recipient, "Again");
+    shard.assert_call(
+        "realm_mail_return",
+        &[&actor(&recipient), &sent["id"], "true"],
+    );
+    let back = letter(&shard, &sender, "Again");
+    assert_eq!(back["check_flags"], "2");
+
+    shard.assert_call("operator_delete_oldest_mail", &[&sender, "1", "true"]);
+    assert!(!shard
+        .call(
+            "realm_mail_return",
+            &[&actor(&recipient), &back["id"], "true"]
+        )
+        .status
+        .success());
+    shard.assert_call("realm_mail_return", &[&actor(&sender), &back["id"], "true"]);
+    let again = letter(&shard, &recipient, "Again");
+    assert_ne!(sent["id"], back["id"]);
+    assert_ne!(back["id"], again["id"]);
+    assert!(!shard
+        .call("realm_mail_delete", &[&actor(&recipient), &sent["id"]])
+        .status
+        .success());
+    assert_eq!(again["sender_guid"], sender);
+    assert_eq!(again["check_flags"], "2");
+    assert_eq!(again["item_entry"], BLADE);
 }
 
 fn provision(standalone: &Standalone, username: &str) -> String {

@@ -352,22 +352,22 @@ pub(crate) fn set_leader(
     if guild.leader_guid != actor_guid {
         return Err(GuildRefusal::NotLeader);
     }
-    if target_guid == actor_guid {
-        return Ok(());
-    }
-    let mut target = member(ctx, target_guid)
-        .filter(|row| row.guild_id == actor.guild_id)
-        .ok_or(GuildRefusal::TargetNotInGuild)?;
     let guild_id = actor.guild_id;
-    let old_leader_name = actor.name.clone();
-    let new_leader_name = target.name.clone();
-    target.rank_id = LEADER_RANK;
-    target.update(ctx);
+    let new_leader_name = if target_guid == actor_guid {
+        actor.name.clone()
+    } else {
+        let mut target = member(ctx, target_guid)
+            .filter(|row| row.guild_id == guild_id)
+            .ok_or(GuildRefusal::TargetNotInGuild)?;
+        target.rank_id = LEADER_RANK;
+        let target = target.update(ctx);
+        guild.leader_guid = target_guid;
+        ctx.db.game_guild().guild_id().update(guild);
+        target.name
+    };
     let mut old_leader = actor;
     old_leader.rank_id = OFFICER_RANK;
-    old_leader.update(ctx);
-    guild.leader_guid = target_guid;
-    ctx.db.game_guild().guild_id().update(guild);
+    let old_leader = old_leader.update(ctx);
     push_event(
         ctx,
         guild_id,
@@ -375,7 +375,7 @@ pub(crate) fn set_leader(
         event_kind::LEADER_CHANGED,
         0,
         0,
-        vec![old_leader_name, new_leader_name],
+        vec![old_leader.name, new_leader_name],
     );
     Ok(())
 }

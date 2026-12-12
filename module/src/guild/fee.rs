@@ -1,11 +1,11 @@
 use lyracore_shared::guild::{
-    event_kind, fee_kind, name_key, validate_guild_name, GuildRefusal, CHARTER_COST_COPPER,
-    EMBLEM_COST_COPPER, GUILD_CHARTER_ENTRY,
+    fee_kind, name_key, validate_guild_name, GuildRefusal, CHARTER_COST_COPPER, EMBLEM_COST_COPPER,
+    GUILD_CHARTER_ENTRY,
 };
 use spacetimedb::{table, ReducerContext, SpacetimeType, Table};
 
 use super::petition::game_guild_petition;
-use super::{game_guild, member, petition, push_event};
+use super::{game_guild, member, petition};
 use crate::{game_item_instance, game_item_template};
 
 #[derive(SpacetimeType, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,13 +59,13 @@ pub(crate) fn prepare(
         let purse = CtxPurse { ctx };
         match request {
             GuildFeeRequest::Emblem(request) => {
-                payment_gate(&purse, payer, request.npc_guid, Fee::Emblem)?;
+                purse.require_vendor(payer, request.npc_guid, fee_kind::EMBLEM)?;
                 debit(ctx, payer, EMBLEM_COST_COPPER)?;
                 Ok((GuildPayment::Emblem(request.emblem), EMBLEM_COST_COPPER))
             }
             GuildFeeRequest::Charter(request) => {
                 validate_guild_name(&request.name).map_err(FeeError::Refused)?;
-                payment_gate(&purse, payer, request.npc_guid, Fee::Charter)?;
+                charter_payment_gate(&purse, payer, request.npc_guid)?;
                 let character = crate::helpers::character_by_guid(ctx, payer)
                     .ok_or(FeeError::Refused(GuildRefusal::NoSuchCharacter))?;
                 debit(ctx, payer, CHARTER_COST_COPPER)?;
@@ -105,28 +105,6 @@ pub(crate) fn accept(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fee {
-    Emblem,
-    Charter,
-}
-
-impl Fee {
-    fn kind(self) -> u8 {
-        match self {
-            Self::Emblem => fee_kind::EMBLEM,
-            Self::Charter => fee_kind::CHARTER,
-        }
-    }
-
-    fn copper(self) -> u32 {
-        match self {
-            Self::Emblem => EMBLEM_COST_COPPER,
-            Self::Charter => CHARTER_COST_COPPER,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FeeError {
     Refused(GuildRefusal),
     Conflict(&'static str),
@@ -141,28 +119,18 @@ impl FeeError {
     }
 }
 
-fn payment_gate(
-    purse: &CtxPurse,
-    payer_guid: u64,
-    npc_guid: u64,
-    fee: Fee,
-) -> Result<(), FeeError> {
-    if !purse.npc_serves(payer_guid, npc_guid, fee.kind()) {
-        return Err(FeeError::Refused(GuildRefusal::NpcRefused));
-    }
-    if fee == Fee::Charter && !purse.charter_known() {
+fn charter_payment_gate(purse: &CtxPurse, payer_guid: u64, npc_guid: u64) -> Result<(), FeeError> {
+    purse.require_vendor(payer_guid, npc_guid, fee_kind::CHARTER)?;
+    if !purse.charter_known() {
         return Err(FeeError::Refused(GuildRefusal::CharterUnavailable));
     }
     if purse
         .purse(payer_guid)
-        .is_none_or(|copper| copper < fee.copper())
+        .is_none_or(|copper| copper < CHARTER_COST_COPPER)
     {
         return Err(FeeError::Refused(GuildRefusal::NotEnoughMoney));
     }
-    if fee == Fee::Charter {
-        purse.charter_room(payer_guid).map_err(FeeError::Refused)?;
-    }
-    Ok(())
+    purse.charter_room(payer_guid).map_err(FeeError::Refused)
 }
 
 // The caller must roll back on error, including item creation after the copper debit.
@@ -179,8 +147,8 @@ pub(crate) fn purchase(
         let ledger = CtxLedger { ctx };
         match request {
             GuildFeeRequest::Emblem(request) => {
+                purse.require_vendor(payer_guid, request.npc_guid, fee_kind::EMBLEM)?;
                 let guild_id = emblem_gate(&ledger, payer_guid).map_err(FeeError::Refused)?;
-                payment_gate(&purse, payer_guid, request.npc_guid, Fee::Emblem)?;
                 debit(ctx, payer_guid, EMBLEM_COST_COPPER)?;
                 ledger.apply_emblem(guild_id, &request.emblem);
             }
@@ -200,7 +168,7 @@ pub(crate) fn purchase(
                     payer_team: lyracore_shared::faction::team_for_race(character.race),
                 };
                 charter_gate(&ledger, payer_guid, &charter).map_err(FeeError::Refused)?;
-                payment_gate(&purse, payer_guid, request.npc_guid, Fee::Charter)?;
+                charter_payment_gate(&purse, payer_guid, request.npc_guid)?;
                 debit(ctx, payer_guid, CHARTER_COST_COPPER)?;
                 charter.charter_item_guid = purse.create_charter(payer_guid)?;
                 ledger
@@ -287,8 +255,11 @@ impl CtxPurse<'_> {
         crate::helpers::acting_entity_by_guid(self.ctx, payer_guid).map(|payer| payer.money)
     }
 
-    fn npc_serves(&self, payer_guid: u64, npc_guid: u64, kind: u8) -> bool {
-        npc_serves(self.ctx, payer_guid, npc_guid, kind)
+    fn require_vendor(&self, payer_guid: u64, npc_guid: u64, kind: u8) -> Result<(), FeeError> {
+        if !npc_serves(self.ctx, payer_guid, npc_guid, kind) {
+            return Err(FeeError::Refused(GuildRefusal::NpcRefused));
+        }
+        Ok(())
     }
 
     fn charter_known(&self) -> bool {
@@ -386,15 +357,6 @@ impl CtxLedger<'_> {
         guild.border_color = emblem.border_color;
         guild.background_color = emblem.background_color;
         self.ctx.db.game_guild().guild_id().update(guild);
-        push_event(
-            self.ctx,
-            guild_id,
-            0,
-            event_kind::TABARD_CHANGED,
-            0,
-            0,
-            Vec::new(),
-        );
     }
 
     fn open_petition(

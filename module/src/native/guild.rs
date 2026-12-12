@@ -339,10 +339,13 @@ pub(super) fn request(
             )
         }
         G::Leader { name } => {
-            target_name = name;
+            let Some(successor) = successor_name(&name) else {
+                return Ok(None);
+            };
+            target_name = successor;
             (
                 GuildOp::SetLeader {
-                    target_guid: named_member(ctx, guid, &target_name),
+                    target_guid: find_member(ctx, guid, |name| name == target_name),
                 },
                 Reply::Membership,
             )
@@ -478,17 +481,43 @@ fn refused(
     Some(command(cmd, name, result))
 }
 
+fn successor_name(name: &str) -> Option<String> {
+    if name.is_empty() || name.chars().count() > 15 {
+        return None;
+    }
+    let mut normalized = String::with_capacity(name.len());
+    for (index, letter) in name.chars().enumerate() {
+        // Player names use a limited Latin and Cyrillic case table.
+        let cased = matches!(letter, 'A'..='Z' | 'a'..='z' | 'À'..='Ö' | 'Ø'..='ö' | 'ø'..='þ'
+            | 'Ā'..='į' | 'А'..='я' | 'Ё' | 'ё' | 'ẞ');
+        if !cased {
+            normalized.push(letter);
+        } else if index != 0 {
+            normalized.extend(letter.to_lowercase());
+        } else if letter == 'ß' {
+            normalized.push('ẞ');
+        } else {
+            normalized.extend(letter.to_uppercase());
+        }
+    }
+    Some(normalized)
+}
+
 fn named_member(ctx: &ReducerContext, actor: u64, name: &str) -> u64 {
+    let key = name.to_lowercase();
+    find_member(ctx, actor, |candidate| candidate.to_lowercase() == key)
+}
+
+fn find_member(ctx: &ReducerContext, actor: u64, matches: impl Fn(&str) -> bool) -> u64 {
     let Some(member) = guild::member(ctx, actor) else {
         return 0;
     };
-    let key = name.to_lowercase();
     let mut found = ctx
         .db
         .game_guild_member()
         .by_guild()
         .filter(member.guild_id)
-        .filter(|member| member.name.to_lowercase() == key);
+        .filter(|member| matches(&member.name));
     match (found.next(), found.next()) {
         (Some(member), None) => member.character_guid,
         _ => 0,
@@ -635,6 +664,22 @@ pub(crate) fn membership_changed(ctx: &ReducerContext, guid: u64) {
     super::visibility::broadcast(ctx, guid, opcode, body, false);
 }
 
+pub(super) fn rank_query(
+    ctx: &ReducerContext,
+    event: &GuildEvent,
+    viewer: u64,
+) -> Option<super::Packet> {
+    if event.kind != event_kind::ROSTER_REFRESH || viewer != event.subject_guid {
+        return None;
+    }
+    let guild = view(ctx, event.guild_id)?;
+    Some(super::bounded(
+        ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(Box::new(
+            codec::build_guild_query_response(&guild),
+        )),
+    ))
+}
+
 pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
     if super::realm_guild::event(ctx, event) {
         return;
@@ -665,25 +710,19 @@ pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
         event.kind,
         event_kind::ROSTER_TO_ACTOR | event_kind::ROSTER_REFRESH
     ) {
-        let recipients: Vec<_> = recipients
-            .iter()
-            .filter_map(|player| {
-                guild::member(ctx, player.character_guid)
-                    .filter(|member| member.guild_id == event.guild_id)
-                    .map(|member| (player.connection_id, member.rank_id))
-            })
-            .collect();
-        if event.kind == event_kind::ROSTER_REFRESH {
-            if let Some(guild) = view(ctx, event.guild_id) {
-                let query = super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(
-                    Box::new(codec::build_guild_query_response(&guild)),
-                ));
-                for (connection, _) in &recipients {
-                    super::send_raw(ctx, *connection, query.opcode, query.body.clone(), false);
-                }
+        let mut viewers = Vec::with_capacity(recipients.len());
+        for player in recipients {
+            let Some(member) = guild::member(ctx, player.character_guid)
+                .filter(|member| member.guild_id == event.guild_id)
+            else {
+                continue;
+            };
+            if let Some(query) = rank_query(ctx, event, player.character_guid) {
+                super::send_raw(ctx, player.connection_id, query.opcode, query.body, false);
             }
+            viewers.push((player.connection_id, member.rank_id));
         }
-        rosters(ctx, event.guild_id, &recipients);
+        rosters(ctx, event.guild_id, &viewers);
         return;
     }
     let (opcode, body) = match event.kind {
@@ -701,25 +740,8 @@ pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
         }
         _ => codec::build_guild_event_raw(event.kind, &event.strings, event.subject_guid),
     };
-    let tabard = (event.kind == event_kind::TABARD_CHANGED)
-        .then(|| view(ctx, event.guild_id))
-        .flatten()
-        .map(|guild| {
-            super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(Box::new(
-                codec::build_guild_query_response(&guild),
-            )))
-        });
     for player in recipients {
         super::send_raw(ctx, player.connection_id, opcode, body.clone(), false);
-        if let Some(query) = &tabard {
-            super::send_raw(
-                ctx,
-                player.connection_id,
-                query.opcode,
-                query.body.clone(),
-                false,
-            );
-        }
     }
 }
 
@@ -833,4 +855,20 @@ pub(super) fn parse_create(text: &str) -> Option<(Option<&str>, &str)> {
     };
     let name = quoted.strip_prefix('"')?.strip_suffix('"')?;
     (!name.is_empty() && !name.contains('"')).then_some((leader, name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::successor_name;
+
+    #[test]
+    fn leadership_requests_normalize_names_before_lookup_and_refusal() {
+        assert_eq!(successor_name("bOB").as_deref(), Some("Bob"));
+        assert_eq!(successor_name("ßÉTA").as_deref(), Some("ẞéta"));
+        assert_eq!(successor_name("ёЖ").as_deref(), Some("Ёж"));
+        assert_eq!(successor_name("Ken").as_deref(), Some("Ken"));
+        assert_eq!(successor_name(""), None);
+        assert!(successor_name(&"é".repeat(15)).is_some());
+        assert_eq!(successor_name(&"é".repeat(16)), None);
+    }
 }

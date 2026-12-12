@@ -102,6 +102,18 @@ def check(host, worlds, character, received):
     assert members[guid][:2] == ('Guildalpha', 1)
     assert members[peer_guid][:2] == ('Guildbeta', 1)
 
+    def rank_refresh(connection, expected):
+        packets = []
+        host.wait_until(lambda: packets.extend(connection.collect())
+            or any(op == 0x8a for op, _ in packets), 'rank refresh did not reach the World Shard')
+        assert [op for op, _ in packets if op in (0x55, 0x8a)] == expected
+        return roster(next(body for op, body in packets if op == 0x8a))[2]
+
+    # At the five-rank minimum the editor still gets the query before the roster.
+    client.send(0x233)
+    assert rank_refresh(client, [0x55, 0x8a])[peer_guid][-1] == 'Private note'
+    assert rank_refresh(peer, [0x8a])[peer_guid][-1] == ''
+
     client.send(0x95, struct.pack('<II', 3, 7) + b'Guild across Shards\0')
     assert b'Guild across Shards\0' in received(peer, 0x96)[-1][1]
     client.collect()

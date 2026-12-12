@@ -592,15 +592,18 @@ pub fn build_item_name_query_response(
 pub const SMSG_READ_ITEM_OK_OPCODE: u16 = 0x00AE;
 
 pub fn build_read_item_ok_raw(item_guid: u64) -> (u16, Vec<u8>) {
-    (SMSG_READ_ITEM_OK_OPCODE, item_guid.to_le_bytes().to_vec())
+    (SMSG_READ_ITEM_OK_OPCODE, item_guid.to_le_bytes().repeat(2))
 }
 
 pub const SMSG_READ_ITEM_FAILED_OPCODE: u16 = 0x00AF;
 
-/// 5875 body: item guid, then a reason byte; gtker omits the byte. Reasons above 1 close the text.
+/// vmangos ReadItemFailed repeats the item GUID after its zero reason byte.
 pub fn build_read_item_failed_raw(item_guid: u64) -> (u16, Vec<u8>) {
-    let mut body = item_guid.to_le_bytes().to_vec();
-    body.push(2);
+    let guid = item_guid.to_le_bytes();
+    let mut body = Vec::with_capacity(17);
+    body.extend(guid);
+    body.push(0);
+    body.extend(guid);
     (SMSG_READ_ITEM_FAILED_OPCODE, body)
 }
 

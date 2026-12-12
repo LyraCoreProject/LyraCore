@@ -261,3 +261,69 @@ fn a_faction_marked_inactive_stays_inactive_at_the_next_login_and_a_hidden_one_c
     let (_, packets) = login(&shard, guid);
     assert_eq!(faction_flags(&packets) & (HIDDEN | INACTIVE), HIDDEN);
 }
+
+// vmangos d9173eca WorldSession::Update and SetAccountData keep the last Character
+// for updates after logout until the client asks for its Character list.
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn late_account_data_updates_end_at_character_enumeration() {
+    use lyracore_protocol::codec;
+    const SMSG_LOGOUT_COMPLETE: u16 = 0x004D;
+
+    fn update(connection: &mut ReducerConnection, section: u32, text: &[u8]) {
+        let (_, body) = codec::build_account_data(section, text).unwrap();
+        request(connection, codec::CMSG_UPDATE_ACCOUNT_DATA_OPCODE, body);
+    }
+
+    fn check(connection: &mut ReducerConnection, section: u32, text: &[u8]) {
+        request(
+            connection,
+            codec::CMSG_REQUEST_ACCOUNT_DATA_OPCODE,
+            section.to_le_bytes().to_vec(),
+        );
+        let expected = codec::build_account_data(section, text).unwrap();
+        assert!(
+            delivered(connection).contains(&expected),
+            "section {section}"
+        );
+    }
+
+    let shard = realm("preferences-logout");
+    let account = account(&shard, "Writer");
+    let first = create(&shard, &account, "First");
+    let second = create(&shard, &account, "Second");
+    let (mut connection, _) = login(&shard, first);
+    update(&mut connection, 2, b"old bindings");
+    update(&mut connection, 3, b"old bindings");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {first}"
+    ));
+    request(
+        &mut connection,
+        codec::CMSG_LOGOUT_REQUEST_OPCODE,
+        Vec::new(),
+    );
+    assert!(
+        delivered(&mut connection)
+            .iter()
+            .any(|(opcode, _)| *opcode == SMSG_LOGOUT_COMPLETE),
+        "logout completed"
+    );
+
+    update(&mut connection, 4, b"shared macro");
+    update(&mut connection, 5, b"private macro");
+    update(&mut connection, 2, b"");
+    update(&mut connection, 3, b"");
+    request(&mut connection, codec::CMSG_CHAR_ENUM_OPCODE, Vec::new());
+    update(&mut connection, 4, b"too late");
+    update(&mut connection, 5, b"too late");
+
+    let (mut other, _) = login(&shard, second);
+    check(&mut other, 4, b"shared macro");
+    check(&mut other, 5, b"");
+    let (mut original, _) = login(&shard, first);
+    check(&mut original, 4, b"shared macro");
+    check(&mut original, 5, b"private macro");
+    check(&mut original, 2, b"");
+    check(&mut original, 3, b"");
+}

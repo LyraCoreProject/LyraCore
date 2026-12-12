@@ -38,6 +38,11 @@ reason = "LyraCore keeps a failed quest in its log slot and resets it in that sl
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
 [[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "a_timed_quest_that_expires_offline_reports_failure_once_on_return"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/conformance/quest_availability.rs"
 function = "a_seeded_prerequisite_row_holds_the_quest_until_its_predecessor_is_rewarded"
 rung = "durable_module"
@@ -401,9 +406,3 @@ description = "When the Character accepts a delivery quest with all required ite
 path = "module/src/quest.rs"
 symbol = "quest_is_complete"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12918,13819-13832 Player::AdjustQuestReqItemCount includes bank storage. Handlers/QuestHandler.cpp:197-198 runs CanCompleteQuest using the stored counts at Player.cpp:12626-12633. At e5550d70a quest.rs:680-712 and native/view.rs:261-275 use items/ops.rs:408-417 item_count for carried copies only."
-
-[[known_gaps]]
-description = "A solo Character whose timed quest expires while logged out misses SMSG_QUESTUPDATE_FAILEDTIMER on return. vmangos restores an overdue active timer with one millisecond left so the next player update fails the quest and sends the notice."
-path = "module/src/quest.rs"
-symbol = "quest_timer_pass"
-evidence = "LyraCore c16fa4b8f quest.rs:2281-2294 fails even offline attempts outside transfer, and native/quest.rs:794-809,838-842 changed skips a sessionless solo Character. vmangos d9173eca src/game/Objects/Player.cpp:15743-15754 Player::_LoadQuestStatus, :1170-1180 Player::Update and :13272-13279 Player::FailQuest."

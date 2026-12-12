@@ -311,6 +311,23 @@ fn rest_bonus(base_xp: u32, pool: u32) -> (u32, u32) {
     (base_xp + bonus, bonus)
 }
 
+fn rest_cap(level_xp: u64) -> u64 {
+    level_xp * REST_CAP_PERMILLE / 1000
+}
+
+// Account for capped ten-second inn ticks at spend time to avoid idle writes.
+fn rest_timer_after_kill(pool: u32, level: u32, since_micros: u64, now_secs: u64) -> u64 {
+    if since_micros == 0 || u64::from(pool) < rest_cap(u64::from(xp_to_next_level(level))) {
+        return since_micros;
+    }
+    let since_secs = since_micros / 1_000_000;
+    let elapsed = now_secs.saturating_sub(since_secs);
+    if elapsed < 10 {
+        return since_micros;
+    }
+    (now_secs - elapsed % 10) * 1_000_000
+}
+
 fn rest_pool_after(pool: u32, offline_micros: u64, level: u32) -> u32 {
     let level_xp = xp_to_next_level(level) as u64;
     if level_xp == 0 {
@@ -323,8 +340,7 @@ fn rest_pool_after(pool: u32, offline_micros: u64, level: u32) -> u32 {
     let accrued =
         ((level_xp as u128) * (REST_ACCRUE_PERMILLE_PER_8H as u128) * (offline_micros as u128)
             / (1000 * REST_EIGHT_HOURS_MICROS as u128)) as u64;
-    let cap = level_xp * REST_CAP_PERMILLE / 1000;
-    (pool as u64 + accrued).min(cap) as u32
+    (pool as u64 + accrued).min(rest_cap(level_xp)) as u32
 }
 
 pub(crate) fn rest_accrue_live(pool: u32, elapsed_micros: u64, level: u32) -> u32 {
@@ -400,6 +416,14 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
     let chars = ctx.db.game_character();
     let award = match chars.guid().find(attacker_guid) {
         Some(mut c) if c.rested_xp > 0 => {
+            if c.resting {
+                c.rested_since_micros = rest_timer_after_kill(
+                    c.rested_xp,
+                    p.level,
+                    c.rested_since_micros,
+                    crate::time::now_secs(ctx),
+                );
+            }
             let (granted, drained) = rest_bonus(base, c.rested_xp);
             c.rested_xp = c.rested_xp.saturating_sub(drained);
             c.rest_state =
@@ -434,6 +458,16 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
 }
 
 pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
+    grant_xp_with_notice(ctx, p, amount, |_| {});
+}
+
+/// Announce the adjusted amount before level-up messages, using the same rate as progression.
+pub(crate) fn grant_xp_with_notice(
+    ctx: &ReducerContext,
+    p: &mut WorldEntity,
+    amount: u32,
+    announce: impl FnOnce(u32),
+) {
     if p.level >= LEVEL_CAP {
         p.xp = 0;
         p.next_level_xp = 0;
@@ -446,6 +480,7 @@ pub(crate) fn grant_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u32) {
     if amount == 0 {
         return;
     }
+    announce(u32::try_from(amount).unwrap_or(u32::MAX));
     let progression = progression_after_award(p.level, p.xp, p.next_level_xp, amount);
     p.xp = progression.xp;
     let race = p.race();
@@ -753,6 +788,21 @@ mod tests {
         assert_eq!(rest_bonus(50, 20), (70, 20));
         assert_eq!(rest_bonus(50, 0), (50, 0));
         assert_eq!(rest_bonus(50, 50), (100, 50));
+    }
+
+    #[test]
+    fn a_kill_cannot_refill_spent_rest_from_hours_at_the_cap() {
+        let since = 1_000_000;
+        let now = 1 + 8 * 3600 + 5;
+        let timer = super::rest_timer_after_kill(300, 1, since, now);
+        assert_eq!(timer, since + REST_EIGHT_HOURS_MICROS);
+        let (_, spent) = rest_bonus(50, 300);
+        let elapsed = now * 1_000_000 - timer;
+        assert_eq!(rest_pool_after(300 - spent, elapsed, 1), 250);
+        assert_eq!(super::rest_timer_after_kill(299, 1, since, now), since);
+        assert_eq!(super::rest_timer_after_kill(300, 1, since, 10), since);
+        assert_eq!(super::rest_timer_after_kill(300, 1, since, 11), 11_000_000);
+        assert_eq!(super::rest_timer_after_kill(300, 1, 0, now), 0);
     }
 
     #[test]

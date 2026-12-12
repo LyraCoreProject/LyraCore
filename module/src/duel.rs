@@ -431,22 +431,28 @@ pub(crate) fn request_duel(
     push_both(ctx, &duel, event_kind::REQUESTED);
 }
 
-pub(crate) fn accept_allowed(duel: &Duel, actor_guid: u64, flag_guid: u64) -> bool {
-    duel.state == state::REQUESTED
-        && duel.challenged_guid == actor_guid
-        && duel.flag_guid == flag_guid
+fn begin_countdown(duel: &mut Duel, actor_guid: u64, now_micros: i64) -> bool {
+    if actor_guid != duel.challenged_guid
+        || !matches!(duel.state, state::REQUESTED | state::COUNTDOWN)
+    {
+        return false;
+    }
+    // vmangos records the whole second of the most recent acceptance until combat starts.
+    duel.state = state::COUNTDOWN;
+    duel.countdown_deadline_micros =
+        now_micros - now_micros.rem_euclid(1_000_000) + COUNTDOWN_MICROS;
+    true
 }
 
-pub(crate) fn accept_duel(ctx: &ReducerContext, actor_guid: u64, flag_guid: u64) {
+// Both replies address the sender's current Duel, regardless of the GUID on the wire.
+pub(crate) fn accept_duel(ctx: &ReducerContext, actor_guid: u64, _flag_guid: u64) {
     let Some(mut duel) = duel_involving(ctx, actor_guid) else {
         return;
     };
-    if !accept_allowed(&duel, actor_guid, flag_guid) {
+    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
+    if !begin_countdown(&mut duel, actor_guid, now) {
         return;
     }
-    duel.state = state::COUNTDOWN;
-    duel.countdown_deadline_micros =
-        crate::time::now(ctx).to_micros_since_unix_epoch() + COUNTDOWN_MICROS;
     let duel = ctx.db.game_duel().id().update(duel);
     push_both(ctx, &duel, event_kind::COUNTDOWN);
 }
@@ -729,13 +735,10 @@ fn cancellation_result(duel: &Duel, actor_guid: u64) -> (u8, u64, u64) {
     )
 }
 
-pub(crate) fn cancel_duel(ctx: &ReducerContext, actor_guid: u64, flag_guid: u64) {
+pub(crate) fn cancel_duel(ctx: &ReducerContext, actor_guid: u64, _flag_guid: u64) {
     let Some(duel) = duel_involving(ctx, actor_guid) else {
         return;
     };
-    if duel.flag_guid != flag_guid {
-        return;
-    }
     let (kind, winner, loser) = cancellation_result(&duel, actor_guid);
     if kind == completion_kind::WON {
         end_duel_fight(ctx, duel.id, kind, winner, loser);
@@ -937,11 +940,26 @@ mod tests {
     }
 
     #[test]
-    fn only_challenged_character_can_accept_the_exact_flag() {
-        let duel = duel();
-        assert!(accept_allowed(&duel, 2, 99));
-        assert!(!accept_allowed(&duel, 1, 99));
-        assert!(!accept_allowed(&duel, 2, 100));
+    fn only_the_challenged_character_can_start_or_restart_the_countdown() {
+        let mut duel = duel();
+        assert!(!begin_countdown(&mut duel, 1, 1_000_000));
+        assert_eq!(duel.state, state::REQUESTED);
+        assert!(begin_countdown(&mut duel, 2, 1_999_999));
+        assert_eq!(duel.state, state::COUNTDOWN);
+        assert_eq!(duel.countdown_deadline_micros, 4_000_000);
+
+        assert!(!begin_countdown(&mut duel, 1, 2_000_000));
+        assert_eq!(duel.countdown_deadline_micros, 4_000_000);
+        assert!(begin_countdown(&mut duel, 2, 2_000_000));
+        let deadline = duel.countdown_deadline_micros;
+        assert_eq!(deadline, 5_000_000);
+        assert!(!countdown_due(duel.state, deadline, 4_999_999));
+        assert!(countdown_due(duel.state, deadline, 5_000_000));
+
+        duel.state = state::ACTIVE;
+        assert!(!begin_countdown(&mut duel, 2, 5_000_000));
+        assert_eq!(duel.state, state::ACTIVE);
+        assert_eq!(duel.countdown_deadline_micros, deadline);
     }
 
     #[test]
@@ -949,6 +967,11 @@ mod tests {
         let mut duel = duel();
         assert_eq!(
             cancellation_result(&duel, duel.challenged_guid),
+            (completion_kind::INTERRUPTED, 0, 0)
+        );
+        duel.state = state::COUNTDOWN;
+        assert_eq!(
+            cancellation_result(&duel, duel.initiator_guid),
             (completion_kind::INTERRUPTED, 0, 0)
         );
         duel.state = state::ACTIVE;

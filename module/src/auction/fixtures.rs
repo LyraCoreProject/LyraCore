@@ -413,7 +413,7 @@ pub fn debug_verify_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), S
         EXPIRY_FIXTURE_ITEM.entry,
         EXPIRY_FIXTURE_ITEM.random_property_id,
         0,
-        11,
+        10,
         EXPIRY_FIXTURE_WINNER_GUID,
     )?;
     auction_fixture_notice(
@@ -425,7 +425,7 @@ pub fn debug_verify_auction_expiry_fixture(ctx: &ReducerContext) -> Result<(), S
         EXPIRY_FIXTURE_ITEM.entry,
         EXPIRY_FIXTURE_ITEM.random_property_id,
         201,
-        11,
+        10,
         0,
     )?;
     auction_fixture_notice(

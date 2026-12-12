@@ -582,6 +582,7 @@ fn end_connection(ctx: &ReducerContext, connection_id: ConnectionId, end: Connec
         .connection_id()
         .find(connection_id)
         .is_some();
+    preferences::forget_logout(ctx, connection_id);
     realm_shard::closing(ctx, connection_id);
     handoff::clear_handed_off(ctx, connection_id);
     realm_shard::clear_return(ctx, connection_id);
@@ -751,7 +752,7 @@ fn receive(
             select(ctx, connection, account_id, opcode, body)
         }
         NativeWorldState::Queued { .. } => {
-            if unavailable::intercept(ctx, connection_id, opcode, &body)? {
+            if unavailable::intercept(ctx, connection_id, opcode, &body) {
                 return Ok(());
             }
             let message = lyracore_protocol::world::decode(opcode, &body)
@@ -780,7 +781,7 @@ fn receive(
             if player.is_none() && transfer::pending(ctx, connection_id) {
                 return Ok(());
             }
-            if unavailable::intercept(ctx, connection_id, opcode, &body)? {
+            if unavailable::intercept(ctx, connection_id, opcode, &body) {
                 return Ok(());
             }
             let player = player.ok_or("native World Session is no longer current")?;
@@ -803,6 +804,7 @@ fn select(
         CMSG_CHAR_RENAME_OPCODE, CMSG_PING_OPCODE, CMSG_PLAYER_LOGIN_OPCODE,
         CMSG_QUERY_TIME_OPCODE,
     };
+    preferences::at_selection(ctx, connection.connection_id, account_id, opcode, &body);
     let is_realm_shard = crate::peer::world_shard(ctx).is_some();
     match opcode {
         CMSG_PLAYER_LOGIN_OPCODE if is_realm_shard => {

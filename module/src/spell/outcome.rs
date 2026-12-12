@@ -117,6 +117,7 @@ cast_refusal_reasons! {
     LowCastLevel = 49,
     NothingToDispel = 50,
     NoMountsAllowed = 51,
+    NeedExoticAmmo = 52,
 }
 
 impl CastRefusalReason {

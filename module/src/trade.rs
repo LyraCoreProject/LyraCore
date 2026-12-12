@@ -12,11 +12,16 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlayerInteractionDenied {
     ActorDead,
+    ActorStunned,
+    ActorLogout,
     ActorFlying,
     NoTarget,
     TargetNotPlayer,
+    TargetBusy,
     TargetDead,
     TargetFlying,
+    TargetStunned,
+    TargetLogout,
     DifferentPartition,
     OutOfRange,
 }
@@ -26,9 +31,18 @@ fn player_interaction_gate(
     target: Option<&WorldEntity>,
     position_of: impl Fn(&WorldEntity) -> Position,
     in_flight: impl Fn(&WorldEntity) -> bool,
+    stunned: impl Fn(u64) -> bool,
+    logging_out: impl Fn(u64) -> bool,
+    target_busy: bool,
 ) -> Result<(), PlayerInteractionDenied> {
     if actor.dead {
         return Err(PlayerInteractionDenied::ActorDead);
+    }
+    if stunned(actor.guid) {
+        return Err(PlayerInteractionDenied::ActorStunned);
+    }
+    if logging_out(actor.guid) {
+        return Err(PlayerInteractionDenied::ActorLogout);
     }
     if in_flight(actor) {
         return Err(PlayerInteractionDenied::ActorFlying);
@@ -39,14 +53,24 @@ fn player_interaction_gate(
     if !target.is_player() {
         return Err(PlayerInteractionDenied::TargetNotPlayer);
     }
+    let same_partition = crate::helpers::in_same_partition(target, actor.map_id, actor.instance_id);
+    if same_partition && target_busy {
+        return Err(PlayerInteractionDenied::TargetBusy);
+    }
     if target.dead {
         return Err(PlayerInteractionDenied::TargetDead);
     }
     if in_flight(target) {
         return Err(PlayerInteractionDenied::TargetFlying);
     }
-    if !crate::helpers::in_same_partition(target, actor.map_id, actor.instance_id) {
+    if !same_partition {
         return Err(PlayerInteractionDenied::DifferentPartition);
+    }
+    if stunned(target.guid) {
+        return Err(PlayerInteractionDenied::TargetStunned);
+    }
+    if logging_out(target.guid) {
+        return Err(PlayerInteractionDenied::TargetLogout);
     }
     if position_of(actor).dist_sq(&position_of(target))
         > crate::npc_interaction::INTERACTION_RANGE_SQ
@@ -183,7 +207,12 @@ pub(crate) fn gate_refusal_kind(denied: PlayerInteractionDenied) -> u8 {
         PlayerInteractionDenied::NoTarget | PlayerInteractionDenied::TargetNotPlayer => {
             event_kind::NO_TARGET
         }
+        PlayerInteractionDenied::TargetBusy => event_kind::BUSY,
         PlayerInteractionDenied::TargetDead => event_kind::TARGET_DEAD,
+        PlayerInteractionDenied::ActorStunned => event_kind::YOU_STUNNED,
+        PlayerInteractionDenied::ActorLogout => event_kind::YOU_LOGOUT,
+        PlayerInteractionDenied::TargetStunned => event_kind::TARGET_STUNNED,
+        PlayerInteractionDenied::TargetLogout => event_kind::TARGET_LOGOUT,
         PlayerInteractionDenied::ActorFlying
         | PlayerInteractionDenied::TargetFlying
         | PlayerInteractionDenied::DifferentPartition
@@ -196,7 +225,6 @@ pub(crate) fn initiate_verdict(
     target_ignores_initiator: bool,
     friendly: bool,
     initiator_busy: bool,
-    target_busy: bool,
 ) -> Result<(), u8> {
     if let Err(denied) = gate {
         return Err(gate_refusal_kind(denied));
@@ -207,7 +235,7 @@ pub(crate) fn initiate_verdict(
     if !friendly {
         return Err(event_kind::WRONG_FACTION);
     }
-    if initiator_busy || target_busy {
+    if initiator_busy {
         return Err(event_kind::BUSY);
     }
     Ok(())
@@ -218,11 +246,8 @@ pub(crate) fn apply_initiate_trade(
     actor: WorldEntity,
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    if target_guid == actor.guid {
-        push_trade_event(ctx, actor.guid, event_kind::NO_TARGET, target_guid);
-        return Ok(());
-    }
-    let target = crate::helpers::acting_entity_by_guid(ctx, target_guid);
+    let target = crate::helpers::acting_entity_by_guid(ctx, target_guid)
+        .filter(|target| target.guid != actor.guid);
     let friendly = ctx.db.game_faction_template().count() == 0
         || target.as_ref().is_none_or(|t| {
             crate::faction::is_friendly(ctx, actor.faction_template, t.faction_template)
@@ -239,11 +264,14 @@ pub(crate) fn apply_initiate_trade(
             target.as_ref(),
             |unit| crate::world::position(ctx, unit),
             |unit| crate::taxi::is_in_flight(ctx, unit.guid),
+            // Gouge retains its stun aura under the Polymorph mechanic.
+            |guid| crate::spell::is_stunned(ctx, guid) || crate::spell::holds_stun_aura(ctx, guid),
+            |guid| crate::native::logout::is_logging_out(ctx, guid),
+            session_involving(ctx, target_guid).is_some(),
         ),
         target_ignores_initiator,
         friendly,
         session_involving(ctx, actor.guid).is_some(),
-        session_involving(ctx, target_guid).is_some(),
     );
     match verdict {
         Err(kind) => push_trade_event(ctx, actor.guid, kind, target_guid),
@@ -548,7 +576,7 @@ pub(crate) fn apply_busy_trade(
     ctx: &ReducerContext,
     actor: WorldEntity,
 ) -> Result<(), crate::Refusal> {
-    decline_proposal(ctx, actor.guid, event_kind::BUSY);
+    cancel_trade_with_status(ctx, actor.guid, event_kind::BUSY);
     Ok(())
 }
 
@@ -556,23 +584,8 @@ pub(crate) fn apply_ignore_trade(
     ctx: &ReducerContext,
     actor: WorldEntity,
 ) -> Result<(), crate::Refusal> {
-    decline_proposal(ctx, actor.guid, event_kind::IGNORE_YOU);
+    cancel_trade_with_status(ctx, actor.guid, event_kind::IGNORE_YOU);
     Ok(())
-}
-
-fn decline_proposal(ctx: &ReducerContext, target_guid: u64, kind: u8) {
-    let Some(session) = ctx
-        .db
-        .game_trade_session()
-        .by_target()
-        .filter(&target_guid)
-        .next()
-        .filter(|s| !s.open)
-    else {
-        return;
-    };
-    remove_session(ctx, &session);
-    push_trade_event(ctx, session.initiator_guid, kind, session.target_guid);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -799,6 +812,10 @@ fn run_trade_commit(
         partner.as_ref(),
         |unit| crate::world::position(ctx, unit),
         |unit| crate::taxi::is_in_flight(ctx, unit.guid),
+        // Stun and logout only block invitations.
+        |_| false,
+        |_| false,
+        false,
     ) {
         push_trade_event(ctx, acceptor.guid, gate_refusal_kind(denied), partner_guid);
         let session = reset_accepts(ctx, session);
@@ -918,22 +935,16 @@ fn run_trade_commit(
 }
 
 pub(crate) fn cancel_trade_for(ctx: &ReducerContext, guid: u64) {
+    cancel_trade_with_status(ctx, guid, event_kind::TRADE_CANCELED);
+}
+
+fn cancel_trade_with_status(ctx: &ReducerContext, guid: u64, kind: u8) {
     let Some(session) = session_involving(ctx, guid) else {
         return;
     };
     remove_session(ctx, &session);
-    push_trade_event(
-        ctx,
-        session.initiator_guid,
-        event_kind::TRADE_CANCELED,
-        session.target_guid,
-    );
-    push_trade_event(
-        ctx,
-        session.target_guid,
-        event_kind::TRADE_CANCELED,
-        session.initiator_guid,
-    );
+    push_trade_event(ctx, session.initiator_guid, kind, session.target_guid);
+    push_trade_event(ctx, session.target_guid, kind, session.initiator_guid);
 }
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
@@ -966,14 +977,56 @@ mod tests {
         actor: &WorldEntity,
         target: Option<&WorldEntity>,
     ) -> Result<(), PlayerInteractionDenied> {
-        player_interaction_gate(actor, target, Position::stored, |_| false)
+        player_interaction_gate(
+            actor,
+            target,
+            Position::stored,
+            |_| false,
+            |_| false,
+            |_| false,
+            false,
+        )
+    }
+
+    #[test]
+    fn stun_and_logout_refusals_name_the_affected_trader_in_check_order() {
+        let actor = player_at(1, 0.0);
+        let partner = player_at(2, 3.0);
+        let refusal = |stunned, logging_out, flying, busy| {
+            player_interaction_gate(
+                &actor,
+                Some(&partner),
+                Position::stored,
+                |unit| unit.guid == flying,
+                |guid| guid == stunned,
+                |guid| guid == logging_out,
+                busy,
+            )
+            .map_err(gate_refusal_kind)
+        };
+        assert_eq!(refusal(1, 1, 1, false), Err(event_kind::YOU_STUNNED));
+        assert_eq!(refusal(2, 1, 1, false), Err(event_kind::YOU_LOGOUT));
+        assert_eq!(refusal(2, 2, 2, false), Err(event_kind::TARGET_TO_FAR));
+        assert_eq!(refusal(2, 2, 0, false), Err(event_kind::TARGET_STUNNED));
+        assert_eq!(refusal(0, 2, 0, false), Err(event_kind::TARGET_LOGOUT));
+        assert_eq!(refusal(2, 0, 0, true), Err(event_kind::BUSY));
+        assert_eq!(refusal(0, 2, 0, true), Err(event_kind::BUSY));
+        assert_eq!(refusal(0, 0, 0, false), Ok(()));
     }
 
     #[test]
     fn a_flying_character_neither_opens_a_trade_nor_is_asked_into_one() {
         let (actor, partner) = (player_at(1, 0.0), player_at(2, 3.0));
         let with_flyer = |flyer: u64, target: Option<&WorldEntity>| {
-            player_interaction_gate(&actor, target, Position::stored, |unit| unit.guid == flyer)
+            player_interaction_gate(
+                &actor,
+                target,
+                Position::stored,
+                |unit| unit.guid == flyer,
+                |_| false,
+                |_| false,
+                false,
+            )
         };
         assert_eq!(
             with_flyer(1, None),
@@ -1158,61 +1211,61 @@ mod tests {
         use PlayerInteractionDenied as D;
         let ok: Result<(), D> = Ok(());
 
-        assert_eq!(initiate_verdict(ok, false, true, false, false), Ok(()));
+        assert_eq!(initiate_verdict(ok, false, true, false), Ok(()));
 
         assert_eq!(
-            initiate_verdict(Err(D::ActorDead), false, true, false, false),
+            initiate_verdict(Err(D::ActorDead), false, true, false),
             Err(event_kind::YOU_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::NoTarget), false, true, false, false),
+            initiate_verdict(Err(D::NoTarget), false, true, false),
             Err(event_kind::NO_TARGET)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetNotPlayer), false, true, false, false),
+            initiate_verdict(Err(D::TargetNotPlayer), false, true, false),
             Err(event_kind::NO_TARGET)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetDead), false, true, false, false),
+            initiate_verdict(Err(D::TargetDead), false, true, false),
             Err(event_kind::TARGET_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::DifferentPartition), false, true, false, false),
+            initiate_verdict(Err(D::DifferentPartition), false, true, false),
             Err(event_kind::TARGET_TO_FAR)
         );
         assert_eq!(
-            initiate_verdict(Err(D::OutOfRange), false, true, false, false),
+            initiate_verdict(Err(D::OutOfRange), false, true, false),
             Err(event_kind::TARGET_TO_FAR)
         );
 
         assert_eq!(
-            initiate_verdict(ok, true, true, false, false),
+            initiate_verdict(ok, true, true, false),
             Err(event_kind::IGNORE_YOU)
         );
 
         assert_eq!(
-            initiate_verdict(ok, false, false, false, false),
+            initiate_verdict(ok, false, false, false),
             Err(event_kind::WRONG_FACTION)
         );
         assert_eq!(
-            initiate_verdict(ok, false, true, true, false),
+            initiate_verdict(ok, false, true, true),
             Err(event_kind::BUSY)
         );
         assert_eq!(
-            initiate_verdict(ok, false, true, false, true),
+            initiate_verdict(Err(D::TargetBusy), false, true, false),
             Err(event_kind::BUSY)
         );
 
         assert_eq!(
-            initiate_verdict(Err(D::ActorDead), true, false, true, true),
+            initiate_verdict(Err(D::ActorDead), true, false, true),
             Err(event_kind::YOU_DEAD)
         );
         assert_eq!(
-            initiate_verdict(ok, true, false, true, true),
+            initiate_verdict(ok, true, false, true),
             Err(event_kind::IGNORE_YOU)
         );
         assert_eq!(
-            initiate_verdict(ok, false, false, true, true),
+            initiate_verdict(ok, false, false, true),
             Err(event_kind::WRONG_FACTION)
         );
     }

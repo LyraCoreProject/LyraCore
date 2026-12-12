@@ -1,15 +1,14 @@
 schema_version = 1
 id = "item_inspection"
 system = "inventory"
-scope = "A Character can inspect another Character's visible equipment."
+scope = "An equipment inspection selects the requested target even when refused. The server answers for a Character within ten yards whom the inspector cannot attack."
 requests = ["0x0114"]
-replies = []
+replies = ["0x0115"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["item_inspection"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -20,13 +19,18 @@ symbol = "WorldSession::HandleInspectOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "CMSG_INSPECT does not set the inspector's target. vmangos sets it before any check, so every viewer sees UNIT_FIELD_TARGET change even on a refused inspect. A stock client also sends CMSG_SET_SELECTION, so the visible effect is small."
+description = "LyraCore refuses inspection across maps or instances even when the two Characters have matching coordinates. vmangos can answer in that case."
 path = "module/src/inspect.rs"
 symbol = "apply_inspect"
-evidence = "Scenario item_inspection, steps inspect and too_far. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:945."
+evidence = "At a0cd25fab, apply_inspect requires the same map and instance. vmangos d9173eca MiscHandler.cpp:945–958 looks up a player globally via ObjectMgr.h:635. Object.cpp:1658 compares coordinates and :3753 rules out an attack across maps."
 
 [[known_gaps]]
-description = "Inspect requires a friendly target. vmangos refuses only a target the inspector may attack, so an unflagged member of the other faction can be inspected and a duel opponent cannot."
+description = "Inspection can refuse an otherwise attackable opponent during a cinematic or the brief protection after Vanish. vmangos treats the opponent as untargetable in those cases."
 path = "module/src/inspect.rs"
-symbol = "can_inspect"
-evidence = "Not exercised. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:954."
+symbol = "apply_inspect"
+evidence = "At a0cd25fab, apply_inspect checks neither state and native/environment.rs:20 only sends the cinematic packet. vmangos d9173eca Unit.cpp:6133–6141 checks cinematic state and detection. Player.cpp:6055 starts the cinematic and SpellEffects.cpp:4610 grants one second without detection when no guard is involved."
+
+[[tests]]
+path = "module/src/inspect.rs"
+function = "inspection_requires_an_in_range_player_the_inspector_cannot_attack"
+rung = "unit"

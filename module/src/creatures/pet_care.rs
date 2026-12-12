@@ -1,4 +1,5 @@
-use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, Timestamp};
+use lyracore_shared::instance::BATTLEGROUND_MAPS;
+use spacetimedb::{reducer, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
 use crate::{
     game_creature_family, game_hunter_pet, game_item_template, game_live_pet_kind,
@@ -77,8 +78,16 @@ fn hunter_pet_happiness(ctx: &ReducerContext, attacker_guid: u64) -> Option<u32>
         .map(|pet| pet.happiness)
 }
 
-fn care_intervals_due(last_micros: i64, now_micros: i64) -> i64 {
-    (now_micros - last_micros).max(0) / CARE_INTERVAL_MICROS
+// Pet::RegenerateAll restarts the timer even when the update arrived several ticks late.
+fn take_care_tick(last: &mut Timestamp, now: Timestamp) -> bool {
+    let elapsed = now
+        .to_micros_since_unix_epoch()
+        .saturating_sub(last.to_micros_since_unix_epoch());
+    if elapsed < CARE_INTERVAL_MICROS {
+        return false;
+    }
+    *last = now;
+    true
 }
 
 fn happiness_after_interval(happiness: u32, loyalty_level: u8, in_combat: bool) -> u32 {
@@ -92,8 +101,9 @@ fn happiness_after_interval(happiness: u32, loyalty_level: u8, in_combat: bool) 
 }
 
 fn update_care(ctx: &ReducerContext, mut pet: HunterPet) {
-    let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    let last = pet.care_updated_at.to_micros_since_unix_epoch();
+    if !take_care_tick(&mut pet.care_updated_at, crate::time::now(ctx)) {
+        return;
+    }
     let Some(live) = super::pet_of(ctx, pet.owner_guid).filter(|live| {
         ctx.db
             .game_live_pet_kind()
@@ -104,52 +114,44 @@ fn update_care(ctx: &ReducerContext, mut pet: HunterPet) {
         return;
     };
     let in_combat = live.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0;
-    let intervals = care_intervals_due(last, now);
-    if intervals == 0 {
-        return;
-    }
-    let pet_id = pet.pet_id;
-    let live_guid = live.guid;
-    for interval in 1..=intervals {
-        let old_happiness = pet.happiness;
-        pet.happiness = happiness_after_interval(pet.happiness, pet.loyalty_level, in_combat);
-        pet.care_updated_at = Timestamp::from_micros_since_unix_epoch(
-            last.saturating_add(interval.saturating_mul(CARE_INTERVAL_MICROS)),
-        );
-        ctx.db.game_hunter_pet().pet_id().update(pet.clone());
+    pet.happiness = happiness_after_interval(pet.happiness, pet.loyalty_level, in_combat);
+    ctx.db.game_hunter_pet().pet_id().update(pet.clone());
 
-        let state = match happiness_state(pet.happiness) {
-            HappinessState::Happy => super::PetHappinessState::Happy,
-            HappinessState::Content => super::PetHappinessState::Content,
-            HappinessState::Unhappy => super::PetHappinessState::Unhappy,
-        };
-        let loyalty_changed = super::update_pet_loyalty_from_care(ctx, pet_id, state);
+    let state = match happiness_state(pet.happiness) {
+        HappinessState::Happy => super::PetHappinessState::Happy,
+        HappinessState::Content => super::PetHappinessState::Content,
+        HappinessState::Unhappy => super::PetHappinessState::Unhappy,
+    };
+    if super::update_pet_loyalty_from_care(ctx, pet.pet_id, state) {
         pet = ctx
             .db
             .game_hunter_pet()
             .pet_id()
-            .find(pet_id)
+            .find(pet.pet_id)
             .expect("care pet remains present during its transaction");
-
-        if pet.happiness == old_happiness && !loyalty_changed {
-            pet.care_updated_at = Timestamp::from_micros_since_unix_epoch(
-                last.saturating_add(intervals.saturating_mul(CARE_INTERVAL_MICROS)),
-            );
-            ctx.db.game_hunter_pet().pet_id().update(pet.clone());
-            break;
-        }
     }
-    super::publish_hunter_pet_protocol(ctx, &pet, live_guid);
+    super::publish_hunter_pet_protocol(ctx, &pet, live.guid);
 }
 
 #[reducer]
-pub fn tick_pet_care(ctx: &ReducerContext, _schedule: PetCareSchedule) {
+pub fn tick_pet_care(ctx: &ReducerContext, schedule: PetCareSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
     for pet in ctx.db.game_hunter_pet().iter().collect::<Vec<_>>() {
         update_care(ctx, pet);
     }
+    // Interval callbacks keep their original phase. Restart from this firing so a late
+    // callback cannot leave the next one just short of a full care interval.
+    let schedules = ctx.db.game_pet_care_schedule();
+    schedules.scheduled_id().delete(schedule.scheduled_id);
+    schedules.insert(PetCareSchedule {
+        scheduled_id: 0,
+        scheduled_at: crate::time::schedule_interval(
+            ctx,
+            TimeDuration::from_micros(CARE_INTERVAL_MICROS),
+        ),
+    });
 }
 
 fn food_mask(food_type: u8) -> u32 {
@@ -339,7 +341,15 @@ pub(crate) fn on_pet_death(ctx: &ReducerContext, pet_guid: u64) {
         return;
     };
     if let Some(mut pet) = ctx.db.game_hunter_pet().pet_id().find(kind.hunter_pet_id) {
-        pet.happiness = pet.happiness.saturating_sub(HAPPINESS_BAND);
+        let in_battleground = ctx
+            .db
+            .game_world_entity()
+            .guid()
+            .find(pet_guid)
+            .is_some_and(|live| BATTLEGROUND_MAPS.contains(&live.map_id));
+        if !in_battleground {
+            pet.happiness = pet.happiness.saturating_sub(HAPPINESS_BAND);
+        }
         pet.presence = super::hunter_pet::PetPresence::Dead.code();
         ctx.db.game_hunter_pet().pet_id().update(pet.clone());
         super::publish_hunter_pet_protocol(ctx, &pet, pet_guid);
@@ -404,15 +414,20 @@ mod tests {
     }
 
     #[test]
-    fn care_catches_up_only_whole_seven_and_a_half_second_intervals() {
-        assert_eq!(care_intervals_due(0, 7_499_999), 0);
-        assert_eq!(care_intervals_due(0, 7_500_000), 1);
-        assert_eq!(care_intervals_due(1_000_000, 68_500_000), 9);
-        assert_eq!(care_intervals_due(10_000_000, 0), 0);
+    fn late_care_takes_one_tick_and_restarts_the_full_interval() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let mut last = at(1_000_000);
+        assert!(!take_care_tick(&mut last, at(0)));
+        assert!(!take_care_tick(&mut last, at(8_499_999)));
+        assert!(take_care_tick(&mut last, at(8_500_000)));
+        assert!(take_care_tick(&mut last, at(69_000_000)));
+        assert!(!take_care_tick(&mut last, at(69_000_000)));
+        assert!(!take_care_tick(&mut last, at(76_499_999)));
+        assert!(take_care_tick(&mut last, at(76_500_000)));
     }
 
     #[test]
-    fn each_interval_loses_cmangos_happiness_by_loyalty_and_half_again_in_combat() {
+    fn happiness_loss_depends_on_loyalty_and_increases_by_half_in_combat() {
         assert_eq!(happiness_after_interval(1_000_000, 0, false), 982_500);
         assert_eq!(happiness_after_interval(1_000_000, 1, false), 991_250);
         assert_eq!(happiness_after_interval(1_000_000, 1, true), 986_875);

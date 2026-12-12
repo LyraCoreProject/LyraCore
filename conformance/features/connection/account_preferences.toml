@@ -10,6 +10,7 @@ scenarios = ["account_preferences"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/client_preferences.rs", function = "late_account_data_updates_end_at_character_enumeration", rung = "durable_module" },
     { path = "module/tests/client_preferences.rs", function = "a_dismissed_tutorial_stays_dismissed_for_every_character_of_the_account", rung = "durable_module" },
     { path = "module/tests/client_preferences.rs", function = "clearing_and_resetting_the_tutorials_mark_every_hint_seen_or_unseen", rung = "durable_module" },
     { path = "module/tests/client_preferences.rs", function = "the_action_bar_toggles_are_kept_for_the_character", rung = "durable_module" },
@@ -45,7 +46,7 @@ symbol = "AccountTutorial"
 evidence = "Design: game_account_tutorial is a World Shard table keyed by the Realm's Account id; nothing replicates it over IDC."
 
 [[known_gaps]]
-description = "An account-data update arriving immediately after logout is ignored at Character selection. vmangos still saves or erases the global section or the last Character’s section while the session is recently logged out."
-path = "module/src/native/mod.rs"
-symbol = "select"
-evidence = "vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:614, Server/WorldSession.cpp:580-590,867,1019-1054. Module switches to selection in native/logout.rs and native/mod.rs:794-829 ignores CMSG_UPDATE_ACCOUNT_DATA there."
+description = "On a split Realm, account-data updates after logout are lost when the World Shard returns the client to Character selection on the Realm Shard."
+path = "module/src/native/logout.rs"
+symbol = "finish"
+evidence = "vmangos d9173eca WorldSession.cpp:580-605,867,1019-1054 accepts updates for the last Character until the next STATUS_AUTHED request. Only a local return to selection retains the last GUID. The split Realm return does not carry it or forward updates to the World Shard."

@@ -904,6 +904,122 @@
       "data": []
     },
     {
+      "scenario": "mail_delivery",
+      "behavior": "mail_delivery",
+      "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
+      "scenario_sha256": "7c52aeb98edd3e27d4a9b2def32d70703bc3c002c0acb3afee8d9a9ccd062f3d",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "character": "second",
+          "checkpoint": "keep_text",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_1"
+          ]
+        },
+        {
+          "rule": "exact_field",
+          "character": "second",
+          "checkpoint": "list_held",
+          "stream": {
+            "kind": "reply",
+            "id": "list_held"
+          },
+          "opcode": 571,
+          "field_path": [
+            "mail_count"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "character": "second",
+          "checkpoint": "keep_text",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_10"
+          ]
+        },
+        {
+          "rule": "field_shape",
+          "character": "second",
+          "checkpoint": "keep_text",
+          "stream": {
+            "kind": "broadcast",
+            "id": "objects"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_11"
+          ]
+        },
+        {
+          "rule": "letter_creator_word",
+          "checkpoint": "",
+          "stream": null,
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_10"
+          ]
+        },
+        {
+          "rule": "list_shape",
+          "character": "second",
+          "checkpoint": "list_held",
+          "stream": {
+            "kind": "reply",
+            "id": "list_held"
+          },
+          "opcode": 571,
+          "field_path": [
+            "mails",
+            "0"
+          ]
+        },
+        {
+          "rule": "unexpected_packet",
+          "character": "second",
+          "checkpoint": "keep_text",
+          "stream": {
+            "kind": "unexpected"
+          },
+          "opcode": 358,
+          "field_path": []
+        },
+        {
+          "rule": "unexpected_packet",
+          "character": "second",
+          "checkpoint": "send_money",
+          "stream": {
+            "kind": "unexpected"
+          },
+          "opcode": 645,
+          "field_path": []
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "minigame_requests",
       "behavior": "minigame_requests",
       "harness_revision": "46d61732c87048182ae510e374e860f533d19620",
@@ -1342,38 +1458,6 @@
         },
         {
           "rule": "missing_packet",
-          "character": "fellow",
-          "checkpoint": "join",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_190"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "character": "fellow",
-          "checkpoint": "join",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_35"
-          ]
-        },
-        {
-          "rule": "missing_packet",
           "character": "sharer",
           "checkpoint": "join",
           "stream": {
@@ -1382,38 +1466,6 @@
           },
           "opcode": 125,
           "field_path": []
-        },
-        {
-          "rule": "missing_packet",
-          "character": "sharer",
-          "checkpoint": "join",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_190"
-          ]
-        },
-        {
-          "rule": "missing_packet",
-          "character": "sharer",
-          "checkpoint": "join",
-          "stream": {
-            "kind": "broadcast",
-            "id": "objects"
-          },
-          "opcode": 169,
-          "field_path": [
-            "objects",
-            "0",
-            "values",
-            "field_35"
-          ]
         }
       ],
       "data": [

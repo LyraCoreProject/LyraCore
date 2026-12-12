@@ -569,6 +569,37 @@ fn a_ranged_strike_spends_only_the_chosen_ammunition_and_a_gun_refuses_arrows() 
     );
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_exotic_ammo_strike_checks_the_chosen_template_before_the_stack() {
+    let f = fixture("ammunition-exotic");
+    let wolf = stage_bow_strike(&f);
+    f.shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = {} WHERE spell_id = {STRIKE}",
+        STRIKE_ATTRIBUTES | 0x08
+    ));
+    let strike = STRIKE.to_string();
+    let cast = ["1", strike.as_str(), wolf.as_str()];
+    f.shard.assert_call("debug_set_ammo", &["1", "0"]);
+    refused(&f.shard, "debug_cast_at", &cast, "needs ammo");
+
+    f.shard
+        .assert_call("debug_set_ammo", &["1", &SPARE_ARROWS.to_string()]);
+    refused(&f.shard, "debug_cast_at", &cast, "needs exotic ammo");
+    let stack = f.grant_at(SPARE_ARROWS, 23);
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_instance SET stack_count = {ARROW_STACK} WHERE guid = {stack}"
+    ));
+    refused(&f.shard, "debug_cast_at", &cast, "needs exotic ammo");
+    assert_eq!(f.stack_count(SPARE_ARROWS), ARROW_STACK.to_string());
+
+    f.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET item_flags = 8 WHERE entry = {SPARE_ARROWS}"
+    ));
+    f.shard.assert_call("debug_cast_at", &cast);
+    assert_eq!(f.stack_count(SPARE_ARROWS), (ARROW_STACK - 1).to_string());
+}
+
 impl Fixture {
     fn soulbound(&self, entry: u32) -> String {
         self.shard.query_rows(&format!(

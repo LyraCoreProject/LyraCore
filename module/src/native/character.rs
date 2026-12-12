@@ -1,15 +1,51 @@
 use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::{opcodes::ServerOpcodeMessage, CMSG_CHAR_CREATE};
+use lyracore_shared::guild::Script;
 use spacetimedb::ReducerContext;
 
 use super::Rollback;
 use crate::character::CreateCharacterRefusal;
+
+// vmangos normalizes the game alphabet before comparing consecutive letters.
+fn creation_name(raw: &str) -> Result<String, codec::CharCreateOutcome> {
+    let mut name = String::with_capacity(raw.len());
+    let mut previous = None;
+    let mut run = 0;
+    for (index, c) in raw.chars().enumerate() {
+        let letter = if !Script::Latin.holds(c) && !Script::Cyrillic.holds(c) {
+            c
+        } else if index != 0 {
+            c.to_lowercase().next().unwrap_or(c)
+        } else if c == 'ß' {
+            'ẞ'
+        } else {
+            c.to_uppercase().next().unwrap_or(c)
+        };
+        run = if previous == Some(letter) { run + 1 } else { 1 };
+        if run == 3 {
+            return Err(codec::CharCreateOutcome::ThreeConsecutive);
+        }
+        previous = Some(letter);
+        name.push(letter);
+    }
+    Ok(name)
+}
+
+pub(super) fn checked_name(raw: &str) -> Result<String, Rollback> {
+    creation_name(raw).map_err(|reason| {
+        Rollback::reply(
+            ServerOpcodeMessage::SMSG_CHAR_CREATE(codec::build_char_create_response(reason)),
+            "three consecutive letters in Character name",
+        )
+    })
+}
 
 pub(super) fn create(
     ctx: &ReducerContext,
     account_id: u64,
     request: CMSG_CHAR_CREATE,
 ) -> Result<ServerOpcodeMessage, Rollback> {
+    let name = checked_name(&request.name)?;
     let appearance = crate::character::Appearance {
         gender: request.gender.as_int(),
         skin: request.skin_color,
@@ -21,7 +57,7 @@ pub(super) fn create(
     crate::character::insert_new_character(
         ctx,
         account_id,
-        request.name,
+        name,
         request.race.as_int(),
         request.class.as_int(),
         appearance,
@@ -70,6 +106,19 @@ pub(super) fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn creation_normalizes_before_checking_for_repeated_letters() {
+        assert_eq!(creation_name("nAtIvE").unwrap(), "Native");
+        assert_eq!(creation_name("éLOÏSE").unwrap(), "Éloïse");
+        assert_eq!(creation_name("ёЖИК").unwrap(), "Ёжик");
+        assert_eq!(creation_name("ßAẞ").unwrap(), "ẞaß");
+        assert_eq!(creation_name("aAA").unwrap(), "Aaa");
+        assert_eq!(
+            creation_name("BaAa"),
+            Err(codec::CharCreateOutcome::ThreeConsecutive)
+        );
+    }
 
     #[test]
     fn every_create_character_refusal_reports_its_smsg_char_create_result() {

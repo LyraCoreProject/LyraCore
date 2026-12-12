@@ -3,13 +3,15 @@ id = "ammunition"
 system = "inventory"
 scope = "A Character can select ammunition for ranged attacks, which spend it and add its damage."
 requests = ["0x0268"]
-replies = []
+replies = ["0x00A9", "0x0112", "0x0130"]
 dependencies = []
-required_rungs = ["tier1", "conformance_audit", "real_client"]
+required_rungs = ["unit", "durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["ammunition"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/cast.rs", function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result", rung = "unit" },
+    { path = "module/tests/trade_offered_items.rs", function = "an_exotic_ammo_strike_checks_the_chosen_template_before_the_stack", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "a_sheet_change_carries_only_the_changed_fields_and_the_ammunition", rung = "unit" },
     { path = "module/tests/ammunition.rs", function = "a_chosen_ammunition_is_kept_sent_to_its_owner_and_cleared_by_zero", rung = "durable_module" },
     { path = "module/tests/ammunition.rs", function = "set_ammo_refuses_what_the_character_does_not_carry_or_cannot_use_as_ammunition", rung = "durable_module" },
@@ -33,7 +35,7 @@ symbol = "WorldSession::HandleSetAmmoOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "A spell with SPELL_ATTR_NEED_EXOTIC_AMMO (0x08) is not refused for ammunition without ITEM_FLAG_EXOTIC (0x08), as vmangos Spell::CheckCast refuses it with SPELL_FAILED_NEED_EXOTIC_AMMO. No cast of the source reaches that refusal: vmangos checks it only for a weapon damage effect, the 2 spells that carry the attribute at build 5875 (1934 and 1935, Twirling Novastrike) only teach a spell (effect 36), and 0 of the 40 projectiles at patch 10 carry the flag. Only a ranged weapon strike with the attribute, added to a Realm, would differ."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_ranged_weapon"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp (Spell::CheckCast, WEAPON_DAMAGE case); census: spell_template at each entry's highest build up to 5875, attributes & 8 != 0, 2 rows (1934, 1935; effect1 36, effect2 and effect3 0), the same 2 ids as client Spell.dbc; item_template WHERE class = 6 AND flags & 8 != 0 at patch 10, 0 rows."
+description = "A custom ranged auto-repeat spell can bypass the exotic ammunition requirement. No affected auto-repeat spell is known in build 5875."
+path = "module/src/native/cast.rs"
+symbol = "route_for"
+evidence = "At b361ba1a1, Route::Ranged bypasses check_ranged_weapon. combat/engage.rs:1206 and combat/swing.rs:1261 check availability only. vmangos d9173eca Spell.cpp:5698,7395–7450 checks the selected template and Unit.cpp:2757 rechecks before repeating."

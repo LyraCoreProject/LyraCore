@@ -92,9 +92,9 @@ def check(host):
             rest = rest[16:]
         assert not rest and sorted(names) == sorted(expected), names
 
-    def whisper(message, replies=(), tag=0, delivered=True, auto_ack=True):
+    def whisper(message, replies=(), tag=0, delivered=True, auto_ack=True, recipient_tag=0):
         send(client, 6, message, target='wEsTeRn')
-        assert received(client, 0x96, 1 + len(replies)) == [line(7, peer_guid, message), *replies]
+        assert received(client, 0x96, 1 + len(replies)) == [line(7, peer_guid, message, recipient_tag), *replies]
         if delivered:
             assert received(peer, 0x96, auto_ack=auto_ack) == [line(6, guid, message, tag)]
         else:
@@ -130,16 +130,16 @@ def check(host):
     host.call('operator_add_peer_shard', [host.identity(), 'realm'], database=western)
     who(['Eastern', 'Western'])
 
-    send(peer, 20, 'Back soon')
+    send(peer, 20, '')
     peer.collect()
-    whisper('away', [line(20, peer_guid, 'Back soon')])
+    whisper('away', [line(20, peer_guid, '')], recipient_tag=1)
     host.sql(f"INSERT INTO game_character_contact (id,owner_guid,owner_identity,target_guid,is_ignore) "
         f"VALUES (5090901,{peer_guid},0x{'00' * 32},{guid},true)", western)
-    whisper('ignored', [line(20, peer_guid, 'Back soon'), line(22, peer_guid, 'Western')], delivered=False)
+    whisper('ignored', [line(20, peer_guid, ''), line(22, peer_guid, 'Western')], delivered=False, recipient_tag=1)
     host.sql('DELETE FROM game_character_contact WHERE id = 5090901', western)
-    send(peer, 21, 'Busy')
+    send(peer, 21, '   ')
     peer.collect()
-    whisper('do not disturb', [line(21, peer_guid, 'Busy')])
+    whisper('do not disturb', [line(21, peer_guid, '   ')], recipient_tag=2)
     send(peer, 6, 'busy speaker', target='Eastern')
     assert received(peer, 0x96) == [line(7, guid, 'busy speaker')]
     assert received(client, 0x96) == [line(6, peer_guid, 'busy speaker', tag=2)]

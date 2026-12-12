@@ -1217,13 +1217,22 @@ fn listed(connection: &mut ReducerConnection, vendor: u64) -> Vec<u32> {
         CMSG_LIST_INVENTORY,
         vendor.to_le_bytes().to_vec(),
     );
-    let (_, body) = packets
+    let mut lists = packets
         .iter()
-        .find(|(opcode, _)| *opcode == SMSG_LIST_INVENTORY)
-        .expect("the vendor lists its items");
+        .filter(|(opcode, _)| *opcode == SMSG_LIST_INVENTORY);
+    let (_, body) = lists.next().expect("the vendor lists its items");
+    assert!(lists.next().is_none(), "the vendor sends only one list");
+    assert_eq!(
+        body.len(),
+        9 + usize::from(body[8]) * 28 + usize::from(body[8] == 0)
+    );
     (0..usize::from(body[8]))
         .map(|index| {
             let at = 9 + index * 28 + 4;
+            assert_eq!(
+                u32::from_le_bytes(body[at - 4..at].try_into().unwrap()),
+                index as u32 + 1
+            );
             u32::from_le_bytes(body[at..at + 4].try_into().unwrap())
         })
         .collect()
@@ -1236,6 +1245,108 @@ fn bought_slot(packets: &[(u16, Vec<u8>)]) -> u32 {
         .find(|(opcode, _)| *opcode == SMSG_BUY_ITEM)
         .expect("the purchase is acknowledged");
     u32::from_le_bytes(body[8..12].try_into().unwrap())
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn vendor_visibility_checks_race_pickup_class_and_vendor_rank() {
+    let (shard, mut connection, guid, vendor) = stage("vendor-visibility");
+    let change = |fields: &str| {
+        shard.assert_sql(&format!(
+            "UPDATE game_item_template SET {fields} WHERE entry = {ARMOR}"
+        ));
+    };
+    // The fixture is a human warrior. A class restriction alone still permits resale.
+    change("allowed_class = 2, bonding = 2");
+    assert_eq!(listed(&mut connection, vendor), [ARMOR, THREAD]);
+    let assert_hidden = |connection: &mut ReducerConnection| {
+        assert_eq!(listed(connection, vendor), [THREAD]);
+        let mut hidden = vendor.to_le_bytes().to_vec();
+        hidden.extend(ARMOR.to_le_bytes());
+        hidden.push(0);
+        assert_eq!(
+            buy(connection, vendor, ARMOR, guid, 255, 1),
+            [(SMSG_BUY_FAILED, hidden)]
+        );
+    };
+    for restriction in [
+        "bonding = 1",
+        "allowed_class = 1, allowed_race = 2, bonding = 0",
+    ] {
+        change(restriction);
+        assert_hidden(&mut connection);
+    }
+    assert_eq!(bought_slot(&ordinary_buy(&mut connection, vendor, 1)), 1);
+    shard.assert_call("set_gm_level", &["\"Conformance\"", "3"]);
+    assert_eq!(listed(&mut connection, vendor), [ARMOR, THREAD]);
+    shard.assert_call("set_gm_level", &["\"Conformance\"", "0"]);
+
+    shard.insert_row("game_faction_template", &[("id", &35), ("faction", &50900)]);
+    change("allowed_race = 1, required_reputation_rank = 4, required_reputation_faction = 50900");
+    assert_eq!(listed(&mut connection, vendor), [ARMOR, THREAD]);
+    change("required_reputation_faction = 0");
+    assert_hidden(&mut connection);
+    shard.assert_call(
+        "debug_grant_reputation",
+        &[&guid.to_string(), "50900", "3000"],
+    );
+    assert_eq!(listed(&mut connection, vendor), [ARMOR, THREAD]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn vendor_lists_only_the_first_128_visible_offers_before_reading_stock() {
+    use lyracore_test_support::Field;
+
+    let (shard, mut connection, _, vendor) = stage("vendor-list-limit");
+    stock_offer(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET allowed_race = 0 WHERE entry = {ARMOR}"
+    ));
+    let entries: Vec<u32> = (6_100_001..=6_100_128).collect();
+    let items: Vec<[Field; 1]> = entries
+        .iter()
+        .map(|entry| -> [Field; 1] { [("entry", entry)] })
+        .collect();
+    shard.insert_rows(
+        "game_item_template",
+        &items.iter().map(|row| row.as_slice()).collect::<Vec<_>>(),
+    );
+    let offers: Vec<[Field; 4]> = entries
+        .iter()
+        .rev()
+        .map(|entry| -> [Field; 4] {
+            [
+                ("id", entry),
+                ("creature_entry", &SCENARIO_VENDOR_ENTRY),
+                ("item_entry", entry),
+                ("slot", entry),
+            ]
+        })
+        .collect();
+    shard.insert_rows(
+        "game_npc_vendor",
+        &offers.iter().map(|row| row.as_slice()).collect::<Vec<_>>(),
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_npc_vendor SET slot = 7000000 WHERE item_entry = {THREAD}"
+    ));
+
+    // BuyItemFromVendor can still find the 129th visible item by entry.
+    let packets = ordinary_buy(&mut connection, vendor, 2);
+    assert_eq!(bought_slot(&packets), 129);
+    stock_ack(&packets, 6);
+    stock_time(&shard, 10);
+    assert_eq!(listed(&mut connection, vendor), entries);
+    assert_eq!(
+        shard.query_rows("SELECT count FROM game_vendor_stock")[0]["count"],
+        "6"
+    );
+    shard.assert_sql(&format!(
+        "DELETE FROM game_npc_vendor WHERE item_entry = {}",
+        entries[0]
+    ));
+    assert_eq!(listed_stock(&mut connection, vendor), 8);
 }
 
 // vmangos Player::IsVendorItemVisible checks an offer's condition, here CONDITION_ACTIVE_GAME_EVENT.

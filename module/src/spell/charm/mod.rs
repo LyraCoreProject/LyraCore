@@ -163,7 +163,10 @@ pub(crate) fn may_cancel_possession(
 
 /// Whether `unit` is a creature a Character charmed or possessed; docs/schema.md#charm.
 pub(crate) fn is_character_charm(unit: &WorldEntity) -> bool {
-    !unit.is_player() && unit.has_character_owner() && unit.unit_flags & PLAYER_CONTROLLED != 0
+    !unit.is_player()
+        && unit.has_character_owner()
+        && unit.unit_flags & PLAYER_CONTROLLED != 0
+        && !crate::creatures::pet_power::is_character_pet(unit)
 }
 
 /// The unit `charmer_guid` holds under charm or possession.
