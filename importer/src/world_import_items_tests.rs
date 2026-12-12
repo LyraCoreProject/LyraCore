@@ -375,7 +375,8 @@ fn patch_conditions_remove_unavailable_vendor_offers_and_creature_drops() {
             (1,24,9,2,0), (2,24,10,0,0), (3,-3,1,0,0),
             (4,-1,2,3,0), (5,-2,1,2,0), (6,0,0,0,1),
             (7,-1,1,6,0), (8,11,-42,0,0), (9,-2,2,8,0),
-            (10,-3,10,0,0), (11,24,10,0,1), (12,-1,2,3,0), (13,-2,1,6,0);
+            (10,-3,10,0,0), (11,24,10,0,1), (12,-1,2,3,0), (13,-2,1,6,0),
+            (14,999,0,0,0), (15,-2,2,14,0);
         UPDATE conditions SET value4 = 1 WHERE condition_entry = 12;
         UPDATE conditions SET value3 = 2 WHERE condition_entry = 13;
         DELETE FROM npc_vendor;
@@ -384,7 +385,7 @@ fn patch_conditions_remove_unavailable_vendor_offers_and_creature_drops() {
         DELETE FROM forbidden_items;
     ",
     );
-    for condition in 1..=13 {
+    for condition in 1..=15 {
         edit_source(&source, &format!("
             INSERT INTO npc_vendor VALUES (100,{condition},{},0,0,{condition},0);
             INSERT INTO creature_loot_template
@@ -407,7 +408,7 @@ fn patch_conditions_remove_unavailable_vendor_offers_and_creature_drops() {
     };
     assert_eq!(
         items(&vendors),
-        [1002, 1003, 1004, 1005, 1008, 1009, 1010, 1013]
+        [1002, 1003, 1004, 1005, 1008, 1009, 1010, 1013, 1014, 1015]
     );
     assert_eq!(items(&loot), items(&vendors));
     for row in source.rows("npc_vendor").unwrap().iter() {
@@ -422,7 +423,25 @@ fn patch_conditions_remove_unavailable_vendor_offers_and_creature_drops() {
         );
     }
     let findings = items_findings(&source, &HashSet::from([100])).unwrap();
-    assert_eq!(findings["findings"][0]["occurrences"], 3);
+    // SavedVariable (8) and its parent (9) are answerable at runtime. Only the
+    // cycle (10), unknown predicate (14) and its parent (15) are unavailable.
+    assert_eq!(
+        findings["findings"],
+        serde_json::json!([
+            {
+                "code": "items.vendor-condition",
+                "classification": "unsupported",
+                "occurrences": 3,
+                "source_keys": [[100, 1010], [100, 1014], [100, 1015]]
+            },
+            {
+                "code": "loot.condition",
+                "classification": "unsupported",
+                "table": "creature_loot_template",
+                "occurrences": 3
+            }
+        ])
+    );
 }
 
 #[test]

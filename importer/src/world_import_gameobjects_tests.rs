@@ -520,7 +520,8 @@ fn a_chest_template_with_no_positive_spawn_time_never_respawns() {
 #[test]
 fn a_summoning_ritual_template_imports_its_participants_spells_and_grouping() {
     let plan = gameobject_plan(&gameobject_source());
-    assert!(loaded_tuples(&plan).contains("(36727,18,1,'Summoning Portal',0,0,0,0,0,0,1,0,0)"));
+    assert!(inserted_rows(&plan, "game_gameobject_template")
+        .contains("(36727,18,1,'Summoning Portal',0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0)"));
     assert_eq!(
         crate::load::loaded_text(&plan.loads, "game_gameobject_ritual"),
         ["entry=36727,required_participants=3,spell_id=7720,anim_spell_id=698,persistent=false,casters_grouped=true"]
