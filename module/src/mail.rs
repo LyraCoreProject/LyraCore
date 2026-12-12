@@ -720,17 +720,16 @@ pub(crate) fn apply_mark_read(
     Ok(())
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum DeletePlan {
-    NotYours,
+enum DeletePlan {
+    Acknowledge,
     CodPriced,
     Delete,
 }
-pub(crate) fn plan_delete(row: Option<&Mail>, caller_guid: u64) -> DeletePlan {
-    match row {
-        Some(m) if m.recipient_guid != caller_guid => DeletePlan::NotYours,
+fn plan_delete(row: Option<&Mail>, caller_guid: u64) -> DeletePlan {
+    match row.filter(|mail| mail.recipient_guid == caller_guid) {
+        None => DeletePlan::Acknowledge,
         Some(m) if m.cod > 0 => DeletePlan::CodPriced,
         Some(_) => DeletePlan::Delete,
-        None => DeletePlan::NotYours,
     }
 }
 pub(crate) fn apply_delete(
@@ -738,8 +737,10 @@ pub(crate) fn apply_delete(
     recipient_guid: u64,
     mail_id: u64,
 ) -> Result<(), crate::Refusal> {
-    match plan_delete(delivered_mail(ctx, mail_id).as_ref(), recipient_guid) {
-        DeletePlan::NotYours => Err(lyracore_shared::mail::NOT_YOUR_MAIL.into()),
+    // HandleMailDelete looks up the recipient's mail by ID even before delivery.
+    let row = ctx.db.game_mail().id().find(mail_id);
+    match plan_delete(row.as_ref(), recipient_guid) {
+        DeletePlan::Acknowledge => Ok(()),
         DeletePlan::CodPriced => Err(lyracore_shared::mail::COD_MAIL_UNDELETABLE.into()),
         DeletePlan::Delete => {
             delete_mail(ctx, mail_id);
@@ -1064,8 +1065,9 @@ mod tests {
         assert_eq!(plan_delete(Some(&priced), 7), DeletePlan::CodPriced);
         let paid = row(7, MailSender::Character(9));
         assert_eq!(plan_delete(Some(&paid), 7), DeletePlan::Delete);
-        assert_eq!(plan_delete(Some(&paid), 8), DeletePlan::NotYours);
-        assert_eq!(plan_delete(None, 7), DeletePlan::NotYours);
+        assert_eq!(plan_delete(Some(&priced), 8), DeletePlan::Acknowledge);
+        assert_eq!(plan_delete(Some(&paid), 8), DeletePlan::Acknowledge);
+        assert_eq!(plan_delete(None, 7), DeletePlan::Acknowledge);
     }
 
     #[test]
