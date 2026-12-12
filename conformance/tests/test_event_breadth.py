@@ -2,7 +2,7 @@ import importlib.util
 from pathlib import Path
 import sqlite3
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -30,6 +30,17 @@ def trace(scenario, packet, kind='golden'):
 
 
 class EventBreadthTests(unittest.TestCase):
+    def test_envoy_rotation_must_agree_across_possible_server_offsets(self):
+        db = Mock()
+        db.execute.return_value.fetchall.side_effect = lambda: [
+            (next(starts), '2037-12-31 23:59:59', 30240, 6240)
+        ]
+        for day, expected in [(1, False), (2, True), (5, False), (9, False), (16, False), (23, True)]:
+            starts = iter(['2020-05-01 00:00:01', '2020-05-08 00:00:01', '2020-05-15 00:00:01'])
+            noon = events.datetime(2020, 5, day, 12, tzinfo=events.timezone.utc).timestamp()
+            with self.subTest(day=day):
+                self.assertEqual(events._envoy_window(db, noon, noon + 1), expected)
+
     def test_offer_needs_a_golden_available_quest_from_an_authored_giver(self):
         with sqlite3.connect(':memory:') as db:
             db.executescript('''
