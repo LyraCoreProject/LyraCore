@@ -740,7 +740,13 @@ fn store_item(
         src.stack_count,
         template.max_stack,
     )
-    .ok_or_else(|| refuse(ItemRefusal::InventoryFull, "no room to store the item"))?;
+    .ok_or_else(|| {
+        let reason = match room {
+            Room::Bank => ItemRefusal::BankFull,
+            Room::Anywhere | Room::Bag(_) => ItemRefusal::InventoryFull,
+        };
+        refuse(reason, "no room to store the item")
+    })?;
     if destinations.iter().map(|&(slot, _)| slot).eq([from_slot]) {
         return Ok(false);
     }
@@ -976,9 +982,20 @@ fn check_slot_family(
 }
 
 fn bank_access(ctx: &ReducerContext, player_guid: u64) -> Result<(), ItemRefusal> {
-    crate::npc_interaction::nearby(ctx, player_guid, crate::npc_interaction::NpcService::Banker)
-        .map(drop)
-        .map_err(|refusal| refuse(ItemRefusal::BankUnavailable, refusal))
+    use crate::native::game_native_player;
+    use crate::npc_interaction::{gate, nearby, NpcService::Banker};
+
+    match ctx
+        .db
+        .game_native_player()
+        .character_guid()
+        .find(player_guid)
+    {
+        Some(player) => gate(ctx, player_guid, player.current_banker_guid, Banker).map(drop),
+        // Operator reducers can act without a native world session.
+        None => nearby(ctx, player_guid, Banker).map(drop),
+    }
+    .map_err(|refusal| refuse(ItemRefusal::BankUnavailable, refusal))
 }
 
 pub(super) fn free_inventory_slots(
@@ -1344,14 +1361,32 @@ pub(crate) fn apply_auto_bank_item(
     player_guid: u64,
     slot: u8,
 ) -> Result<(), String> {
-    let room = if is_bank_slot(slot) {
-        Room::Anywhere
-    } else {
-        Room::Bank
-    };
-    store_item(ctx, player_guid, slot, room)
+    BankTransfer::AutoStore
+        .apply(ctx, player_guid, slot)
         .map(|_| ())
         .map_err(refused)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum BankTransfer {
+    Deposit,
+    AutoStore,
+}
+
+impl BankTransfer {
+    pub(crate) fn apply(
+        self,
+        ctx: &ReducerContext,
+        player_guid: u64,
+        slot: u8,
+    ) -> Result<bool, ItemRefusal> {
+        let room = if matches!(self, Self::AutoStore) && is_bank_slot(slot) {
+            Room::Anywhere
+        } else {
+            Room::Bank
+        };
+        store_item(ctx, player_guid, slot, room)
+    }
 }
 
 #[cfg(test)]

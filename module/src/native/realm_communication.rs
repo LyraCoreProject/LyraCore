@@ -1942,6 +1942,7 @@ pub(super) mod fixture_parts {
                 teleport_started_micros: 0,
                 teleport_origin: None,
                 movement_orders: None,
+                current_banker_guid: 0,
             });
             ctx.db
                 .game_native_conformance_connection()

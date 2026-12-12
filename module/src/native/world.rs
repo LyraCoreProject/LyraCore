@@ -222,6 +222,7 @@ pub(super) fn enter_character(
         teleport_started_micros: 0,
         teleport_origin: None,
         movement_orders: None,
+        current_banker_guid: 0,
     });
 
     // Relays find the Character through its `game_native_player` row, so they follow its insert.

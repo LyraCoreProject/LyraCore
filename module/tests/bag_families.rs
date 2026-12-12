@@ -10,6 +10,9 @@ use lyracore_shared::spell::taxonomy::{A_CONTROL, A_DISARM, M_STUN, P_MECHANIC, 
 use serde_json::json;
 use support::{number, ReducerConnection, Standalone};
 
+const CMSG_BANKER_ACTIVATE: u32 = 0x01B7;
+const CMSG_AUTOSTORE_BANK_ITEM: u32 = 0x0282;
+const CMSG_AUTOBANK_ITEM: u32 = 0x0283;
 const CMSG_AUTOEQUIP_ITEM: u32 = 0x010A;
 const CMSG_AUTOSTORE_BAG_ITEM: u32 = 0x010B;
 const CMSG_SWAP_ITEM: u32 = 0x010C;
@@ -24,6 +27,9 @@ const SPLIT_TOO_MANY: u8 = 0x1A;
 const COULDNT_SPLIT: u8 = 0x1B;
 const ONLY_EMPTY_BAGS: u8 = 0x1F;
 const ONLY_ONE_QUIVER: u8 = 0x21;
+const TOO_FAR_FROM_BANK: u8 = 0x23;
+const INVENTORY_FULL: u8 = 0x32;
+const BANK_FULL: u8 = 0x33;
 const YOU_ARE_STUNNED: u8 = 0x25;
 const YOU_ARE_DEAD: u8 = 0x26;
 const ONLY_ONE_AMMO_POUCH: u8 = 0x2A;
@@ -96,6 +102,13 @@ fn held(shard: &Standalone, entry: u32) -> Vec<(u8, u32)> {
 
 /// The result codes of the SMSG_INVENTORY_CHANGE_FAILURE packets one request draws.
 fn refusals(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> Vec<u8> {
+    inventory_replies(wire, opcode, body)
+        .into_iter()
+        .map(|body| body[0])
+        .collect()
+}
+
+fn inventory_replies(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> Vec<Vec<u8>> {
     wire.drain_packets();
     if let Err(reason) = wire.call("native_world_receive", json!([opcode, body])) {
         let replies: Vec<(u16, Vec<u8>)> =
@@ -105,7 +118,7 @@ fn refusals(wire: &mut ReducerConnection, opcode: u32, body: Vec<u8>) -> Vec<u8>
     wire.drain_packets()
         .into_iter()
         .filter(|packet| packet.opcode == Some(SMSG_INVENTORY_CHANGE_FAILURE))
-        .map(|packet| packet.body[0])
+        .map(|packet| packet.body)
         .collect()
 }
 
@@ -342,6 +355,110 @@ fn spawn_banker(shard: &Standalone) -> u64 {
     number(&bankers[0], "guid")
 }
 
+fn open_bank(wire: &mut ReducerConnection, banker: u64) {
+    wire.call(
+        "native_world_receive",
+        json!([CMSG_BANKER_ACTIVATE, banker.to_le_bytes()]),
+    )
+    .unwrap();
+}
+
+fn item_guid(shard: &Standalone, slot: u8) -> u64 {
+    let rows = shard.query_rows(&format!(
+        "SELECT guid FROM game_item_instance WHERE owner_guid = 1 AND slot = {slot}"
+    ));
+    number(&rows[0], "guid")
+}
+
+fn bank_error(code: u8, item: u64) -> Vec<u8> {
+    let mut body = vec![code];
+    body.extend(item.to_le_bytes());
+    body.extend([0; 9]); // No second item or bag subclass.
+    body
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn bank_transfers_follow_the_open_banker_and_the_requested_direction() {
+    let (shard, mut wire) = stage("bank-transfer");
+    grant(&shard, FIXTURE_BLADE, 1);
+    let blade = item_guid(&shard, 23);
+    let banker = spawn_banker(&shard);
+    for opcode in [CMSG_AUTOBANK_ITEM, CMSG_AUTOSTORE_BANK_ITEM] {
+        assert!(inventory_replies(&mut wire, opcode, vec![INVENTORY, 24]).is_empty());
+        assert_eq!(
+            inventory_replies(&mut wire, opcode, vec![INVENTORY, 23]),
+            [bank_error(TOO_FAR_FROM_BANK, blade)]
+        );
+    }
+    open_bank(&mut wire, banker);
+    assert!(refusals(&mut wire, CMSG_AUTOSTORE_BANK_ITEM, vec![INVENTORY, 23]).is_empty());
+    assert_eq!(item_guid(&shard, BANK_SLOT), blade);
+    assert_eq!(
+        inventory_replies(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, BANK_SLOT]),
+        [bank_error(UNCHANGED, blade)]
+    );
+
+    move_by_sql(&shard, FIXTURE_BLADE, BANK_SLOT + 1);
+    assert!(refusals(
+        &mut wire,
+        CMSG_AUTOBANK_ITEM,
+        vec![INVENTORY, BANK_SLOT + 1]
+    )
+    .is_empty());
+    assert_eq!(item_guid(&shard, BANK_SLOT), blade);
+
+    spawn_banker(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = 50000 WHERE guid = {banker}"
+    ));
+    let other = shard.query_rows(&format!(
+        "SELECT guid FROM game_world_entity WHERE entry = {SCENARIO_VENDOR_ENTRY} AND guid != {banker}"
+    ));
+    assert_eq!(
+        inventory_replies(
+            &mut wire,
+            CMSG_AUTOSTORE_BANK_ITEM,
+            vec![INVENTORY, BANK_SLOT]
+        ),
+        [bank_error(TOO_FAR_FROM_BANK, blade)]
+    );
+    open_bank(&mut wire, number(&other[0], "guid"));
+    assert!(refusals(
+        &mut wire,
+        CMSG_AUTOSTORE_BANK_ITEM,
+        vec![INVENTORY, BANK_SLOT]
+    )
+    .is_empty());
+    assert_eq!(item_guid(&shard, 23), blade);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn full_bank_and_full_bags_identify_the_unmoved_item() {
+    let (shard, mut wire) = stage("bank-capacity");
+    open_bank(&mut wire, spawn_banker(&shard));
+    for count in [16, 8] {
+        grant(&shard, FIXTURE_BLADE, u32::from(count));
+        for slot in 23..23 + count {
+            assert!(refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![INVENTORY, slot]).is_empty());
+        }
+    }
+    grant(&shard, FIXTURE_BLADE, 16);
+    for (opcode, slot, code) in [
+        (CMSG_AUTOBANK_ITEM, 23, BANK_FULL),
+        (CMSG_AUTOSTORE_BANK_ITEM, 23, BANK_FULL),
+        (CMSG_AUTOSTORE_BANK_ITEM, BANK_SLOT, INVENTORY_FULL),
+    ] {
+        let blade = item_guid(&shard, slot);
+        assert_eq!(
+            inventory_replies(&mut wire, opcode, vec![INVENTORY, slot]),
+            [bank_error(code, blade)]
+        );
+        assert_eq!(item_guid(&shard, slot), blade);
+    }
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn fifth_and_sixth_bank_bag_slots_require_and_deduct_the_full_price() {
@@ -386,7 +503,7 @@ fn fifth_and_sixth_bank_bag_slots_require_and_deduct_the_full_price() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn bank_and_bags_top_up_partial_stacks_when_no_slot_is_empty() {
-    let (shard, _wire) = stage("bag-family-bank");
+    let (shard, mut wire) = stage("bag-family-bank");
     grant(&shard, FIXTURE_JERKY, 85);
     grant(&shard, FIXTURE_BLADE, 15);
     assert_eq!(
@@ -400,9 +517,13 @@ fn bank_and_bags_top_up_partial_stacks_when_no_slot_is_empty() {
     shard.assert_sql(
         "UPDATE game_item_instance SET stack_count = 15 WHERE owner_guid = 1 AND slot = 123",
     );
-    spawn_banker(&shard);
-
-    shard.assert_call("debug_auto_bank_item", &["1", &BANK_SLOT.to_string()]);
+    open_bank(&mut wire, spawn_banker(&shard));
+    assert!(refusals(
+        &mut wire,
+        CMSG_AUTOSTORE_BANK_ITEM,
+        vec![INVENTORY, BANK_SLOT]
+    )
+    .is_empty());
     assert_eq!(
         held(&shard, FIXTURE_JERKY),
         [(120, 20), (121, 20), (122, 20), (123, 20)],
@@ -416,7 +537,7 @@ fn bank_and_bags_top_up_partial_stacks_when_no_slot_is_empty() {
     shard.assert_sql(
         "UPDATE game_item_instance SET stack_count = 5 WHERE owner_guid = 1 AND slot = 123",
     );
-    shard.assert_call("debug_auto_bank_item", &["1", "123"]);
+    assert!(refusals(&mut wire, CMSG_AUTOBANK_ITEM, vec![QUIVER, 3]).is_empty());
     assert_eq!(
         held(&shard, FIXTURE_JERKY),
         [(BANK_SLOT, 15), (120, 20), (121, 20)],
