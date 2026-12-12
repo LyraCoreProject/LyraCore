@@ -216,6 +216,11 @@ fn entity_projection(
         .unwrap_or_default();
     if viewer == guid {
         replayed.extend(native::pet::owner_link(ctx, viewer));
+        if let Some(charm) =
+            crate::spell::charm::charm_of(ctx, viewer).filter(|hold| hold.moves_the_unit())
+        {
+            replayed.push(codec::build_far_sight_values(viewer, charm.charmed_guid));
+        }
     }
     let (body, extra) = encoded(
         ctx,

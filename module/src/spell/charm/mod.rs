@@ -389,7 +389,9 @@ pub(crate) fn mover_returned(ctx: &ReducerContext, character_guid: u64, unit_gui
     let Some(character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
     };
-    let reach = crate::combat::grid_activation_distance(character.map_id);
+    let reach = crate::combat::grid_activation_distance(character.map_id)
+        + crate::creatures::presentation::model_extents(ctx, &character).bounding_radius
+        + crate::creatures::presentation::model_extents(ctx, &pet).bounding_radius;
     let near = pet.map_id == character.map_id
         && pet.instance_id == character.instance_id
         && crate::world::distance_sq(ctx, &character, &pet) <= reach * reach;
