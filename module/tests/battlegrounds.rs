@@ -312,7 +312,10 @@ fn copy_of(shard: &Standalone, instance_id: u64, entry: u32) -> Row {
 
 /// Both test Characters accept, and the battleground of one Character a side starts.
 fn started(name: &str) -> (Standalone, u64) {
-    let shard = warsong(name, 1);
+    start_warsong(warsong(name, 1))
+}
+
+fn start_warsong(shard: Standalone) -> (Standalone, u64) {
     fill(&shard, 1, 1);
     shard.assert_call("debug_accept_battleground_invitations", &[]);
     let instance_id = instance(&shard);
@@ -869,6 +872,46 @@ fn diplomacy_raises_the_reputation_of_a_flag_capture() {
         42,
         "35 for the capture, raised by 20%"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn warsong_holiday_rewards_captures_both_teams_and_the_winner() {
+    let shard = warsong("warsong-holiday", 1);
+    shard.insert_row(
+        "game_event",
+        &[
+            ("event_entry", &91),
+            ("holiday_id", &284),
+            ("length_mins", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_event_override",
+        &[("event_entry", &91), ("running", &true)],
+    );
+    shard.insert_row(
+        "game_faction",
+        &[
+            ("faction_id", &SILVERWING_SENTINELS),
+            ("reputation_index", &1),
+        ],
+    );
+    let (shard, instance_id) = start_warsong(shard);
+    take_horde_flag(&shard, instance_id);
+    shard.assert_call("debug_enter_areatrigger", &[&FILLED.to_string(), "3646"]);
+    assert_eq!(standing(&shard, FILLED), 45);
+    shard.assert_call("debug_end_battleground", &[&instance_id.to_string(), "0"]);
+    for (guid, earned) in [
+        (FILLED, CAPTURE_HONOR + WIN_HONOR + 396 + 594),
+        (FILLED + 1, 594),
+    ] {
+        assert_eq!(week_honor(&shard, guid), Some(earned));
+        assert_eq!(
+            number::<u32>(&player(&shard, guid).unwrap(), "bonus_honor"),
+            earned
+        );
+    }
 }
 
 fn week_honor(shard: &Standalone, guid: u64) -> Option<u32> {

@@ -10,6 +10,16 @@ scenarios = ["pvp_flags_and_honor"]
 prerequisites = []
 
 [[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "warsong_holiday_rewards_captures_both_teams_and_the_winner"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "arathi_holiday_starting_mid_match_doubles_only_the_win"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/pvp.rs"
 function = "toggling_pvp_flags_at_once_and_the_flag_drops_five_minutes_after_desire_clears"
 rung = "durable_module"
@@ -546,12 +556,6 @@ description = "A teleport that stays on one map does not stop combat: the Charac
 path = "module/src/world.rs"
 symbol = "relocate"
 evidence = "At d9173eca, Player.cpp Player::TeleportTo calls CombatStop for a near teleport without TELE_TO_NOT_LEAVE_COMBAT. world.rs relocate calls combat::disengage only for another map."
-
-[[known_gaps]]
-description = "Warsong Gulch and Arathi Basin pay ordinary bonus honor during a battleground holiday."
-path = "module/src/battleground/rewards.rs"
-symbol = "grant"
-evidence = "At d9173eca, BattleGroundMgr::IsBgWeekend checks the active holiday for BattleGroundWS::EndBattleGround and BattleGroundAB::EndBattleGround. The Module's Game Event table has no holiday column and grant reads only the reward and bracket."
 
 [[known_gaps]]
 description = "A civilian that a script marks as giving no kill reward is a Dishonorable Kill only when grey to the killer."

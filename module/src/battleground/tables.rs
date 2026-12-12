@@ -160,6 +160,9 @@ pub struct Battleground {
     pub next_resurrection_micros: i64,
     pub alliance_score: u32,
     pub horde_score: u32,
+    /// Reset fixes objective rewards for the match. End rewards check the holiday again.
+    #[default(false)]
+    pub holiday_at_creation: bool,
 }
 
 /// A Character that an invitation admitted to a battleground, with its scoreboard row.

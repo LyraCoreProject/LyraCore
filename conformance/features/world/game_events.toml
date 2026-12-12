@@ -46,6 +46,7 @@ tests = [
     { path = "importer/src/creature_population.rs", function = "a_pool_takes_the_first_positive_event_of_its_lowest_member", rung = "unit" },
     { path = "module/src/game_events.rs", function = "a_negative_link_shows_only_while_its_event_is_stopped", rung = "unit" },
     { path = "module/src/game_events.rs", function = "a_spawn_of_several_events_needs_one_running_and_none_it_hides_for", rung = "unit" },
+    { path = "importer/src/world_import_game_events.rs", function = "a_game_event_keeps_its_holiday_and_a_missing_event_has_none", rung = "unit" },
     { path = "importer/src/world_import_game_events.rs", function = "a_pooled_placements_event_gates_its_top_level_pool_and_the_first_event_wins", rung = "unit" },
     { path = "importer/src/world_import_game_events.rs", function = "a_link_to_a_placement_the_import_leaves_out_is_dropped", rung = "unit" },
     { path = "importer/src/world_import_game_events.rs", function = "a_source_time_reads_as_utc_seconds_and_the_zero_date_as_zero", rung = "unit" },

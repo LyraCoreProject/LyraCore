@@ -11,7 +11,7 @@ mod darkmoon_faire;
 pub(crate) mod mail;
 
 /// One vmangos `game_event` row: its calendar on the Realm Clock.
-#[table(accessor = game_event)]
+#[table(accessor = game_event, index(accessor = by_holiday, btree(columns = [holiday_id])))]
 pub struct GameEvent {
     #[primary_key]
     pub event_entry: u32,
@@ -24,6 +24,8 @@ pub struct GameEvent {
     // vmangos `disabled`, or left out of patch 1.12: nothing runs or stops it.
     pub disabled: bool,
     pub description: String,
+    #[default(0u32)]
+    pub holiday_id: u32,
 }
 
 /// A Game Event Link from vmangos `game_event_creature` or `game_event_gameobject`.
@@ -301,6 +303,17 @@ fn state_of(ctx: &ReducerContext, event_entry: u32, now_secs: i64) -> GameEventS
 /// vmangos `GameEventMgr::IsActiveEvent`, which `CONDITION_ACTIVE_GAME_EVENT` reads.
 pub(crate) fn running(ctx: &ReducerContext, event_entry: u32) -> bool {
     state_of(ctx, event_entry, crate::time::now_secs(ctx) as i64) == GameEventState::Active
+}
+
+/// vmangos `GameEventMgr::IsActiveHoliday` checks all events for the holiday.
+pub(crate) fn holiday_running(ctx: &ReducerContext, holiday_id: u32) -> bool {
+    holiday_id != 0
+        && ctx
+            .db
+            .game_event()
+            .by_holiday()
+            .filter(holiday_id)
+            .any(|event| running(ctx, event.event_entry))
 }
 
 /// vmangos `Quest::IsActive`: whether givers offer `quest_entry` now.
@@ -692,6 +705,7 @@ mod tests {
             scripted,
             disabled,
             description: String::new(),
+            holiday_id: 0,
         }
     }
 

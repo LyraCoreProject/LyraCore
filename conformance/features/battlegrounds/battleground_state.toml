@@ -1,13 +1,13 @@
 schema_version = 1
 id = "battleground_state"
 system = "battlegrounds"
-scope = "A battleground opens after a two-minute preparation. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. The end grants Marks of Honor, takes client control, refuses every cast and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
+scope = "A battleground opens after a two-minute preparation. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, takes client control, refuses every cast and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
 requests = ["0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
 replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["battleground_state"]
-prerequisites = ["The battlegrounds Import Family, and the spell family for the flag, buff, Deserter, Waiting to Resurrect and Mark of Honor spells."]
+prerequisites = ["The events Import Family for Call to Arms holidays, the battlegrounds Import Family, and the spell family for the flag, buff, Deserter, Waiting to Resurrect and Mark of Honor spells."]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -22,6 +22,21 @@ id = "arathi_tie_goes_to_the_alliance"
 result = "When both sides reach 2000 Arathi Basin resources on the same tick, the Alliance wins and the battleground ends once."
 reason = "The Reference Server ends the battleground for the Alliance and then a second time for the Horde, which leaves the Horde as the winner after the Alliance was rewarded as one. Ending once gives each Character one result and one set of rewards."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "warsong_holiday_rewards_captures_both_teams_and_the_winner"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "arathi_holiday_starting_mid_match_doubles_only_the_win"
+rung = "durable_module"
+
+[[tests]]
+path = "crates/lyracore-shared/src/battleground.rs"
+function = "arathi_holiday_pays_reputation_every_150_and_honor_every_200_resources"
+rung = "unit"
 
 [[tests]]
 path = "crates/lyracore-shared/src/battleground.rs"
@@ -236,12 +251,6 @@ symbol = "carried_flag_refuses"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Unit.cpp Unit::IsImmuneToSpell; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellEntry.h Spells::IsExplicitPositiveTarget"
 
 [[known_gaps]]
-description = "No holiday amounts are given for a win or a completed match. vmangos pays them while the battleground's holiday runs, and in Arathi Basin it then gives bonus honor every 200 resources instead of 330, reputation every 150 instead of 200, and the win honor twice. game_event 18, 19 and 20 carry holidays 283, 284 and 285, and 21 of the 94 game_event rows carry a holiday. The Module's Game Event table has no holiday column, so the gameevents Import Family drops it."
-path = "module/src/battleground/rewards.rs"
-symbol = "grant"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundWS.cpp BattleGroundWS::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAB.cpp BattleGroundAB::EndBattleGround; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundMgr.cpp BattleGroundMgr::IsBGWeekend"
-
-[[known_gaps]]
 description = "A Mark of Honor that does not fit the bags comes by mail from the battleground's battlemaster after 15 minutes and expires after 30 days, as all Module mail does. vmangos sends it with a 1-day expiry."
 path = "module/src/battleground/rewards.rs"
 symbol = "mail_marks"
@@ -378,12 +387,6 @@ description = "When a Warsong flag returns, a carrier more than two but at most 
 path = "module/src/battleground/warsong.rs"
 symbol = "capture_if_standing"
 evidence = "LyraCore e5550d70a warsong.rs:149-175,197,270 uses areatrigger.rs:92-95 with five yards of tolerance. vmangos d9173eca src/game/Battlegrounds/BattleGroundWS.cpp:180-190 ForceFlagAreaTrigger passes 2.0f to ObjectMgr.cpp:7046-7057 and is also called at BattleGroundWS.cpp:417,452."
-
-[[known_gaps]]
-description = "A Warsong Gulch flag capture during its holiday grants the usual 35 base reputation to teammates. vmangos grants 45 on patch 1.12."
-path = "module/src/battleground/warsong.rs"
-symbol = "capture"
-evidence = "LyraCore e5550d70a warsong.rs:423-430 always uses crates/lyracore-shared/src/battleground.rs:298. vmangos d9173eca src/game/Battlegrounds/BattleGroundWS.cpp:589-614 BattleGroundWS::Reset selects 45 or 35 and 212-227 EventPlayerCapturedFlag pays the selected amount."
 
 [[known_gaps]]
 description = "A ghost far from a battleground kill misses the scoreboard honorable kill even when its corpse lies beside the victim. vmangos credits the teammate through the corpse as well."

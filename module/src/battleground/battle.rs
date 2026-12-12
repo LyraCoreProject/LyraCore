@@ -352,6 +352,7 @@ pub(super) fn create(
         next_resurrection_micros: 0,
         alliance_score: 0,
         horde_score: 0,
+        holiday_at_creation: rewards::holiday(ctx, template.kind),
     });
     bind_objects(ctx, template.map_id, instance_id);
     rules.created(ctx, &battleground);
@@ -858,14 +859,19 @@ pub(super) fn end(ctx: &ReducerContext, battleground: &Battleground, winner: Opt
     }
     let inside = entered(ctx, battleground.instance_id);
     let won = |player: &BattlegroundPlayer| winner.is_some_and(|side| side.index() == player.side);
+    let holiday = rewards::holiday(ctx, battleground.kind);
     for player in &inside {
-        let won = won(player);
-        rewards::grant(
-            ctx,
-            &battleground,
-            player.character_guid,
-            Reward::MatchEnded { won },
-        );
+        // Each award sends its own PvP credit.
+        let grant = |reward| rewards::grant(ctx, &battleground, player.character_guid, reward);
+        if holiday {
+            grant(Reward::HolidayCompleted);
+        }
+        if won(player) {
+            grant(Reward::MatchWon);
+            if holiday {
+                grant(Reward::HolidayWon);
+            }
+        }
     }
     freeze_scoreboard(ctx, battleground.instance_id);
     // Patch 1.8.4: the losing side earns a Mark only after ten minutes, preparation included.
@@ -1525,6 +1531,7 @@ mod tests {
             next_resurrection_micros: 0,
             alliance_score: 0,
             horde_score: 0,
+            holiday_at_creation: false,
         }
     }
 

@@ -522,6 +522,36 @@ fn the_deciding_resource_tick_precedes_a_short_handed_finish() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn arathi_holiday_starting_mid_match_doubles_only_the_win() {
+    let (shard, instance_id) = started("arathi-holiday");
+    shard.insert_row(
+        "game_event",
+        &[
+            ("event_entry", &20),
+            ("holiday_id", &285),
+            ("length_mins", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_event_override",
+        &[("event_entry", &20), ("running", &true)],
+    );
+    for node in 0..5 {
+        set_node(&shard, instance_id, node, 3);
+    }
+    advance(&shard, 8);
+    assert!(number::<u32>(&battleground(&shard), "alliance_score") >= 200);
+    assert_eq!(score(&shard, ALLIANCE)["bonus_honor"], "0");
+    shard.assert_call("debug_end_battleground", &[&instance_id.to_string(), "0"]);
+    assert_eq!(
+        number::<u32>(&score(&shard, ALLIANCE), "bonus_honor"),
+        2 * WIN_HONOR
+    );
+    assert_eq!(score(&shard, HORDE)["bonus_honor"], "0");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn two_thousand_resources_win_and_marks_that_do_not_fit_come_by_mail() {
     let (shard, instance_id) = started("arathi-victory");
     for node in 0..5 {

@@ -425,9 +425,14 @@ fn capture(ctx: &ReducerContext, battleground: &Battleground, by: &BattlegroundP
         Side::Alliance => ws::SILVERWING_SENTINELS,
         Side::Horde => ws::WARSONG_OUTRIDERS,
     };
+    let reputation = if battleground.holiday_at_creation {
+        ws::HOLIDAY_FLAG_CAPTURED_REPUTATION
+    } else {
+        ws::FLAG_CAPTURED_REPUTATION
+    };
     for mate in battle::raid_members(ctx, instance_id, by.side) {
         rewards::grant(ctx, &battleground, mate, Reward::FlagCaptured);
-        rewards::reputation(ctx, mate, faction, ws::FLAG_CAPTURED_REPUTATION);
+        rewards::reputation(ctx, mate, faction, reputation);
     }
     battle::set_world_state(ctx, instance_id, facts.taken_state, 0);
     for owner in Side::BOTH {
@@ -689,8 +694,10 @@ impl Rules for Warsong {
     fn bonus_honor(&self, reward: Reward, bracket: u8) -> u32 {
         let by_bracket = match reward {
             Reward::FlagCaptured => ws::FLAG_CAPTURED_HONOR,
-            Reward::MatchEnded { won: true } => ws::WIN_HONOR,
-            Reward::MatchEnded { won: false } | Reward::ResourcesGathered => return 0,
+            Reward::MatchWon => ws::WIN_HONOR,
+            Reward::HolidayCompleted => ws::HOLIDAY_COMPLETION_HONOR,
+            Reward::HolidayWon => ws::HOLIDAY_WIN_HONOR,
+            Reward::ResourcesGathered => return 0,
         };
         by_bracket.get(usize::from(bracket)).copied().unwrap_or(0)
     }
