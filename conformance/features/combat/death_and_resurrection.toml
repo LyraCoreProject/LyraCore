@@ -86,3 +86,39 @@ description = "A Character that releases aboard one of the 8 Transports a Charac
 path = "module/src/ghost.rs"
 symbol = "do_repop"
 evidence = "At d9173eca, Player.cpp Player::RepopAtGraveyard calls ResurrectPlayer(1.0f) for a dead passenger."
+
+[[known_gaps]]
+description = "A Character that stays dead outside an Instance is never automatically released. vmangos releases it and schedules the graveyard teleport after six minutes."
+path = "module/src/ghost.rs"
+symbol = "do_repop"
+evidence = "LyraCore 867dc2487 calls do_repop on request or departure, with no corpse timer. vmangos d9173eca Player.h:71 defines CORPSE_REPOP_TIME and Player.cpp:1287-1302,4708 runs the timer outside instanceable maps."
+
+[[known_gaps]]
+description = "The client receives no release timer flag when a Character dies in the open world or logs in as a ghost with an outdoor corpse."
+path = "module/src/native/logout.rs"
+symbol = "player_field_bytes"
+evidence = "LyraCore 867dc2487 native/logout.rs:175-201 and codec/values.rs::PlayerFieldBytes omit PLAYER_FIELD_BYTE_RELEASE_TIMER. vmangos d9173eca Player.cpp:4705,15434 sets it in PLAYER_FIELD_BYTES (field 1222). See fall_land in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/death_and_resurrection.toml"
+
+[[known_gaps]]
+description = "Declining a resurrection with a different resurrector GUID leaves the pending offer open. vmangos clears the offer on decline and checks the GUID only on acceptance."
+path = "module/src/native/death.rs"
+symbol = "receive"
+evidence = "LyraCore 867dc2487 native/death.rs:47-59 checks caster_guid before request.status. vmangos d9173eca MiscHandler.cpp:605-621 clears the request before checking IsRessurectRequestedBy."
+
+[[known_gaps]]
+description = "The reclaim delay escalates from the time the Character releases. vmangos updates the death streak at death and checks the remaining streak at reclaim, so waiting to release can change the delay."
+path = "module/src/ghost.rs"
+symbol = "do_repop"
+evidence = "LyraCore 867dc2487 ghost.rs:109-145 stores a fixed delay at release and corpse.rs:215-219 checks that delay. vmangos d9173eca Player.cpp:4711,20183-20213 and MiscHandler.cpp:573-590 use the death expiry time and separate PvE and PvP settings."
+
+[[known_gaps]]
+description = "On release, the Character receives unroot and water walking before the ghost speed changes. vmangos sends the speed changes first, then water walking and unroot. Reclaim also sends an extra unroot."
+path = "module/src/native/aura.rs"
+symbol = "life_changed"
+evidence = "LyraCore 867dc2487 ghost.rs:65-85,138-148 updates life state before changing Ghost Auras. native/aura.rs:288-318 sends a root or unroot on every death-state change. Observed on the modified branch at f1127a7fca. vmangos d9173eca Player.cpp:4585-4654. See release and reclaim in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/death_and_resurrection.toml"
+
+[[known_gaps]]
+description = "Ghost speed, water walking, unroot and land walking packets all carry counter zero. The reference trace carries counters 1 through 4 on release and 6 through 8 on reclaim."
+path = "crates/lyracore-protocol/src/codec/movement.rs"
+symbol = "build_move_water_walk"
+evidence = "Observed on the modified branch at 1429fc0c2 (GitHub run 48946053991). LyraCore 867dc2487 codec/movement.rs hardcodes zero in the force speed, root and water walk builders. vmangos d9173eca MovementPacketSender.cpp:73,195,250,327 calls GetMovementCounterAndInc. https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/death_and_resurrection.toml"
