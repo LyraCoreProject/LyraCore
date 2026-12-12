@@ -654,7 +654,17 @@ symbol = "expire_pvp_flag"
 evidence = "LyraCore e5550d70a pvp.rs:516-551 checks combat, enforced territory and PVP_DESIRED only. vmangos d9173eca src/game/Spells/SpellAuras.cpp:4064-4081 Aura::HandleAuraModEffectImmunity sets isPvPFlagCarrier and Objects/Player.cpp:17199-17206 Player::UpdatePvPFlagTimer checks it."
 
 [[known_gaps]]
-description = "Killing a guard or a PvP-enabling non-pet creature with a player tap gives no SMSG_ZONE_UNDER_ATTACK alert. vmangos sends the area ID to the team opposite the tapping player across the map, suppressing repeats until more than ten seconds have passed for that area."
+description = "The guard and PvP-enabling death alert requires a terrain area ID. Missing terrain suppresses the alert. The per-area cooldown persists across Module restarts and applies within one database. Tap selection follows the Module Loot Tag and killer controller without the separate loot-for-creator override."
 path = "module/src/combat/death.rs"
-symbol = "kill_creature_with_attribution"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:1219-1220 Unit::Kill calls Objects/Creature.cpp:2909-2923 SendZoneUnderAttackMessage. Its static cooldown is keyed by area alone. Maps/Map.cpp:1846-1853 filters by team. LyraCore c16fa4b8f combat/death.rs:65-256 processes death and tag rewards without the alert or area cooldown."
+symbol = "alert_defenders"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:981-1008,1219-1220 and Objects/Creature.cpp:2909-2923 use the original loot recipient, killer controller or creator, GetAreaId and a process-local area cooldown. Maps/Map.cpp:1846-1853 filters by team."
+
+[[tests]]
+path = "module/src/combat/death.rs"
+function = "guard_and_pvp_enabling_deaths_share_a_strict_ten_second_area_cooldown"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/pvp.rs"
+function = "the_opposing_team_receives_the_alert_across_the_same_map_instance"
+rung = "unit"

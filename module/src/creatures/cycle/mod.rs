@@ -382,6 +382,7 @@ pub(crate) struct AggroTarget {
     pub dead: bool,
     pub godmode: bool,
     pub taxi_flying: bool,
+    pub contested: bool,
     pub unit_flags: u32,
     pub stealth: Option<i32>,
     pub moving: bool,
@@ -404,6 +405,7 @@ pub(crate) struct Sensor {
     pub orientation: f32,
     pub flying: bool,
     pub can_alert: bool,
+    pub guard: bool,
     pub would_rout: bool,
     pub cannot_act: bool,
     pub react_state: crate::creatures::CreatureReactState,
@@ -433,6 +435,9 @@ pub(crate) trait EngageSink {
     fn players(&self, scope: &TickScope) -> Vec<AggroTarget>;
     fn sensing_creatures(&self, active: &HashSet<u64>) -> Vec<Sensor>;
     fn hostile(&self, faction_template: u32, other: u32) -> bool;
+    fn friendly(&self, faction_template: u32, other: u32) -> bool;
+    /// Faction and NPC flags of the unit under attack, independent of target selection.
+    fn attack_victim(&self, attacker: u64) -> Option<(u32, u32)>;
     /// `eye` is where the looker is, when the caller already knows it.
     fn line_of_sight(&self, looker: u64, eye: Option<Point>, at: Point) -> bool;
     fn sensor_radius(&self, creature: u64) -> f32;
@@ -1188,19 +1193,37 @@ fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) ->
                 let front = (p.at.x - s.at.x) * cos + (p.at.y - s.at.y) * sin >= 0.0;
                 stealth_response(s.level, p.level, s.detect_bonus, skill, front, d2.sqrt())
             });
+            let mut defending = false;
             let notice = match response {
                 StealthResponse::Detect => {
                     let tuned = s.aggro_range?;
-                    let radius = aggro_radius(
+                    let mut radius = aggro_radius(
                         s.level,
                         p.level,
                         tuned,
                         s.detect_range_mod + p.detected_range_mod,
                     );
+                    // GuardAI and GuardEventAI extend the radius only for a non-friendly
+                    // aggressor. Their vertical check applies only to creature targets.
+                    if s.guard
+                        && d2 < radius.max(30.0).powi(2)
+                        && !w.friendly(s.faction_template, p.faction_template)
+                    {
+                        defending = p.contested
+                            || w.attack_victim(p.guid).is_some_and(|(faction, npc_flags)| {
+                                // Unit::IsTaxi checks UNIT_NPC_FLAG_FLIGHTMASTER.
+                                npc_flags & lyracore_shared::constants::npc_flags::TAXI != 0
+                                    || w.friendly(s.faction_template, faction)
+                            });
+                        if defending {
+                            radius = radius.max(30.0);
+                        }
+                    }
                     let excess_z = (s.at.z - p.at.z).abs() - 3.0 - p.bounding_radius;
                     if s.react_state != crate::creatures::CreatureReactState::Aggressive
                         || d2 >= radius * radius
-                        || (!s.flying
+                        || (!s.guard
+                            && !s.flying
                             && excess_z > 0.0
                             && excess_z
                                 > *sensor_radius.get_or_insert_with(|| w.sensor_radius(s.guid)))
@@ -1213,7 +1236,7 @@ fn nearest_noticed<W: EngageSink>(w: &W, s: &Sensor, targets: &[AggroTarget]) ->
                 _ => return None,
             };
             if !crate::combat::targetable_by((s.unit_flags, false), (p.unit_flags, true))
-                || !w.hostile(s.faction_template, p.faction_template)
+                || (!defending && !w.hostile(s.faction_template, p.faction_template))
                 || !w.line_of_sight(s.guid, Some(s.at), p.at)
             {
                 return None;

@@ -353,10 +353,11 @@ const STATIC_FLAGS_2_TRAITS: [(u32, u32); 2] = [
     (0x0000_0004, creature_traits::LOCKS_RAID),
     (0x0000_0010, creature_traits::NO_CRUSHING_BLOWS),
 ];
-/// vmangos `CreatureFlagsExtra`: `NO_AGGRO`, `KEEP_POSITIVE_AURAS_ON_EVADE`, `APPEAR_DEAD` and
+/// vmangos `CreatureFlagsExtra`: `NO_AGGRO`, `GUARD`, `KEEP_POSITIVE_AURAS_ON_EVADE`, `APPEAR_DEAD` and
 /// `NO_TARGET`.
-const EXTRA_FLAGS_TRAITS: [(u32, u32); 4] = [
+const EXTRA_FLAGS_TRAITS: [(u32, u32); 5] = [
     (0x0000_0002, creature_traits::NO_PROXIMITY),
+    (0x0000_0400, creature_traits::GUARD),
     (0x0000_1000, creature_traits::KEEPS_POSITIVE_AURAS),
     (0x0000_4000, creature_traits::APPEARS_DEAD),
     (0x0002_0000, creature_traits::IGNORES_SIGHT),
@@ -499,6 +500,14 @@ fn template_traits(
         .optional_text("script_name")?
         .unwrap_or_default()
         .is_empty();
+    // CreatureAISelector gives scripts priority over the named AI and guard fallback.
+    let ai = row.optional_text("ai_name")?.unwrap_or_default();
+    if !scripted
+        && (matches!(ai, "GuardAI" | "GuardEventAI")
+            || (traits & creature_traits::GUARD != 0 && matches!(ai, "" | "EventAI")))
+    {
+        traits |= creature_traits::GUARD_AI;
+    }
     if traits & creature_traits::UNKILLABLE != 0 && (scripted || has_events) {
         traits &= !creature_traits::UNKILLABLE;
         finding(findings, "creatures.unkillable-script", entry);
@@ -1621,7 +1630,7 @@ pub(crate) mod tests {
             .map(|name| format!("{name} INTEGER DEFAULT 0"))
             .collect::<Vec<_>>()
             .join(",");
-        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, detection_range REAL DEFAULT 20, inhabit_type INTEGER DEFAULT 3, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, PRIMARY KEY (entry,patch));
+        connection.execute_batch(&format!("CREATE TABLE creature_template ({columns}, detection_range REAL DEFAULT 20, inhabit_type INTEGER DEFAULT 3, name TEXT DEFAULT '', subname TEXT DEFAULT '', script_name TEXT DEFAULT '', ai_name TEXT DEFAULT '', auras TEXT DEFAULT '', xp_multiplier REAL DEFAULT 1, PRIMARY KEY (entry,patch));
             INSERT INTO creature_template (entry,patch,unit_class,level_min,level_max,health_multiplier,damage_multiplier,armor_multiplier,display_id1,faction,rank,base_attack_time) VALUES (5090042,10,1,10,10,1,1,1,100,35,3,2000);
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
@@ -1865,6 +1874,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn guard_selection_and_death_alerts_are_independent() {
+        use creature_traits::{GUARD, GUARD_AI};
+        for (extra, ai, script, expected) in [
+            (0, "GuardAI", "", GUARD_AI),
+            (0, "GuardEventAI", "", GUARD_AI),
+            (1024, "", "", GUARD | GUARD_AI),
+            (1024, "EventAI", "", GUARD | GUARD_AI),
+            (1024, "NullAI", "", GUARD),
+            (1024, "", "npc_custom", GUARD),
+        ] {
+            let source = template_source();
+            source
+                .fixture_connection()
+                .execute(
+                    "UPDATE creature_template SET flags_extra = ?1, ai_name = ?2, script_name = ?3",
+                    rusqlite::params![extra, ai, script],
+                )
+                .unwrap();
+            let mut findings = Findings::new();
+            let mut loads = Vec::new();
+            templates(
+                &source,
+                &HashSet::from([5090042]),
+                &HashSet::new(),
+                None,
+                &mut loads,
+                &mut findings,
+                &BTreeMap::new(),
+            )
+            .unwrap();
+            assert_eq!(
+                template_value(&loads, "traits"),
+                Value::Int(i128::from(expected))
+            );
+            assert!(!findings.contains_key("creatures.template-behavior"));
+        }
+    }
+
+    #[test]
     fn a_raid_boss_template_carries_its_lockout_trait() {
         let source = template_source();
         source
@@ -2017,7 +2065,6 @@ pub(crate) mod tests {
         for unread in [
             "immunity_flags = 128",
             "flags_extra = 2048",
-            "flags_extra = 1024",
             "totem_spell_id = 8187",
         ] {
             let source = template_source();

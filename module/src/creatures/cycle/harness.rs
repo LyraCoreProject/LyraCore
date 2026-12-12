@@ -77,6 +77,8 @@ struct XCreature {
     faction_template: u32,
     map_id: u32,
     instance_id: u64,
+    guard: bool,
+    npc_flags: u32,
     aggro_range: Option<u32>,
     detect_range_mod: f32,
     would_rout: bool,
@@ -305,6 +307,8 @@ impl Scenario {
                 faction_template: BEASTS,
                 map_id: MAP,
                 instance_id: INSTANCE,
+                guard: false,
+                npc_flags: 0,
                 aggro_range: Some(0),
                 detect_range_mod: 0.0,
                 would_rout: false,
@@ -622,6 +626,7 @@ impl Scenario {
             instance_id: INSTANCE,
             dead: false,
             godmode: false,
+            contested: false,
             taxi_flying: false,
             unit_flags: 0,
             stealth: None,
@@ -2305,6 +2310,8 @@ impl EventAiWorld for Scenario {
                 faction_template: summoner.faction_template,
                 map_id: summoner.map_id,
                 instance_id: summoner.instance_id,
+                guard: false,
+                npc_flags: 0,
                 aggro_range: Some(0),
                 detect_range_mod: 0.0,
                 would_rout: false,
@@ -2964,6 +2971,7 @@ impl EngageSink for Scenario {
                 unit_flags: 0,
                 detect_bonus: 0,
                 flying: false,
+                guard: c.guard,
                 can_alert: true,
                 would_rout: c.would_rout,
                 cannot_act: c.cannot_act || self.cc(guid).0,
@@ -2975,6 +2983,25 @@ impl EngageSink for Scenario {
                     .unwrap_or(CreatureReactState::Aggressive),
             })
             .collect()
+    }
+    fn friendly(&self, faction_template: u32, other: u32) -> bool {
+        faction_template == other
+    }
+    fn attack_victim(&self, attacker: u64) -> Option<(u32, u32)> {
+        let victim = self
+            .fights
+            .borrow()
+            .iter()
+            .find(|f| f.attacker == attacker)?
+            .victim;
+        if let Some(c) = self.creatures.borrow().get(&victim) {
+            return Some((c.faction_template, c.npc_flags));
+        }
+        self.players
+            .borrow()
+            .iter()
+            .find(|p| p.guid == victim)
+            .map(|p| (p.faction_template, 0))
     }
     fn hostile(&self, faction_template: u32, other: u32) -> bool {
         self.at_war.borrow().contains(&(faction_template, other))
@@ -4740,6 +4767,60 @@ fn a_creature_engages_the_nearest_hostile_player_it_can_see() {
         w.pulls(),
         [(WOLF, RANGER, Pull::Noticed)],
         "a creature pulls only the closest player it notices"
+    );
+}
+
+#[test]
+fn a_guard_defends_friends_and_flight_masters_against_neutral_attackers() {
+    let scene = || {
+        Scenario::new(HALF_WAY)
+            .creature(WOLF, p(0.0, 0.0, 10.0))
+            .tweak(WOLF, |c| c.guard = true)
+            .creature(PACK_MATE, p(26.0, 0.0, 10.0))
+            .player(HUNTER, p(29.0, 0.0, 15.0))
+    };
+    let pulls = |mut w: Scenario| {
+        aggro(&mut w, &catch_all(), &HashSet::from([WOLF]));
+        w.pulls()
+    };
+    let attack = || scene().attacking(HUNTER, PACK_MATE);
+    let expected = [(WOLF, HUNTER, Pull::Noticed)];
+    assert_eq!(pulls(attack()), expected);
+    assert_eq!(
+        pulls(scene().tweak_player(HUNTER, |p| p.contested = true)),
+        expected
+    );
+    assert_eq!(
+        pulls(
+            attack()
+                .faction(PACK_MATE, ALLIANCE)
+                .tweak(PACK_MATE, |c| c.npc_flags =
+                    lyracore_shared::constants::npc_flags::TAXI)
+        ),
+        expected
+    );
+    assert!(pulls(
+        scene()
+            .player(RANGER, p(28.0, 0.0, 10.0))
+            .tweak_player(RANGER, |p| p.taxi_flying = true)
+            .attacking(HUNTER, RANGER)
+    )
+    .is_empty());
+    assert!(pulls(scene()).is_empty());
+    assert!(pulls(attack().wall_between(WOLF, HUNTER)).is_empty());
+    assert!(pulls(attack().tweak(WOLF, |c| c.guard = false)).is_empty());
+    assert!(pulls(attack().tweak_player(HUNTER, |p| p.faction_template = BEASTS)).is_empty());
+    assert!(pulls(attack().faction(PACK_MATE, ALLIANCE)).is_empty());
+    assert!(
+        pulls(attack().tweak_player(HUNTER, |target| target.at = p(30.0, 0.0, 10.0))).is_empty()
+    );
+    assert_eq!(
+        pulls(
+            attack()
+                .tuned_aggro_range(WOLF, 40)
+                .tweak_player(HUNTER, |target| target.at = p(35.0, 0.0, 10.0))
+        ),
+        expected
     );
 }
 

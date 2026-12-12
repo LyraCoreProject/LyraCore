@@ -1,4 +1,5 @@
-use spacetimedb::ReducerContext;
+use lyracore_shared::constants::{creature_traits, unit_flags};
+use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{
     game_aura, game_creature_template, game_spell, game_threat, game_world_entity, WorldEntity,
@@ -59,6 +60,60 @@ pub(super) fn kill_creature_by(
             reward_guid,
         },
     )
+}
+
+/// Creature::SendZoneUnderAttackMessage shares one cooldown across maps and teams.
+#[table(accessor = game_area_attack_alert)]
+pub struct AreaAttackAlert {
+    #[primary_key]
+    pub area_id: u32,
+    pub sent_seconds: u64,
+}
+
+crate::outside_table_catalog!(game_area_attack_alert);
+
+fn alerts_defenders(traits: u32, template_flags: u32) -> bool {
+    traits & creature_traits::GUARD != 0 || template_flags & unit_flags::PVP != 0
+}
+
+fn alert_due(previous: Option<u64>, now: u64) -> bool {
+    previous.is_none_or(|last| now.saturating_sub(last) > 10)
+}
+
+fn alert_defenders(
+    ctx: &ReducerContext,
+    target: &WorldEntity,
+    tagger: Option<u64>,
+    killer: Option<u64>,
+) {
+    let entities = ctx.db.game_world_entity();
+    let player = |guid| entities.guid().find(guid).filter(|unit| unit.is_player());
+    let Some(tap) = tagger.and_then(player).or_else(|| {
+        let source = entities.guid().find(killer?)?;
+        player(crate::pvp::affecting_character(ctx, &source)?.guid)
+    }) else {
+        return;
+    };
+    let at = crate::world::position(ctx, target);
+    let Some(area_id) = crate::terrain::area_id_at(ctx, target.map_id, at.x, at.y) else {
+        return;
+    };
+    let alerts = ctx.db.game_area_attack_alert();
+    let previous = alerts.area_id().find(area_id);
+    let sent_seconds = crate::time::now_secs(ctx);
+    if !alert_due(previous.as_ref().map(|row| row.sent_seconds), sent_seconds) {
+        return;
+    }
+    let alert = AreaAttackAlert {
+        area_id,
+        sent_seconds,
+    };
+    if previous.is_some() {
+        alerts.area_id().update(alert);
+    } else {
+        alerts.insert(alert);
+    }
+    crate::native::pvp::zone_under_attack(ctx, target, tap.race(), area_id);
 }
 
 fn kill_creature_with_attribution(
@@ -143,10 +198,22 @@ fn kill_creature_with_attribution(
         .as_ref()
         .map(crate::loot::tag::DeathEntitlement::quest_credited)
         .unwrap_or_default();
+    let template = ctx.db.game_creature_template().entry().find(target.entry);
+    if template
+        .as_ref()
+        .is_some_and(|t| alerts_defenders(t.traits, t.unit_flags))
+    {
+        alert_defenders(
+            ctx,
+            &target,
+            entitlement.as_ref().map(|tag| tag.tagger_guid),
+            killer,
+        );
+    }
     award_tag_rewards(
         ctx,
         &target,
-        target_guid,
+        template.as_ref(),
         kill_recipients,
         &quest_credited,
         in_party,
@@ -221,26 +288,20 @@ fn kill_creature_with_attribution(
 fn award_tag_rewards(
     ctx: &ReducerContext,
     target: &WorldEntity,
-    target_guid: u64,
+    template: Option<&crate::CreatureTemplate>,
     recipients: &[u64],
     quest_credited: &[u64],
     in_party: bool,
     reward_source: Option<u64>,
 ) {
-    let template = ctx.db.game_creature_template().entry().find(target.entry);
-    let rank = template.as_ref().map(|t| t.rank).unwrap_or(0);
-    let gives_xp = template
-        .as_ref()
-        .is_none_or(crate::CreatureTemplate::gives_kill_xp);
+    let rank = template.map_or(0, |t| t.rank);
+    let gives_xp = template.is_none_or(crate::CreatureTemplate::gives_kill_xp);
     crate::xp::award_kill_xp(ctx, target, rank, gives_xp, in_party, recipients);
     for recipient in quest_credited {
         crate::quest::on_creature_killed(ctx, *recipient, target.entry);
     }
-    crate::honor::creature_killed(ctx, target, template.as_ref(), recipients);
-    let is_critter = template
-        .as_ref()
-        .map(|t| t.creature_type == crate::spell::CRITTER_TYPE)
-        .unwrap_or(false);
+    crate::honor::creature_killed(ctx, target, template, recipients);
+    let is_critter = template.is_some_and(|t| t.creature_type == crate::spell::CRITTER_TYPE);
     if let Some(reward_guid) = reward_source.filter(|guid| recipients.contains(guid)) {
         let reward_level = ctx
             .db
@@ -419,7 +480,19 @@ fn kill_character(
 
 #[cfg(test)]
 mod tests {
-    use super::CreatureDeathAttribution;
+    use super::{
+        alert_due, alerts_defenders, creature_traits, unit_flags, CreatureDeathAttribution,
+    };
+
+    #[test]
+    fn guard_and_pvp_enabling_deaths_share_a_strict_ten_second_area_cooldown() {
+        assert!(alerts_defenders(creature_traits::GUARD, 0));
+        assert!(alerts_defenders(0, unit_flags::PVP));
+        assert!(!alerts_defenders(creature_traits::GUARD_AI, 0));
+        assert!(alert_due(None, 100));
+        assert!(!alert_due(Some(100), 110));
+        assert!(alert_due(Some(100), 111));
+    }
 
     #[test]
     fn forced_death_names_self_without_granting_kill_rewards() {

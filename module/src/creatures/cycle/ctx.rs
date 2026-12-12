@@ -131,6 +131,7 @@ fn aggro_target(ctx: &ReducerContext, entity: &WorldEntity, at: Position) -> Agg
         unit_flags: entity.unit_flags,
         godmode: entity.godmode,
         taxi_flying: entity.is_flying(),
+        contested: entity.player_flags & constants::player_flags::CONTESTED_PVP != 0,
         stealth,
         detected_range_mod,
         bounding_radius: crate::combat::reach::bounding_radius(ctx, entity),
@@ -799,6 +800,9 @@ impl EngageSink for CtxWorld<'_> {
                     map_id: c.map_id,
                     instance_id: c.instance_id,
                     unit_flags: c.unit_flags,
+                    guard: template
+                        .as_ref()
+                        .is_some_and(|t| t.traits & constants::creature_traits::GUARD_AI != 0),
                     can_alert: template
                         .as_ref()
                         .is_some_and(|t| !t.civilian && t.attacks_on_sight()),
@@ -819,6 +823,19 @@ impl EngageSink for CtxWorld<'_> {
                 }
             })
             .collect()
+    }
+    fn friendly(&self, faction_template: u32, other: u32) -> bool {
+        crate::faction::is_friendly(self.ctx, faction_template, other)
+    }
+    fn attack_victim(&self, attacker: u64) -> Option<(u32, u32)> {
+        let attack = self
+            .ctx
+            .db
+            .game_melee_attack()
+            .attacker_guid()
+            .find(attacker)?;
+        let victim = crate::pass::unit(self.ctx, attack.target_guid)?;
+        (!victim.dead).then_some((victim.faction_template, victim.npc_flags))
     }
     fn hostile(&self, faction_template: u32, other: u32) -> bool {
         crate::faction::is_hostile(self.ctx, faction_template, other)
