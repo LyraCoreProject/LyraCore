@@ -253,6 +253,75 @@ fn feed_pet_consumes_one_item_and_only_aura_ticks_raise_happiness_before_loyalty
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_kill_that_reaches_the_owner_level_awards_loyalty_at_the_new_level() {
+    let shard = hunter("hunter-pet-kill-loyalty");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_call("debug_set_level", &[HUNTER, "11"]);
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 10 WHERE guid = {wild}"
+    ));
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    shard.assert_sql("UPDATE game_hunter_pet SET pet_xp = 1899 WHERE owner_guid = 1");
+    let prey = wild_boar(&shard, HUNTER);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 11 WHERE guid = {prey}"
+    ));
+    for table in ["game_creature_quest_tap", "game_creature_quest_tap_member"] {
+        shard.insert_row(
+            table,
+            &[("creature_guid", &prey), ("character_guid", &1u64)],
+        );
+    }
+    shard.assert_call("debug_kill_creature", &[HUNTER, &prey]);
+    let rows = shard.query_rows(
+        "SELECT level, pet_xp, loyalty_progress FROM game_hunter_pet WHERE owner_guid = 1",
+    );
+    assert_eq!(rows[0]["level"], "11");
+    assert_eq!(rows[0]["pet_xp"], "0");
+    // At level 11 the bonus falls from 14 to 13.
+    assert_eq!(rows[0]["loyalty_progress"], "1013");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn simultaneous_care_uses_the_new_happiness_band_before_scaling_loyalty() {
+    let shard = hunter("hunter-pet-loyalty-gain");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    shard.assert_call(
+        "set_package_config",
+        &[r#""pets""#, r#""Rate.Loyalty""#, r#""1.5""#, "true"],
+    );
+    shard.assert_sql(
+        "UPDATE game_hunter_pet SET happiness = 735999, loyalty_progress = 5365 WHERE owner_guid = 1",
+    );
+    let loyalty = || {
+        let rows = shard.query_rows(
+            "SELECT loyalty_level, loyalty_progress FROM game_hunter_pet WHERE owner_guid = 1",
+        );
+        (
+            number::<u8>(&rows[0], "loyalty_level"),
+            number::<u32>(&rows[0], "loyalty_progress"),
+        )
+    };
+
+    // Four happy ticks earn 30 each. At 60 seconds the eighth loss makes the pet content.
+    shard.assert_call("debug_advance_roll_batch", &["1199"]);
+    assert_eq!(loyalty(), (1, 5_485));
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    assert_eq!(pet_happiness(&shard), 665_999);
+    assert_eq!(loyalty(), (1, 5_500));
+    shard.assert_call("debug_advance_roll_batch", &["240"]);
+    assert_eq!(loyalty(), (2, 4_500));
+    let protocol =
+        shard.query_rows("SELECT loyalty_level FROM game_hunter_pet_protocol WHERE owner_guid = 1");
+    assert_eq!(protocol[0]["loyalty_level"], "2");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_unhappy_rebellious_pet_stays_at_zero_and_leaves_on_the_next_loss() {
     let shard = hunter("hunter-pet-loyalty-loss");
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
