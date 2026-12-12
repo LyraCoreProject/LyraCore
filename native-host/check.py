@@ -3719,6 +3719,18 @@ def check_chat(host):
     def chat(packets):
         return [packet for packet in packets if packet[0] == 0x96]
 
+    for kind, text, target in [(0, '!help', None), (5, '.help', None),
+                               (1, '!unknown', None), (6, '.help', 'Peer')]:
+        send(client, kind, text, target=target)
+        replies = chat(client.collect())
+        assert replies and all(body[0] == 0x0a for _, body in replies), replies
+        assert not chat(peer.collect())
+    for text in ('.', '..help', '!', '!!help'):
+        send(client, 0, text)
+        expected = line(0, guid, text, 7)
+        assert chat(client.collect()) == [expected]
+        assert chat(peer.collect()) == [expected]
+
     host.restore('game_account', "username = 'NATIVE'", 'gm_level')
     host.call('set_gm_level', ['Native', 1])
     send(client, 0, '  native say  ')
