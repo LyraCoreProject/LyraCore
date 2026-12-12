@@ -84,7 +84,9 @@ fn spell_edits_replace_all_owned_rows_and_keep_known_spells_and_cooldowns() {
     let mut created = edit(&shard, NEW_SPELL, true);
     created["reagents"] =
         json!([{"id":u64::from(NEW_SPELL)<<3,"spell_id":NEW_SPELL,"item_entry":25,"count":2}]);
-    created["metadata"] = json!([{"spell_id":NEW_SPELL,"exclude_caster":true}]);
+    created["metadata"] = json!([{
+        "spell_id": NEW_SPELL, "exclude_caster": true, "aura_1": 0, "aura_2": 0, "aura_3": 0
+    }]);
     apply(&shard, json!([created]));
     assert_eq!(row(&shard, "game_spell_reagent", NEW_SPELL).len(), 1);
     assert_eq!(

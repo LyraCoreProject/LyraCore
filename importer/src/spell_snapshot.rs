@@ -70,6 +70,9 @@ impl ReagentRow {
 pub(crate) struct AiMetadataRow {
     pub spell_id: u32,
     pub exclude_caster: bool,
+    pub aura_1: u32,
+    pub aura_2: u32,
+    pub aura_3: u32,
 }
 
 impl AiMetadataRow {
@@ -77,6 +80,9 @@ impl AiMetadataRow {
         Row::new()
             .with("spell_id", self.spell_id)
             .with("exclude_caster", self.exclude_caster)
+            .with("aura_1", self.aura_1)
+            .with("aura_2", self.aura_2)
+            .with("aura_3", self.aura_3)
     }
 }
 

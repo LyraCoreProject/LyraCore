@@ -1372,6 +1372,74 @@ fn interrupting_triggered_cast_breaks_an_active_channel() {
 }
 
 #[test]
+fn target_rooted_checks_the_victim_and_rearms_while_the_root_holds() {
+    let mut rule = condition_rule(509_03035, EventCondition::TargetRooted);
+    rule.recurrence = RecurrencePolicy::Repeat(TimeWindow {
+        min_ms: 1_000,
+        max_ms: 1_000,
+    });
+    rule.instructions
+        .push(CreatureInstruction::Emote(EmoteInstruction {
+            emote_id: 7,
+            target: InstructionTarget::CurrentOpponent,
+        }));
+    let subject = EventAiSubject::Entry(ENTRY);
+    let definition = EventAiDefinition {
+        subject,
+        revision: normalized_revision(subject, std::slice::from_ref(&rule)),
+        rules: vec![rule],
+    };
+    let mut scenario = world()
+        .rooted(CREATURE)
+        .eventai_native_definition(definition);
+    fire(&mut scenario);
+    assert!(scenario.eventai_state(CREATURE, 509_03035).is_none());
+
+    let mut scenario = scenario.rooted(TARGET);
+    fire(&mut scenario);
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_emotes(), vec![(CREATURE, 0, 7, TARGET)]);
+    scenario.advance_clock(1_000_000);
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_emotes().len(), 2);
+}
+
+#[test]
+fn incoming_spell_aura_filters_share_the_hit_and_its_invoker_in_rule_order() {
+    let subject = EventAiSubject::Entry(ENTRY);
+    let rules = [(1, 12), (2, 26), (3, 0)]
+        .into_iter()
+        .map(|(id, aura)| {
+            let mut rule = condition_rule(id, EventCondition::OnHitByAura(aura));
+            rule.instructions
+                .push(CreatureInstruction::Emote(EmoteInstruction {
+                    emote_id: id as u32,
+                    target: InstructionTarget::Invoker,
+                }));
+            rule
+        })
+        .collect::<Vec<_>>();
+    let mut scenario = world().eventai_native_definition(EventAiDefinition {
+        subject,
+        revision: normalized_revision(subject, &rules),
+        rules,
+    });
+    scenario.eventai_spell_auras.insert(42, [0, 0, 26]);
+    evaluate(
+        &mut scenario,
+        EventAiRequest::Edge(EventContext {
+            invoker_guid: Some(TARGET),
+            spell_id: Some(42),
+            ..EventContext::empty(EventKind::OnSpellHit, CREATURE, 1_000)
+        }),
+    );
+    assert_eq!(
+        scenario.eventai_emotes(),
+        vec![(CREATURE, 0, 2, TARGET), (CREATURE, 0, 3, TARGET)]
+    );
+}
+
+#[test]
 fn target_casting_conditions_and_cast_filters_recognize_an_active_channel() {
     let mut target_casting_rule = condition_rule(509_03033, EventCondition::TargetCasting);
     target_casting_rule.instructions = vec![CreatureInstruction::Emote(EmoteInstruction {

@@ -111,6 +111,13 @@ pub struct CreatureAiSpellMetadata {
     #[primary_key]
     pub spell_id: u32,
     pub exclude_caster: bool,
+    // SpellEntry::HasAura checks all three EffectApplyAuraName slots on the incoming spell.
+    #[default(0u32)]
+    pub aura_1: u32,
+    #[default(0u32)]
+    pub aura_2: u32,
+    #[default(0u32)]
+    pub aura_3: u32,
 }
 
 #[table(

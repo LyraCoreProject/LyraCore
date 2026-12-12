@@ -29,7 +29,7 @@ impl CycleContexts {
     }
 
     pub(super) fn for_kind(&self, kind: EventKind) -> Option<EventContext> {
-        CYCLE_KINDS.contains(&kind).then(|| EventContext {
+        kind.runs_in_cycle().then(|| EventContext {
             current_target_guid: self.actor.current_target_guid,
             spawner_guid: self.spawner_guid,
             engaged: self.actor.engaged,
@@ -54,28 +54,6 @@ pub(super) fn cycle_contexts<W: EventAiWorld>(
         })
         .collect()
 }
-
-const CYCLE_KINDS: [EventKind; 19] = [
-    EventKind::TimedInCombat,
-    EventKind::TimedOutOfCombat,
-    EventKind::CreatureHp,
-    EventKind::CreaturePower,
-    EventKind::TargetRange,
-    EventKind::OutOfCombatSight,
-    EventKind::TargetHp,
-    EventKind::TargetCasting,
-    EventKind::FriendlyHpDeficit,
-    EventKind::FriendlyCrowdControlled,
-    EventKind::FriendlyMissingAura,
-    EventKind::TargetPower,
-    EventKind::CreatureAura,
-    EventKind::TargetAura,
-    EventKind::CreatureMissingAura,
-    EventKind::TargetMissingAura,
-    EventKind::TimedGeneric,
-    EventKind::SelectAttackingTarget,
-    EventKind::FacingTarget,
-];
 
 #[allow(clippy::too_many_lines)]
 pub(crate) fn condition<W: EventAiWorld>(
@@ -161,6 +139,9 @@ pub(crate) fn condition<W: EventAiWorld>(
             .filter(|guid| world.eventai_is_casting(*guid))
             .map(|_| *context),
         EventCondition::TargetCasting => None,
+        EventCondition::TargetRooted => (context.engaged
+            && world.eventai_is_rooted(context.current_target_guid?))
+        .then_some(*context),
         EventCondition::OutOfCombatSight(sight) => {
             if context.engaged {
                 return None;
@@ -294,6 +275,10 @@ pub(crate) fn condition<W: EventAiWorld>(
                     .map(|victim| victim.is_player)
             })
             .filter(|is_player| !kill.character_only || *is_player)
+            .map(|_| *context),
+        EventCondition::OnHitByAura(aura) => context
+            .spell_id
+            .filter(|id| aura == 0 || world.eventai_spell_has_aura(*id, aura))
             .map(|_| *context),
         EventCondition::OnSpellHit(spell) | EventCondition::OnSpellHitTarget(spell) => {
             ((spell.spell_id == 0 || context.spell_id == Some(spell.spell_id))
