@@ -78,12 +78,12 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
-function = "a_periodic_trigger_with_no_visual_channel_or_speed_sends_no_launch"
+function = "a_triggered_cast_with_no_visual_channel_or_speed_sends_no_launch"
 rung = "unit"
 
 [[tests]]
 path = "module/src/spell/cast/resolve.rs"
-function = "a_proc_or_other_triggered_cast_still_sends_its_launch"
+function = "a_cast_that_is_not_triggered_always_sends_its_launch"
 rung = "unit"
 
 [[tests]]
