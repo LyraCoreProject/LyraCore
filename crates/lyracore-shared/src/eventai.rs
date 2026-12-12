@@ -76,11 +76,47 @@ impl ScriptTable {
         Some(((self as u32) << Self::ID_BITS) | script_id)
     }
 
-    /// A Character may start this table's scripts as their source; a creature starts every other.
+    /// Generic callbacks inherit the map event's source, which can be a Character.
     #[must_use]
     pub const fn character_is_source(self) -> bool {
-        matches!(self, Self::Event | Self::GameObject | Self::AreaTrigger)
+        matches!(
+            self,
+            Self::Generic | Self::Event | Self::GameObject | Self::AreaTrigger
+        )
     }
+}
+
+/// Validate vmangos map event operands and return the generic scripts they may start.
+/// EDIT leaves a field unchanged when its signed value is negative.
+pub fn map_event_callbacks(
+    command: u32,
+    data: [u32; 4],
+    params: [i32; 4],
+) -> Result<Vec<u32>, String> {
+    match command {
+        61 | 63 if params.iter().any(|value| *value < 0) => {}
+        61 | 63 | 69 => {
+            let mut callbacks = Vec::new();
+            for id in [params[1], params[3]] {
+                if id > 0 {
+                    let relay = ScriptTable::Generic.relay_id(id as u32).ok_or_else(|| {
+                        format!("map event callback {id} exceeds the script id range")
+                    })?;
+                    if !callbacks.contains(&relay) {
+                        callbacks.push(relay);
+                    }
+                }
+            }
+            return Ok(callbacks);
+        }
+        62 if data[1] <= 1 => return Ok(Vec::new()),
+        64 if matches!(data[2], 0 | 3) || (matches!(data[2], 1 | 2) && data[1] != 0) => {
+            return Ok(Vec::new());
+        }
+        65 if data[3] <= 2 => return Ok(Vec::new()),
+        _ => {}
+    }
+    Err(format!("command:{command}:parameters"))
 }
 
 /// The `scope` of a `game_gossip_script` row, and of a `game_gossip_option_detail` row.

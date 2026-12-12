@@ -551,7 +551,7 @@ impl Source {
             if scripts.refusal(*table, *id).is_none() {
                 let relay_id = table.relay_id(*id).expect("an accepted script has an id");
                 let closure = scripts
-                    .closure(&[relay_id])
+                    .closure([relay_id])
                     .expect("an accepted script has a closure");
                 for quest in closure
                     .iter()
@@ -746,7 +746,7 @@ impl Source {
                         return Err("start-script-source-target-swap".into());
                     }
                     let target = command.target()?;
-                    compiled.relays.extend(scripts.closure(&choices)?);
+                    compiled.relays.extend(&choices);
                     format!(
                         "start-script:{}:{target}:{}",
                         joined(&choices),
@@ -767,6 +767,7 @@ impl Source {
         {
             return Err("command-list-budget".into());
         }
+        compiled.relays = scripts.closure(compiled.relays)?;
         let guards = if compiled.guards.iter().any(|&id| id != 0) {
             format!(":{}", joined(&compiled.guards))
         } else {
@@ -788,6 +789,28 @@ impl Source {
             compiled.instructions.join("+")
         );
         Ok((rule, compiled))
+    }
+
+    fn map_event(&self, command: &Command) -> Result<(String, Vec<u32>), String> {
+        let [a, b, c, d] = command.longs;
+        let [w, x, y, z] = command.ints;
+        let kind = command.kind;
+        let callbacks =
+            lyracore_shared::eventai::map_event_callbacks(kind, command.longs, command.ints)?;
+        let conditions = match kind {
+            61 | 63 | 69 => [w.max(0) as u32, y.max(0) as u32],
+            64 if matches!(c, 1 | 2) => [b, 0],
+            _ => [0, 0],
+        };
+        for condition in conditions.into_iter().filter(|id| *id != 0) {
+            if !self.evaluable.contains(&condition) {
+                return Err(format!("condition:{condition}"));
+            }
+        }
+        Ok((
+            format!("map-event:{kind}:{a}:{b}:{c}:{d}:{w}:{x}:{y}:{z}"),
+            callbacks,
+        ))
     }
 
     fn encounter_command(
@@ -1117,6 +1140,11 @@ impl Source {
                 "set-react-state:{}",
                 ["passive", "defensive", "aggressive"][a as usize]
             )),
+            61..=65 | 69 => {
+                let (instruction, callbacks) = self.map_event(c)?;
+                compiled.relays.extend(callbacks);
+                Ok(format!("{instruction}:{target}"))
+            }
             84 if c.target <= 1 => self.set_gossip_menu(a),
             88 if c.target <= 1 => c.command_state(),
             _ => Err(unsupported()),

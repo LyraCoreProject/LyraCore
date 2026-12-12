@@ -173,6 +173,7 @@ pub(crate) trait EventAiWorld {
         source_guid: u64,
         notification: super::NotifyEncounterInstruction,
     ) -> bool;
+    fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand);
     fn eventai_start_relay(
         &mut self,
         relay_id: u32,
@@ -566,17 +567,16 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
     instruction: &CreatureInstruction,
     linked_choice: u64,
 ) -> ActionResult {
+    let script_target = |target| {
+        super::combat::unit_target(world, context, target, None, linked_choice)
+            .or_else(|| (target == super::InstructionTarget::ProvidedTarget).then_some(0))
+    };
     match instruction {
         CreatureInstruction::FleeWithText(text) => {
             flee_with_text(world, context, *text, linked_choice)
         }
         CreatureInstruction::Speak(speech) => {
-            let Some(target) =
-                super::combat::unit_target(world, context, speech.target, None, linked_choice)
-                    .or_else(|| {
-                        (speech.target == super::InstructionTarget::ProvidedTarget).then_some(0)
-                    })
-            else {
+            let Some(target) = script_target(speech.target) else {
                 return ActionResult::Refused;
             };
             if speak(world, context, speech, target, linked_choice) {
@@ -740,13 +740,15 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         CreatureInstruction::QuestCredit(_) => {
             super::quest_credit::execute(world, context, instruction)
         }
+        CreatureInstruction::MapEvent(event) => {
+            let Some(target) = script_target(event.target) else {
+                return ActionResult::Refused;
+            };
+            world.eventai_map_event(context.creature_guid, target, event.command);
+            ActionResult::Applied
+        }
         CreatureInstruction::StartRelay(start) => {
-            let Some(selected) =
-                super::combat::unit_target(world, context, start.target, None, linked_choice)
-                    .or_else(|| {
-                        (start.target == super::InstructionTarget::ProvidedTarget).then_some(0)
-                    })
-            else {
+            let Some(selected) = script_target(start.target) else {
                 return ActionResult::Refused;
             };
             let Some(relay_id) = start
@@ -1051,6 +1053,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
             random_target(emote.target)
         }
         CreatureInstruction::PlaySound(play) => random_target(play.target),
+        CreatureInstruction::MapEvent(event) => random_target(event.target),
         CreatureInstruction::RandomEmote(_) => true,
         CreatureInstruction::Summon(summon) => random_target(summon.target),
         CreatureInstruction::SpawnAtActor(spawn) => random_target(spawn.target),
@@ -2028,6 +2031,10 @@ impl EventAiWorld for DatabaseWorld<'_> {
             notification.signal,
         )
         .is_ok()
+    }
+
+    fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand) {
+        command.execute(self.ctx, source, target);
     }
 
     fn eventai_start_relay(

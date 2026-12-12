@@ -126,11 +126,13 @@ impl Scripts {
         scripts
     }
 
-    pub(super) fn closure(&self, roots: &[u32]) -> Result<BTreeSet<u32>, String> {
+    pub(super) fn closure(
+        &self,
+        roots: impl IntoIterator<Item = u32>,
+    ) -> Result<BTreeSet<u32>, String> {
         let mut included = BTreeSet::new();
         for root in roots
-            .iter()
-            .copied()
+            .into_iter()
             .filter(|id| *id != 0)
             .collect::<BTreeSet<_>>()
         {
@@ -174,7 +176,7 @@ impl Scripts {
     /// Why the script of `table` with `id` cannot run whole, with every script it starts.
     pub(super) fn refusal(&self, table: ScriptTable, id: u32) -> Option<String> {
         match table.relay_id(id) {
-            Some(relay_id) => self.closure(&[relay_id]).err(),
+            Some(relay_id) => self.closure([relay_id]).err(),
             None => Some("script-id".into()),
         }
     }
@@ -641,6 +643,11 @@ impl Compiling<'_> {
                 "creature-control:react-state:{}",
                 ["passive", "defensive", "aggressive"][a as usize]
             )),
+            61..=65 | 69 => {
+                let (instruction, callbacks) = source.map_event(c)?;
+                script.dependencies.extend(callbacks);
+                Ok(instruction)
+            }
             84 => source.set_gossip_menu(a),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
             39 => {
@@ -658,7 +665,7 @@ impl Compiling<'_> {
         }?;
         match c.kind {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
-            9 | 11 | 16 | 31 => {}
+            9 | 11 | 16 | 31 | 61..=65 | 69 => {}
             // A creature or a Character can interrupt its spells, grant credit, summon or turn.
             5 | 8 | 10 | 35 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 => return Err(self.refused("source-kind")),
@@ -838,6 +845,91 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn both_compilers_keep_the_map_event_operands_and_final_participants() {
+        let mut source = source();
+        source.evaluable.insert(42);
+        for (kind, data, params, expected) in [
+            (61, [0, 200, 0, 0], [42, 7, 0, 8], "61:0:200:0:0:42:7:0:8"),
+            (62, [4400, 1, 0, 0], [0; 4], "62:4400:1:0:0:0:0:0:0"),
+            (63, [452, 0, 0, 0], [0, 7, 42, 8], "63:452:0:0:0:0:7:42:8"),
+            (64, [452, 42, 2, 0], [0; 4], "64:452:42:2:0:0:0:0:0"),
+            (65, [4021, 0, 1, 1], [0; 4], "65:4021:0:1:1:0:0:0:0"),
+            (69, [590, 0, 0, 0], [0, -1, -1, 8], "69:590:0:0:0:0:-1:-1:8"),
+        ] {
+            let mut command = step(kind, data);
+            command.ints = params;
+            command.target = 1;
+            let direct = source
+                .compile_command(&command, &mut Default::default(), &HashSet::new())
+                .unwrap();
+            assert_eq!(direct, format!("map-event:{expected}:opponent"));
+            command.target = 0;
+            command.flags = SWAP_FINAL;
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("selected>source,map-event:{expected}")]
+            );
+        }
+    }
+
+    #[test]
+    fn map_events_require_evaluable_conditions_but_edits_can_leave_them_unchanged() {
+        let source = source();
+        let mut edit = step(69, [590, 0, 0, 0]);
+        edit.ints = [-1, -1, 42, 0];
+        assert_eq!(
+            compiled(&source, &[edit.clone()]).unwrap_err(),
+            "condition:42"
+        );
+        edit.ints[2] = -1;
+        assert!(compiled(&source, &[edit]).is_ok());
+        assert_eq!(
+            compiled(&source, &[step(64, [590, 42, 1, 0])]).unwrap_err(),
+            "condition:42"
+        );
+    }
+
+    #[test]
+    fn event_and_world_roots_require_the_entire_map_event_callback_graph() {
+        let mut source = source();
+        let mut start = step(61, [590, 30, 0, 0]);
+        start.ints = [0, 20, 0, 21];
+        source.scripts.insert(10, vec![start.clone()]);
+        source.events.push(event([10, 0, 0]));
+        start_from(&mut source, ScriptTable::QuestStart, 9, vec![start]);
+        let mut add = step(63, [590, 0, 0, 0]);
+        add.ints = [0, 22, 0, 22];
+        let end = step(62, [590, 1, 0, 0]);
+        source.delayed.insert(
+            "generic_scripts",
+            BTreeMap::from([(20, vec![add]), (21, vec![end.clone()])]),
+        );
+        let entries = HashSet::from([100]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(
+            plan.definition_rows.is_empty()
+                && plan.scripts.is_empty()
+                && plan.relay_definition_rows.is_empty()
+        );
+
+        source
+            .delayed
+            .get_mut("generic_scripts")
+            .unwrap()
+            .insert(22, vec![end]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert_eq!(plan.definition_rows.len(), 1);
+        assert!(plan.scripts.contains(&(ScriptTable::QuestStart, 9)));
+        assert_eq!(plan.relay_definition_rows.len(), 4);
+        for id in [20, 21, 22] {
+            assert!(plan
+                .relay_definition_rows
+                .iter()
+                .any(|row| row.starts_with(&format!("{id}@"))));
+        }
     }
 
     #[test]
@@ -1910,7 +2002,7 @@ mod tests {
                 0 => child.condition = 7,
                 1 => child.target = 11,
                 2 => child = start,
-                _ => child = step(61, [0; 4]),
+                _ => child = step(66, [0; 4]),
             }
             source
                 .delayed
@@ -1935,7 +2027,7 @@ mod tests {
             ]),
         );
         let scripts = Scripts::compile(&source, &HashSet::new());
-        assert!(scripts.closure(&[21]).is_ok());
-        assert!(scripts.closure(&[20]).unwrap_err().ends_with("work-budget"));
+        assert!(scripts.closure([21]).is_ok());
+        assert!(scripts.closure([20]).unwrap_err().ends_with("work-budget"));
     }
 }

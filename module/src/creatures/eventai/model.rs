@@ -651,6 +651,61 @@ pub struct StartRelayInstruction {
     pub catalogue_version: u64,
 }
 
+/// The unsigned datalong and signed dataint slots shared by direct and delayed scripts.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MapEventCommand {
+    pub command: u32,
+    pub event_id: u32,
+    pub datalong2: u32,
+    pub datalong3: u32,
+    pub datalong4: u32,
+    pub success_condition: i32,
+    pub success_script: i32,
+    pub failure_condition: i32,
+    pub failure_script: i32,
+}
+
+impl MapEventCommand {
+    fn data(self) -> [u32; 4] {
+        [
+            self.event_id,
+            self.datalong2,
+            self.datalong3,
+            self.datalong4,
+        ]
+    }
+
+    fn params(self) -> [i32; 4] {
+        [
+            self.success_condition,
+            self.success_script,
+            self.failure_condition,
+            self.failure_script,
+        ]
+    }
+
+    pub(super) fn callbacks(self) -> Result<Vec<u32>, String> {
+        lyracore_shared::eventai::map_event_callbacks(self.command, self.data(), self.params())
+    }
+
+    pub(super) fn execute(self, ctx: &spacetimedb::ReducerContext, source: u64, target: u64) {
+        crate::map_event::execute(
+            ctx,
+            source,
+            target,
+            self.command,
+            self.data(),
+            self.params(),
+        );
+    }
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MapEventInstruction {
+    pub command: MapEventCommand,
+    pub target: InstructionTarget,
+}
+
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScriptSound {
     pub sound_id: u32,
@@ -742,6 +797,7 @@ pub enum CreatureInstruction {
     DistanceFromTarget(DistancingInstruction),
     TurnTo(TurnTo),
     SetCommandState(crate::creatures::pet::ScriptPetCommand),
+    MapEvent(MapEventInstruction),
 }
 
 /// One turn (command 35), independent of the persistent facing intent.

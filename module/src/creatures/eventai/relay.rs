@@ -433,6 +433,7 @@ pub enum RelayInstruction {
     PlaySound(super::ScriptSound),
     ScriptDisplay(super::ScriptDisplay),
     BeginTombOfSeven,
+    MapEvent(super::MapEventCommand),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -960,6 +961,7 @@ fn validate_definition_graph(
                 return Err("relay graph exceeds the 2048 scheduled-work budget".to_string());
             }
             let dependencies = match &step.instruction {
+                RelayInstruction::MapEvent(event) => event.callbacks()?,
                 RelayInstruction::StartRelay(start) => vec![start.relay_id],
                 RelayInstruction::StartChoices(choices) => choices
                     .relay_ids
@@ -1210,6 +1212,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             chat_type, ids,
         )?)),
         ["talk", ids] => Ok(RelayInstruction::Talk(RelayTalk::parse(ids)?)),
+        ["map-event", fields @ ..] => Ok(RelayInstruction::MapEvent(
+            super::loader::parse_map_event(fields)?,
+        )),
         ["play-sound", id, flags] => Ok(RelayInstruction::PlaySound(super::ScriptSound {
             sound_id: parse_u32(id)?,
             flags: parse_u32(flags)?,
@@ -1524,7 +1529,14 @@ pub(crate) fn start_script(
         .game_world_entity()
         .guid()
         .find(source_guid)
-        .is_some_and(|source| !source.is_player() || table.character_is_source());
+        .is_some_and(|source| !source.is_player() || table.character_is_source())
+        || (table == lyracore_shared::eventai::ScriptTable::Generic
+            && ctx
+                .db
+                .game_gameobject()
+                .guid()
+                .find(source_guid)
+                .is_some_and(|object| !object.despawned));
     if !source_starts
         || !ctx
             .db
@@ -1630,11 +1642,20 @@ fn open_run(
         .filter(&relay_id)
         .find(|row| definition_matches_catalogue(row, pinned_catalogue_version))
         .ok_or_else(|| format!("relay definition {relay_id} is missing"))?;
-    let source = ctx
+    let (map_id, instance_id) = ctx
         .db
         .game_world_entity()
         .guid()
         .find(source_guid)
+        .map(|source| (source.map_id, source.instance_id))
+        .or_else(|| {
+            ctx.db
+                .game_gameobject()
+                .guid()
+                .find(source_guid)
+                .filter(|object| !object.despawned)
+                .map(|object| (object.map_id, object.instance_id))
+        })
         .ok_or_else(|| format!("relay source {source_guid} is missing"))?;
     let matching = ctx
         .db
@@ -1662,8 +1683,8 @@ fn open_run(
         next_step: 0,
         started_at: crate::time::now(ctx),
         due_at: crate::time::now(ctx),
-        map_id: source.map_id,
-        instance_id: source.instance_id,
+        map_id,
+        instance_id,
         source_guid,
         selected_guid,
         saved_random_state: random_state,
@@ -1915,6 +1936,10 @@ fn apply_leaf_for_pair(
                 line.language_id,
                 message,
             )
+        }
+        RelayInstruction::MapEvent(event) => {
+            event.execute(ctx, guid, target_guid);
+            Ok(())
         }
         RelayInstruction::PlaySound(sound) => {
             let playback = sound
@@ -2593,7 +2618,7 @@ fn resolve_subject(
             live_unit_in_run(ctx, run, source.owner_guid).map(|owner| vec![owner.guid])
         }
         RelaySubject::Source => {
-            live_unit_in_run(ctx, run, run.source_guid).map(|_| vec![run.source_guid])
+            live_participant_in_run(ctx, run, run.source_guid).map(|_| vec![run.source_guid])
         }
         RelaySubject::Selected => {
             live_participant_in_run(ctx, run, run.selected_guid).map(|_| vec![run.selected_guid])
@@ -2688,7 +2713,15 @@ fn live_participant_in_run(ctx: &ReducerContext, run: &RelayRun, guid: u64) -> R
 }
 
 fn search_center(ctx: &ReducerContext, run: &RelayRun) -> Result<crate::world::Position, String> {
-    live_unit_in_run(ctx, run, run.source_guid).map(|source| crate::world::position(ctx, &source))
+    if let Ok(source) = live_unit_in_run(ctx, run, run.source_guid) {
+        return Ok(crate::world::position(ctx, &source));
+    }
+    live_gameobject_in_run(ctx, run, run.source_guid).map(|object| crate::world::Position {
+        x: object.x,
+        y: object.y,
+        z: object.z,
+        orientation: object.orientation,
+    })
 }
 
 fn nearby_creatures(ctx: &ReducerContext, run: &RelayRun, nearby: RelayNearby) -> Vec<u64> {
@@ -3192,6 +3225,19 @@ mod tests {
         );
         assert!(parse_instruction("spell-list:23").is_err());
         assert!(parse_instruction(&format!("spell-list:{ids}.23")).is_err());
+    }
+
+    #[test]
+    fn map_event_graph_requires_both_callbacks_and_skips_unchanged_fields() {
+        let start = parse_instruction("map-event:61:0:200:0:0:0:2:0:3").unwrap();
+        let edit = parse_instruction("map-event:69:0:0:0:0:-1:-1:-1:0").unwrap();
+        let mut graph =
+            std::collections::BTreeMap::from([(1, vec![step(0, start)]), (2, vec![step(0, edit)])]);
+        assert!(validate_definition_graph(&graph)
+            .unwrap_err()
+            .contains("dependency 3 is missing"));
+        graph.insert(3, vec![emote(0)]);
+        validate_definition_graph(&graph).unwrap();
     }
 
     #[test]
