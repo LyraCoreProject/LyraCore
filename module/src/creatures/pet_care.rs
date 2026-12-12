@@ -154,7 +154,7 @@ fn food_mask(food_type: u8) -> u32 {
         .map_or(0, |bit| 1u32 << bit)
 }
 
-fn food_benefit(pet_level: u32, item_level: u8) -> u32 {
+fn food_benefit(pet_level: u32, item_level: u8) -> i32 {
     let gap = pet_level.saturating_sub(u32::from(item_level));
     match gap {
         0..=5 => 35_000,
@@ -176,11 +176,11 @@ struct FeedEligibility {
     pet_alive: bool,
     pet_in_combat: bool,
     diet_accepts: bool,
-    benefit: u32,
+    benefit: i32,
 }
 
 impl FeedEligibility {
-    fn validate(self) -> Result<u32, CastGateRefusal> {
+    fn validate(self) -> Result<i32, CastGateRefusal> {
         use CastRefusalReason as R;
         let refuse = CastGateRefusal::other;
         if self.caster_in_combat {
@@ -208,7 +208,7 @@ impl FeedEligibility {
         if !self.pet_is_hunter || !self.diet_accepts {
             return Err(refuse(R::WrongPetFood, "the pet will not eat that food"));
         }
-        if self.benefit == 0 {
+        if self.benefit <= 0 {
             return Err(refuse(
                 R::FoodLowLevel,
                 "the food is too low level for the pet",
@@ -254,19 +254,19 @@ pub(crate) fn apply_item_target_spell(
     spell_id: u32,
     slot: u8,
 ) -> Result<(), CastGateRefusal> {
-    if !ctx
+    let Some(feed) = ctx
         .db
         .game_spell_effect()
         .by_spell()
         .filter(&spell_id)
-        .any(|effect| effect.kind == crate::spell::E_FEED_PET)
-    {
+        .find(|effect| effect.kind == crate::spell::E_FEED_PET)
+    else {
         return Err(CastGateRefusal::other(
             CastRefusalReason::Unreported,
             "spell does not support an item target",
         ));
-    }
-    feed_item(ctx, actor_guid, spell_id, slot)
+    };
+    feed_item(ctx, actor_guid, spell_id, slot, feed.trigger_spell)
 }
 
 fn feed_item(
@@ -274,6 +274,7 @@ fn feed_item(
     actor_guid: u64,
     spell_id: u32,
     slot: u8,
+    trigger_spell: u32,
 ) -> Result<(), CastGateRefusal> {
     let spell = ctx
         .db
@@ -360,6 +361,18 @@ fn feed_item(
         },
     )?;
 
+    // Spell::EffectFeedPet supplies custom base points for effect zero. The triggered
+    // spell selects the pet and owns the duration, tick interval and interruption rules.
+    let mut feeding = crate::spell::LoadedSpell::load(ctx, trigger_spell)?;
+    let first = feeding
+        .effects
+        .iter_mut()
+        .find(|effect| effect.effect_index == 0)
+        .ok_or_else(|| {
+            CastGateRefusal::other(CastRefusalReason::Unreported, "missing feeding effect")
+        })?;
+    first.base_points = benefit;
+
     let mut item = item.expect("validated item exists");
     if item.stack_count > 1 {
         item.stack_count -= 1;
@@ -367,17 +380,18 @@ fn feed_item(
     } else {
         crate::ItemInstance::delete(ctx, item.guid);
     }
-    let mut pet = durable.expect("validated durable pet exists");
-    pet.happiness = pet.happiness.saturating_add(benefit).min(MAX_HAPPINESS);
-    ctx.db.game_hunter_pet().pet_id().update(pet.clone());
-    super::publish_hunter_pet_protocol(ctx, &pet, live.guid);
-    Ok(())
+    feeding.cast_triggered(ctx, actor_guid, actor.level as u8, actor_guid)
 }
 
 /// Takes up to `amount` happiness from a living Hunter pet, as vmangos `EffectPowerDrain` does.
 pub(crate) fn drain_pet_happiness(ctx: &ReducerContext, pet_guid: u64, amount: i32) {
+    modify_happiness(ctx, pet_guid, -amount.max(0));
+}
+
+/// Happiness lives on the durable Hunter pet, separately from the live unit's focus.
+pub(crate) fn modify_happiness(ctx: &ReducerContext, pet_guid: u64, delta: i32) -> bool {
     let super::PetKind::Hunter { pet_id } = super::live_pet_kind(ctx, pet_guid) else {
-        return;
+        return false;
     };
     let living = ctx
         .db
@@ -392,15 +406,18 @@ pub(crate) fn drain_pet_happiness(ctx: &ReducerContext, pet_guid: u64, amount: i
         .find(pet_id)
         .filter(|_| living)
     else {
-        return;
+        return false;
     };
-    let drained = u32::try_from(amount).unwrap_or(0).min(pet.happiness);
-    if drained == 0 {
-        return;
+    let happiness = pet
+        .happiness
+        .saturating_add_signed(delta)
+        .min(MAX_HAPPINESS);
+    if pet.happiness != happiness {
+        pet.happiness = happiness;
+        let pet = ctx.db.game_hunter_pet().pet_id().update(pet);
+        super::publish_hunter_pet_protocol(ctx, &pet, pet_guid);
     }
-    pet.happiness -= drained;
-    ctx.db.game_hunter_pet().pet_id().update(pet.clone());
-    super::publish_hunter_pet_protocol(ctx, &pet, pet_guid);
+    true
 }
 
 pub(crate) fn on_pet_death(ctx: &ReducerContext, pet_guid: u64) {

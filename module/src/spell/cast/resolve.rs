@@ -1805,14 +1805,27 @@ pub(crate) fn cast_triggered(
     level: u8,
     target_guid: u64,
 ) -> Result<(), String> {
-    let spell = LoadedSpell::load(ctx, spell_id)?;
-    cast_triggered_with_origin(
-        ctx,
-        &CastRequest::new(caster_guid, spell_id, level, target_guid),
-        &spell,
-        CastOrigin::Triggered,
-    )
-    .map_err(String::from)
+    LoadedSpell::load(ctx, spell_id)?
+        .cast_triggered(ctx, caster_guid, level, target_guid)
+        .map_err(String::from)
+}
+
+impl LoadedSpell {
+    /// A custom cast can replace base points on its own copy of the effects.
+    pub(crate) fn cast_triggered(
+        &self,
+        ctx: &ReducerContext,
+        caster_guid: u64,
+        level: u8,
+        target_guid: u64,
+    ) -> Result<(), CastGateRefusal> {
+        cast_triggered_with_origin(
+            ctx,
+            &CastRequest::new(caster_guid, self.header.spell_id, level, target_guid),
+            self,
+            CastOrigin::Triggered,
+        )
+    }
 }
 
 /// A Hunter Trap's spell, which the trap's owner casts at the unit that sprang it. The request's
