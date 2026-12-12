@@ -156,24 +156,6 @@ symbol = "melee_enabled"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureAI::SetMeleeAttack calls SendMeleeAttackStart or SendMeleeAttackStop; module/src/creatures/spell_list.rs melee_enabled only gates the swing."
 
 [[known_gaps]]
-description = "SELECT_FLAG_PET accepts any creature that has an owner, so a totem or a guardian passes it. The Reference Server accepts a Pet object only. 0 slots carry the flag at the pin."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "list_unit"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::MeetsSelectAttackingRequirement tests pTarget->ToPet(); World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: no creature_spells threat-target slot has bit 0x400 in targetParam1."
-
-[[known_gaps]]
-description = "A Spell List slot aimed at a controlled friend (target type 21) picks a creature that is stunned, confused, fleeing or charmed. The Reference Server also picks a frozen creature. 1 slot uses the type at the pin."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "list_unit"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 FriendlyCCedInRangeCheck tests IsCharmed, IsFrozen and UNIT_STATE_CAN_NOT_REACT; module/src/spell/control.rs cannot_react covers the last and spell::charm::is_charmed the first; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_spells castTarget_1 to castTarget_8."
-
-[[known_gaps]]
-description = "A threat-target slot whose spell has a range above 5 yards ignores the range's minimum, and a slot whose spell has no range and no effect radius reaches the caster alone even when an effect triggers a spell with a range. At the pin 1 threat-target slot has such a triggered spell."
-path = "module/src/creatures/cycle/ctx.rs"
-symbol = "spell_reach"
-evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 SpellEntry::IsTargetInRange; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70: of 499 threat-target slots 25 have rangeIndex 1 (16 with an effect radius, 1 with a triggered spell, 8 with neither) and 99 have rangeIndex 2."
-
-[[known_gaps]]
 description = "creatures.static-behavior full-world 7496: template static flags the Module does not read in full. static_flags1: CORPSE_RAID 354, CREATOR_LOOT 7, NO_SPELL_DEFENSE 125 (the Reference Server's creature never resists a spell), COMBAT_PING 1, AQUATIC 37 and AMPHIBIOUS 6925 (where it may path), IGNORE_COMBAT 16 (read in part), ONLY_ATTACK_PVP_ENABLING 9, CALLS_GUARDS 2485, FLOATING 51, LARGE_AOI 356. static_flags2: FORCE_RAID_COMBAT 94, NO_OWNER_THREAT 7, NO_WOUNDED_SLOWDOWN 283 (such a creature still slows when it flees wounded). Read: NO_XP 4940, CAN_WIELD_LOOT 38, UNKILLABLE 227, SESSILE 247, NO_AUTOMATIC_REGEN 179, DESPAWN_INSTANTLY 132, NO_MELEE 217, NO_CRUSHING_BLOWS 112 and LOCK_TAPPERS_TO_RAID_ON_DEATH 119."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
@@ -3894,7 +3876,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/cycle/spell_list.rs"
-function = "a_friend_missing_an_aura_or_under_control_is_no_character_and_no_characters_pet"
+function = "creature_grid_searches_exclude_characters_and_all_pets_but_allow_charmed_creatures"
 rung = "unit"
 
 [[tests]]
@@ -3915,6 +3897,36 @@ rung = "unit"
 [[tests]]
 path = "module/src/creatures/cycle/spell_list.rs"
 function = "the_main_ranged_spell_holds_the_creature_while_it_casts_and_frees_it_when_it_cannot"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "a_threat_spell_includes_its_minimum_but_excludes_its_maximum"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "combat_range_ignores_height_but_an_ordinary_five_yard_spell_does_not"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "a_self_only_spell_uses_the_first_radius_before_following_triggers"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "pets_and_guardians_pass_the_pet_flag_but_ownership_alone_does_not"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "only_frost_roots_add_controlled_friends"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/ctx.rs"
+function = "threat_selection_rejects_spawn_unattackable_taxi_and_unselectable_flags"
 rung = "unit"
 
 [[tests]]

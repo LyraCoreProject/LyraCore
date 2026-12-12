@@ -260,6 +260,9 @@ pub struct CreatureSpellListSlot {
     pub repeat_max_ms: u32,
     // vmangos `creature_spells_scripts` id; nothing runs it (docs/schema.md#creature-spell-lists).
     pub script_id: u32,
+    // SpellRange.dbc id. Older slots contain only the spell's maximum range.
+    #[default(0u32)]
+    pub range_index: u32,
 }
 
 #[table(accessor = game_creature_waypoint, public, index(accessor = by_creature, btree(columns = [creature_guid])))]

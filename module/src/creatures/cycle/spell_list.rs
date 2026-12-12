@@ -26,6 +26,7 @@ pub(crate) struct ListCaster {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ListSlot {
+    pub range_index: u32,
     pub spell_id: u32,
     pub probability: u8,
     pub target: SlotTarget,
@@ -63,8 +64,6 @@ pub(crate) struct ListUnit {
     pub is_game_master: bool,
     pub is_totem: bool,
     pub is_pet: bool,
-    /// vmangos keeps a Character's pet out of the grid a creature search visits.
-    pub is_character_pet: bool,
     pub power_type: u8,
     pub distance_yd: f32,
     pub in_melee_reach: bool,
@@ -84,7 +83,7 @@ pub(crate) trait SpellListSink {
     fn due_list_casters(&self, scope: &TickScope, now_ms: u64) -> Vec<ListCaster>;
     fn list_caster_is_casting(&self, guid: u64) -> bool;
     /// The units on the caster's threat list, highest threat first.
-    fn list_threat(&self, caster: u64, spell_id: u32) -> Vec<ListUnit>;
+    fn list_threat(&self, caster: u64, slot: &ListSlot) -> Vec<ListUnit>;
     /// Living units within `radius_yd` of the caster, the caster included.
     fn list_units_near(&self, caster: &ListCaster, radius_yd: u32) -> Vec<ListUnit>;
     fn list_line_of_sight(&self, caster: u64, target: u64) -> bool;
@@ -262,7 +261,7 @@ fn attempt<W: SpellListSink>(
 
 fn slot_target<W: SpellListSink>(w: &W, caster: &ListCaster, slot: &ListSlot) -> Option<u64> {
     let threat = |select_flags: u32, skipped: usize| -> Vec<ListUnit> {
-        w.list_threat(caster.guid, slot.spell_id)
+        w.list_threat(caster.guid, slot)
             .into_iter()
             .skip(skipped)
             .filter(|unit| meets_selection(w, caster.guid, unit, select_flags))
@@ -335,9 +334,9 @@ fn guid_of(unit: &ListUnit) -> u64 {
     unit.guid
 }
 
-// vmangos `Cell::VisitGridObjects` with a creature searcher: no Character and no Character's pet.
+// vmangos `Map::AddToGrid` keeps Characters and all Pets (including guardians) in world storage.
 fn in_creature_search(unit: &ListUnit) -> bool {
-    !unit.is_character && !unit.is_character_pet
+    !unit.is_character && !unit.is_pet
 }
 
 fn pick<W: SpellListSink>(w: &W, units: &[ListUnit]) -> Option<u64> {
@@ -507,7 +506,7 @@ mod tests {
         fn list_caster_is_casting(&self, guid: u64) -> bool {
             self.casting.borrow().contains(&guid)
         }
-        fn list_threat(&self, _caster: u64, _spell_id: u32) -> Vec<ListUnit> {
+        fn list_threat(&self, _caster: u64, _slot: &ListSlot) -> Vec<ListUnit> {
             self.threat.clone()
         }
         fn list_units_near(&self, _caster: &ListCaster, radius_yd: u32) -> Vec<ListUnit> {
@@ -575,6 +574,7 @@ mod tests {
     fn slot(spell_id: u32) -> ListSlot {
         ListSlot {
             spell_id,
+            range_index: 0,
             probability: 100,
             target: SlotTarget::Victim,
             cast_flags: 0,
@@ -591,7 +591,6 @@ mod tests {
             is_game_master: false,
             is_totem: false,
             is_pet: false,
-            is_character_pet: false,
             power_type: power_type::MANA,
             distance_yd: 5.0,
             in_melee_reach: false,
@@ -1159,6 +1158,7 @@ mod tests {
         let mut fight = Fight::of(Vec::new());
         let idle = ListUnit {
             in_combat: false,
+            controlled: true,
             ..friend(12)
         };
         let neutral = ListUnit {
@@ -1168,7 +1168,8 @@ mod tests {
         };
         let hidden = ListUnit {
             selectable: false,
-            ..friend(14)
+            controlled: true,
+            ..friend(9)
         };
         fight.near = vec![friend(CREATURE), friend(FRIEND), idle, neutral, hidden];
         fight.auras.insert((CREATURE, 600));
@@ -1190,7 +1191,7 @@ mod tests {
     }
 
     #[test]
-    fn a_friend_missing_an_aura_or_under_control_is_no_character_and_no_characters_pet() {
+    fn creature_grid_searches_exclude_characters_and_all_pets_but_allow_charmed_creatures() {
         let mut fight = Fight::of(Vec::new());
         let character = ListUnit {
             is_character: true,
@@ -1199,15 +1200,15 @@ mod tests {
         };
         let pet = ListUnit {
             is_pet: true,
-            is_character_pet: true,
             controlled: true,
             ..friend(6)
         };
-        let stunned = ListUnit {
+        let guardian = ListUnit { guid: 7, ..pet };
+        let charmed = ListUnit {
             controlled: true,
             ..friend(FRIEND)
         };
-        fight.near = vec![character, pet, stunned];
+        fight.near = vec![character, pet, guardian, charmed];
 
         assert_eq!(
             target_of(

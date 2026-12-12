@@ -279,6 +279,7 @@ fn list_slot(list_id: u32, slot: u8) -> CreatureSpellListSlot {
         repeat_min_ms: 2_000,
         repeat_max_ms: 2_000,
         script_id: 0,
+        range_index: 0,
     }
 }
 
