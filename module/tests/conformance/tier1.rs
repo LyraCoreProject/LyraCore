@@ -120,7 +120,7 @@ fn run_scenario(
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport = OperatorTransport::prepare(&shard, golden.scenario())?;
     // These traces require the hostile spell to land. Virtual time alone leaves the
-    // one-percent miss roll random. Spell roll conformance tests the rate separately.
+    // one-percent miss roll random. Separate spell roll tests cover hit probabilities.
     let hit_target = match id {
         "spell_cast_kinds" => Some("victim"),
         "spell_cast_channel" => Some("front"),
