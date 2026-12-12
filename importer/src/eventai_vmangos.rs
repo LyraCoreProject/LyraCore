@@ -66,6 +66,7 @@ pub(crate) struct Source {
     evaluable: BTreeSet<u32>,
     quests: BTreeSet<u32>,
     spells: BTreeSet<u32>,
+    spell_lists: BTreeSet<u32>,
     factions: BTreeSet<u32>,
     guardian_entries: BTreeMap<u32, u32>,
     world: ScriptWorld,
@@ -410,11 +411,17 @@ impl Source {
             broadcasts.insert(id, broadcast);
         }
         let (predicates, evaluable) = predicates(source)?;
-        let spells = source
-            .columns("spell_template", &["entry"])?
+        let ranges = source
+            .columns("spell_template", &["entry", "rangeIndex"])?
             .iter()
-            .map(|row| row.number("entry"))
-            .collect::<Result<BTreeSet<u32>>>()?;
+            .map(|row| {
+                Ok((
+                    row.number::<u32>("entry")?,
+                    row.number::<u32>("rangeIndex")?,
+                ))
+            })
+            .collect::<Result<std::collections::HashMap<_, _>>>()?;
+        let spells = ranges.keys().copied().collect::<BTreeSet<_>>();
         let mut guardian_entries = BTreeMap::new();
         if spells.contains(&5200) {
             for row in source
@@ -426,6 +433,18 @@ impl Source {
                 }
             }
         }
+        let scripts = commands(source, "creature_ai_scripts")?;
+        let delayed = ScriptTable::ALL
+            .into_iter()
+            .map(|table| table.source_table())
+            .map(|table| Ok((table, commands(source, table)?)))
+            .collect::<Result<BTreeMap<_, _>>>()?;
+        let wanted = std::iter::once(&scripts)
+            .chain(delayed.values())
+            .flat_map(|table| table.values().flatten())
+            .filter(|command| command.kind == 55)
+            .flat_map(|command| command.longs)
+            .collect();
         Ok(Self {
             source_maps: spawn_maps(
                 &source.columns("creature", &["id", "id2", "id3", "id4", "id5", "map"])?,
@@ -440,12 +459,8 @@ impl Source {
                     Err(error) => Some(Err(error)),
                 })
                 .collect::<Result<_>>()?,
-            scripts: commands(source, "creature_ai_scripts")?,
-            delayed: ScriptTable::ALL
-                .into_iter()
-                .map(|table| table.source_table())
-                .map(|table| Ok((table, commands(source, table)?)))
-                .collect::<Result<_>>()?,
+            scripts,
+            delayed,
             broadcasts,
             predicates,
             evaluable,
@@ -454,6 +469,14 @@ impl Source {
                 .iter()
                 .map(|r| r.number("entry"))
                 .collect::<Result<_>>()?,
+            spell_lists: crate::world_import::scripted_spell_lists(
+                &source.rows("creature_spells")?,
+                &wanted,
+                &ranges,
+                &mut BTreeMap::new(),
+            )?
+            .into_keys()
+            .collect(),
             spells,
             factions: source
                 .columns("faction_template", &["id"])?
@@ -762,6 +785,24 @@ impl Source {
         Ok(format!("notify-encounter:{binding}:{signal}"))
     }
 
+    // Map::ScriptCommand_CreatureSpells rolls once. Both an explicit zero and the
+    // unallocated part of the roll clear the list, including holes before later choices.
+    fn creature_spells(&self, command: &Command) -> std::result::Result<String, String> {
+        let mut choices = Vec::new();
+        for (id, chance) in command.longs.into_iter().zip(command.ints) {
+            let chance = usize::try_from(chance).map_err(|_| "spell-list-weight")?;
+            if chance > 100 - choices.len() || (id != 0 && chance == 0) {
+                return Err("spell-list-weight".into());
+            }
+            if id != 0 && !self.spell_lists.contains(&id) {
+                return Err("spell-list-dependency".into());
+            }
+            choices.extend(std::iter::repeat_n(id, chance));
+        }
+        choices.resize(100, 0);
+        Ok(format!("spell-list:{}", joined(&choices)))
+    }
+
     fn compile_command(
         &self,
         command: &Command,
@@ -951,6 +992,8 @@ impl Source {
                 "lethal-floor:{}",
                 if a == 1 { "on" } else { "off" }
             )),
+            // Command 55 acts only on the source, even when the target is the opponent.
+            55 if c.target <= 1 => self.creature_spells(c),
             56 if actor => Ok(format!("remove-guardians:{a}")),
             59 if actor && a <= 2 => Ok(format!(
                 "set-react-state:{}",
@@ -1223,6 +1266,7 @@ mod tests {
             evaluable: BTreeSet::new(),
             quests: BTreeSet::from([41]),
             spells: BTreeSet::from([42]),
+            spell_lists: BTreeSet::new(),
             factions: BTreeSet::new(),
             world: ScriptWorld::default(),
         }

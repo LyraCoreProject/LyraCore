@@ -669,6 +669,8 @@ pub enum CreatureInstruction {
     RuledSpawnAtActor(RuledSpawnAtActorInstruction),
     /// A cast that skips the checks vmangos `Creature::TryToCast` makes without `CF_FORCE_CAST`.
     ForcedCast(CastInstruction),
+    /// Command 55, indexed by the percentile roll. Zero clears the list.
+    SetSpellList(Vec<u32>),
 }
 
 impl CreatureInstruction {

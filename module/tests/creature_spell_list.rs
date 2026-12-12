@@ -57,12 +57,16 @@ fn give_wolves_the_list(shard: &Standalone, slots: &[Slot]) {
         "game_creature_spell_list",
         &[("creature_entry", &TEST_WOLF_ENTRY), ("list_id", &LIST)],
     );
+    insert_slots(shard, LIST, slots);
+}
+
+fn insert_slots(shard: &Standalone, list: u32, slots: &[Slot]) {
     for slot in slots {
         shard.insert_row(
             "game_creature_spell_list_slot",
             &[
-                ("id", &(u64::from(LIST) * 8 + u64::from(slot.slot) - 1)),
-                ("list_id", &LIST),
+                ("id", &(u64::from(list) * 8 + u64::from(slot.slot) - 1)),
+                ("list_id", &list),
                 ("slot", &slot.slot),
                 ("spell_id", &slot.spell),
                 ("probability", &slot.probability),
@@ -538,4 +542,39 @@ fn a_creatures_list_timers_end_with_its_engagement() {
         list_states(&shard, &creature).is_empty(),
         "vmangos OnCombatStop resets the list, so the next Engagement rolls its delays again"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_aggro_script_replaces_or_clears_the_template_list_until_combat_stops() {
+    let shard = stage("spell-list-command");
+    aura_spell(&shard, FIRST_SPELL, T_SELF, 0);
+    aura_spell(&shard, SECOND_SPELL, T_SELF, 0);
+    give_wolves_the_list(&shard, &[Slot::at_once(1, FIRST_SPELL, TARGET_CASTER)]);
+    insert_slots(
+        &shard,
+        LIST + 1,
+        &[Slot::at_once(1, SECOND_SPELL, TARGET_CASTER)],
+    );
+    for list in [LIST + 1, 0] {
+        let choices = vec![list.to_string(); 100].join(".");
+        let rules = format!(
+            "900101,aggro,100,4294967295,once,all,ordinary,any-posture,spell-list:{choices}"
+        );
+        shard.assert_call(
+            "import_creature_ai_definitions",
+            &[&lyracore_shared::eventai::encode_definition(
+                &format!("entry:{TEST_WOLF_ENTRY}"),
+                &rules,
+            )],
+        );
+        let creature = wolf(&shard, 2.0);
+        pull(&shard, &creature);
+        advance_ms(&shard, 2000);
+        assert!(!has_aura(&shard, &creature, FIRST_SPELL));
+        assert_eq!(has_aura(&shard, &creature, SECOND_SPELL), list != 0);
+        assert_eq!(list_states(&shard, &creature).len(), 1);
+        shard.assert_call("debug_kill_creature", &["1", &creature]);
+        assert!(list_states(&shard, &creature).is_empty());
+    }
 }

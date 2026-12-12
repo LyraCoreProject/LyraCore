@@ -52,7 +52,7 @@ pub fn import_creature_ai_definitions_append(
 
 fn load_definition_batch(ctx: &ReducerContext, packed: &str, replace: bool) -> Result<(), String> {
     let definitions = parse_definition_batch(packed)?;
-    validate_relay_catalogue_pins(ctx, &definitions)?;
+    validate_definition_dependencies(ctx, &definitions)?;
     let table = ctx.db.game_creature_ai_definition();
     if !replace {
         for definition in &definitions {
@@ -105,32 +105,36 @@ fn load_definition_batch(ctx: &ReducerContext, packed: &str, replace: bool) -> R
     Ok(())
 }
 
-fn validate_relay_catalogue_pins(
+fn validate_definition_dependencies(
     ctx: &ReducerContext,
     definitions: &[ParsedDefinition],
 ) -> Result<(), String> {
     let current = super::relay::current_catalogue_version(ctx);
     for definition in definitions {
-        for (rule_id, start) in definition.rules.iter().flat_map(|rule| {
-            rule.instructions.iter().filter_map(move |instruction| {
-                let CreatureInstruction::StartRelay(start) = instruction else {
-                    return None;
+        for rule in &definition.rules {
+            let rule_id = rule.source_rule_id;
+            for instruction in &rule.instructions {
+                let start = match instruction {
+                    CreatureInstruction::SetSpellList(choices) => {
+                        crate::creatures::spell_list::validate_choices(ctx, choices)?;
+                        continue;
+                    }
+                    CreatureInstruction::StartRelay(start) => start,
+                    _ => continue,
                 };
-                Some((rule.source_rule_id, start))
-            })
-        }) {
-            if start.catalogue_version == 0 || Some(start.catalogue_version) != current {
-                return Err(format!(
-                    "EventAI rule {rule_id} pins relay catalogue {}, current is {:?}",
-                    start.catalogue_version, current
-                ));
-            }
-            for relay_id in start.relay_ids.iter().filter(|id| **id != 0) {
-                if !super::relay::catalogue_contains(ctx, start.catalogue_version, *relay_id) {
+                if start.catalogue_version == 0 || Some(start.catalogue_version) != current {
                     return Err(format!(
-                        "EventAI rule {rule_id} relay dependency {relay_id} is missing from catalogue {}",
-                        start.catalogue_version
+                        "EventAI rule {rule_id} pins relay catalogue {}, current is {:?}",
+                        start.catalogue_version, current
                     ));
+                }
+                for relay_id in start.relay_ids.iter().filter(|id| **id != 0) {
+                    if !super::relay::catalogue_contains(ctx, start.catalogue_version, *relay_id) {
+                        return Err(format!(
+                            "EventAI rule {rule_id} relay dependency {relay_id} is missing from catalogue {}",
+                            start.catalogue_version
+                        ));
+                    }
                 }
             }
         }
@@ -550,6 +554,17 @@ fn parse_recurrence(encoded: &str) -> Result<RecurrencePolicy, String> {
     }
 }
 
+pub(super) fn parse_spell_lists(ids: &str) -> Result<Vec<u32>, String> {
+    let choices = ids
+        .split('.')
+        .map(parse_u32)
+        .collect::<Result<Vec<_>, _>>()?;
+    if choices.len() != 100 {
+        return Err("spell-list needs one choice per percentile".into());
+    }
+    Ok(choices)
+}
+
 #[allow(clippy::too_many_lines)]
 fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
     let fields: Vec<&str> = encoded.split(':').collect();
@@ -771,6 +786,7 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 creature_entry: parse_u32(entry)?,
             },
         )),
+        ["spell-list", ids] => Ok(CreatureInstruction::SetSpellList(parse_spell_lists(ids)?)),
         ["auto-attack", enabled] => Ok(CreatureInstruction::SetAutoAttack(parse_bool(enabled)?)),
         ["zone-combat"] => Ok(CreatureInstruction::ZoneCombat),
         ["sheath", state] => {

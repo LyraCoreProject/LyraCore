@@ -257,6 +257,7 @@ struct Scenario {
     eventai_forced_despawns: RefCell<Vec<(u64, u32)>>,
     eventai_ai_events: RefCell<Vec<(u64, u64, eventai::AiEventKind, u32)>>,
     eventai_stand_states: RefCell<HashMap<u64, u8>>,
+    eventai_spell_lists: HashMap<u64, u32>,
     eventai_auto_attacks: RefCell<HashMap<u64, bool>>,
     eventai_sheaths: RefCell<HashMap<u64, u8>>,
     eventai_react_states: RefCell<HashMap<u64, CreatureReactState>>,
@@ -2350,6 +2351,13 @@ impl EventAiWorld for Scenario {
         true
     }
 
+    fn eventai_set_spell_list(&mut self, creature_guid: u64, list: u32) -> bool {
+        if self.eventai_unit(creature_guid).is_none() {
+            return false;
+        }
+        self.eventai_spell_lists.insert(creature_guid, list);
+        true
+    }
     fn eventai_set_auto_attack(&mut self, creature_guid: u64, enabled: bool) -> bool {
         if self.eventai_unit(creature_guid).is_none() {
             return false;

@@ -1401,11 +1401,8 @@ impl SpellListSink for CtxWorld<'_> {
             .iter()
             .filter_map(|row| {
                 let c = tick::movable_creature(self.ctx, row.attacker_guid, scope)?;
-                let list_id = spell_list::list_of(self.ctx, &c)?;
-                let state = states
-                    .creature_guid()
-                    .find(c.guid)
-                    .filter(|state| state.list_id == list_id);
+                let state = states.creature_guid().find(c.guid);
+                let list_id = spell_list::list_of(self.ctx, &c, state.as_ref())?;
                 if state.as_ref().is_some_and(|s| s.next_pass_ms > now_ms) {
                     return None;
                 }
@@ -1422,15 +1419,13 @@ impl SpellListSink for CtxWorld<'_> {
                     victim: row.target_guid,
                     fleeing: tick::creature_is_routing(self.ctx, &c)
                         || crate::spell::fear_source(self.ctx, c.guid).is_some(),
-                    timers: state
-                        .filter(|state| state.slot_ready_ms.len() == slots.len())
-                        .map(|state| ListTimers {
-                            next_pass_ms: state.next_pass_ms,
-                            ready_ms: state.slot_ready_ms,
-                            holds_position: state.holds_position,
-                            cast_spell_id: state.cast_spell_id,
-                            cast_ends_ms: state.cast_ends_ms,
-                        }),
+                    timers: state.map(|state| ListTimers {
+                        next_pass_ms: state.next_pass_ms,
+                        ready_ms: state.slot_ready_ms,
+                        holds_position: state.holds_position,
+                        cast_spell_id: state.cast_spell_id,
+                        cast_ends_ms: state.cast_ends_ms,
+                    }),
                     slots,
                 })
             })
@@ -1589,6 +1584,15 @@ impl SpellListSink for CtxWorld<'_> {
         }
         let states = self.ctx.db.game_creature_spell_list_state();
         let stored = states.creature_guid().find(caster.guid);
+        // A spell hook may have replaced the list while this pass was running.
+        if stored.as_ref().map(|row| (row.list_id, row.next_pass_ms))
+            != caster
+                .timers
+                .as_ref()
+                .map(|old| (caster.list_id, old.next_pass_ms))
+        {
+            return;
+        }
         let state = CreatureSpellListState {
             creature_guid: caster.guid,
             list_id: caster.list_id,

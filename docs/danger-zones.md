@@ -601,6 +601,18 @@ template's `game_creature_cast` row, which the reimport no longer writes for a l
 Package `update` of a `game_creature_cast` row needs the base row, and no list template keeps one;
 a Package gives such a creature a Flat Cast with `game_creature_spell` rows.
 
+### Scripted creature spell list migration
+
+The Module appends `SetSpellList` to the stored `CreatureInstruction` and `RelayInstruction`
+enums. Existing rows keep their variant numbers. No table backfill or
+`debug_repair_after_publish` is needed.
+
+Publish the Module first. On each Shard reimport `--family casts` to load lists that only
+scripts name, then `--family creature-ai` with the same importer and the usual Package replay.
+See the [Flat Cast replacement rules](data-ingestion.md#full-source-import) before reimporting.
+The Module rejects missing lists at definition load. An older Module refuses the new
+instructions. Until the scripts are reimported, previously refused rules stay out.
+
 ### Creature template equipment migration
 
 The public `game_creature_equipment` table starts empty, and `game_encounter_equip` gains

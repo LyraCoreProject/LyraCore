@@ -1,13 +1,13 @@
 //! Spell List timers. Before changing them, read docs/schema.md#creature-spell-lists.
 
-use spacetimedb::{table, ReducerContext};
+use spacetimedb::{table, ReducerContext, Table};
 
 use crate::{
     game_creature_cast, game_creature_spell, game_creature_spell_list,
-    game_creature_spell_list_slot, CreatureSpellListSlot,
+    game_creature_spell_list_slot, game_world_entity, CreatureSpellListSlot,
 };
 
-/// One row per fighting creature that casts from a Spell List, for one Engagement.
+/// A script can choose a list even before combat. Combat stop drops the choice and timers.
 #[table(accessor = game_creature_spell_list_state)]
 pub struct CreatureSpellListState {
     #[primary_key]
@@ -27,16 +27,83 @@ pub struct CreatureSpellListState {
 crate::outside_table_catalog!(game_creature_spell_list_state);
 
 /// The Spell List `creature` casts from; none for a Character's pet or an authored Flat Cast.
-pub(crate) fn list_of(ctx: &ReducerContext, creature: &crate::WorldEntity) -> Option<u32> {
+pub(crate) fn list_of(
+    ctx: &ReducerContext,
+    creature: &crate::WorldEntity,
+    state: Option<&CreatureSpellListState>,
+) -> Option<u32> {
     if creature.is_player() || creature.has_character_owner() {
         return None;
     }
-    let list = ctx
-        .db
-        .game_creature_spell_list()
-        .creature_entry()
-        .find(creature.entry)?;
-    (!has_flat_cast(ctx, creature.entry)).then_some(list.list_id)
+    let list = match state {
+        Some(state) => state.list_id,
+        None => {
+            ctx.db
+                .game_creature_spell_list()
+                .creature_entry()
+                .find(creature.entry)?
+                .list_id
+        }
+    };
+    (list != 0 && !has_flat_cast(ctx, creature.entry)).then_some(list)
+}
+
+fn list_exists(ctx: &ReducerContext, list_id: u32) -> bool {
+    list_id == 0
+        || ctx
+            .db
+            .game_creature_spell_list_slot()
+            .by_list()
+            .filter(&list_id)
+            .next()
+            .is_some()
+}
+
+pub(crate) fn validate_choices(ctx: &ReducerContext, choices: &[u32]) -> Result<(), String> {
+    // Each weighted choice occupies a contiguous range of percentiles.
+    for range in choices.chunk_by(|a, b| a == b) {
+        let id = range[0];
+        if !list_exists(ctx, id) {
+            return Err(format!(
+                "missing creature spell list {id}, import casts before creature-ai"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// CreatureAI::SetSpellsList replaces every slot even for the same list. The current
+/// cast and the movement and melee switches belong to the creature and survive the change.
+pub(crate) fn set_list(ctx: &ReducerContext, creature_guid: u64, list_id: u32) -> bool {
+    let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
+        return false;
+    };
+    if creature.is_player()
+        || creature.dead
+        || creature.has_character_owner()
+        || !list_exists(ctx, list_id)
+    {
+        return false;
+    }
+    let states = ctx.db.game_creature_spell_list_state();
+    if let Some(mut state) = states.creature_guid().find(creature_guid) {
+        state.list_id = list_id;
+        state.next_pass_ms = 0;
+        state.slot_ready_ms.clear();
+        states.creature_guid().update(state);
+    } else {
+        states.insert(CreatureSpellListState {
+            creature_guid,
+            list_id,
+            next_pass_ms: 0,
+            slot_ready_ms: Vec::new(),
+            holds_position: false,
+            victim_unreachable_ms: 0,
+            cast_spell_id: 0,
+            cast_ends_ms: 0,
+        });
+    }
+    true
 }
 
 fn has_flat_cast(ctx: &ReducerContext, entry: u32) -> bool {

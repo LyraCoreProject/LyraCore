@@ -582,6 +582,7 @@ impl Compiling<'_> {
                 1 => format!("creature-control:phase-inc:{a}"),
                 _ => format!("creature-control:phase-inc:-{a}"),
             }),
+            55 => source.creature_spells(c),
             59 if a <= 2 => Ok(format!(
                 "creature-control:react-state:{}",
                 ["passive", "defensive", "aggressive"][a as usize]
@@ -781,6 +782,37 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn both_compilers_keep_spell_list_weights_and_clear_on_a_miss() {
+        let mut source = source();
+        source.spell_lists.extend([11, 22]);
+        let mut command = step(55, [11, 0, 22, 0]);
+        command.ints = [20, 10, 40, 0];
+        let compile = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        let encoded = compile(&command).unwrap();
+        let expected = [vec![11; 20], vec![0; 10], vec![22; 40], vec![0; 30]].concat();
+        assert_eq!(encoded, format!("spell-list:{}", joined(&expected)));
+        assert_eq!(
+            compiled(&source, std::slice::from_ref(&command)).unwrap(),
+            [format!("source>optional-selected,{encoded}")]
+        );
+        command.target = 1;
+        assert_eq!(compile(&command).unwrap(), encoded);
+        command.flags = SWAP_INITIAL;
+        assert!(compile(&command).is_err());
+        command.flags = 0;
+        for weights in [[-1, 0, 40, 0], [0, 0, 40, 0], [61, 0, 40, 0]] {
+            command.ints = weights;
+            assert!(compile(&command).is_err());
+        }
+        command.ints = [20, 0, 40, 0];
+        command.longs[0] = 99;
+        assert!(compile(&command).is_err());
+        assert!(compiled(&source, &[command]).is_err());
     }
 
     #[test]

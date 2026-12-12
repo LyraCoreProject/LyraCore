@@ -5,8 +5,8 @@ use super::eventai::RelayFlagOperation;
 use super::eventai::{CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride};
 use crate::items::invtype;
 use crate::{
-    game_creature_ai_state, game_creature_template, game_encounter_equip, game_item_template,
-    game_world_entity,
+    game_creature_ai_state, game_creature_spell_list, game_creature_template, game_encounter_equip,
+    game_item_template, game_world_entity,
 };
 use lyracore_shared::item::item_class;
 
@@ -570,6 +570,15 @@ pub(crate) fn update_entry(
         .find(creature_guid)
         .ok_or_else(|| format!("template subject {creature_guid} disappeared"))?;
     take_template(ctx, &mut entity, &template);
+    // Creature::UpdateEntry installs a nonzero default even during combat.
+    if let Some(list) = ctx
+        .db
+        .game_creature_spell_list()
+        .creature_entry()
+        .find(entry)
+    {
+        super::spell_list::set_list(ctx, creature_guid, list.list_id);
+    }
     let entity = entity.update(ctx);
     wear_default_equipment(ctx, &entity, None);
     crate::creatures::clear_gossip_menu_override(ctx, creature_guid);

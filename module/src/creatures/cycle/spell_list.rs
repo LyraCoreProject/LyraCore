@@ -20,7 +20,7 @@ pub(crate) struct ListCaster {
     /// Routing or feared: vmangos answers `SPELL_FAILED_FLEEING` and the pass changes nothing.
     pub fleeing: bool,
     pub slots: Vec<ListSlot>,
-    /// `None` until the creature's first pass of this Engagement.
+    /// A script can set the list before its first pass, leaving the slot timers empty.
     pub timers: Option<ListTimers>,
 }
 
@@ -123,6 +123,11 @@ pub(super) fn spell_lists<W: SpellListSink>(w: &mut W, scope: &TickScope, now_ms
             .timers
             .clone()
             .unwrap_or_else(|| armed(w, &caster.slots, now_ms));
+        if timers.ready_ms.len() != caster.slots.len() {
+            let fresh = armed(w, &caster.slots, now_ms);
+            timers.next_pass_ms = fresh.next_pass_ms;
+            timers.ready_ms = fresh.ready_ms;
+        }
         let pass_ms = pass_time(timers.next_pass_ms, now_ms);
         timers.next_pass_ms = pass_ms + PASS_INTERVAL_MS;
         if !caster.fleeing {
@@ -639,6 +644,23 @@ mod tests {
         assert!(fight.casts.is_empty(), "3,600 ms is before 5,000 - 1,200");
 
         fight.pass(T0 + 4_800);
+        assert_eq!(fight.cast_spells(), [133]);
+    }
+
+    #[test]
+    fn setting_the_same_list_restarts_slot_delays_and_keeps_the_current_cast() {
+        let mut fight = Fight::of(vec![slot(133)]);
+        fight.cast_ms.insert(133, 2000);
+        fight.pass(T0);
+        let mut reset = fight.timers();
+        reset.ready_ms.clear();
+        reset.next_pass_ms = 0;
+        fight.timers.borrow_mut().insert(CREATURE, reset);
+        fight.casters[0].slots[0].initial_ms = (3000, 3000);
+        fight.pass(T0 + 500);
+        assert_eq!(fight.timers().ready_ms, [T0 + 2300]);
+        assert_eq!(fight.timers().cast_spell_id, 133);
+        assert_eq!(fight.timers().cast_ends_ms, T0 + 2000);
         assert_eq!(fight.cast_spells(), [133]);
     }
 

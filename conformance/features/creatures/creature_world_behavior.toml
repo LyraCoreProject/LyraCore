@@ -114,12 +114,6 @@ symbol = "check_spell_ready"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Spell::CheckCast tests IsSpellReady only under m_caster->IsPlayer(), and Spell::CheckPetCast tests it for a pet; module/src/spell/cast/resolve.rs check_spell_ready runs for every caster and paced_by_spell_list exempts a Spell List cast alone."
 
 [[known_gaps]]
-description = "Script command 55 (SCRIPT_COMMAND_CREATURE_SPELLS) is not translated, so no EventAI rule or Relay sets or clears a creature's Spell List: 14 creature_ai_scripts, 2 generic_scripts and 2 quest_start_scripts rows at the pin. A creature keeps its template's list for its whole life, and the 23 lists (49 slots) that no template names are not imported."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_command"
-evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 rows with command 55; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Map::ScriptCommand_CreatureSpells and CreatureAI::SetSpellsList."
-
-[[known_gaps]]
 description = "creatures.spell-slot-target full-world 0: a Spell List slot aimed at a creature by entry or database guid, an instance-data creature, a scripted map event object or the nearest Character (target types 10 to 12, 22 to 28) picks no target and never casts. No slot uses these types at the pin."
 path = "module/src/creatures/cycle/spell_list.rs"
 symbol = "slot_target"
@@ -714,12 +708,6 @@ symbol = "plan"
 evidence = "Bucket 1, quest_end_scripts the importer refuses: quest_end_scripts 970 command 0, refused command:0:source-kind. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 3669 Lord Cobrahn: missing movement or combat controls; Refused translation: `eventai.command:55:parameters`. Bucket 1: EventAI rule LyraCore refuses. Instance population 43, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 1 command 42, rule 366903, refused eventai.command:55:parameters; generic_scripts 1 command 43, rule 366903, refused eventai.command:55:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 3671 Lady Anacondra: missing flee or help, phase or HP rules; Refused translation: `eventai.encounter-state:3671:0:4`. Bucket 2: C++ names the entry. Instance population 43, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -814,12 +802,6 @@ description = "Creature 4048 Falfindel Waywarder: missing speech; No vmangos Eve
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, quest_end_scripts the importer refuses: quest_end_scripts 1059 command 0, refused command:20:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 4052 Cenarion Druid: missing movement or combat controls; Refused translation: `eventai.command:55:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 1 command 42, rule 405201, refused eventai.command:55:parameters; generic_scripts 1 command 43, rule 405201, refused eventai.command:55:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 4059 Forest Spirit: missing movement or combat controls; Refused translation: `eventai.command:20:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
@@ -1294,12 +1276,6 @@ description = "Creature 5897 Corrupt Water Spirit: missing despawn or emote; No 
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 5897 command 48, refused command:48:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 5916 Sentinel Amarassan: missing movement or combat controls; Refused translation: `eventai.command:55:parameters`. Bucket 1: EventAI rule LyraCore refuses. Outside current starter and Deadmines checks."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: generic_scripts 1 command 42, rule 591603, refused eventai.command:55:parameters; generic_scripts 1 command 43, rule 591603, refused eventai.command:55:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 6066 Earthgrab Totem: missing casts, despawn or emote, movement or combat controls; vmangos C++ AI `TotemAI`. Bucket 2: C++ ai_name. Outside current starter and Deadmines checks."
@@ -3558,12 +3534,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2143 `spirit_of_naxxramas_ai` (GetAI_mob_spiritOfNaxxramas). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 16165 Necro Knight: missing casts; Refused translation: `eventai.command:55:parameters`. Bucket 2: C++ names the entry. Instance population 533, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:127 `NPC_NecroKnight`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 16168 Stoneskin Gargoyle: missing casts, phase or HP rules; vmangos C++ AI `naxxramas_gargoyle_ai`. Bucket 2: C++ script_name. Instance population 533, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -3652,12 +3622,6 @@ description = "Creature 16449 Spirit of Naxxramas: missing casts; vmangos C++ AI
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/instance_naxxramas.cpp:2143 `spirit_of_naxxramas_ai` (GetAI_mob_spiritOfNaxxramas). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 16452 Necro Knight Guardian: missing casts; Refused translation: `eventai.command:55:parameters`. Bucket 2: C++ names the entry. Instance population 533, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/naxxramas.h:109 `NPC_NecroKnightGuardian`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 16453 Necro Stalker: missing casts; Refused translation: `eventai.command-condition:500`. Bucket 1: EventAI rule LyraCore refuses. Instance population 533, encounter support unverified."
@@ -3758,6 +3722,21 @@ rung = "unit"
 path = "module/src/creatures/tick/lifecycle.rs"
 function = "corpse_lifetime_follows_creature_rank"
 rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "a_script_only_list_loads_slots_without_a_template_link"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/cycle/spell_list.rs"
+function = "setting_the_same_list_restarts_slot_delays_and_keeps_the_current_cast"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/creature_spell_list.rs"
+function = "an_aggro_script_replaces_or_clears_the_template_list_until_combat_stops"
+rung = "durable_module"
 
 [[tests]]
 path = "importer/src/world_import_creatures.rs"

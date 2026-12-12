@@ -43,6 +43,9 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_spell_list_weights_and_clear_on_a_miss", rung = "unit" },
+    { path = "module/src/creatures/eventai/relay.rs", function = "a_spell_list_step_needs_one_choice_per_percentile_including_clears", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "a_spell_list_action_changes_only_the_acting_creature", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "phase_denial_pauses_an_authored_timer", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "an_excluded_phase_allows_the_last_update_to_expire_a_repeat_timer", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_tracer.rs", function = "a_spell_hit_cooldown_pauses_on_cycles_without_a_hit", rung = "unit" },
@@ -357,10 +360,10 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 55 (SCRIPT_COMMAND_CREATURE_SPELLS) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 18 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "EventAI command 55 cannot switch a different creature's Spell List through a source swap. The delayed compiler accepts the command for a creature source, but generic scripts 9232 and 1450903 and quest start 5713 still contain other unsupported commands."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "compile_command"
+evidence = "World Source 46417908, patch 10. Of 14 creature_ai_scripts rows for command 55, 184204 swaps the final parties and 397606 swaps the initial parties. The other four rows occur in generic_scripts 9232 (command 37), 1450903 (52) and quest_start_scripts 5713 (61). See vmangos d9173eca Map::ScriptCommand_CreatureSpells and Map::FindScriptFinalTargets."
 
 [[known_gaps]]
 description = "Script command 60 (SCRIPT_COMMAND_START_WAYPOINTS) is refused by both the EventAI and delayed script compilers."

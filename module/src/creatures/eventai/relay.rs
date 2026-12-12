@@ -406,6 +406,7 @@ pub enum RelayInstruction {
     SkipUnless(RelayCondition),
     /// A cast that skips the checks vmangos `Creature::TryToCast` makes without `CF_FORCE_CAST`.
     ForcedCastWithOptions(super::CastInstruction),
+    SetSpellList(Vec<u32>),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -662,6 +663,9 @@ fn validate_definition_dependencies(
     for definition in definitions {
         for step in &definition.steps {
             match &step.instruction {
+                RelayInstruction::SetSpellList(choices) => {
+                    crate::creatures::spell_list::validate_choices(ctx, choices)?;
+                }
                 RelayInstruction::Talk(talk)
                 | RelayInstruction::TalkAs(RelayTalkOverride { talk, .. }) => {
                     for broadcast_id in &talk.broadcast_ids {
@@ -1182,6 +1186,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
     }
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
+        ["spell-list", ids] => Ok(RelayInstruction::SetSpellList(
+            super::loader::parse_spell_lists(ids)?,
+        )),
         ["creature-control", rest @ ..] => Ok(RelayInstruction::CreatureControl(
             super::relay_control::RelayCreatureControl::parse(rest)?,
         )),
@@ -1947,6 +1954,13 @@ fn apply_leaf_for_pair(
         )
         .map(|_| ()),
         RelayInstruction::Summon(summon) => summon_creature(ctx, run, guid, target_guid, summon),
+        RelayInstruction::SetSpellList(choices) => {
+            live_unit_in_run(ctx, run, guid)?;
+            let list = choose(choices, &mut run.saved_random_state);
+            crate::creatures::spell_list::set_list(ctx, guid, list)
+                .then_some(())
+                .ok_or_else(|| format!("cannot set spell list {list} for creature {guid}"))
+        }
         RelayInstruction::CreatureControl(control) => {
             let source = live_unit_in_run(ctx, run, guid)?;
             if source.is_player() {
@@ -3038,6 +3052,17 @@ mod tests {
             Ok(RelayInstruction::CastWithOptions(_))
         ));
         assert!(parse_instruction("cast-options:42:1:1:0:0").is_err());
+    }
+
+    #[test]
+    fn a_spell_list_step_needs_one_choice_per_percentile_including_clears() {
+        let ids = ["0"; 100].join(".");
+        assert_eq!(
+            parse_instruction(&format!("spell-list:{ids}")).unwrap(),
+            RelayInstruction::SetSpellList(vec![0; 100])
+        );
+        assert!(parse_instruction("spell-list:23").is_err());
+        assert!(parse_instruction(&format!("spell-list:{ids}.23")).is_err());
     }
 
     #[test]
