@@ -654,12 +654,16 @@ impl Stage {
             "SELECT id FROM game_mail WHERE recipient_guid = {to} AND item_entry = {GIFT}"
         ))[0]["id"]
             .clone();
+        self.shard.assert_sql(&format!(
+            "UPDATE game_mail SET deliver_micros = 0 WHERE id = {mail}"
+        ));
         self.shard
             .assert_call("realm_mail_take_item", &[&actor(to), &mail]);
         let row = self.shard.query_rows(&format!(
             "SELECT guid, slot FROM game_item_instance WHERE owner_guid = {to} AND entry = {GIFT}"
         ))[0]
             .clone();
+        assert_eq!(row["guid"], gift.to_string());
         (row["guid"].parse().unwrap(), row["slot"].parse().unwrap())
     }
 }

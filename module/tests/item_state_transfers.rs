@@ -347,6 +347,9 @@ fn a_mailed_picked_lockbox_arrives_unlocked() {
         "the sender's Item is gone, and its flags with it"
     );
 
+    f.shard.assert_sql(&format!(
+        "UPDATE game_mail SET deliver_micros = 0 WHERE id = {mail}"
+    ));
     f.shard.assert_call(
         "realm_mail_take_item",
         &[
@@ -396,6 +399,9 @@ fn a_transfer_keeps_a_gift_in_the_inbox_wrapped() {
         "SELECT id FROM game_mail WHERE item_entry = {FIXTURE_BLADE}"
     ))[0]["id"]
         .clone();
+    source.shard.assert_sql(&format!(
+        "UPDATE game_mail SET deliver_micros = 0 WHERE id = {sent}"
+    ));
     source
         .shard
         .assert_call("realm_mail_mark_read", &[&actor(&source.other), &sent]);
@@ -443,6 +449,10 @@ fn a_transfer_keeps_a_gift_in_the_inbox_wrapped() {
     ));
     assert_eq!(arrived.len(), 1, "{arrived:?}");
     assert_ne!(arrived[0]["id"], sent);
+    let guids = destination.query_rows("SELECT mail_id, item_guid FROM game_mail_item_guid");
+    assert_eq!(guids.len(), 1);
+    assert_eq!(guids[0]["mail_id"], arrived[0]["id"]);
+    assert_eq!(guids[0]["item_guid"], item);
     let limits = destination.query_rows("SELECT mail_id, expires FROM game_mail_read_deadline");
     assert_eq!(limits.len(), 1);
     assert_eq!(limits[0]["mail_id"], arrived[0]["id"]);

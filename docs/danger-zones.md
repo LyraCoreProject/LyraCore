@@ -1281,6 +1281,13 @@ no lock type.
 `game_item_dynflags` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`. An older destination refuses a
 blob that names it, so update every World Shard before moving active World Sessions.
 
+### Mail attachment GUIDs
+
+Update all Shards of a split Realm together. Older Shards cannot decode the new
+`IdentifiedParcel` variant of Peer Call kind 12 or import a Character carrying
+`game_mail_item_guid` rows. Existing parcels and retry rows remain readable. Attachments
+sent before the update have no recorded GUID and keep their previous collection behavior.
+
 ### Mail and Listing dynflags migration
 
 `game_mail_dynflags` and `game_auction_dynflags` are new tables, so World Sessions stay connected.

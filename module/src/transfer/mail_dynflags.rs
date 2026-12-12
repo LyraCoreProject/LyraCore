@@ -3,9 +3,12 @@ use std::collections::BTreeMap;
 use spacetimedb::ReducerContext;
 
 use super::transport::{decode_rows, encode_rows, TableRows};
-use crate::mail::{game_mail_dynflags, Mail, MailDynFlags};
+use crate::mail::{
+    attach_guid, game_mail_dynflags, game_mail_item_guid, Mail, MailDynFlags, MailItemGuid,
+};
 use crate::mail_timer::{game_mail_read_deadline, MailReadDeadline};
 
+const GUIDS: &str = "game_mail_item_guid";
 const DEADLINES: &str = "game_mail_read_deadline";
 const TABLE: &str = "game_mail_dynflags";
 
@@ -17,6 +20,16 @@ pub(super) fn export(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Resu
     let mut outcome = Ok(());
     let letters = decode_rows::<Mail>(&mail.rows, &mut outcome);
     outcome?;
+    let guids: Vec<_> = letters
+        .iter()
+        .filter_map(|mail| ctx.db.game_mail_item_guid().mail_id().find(mail.id))
+        .collect();
+    if !guids.is_empty() {
+        payload.push(TableRows {
+            table: GUIDS.into(),
+            rows: encode_rows(guids)?,
+        });
+    }
     let deadlines: Vec<_> = letters
         .iter()
         .filter_map(|mail| ctx.db.game_mail_read_deadline().mail_id().find(mail.id))
@@ -49,9 +62,10 @@ pub(super) fn import(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Resu
             .map(|index| payload.remove(index).rows)
             .unwrap_or_default()
     };
+    let ids = take(GUIDS);
     let flags = take(TABLE);
     let limits = take(DEADLINES);
-    if flags.is_empty() && limits.is_empty() {
+    if ids.is_empty() && flags.is_empty() && limits.is_empty() {
         return Ok(());
     }
     let mail = payload
@@ -59,6 +73,10 @@ pub(super) fn import(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Resu
         .find(|entry| entry.table == "game_mail")
         .ok_or("Transfer carries Mail state without Mail")?;
     let mut outcome = Ok(());
+    let mut guids: BTreeMap<_, _> = decode_rows::<MailItemGuid>(&ids, &mut outcome)
+        .into_iter()
+        .map(|row| (row.mail_id, row.item_guid))
+        .collect();
     let mut dynflags: BTreeMap<u64, _> = decode_rows::<MailDynFlags>(&flags, &mut outcome)
         .into_iter()
         .map(|row| (row.mail_id, row.dynflags))
@@ -71,9 +89,11 @@ pub(super) fn import(ctx: &ReducerContext, payload: &mut Vec<TableRows>) -> Resu
     outcome?;
     mail.rows.clear();
     for letter in letters {
+        let item_guid = guids.remove(&letter.id).unwrap_or_default();
         let attached = dynflags.remove(&letter.id);
         let deadline = deadlines.remove(&letter.id);
         let received = crate::mail::receive_letter(ctx, letter, attached);
+        attach_guid(ctx, received.id, item_guid)?;
         if let Some(expires) = deadline {
             crate::mail_timer::set_deadline(ctx, &received, expires);
         }

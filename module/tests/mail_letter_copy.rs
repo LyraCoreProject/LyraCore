@@ -281,6 +281,9 @@ fn a_mailed_plain_letter_keeps_its_text_until_it_is_destroyed() {
         ))[0]["item_text_id"],
         mail_id.to_string()
     );
+    shard.assert_sql(&format!(
+        "UPDATE game_mail SET deliver_micros = 0 WHERE id = {to_partner}"
+    ));
     shard.assert_call(
         "realm_mail_take_item",
         &[&actor(partner), &to_partner.to_string()],
@@ -288,6 +291,7 @@ fn a_mailed_plain_letter_keeps_its_text_until_it_is_destroyed() {
     let held = shard.query_rows(&format!(
         "SELECT guid, item_text_id FROM game_item_instance WHERE owner_guid = {partner} AND entry = 8383"
     ));
+    assert_eq!(held[0]["guid"], letter);
     assert_eq!(held[0]["item_text_id"], mail_id.to_string());
     let text = shard.query_rows(&text_query);
     assert_eq!(
@@ -393,6 +397,13 @@ fn a_transfer_keeps_the_text_of_the_letters_it_carries() {
     let arrived = destination.query_rows(&format!(
         "SELECT item_text_id FROM game_mail WHERE recipient_guid = {partner}"
     ));
+    assert_eq!(
+        destination.query_rows("SELECT item_guid FROM game_mail_item_guid")[0]["item_guid"],
+        letter
+    );
+    assert!(source
+        .query_rows("SELECT item_guid FROM game_mail_item_guid")
+        .is_empty());
     let text_id = &arrived[0]["item_text_id"];
     assert_ne!(text_id, &mail_id.to_string());
     let text = destination.query_rows(&format!(

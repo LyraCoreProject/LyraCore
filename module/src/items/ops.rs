@@ -323,6 +323,7 @@ pub(crate) fn store_snapshot(
     ctx: &ReducerContext,
     player_guid: u64,
     tmpl: &ItemTemplate,
+    item_guid: u64,
     snapshot: &ItemSnapshot,
 ) -> Result<(), StoreRefusal> {
     let store_refusal = |refusal: ActionRefusal| match refusal.kind {
@@ -331,9 +332,9 @@ pub(crate) fn store_snapshot(
     };
     let mut plan = super::exchange::ItemStoragePlan::read(ctx, player_guid);
     // Flags are keyed by Item GUID, so a flagged Item needs its GUID before the plan commits.
-    let guid = match snapshot.dynflags {
-        Some(_) => next_item_guid(ctx)?,
-        None => 0,
+    let guid = match (item_guid, snapshot.dynflags) {
+        (0, Some(_)) => next_item_guid(ctx)?,
+        _ => item_guid,
     };
     let item = ItemInstance {
         guid,

@@ -105,8 +105,18 @@ impl Mailroom {
         body: &str,
         enclosure: &Enclosure,
     ) -> Result<Vec<u16>, String> {
+        self.try_send_to("Other", subject, body, enclosure)
+    }
+
+    fn try_send_to(
+        &mut self,
+        receiver: &str,
+        subject: &str,
+        body: &str,
+        enclosure: &Enclosure,
+    ) -> Result<Vec<u16>, String> {
         let mut request = self.mailbox.to_le_bytes().to_vec();
-        for text in ["Other", subject, body] {
+        for text in [receiver, subject, body] {
             request.extend(text.as_bytes());
             request.push(0);
         }
@@ -147,6 +157,49 @@ impl Mailroom {
             "money",
         )
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn mail_checks_the_mailbox_before_the_recipient_and_drops_an_empty_name() {
+    let mut room = mailroom("mail-send-validation");
+    let plain = Enclosure {
+        item_guid: 0,
+        money: 0,
+        cod: 50,
+    };
+    let mailbox = room.mailbox;
+    room.mailbox = 0;
+    let error = room.try_send_to("", "Test", "", &plain).unwrap_err();
+    let replies: Vec<(u16, Vec<u8>)> =
+        serde_json::from_str(error.strip_prefix("native_reply:").unwrap()).unwrap();
+    // Mail ID zero, MAIL_SEND and MAIL_ERR_INTERNAL_ERROR, as little-endian words.
+    assert_eq!(
+        replies,
+        [(SEND_MAIL_RESULT, vec![0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0])]
+    );
+    room.mailbox = mailbox;
+    assert_eq!(
+        room.try_send_to("", "Test", "", &plain),
+        Err("native_reply:[]".into())
+    );
+    for opcode in [0x245, 0x246, 0x248] {
+        let request = [0u8; 12];
+        assert_eq!(
+            room.wire
+                .call("native_world_receive", json!([opcode, request]))
+                .err()
+                .as_deref(),
+            Some("native_reply:[]")
+        );
+    }
+    assert_eq!(room.letters(), 0);
+    assert_eq!(room.money(), SENDER_MONEY);
+    room.send("No item", "", &plain);
+    let letter = room.letter("No item");
+    assert_eq!(letter["cod"], "0");
+    assert_eq!(letter["deliver_micros"], "0");
+    assert_eq!(room.money(), SENDER_MONEY - POSTAGE);
 }
 
 #[test]

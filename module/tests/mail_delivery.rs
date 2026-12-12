@@ -81,10 +81,16 @@ fn assert_take_refused(standalone: &Standalone, recipient: &str, mail_id: &str) 
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn only_an_item_sent_or_returned_to_another_account_waits_an_hour() {
+fn valuables_wait_an_hour_on_send_and_only_cross_account_items_wait_on_return() {
     let standalone = tester_with_purse("mail-delivery-send");
     let tester = actor(TESTER);
     let friend = actor(FRIEND);
+    support::refused(
+        &standalone,
+        "realm_mail_send",
+        &[&tester, TESTER, "\"Self\"", "\"\"", "0", "0", "0", "true"],
+        "mail: cannot send to self",
+    );
     let owned = blades(&standalone);
     for _ in 0..3 {
         standalone.assert_call("debug_grant_item", &[TESTER, BLADE, "1"]);
@@ -113,22 +119,36 @@ fn only_an_item_sent_or_returned_to_another_account_waits_an_hour() {
         (from, now_micros(), letter(&standalone, FRIEND, subject))
     };
 
-    let (from, by, waits) = send("delivery: item", "0", &swords[0], "false");
-    assert!(
-        (from + HOUR_MICROS..=by + HOUR_MICROS).contains(&deliver_micros(&waits)),
-        "an item to another Account waits an hour (mangoszero MailHandler.cpp:306-318): {waits:?}"
-    );
+    let delayed = |subject: &str, money: &str, item: &str, same_account: &str| {
+        let (from, by, row) = send(subject, money, item, same_account);
+        assert!(
+            (from + HOUR_MICROS..=by + HOUR_MICROS).contains(&deliver_micros(&row)),
+            "{subject}: {row:?}"
+        );
+        row
+    };
+    let waits = delayed("delivery: item", "0", &swords[0], "false");
     assert_take_refused(&standalone, &friend, &waits["id"]);
-    let (_, _, alt) = send("delivery: alt", "0", &swords[1], "true");
-    assert_eq!(deliver_micros(&alt), 0, "an item to an alt arrives at once");
-    let (_, _, copper) = send("delivery: copper", "100", "0", "false");
-    assert_eq!(
-        deliver_micros(&copper),
-        0,
-        "copper to another Account arrives at once"
+    let alt = delayed("delivery: alt", "0", &swords[1], "true");
+    assert_take_refused(&standalone, &friend, &alt["id"]);
+    let copper = delayed("delivery: copper", "100", "0", "false");
+    support::refused(
+        &standalone,
+        "realm_mail_take_money",
+        &[&friend, &copper["id"]],
+        NOT_YOUR_MAIL,
     );
-    let (_, _, kept) = send("delivery: kept", "0", &swords[2], "true");
+    delayed("delivery: alt copper", "100", "0", "true");
+    let kept = delayed("delivery: kept", "0", &swords[2], "true");
+    let (_, _, text) = send("delivery: text", "0", "0", "false");
+    assert_eq!(deliver_micros(&text), 0);
 
+    for row in [&alt, &kept] {
+        standalone.assert_sql(&format!(
+            "UPDATE game_mail SET deliver_micros = 0 WHERE id = {}",
+            row["id"]
+        ));
+    }
     let from = now_micros();
     standalone.assert_call("realm_mail_return", &[&friend, &alt["id"], "false"]);
     let by = now_micros();
@@ -148,6 +168,37 @@ fn only_an_item_sent_or_returned_to_another_account_waits_an_hour() {
         "an item returned to an alt arrives at once: {back:?}"
     );
     standalone.assert_call("realm_mail_take_item", &[&tester, &back["id"]]);
+    assert!(blades(&standalone).contains(&swords[2]));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn taking_money_respects_the_cap_and_an_empty_letter_succeeds() {
+    let shard = tester_with_purse("mail-money-cap");
+    shard.assert_call(
+        "debug_seed_mail",
+        &[TESTER, FRIEND, "\"Copper\"", "\"\"", "1"],
+    );
+    let row = letter(&shard, TESTER, "Copper");
+    let tester = actor(TESTER);
+    let args = [tester.as_str(), row["id"].as_str()];
+    shard.assert_call("debug_set_money", &[TESTER, "2147483646"]);
+    support::refused(
+        &shard,
+        "realm_mail_take_money",
+        &args,
+        "mail: money cap exceeded",
+    );
+    assert_eq!(letter(&shard, TESTER, "Copper")["money"], "1");
+    shard.assert_call("debug_set_money", &[TESTER, "2147483645"]);
+    for _ in 0..2 {
+        shard.assert_call("realm_mail_take_money", &args);
+        assert_eq!(letter(&shard, TESTER, "Copper")["money"], "0");
+        assert_eq!(
+            shard.query_rows("SELECT money FROM game_world_entity WHERE guid = 1")[0]["money"],
+            "2147483646"
+        );
+    }
 }
 
 #[test]
