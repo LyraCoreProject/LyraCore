@@ -1235,21 +1235,14 @@ fn push_spell_effect_rows(
             wrapper_to_rank.entry(spell_id).or_insert(trigger_spell);
         }
         let effect_mechanic = s.effect_mechanic[i] as u8;
-        // Trainers identify profession ranks from the taught spell's second effect.
-        let skill_effect =
-            kind == E_SCRIPTED && effect_id == lyracore_shared::trainer::SPELL_EFFECT_SKILL;
         let p0 = if kind == lyracore_shared::spell::taxonomy::A_MOD_DETECT_RANGE {
             s.max_target_level.min(i32::MAX as u32) as i32
-        } else if skill_effect {
-            s.effect_misc_value[i] as i32
         } else {
             p0
         };
         let mut modifier_mask_high = 0;
         let p1 = if kind == E_SUMMON_TOTEM {
             effect_id - 87
-        } else if skill_effect {
-            effect_id
         } else if matches!(kind, A_FLAG | A_CONTROL)
             || (kind == A_MOD_SPEED && s.effect_aura[i] == AuraMod::ModDecreaseSpeed as u32)
         {
@@ -2588,8 +2581,14 @@ pub(crate) mod tests {
     fn a_profession_spell_retains_its_skill_effect_and_line() {
         let effect = temporary_enchantment_effect("UPDATE spell_template SET effect1=0, effect2=118, effectApplyAuraName2=0, effectMiscValue2=186 WHERE build=5875");
         assert_eq!(
-            (effect.effect_index, effect.kind, effect.p0, effect.p1),
-            (1, E_SCRIPTED, 186, 118)
+            (
+                effect.effect_index,
+                effect.kind,
+                effect.p0_kind,
+                effect.p0,
+                effect.p1
+            ),
+            (1, E_SKILL, P_SKILL_LINE, 186, 0)
         );
     }
 

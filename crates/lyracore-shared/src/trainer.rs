@@ -203,7 +203,7 @@ pub fn is_combat_skill_line(line: u32) -> bool {
     COMBAT_SKILL_LINES.contains(&line)
 }
 
-/// Source SPELL_EFFECT_SKILL. Scripted effects retain this in p1 and the skill line in p0.
+/// Before E_SKILL, imports tagged scripted effects with this source ID in p1. Both formats use p0 for the skill line.
 pub const SPELL_EFFECT_SKILL: i32 = 118;
 
 pub const MAX_PRIMARY_PROFESSIONS: u32 = 2;
