@@ -545,6 +545,7 @@ const GAME_GAMEOBJECT_TEMPLATE: &[Column] = &[
     Column { name: "size", ty: FieldType::F32, has_default: true },
     Column { name: "money_min", ty: FieldType::U32, has_default: true },
     Column { name: "money_max", ty: FieldType::U32, has_default: true },
+    Column { name: "flags", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_GAMEOBJECT_TRAP: &[Column] = &[

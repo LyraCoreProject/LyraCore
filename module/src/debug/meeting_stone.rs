@@ -44,6 +44,7 @@ pub fn debug_stage_meeting_stone(
         size: 0.0,
         money_min: 0,
         money_max: 0,
+        flags: 0,
     });
     let stones = ctx.db.game_meeting_stone();
     stones.entry().delete(entry);

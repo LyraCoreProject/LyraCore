@@ -39,6 +39,7 @@ fn spawn_door(ctx: &ReducerContext, entry: u32, type_id: u8) {
             size: 0.0,
             money_min: 0,
             money_max: 0,
+            flags: 0,
         },
         MAP,
         [0.0, 0.0, 0.0],

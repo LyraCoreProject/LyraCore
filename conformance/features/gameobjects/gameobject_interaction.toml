@@ -17,7 +17,7 @@ scenarios = [
 ]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [{ path = "crates/lyracore-protocol/src/codec/gameobject.rs", function = "gate_changes_preserve_template_flags_and_send_only_the_activation_fields", rung = "unit" }]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -47,22 +47,10 @@ symbol = "reachable_go"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
 
 [[known_gaps]]
-description = "The gameobject CREATE and update carry GAMEOBJECT_FLAGS only for a transport: the template has no flags column, so a door lacks flag 32 and its use update lacks GAMEOBJECT_FLAGS 33, GAMEOBJECT_DYN_FLAGS 0 and ANIMPROGRESS 100."
-path = "crates/lyracore-protocol/src/codec/gameobject.rs"
-symbol = "build_gameobject_create_object"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
-
-[[known_gaps]]
 description = "The recordings show a seated Character, a goober activation, a quest offer and a spell that despawns a chest. Opening a chest for loot, buttons with linked traps, automatic closing and the silent response to CMSG_GAMEOBJ_CHAIR_USE_OBSOLETE remain unverified."
 path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "wire-harness 46d6173 gameobject_chair, gameobject_goober, gameobject_questgiver and gameobject_chest. See also https://github.com/LyraCoreProject/wire-harness/pull/61"
-
-[[known_gaps]]
-description = "A door use sends LyraCore's whole gameobject value set (entry, scale, display, flags, position, facing and type) in more than one values update, and the first one still carries GAMEOBJECT_STATE 1; vmangos sends one update with GAMEOBJECT_FLAGS 33, GAMEOBJECT_STATE 0, GAMEOBJECT_DYN_FLAGS 0 and GAMEOBJECT_ANIMPROGRESS 100."
-path = "crates/lyracore-protocol/src/codec/gameobject.rs"
-symbol = "build_gameobject_values"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/gameobject_interaction.toml"
 
 [[known_gaps]]
 description = "A Character can pull a lever with display 295 through an obstruction. vmangos requires line of sight to that lever."
@@ -93,12 +81,6 @@ description = "A successful GameObject use leaves Auras that should end on looti
 path = "module/src/gameobject.rs"
 symbol = "request_use_gameobject"
 evidence = "LyraCore 867dc2487 native/loot.rs:362-381 and gameobject.rs:1773-1780 go straight from validation to use. vmangos d9173eca SpellHandler.cpp:255-259 removes Auras with AURA_INTERRUPT_LOOTING_CANCELS before use."
-
-[[known_gaps]]
-description = "An object flagged NO_INTERACT can still be used. vmangos ignores the request."
-path = "module/src/gameobject.rs"
-symbol = "request_use_gameobject"
-evidence = "GameObjectTemplate has no flags column. vmangos d9173eca SpellHandler.cpp:248-250 checks GO_FLAG_NO_INTERACT before use."
 
 [[known_gaps]]
 description = "Using a questgiver GameObject does not open its gossip menu."

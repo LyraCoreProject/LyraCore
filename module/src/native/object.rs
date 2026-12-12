@@ -16,6 +16,7 @@ pub(super) fn view(
     Ok(codec::GameObjectView {
         guid: object.guid,
         template_entry: object.template_entry,
+        flags: template.flags,
         x: object.x,
         y: object.y,
         z: object.z,
@@ -64,9 +65,17 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
         spacetimedb::log::warn!("GameObject {} has no template", object.guid);
         return;
     };
-    let values = codec::build_gameobject_values(&view);
-    let rotation = codec::build_gameobject_rotation_values(&view);
-    for (opcode, body) in [values, rotation] {
+    use lyracore_shared::constants::go_type::{BUTTON, DOOR};
+    let state_only = matches!(view.type_id, DOOR | BUTTON)
+        && old.template_entry == object.template_entry
+        && projected(old).3 == projected(object).3;
+    let values = if state_only {
+        codec::build_door_state_values(&view)
+    } else {
+        codec::build_gameobject_values(&view)
+    };
+    let rotation = (!state_only).then(|| codec::build_gameobject_rotation_values(&view));
+    for (opcode, body) in std::iter::once(values).chain(rotation) {
         super::visibility::broadcast_aoi(
             ctx,
             super::NativeAoi {
