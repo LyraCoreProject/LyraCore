@@ -32,6 +32,7 @@ pub struct MailView {
     pub mail_template_id: u32,
     /// Rounded up to seconds; zero means visible from creation.
     pub deliver_secs: i64,
+    pub read_deadline_secs: Option<i64>,
 }
 
 impl MailView {
@@ -81,12 +82,12 @@ pub fn build_mail_list(mails: &[MailView], now_secs: i64) -> SMSG_MAIL_LIST_RESU
                 money: Gold::new(m.money),
                 cash_on_delivery_amount: m.cod,
                 checked_timestamp: check_mask(m),
-                expiration_time: mail_rules::expiration_days(
-                    m.created_at_secs,
-                    m.deliver_secs,
-                    m.cod,
-                    now_secs,
-                ),
+                expiration_time: {
+                    let expires =
+                        mail_rules::expires_at_secs(m.created_at_secs, m.deliver_secs, m.cod);
+                    let end = m.read_deadline_secs.map_or(expires, |cap| cap.min(expires));
+                    mail_rules::days_until(end, now_secs)
+                },
                 mail_template_id: m.mail_template_id,
             })
             .collect(),

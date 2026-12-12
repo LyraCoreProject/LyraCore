@@ -1013,6 +1013,12 @@ the delivery instant of an undelivered Mail and at the expiry of every other Mai
 returns a Character's Mail that still carries an item, in place, and deletes every other Mail with
 its copper. `game_mail_arrival` is the Mail Arrival event, reaped by the event GC.
 
+`game_mail_read_deadline` holds the expiry limit set when a recipient reads Mail. The earlier
+of the original expiry and three days after reading applies. The deadline follows the Mail on
+Transfer and is removed on return or deletion. Older rows without a deadline retain their
+original expiry until the recipient marks them read. Update all destination World Shards before
+resuming Transfers. Older destinations reject payloads containing a read deadline.
+
 `game_mail_dynflags` holds the `game_item_dynflags` state of an attached Item: a picked lock or a
 gift's contents. The row goes when the Item is taken or the Mail is removed. A Transfer adds it to
 the payload only when a departing Mail has one, and a Mail Parcel carries it in its own variant.

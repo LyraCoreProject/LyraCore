@@ -396,6 +396,24 @@ fn a_transfer_keeps_a_gift_in_the_inbox_wrapped() {
         "SELECT id FROM game_mail WHERE item_entry = {FIXTURE_BLADE}"
     ))[0]["id"]
         .clone();
+    source
+        .shard
+        .assert_call("realm_mail_mark_read", &[&actor(&source.other), &sent]);
+    let deadline = source
+        .shard
+        .query_rows("SELECT expires FROM game_mail_read_deadline");
+    assert_eq!(deadline.len(), 1);
+    let timer = || {
+        source.shard.query_rows(&format!(
+            "SELECT scheduled_id, scheduled_at FROM game_mail_timer WHERE mail_id = {sent}"
+        ))
+    };
+    let armed = timer();
+    assert_eq!(armed.len(), 1);
+    source
+        .shard
+        .assert_call("realm_mail_mark_read", &[&actor(&source.other), &sent]);
+    assert_eq!(timer(), armed, "a repeat read keeps the original timer");
     source.shard.assert_call(
         "begin_transfer",
         &[
@@ -436,6 +454,14 @@ fn a_transfer_keeps_a_gift_in_the_inbox_wrapped() {
     ));
     assert_eq!(arrived.len(), 1, "{arrived:?}");
     assert_ne!(arrived[0]["id"], sent);
+    let limits = destination.query_rows("SELECT mail_id, expires FROM game_mail_read_deadline");
+    assert_eq!(limits.len(), 1);
+    assert_eq!(limits[0]["mail_id"], arrived[0]["id"]);
+    assert_eq!(limits[0]["expires"], deadline[0]["expires"]);
+    assert!(source
+        .shard
+        .query_rows("SELECT mail_id FROM game_mail_read_deadline")
+        .is_empty());
     let flags = destination.query_rows("SELECT mail_id, dynflags FROM game_mail_dynflags");
     assert_eq!(flags.len(), 1, "{flags:?}");
     assert_eq!(flags[0]["mail_id"], arrived[0]["id"]);
