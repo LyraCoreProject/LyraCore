@@ -8,7 +8,7 @@ use super::proc::{DAMAGE_CLASS_MAGIC, DAMAGE_CLASS_MELEE, DAMAGE_CLASS_RANGED};
 use super::tables::SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS;
 use super::{apply_signed_spell_mod, auras_on, can_crit, shed_auras};
 use crate::modifiers::AuraAmount;
-use crate::{game_spell, Aura, Spell, SpellEffect};
+use crate::{game_spell, Aura, Spell, SpellEffect, WorldEntity};
 use lyracore_protocol::codec::PowerCostValues;
 
 // vmangos Player::ApplySpellMod leaves an instant cast-time modifier off a cast this long or longer.
@@ -162,13 +162,29 @@ fn power_cost(cost: i64, school_pct: i32) -> u32 {
     cost.clamp(0, i64::from(u32::MAX)) as u32
 }
 
-/// The power `hdr` costs the caster: the school flat cost, the cost modifiers, then the school
-/// multiplier, as vmangos Spell::CalculatePowerCost orders them.
-pub(crate) fn spell_cost(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell) -> u32 {
-    let (school_flat, school_pct) = school_cost_modifiers(ctx, caster_guid, hdr.school_mask);
+const SPELL_ATTR_EX_USE_ALL_MANA: u32 = 0x2;
+const SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL: u32 = 0x0008_0000;
+
+/// vmangos Spell::CalculatePowerCost drains the named pool before consulting any modifiers.
+pub(crate) fn spell_cost(ctx: &ReducerContext, caster: &WorldEntity, hdr: &Spell) -> u32 {
+    if hdr.attributes_ex & SPELL_ATTR_EX_USE_ALL_MANA != 0 {
+        return if hdr.power_type == lyracore_shared::packing::power_type::HEALTH {
+            caster.health
+        } else {
+            caster.spendable_power(hdr.power_type)
+        };
+    }
+    let (school_flat, school_pct) = school_cost_modifiers(ctx, caster.guid, hdr.school_mask);
     let base = i64::from(hdr.cost) + i64::from(school_flat);
-    let modified = signed_modified_value(ctx, caster_guid, SPELLMOD_OP_COST, hdr, base);
-    power_cost(modified, school_pct)
+    let modified = signed_modified_value(ctx, caster.guid, SPELLMOD_OP_COST, hdr, base);
+    // Truncate the level adjustment before the school multiplier.
+    let scaled = if hdr.attributes & SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL != 0 {
+        let scale = 1.117 * f32::from(hdr.spell_level) / caster.level as f32 - 0.1327;
+        (modified as f32 / scale) as i64
+    } else {
+        modified
+    };
+    power_cost(scaled, school_pct)
 }
 
 /// vmangos Player::ApplySpellMod on a crit `chance` in percent; percent modifiers skip a 0 chance.
@@ -288,7 +304,11 @@ fn used_rows(rows: Vec<Aura>, hdr: &Spell, cast: ModifiedCast, cost_base: i64) -
                             && changes(row, i64::from(hdr.cast_time_ms))
                             && !(instant && row.eff_kind == A_SPELLMOD_FLAT)
                     }
-                    SPELLMOD_OP_COST => cast.pays_cost && changes(row, cost_base),
+                    SPELLMOD_OP_COST => {
+                        cast.pays_cost
+                            && hdr.attributes_ex & SPELL_ATTR_EX_USE_ALL_MANA == 0
+                            && changes(row, cost_base)
+                    }
                     SPELLMOD_OP_CRITICAL_CHANCE => cast.rolls_crit,
                     _ => true,
                 }
@@ -418,6 +438,14 @@ mod tests {
             ..cast()
         };
         assert_eq!(uses(clearcasting(), &spell(10, 0), item_cast), 0);
+    }
+
+    #[test]
+    fn draining_the_whole_pool_preserves_cost_modifier_charges() {
+        let mut drain = spell(10, 0);
+        drain.attributes_ex = SPELL_ATTR_EX_USE_ALL_MANA;
+        let discount = vec![modifier(A_SPELLMOD_FLAT, SPELLMOD_OP_COST, -5, 1)];
+        assert_eq!(uses(discount, &drain, cast()), 0);
     }
 
     #[test]

@@ -1053,6 +1053,46 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/spell_cost_pools.rs"
+function = "a_use_all_mana_spell_with_no_base_cost_drains_current_mana"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
+function = "a_mana_payment_can_leave_the_existing_regeneration_timer_unchanged"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
+function = "a_level_scaled_cost_is_checked_and_paid_at_the_casters_level"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "a_flat_modifier_charges_a_spell_with_zero_base_cost"
+rung = "durable_module"
+
+[[tests]]
+path = "module/src/spell/spell_modifier.rs"
+function = "draining_the_whole_pool_preserves_cost_modifier_charges"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/spell_cost_refund.rs"
+function = "a_missed_energy_strike_gives_back_82_percent_of_its_cost"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_cost_refund.rs"
+function = "a_rage_strike_gives_back_82_percent_of_its_cost_when_dodged_and_none_when_missed"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/queued_strike.rs"
+function = "a_dodged_heroic_strike_gives_back_82_percent_of_its_rage"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/spell_cost_pools.rs"
 function = "a_creature_that_holds_mana_pays_a_mana_cost"
 rung = "durable_module"
 

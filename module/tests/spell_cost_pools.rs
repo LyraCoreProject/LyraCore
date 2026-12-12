@@ -77,6 +77,53 @@ fn a_mana_cost_is_refused_for_a_caster_without_a_mana_pool() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_use_all_mana_spell_with_no_base_cost_drains_current_mana() {
+    let shard = fixture("cost-pool-drain", MANA);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes_ex = 2, cost = 0 WHERE spell_id = {FIREBALL}"
+    ));
+    shard.assert_call("debug_set_power", &["1", "50"]);
+    cast_fireball(&shard);
+    let after = entity(&shard);
+    assert_eq!(number::<u32>(&after, "power"), 0);
+    assert!(number::<u64>(&after, "mana_regen_paused_until_ms") > 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_mana_payment_can_leave_the_existing_regeneration_timer_unchanged() {
+    let shard = fixture("cost-pool-regen", MANA);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes_ex_2 = {} WHERE spell_id = {FIREBALL}",
+        0x0200_0000
+    ));
+    shard.assert_sql(
+        "UPDATE game_world_entity SET power = 50, mana_regen_paused_until_ms = 123 WHERE guid = 1",
+    );
+    cast_fireball(&shard);
+    let after = entity(&shard);
+    assert_eq!(number::<u32>(&after, "power"), 50 - COST);
+    assert_eq!(number::<u64>(&after, "mana_regen_paused_until_ms"), 123);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_level_scaled_cost_is_checked_and_paid_at_the_casters_level() {
+    let shard = fixture("cost-pool-level", MANA);
+    let level = number::<u32>(&entity(&shard), "level");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes = {}, spell_level = {} WHERE spell_id = {FIREBALL}",
+        0x0008_0000,
+        level * 2
+    ));
+    // vmangos truncates 10 / (1.117 * 2 - 0.1327) to 4.
+    shard.assert_call("debug_set_power", &["1", "4"]);
+    cast_fireball(&shard);
+    assert_eq!(number::<u32>(&entity(&shard), "power"), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_health_cost_is_paid_from_health() {
     let shard = fixture("cost-pool-health", HEALTH);
     shard.assert_call("debug_set_health", &["1", "50"]);
