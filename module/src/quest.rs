@@ -676,13 +676,14 @@ pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bo
     if !holds_required_money(ctx, cq) {
         return false;
     }
-    let requires_event_credit = ctx
-        .db
-        .game_quest_event_requirement()
-        .by_quest()
-        .filter(&cq.quest_entry)
-        .next()
-        .is_some();
+    let requires_event_credit = crate::areatrigger::requires_trigger_event(cq.quest_entry)
+        || ctx
+            .db
+            .game_quest_event_requirement()
+            .by_quest()
+            .filter(&cq.quest_entry)
+            .next()
+            .is_some();
     let has_event_credit = ctx
         .db
         .game_character_quest_event_credit()

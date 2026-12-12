@@ -380,6 +380,37 @@ fn dead_character_portal(
     None
 }
 
+// These named scripts complete event-only quests before looking for nearby NPCs.
+// Neither quest has an areatrigger_involvedrelation row.
+const EVENT_TRIGGERS: [(u32, u32); 2] = [
+    (171, 273),   // at_huldar_miran
+    (1667, 1265), // at_sentry_point
+];
+
+pub(crate) fn requires_trigger_event(quest: u32) -> bool {
+    EVENT_TRIGGERS.iter().any(|&(_, entry)| entry == quest)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum TriggerCredit {
+    Event(u32),
+    Kill(u32),
+}
+
+fn scripted_credit(
+    trigger: u32,
+    dead: bool,
+    is_game_master: impl FnOnce() -> bool,
+    incomplete: impl FnOnce(u32) -> bool,
+) -> Option<TriggerCredit> {
+    // at_ravenholdt checks only the quest status, even for ghosts and GMs.
+    if trigger == 3066 {
+        return incomplete(6681).then_some(TriggerCredit::Kill(13936));
+    }
+    let &(_, quest) = EVENT_TRIGGERS.iter().find(|&&(id, _)| id == trigger)?;
+    (!dead && !is_game_master() && incomplete(quest)).then_some(TriggerCredit::Event(quest))
+}
+
 // A trigger may grant exploration credit and teleport; both effects are independent.
 pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, trigger_id: u32) {
     if crate::taxi::is_in_flight(ctx, player_guid) {
@@ -399,6 +430,19 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
         .guid()
         .find(player_guid)
         .is_some_and(|entity| entity.dead);
+    // Map::StartAreaTriggerScript precedes the ordinary exploration objective.
+    match scripted_credit(
+        trigger_id,
+        dead,
+        || crate::auth::is_game_master(ctx, player_guid),
+        |quest| crate::quest::quest_is_incomplete(ctx, player_guid, quest),
+    ) {
+        Some(TriggerCredit::Event(quest)) => crate::quest::event_happened(ctx, player_guid, quest),
+        Some(TriggerCredit::Kill(entry)) => {
+            crate::quest::on_creature_killed(ctx, player_guid, entry)
+        }
+        None => {}
+    }
     // vmangos credits an exploration objective to a living Character only.
     if !dead {
         crate::quest::on_areatrigger_entered(ctx, player_guid, trigger_id);
@@ -479,7 +523,37 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
 
 #[cfg(test)]
 mod tests {
-    use super::{AreaTriggerRoute, AreaTriggerVolume};
+    use super::{
+        requires_trigger_event, scripted_credit, AreaTriggerRoute, AreaTriggerVolume, TriggerCredit,
+    };
+
+    #[test]
+    fn scripted_events_require_the_matching_incomplete_quest_and_a_living_non_gm() {
+        for (trigger, quest) in [(171, 273), (1667, 1265)] {
+            assert!(requires_trigger_event(quest));
+            let eligible = |entry| entry == quest;
+            assert_eq!(
+                scripted_credit(trigger, false, || false, eligible),
+                Some(TriggerCredit::Event(quest))
+            );
+            assert_eq!(scripted_credit(trigger, true, || false, eligible), None);
+            assert_eq!(scripted_credit(trigger, false, || true, eligible), None);
+            assert_eq!(scripted_credit(trigger, false, || false, |_| false), None);
+        }
+        assert_eq!(scripted_credit(172, false, || false, |_| true), None);
+    }
+
+    #[test]
+    fn ravenholdt_only_checks_quest_status_and_grants_kill_credit() {
+        assert!(!requires_trigger_event(6681));
+        for (dead, gm) in [(false, false), (true, false), (false, true)] {
+            assert_eq!(
+                scripted_credit(3066, dead, || gm, |quest| quest == 6681),
+                Some(TriggerCredit::Kill(13936))
+            );
+            assert_eq!(scripted_credit(3066, dead, || gm, |_| false), None);
+        }
+    }
 
     #[test]
     fn areatrigger_sphere_includes_its_three_dimensional_boundary() {
