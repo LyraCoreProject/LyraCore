@@ -3,7 +3,7 @@ use spacetimedb::ReducerContext;
 
 use lyracore_package_delta::packed_race_class_id;
 use lyracore_shared::constants::starter_item;
-use lyracore_shared::item::ItemRefusal;
+use lyracore_shared::item::{is_equipment_slot, ItemRefusal};
 
 use super::{next_item_guid, refuse, select_property};
 use crate::game_character;
@@ -465,11 +465,15 @@ pub(crate) fn destroy_all_copies(ctx: &ReducerContext, owner_guid: u64, item_ent
     }
 }
 
-fn use_spell_for(tmpl: &ItemTemplate) -> Option<u32> {
-    super::equip::spells(tmpl)
-        .into_iter()
-        .find(|(spell, trigger)| *spell != 0 && *trigger == 0)
-        .map(|(spell, _)| spell)
+// HandleUseItemOpcode validates the client's index, then CastItemUseSpell starts
+// with the first on-use spell in template order. Internal callers have no index.
+fn use_spell_for(tmpl: &ItemTemplate, spell_index: Option<u8>) -> Option<u32> {
+    let spells = super::equip::spells(tmpl);
+    let on_use = |(spell, trigger)| (spell != 0 && trigger == 0).then_some(spell);
+    if let Some(index) = spell_index {
+        on_use(*spells.get(usize::from(index))?)?;
+    }
+    spells.into_iter().find_map(on_use)
 }
 
 pub(crate) fn use_up_one(ctx: &ReducerContext, item_guid: u64) {
@@ -509,7 +513,7 @@ pub(crate) fn apply_item_use(
     player_guid: u64,
     slot: u8,
 ) -> Result<(), ItemRefusal> {
-    apply_item_use_on(ctx, player_guid, slot, ItemUseTarget::User)
+    apply_item_use_on(ctx, player_guid, slot, None, ItemUseTarget::User)
 }
 
 #[derive(Clone, Copy)]
@@ -524,6 +528,7 @@ pub(crate) fn apply_item_use_on(
     ctx: &ReducerContext,
     player_guid: u64,
     slot: u8,
+    spell_index: Option<u8>,
     target: ItemUseTarget,
 ) -> Result<(), ItemRefusal> {
     let entities = ctx.db.game_world_entity();
@@ -531,17 +536,8 @@ pub(crate) fn apply_item_use_on(
         .guid()
         .find(player_guid)
         .ok_or_else(|| refuse(ItemRefusal::Internal, "user not in world"))?;
-    if player.dead {
-        return Err(refuse(
-            ItemRefusal::PlayerDead,
-            "dead players cannot use items",
-        ));
-    }
     let inst = item_in_slot(ctx, player_guid, slot)
         .ok_or_else(|| refuse(ItemRefusal::ItemNotFound, format!("no item in slot {slot}")))?;
-    if crate::trade::item_is_offered(ctx, player_guid, inst.guid) {
-        return Err(ItemRefusal::NotRightNow);
-    }
     if !is_carried_slot(inst.slot) {
         return Err(refuse(
             ItemRefusal::ItemNotUsable,
@@ -559,12 +555,16 @@ pub(crate) fn apply_item_use_on(
                 format!("no template for item entry {}", inst.entry),
             )
         })?;
-    let spell_id = use_spell_for(&tmpl).ok_or_else(|| {
-        refuse(
-            ItemRefusal::ItemNotUsable,
-            format!("item {} is not consumable", inst.entry),
-        )
-    })?;
+    let spell_id = use_spell_for(&tmpl, spell_index).ok_or(ItemRefusal::ItemNotFound)?;
+    if tmpl.inventory_type != 0 && !is_equipment_slot(inst.slot) {
+        return Err(ItemRefusal::ItemNotFound);
+    }
+    if player.dead {
+        return Err(refuse(
+            ItemRefusal::PlayerDead,
+            "dead players cannot use items",
+        ));
+    }
     super::inventory::check_user_requirements(ctx, &player, &tmpl).map_err(|result| {
         use lyracore_protocol::messages::vanilla::InventoryResult;
         let refusal = match result {
@@ -575,10 +575,9 @@ pub(crate) fn apply_item_use_on(
         };
         refuse(refusal, format!("item {} needs another user", inst.entry))
     })?;
-    // The level-specific packet needs a level payload, which ItemRefusal cannot carry.
     if !meets_required_level(player.level, tmpl.required_level) {
         return Err(refuse(
-            ItemRefusal::ItemNotUsable,
+            ItemRefusal::CantEquipLevel(tmpl.required_level),
             format!("requires level {}", tmpl.required_level),
         ));
     }
@@ -595,7 +594,9 @@ pub(crate) fn apply_item_use_on(
             ),
         ));
     }
-    // vmangos WorldSession::HandleUseItemOpcode checks combat after Player::CanUseItem.
+    if crate::trade::item_is_offered(ctx, player_guid, inst.guid) {
+        return Err(ItemRefusal::ItemNotFound);
+    }
     if player.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0
         && super::equip::spells(&tmpl).into_iter().any(|(spell, _)| {
             ctx.db
@@ -888,14 +889,30 @@ mod tests {
         let mut tmpl = crate::ItemTemplate::blank(1, "x");
         tmpl.spellid_1 = 50110;
         tmpl.spelltrigger_1 = 0;
-        assert_eq!(use_spell_for(&tmpl), Some(50110));
+        assert_eq!(use_spell_for(&tmpl, None), Some(50110));
 
         tmpl.spellid_1 = 0;
-        assert_eq!(use_spell_for(&tmpl), None);
+        assert_eq!(use_spell_for(&tmpl, None), None);
 
         tmpl.spellid_1 = 50110;
         tmpl.spelltrigger_1 = 1;
-        assert_eq!(use_spell_for(&tmpl), None);
+        assert_eq!(use_spell_for(&tmpl, None), None);
+    }
+
+    #[test]
+    fn the_requested_slot_must_be_usable_but_template_order_decides_the_first_spell() {
+        let mut tmpl = crate::ItemTemplate::blank(1, "x");
+        tmpl.spellid_1 = 50110;
+        tmpl.spellid_2 = 50111;
+        tmpl.spelltrigger_2 = 1;
+        tmpl.spellid_5 = 50112;
+        for index in [1, 2, 5, u8::MAX] {
+            assert_eq!(use_spell_for(&tmpl, Some(index)), None);
+        }
+        assert_eq!(use_spell_for(&tmpl, Some(4)), Some(50110));
+        tmpl.spellid_1 = 0;
+        assert_eq!(use_spell_for(&tmpl, Some(4)), Some(50112));
+        assert_eq!(use_spell_for(&tmpl, None), Some(50112));
     }
 
     #[test]
