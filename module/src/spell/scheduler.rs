@@ -499,7 +499,7 @@ fn tick_auras_in_scope(ctx: &ReducerContext) {
         expired.len(),
         auras.count()
     );
-    shed_auras(ctx, expired);
+    super::tables::expire_auras(ctx, expired);
 
     // Break auras after cadence advancement to avoid advancing or deleting them twice.
     breaks.apply(ctx);

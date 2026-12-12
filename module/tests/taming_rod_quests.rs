@@ -331,6 +331,35 @@ fn the_rod_credit_spell_advances_only_the_first_matching_creature_slot() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_channel_spell_credits_its_creature_once_at_expiry() {
+    let mut hunter = hunter("rod-channel-credit");
+    take_cast_quest(&hunter, ROD, 2);
+    let boar = hunter.wild_boar_at(25);
+    hunter.cast_at(ROD, boar);
+    hunter.advance_seconds(1);
+    assert_eq!(cast_counts(&hunter), "00");
+    hunter.advance_seconds(2);
+    assert_eq!(cast_counts(&hunter), "10");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn cancelling_the_channel_leaves_its_creature_objective_unchanged() {
+    let mut hunter = hunter("rod-channel-cancel");
+    take_cast_quest(&hunter, ROD, 1);
+    let boar = hunter.wild_boar_at(25);
+    hunter.cast_at(ROD, boar);
+    hunter.advance_seconds(1);
+    assert!(hunter.holds(boar, ROD));
+    hunter
+        .shard
+        .assert_call("debug_cancel_cast", &[&hunter.guid.to_string()]);
+    hunter.advance_seconds(2);
+    assert_eq!(cast_counts(&hunter), "00");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn two_damage_effects_on_one_creature_credit_one_cast_at_impact() {
     let mut hunter = hunter("quest-cast-impact");
     let bolt = 5_170_004;

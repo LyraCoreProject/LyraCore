@@ -52,7 +52,7 @@ fn begin(
             });
         }
         CastStart::Resolved => {
-            super::object_used(ctx, caster_guid, object);
+            finish_opening(ctx, caster_guid, spell_id, object);
         }
     }
     Ok(())
@@ -79,8 +79,14 @@ pub(crate) fn complete(
         COMPLETION_LEEWAY_YD,
     )?;
     complete_cast()?;
-    super::object_used(ctx, opening.caster_guid, &object);
+    finish_opening(ctx, opening.caster_guid, spell_id, &object);
     Ok(())
+}
+
+fn finish_opening(ctx: &ReducerContext, caster_guid: u64, spell_id: u32, object: &GameObject) {
+    if super::object_used(ctx, caster_guid, object) {
+        crate::quest::on_gameobject_cast(ctx, caster_guid, object.template_entry, spell_id);
+    }
 }
 
 fn held(ctx: &ReducerContext, go_guid: u64) -> Option<GameObject> {

@@ -806,6 +806,54 @@ fn a_banner_turns_only_when_its_ten_second_opening_completes() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn opening_a_banner_credits_its_spell_objective_only_at_completion() {
+    let (shard, instance_id) = started("arathi-opening-credit");
+    let quest = 5_529_030u32;
+    shard.insert_row(
+        "game_quest_template",
+        &[("entry", &quest), ("title", &"Open the banner")],
+    );
+    shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &quest),
+            ("quest_entry", &quest),
+            (
+                "kind",
+                &lyracore_shared::quest::objective_kind::USE_GAMEOBJECT,
+            ),
+            ("target_entry", &NEUTRAL_BANNER),
+            ("required_count", &2),
+        ],
+    );
+    shard.insert_row(
+        "game_quest_cast_objective",
+        &[
+            ("id", &quest),
+            ("quest_entry", &quest),
+            ("spell_id", &OPENING),
+        ],
+    );
+    shard.assert_call(
+        "debug_grant_quest",
+        &[&ALLIANCE.to_string(), &quest.to_string()],
+    );
+    let counts = || {
+        shard.query_rows(&format!(
+            "SELECT counts FROM game_character_quest WHERE quest_entry = {quest}"
+        ))[0]["counts"]
+            .clone()
+    };
+
+    begin_opening(&shard, ALLIANCE, instance_id, NEUTRAL_BANNER);
+    advance(&shard, OPENING_MS / 1000 - 1);
+    assert_eq!(counts(), "0");
+    advance(&shard, 1);
+    assert_eq!(counts(), "1");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn damage_during_an_opening_cancels_it_and_the_banner_stays() {
     let (shard, instance_id) = started("arathi-opening-damage");
     begin_opening(&shard, ALLIANCE, instance_id, NEUTRAL_BANNER);

@@ -1,7 +1,8 @@
 use spacetimedb::{log, table, ReducerContext, ScheduleAt, Table, TimeDuration, Timestamp};
 
 use lyracore_shared::spell::taxonomy::{
-    A_TRANSFORM, ELEMENTAL_TYPE, E_THREAT, MECHANICAL_TYPE, P_RAW, P_SCHOOL_MASK,
+    A_TRANSFORM, CAST_FLAG_RANGED_AUTO_REPEAT, ELEMENTAL_TYPE, E_THREAT, MECHANICAL_TYPE, P_RAW,
+    P_SCHOOL_MASK,
 };
 
 use super::tables::DamageResponse;
@@ -1557,12 +1558,40 @@ pub(crate) fn channel_cancelled(
 }
 
 /// How a channel lost the Auras one shed took from it.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Default)]
 pub(super) struct ChannelAuraLoss {
     /// An Aura went before its own end: dispelled, cancelled, broken or its unit died.
     pub removed: bool,
     /// An Aura reached its own end before the channel's, as diminishing returns shorten one.
-    pub cut_short: bool,
+    cut_short: bool,
+    /// Several effects on one unit still represent one cast.
+    expired_targets: std::collections::BTreeSet<u64>,
+}
+
+impl ChannelAuraLoss {
+    /// Damage moves every Aura's end together. Otherwise an early expiry cuts the channel short.
+    pub(super) fn record_expiry(&mut self, ctx: &ReducerContext, aura: &Aura, natural: bool) {
+        let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
+            return;
+        };
+        // DBC duration -1 imports as u32::MAX: a channel with no end.
+        if !spell.channelled() || spell.duration_ms == u32::MAX {
+            return;
+        }
+        let delayed = ctx
+            .db
+            .game_channel_delay()
+            .caster_guid()
+            .find(aura.caster_guid)
+            .is_some_and(|row| row.spell_id == aura.spell_id);
+        let channel_end =
+            aura.applied_at.to_micros_since_unix_epoch() + i64::from(spell.duration_ms) * 1000;
+        if !delayed && aura.expires_at.to_micros_since_unix_epoch() < channel_end {
+            self.cut_short = true;
+        } else if natural && aura.target_guid != aura.caster_guid {
+            self.expired_targets.insert(aura.target_guid);
+        }
+    }
 }
 
 /// vmangos `RemoveSpellAuraHolder`: cancels a single-target channel that lost an Aura early. An
@@ -1574,12 +1603,10 @@ pub(super) fn end_channel_that_lost_an_aura(
     spell_id: u32,
     loss: ChannelAuraLoss,
 ) {
-    if !ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .is_some_and(|spell| spell.channelled())
+    let Some(spell) = ctx.db.game_spell().spell_id().find(spell_id) else {
+        return;
+    };
+    if !spell.channelled()
         || super::cast::is_area_spell(ctx, spell_id)
         || (!loss.removed && !controlled_by_a_character(ctx, caster_guid))
     {
@@ -1589,28 +1616,12 @@ pub(super) fn end_channel_that_lost_an_aura(
         end_channel(ctx, caster_guid, spell_id);
     } else if loss.removed || loss.cut_short {
         channel_cancelled(ctx, caster_guid, spell_id, None);
+    } else if spell.cast_flags & CAST_FLAG_RANGED_AUTO_REPEAT == 0 {
+        // Spell::update credits the channel itself after its final tick, separately from triggers.
+        for target in loss.expired_targets {
+            crate::quest::on_creature_spell_hit(ctx, caster_guid, target, spell_id);
+        }
     }
-}
-
-/// Whether a channel Aura that reached its end did so before its channel's: its spell's full
-/// duration from when it landed, unless damage delayed the channel, which moves every end.
-pub(super) fn expired_before_its_channel(ctx: &ReducerContext, aura: &Aura) -> bool {
-    let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
-        return false;
-    };
-    // DBC duration -1 imports as u32::MAX: a channel with no end.
-    if !spell.channelled() || spell.duration_ms == u32::MAX {
-        return false;
-    }
-    let delayed = ctx
-        .db
-        .game_channel_delay()
-        .caster_guid()
-        .find(aura.caster_guid)
-        .is_some_and(|row| row.spell_id == aura.spell_id);
-    let channel_end =
-        aura.applied_at.to_micros_since_unix_epoch() + i64::from(spell.duration_ms) * 1000;
-    !delayed && aura.expires_at.to_micros_since_unix_epoch() < channel_end
 }
 
 /// vmangos `IsCharmerOrOwnerPlayerOrPlayerItself`: a Character, or a unit a Character owns or

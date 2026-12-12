@@ -203,6 +203,21 @@ function = "raid_quest_credit_keeps_the_raid_gate_and_party_parity"
 rung = "durable_module"
 
 [[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "opening_a_banner_credits_its_spell_objective_only_at_completion"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "the_channel_spell_credits_its_creature_once_at_expiry"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/taming_rod_quests.rs"
+function = "cancelling_the_channel_leaves_its_creature_objective_unchanged"
+rung = "durable_module"
+
+[[tests]]
 path = "module/tests/taming_rod_quests.rs"
 function = "the_rod_credit_spell_advances_only_the_first_matching_creature_slot"
 rung = "durable_module"
@@ -326,16 +341,16 @@ symbol = "quest_is_complete"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::CanCompleteQuest checks the faction standing. importer/src/world_import.rs build_quests imports reputation gates for acceptance but omits the completion objective."
 
 [[known_gaps]]
-description = "GameObject spell objectives receive the spell ID only when a native Open Lock cast opens a lock. Ordinary GameObject use correctly supplies zero. Other spells lack a resolved GameObject hit for quest credit."
+description = "GameObject spell objectives receive the spell ID only for Open Lock, including completed battleground openings. Ordinary GameObject use correctly supplies zero. Other spells lack a resolved GameObject hit for quest credit."
 path = "module/src/native/cast.rs"
 symbol = "open_lock"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:1837-1850 credits a hit GameObject with the spell ID. GameObject.cpp:1590 credits use without a spell ID. The ordinary cast route in native/cast.rs passes a unit, item or destination."
 
 [[known_gaps]]
-description = "A channel that finishes on a creature or GameObject gives no credit for the channel spell itself. A separate triggered spell can still credit its own objective."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "on_unit_hit"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4210-4248 credits the channel targets at completion. LyraCore skips channel hits at launch and has no corresponding quest callback at completion."
+description = "Channel completion credits creatures with naturally expiring single-target Auras. GameObjects, area targets and creatures without a channel Aura still lack completion credit."
+path = "module/src/spell/control.rs"
+symbol = "end_channel_that_lost_an_aura"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4210-4248 credits the channel targets at completion. LyraCore tracks the expiring Auras of non-area channels but does not retain the full lists of unit and GameObject targets."
 
 [[known_gaps]]
 description = "A timed quest has a server deadline but the client receives zero in its quest log timer field. vmangos sends the expiration time."
