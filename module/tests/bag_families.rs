@@ -4,6 +4,7 @@ use lyracore_package_delta::fixture_ids::{
     FIXTURE_BLADE, FIXTURE_JERKY, FIXTURE_REINS, RECRUITS_TUNIC, SCENARIO_VENDOR_ENTRY,
 };
 use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_protocol::codec;
 use lyracore_shared::constants::npc_flags::BANKER;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
 use lyracore_shared::spell::taxonomy::{A_CONTROL, A_DISARM, M_STUN, P_MECHANIC, P_NONE, T_SELF};
@@ -823,4 +824,254 @@ fn a_dead_character_can_rearrange_and_destroy_carried_items_but_cannot_swap_gear
         [0u8; 0]
     );
     assert!(held(&shard, FIXTURE_JERKY).is_empty());
+}
+
+fn spare_bag(shard: &Standalone, capacity: u8) {
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 1, subclass = 0, inventory_type = 18, \
+         container_slots = {capacity}, bag_family = 0 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    grant(shard, FIXTURE_BLADE, 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_spare_bag_must_take_every_stack_before_the_swap_packs_them_in_order() {
+    let (shard, mut wire) = stage("bag-replace");
+    spare_bag(&shard, 1);
+    grant(&shard, FIXTURE_JERKY, 21);
+    let first = item_guid(&shard, 120);
+    let second = item_guid(&shard, 121);
+    shard.assert_sql("UPDATE game_item_instance SET slot = 123 WHERE slot = 121");
+    let replace = vec![INVENTORY, QUIVER, INVENTORY, 23];
+    let reverse = vec![INVENTORY, 23, INVENTORY, QUIVER];
+    assert_eq!(refusals(&mut wire, CMSG_SWAP_ITEM, replace.clone()), [0x15]);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET subclass = 1, container_slots = 2 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    assert_eq!(refusals(&mut wire, CMSG_SWAP_ITEM, reverse.clone()), [0x05]);
+    assert_eq!(held(&shard, FIXTURE_REINS), [(QUIVER, 1)]);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(23, 1)]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(120, 20), (123, 1)]);
+
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET subclass = 0 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    let old = item_guid(&shard, QUIVER);
+    let new = item_guid(&shard, 23);
+    wire.drain_packets();
+    wire.call("native_world_receive", json!([CMSG_SWAP_ITEM, reverse]))
+        .unwrap();
+    let packets = wire.drain_packets();
+    for (item, previous, position) in [(first, 0, 0), (second, 3, 1)] {
+        let mut fields = codec::update_mask::UpdateMaskValues::new();
+        fields.set_u64(codec::update_mask::idx::ITEM_CONTAINED, new);
+        for (opcode, body) in [
+            codec::build_container_slot_values(old, previous, 0),
+            codec::build_container_slot_values(new, position, item),
+            codec::build_values_update_raw(item, &fields),
+        ] {
+            assert!(packets
+                .iter()
+                .any(|p| p.opcode == Some(opcode) && p.body == body));
+        }
+    }
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(QUIVER, 1)]);
+    assert_eq!(item_guid(&shard, 120), first);
+    assert_eq!(item_guid(&shard, 121), second);
+    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, replace).is_empty());
+    assert_eq!(held(&shard, FIXTURE_REINS), [(QUIVER, 1)]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(120, 20), (121, 1)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn worn_bags_keep_their_positions_and_release_open_loot_on_exchange() {
+    let (shard, mut wire) = stage("bag-exchange");
+    spare_bag(&shard, 24);
+    let bag = item_guid(&shard, 23);
+    wire.drain_packets();
+    wire.call(
+        "native_world_receive",
+        json!([CMSG_AUTOEQUIP_ITEM, [INVENTORY, 23]]),
+    )
+    .unwrap();
+    assert!(wire
+        .drain_packets()
+        .iter()
+        .any(|packet| packet.opcode == Some(0x113) && packet.body == bag.to_le_bytes()));
+    assert_eq!(item_guid(&shard, SECOND_BAG), bag);
+    grant(&shard, FIXTURE_JERKY, 3);
+    grant(&shard, RECRUITS_TUNIC, 1);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET item_flags = 4, inventory_type = 0, money_min = 7, \
+         money_max = 7 WHERE entry = {RECRUITS_TUNIC}"
+    ));
+    move_by_sql(&shard, RECRUITS_TUNIC, 211); // Second bag, position 23.
+    let loot = item_guid(&shard, 211);
+    let open = || {
+        number::<u64>(
+            &shard.query_rows("SELECT open_loot FROM game_native_player WHERE character_guid = 1")
+                [0],
+            "open_loot",
+        )
+    };
+    assert!(refusals(&mut wire, 0x0ac, vec![SECOND_BAG, 23]).is_empty());
+    assert_eq!(open(), loot);
+    let swap = |to, from| vec![INVENTORY, to, INVENTORY, from];
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, swap(23, SECOND_BAG)),
+        [ONLY_EMPTY_BAGS]
+    );
+    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, swap(21, SECOND_BAG)).is_empty());
+    assert_eq!(item_guid(&shard, 225), loot);
+    assert_eq!(open(), loot);
+    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, swap(QUIVER, 21)).is_empty());
+    assert_eq!(open(), 0);
+    assert_eq!(item_guid(&shard, QUIVER), bag);
+    assert_eq!(item_guid(&shard, 197), loot);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(156, 3)]);
+    assert_eq!(
+        refusals(
+            &mut wire,
+            CMSG_SWAP_ITEM,
+            vec![INVENTORY, QUIVER, QUIVER, 23]
+        ),
+        [0x05]
+    );
+    assert_eq!(item_guid(&shard, 197), loot);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn relics_require_their_class_for_both_guid_and_automatic_equip() {
+    let (shard, mut wire) = stage("bag-relics");
+    grant(&shard, RECRUITS_TUNIC, 1);
+    let relic = item_guid(&shard, 23);
+    let equip = |slot| {
+        let mut body = relic.to_le_bytes().to_vec();
+        body.push(slot);
+        body
+    };
+    for (class, subclass) in [(2, 7), (11, 8), (7, 9), (9, 0)] {
+        shard.assert_sql(&format!(
+            "UPDATE game_item_template SET class = 4, subclass = {subclass}, inventory_type = 28, \
+             allowed_class = 2047 WHERE entry = {RECRUITS_TUNIC}"
+        ));
+        shard.assert_sql("UPDATE game_world_entity SET unit_bytes_0 = 257 WHERE guid = 1");
+        assert_eq!(refusals(&mut wire, 0x10f, equip(17)), [0x14]);
+        assert_eq!(item_guid(&shard, 23), relic);
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET unit_bytes_0 = {} WHERE guid = 1",
+            1 + class * 256
+        ));
+        assert!(refusals(&mut wire, 0x10f, equip(24)).is_empty());
+        assert_eq!(item_guid(&shard, 23), relic);
+        assert!(refusals(&mut wire, 0x10f, equip(17)).is_empty());
+        assert_eq!(item_guid(&shard, 17), relic);
+        move_by_sql(&shard, RECRUITS_TUNIC, 23);
+        assert!(refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![INVENTORY, 23]).is_empty());
+        assert_eq!(item_guid(&shard, 17), relic);
+        move_by_sql(&shard, RECRUITS_TUNIC, 23);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn combat_weapon_switches_start_the_class_timer_and_global_cooldown() {
+    let (shard, mut wire) = stage("bag-switch");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    grant(&shard, FIXTURE_BLADE, 1);
+    grant(&shard, FIXTURE_BLADE, 1);
+    let equip = vec![INVENTORY, MAIN_HAND, INVENTORY, 23];
+    for (class, spell, ticks) in [(1, 6119u32, 30), (4, 6123, 20)] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &"Weapon Switch"),
+                ("gcd_ms", &(ticks * 50)),
+                ("gcd_category", &133),
+            ],
+        );
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET unit_bytes_0 = {}, unit_flags = {IN_COMBAT}, \
+             combat_active = true, combat_until_ms = 4000000000000 WHERE guid = 1",
+            1 + class * 256
+        ));
+        wire.drain_packets();
+        wire.call("native_world_receive", json!([CMSG_SWAP_ITEM, equip]))
+            .unwrap();
+        let mut expected = 1u64.to_le_bytes().to_vec();
+        expected.extend(spell.to_le_bytes());
+        expected.extend(0u32.to_le_bytes());
+        assert!(wire
+            .drain_packets()
+            .iter()
+            .any(|packet| packet.opcode == Some(0x134) && packet.body == expected));
+        assert_eq!(
+            shard
+                .query_rows(
+                    "SELECT * FROM game_global_cooldown WHERE caster_guid = 1 AND category = 133"
+                )
+                .len(),
+            1
+        );
+        let swap = vec![INVENTORY, MAIN_HAND, INVENTORY, 24];
+        shard.assert_call("debug_advance_roll_batch", &[&(ticks - 1).to_string()]);
+        assert_eq!(refusals(&mut wire, CMSG_SWAP_ITEM, swap.clone()), [0x27]);
+        let next = item_guid(&shard, 24);
+        shard.assert_call("debug_advance_roll_batch", &["1"]);
+        assert!(refusals(&mut wire, CMSG_SWAP_ITEM, swap).is_empty());
+        assert_eq!(item_guid(&shard, MAIN_HAND), next);
+        shard.assert_call("debug_advance_roll_batch", &[&ticks.to_string()]);
+        assert!(refusals(
+            &mut wire,
+            CMSG_SWAP_ITEM,
+            vec![INVENTORY, 23, INVENTORY, MAIN_HAND]
+        )
+        .is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn auto_equip_finds_room_outside_a_bag_that_rejects_the_displaced_item() {
+    let (shard, mut wire) = stage("bag-auto-return");
+    grant(&shard, RECRUITS_TUNIC, 1);
+    move_by_sql(&shard, RECRUITS_TUNIC, CHEST);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 4, subclass = 1, inventory_type = 5, \
+         bag_family = 1 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    grant(&shard, FIXTURE_BLADE, 1);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(120, 1)]);
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, vec![INVENTORY, CHEST, QUIVER, 0]),
+        [DOESNT_GO_INTO_BAG]
+    );
+    assert!(refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![QUIVER, 0]).is_empty());
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(CHEST, 1)]);
+    assert_eq!(held(&shard, RECRUITS_TUNIC), [(23, 1)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_full_target_and_an_equipped_stack_swap_instead_of_merging() {
+    let (shard, mut wire) = stage("bag-stack-swap");
+    grant(&shard, FIXTURE_JERKY, 23);
+    let full = item_guid(&shard, 120);
+    let partial = item_guid(&shard, 121);
+    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, vec![QUIVER, 0, QUIVER, 1]).is_empty());
+    assert_eq!(item_guid(&shard, 120), partial);
+    assert_eq!(item_guid(&shard, 121), full);
+
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 2, subclass = 14, inventory_type = 25 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    shard.assert_sql("UPDATE game_item_instance SET slot = 17 WHERE slot = 120");
+    assert!(refusals(&mut wire, CMSG_SWAP_ITEM, vec![INVENTORY, 17, QUIVER, 1]).is_empty());
+    assert_eq!(item_guid(&shard, 17), full);
+    assert_eq!(item_guid(&shard, 121), partial);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(17, 20), (121, 3)]);
 }

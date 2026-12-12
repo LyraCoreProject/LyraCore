@@ -393,6 +393,16 @@ fn inventory_refusal(
             item2,
             bag_type_subclass,
         },
+        ItemRefusal::BagInBag => SMSG_INVENTORY_CHANGE_FAILURE::NonemptyBagOverOtherBag {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+        ItemRefusal::CantSwap => SMSG_INVENTORY_CHANGE_FAILURE::ItemsCantBeSwapped {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
         ItemRefusal::BagNotEmpty => SMSG_INVENTORY_CHANGE_FAILURE::CanOnlyDoWithEmptyBags {
             item1,
             item2,

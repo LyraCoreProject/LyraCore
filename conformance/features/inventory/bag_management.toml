@@ -202,12 +202,6 @@ path = "importer/src/spell_power_tests.rs"
 function = "actual_spell_power_world_plan_wand_keeps_arcane_school_without_spell_power"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A bag that holds items cannot be moved (ItemRefusal::BagNotEmpty), so no swap moves the bag of an open item. When a swap may move a populated bag it must close the Loot Window as vmangos Player::SwapItem does for a bag holding an item with generated loot."
-path = "module/src/items/inventory.rs"
-symbol = "check_unequip"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
-
 [[tests]]
 path = "module/tests/bag_families.rs"
 function = "the_keyring_and_a_quiver_refuse_a_move_swap_or_split_of_what_they_do_not_take"
@@ -240,18 +234,6 @@ description = "Bank bag slots 63 to 68 are not modelled, so an auto-bank uses on
 path = "module/src/items/inventory.rs"
 symbol = "bank_placement"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L9956-L10023"
-
-[[known_gaps]]
-description = "An in-combat weapon or relic change starts no weapon switch timer and no global cooldown. vmangos Player::EquipItem starts a 1.5 second timer and its global cooldown (1 second for a rogue), and Player::CanEquipItem refuses another weapon change in combat with EQUIP_ERR_CANT_DO_RIGHT_NOW until the timer ends."
-path = "module/src/items/inventory.rs"
-symbol = "validate_equipment"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L10347-L10366"
-
-[[known_gaps]]
-description = "Relics (inventory type 28) cannot be equipped in the ranged slot. The pinned World Source has 19 relic templates."
-path = "module/src/items/rules.rs"
-symbol = "inventory_type_to_slot"
-evidence = "vmangos src/game/Objects/Item.cpp ItemPrototype::GetAllowedEquipSlots at d9173eca3ea08dd985c52dabbcc826898d1d0b77 routes eligible relics to EQUIPMENT_SLOT_RANGED. The latest item_template revision through patch 10 has 19 rows of inventory type 28."
 
 [[tests]]
 path = "module/tests/bag_families.rs"
@@ -355,12 +337,6 @@ symbol = "reconcile"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789 and 28809. module/src/spell/shaman.rs handles 28823 and src/scripts/spells/spell_paladin.cpp handles 28775, which module/src/spell/cast/judgement.rs follows."
 
 [[known_gaps]]
-description = "LyraCore never sends SMSG_OPEN_CONTAINER, which vmangos sends when a bag is equipped."
-path = "module/src/native/inventory.rs"
-symbol = "receive"
-evidence = "bag_management step equip_bag; vmangos d9173eca src/game/Objects/Player.cpp:11552 Player::SendOpenContainer"
-
-[[known_gaps]]
 description = "Moving an item between slots omits the two item creation updates that show it leaving one container and entering the next."
 path = "module/src/native/inventory.rs"
 symbol = "item_changed"
@@ -437,4 +413,40 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/bag_families.rs"
 function = "autostore_validates_the_source_then_the_destination_before_unequipping"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_spare_bag_must_take_every_stack_before_the_swap_packs_them_in_order"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "worn_bags_keep_their_positions_and_release_open_loot_on_exchange"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "relics_require_their_class_for_both_guid_and_automatic_equip"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "combat_weapon_switches_start_the_class_timer_and_global_cooldown"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "auto_equip_finds_room_outside_a_bag_that_rejects_the_displaced_item"
+rung = "durable_module"
+
+[[known_gaps]]
+description = "The weapon switch timer and global cooldown both use the imported spell's full recovery time. Player::AddGCD adjusts the global cooldown for spell modifiers, eligible haste and the map update interval. The switch timer itself uses the full duration."
+path = "module/src/items/equip.rs"
+symbol = "weapon_switch"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:10347-10370,22097-22134 and SharedDefines.h weapon switch spells 6119 and 6123."
+
+[[tests]]
+path = "module/tests/bag_families.rs"
+function = "a_full_target_and_an_equipped_stack_swap_instead_of_merging"
 rung = "durable_module"

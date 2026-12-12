@@ -4,6 +4,7 @@ use lyracore_protocol::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
         SpellCastTargets_SpellCastTargetFlags_Gameobject as GoTarget,
         SpellCastTargets_SpellCastTargetFlags_Item as ItemTarget, CMSG_WRAP_ITEM,
+        SMSG_OPEN_CONTAINER,
     },
     world::Packet,
 };
@@ -12,7 +13,7 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::{bounded as packet, game_native_player, Rollback, Unhandled};
 use crate::items::{item_in_slot, ItemPush, ItemUseTarget};
-use crate::{game_item_template, game_spell, ItemInstance};
+use crate::{game_item_instance, game_item_template, game_spell, ItemInstance};
 
 const SPELL_ATTR_COOLDOWN_ON_EVENT: u32 = 0x02000000;
 
@@ -25,6 +26,18 @@ pub(crate) fn item_equip_cooldown(ctx: &ReducerContext, owner: u64, item: u64, s
     let mut body = item.to_le_bytes().to_vec();
     body.extend(spell.to_le_bytes());
     super::send_raw_to_character(ctx, owner, codec::SMSG_ITEM_COOLDOWN_OPCODE, body);
+}
+
+/// Player::AddGCD signals a weapon switch with a zero-duration cooldown.
+pub(crate) fn weapon_switch_cooldown(ctx: &ReducerContext, owner: u64, spell: u32) {
+    super::send_to_character(
+        ctx,
+        owner,
+        ServerOpcodeMessage::SMSG_SPELL_COOLDOWN(Box::new(codec::build_spell_cooldown(
+            owner, spell, 0,
+        ))),
+        super::EncodeFailure::Panic,
+    );
 }
 
 /// SMSG_INVENTORY_CHANGE_FAILURE without item guids, as vmangos `SendEquipError(msg, nullptr, nullptr)`.
@@ -58,6 +71,28 @@ fn slot(
             packets.push(Packet { opcode, body });
         }
     }
+}
+
+/// Even an item that kept its flat slot now belongs to a different container.
+pub(crate) fn bag_replaced(
+    ctx: &ReducerContext,
+    item: &ItemInstance,
+    old: u64,
+    previous: u8,
+    new: u64,
+    position: u8,
+) {
+    let mut mask = codec::update_mask::UpdateMaskValues::new();
+    mask.set_u64(codec::update_mask::idx::ITEM_CONTAINED, new);
+    super::send_packets_to_character(
+        ctx,
+        item.owner_guid,
+        [
+            update(codec::build_container_slot_values(old, previous, 0)),
+            update(codec::build_container_slot_values(new, position, item.guid)),
+            update(codec::build_values_update_raw(item.guid, &mask)),
+        ],
+    );
 }
 
 fn clear_slot(ctx: &ReducerContext, item: &ItemInstance, packets: &mut Vec<Packet>) {
@@ -498,6 +533,22 @@ pub(super) fn receive(
             codec::inventory_slot(c.source_bag, c.source_slot),
             codec::inventory_slot(c.destination_bag, c.destination_slot),
         ],
+        ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM_SLOT(c) => {
+            let slot = c.destination_slot;
+            if slot > crate::items::equip_slot::END && !crate::items::is_equipped_bag_slot(slot) {
+                return Ok(());
+            }
+            let Some(item) = ctx
+                .db
+                .game_item_instance()
+                .guid()
+                .find(c.guid.guid())
+                .filter(|item| item.owner_guid == guid && item.slot != slot)
+            else {
+                return Ok(());
+            };
+            [Some(item.slot), Some(slot)]
+        }
         ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(c) => {
             [codec::inventory_slot(c.source_bag, c.source_slot), None]
         }
@@ -544,7 +595,12 @@ pub(super) fn receive(
             .map_or(0, |item| item.guid)
     });
     let autostore_bag = match &message {
-        ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(_) if item_guids[0] == 0 => return Ok(()),
+        ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(_)
+        | ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(_)
+            if item_guids[0] == 0 =>
+        {
+            return Ok(())
+        }
         ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => Some(c.destination_bag),
         _ => None,
     };
@@ -563,7 +619,24 @@ pub(super) fn receive(
                 slots[1].ok_or(ItemRefusal::WrongSlot)?,
             ),
             ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM(_) => {
-                crate::items::apply_equip_item(ctx, guid, source)
+                crate::items::apply_equip_item(ctx, guid, source)?;
+                if ctx
+                    .db
+                    .game_item_instance()
+                    .guid()
+                    .find(item_guids[0])
+                    .is_some_and(|item| crate::items::is_equipped_bag_slot(item.slot))
+                {
+                    super::send_to_character(
+                        ctx,
+                        guid,
+                        ServerOpcodeMessage::SMSG_OPEN_CONTAINER(SMSG_OPEN_CONTAINER {
+                            guid: lyracore_protocol::messages::Guid::new(item_guids[0]),
+                        }),
+                        super::EncodeFailure::Panic,
+                    );
+                }
+                Ok(())
             }
             ClientOpcodeMessage::CMSG_AUTOSTORE_BAG_ITEM(c) => {
                 if !crate::items::apply_autostore_item(ctx, guid, source, c.destination_bag)? {
@@ -574,14 +647,14 @@ pub(super) fn receive(
                 }
                 Ok(())
             }
-            ClientOpcodeMessage::CMSG_SWAP_INV_ITEM(_) | ClientOpcodeMessage::CMSG_SWAP_ITEM(_) => {
-                crate::items::apply_item_move(
-                    ctx,
-                    guid,
-                    source,
-                    slots[1].ok_or(ItemRefusal::WrongSlot)?,
-                )
-            }
+            ClientOpcodeMessage::CMSG_AUTOEQUIP_ITEM_SLOT(_)
+            | ClientOpcodeMessage::CMSG_SWAP_INV_ITEM(_)
+            | ClientOpcodeMessage::CMSG_SWAP_ITEM(_) => crate::items::apply_item_move(
+                ctx,
+                guid,
+                source,
+                slots[1].ok_or(ItemRefusal::WrongSlot)?,
+            ),
             ClientOpcodeMessage::CMSG_USE_ITEM(c) => {
                 if let Some(item) = item_in_slot(ctx, guid, source) {
                     if let Some(template) = ctx
