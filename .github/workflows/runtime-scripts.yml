@@ -2,6 +2,9 @@ name: Runtime Scripts
 
 on:
   pull_request:
+    paths-ignore:
+      - "conformance/**/*.md"
+      - "conformance/features/**/*.toml"
   push:
     branches: [main]
 
