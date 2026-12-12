@@ -261,6 +261,7 @@ fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
 }
 
 #[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn script_guards_see_missing_inserted_and_replaced_saved_variables() {
     let (shard, npc) = stage("quest-script-variable");
     quest_scripts(&shard, ACCEPT_SCRIPT, 0);

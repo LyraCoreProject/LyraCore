@@ -970,7 +970,7 @@ impl Source {
         // the same spawn because command 89 accepts either side.
         if c.kind == 89 && c.target == 14 && c.flags & 5 == 0 {
             let [spawn, unused] = c.target_params;
-            if unused != 0 || !self.world.gameobject_spawns.contains(&spawn) {
+            if unused != 0 || !self.world.gameobject_spawns.contains_key(&spawn) {
                 return Err(format!("target:14:spawn:{spawn}"));
             }
             return Ok(format!(

@@ -420,7 +420,7 @@ fn gameobject_command(source: &Source, command: &Command) -> Result<String, Stri
         80 if value <= 2 => Ok(format!("set-go-state:{value}")),
         80 => Err("command:80:state".into()),
         81 if value == 0 => Ok(format!("despawn-go:0:{seconds}")),
-        81 | 82 if value != 0 && source.world.gameobject_spawns.contains(&value) => {
+        81 | 82 if value != 0 && source.world.gameobject_spawns.contains_key(&value) => {
             let guid = crate::world_import::go_guid(value);
             if command.kind == 81 {
                 Ok(format!("despawn-go:{guid}:{seconds}"))
@@ -1713,7 +1713,14 @@ mod tests {
     fn gameobject_commands_keep_swapped_searches_spawn_guids_and_respawn_seconds() {
         let mut source = source();
         source.world.gameobject_templates.extend([149433, 177784]);
-        source.world.gameobject_spawns.extend([17087, 33531]);
+        source
+            .world
+            .gameobject_spawns
+            .extend([(17087, 149433), (33531, 177784)]);
+        source
+            .world
+            .object_types
+            .extend([(149433, (1, 0)), (177784, (1, 0))]);
         let direct =
             |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
         let delayed = |c| compiled_for(&source, ScriptTable::Generic, c);
@@ -1925,6 +1932,7 @@ mod tests {
         source.world.creature_spawns.insert(900, 100);
         source.world.gameobject_spawns.insert(700, 180);
         source.world.object_types.insert(180, (1, 0));
+        source.world.gameobject_templates.insert(180);
         source
     }
 
