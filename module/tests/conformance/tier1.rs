@@ -780,7 +780,7 @@ fn seed_reputation_world(
 
 // The reference warriors enter the world in Battle Stance, which needs the stance Forms. Their
 // positions are in no zone, so they start with none.
-fn seed_social_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+fn seed_chat_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     shard.assert_call("debug_seed_warrior_forms", &[]);
     shard.assert_sql(&format!(
         "UPDATE game_start_position SET zone_id = 0 WHERE race_class = {}",
@@ -1009,8 +1009,18 @@ golden_trace_tests! {
     fn white_melee_outcomes_matches_its_golden_trace() = super::rolls::public_seeds();
     fn spell_direct_damage_outcomes_matches_its_golden_trace() =
         super::spell_rolls::public_seeds();
+    fn chat_messages_matches_its_golden_trace() =
+        run_multi_scenario("chat_messages", seed_chat_world);
+    fn chat_emotes_matches_its_golden_trace() =
+        run_multi_scenario("chat_emotes", seed_chat_world);
+    fn channel_settings_matches_its_golden_trace() =
+        run_multi_scenario("channel_settings", seed_chat_world);
+    fn friends_and_ignores_matches_its_golden_trace() =
+        run_multi_scenario("friends_and_ignores", seed_chat_world);
+    fn who_search_matches_its_golden_trace() =
+        run_multi_scenario("who_search", seed_chat_world);
     fn channel_membership_matches_its_golden_trace() =
-        run_multi_scenario("channel_membership", seed_social_world);
+        run_multi_scenario("channel_membership", seed_chat_world);
     fn corpse_loot_matches_its_golden_trace() =
         run_scenario("corpse_loot", seed_corpse_world, None);
     fn faction_debug_controls_matches_its_golden_trace() =
