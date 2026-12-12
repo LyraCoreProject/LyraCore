@@ -6,6 +6,11 @@ pub const FACTIONS: &[&str] = &[
     "INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3,flags) VALUES (12,72,2,2,4,0,0,0,0,72,0,0,0,0)",
 ];
 pub const ACTIONS: &[&str] = &[
+    // Login validates saved buttons against the spell catalogue as well as the starting book.
+    "DELETE FROM game_spell WHERE spell_id = 78",
+    "DELETE FROM game_spell WHERE spell_id = 6603",
+    "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative,cast_flags,stances,family_name,family_flags,proc_flags,proc_chance,proc_charges,max_duration_ms,custom_flags,min_target_level,single_target_key) VALUES (78,'Fixture spell 78',1,150,0,0,0,5,0,1,0,0,0,0,327700,1,0,false,0,0,4,64,0,101,0,0,128,0,0)",
+    "INSERT INTO game_spell (spell_id,name,power_type,cost,cast_time_ms,gcd_ms,cooldown_ms,range_yd,duration_ms,school_mask,dispel_type,mechanic,max_stacks,aura_interrupt,attributes,spell_level,max_level,is_negative,cast_flags,stances,family_name,family_flags,proc_flags,proc_chance,proc_charges,max_duration_ms,custom_flags,min_target_level,single_target_key) VALUES (6603,'Fixture spell 6603',0,0,0,0,0,0,0,1,0,0,0,0,16,0,0,false,0,0,0,0,0,101,0,0,0,0,0)",
     "DELETE FROM game_createinfo_action WHERE class = 1",
     "DELETE FROM game_createinfo_spell WHERE class = 1",
     "INSERT INTO game_createinfo_action (row_id,race,class,button,action,action_type) VALUES (900000,1,1,72,6603,0)",
