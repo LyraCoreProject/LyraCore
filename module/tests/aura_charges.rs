@@ -6,14 +6,15 @@ use lyracore_package_delta::fixture_ids::{
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_protocol::codec::values_mask::parse_values_updates;
 use lyracore_shared::spell::taxonomy::{
-    A_ABSORB, A_CONTROL, A_FLAG, A_IMMUNITY, A_INERT, A_MOD_COMBAT, A_MOD_DAMAGE_TAKEN,
+    A_ABSORB, A_CONTROL, A_FLAG, A_IMMUNITY, A_MOD_COMBAT, A_MOD_DAMAGE_TAKEN,
     A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT, A_MOD_RESISTANCE, A_MOD_SPEED, A_PERIODIC_DAMAGE,
     A_PROC_TRIGGER, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT,
-    CAST_FLAG_IGNORE_RESISTANCES, COMBAT_ATTACK_POWER, COMBAT_CRIT, COMBAT_SPELL_CRIT, E_DAMAGE,
-    E_HEAL, E_INTERRUPT, E_SCRIPTED, E_TRIGGER, E_WEAPON_STRIKE, M_FEAR, M_POLY, M_STUN,
-    P_COMBAT_FIELD, P_MECHANIC, P_NONE, P_RAW, P_SCHOOL_MASK, P_SPEED_KIND, P_SPELLMOD_OP,
-    RESIST_ARMOR, SPEED_CAST, SPEED_MOVE, SPEED_SWING, SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_COST,
-    SPELLMOD_OP_CRITICAL_CHANCE, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
+    CAST_FLAG_IGNORE_RESISTANCES, COMBAT_ATTACK_POWER, COMBAT_BLOCK, COMBAT_CRIT,
+    COMBAT_SPELL_CRIT, E_DAMAGE, E_HEAL, E_INTERRUPT, E_SCRIPTED, E_TRIGGER, E_WEAPON_STRIKE,
+    M_FEAR, M_POLY, M_STUN, P_COMBAT_FIELD, P_COMBAT_PERCENT, P_MECHANIC, P_NONE, P_RAW,
+    P_SCHOOL_MASK, P_SPEED_KIND, P_SPELLMOD_OP, RESIST_ARMOR, SPEED_CAST, SPEED_MOVE, SPEED_SWING,
+    SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_COST, SPELLMOD_OP_CRITICAL_CHANCE, T_SELF, T_TARGET_ALLY,
+    T_TARGET_ANY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::{NativePacket, ReducerConnection};
 use serde_json::json;
@@ -2154,7 +2155,7 @@ fn a_full_block_spends_a_charge_that_blocks_spend() {
             proc_flags: TAKE_MELEE_SWING,
             charges: 3,
         },
-        &[(A_INERT, 0, 0, P_NONE)],
+        &[(A_MOD_COMBAT, 75, i32::from(COMBAT_BLOCK), P_COMBAT_PERCENT)],
     );
     standalone.assert_call(
         "debug_force_cast_at",
@@ -2209,7 +2210,7 @@ fn improved_shield_block_adds_a_charge_to_shield_block() {
             proc_flags: TAKE_MELEE_SWING,
             charges: 1,
         },
-        &[(A_INERT, 0, 0, P_NONE)],
+        &[(A_MOD_COMBAT, 75, i32::from(COMBAT_BLOCK), P_COMBAT_PERCENT)],
     );
     aura_spell(
         &standalone,

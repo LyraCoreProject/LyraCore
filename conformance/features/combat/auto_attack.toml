@@ -1,7 +1,7 @@
 schema_version = 1
 id = "auto_attack"
 system = "combat"
-scope = "A Character can choose a target and start, stop or sheath auto attacks. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
+scope = "A Character can choose a target and start, stop or sheath auto attacks. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%. A dodge or parry of either white swing gives the attacker rage based on 75% of pre-armor damage. Shield Block and Holy Shield add percentage points to a shield bearer's block chance. A dodge opens Overpower, and a dodge, parry or block opens Revenge."
 requests = ["0x0141", "0x0142", "0x01E0", "0x013D", "0x013E", "0x0152"]
 replies = ["0x0143", "0x0144", "0x014A"]
 dependencies = []
@@ -19,6 +19,9 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "importer/src/spell.rs", function = "shield_block_and_holy_shield_import_block_percentage_points", rung = "unit" },
+    { path = "module/tests/white_melee.rs", function = "shield_block_and_holy_shield_raise_block_only_with_a_usable_shield", rung = "durable_module" },
+    { path = "module/tests/aura_charges.rs", function = "a_full_block_spends_a_charge_that_blocks_spend", rung = "durable_module" },
     { path = "module/src/combat/folds.rs", function = "only_white_dodges_and_parries_preserve_pre_armor_damage_for_rage", rung = "unit" },
     { path = "module/tests/swing_clock.rs", function = "a_dodged_off_hand_swing_gives_rage_and_opens_both_reaction_windows", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/combat.rs", function = "a_queued_strike_swing_carries_its_spell_outcome_and_block_without_damage", rung = "codec" },
@@ -108,12 +111,6 @@ description = "Spell effect 22 (SPELL_EFFECT_PARRY) has no Module kind and nothi
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:82 maps it to Spell::EffectParry (:5280), which calls Player::SetCanParry(true). LyraCore: module/src/combat/attack_table.rs folds PARRY_BP for every Character."
-
-[[known_gaps]]
-description = "Aura type 51 (SPELL_AURA_MOD_BLOCK_PERCENT) imports as A_INERT, so Shield Block and Holy Shield do not raise the block chance."
-path = "importer/src/spell_kind.rs"
-symbol = "aura_mod_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:116 maps it to Aura::HandleAuraModBlockPercent (:5000), which calls Player::UpdateBlockPercentage."
 
 [[known_gaps]]
 description = "Aura type 127 (SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS) imports as A_INERT, so Hunter's Mark gives ranged attackers no attack power against its target."

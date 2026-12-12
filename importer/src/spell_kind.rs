@@ -109,7 +109,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         ModHealingDone => A_MOD_HEALING,
         ModPowerCostSchool => A_MOD_POWER_COST_FLAT,
         ModPowerCostSchoolPct => A_MOD_POWER_COST_PCT,
-        ModDodgePercent | ModTotalThreat | ModThreat => A_MOD_COMBAT,
+        ModDodgePercent | ModBlockPercent | ModTotalThreat | ModThreat => A_MOD_COMBAT,
 
         ModIncreaseSpeed | ModDecreaseSpeed | ModSpeedAlways | ModSpeedNotStack => A_MOD_SPEED,
         ModIncreaseMountedSpeed | ModMountedSpeedAlways | ModMountedSpeedNotStack => A_MOD_SPEED,

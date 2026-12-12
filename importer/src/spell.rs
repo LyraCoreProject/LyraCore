@@ -54,10 +54,10 @@ use lyracore_shared::spell::taxonomy::{
     CAST_FLAG_COMBO_FINISHER, CAST_FLAG_ITEM_TARGET, CAST_FLAG_JUDGEMENT_OF_COMMAND,
     CAST_FLAG_LEVEL_SKILL, CAST_FLAG_LOCKS_FORM, CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA,
     CAST_FLAG_RANGED_AUTO_REPEAT, CAST_FLAG_RIGHTEOUSNESS, CAST_FLAG_WEAPON_PROCS,
-    COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_CRIT, COMBAT_DODGE, COMBAT_HIT,
-    COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT, COMBAT_THREAT,
-    E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_ADD_HONOR, E_BLINK, E_CAST_FRIEND_OR_FOE, E_CHARGE,
-    E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT,
+    COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_BLOCK, COMBAT_CRIT, COMBAT_DODGE,
+    COMBAT_HIT, COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT,
+    COMBAT_THREAT, E_ADD_COMBO, E_ADD_EXTRA_ATTACKS, E_ADD_HONOR, E_BLINK, E_CAST_FRIEND_OR_FOE,
+    E_CHARGE, E_CONVERT_RESOURCE, E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT,
     E_DRAIN_HAPPINESS, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE,
     E_FISH, E_HEAL, E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK,
     E_LEARN_SPELL, E_NEXT_SWING, E_OPEN_LOCK, E_PERSISTENT_AREA, E_PICKPOCKET, E_PLACE_TRAP,
@@ -407,12 +407,17 @@ fn resolve_aura_params(kind: u8, aura: AuraMod, misc: u32) -> (i32, u8) {
                 ModRangedAttackPowerPct => i32::from(COMBAT_RANGED_ATTACK_POWER_PCT),
                 ModHitChance | ModSpellHitChance => i32::from(COMBAT_HIT),
                 ModDodgePercent => i32::from(COMBAT_DODGE),
+                ModBlockPercent => i32::from(COMBAT_BLOCK),
                 ModTotalThreat | ModThreat => i32::from(COMBAT_THREAT),
                 _ => i32::from(COMBAT_ATTACK_POWER),
             };
             let parameter = if matches!(
                 aura,
-                ModCritPercent | ModSpellCritChance | ModHitChance | ModDodgePercent
+                ModCritPercent
+                    | ModSpellCritChance
+                    | ModHitChance
+                    | ModDodgePercent
+                    | ModBlockPercent
             ) {
                 P_COMBAT_PERCENT
             } else {
@@ -4940,6 +4945,44 @@ pub(crate) mod tests {
         let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
         assert_eq!(rows.effects[0].kind, A_INERT);
         assert!(!rows.effects[0].equip_supported);
+    }
+
+    #[test]
+    fn shield_block_and_holy_shield_import_block_percentage_points() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![
+            Spell {
+                id: 2565,
+                effect: [6, 0, 0],
+                effect_aura: [51, 0, 0],
+                effect_base_points: [74, 0, 0],
+                effect_die_sides: [1, 0, 0],
+                implicit_target_a: [1, 0, 0],
+                ..Default::default()
+            },
+            Spell {
+                id: 20925,
+                effect: [6, 6, 0],
+                effect_aura: [43, 51, 0],
+                effect_base_points: [64, 29, 0],
+                effect_die_sides: [1, 1, 0],
+                implicit_target_a: [1, 1, 0],
+                ..Default::default()
+            },
+        ];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        assert_eq!(first_effect(&rows, 20925).kind, A_PROC_DAMAGE);
+        for (spell, points) in [(2565, 75), (20925, 30)] {
+            let block = rows
+                .effects
+                .iter()
+                .find(|e| e.spell_id == spell && e.kind == A_MOD_COMBAT)
+                .unwrap();
+            assert_eq!(
+                (block.p0, block.p0_kind, block.base_points),
+                (i32::from(COMBAT_BLOCK), P_COMBAT_PERCENT, points)
+            );
+        }
     }
 
     #[test]
