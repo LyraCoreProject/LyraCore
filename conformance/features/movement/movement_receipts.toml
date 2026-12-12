@@ -40,3 +40,9 @@ rung = "unit"
 path = "crates/lyracore-protocol/src/codec/movement.rs"
 function = "a_knock_back_acknowledgement_relays_its_jump_after_the_movement"
 rung = "unit"
+
+[[known_gaps]]
+description = "The runner receives an extra SMSG_SPELL_COOLDOWN when casting Sprint (2983)."
+path = "module/src/native/spell.rs"
+symbol = "cooldown_message"
+evidence = "movement_receipts, sprint, runner. The survey at af56e35f5 with local changes sends 0x0134. The vmangos d9173eca Golden Trace at harness 050b2854 has no such reply. LyraCore 867dc2487 cast_event_messages sends the caster the cooldown."

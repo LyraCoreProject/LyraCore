@@ -163,3 +163,9 @@ description = "vmangos ExecuteTeleportNear sends the first MSG_MOVE_TELEPORT cop
 path = "module/src/native/teleport.rs"
 symbol = "finish_near"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp"
+
+[[known_gaps]]
+description = "The passenger receives the PLAYER_FLAGS update 1192 ms early on the flight with a late observer. The delivery tolerance is 1150 ms."
+path = "module/src/taxi.rs"
+symbol = "advance_taxi_flight"
+evidence = "taxi_single_hop__late_observer, flight, actor, passenger_zone_flags_delivery, 0x00A9 field_190. The vmangos d9173eca Golden Trace at harness 050b2854 has 11492 ms. The saved Tier 1 run at 5dccd16f8 with local changes has 10300 ms."
