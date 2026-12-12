@@ -955,9 +955,21 @@ pub(crate) fn create_instance(
         copy.respawn_at = crate::time::timer_never(ctx);
         copy.despawn_at = crate::time::timer_never(ctx);
         // A copy whose Game Events hide it waits with its respawn off until they show it.
-        let entity = crate::game_events::spawn_shows(ctx, spawn.guid).then(|| {
-            crate::creatures::build_creature_entity(ctx, &copy, &tmpl, ctx.random(), instance_id)
-        });
+        let entity = if !crate::game_events::spawn_shows(ctx, spawn.guid) {
+            None
+        } else if !crate::creatures::linking::can_spawn(ctx, &copy) {
+            copy.life_seq = 0;
+            copy.respawn_at = crate::time::now(ctx);
+            None
+        } else {
+            Some(crate::creatures::build_creature_entity(
+                ctx,
+                &copy,
+                &tmpl,
+                ctx.random(),
+                instance_id,
+            ))
+        };
         let copied_guid = copy.guid;
         ctx.db.game_creature_spawn().insert(copy);
         copy_spawn_waypoints(ctx, spawn.guid, copied_guid, &mut next_waypoint_id)?;

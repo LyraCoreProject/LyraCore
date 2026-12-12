@@ -4948,10 +4948,10 @@ symbol = "corpse_decay_micros"
 evidence = "Core c16fa4b8f lifecycle.rs:10-17,63-117 and combat/death.rs:160-181 set despawn_at from a fixed 60 seconds except instant despawns, then arm respawn after decay. vmangos d9173eca src/game/Objects/Creature.cpp:1326-1343,2250-2259,901-915 selects the rank timer and checks both deadlines. src/mangosd/mangosd.conf.dist.in:1537-1541 supplies the five delays."
 
 [[known_gaps]]
-description = "A creature whose spawn depends on a master can return while that master is still awaiting respawn. For example, spawn 88079 on map 533 should stay absent while Noth (88100) has a pending respawn."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "vmangos d9173eca creature_linking (88079,88100,1024) sets FLAG_CANT_SPAWN_IF_BOSS_DEAD. src/game/Objects/Creature.cpp:818,1994 checks CanSpawn on respawn and load. src/game/Group/CreatureLinkingMgr.cpp:632-636,683-684 checks the master's persistent respawn time and its own spawn dependencies. Core c16fa4b8f plan:1336-1366 imports population and spawn rests but no creature_linking master GUID or flags. Neither spawn has a GUID override in module/src."
+description = "A linked follower can wait too long when its master’s respawn delay expires before corpse decay. The Core treats a corpse with no armed respawn as pending until decay."
+path = "module/src/creatures/linking.rs"
+symbol = "can_spawn"
+evidence = "vmangos d9173eca CreatureLinkingMgr.cpp:632-636,683-686 checks the persistent deadline and nested dependencies. The Core imports map-wide GUID and unique template links, including (88079,88100,1024), and checks each Instance on load and respawn. pass_decay currently arms the deadline after corpse removal. Nonzero search_range uses a nearby live master in vmangos and remains unsupported. None of the six spawn-gating template links in World Source 4641790 uses a nonzero range."
 
 [[known_gaps]]
 description = "Pulling one member of a linked pair does not propagate combat through the database link. In Shadowfang Keep, pulling spawn 16238 should engage 16239 and pulling 16239 should engage 16238, independently of ordinary assistance."

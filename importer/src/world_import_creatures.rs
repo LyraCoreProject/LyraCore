@@ -1325,6 +1325,77 @@ pub(super) fn require_kept_display_ids_clear(
     Ok(())
 }
 
+/// CreatureLinkingMgr resolves a GUID link before any template link, even if
+/// the GUID link only controls combat. Only map-wide links use respawn state.
+fn spawn_links(
+    dump: &impl TableRows,
+    spawns: &[CreatureSpawnRow],
+    findings: &mut Findings,
+) -> Result<TableLoad> {
+    const IF_DEAD: u16 = 0x0400;
+    const IF_ALIVE: u16 = 0x0800;
+    let retained: HashMap<_, _> = spawns.iter().map(|s| (s.0, (s.1, s.8))).collect();
+    let mut links = HashMap::new();
+    for row in dump.rows("creature_linking")?.iter() {
+        let guid = row.number::<u64>("guid")?;
+        let master = row.number::<u64>("master_guid")?;
+        let flags = row.number::<u16>("flag")?;
+        let (Some(&(_, map)), Some(&(_, master_map))) =
+            (retained.get(&guid), retained.get(&master))
+        else {
+            continue;
+        };
+        if map == master_map && guid != master && (1..0x8000).contains(&flags) {
+            links.entry(guid).or_insert((master, flags));
+        }
+    }
+    for row in dump.rows("creature_linking_template")?.iter() {
+        let flags = row.number::<u16>("flag")?;
+        if flags >= 0x8000 || flags & (IF_DEAD | IF_ALIVE) == 0 {
+            continue;
+        }
+        let map = row.number::<i64>("map")?;
+        let entry = row.number::<u64>("entry")?;
+        let master_entry = row.number::<u64>("master_entry")?;
+        if row.number::<u16>("search_range")? != 0 {
+            finding(findings, "creatures.local-spawn-link", entry);
+            continue;
+        }
+        let mut masters = spawns.iter().filter(|s| s.8 == map && s.1 == master_entry);
+        let Some(master) = masters.next() else {
+            continue;
+        };
+        if masters.next().is_some() {
+            finding(findings, "creatures.ambiguous-spawn-master", master_entry);
+            continue;
+        }
+        for spawn in spawns
+            .iter()
+            .filter(|s| s.8 == map && s.1 == entry && s.0 != master.0)
+        {
+            links.entry(spawn.0).or_insert((master.0, flags));
+        }
+    }
+    let rows = spawns
+        .iter()
+        .filter_map(|spawn| {
+            let &(master, flags) = links.get(&spawn.0)?;
+            (flags & (IF_DEAD | IF_ALIVE) != 0).then(|| {
+                crate::load::Row::new()
+                    .with("source_guid", world_guid(spawn.1, spawn.0))
+                    .with("master_guid", world_guid(retained[&master].0, master))
+                    // CanSpawn tests IF_DEAD first when both bits are set.
+                    .with("requires_ready", flags & IF_DEAD != 0)
+            })
+        })
+        .collect();
+    Ok(TableLoad::new(
+        lyracore_package_delta::CREATURE_FAMILY,
+        "game_creature_spawn_link",
+        rows,
+    ))
+}
+
 pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let mut findings = Findings::new();
     let entries = vmangos_creature_entries(dump, args)?;
@@ -1349,6 +1420,8 @@ pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<Dump
         )?;
         waypoints(dump, &population.spawns, &mut plan.loads)?;
         plan.loads.extend(population.loads());
+        plan.loads
+            .push(spawn_links(dump, &population.spawns, &mut findings)?);
         let retained = population
             .spawns
             .iter()
@@ -1468,6 +1541,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn spawn_links_use_packed_same_map_sources_and_guid_precedence() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE creature_linking (guid INTEGER, master_guid INTEGER, flag INTEGER);
+             INSERT INTO creature_linking VALUES (88079,88100,1025),(2,88100,3),(3,88100,2048),
+                 (4,88100,1024),(5,999,1024);
+             CREATE TABLE creature_linking_template (entry INTEGER, map INTEGER, master_entry INTEGER, flag INTEGER, search_range INTEGER);
+             INSERT INTO creature_linking_template VALUES (16056,533,15954,3072,0);"
+        );
+        let spawn = |guid, entry, map| (guid, entry, 0.0, 0.0, 0.0, 0.0, 0, 60, map);
+        let spawns = [
+            spawn(88079, 16243, 533),
+            spawn(88100, 15954, 533),
+            spawn(2, 16056, 533),
+            spawn(3, 16056, 533),
+            spawn(4, 16243, 1),
+            spawn(5, 16243, 533),
+            spawn(6, 16056, 533),
+        ];
+        let load = spawn_links(&source, &spawns, &mut Findings::new()).unwrap();
+        assert_eq!(load.rows.len(), 3);
+        for (row, (guid, entry, ready)) in
+            load.rows
+                .iter()
+                .zip([(88079, 16243, true), (3, 16056, false), (6, 16056, true)])
+        {
+            assert_eq!(int(row, "source_guid"), i128::from(world_guid(entry, guid)));
+            assert_eq!(
+                int(row, "master_guid"),
+                i128::from(world_guid(15954, 88100))
+            );
+            assert_eq!(row.get("requires_ready"), Some(&Value::Bool(ready)));
+        }
+    }
+
+    #[test]
     fn zero_primary_entry_skips_the_spawn_and_reports_its_guid() {
         let source = template_source();
         let connection = source.fixture_connection();
@@ -1489,6 +1597,8 @@ pub(crate) mod tests {
             "creature_movement_special",
             "creature_movement_scripts",
             "creature_groups",
+            "creature_linking",
+            "creature_linking_template",
         ] {
             connection
                 .execute_batch(&format!(
@@ -2798,7 +2908,16 @@ pub(crate) mod tests {
             CREATE TABLE creature_movement_special (id INTEGER, point INTEGER, path_id INTEGER, position_x REAL, position_y REAL, position_z REAL, script_id INTEGER, waittime INTEGER, wander_distance REAL, orientation REAL);
             CREATE TABLE creature_movement_scripts (id INTEGER);").unwrap();
         let paths = crate::world_source::WorldSource::fixture(connection);
-        let spawns = [(1, 5090042, 0.0, 0.0, 0.0, 0.0, 2, 60, 0)];
+        paths.fixture_connection().execute_batch(
+            "CREATE TABLE creature_linking (guid INTEGER, master_guid INTEGER, flag INTEGER);
+             INSERT INTO creature_linking VALUES (1,2,1024);
+             CREATE TABLE creature_linking_template (entry INTEGER, map INTEGER, master_entry INTEGER, flag INTEGER, search_range INTEGER);"
+        ).unwrap();
+        let spawns = [
+            (1, 5090042, 0.0, 0.0, 0.0, 0.0, 2, 60, 0),
+            (2, 5090042, 0.0, 0.0, 0.0, 0.0, 0, 60, 0),
+        ];
+        loads.push(spawn_links(&paths, &spawns, &mut Findings::new()).unwrap());
         waypoints(&paths, &spawns, &mut loads).unwrap();
         loads.extend(crate::creature_population::tests::sample_loads());
         loads.push(spawn_load(&spawns, &HashMap::new()));

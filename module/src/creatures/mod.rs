@@ -10,6 +10,7 @@ mod hostile_summon;
 pub(crate) mod hunter_pet;
 mod hunter_pet_aura;
 pub(crate) mod leg;
+pub(crate) mod linking;
 pub(crate) mod patrol;
 pub(crate) mod pet;
 pub(crate) mod pet_care;
