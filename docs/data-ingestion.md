@@ -647,10 +647,10 @@ scripts with other ids keep running. Existing relay definitions retain their ori
 behavior because the appended `RelayRun.failure_policy` defaults to `None`.
 
 The vmangos reader follows START_SCRIPT into `generic_scripts` and emits only the dependency
-closure of accepted EventAI rules and of the quest and gossip scripts below. A refused child,
+closure of accepted EventAI rules and the scripts described below. A refused child,
 cycle or work budget drops its calling rule or script.
 Delayed creature controls use the same phase, combat, aura and quest-credit operations as EventAI.
-The manifest counts commands in all seven delayed-script tables and names each unsupported script.
+The manifest counts commands in all eight delayed-script tables and names each unsupported script.
 `gameobject_scripts.id` is a spawn guid, as used by `GameObject::Use`, not a template entry.
 Quest-end mail uses quest reward columns.
 
@@ -661,10 +661,11 @@ and nonzero ids with zero weight or no loadable slots.
 
 ## Script tables
 
-vmangos keeps delayed commands in seven tables: `generic_scripts`, `quest_start_scripts`,
-`quest_end_scripts`, `gossip_scripts`, `event_scripts`, `creature_movement_scripts` and
-`gameobject_scripts`. Each numbers its scripts on its own. One compiler turns every table into
-Relay Definitions. A script's Relay Definition id holds its table's position in that list in the top
+The importer reads delayed commands from eight vmangos tables. In order, they are
+`generic_scripts`, `quest_start_scripts`,
+`quest_end_scripts`, `gossip_scripts`, `event_scripts`, `creature_movement_scripts`,
+`gameobject_scripts` and `areatrigger_scripts`. Each numbers its scripts on its own.
+One compiler turns every table into Relay Definitions. A script's Relay Definition id holds its table's position in that list in the top
 three bits and its own id below them (`ScriptTable::relay_id` in `lyracore-shared`), so a generic
 script keeps its id, which is what START_SCRIPT and a summon's script name. An id above 536,870,911
 has no Relay Definition id; the largest at the pin is 13,491,002.
@@ -679,7 +680,7 @@ as its target, as `Player::AddQuest`, `Player::RewardQuest`, `Player::OnGossipSe
 - a gossip option's `action_script_id` when the Character chooses the option;
 - a `gossip_menu` row's `script_id` when a menu opens with that row's greeting.
 
-It starts the other three tables as vmangos `WaypointMovementGenerator::OnArrived`,
+It starts movement, object and event scripts as vmangos `WaypointMovementGenerator::OnArrived`,
 `GameObject::Use`, `DoLootRelease` and `Spell::EffectSendEvent` do:
 
 - a waypoint's `creature_movement_scripts` script when a patrol arrives there, from the creature
@@ -688,6 +689,11 @@ It starts the other three tables as vmangos `WaypointMovementGenerator::OnArrive
   when a Character uses it, from the Character to the GameObject;
 - the `event_scripts` script a goober's template names in place of that, a chest's when a
   Character empties it, and a SEND_EVENT spell's, from the caster to its spell focus.
+
+An area trigger starts its `areatrigger_scripts` script with the entrant as both source and target.
+As in vmangos `Map::StartAreaTriggerScript`, the script condition is checked before the timer starts.
+The cooldown in seconds belongs to the trigger in that map instance. It applies even if the script
+finds no nearby creature. Quest exploration, taverns and portals still work during the cooldown.
 
 A goober that names a quest starts its script only while the Character's quest is incomplete. A
 script started from a Character or a caster keeps only commands that need no creature to act:

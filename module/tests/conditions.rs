@@ -214,6 +214,79 @@ fn an_area_trigger_teleports_only_a_character_its_condition_holds_for() {
     assert_eq!(map(), DUNGEON_MAP.to_string());
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn trigger_scripts_share_a_timer_per_trigger_and_instance_until_the_expiry_second() {
+    use lyracore_shared::eventai::ScriptTable;
+    use support::number;
+
+    let shard = realm("condition-trigger-script");
+    let visitor = provision_second(&shard, 1);
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let table = ScriptTable::AreaTrigger;
+    let packed = format!("{},1125;0,0,0,source>source,failure-policy:continue~60000,0,1,source>selected,turn-to-target", table as u8);
+    shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
+    for id in [5_152_200u32, 5_152_201] {
+        shard.insert_row(
+            "game_area_trigger",
+            &[
+                ("id", &id),
+                ("radius", &5.0f32),
+                ("condition_id", &CARRIES_BLADE),
+                ("cooldown", &30u32),
+                ("script_id", &1125u32),
+            ],
+        );
+    }
+    let enter = |player: u64, trigger: &str| {
+        shard.assert_call("debug_enter_areatrigger", &[&player.to_string(), trigger]);
+    };
+    let runs = || {
+        shard.query_rows(&format!(
+            "SELECT source_guid, selected_guid FROM game_creature_ai_relay_run WHERE relay_id = {}",
+            table.relay_id(1125).unwrap()
+        ))
+    };
+    enter(CHARACTER, "5152200");
+    assert!(
+        runs().is_empty(),
+        "a failed condition leaves the timer free"
+    );
+    grant_blade(&shard, CHARACTER);
+    grant_blade(&shard, visitor);
+    enter(CHARACTER, "5152200");
+    shard.insert_row("game_tavern_area_trigger", &[("trigger_id", &5_152_200u32)]);
+    enter(visitor, "5152200");
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT resting FROM game_world_entity WHERE guid = {visitor}"
+        ))[0]["resting"],
+        "true",
+        "the timer does not block inn rest"
+    );
+    let first = runs();
+    assert_eq!(first.len(), 1);
+    assert_eq!(number::<u64>(&first[0], "source_guid"), CHARACTER);
+    assert_eq!(number::<u64>(&first[0], "selected_guid"), CHARACTER);
+    enter(visitor, "5152201");
+    assert_eq!(
+        runs().len(),
+        2,
+        "the script id is shared, the cooldown is not"
+    );
+    shard.assert_call("debug_advance_roll_batch", &["599"]);
+    enter(visitor, "5152200");
+    assert_eq!(runs().len(), 2);
+    shard.assert_call("debug_advance_roll_batch", &["1"]);
+    enter(visitor, "5152200");
+    assert_eq!(runs().len(), 3);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET instance_id = 77 WHERE guid = {visitor}"
+    ));
+    enter(visitor, "5152200");
+    assert_eq!(runs().len(), 4);
+}
+
 const PARTY: u64 = 931_010;
 
 /// A second Character, a Warrior of `race`, on an Account of its own at GM level 0.

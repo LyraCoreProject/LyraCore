@@ -430,6 +430,95 @@ fn scripted_credit(
     (!dead && !is_game_master() && incomplete(quest)).then_some(TriggerCredit::Event(quest))
 }
 
+// Map::StartAreaTriggerScript shares the timer among all entrants to one map instance.
+// A trigger id identifies its map. Different triggers can start the same script.
+#[table(accessor = game_area_trigger_cooldown)]
+pub struct AreaTriggerCooldown {
+    #[primary_key]
+    pub key: u128,
+    #[index(btree)]
+    pub instance_id: u64,
+    pub ready_at_secs: u64,
+}
+
+pub(crate) fn clear_instance_cooldowns(ctx: &ReducerContext, instance_id: u64) {
+    ctx.db
+        .game_area_trigger_cooldown()
+        .instance_id()
+        .delete(instance_id);
+}
+
+fn take_trigger_cooldown(
+    ctx: &ReducerContext,
+    instance_id: u64,
+    trigger_id: u32,
+    seconds: u32,
+) -> bool {
+    if seconds == 0 {
+        return true;
+    }
+    let timers = ctx.db.game_area_trigger_cooldown();
+    let key = (u128::from(instance_id) << 32) | u128::from(trigger_id);
+    let now = crate::time::now_secs(ctx);
+    let timer = AreaTriggerCooldown {
+        key,
+        instance_id,
+        ready_at_secs: now + u64::from(seconds),
+    };
+    match timers.key().find(key) {
+        Some(old) if old.ready_at_secs > now => return false,
+        Some(_) => timers.key().update(timer),
+        None => timers.insert(timer),
+    };
+    true
+}
+
+fn start_trigger_script(ctx: &ReducerContext, player: &crate::WorldEntity, trigger_id: u32) {
+    let player_guid = player.guid;
+    let trigger = ctx.db.game_area_trigger().id().find(trigger_id);
+    let script_id = trigger.as_ref().map_or(0, |row| row.script_id);
+    if script_id == 0
+        && trigger_id != 3066
+        && !EVENT_TRIGGERS.iter().any(|&(id, _)| id == trigger_id)
+    {
+        return;
+    }
+    if let Some(trigger) = trigger {
+        if trigger.condition_id != 0
+            && !crate::condition::Check::for_character(ctx, player_guid)
+                .source(crate::condition::Party::Unit(player_guid))
+                .holds(trigger.condition_id)
+        {
+            return;
+        }
+        if !take_trigger_cooldown(ctx, player.instance_id, trigger_id, trigger.cooldown) {
+            return;
+        }
+    }
+    // Map::StartAreaTriggerScript precedes the ordinary exploration objective.
+    match scripted_credit(
+        trigger_id,
+        player.dead,
+        || crate::auth::is_game_master(ctx, player_guid),
+        |quest| crate::quest::quest_is_incomplete(ctx, player_guid, quest),
+    ) {
+        Some(TriggerCredit::Event(quest)) => crate::quest::event_happened(ctx, player_guid, quest),
+        Some(TriggerCredit::Kill(entry)) => {
+            crate::quest::on_creature_killed(ctx, player_guid, entry)
+        }
+        None => {}
+    }
+    if script_id != 0 {
+        crate::creatures::start_script(
+            ctx,
+            lyracore_shared::eventai::ScriptTable::AreaTrigger,
+            script_id,
+            player_guid,
+            player_guid,
+        );
+    }
+}
+
 // A trigger may grant exploration credit and teleport; both effects are independent.
 pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, trigger_id: u32) {
     if crate::taxi::is_in_flight(ctx, player_guid) {
@@ -443,25 +532,11 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
         .game_areatrigger_teleport()
         .trigger_id()
         .find(trigger_id);
-    let dead = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(player_guid)
-        .is_some_and(|entity| entity.dead);
-    // Map::StartAreaTriggerScript precedes the ordinary exploration objective.
-    match scripted_credit(
-        trigger_id,
-        dead,
-        || crate::auth::is_game_master(ctx, player_guid),
-        |quest| crate::quest::quest_is_incomplete(ctx, player_guid, quest),
-    ) {
-        Some(TriggerCredit::Event(quest)) => crate::quest::event_happened(ctx, player_guid, quest),
-        Some(TriggerCredit::Kill(entry)) => {
-            crate::quest::on_creature_killed(ctx, player_guid, entry)
-        }
-        None => {}
-    }
+    let Some(player) = ctx.db.game_world_entity().guid().find(player_guid) else {
+        return;
+    };
+    start_trigger_script(ctx, &player, trigger_id);
+    let dead = player.dead;
     // vmangos credits an exploration objective to a living Character only.
     if !dead {
         crate::quest::on_areatrigger_entered(ctx, player_guid, trigger_id);

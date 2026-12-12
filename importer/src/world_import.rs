@@ -3044,6 +3044,12 @@ fn script_world(
             .map(|placement| (ScriptTable::GameObject, placement.db_guid)),
     );
     roots.extend(event_script_roots(dump, &gameobjects)?);
+    for row in dump.columns("areatrigger_template", &["script_id"])?.iter() {
+        let id = row.number::<u32>("script_id")?;
+        if id != 0 {
+            roots.insert((ScriptTable::AreaTrigger, id));
+        }
+    }
     Ok(eventai::vmangos::ScriptWorld {
         roots,
         creature_spawns,

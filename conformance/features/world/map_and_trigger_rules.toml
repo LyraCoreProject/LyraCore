@@ -35,23 +35,22 @@ path = "importer/src/dbc_source.rs"
 symbol = "findings"
 evidence = "Compatibility Manifest dbc.map-script-name; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
-[[known_gaps]]
-description = "dbc.trigger-condition selected 0: A future nonzero source condition will be reported; trigger entry has no condition Gate."
+# vmangos d9173eca Map::StartAreaTriggerScript and WorldSession::HandleAreaTriggerOpcode.
+# The patch 10 scripts are Brother Sarno's greeting (1125) and Aurius's response (2187).
+[[tests]]
 path = "importer/src/dbc_source.rs"
-symbol = "findings"
-evidence = "Compatibility Manifest dbc.trigger-condition; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+function = "named_source_fields_keep_signed_reputation_geometry_and_skill_semantics"
+rung = "unit"
 
-[[known_gaps]]
-description = "dbc.trigger-cooldown selected 2: Trigger cooldowns are not represented."
-path = "importer/src/dbc_source.rs"
-symbol = "findings"
-evidence = "Compatibility Manifest dbc.trigger-cooldown; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+[[tests]]
+path = "importer/src/eventai_vmangos_scripts.rs"
+function = "area_triggers_start_sarnos_greeting_and_aurius_delayed_script_for_the_entrant"
+rung = "unit"
 
-[[known_gaps]]
-description = "dbc.trigger-script-id selected 2: Source trigger script lists await the script system."
-path = "importer/src/dbc_source.rs"
-symbol = "findings"
-evidence = "Compatibility Manifest dbc.trigger-script-id; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+[[tests]]
+path = "module/tests/conditions.rs"
+function = "trigger_scripts_share_a_timer_per_trigger_and_instance_until_the_expiry_second"
+rung = "durable_module"
 
 [[known_gaps]]
 description = "dbc.trigger-script-name selected 53: Named trigger scripts are not imported. Gameplay handles Huldar and Miran, Sentry Point and Ravenholdt quest credit by trigger id. Entering the Ring of Law does not start its arena event or summon Grimstone. The Orb of Command does not revive an attuned ghost with a corpse in Blackwing Lair and teleport it inside."

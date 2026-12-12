@@ -1224,12 +1224,6 @@ symbol = "plan"
 evidence = "Bucket 1, quest_end_scripts the importer refuses: quest_end_scripts 4129 command 0, refused command:4:flags. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 7917 Brother Sarno: missing speech; No vmangos EventAI. Bucket 1: areatrigger_scripts. Alliance starter profile."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, areatrigger_scripts: areatrigger_scripts 1125 command 0. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 8338 Dark Iron Marksman: missing casts, speech; No vmangos EventAI. Bucket 1: generic_scripts the importer refuses. Outside current starter and Deadmines checks."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"

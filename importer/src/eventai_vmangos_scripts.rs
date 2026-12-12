@@ -67,6 +67,7 @@ fn roles(table: ScriptTable) -> (Party, Party) {
         ScriptTable::CreatureMovement => (Kind::Creature, Kind::Creature),
         ScriptTable::GameObject => (Kind::Character, Kind::GameObject),
         ScriptTable::Event => (Kind::Unit, Kind::Any),
+        ScriptTable::AreaTrigger => (Kind::Character, Kind::Character),
     };
     (Party::Source(source), Party::Target(target))
 }
@@ -242,6 +243,8 @@ const SWAP_INITIAL: u32 = 1;
 const SWAP_FINAL: u32 = 2;
 const TARGET_SELF: u32 = 4;
 const ABORT_ON_FAILURE: u32 = 8;
+// Map::FindScriptFinalTargets suppresses a diagnostic only. A failed lookup still fails the step.
+const SKIP_MISSING_TARGETS: u32 = 16;
 
 /// vmangos `Map::FindScriptFinalTargets`, with each `target_type` the Relay can resolve.
 fn parties(
@@ -250,7 +253,10 @@ fn parties(
     (mut actor, mut target): (Party, Party),
     command: &Command,
 ) -> Result<(Party, Party), String> {
-    if command.flags & !(SWAP_INITIAL | SWAP_FINAL | TARGET_SELF | ABORT_ON_FAILURE) != 0 {
+    if command.flags
+        & !(SWAP_INITIAL | SWAP_FINAL | TARGET_SELF | ABORT_ON_FAILURE | SKIP_MISSING_TARGETS)
+        != 0
+    {
         return Err("command-flags".into());
     }
     if command.flags & SWAP_INITIAL != 0 {
@@ -1421,6 +1427,46 @@ mod tests {
         source
     }
 
+    #[test]
+    fn area_triggers_start_sarnos_greeting_and_aurius_delayed_script_for_the_entrant() {
+        let mut source = source();
+        let table = ScriptTable::AreaTrigger;
+        spoken(&mut source, 3988);
+        let mut say = aimed(0, [0; 4], (10, [7917, 50]), 18);
+        say.ints[0] = 3988;
+        start_from(&mut source, table, 1125, vec![say]);
+        let mut start = aimed(39, [1091702, 0, 0, 0], (10, [10917, 30]), 18);
+        start.ints[0] = 100;
+        start_from(&mut source, table, 2187, vec![start]);
+        let mut sequence = Vec::new();
+        for (delay, kind, value) in [(0, 28, 0), (1, 35, 0), (2, 1, 2), (25, 35, 1), (26, 28, 8)] {
+            let mut command = step(kind, [value, 0, 0, 0]);
+            command.delay = delay;
+            if delay == 25 {
+                command.position[3] = 5.46288;
+            }
+            sequence.push(command);
+        }
+        source
+            .delayed
+            .insert("generic_scripts", BTreeMap::from([(1091702, sequence)]));
+        let entries = HashSet::from([7917, 10917]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert_eq!(plan.scripts, BTreeSet::from([(table, 1125), (table, 2187)]));
+        assert_eq!(plan.broadcast_rows.len(), 1);
+        let rows = &plan.relay_definition_rows;
+        assert_eq!(rows.len(), 3);
+        let response = steps_of(&rows[0]);
+        assert!(response.contains("1000,0,3,source>optional-selected,turn-to-target"));
+        assert!(response.contains("2000,0,5,source>optional-selected,emote:2"));
+        assert!(response.contains("25000,0,7,source>optional-selected,face-orientation:5.46288"));
+        assert!(response.contains("26000,0,9,source>optional-selected,set-stand-state:8"));
+        assert!(steps_of(&rows[1]).contains("nearby-creature:7917:50>source,talk:3988"));
+        assert!(
+            steps_of(&rows[2]).contains("nearby-creature:10917:30>source,start-choices:1091702")
+        );
+    }
+
     // vmangos Map::FindScriptFinalTargets: swap, find the target, swap again, then target self.
     #[test]
     fn flags_and_target_types_choose_who_acts_and_on_whom() {
@@ -1505,7 +1551,7 @@ mod tests {
             (aimed(28, sit, (14, [701, 0]), 0), "target:14:spawn:701"),
             (aimed(28, sit, (28, [100, 30]), 0), "target:28"),
             (aimed(28, sit, (0, [0, 0]), 1), "command:28:source-kind"),
-            (aimed(28, sit, (0, [0, 0]), 16), "command-flags"),
+            (aimed(28, sit, (0, [0, 0]), 32), "command-flags"),
             (
                 aimed(26, [0; 4], (14, [700, 0]), 0),
                 "command:26:target-kind",

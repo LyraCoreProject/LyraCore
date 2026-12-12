@@ -136,6 +136,9 @@ pub(super) fn area_trigger(source: &(impl TableRows + ?Sized)) -> Result<TableLo
             ("box_width", "box_y", Float),
             ("box_height", "box_z", Float),
             ("box_yaw", "box_orientation", Float),
+            ("cooldown", "cooldown", Unsigned),
+            ("condition_id", "condition_id", Unsigned),
+            ("script_id", "script_id", Unsigned),
         ],
     )
 }
@@ -196,22 +199,6 @@ pub(super) fn taxi_nodes(source: &(impl TableRows + ?Sized)) -> Result<DbcTaxiNo
 
 pub(crate) fn findings(source: &impl TableRows) -> Result<serde_json::Value> {
     let mut findings = Vec::new();
-    for (column, code) in [
-        ("cooldown", "dbc.trigger-cooldown"),
-        ("condition_id", "dbc.trigger-condition"),
-        ("script_id", "dbc.trigger-script-id"),
-    ] {
-        let ids = source
-            .rows("areatrigger_template")?
-            .iter()
-            .filter_map(|row| match row.number::<u32>(column) {
-                Ok(0) => None,
-                Ok(_) => Some(row.number::<u32>("id")),
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<Result<Vec<_>>>()?;
-        findings.push(serde_json::json!({"code":code,"classification":"unsupported","occurrences":ids.len(),"source_ids":ids}));
-    }
     for (table, key, code) in [
         ("areatrigger_template", "id", "dbc.trigger-script-name"),
         ("map_template", "entry", "dbc.map-script-name"),
@@ -329,7 +316,7 @@ pub(crate) mod tests {
             ),
             (
                 area_trigger(&source).unwrap(),
-                "id=1,map_id=0,x=1,y=2,z=3,radius=4,box_length=5,box_width=6,box_height=7,box_yaw=8",
+                "id=1,map_id=0,x=1,y=2,z=3,radius=4,box_length=5,box_width=6,box_height=7,box_yaw=8,cooldown=9,condition_id=10,script_id=11",
             ),
             (
                 skill_ability(&source).unwrap(),

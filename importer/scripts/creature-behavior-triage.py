@@ -84,7 +84,7 @@ GROUP_KINDS = {
 # EventAI tables compile too, but a kind found there was missing from the compiled plan.
 READ_SCRIPT_TABLES = {
     'generic_scripts', 'quest_start_scripts', 'quest_end_scripts', 'gossip_scripts',
-    'event_scripts', 'creature_movement_scripts', 'gameobject_scripts',
+    'event_scripts', 'creature_movement_scripts', 'gameobject_scripts', 'areatrigger_scripts',
 }
 # What the importer refuses, from its Compatibility Manifest; `--refresh-refusals` rewrites it.
 REFUSALS = Path(__file__).resolve().with_name('creature-behavior-refusals.json')
@@ -94,7 +94,7 @@ MANIFEST_HEADING = 'World Source Compatibility Manifest'
 # The two causes `creature-behavior-ledger.py` gives a creature that has vmangos EventAI.
 REFUSED_CAUSE = 'Refused translation: '
 NO_EVENTAI_CAUSE = 'No vmangos EventAI for the missing behavior categories'
-UNREAD_SCRIPT_TABLES = {'spell_scripts', 'areatrigger_scripts', 'creature_spells_scripts'}
+UNREAD_SCRIPT_TABLES = {'spell_scripts', 'creature_spells_scripts'}
 SCRIPT_TABLES = sorted(READ_SCRIPT_TABLES | UNREAD_SCRIPT_TABLES | {'creature_ai_scripts'})
 
 BUCKETS = {
@@ -727,7 +727,7 @@ def write_triage(rows):
         'A creature whose `script_name` gives it a C++ AI (a `GetAI` hook), or whose `ai_name` is GuardAI,',
         'TotemAI, CritterAI or PetAI, is bucket 2 for every kind. Otherwise a kind is bucket 1 when an',
         'EventAI rule that does it is refused, or when a source LyraCore does not read does it:',
-        '`spell_scripts`, `areatrigger_scripts`, `creature_spells_scripts`, `creature_linking`,',
+        '`spell_scripts`, `creature_spells_scripts`, `creature_linking`,',
         '`creature_linking_template`, `creature_groups`, script commands 24 and 55, a spawn\'s own display',
         'or equipment, static flag CALLS_GUARDS or extra flag CAN_ASSIST. It is bucket 0 when only a',
         'source LyraCore compiles does it: an EventAI rule the importer compiles, a script table LyraCore',
