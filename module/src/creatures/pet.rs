@@ -266,10 +266,83 @@ pub(crate) fn apply_pet_command(
     Ok(())
 }
 
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScriptPetCommand {
+    Stay,
+    Follow,
+}
+
+impl ScriptPetCommand {
+    pub(crate) fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "stay" => Ok(Self::Stay),
+            "follow" => Ok(Self::Follow),
+            _ => Err(format!("invalid pet command: {value}")),
+        }
+    }
+}
+
+/// Map::ScriptCommand_SetCommandState fails only for a missing or non-creature source.
+/// Unit::HandlePetCommand ignores creatures without CharmInfo or a present owner.
+pub(crate) fn script_command(ctx: &ReducerContext, guid: u64, state: ScriptPetCommand) -> bool {
+    let entities = ctx.db.game_world_entity();
+    let Some(pet) = entities.guid().find(guid).filter(|unit| !unit.is_player()) else {
+        return false;
+    };
+    if pet.owner_guid == 0
+        || !entities
+            .guid()
+            .find(pet.owner_guid)
+            .is_some_and(|owner| owner.map_id == pet.map_id && owner.instance_id == pet.instance_id)
+    {
+        return true;
+    }
+    let id = match state {
+        ScriptPetCommand::Stay => CMD_STAY,
+        ScriptPetCommand::Follow => CMD_FOLLOW,
+    };
+    let guardian = super::guardian::is_guardian(ctx, guid);
+    if guardian || commanded(ctx, pet.owner_guid, guid).is_some() {
+        let orders = (!guardian).then(|| current_orders(ctx, pet.owner_guid));
+        movement_order(ctx, pet, id, orders);
+    }
+    true
+}
+
+fn movement_order(ctx: &ReducerContext, mut pet: WorldEntity, id: u8, orders: Option<PetCommand>) {
+    let possessed = pet.unit_flags & constants::unit_flags::POSSESSED != 0;
+    if id == CMD_STAY && !possessed && super::leg::place_where_rendered(ctx, &mut pet) {
+        pet.leg_ends_ms = 0;
+        super::leg::halt(ctx, &pet);
+        pet = pet.update(ctx);
+    }
+    if let Some(mut row) = orders {
+        row.command = id;
+        row.command_target = 0;
+        row.stay = (id == CMD_STAY).then_some(PetStayPosition {
+            map_id: pet.map_id,
+            instance_id: pet.instance_id,
+            x: pet.x,
+            y: pet.y,
+            z: pet.z,
+        });
+        set_pet_command(ctx, row);
+    } else {
+        super::eventai::mobility::set_guardian_stay(ctx, pet.guid, id == CMD_STAY);
+    }
+    if id == CMD_FOLLOW && !possessed {
+        call_off(ctx, pet.guid);
+        crate::spell::interrupt_non_melee_spells(ctx, pet.guid, 0);
+        if !pet.is_player() {
+            super::cycle::start_follow(ctx, pet.guid, pet.instance_id);
+        }
+    }
+}
+
 pub(crate) fn command(
     ctx: &ReducerContext,
     owner: &WorldEntity,
-    mut pet: WorldEntity,
+    pet: WorldEntity,
     data: u32,
     target_guid: u64,
 ) {
@@ -289,31 +362,8 @@ pub(crate) fn command(
     let mut row = current_orders(ctx, owner_guid);
     match flag {
         ACT_COMMAND => match id {
-            CMD_STAY => {
-                if !possessed && super::leg::place_where_rendered(ctx, &mut pet) {
-                    pet.leg_ends_ms = 0;
-                    super::leg::halt(ctx, &pet);
-                    pet = pet.update(ctx);
-                }
-                row.command = CMD_STAY;
-                row.command_target = 0;
-                row.stay = Some(PetStayPosition {
-                    map_id: pet.map_id,
-                    instance_id: pet.instance_id,
-                    x: pet.x,
-                    y: pet.y,
-                    z: pet.z,
-                });
-                set_pet_command(ctx, row);
-            }
-            CMD_FOLLOW => {
-                give_orders(ctx, owner_guid, CMD_FOLLOW, row.react);
-                if !possessed {
-                    call_off(ctx, pet.guid);
-                    if !pet.is_player() {
-                        super::cycle::start_follow(ctx, pet.guid, pet.instance_id);
-                    }
-                }
+            CMD_STAY | CMD_FOLLOW => {
+                movement_order(ctx, pet, id, Some(row));
             }
             CMD_ATTACK => {
                 // Unit::HandlePetCommand validates before changing any existing order.

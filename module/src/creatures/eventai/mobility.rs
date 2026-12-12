@@ -325,7 +325,7 @@ fn spawn_at_actor<W: EventAiWorld>(
     ActionResult::Applied
 }
 
-fn default_state(ctx: &ReducerContext, creature_guid: u64) -> CreatureAiState {
+pub(super) fn default_state(ctx: &ReducerContext, creature_guid: u64) -> CreatureAiState {
     CreatureAiState {
         creature_guid,
         phase: 0,
@@ -339,7 +339,62 @@ fn default_state(ctx: &ReducerContext, creature_guid: u64) -> CreatureAiState {
         react_state: 2,
         melee_enabled: true,
         original_ai_entry: 0,
+        guardian_stay: false,
     }
+}
+
+pub(crate) fn change_state(
+    ctx: &ReducerContext,
+    guid: u64,
+    change: impl FnOnce(&mut CreatureAiState),
+) {
+    let table = ctx.db.game_creature_ai_state();
+    if let Some(mut state) = table.creature_guid().find(guid) {
+        change(&mut state);
+        table.creature_guid().update(state);
+    } else {
+        let mut state = default_state(ctx, guid);
+        change(&mut state);
+        table.insert(state);
+    }
+}
+
+/// Command 27 keeps the original AI, including when a delayed script changes the entry.
+/// Record it before the template reload can dispatch another event through an aura.
+pub(super) fn script_update_entry(
+    ctx: &ReducerContext,
+    guid: u64,
+    entry: u32,
+) -> Result<(), String> {
+    let actor = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(guid)
+        .filter(|actor| !actor.is_player() && !actor.dead)
+        .ok_or_else(|| format!("template subject {guid} is unavailable"))?;
+    if actor.entry == entry {
+        return Ok(());
+    }
+    if ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(entry)
+        .is_none()
+    {
+        return Err(format!("creature template {entry} is missing"));
+    }
+    change_state(ctx, guid, |state| {
+        if state.original_ai_entry == 0 {
+            state.original_ai_entry = actor.entry;
+        }
+    });
+    crate::creatures::presentation::update_entry(ctx, guid, entry)
+}
+
+pub(crate) fn set_guardian_stay(ctx: &ReducerContext, guid: u64, stay: bool) {
+    change_state(ctx, guid, |state| state.guardian_stay = stay);
 }
 
 pub(crate) fn set_active_object(
@@ -353,17 +408,7 @@ pub(crate) fn set_active_object(
         .find(creature_guid)
         .filter(|entity| !entity.is_player() && !entity.dead)
         .ok_or_else(|| format!("active-object creature {creature_guid} is unavailable"))?;
-    let table = ctx.db.game_creature_ai_state();
-    let mut state = table
-        .creature_guid()
-        .find(creature_guid)
-        .unwrap_or_else(|| default_state(ctx, creature_guid));
-    state.active_object = active;
-    if table.creature_guid().find(creature_guid).is_some() {
-        table.creature_guid().update(state);
-    } else {
-        table.insert(state);
-    }
+    change_state(ctx, creature_guid, |state| state.active_object = active);
     Ok(())
 }
 
@@ -378,21 +423,13 @@ pub(crate) fn set_react_state(
         .find(creature_guid)
         .filter(|entity| !entity.is_player() && !entity.dead)
         .ok_or_else(|| format!("react-state creature {creature_guid} is unavailable"))?;
-    let table = ctx.db.game_creature_ai_state();
-    let mut state = table
-        .creature_guid()
-        .find(creature_guid)
-        .unwrap_or_else(|| default_state(ctx, creature_guid));
-    state.react_state = match react {
-        CreatureReactState::Passive => 0,
-        CreatureReactState::Defensive => 1,
-        CreatureReactState::Aggressive => 2,
-    };
-    if table.creature_guid().find(creature_guid).is_some() {
-        table.creature_guid().update(state);
-    } else {
-        table.insert(state);
-    }
+    change_state(ctx, creature_guid, |state| {
+        state.react_state = match react {
+            CreatureReactState::Passive => 0,
+            CreatureReactState::Defensive => 1,
+            CreatureReactState::Aggressive => 2,
+        }
+    });
     Ok(())
 }
 

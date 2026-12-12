@@ -556,28 +556,9 @@ mod fixture {
     }
 
     fn hold_passive(ctx: &ReducerContext, target_guid: u64) {
-        use crate::game_creature_ai_state;
-
-        let reactions = ctx.db.game_creature_ai_state();
-        if let Some(mut reaction) = reactions.creature_guid().find(target_guid) {
-            reaction.react_state = 0;
-            reactions.creature_guid().update(reaction);
-        } else {
-            reactions.insert(crate::CreatureAiState {
-                creature_guid: target_guid,
-                phase: 0,
-                lifecycle_id: crate::creatures::current_life_seq(ctx, target_guid),
-                engagement_id: 1,
-                ranged_distance: 0.0,
-                ranged_angle: 0.0,
-                ranged_posture_active: false,
-                definition_revision: 0,
-                active_object: false,
-                react_state: 0,
-                melee_enabled: true,
-                original_ai_entry: 0,
-            });
-        }
+        crate::creatures::eventai::mobility::change_state(ctx, target_guid, |state| {
+            state.react_state = 0;
+        });
     }
 
     fn carry(

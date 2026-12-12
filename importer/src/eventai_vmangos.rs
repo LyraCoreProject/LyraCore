@@ -237,7 +237,7 @@ pub(crate) fn include_required_templates(
     source: &impl TableRows,
     entries: &mut HashSet<u64>,
 ) -> Result<()> {
-    // Delayed scripts can run for any scoped actor. Include their display templates
+    // Delayed scripts can run for any scoped actor. Include their display and replacement templates
     // before walking EventAI dependencies, just as for an explicitly requested entry.
     let mut requested = HashSet::new();
     for table in ScriptTable::ALL {
@@ -245,8 +245,8 @@ pub(crate) fn include_required_templates(
             .columns(table.source_table(), &["command", "datalong", "datalong2"])?
             .iter()
         {
-            if matches!(row.number::<u32>("command")?, 23 | 24)
-                && row.number::<u32>("datalong2")? == 0
+            let command = row.number::<u32>("command")?;
+            if command == 27 || (matches!(command, 23 | 24) && row.number::<u32>("datalong2")? == 0)
             {
                 let entry = row.number::<u32>("datalong")?;
                 if entry != 0 && !super::fixture_id(entry) {
@@ -1118,6 +1118,7 @@ impl Source {
                 ["passive", "defensive", "aggressive"][a as usize]
             )),
             84 if c.target <= 1 => self.set_gossip_menu(a),
+            88 if c.target <= 1 => c.command_state(),
             _ => Err(unsupported()),
         }
     }
@@ -1230,6 +1231,14 @@ impl Command {
             return Err("command:50:parameters".into());
         }
         Ok(radius as u32)
+    }
+
+    fn command_state(&self) -> std::result::Result<String, String> {
+        match self.longs[0] {
+            0 => Ok("command-state:stay".into()),
+            1 => Ok("command-state:follow".into()),
+            _ => Err("command:88:parameters".into()),
+        }
     }
 
     fn target(&self) -> std::result::Result<&'static str, String> {
@@ -1654,16 +1663,19 @@ mod tests {
                 ))
                 .unwrap();
         }
-        connection.execute_batch("INSERT INTO generic_scripts VALUES (24,106,0),(23,107,1),(23,0,0),(23,999,0);
+        connection.execute_batch("INSERT INTO generic_scripts VALUES (24,106,0),(23,107,1),(23,0,0),(23,999,0),(27,10042,0);
             CREATE TABLE creature_template (entry INTEGER, patch INTEGER);
-            INSERT INTO creature_template VALUES (106,10),(107,10);
+            INSERT INTO creature_template VALUES (106,10),(107,10),(10042,10);
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
             INSERT INTO creature_ai_events VALUES (100,10,0,0),(101,11,0,0),(636,12,0,0),(999,13,0,0);
             INSERT INTO creature_ai_scripts VALUES (10,23,101,0),(11,15,5200,4),(12,23,5099001,0),(12,10,103,0),(12,27,104,0),(12,24,105,0),(12,24,108,1),(13,23,102,0);").unwrap();
         let mut entries = HashSet::from([100]);
         include_required_templates(&source, &mut entries).unwrap();
-        assert_eq!(entries, HashSet::from([100, 101, 103, 104, 105, 106, 636]));
+        assert_eq!(
+            entries,
+            HashSet::from([100, 101, 103, 104, 105, 106, 636, 10042])
+        );
     }
 
     #[test]

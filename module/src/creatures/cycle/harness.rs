@@ -266,6 +266,7 @@ struct Scenario {
     eventai_auto_attacks: RefCell<HashMap<u64, bool>>,
     eventai_sheaths: RefCell<HashMap<u64, u8>>,
     eventai_react_states: RefCell<HashMap<u64, CreatureReactState>>,
+    eventai_pet_orders: RefCell<HashMap<u64, PetOrder>>,
     eventai_encounter_notifications: RefCell<Vec<(u64, NotifyEncounterInstruction)>>,
     eventai_relay_starts: RefCell<Vec<(u32, u64, u64, u64)>>,
     eventai_next_summon: Cell<u64>,
@@ -2616,6 +2617,24 @@ impl EventAiWorld for Scenario {
         true
     }
 
+    fn eventai_set_command_state(&mut self, guid: u64, state: pet::ScriptPetCommand) -> bool {
+        if !self.creatures.borrow().contains_key(&guid) {
+            return false;
+        }
+        if self.pet_owners.borrow().contains_key(&guid) {
+            self.eventai_pet_orders.borrow_mut().insert(
+                guid,
+                match state {
+                    pet::ScriptPetCommand::Stay => {
+                        PetOrder::Stay(self.drawn_of(guid, &self.creatures.borrow()[&guid]))
+                    }
+                    pet::ScriptPetCommand::Follow => PetOrder::Follow,
+                },
+            );
+        }
+        true
+    }
+
     fn eventai_remove_guardians(&mut self, summoner_guid: u64, creature_entry: u32) -> bool {
         if self.eventai_unit(summoner_guid).is_none() {
             return false;
@@ -3696,7 +3715,12 @@ impl PetSink for Scenario {
                     dead: self.corpses.borrow().contains(guid),
                     suppressed: self.cc(*guid).2,
                     casting: self.pet_is_casting(*guid),
-                    command,
+                    command: self
+                        .eventai_pet_orders
+                        .borrow()
+                        .get(guid)
+                        .copied()
+                        .unwrap_or(command),
                     attack_target,
                     react,
                     fighting: self.fights.borrow().iter().any(|f| f.attacker == *guid),

@@ -17,6 +17,7 @@ pub enum RelayCreatureControl {
     LethalFloor(bool),
     RemoveGuardians(u32),
     GroupKillCredit(u32),
+    CommandState(crate::creatures::pet::ScriptPetCommand),
 }
 
 impl RelayCreatureControl {
@@ -61,6 +62,9 @@ impl RelayCreatureControl {
             "remove-guardians" => Ok(Self::RemoveGuardians(number()?)),
             "melee" => Ok(Self::Melee(enabled()?)),
             "combat-movement" => Ok(Self::CombatMovement(enabled()?)),
+            "command-state" => Ok(Self::CommandState(
+                crate::creatures::pet::ScriptPetCommand::parse(value)?,
+            )),
             "react-state" => Ok(Self::ReactState(match *value {
                 "passive" => super::CreatureReactState::Passive,
                 "defensive" => super::CreatureReactState::Defensive,
@@ -104,6 +108,7 @@ impl RelayCreatureControl {
             Self::CombatMovement(enabled) => CreatureInstruction::Movement(
                 super::MovementOperation::SetCombatMovement(super::MovementSwitch { enabled }),
             ),
+            Self::CommandState(state) => CreatureInstruction::SetCommandState(state),
             Self::ReactState(state) => {
                 CreatureInstruction::SetReactState(super::SetReactStateInstruction { state })
             }

@@ -155,6 +155,11 @@ pub(crate) trait EventAiWorld {
         creature_guid: u64,
         state: super::CreatureReactState,
     ) -> bool;
+    fn eventai_set_command_state(
+        &mut self,
+        guid: u64,
+        state: crate::creatures::pet::ScriptPetCommand,
+    ) -> bool;
     fn eventai_remove_guardians(&mut self, summoner_guid: u64, creature_entry: u32) -> bool;
     fn eventai_set_lethal_damage_floor(
         &mut self,
@@ -670,6 +675,9 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
+        CreatureInstruction::SetCommandState(state) => {
+            action_outcome(world.eventai_set_command_state(context.creature_guid, *state))
+        }
         CreatureInstruction::SetReactState(react) => {
             if world.eventai_set_react_state(context.creature_guid, react.state) {
                 ActionResult::Applied
@@ -1065,6 +1073,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::ForceDeath
         | CreatureInstruction::ForceDespawn(_)
         | CreatureInstruction::SetStandState(_)
+        | CreatureInstruction::SetCommandState(_)
         | CreatureInstruction::SetReactState(_)
         | CreatureInstruction::InterruptCasts(_)
         | CreatureInstruction::RemoveGuardians(_)
@@ -1537,29 +1546,9 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn set_eventai_phase(&mut self, creature_guid: u64, phase: u8) {
-        let table = self.ctx.db.game_creature_ai_state();
-        match self.state_row(creature_guid) {
-            Some(mut row) => {
-                row.phase = phase;
-                table.creature_guid().update(row);
-            }
-            None => {
-                table.insert(CreatureAiState {
-                    creature_guid,
-                    phase,
-                    lifecycle_id: crate::creatures::current_life_seq(self.ctx, creature_guid),
-                    engagement_id: 1,
-                    ranged_distance: 0.0,
-                    ranged_angle: 0.0,
-                    ranged_posture_active: false,
-                    definition_revision: 0,
-                    active_object: false,
-                    react_state: 2,
-                    melee_enabled: true,
-                    original_ai_entry: 0,
-                });
-            }
-        }
+        super::mobility::change_state(self.ctx, creature_guid, |state| {
+            state.phase = phase;
+        });
     }
 
     fn apply_eventai_presentation(
@@ -1611,18 +1600,8 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 table.creature_guid().update(row)
             }
             None => table.insert(CreatureAiState {
-                creature_guid,
-                phase: 0,
-                lifecycle_id: crate::creatures::current_life_seq(self.ctx, creature_guid),
-                engagement_id: 1,
-                ranged_distance: 0.0,
-                ranged_angle: 0.0,
-                ranged_posture_active: false,
                 definition_revision: revision.value,
-                active_object: false,
-                react_state: 2,
-                melee_enabled: true,
-                original_ai_entry: 0,
+                ..super::mobility::default_state(self.ctx, creature_guid)
             }),
         };
         CreatureState::from(row)
@@ -1794,31 +1773,11 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn set_eventai_ranged_posture(&mut self, creature_guid: u64, distance_yd: f32, angle_rad: f32) {
-        let table = self.ctx.db.game_creature_ai_state();
-        match self.state_row(creature_guid) {
-            Some(mut row) => {
-                row.ranged_distance = distance_yd;
-                row.ranged_angle = angle_rad;
-                row.ranged_posture_active = true;
-                table.creature_guid().update(row);
-            }
-            None => {
-                table.insert(CreatureAiState {
-                    creature_guid,
-                    phase: 0,
-                    lifecycle_id: 1,
-                    engagement_id: 1,
-                    ranged_distance: distance_yd,
-                    ranged_angle: angle_rad,
-                    ranged_posture_active: true,
-                    definition_revision: 0,
-                    active_object: false,
-                    react_state: 2,
-                    melee_enabled: true,
-                    original_ai_entry: 0,
-                });
-            }
-        }
+        super::mobility::change_state(self.ctx, creature_guid, |state| {
+            state.ranged_distance = distance_yd;
+            state.ranged_angle = angle_rad;
+            state.ranged_posture_active = true;
+        });
     }
 
     fn apply_eventai_movement(
@@ -2012,28 +1971,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
     }
 
     fn eventai_update_entry(&mut self, creature_guid: u64, entry: u32) -> bool {
-        let Some(actor) = crate::pass::unit(self.ctx, creature_guid) else {
-            return false;
-        };
-        if actor.entry == entry {
-            return true;
-        }
-        let Some(mut state) = self.state_row(creature_guid) else {
-            return false;
-        };
-        // Reloading template auras can dispatch another event. Keep that event on this AI.
-        if state.original_ai_entry == 0 {
-            if actor.dead || !self.eventai_summon_template_exists(entry) {
-                return false;
-            }
-            state.original_ai_entry = actor.entry;
-            self.ctx
-                .db
-                .game_creature_ai_state()
-                .creature_guid()
-                .update(state);
-        }
-        crate::creatures::presentation::update_entry(self.ctx, creature_guid, entry).is_ok()
+        super::mobility::script_update_entry(self.ctx, creature_guid, entry).is_ok()
     }
 
     fn eventai_set_stand_state(&mut self, creature_guid: u64, stand_state: u8) -> bool {
@@ -2051,6 +1989,14 @@ impl EventAiWorld for DatabaseWorld<'_> {
         state: super::CreatureReactState,
     ) -> bool {
         super::mobility::set_react_state(self.ctx, creature_guid, state).is_ok()
+    }
+
+    fn eventai_set_command_state(
+        &mut self,
+        guid: u64,
+        state: crate::creatures::pet::ScriptPetCommand,
+    ) -> bool {
+        crate::creatures::pet::script_command(self.ctx, guid, state)
     }
 
     fn eventai_remove_guardians(&mut self, summoner_guid: u64, creature_entry: u32) -> bool {

@@ -145,6 +145,9 @@ pub struct CreatureAiState {
     /// Command 27 retains the existing AI until respawn. Zero follows the live entry.
     #[default(0u32)]
     pub original_ai_entry: u32,
+    /// Guardians have individual orders even when several share an owner.
+    #[default(false)]
+    pub guardian_stay: bool,
 }
 
 #[table(

@@ -34,6 +34,7 @@ pub enum RelaySubject {
     AllNearbyCreatures(RelayNearby),
     OptionalSelected,
     NearestPlayer(u32),
+    SourceOwner,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1149,6 +1150,7 @@ fn parse_subject(encoded: &str) -> Result<RelaySubject, String> {
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
         ["source"] => Ok(RelaySubject::Source),
+        ["source-owner"] => Ok(RelaySubject::SourceOwner),
         ["selected"] => Ok(RelaySubject::Selected),
         ["optional-selected"] => Ok(RelaySubject::OptionalSelected),
         ["creature-guid", guid] => Ok(RelaySubject::CreatureGuid(parse_u64(guid)?)),
@@ -2250,7 +2252,7 @@ fn apply_leaf_for_pair(
             crate::creatures::presentation::apply_relay_display(ctx, guid, *display)
         }
         RelayInstruction::UpdateCreatureTemplate(update) => {
-            crate::creatures::presentation::update_entry(ctx, guid, update.entry)
+            super::mobility::script_update_entry(ctx, guid, update.entry)
         }
         RelayInstruction::SetGossipMenu(menu) => {
             crate::creatures::set_creature_gossip_menu(ctx, guid, menu.menu_id)
@@ -2582,6 +2584,13 @@ fn resolve_subject(
                     0
                 },
             ])
+        }
+        RelaySubject::SourceOwner => {
+            let source = live_unit_in_run(ctx, run, run.source_guid)?;
+            if source.owner_guid == 0 || crate::spell::charm::is_character_charm(&source) {
+                return Err("relay source has no owner".into());
+            }
+            live_unit_in_run(ctx, run, source.owner_guid).map(|owner| vec![owner.guid])
         }
         RelaySubject::Source => {
             live_unit_in_run(ctx, run, run.source_guid).map(|_| vec![run.source_guid])
@@ -3695,6 +3704,10 @@ mod tests {
 
     #[test]
     fn parser_keeps_guid_and_all_nearby_subjects_typed() {
+        assert_eq!(
+            parse_subject("source-owner").unwrap(),
+            RelaySubject::SourceOwner
+        );
         assert_eq!(
             parse_subject("nearest-player:10").unwrap(),
             RelaySubject::NearestPlayer(10)
