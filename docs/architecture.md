@@ -687,13 +687,17 @@ configured Instance Shards. See
 
 ### Meeting Stones across World Shards
 
-The World admits a Meeting Stone use against its resident Character and GameObject and sends the
-admitted dungeon area through the same ordered command stream as Group requests. LEAVE and INFO use
-the same stream, so they cannot overtake that connection's admitted JOIN. The Realm owns
-`game_meeting_stone_seeker` and `game_meeting_stone_party`; no World maintains a second Queue
-authority. A solo Seeker remains queued through Transfer in the same World Session, and returning
-to Character selection, disconnecting or replacing the World Session removes it. Queues from a
-single-Shard topology are transient: drain them before splitting that topology.
+The World checks a physical Meeting Stone against its resident Character and GameObject.
+The stone's level range is advisory. An innkeeper's script can supply the dungeon area directly
+through command 36. Both paths send JOIN through the same ordered command stream as Group
+requests. LEAVE and INFO use the same stream, so they cannot overtake that connection's JOIN.
+
+The Realm owns `game_meeting_stone_seeker` and `game_meeting_stone_party`. A queued party's
+INFO reports its area. Solo INFO asks to restore an offline entry. LyraCore has no offline
+queue, so it returns area 0 and status 5 and leaves any active entry intact. A solo Seeker
+remains queued through Transfer in the same World Session. Returning to Character selection,
+disconnecting or replacing the World Session removes the entry. Drain single-Shard queues
+before splitting that topology.
 
 ### Auctions across World Shards
 

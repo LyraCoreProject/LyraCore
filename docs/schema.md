@@ -1482,6 +1482,13 @@ world masks.
 
 A trap and its owner are on the Shard that holds the map, so a split Realm needs no Peer Call.
 
+### GameObject use settings
+
+The `gameobjects` import stores per-template use settings in `game_gameobject_script_start`.
+Existing rows default to chest level zero, mounted use disabled, no named callback and no
+linked trap. Reimport `gameobjects` to populate these fields. Refresh creature templates,
+quest requirements and EventAI scripts alongside them for summons, event credit and callbacks.
+
 ### GameObject pools
 
 `module/src/gameobject.rs` keeps vmangos pools of GameObject placements. `game_gameobject_pool`
@@ -1570,6 +1577,13 @@ Script command 54 writes an unsigned value to `game_saved_variable` by `variable
 Condition 11 reads the same value across every map and instance on the Shard. An absent key
 reads as zero. The pinned World Source has no initial `variables` rows. The table belongs to
 gameplay and survives content replacement.
+
+Condition 31 reads the source unit's gameplay flags or NPC flags before viewer-specific
+projection. Condition 44 uses the same directional reaction as combat assistance, from the
+target toward the source. Condition 32 compares the authored operand with the last reached
+waypoint number, using zero when there is no waypoint. Condition 13 uses the most recent
+failed path in the creature's spell list state during pursuit. Its result is approximate
+because that state is absent for some creatures and the failure expires after one pass.
 
 ### Game events
 
@@ -2266,6 +2280,13 @@ group. Only option 0x01 enables formation movement. On death, 0x40 informs the s
 leader and 0x80 informs the other surviving members on the same map in the same Instance.
 The leader has a membership row but never follows itself. Conditions 57 and 58 also read
 stationary groups. Condition 58 excludes the caller when checking for other living members.
+
+Reimport `creatures` to load shared aggro (0x02) and shared evade (0x04). The private
+`game_creature_group_pursuit` table records only participants in a shared pursuit. A helper
+joins when it takes the victim. Damage refreshes the participants' shared deadline while
+each creature keeps its own leash position. Removing the attack clears that creature's
+membership. This keeps separate pulls and separate Instance copies independent even when
+they use the same formation data.
 
 ### Pet autocast
 
