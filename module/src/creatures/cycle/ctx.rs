@@ -419,6 +419,10 @@ impl MotionSink for CtxWorld<'_> {
         });
         legs
     }
+    fn movement_blocked(&self, guid: u64) -> bool {
+        crate::spell::is_movement_blocked(self.ctx, guid)
+            || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
+    }
     fn movement_suppressed(&self, guid: u64) -> bool {
         crate::spell::is_self_movement_suppressed(self.ctx, guid)
             || eventai::movement::intent(self.ctx, guid).is_some_and(|intent| intent.immobilized)
@@ -1663,7 +1667,7 @@ impl RoutSink for CtxWorld<'_> {
 impl FearSink for CtxWorld<'_> {
     fn panicked(&self, scope: &TickScope) -> Vec<Panicked> {
         let entities = self.ctx.db.game_world_entity();
-        let melee = self.ctx.db.game_melee_attack();
+        let legs = self.ctx.db.game_creature_spline();
         self.ctx
             .db
             .game_aura()
@@ -1671,18 +1675,17 @@ impl FearSink for CtxWorld<'_> {
             .filter((crate::spell::A_CONTROL, crate::spell::M_FEAR))
             .filter_map(|a| {
                 let c = tick::feared_creature(self.ctx, a.target_guid, scope)?;
-                let source = crate::spell::fear_source(self.ctx, c.guid)?;
-                let at = entities.guid().find(source).or_else(|| {
-                    melee
-                        .attacker_guid()
-                        .find(c.guid)
-                        .and_then(|r| entities.guid().find(r.target_guid))
-                });
+                if crate::spell::prevents_fleeing(self.ctx, c.guid) {
+                    return None;
+                }
+                let at = entities.guid().find(a.caster_guid);
                 Some(Panicked {
                     guid: c.guid,
                     at: self.point_of(&c),
                     source_at: at.map(|s| self.point_of(&s)),
-                    frozen: crate::spell::is_movement_blocked(self.ctx, c.guid),
+                    applied_micros: a.applied_at.to_micros_since_unix_epoch().max(0) as u64,
+                    leg_started_micros: legs.guid().find(c.guid).map(|leg| leg.start_micros),
+                    frozen: self.movement_blocked(c.guid),
                 })
             })
             .collect()
