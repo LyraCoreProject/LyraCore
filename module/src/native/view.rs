@@ -299,7 +299,17 @@ pub(super) fn quest_slot(
     slot: u8,
 ) -> codec::update_mask::QuestLogSlot {
     use crate::quest::{game_quest_objective, objective_kind};
-    let state = u8::from(crate::quest::quest_is_complete(ctx, quest));
+    const QUEST_STATE_FAIL: u8 = 2;
+    // Player::FailQuest replaces the absolute expiration time with 1.
+    let (state, timer) = if quest.failed {
+        (QUEST_STATE_FAIL, 1)
+    } else {
+        let expires = (quest.deadline_micros / 1_000_000).clamp(0, i64::from(u32::MAX));
+        (
+            u8::from(crate::quest::quest_is_complete(ctx, quest)),
+            expires as u32,
+        )
+    };
     let mut counts = quest.counts.clone();
     let source_item = crate::quest::source_item(ctx, quest.quest_entry);
     for objective in ctx
@@ -330,7 +340,7 @@ pub(super) fn quest_slot(
         quest_id: quest.quest_entry,
         state,
         counts,
-        timer: 0,
+        timer,
     }
 }
 

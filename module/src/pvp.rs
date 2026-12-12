@@ -551,6 +551,11 @@ pub fn expire_pvp_flag(ctx: &ReducerContext, timer: PvpFlagTimer) {
     character.update(ctx);
 }
 
+/// Player::AddQuest refreshes the PvP flag without starting PvP combat.
+pub(crate) fn accepted_pvp_quest(ctx: &ReducerContext, character_guid: u64) {
+    pulse(ctx, character_guid, false);
+}
+
 fn pulse(ctx: &ReducerContext, character_guid: u64, pvp_combat: bool) {
     let Some(mut character) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;

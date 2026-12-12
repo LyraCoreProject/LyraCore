@@ -38,6 +38,16 @@ reason = "LyraCore keeps a failed quest in its log slot and resets it in that sl
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp"
 
 [[tests]]
+path = "module/tests/conformance/quest_availability.rs"
+function = "accepting_a_pvp_quest_flags_the_character_and_starts_the_countdown"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_turn_in.rs"
+function = "the_quest_log_sends_the_deadline_then_the_failed_state_and_timer"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/native/quest.rs"
 function = "quest_item_updates_stop_at_the_requirement_and_skip_source_items"
 rung = "unit"
@@ -366,24 +376,6 @@ description = "Channel completion credits creatures with naturally expiring sing
 path = "module/src/spell/control.rs"
 symbol = "end_channel_that_lost_an_aura"
 evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:4210-4248 credits the channel targets at completion. LyraCore tracks the expiring Auras of non-area channels but does not retain the full lists of unit and GameObject targets."
-
-[[known_gaps]]
-description = "A timed quest has a server deadline but the client receives zero in its quest log timer field. vmangos sends the expiration time."
-path = "module/src/native/view.rs"
-symbol = "quest_slot"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12851-12870 Player::AddQuest sets qtime and writes the slot. native/view.rs:276-282 always sets timer to zero."
-
-[[known_gaps]]
-description = "When a quest fails and stays in the log, its slot lacks the failed flag and the timer value 1. The failure notification alone does not carry those slot fields."
-path = "module/src/native/view.rs"
-symbol = "quest_slot"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:13264-13269 Player::FailQuest writes QUEST_STATE_FAIL and timer 1. native/view.rs:261-282 encodes only a completion boolean and timer zero."
-
-[[known_gaps]]
-description = "Accepting a PvP quest (type 41) does not flag the Character for PvP. vmangos calls UpdatePvP on acceptance."
-path = "module/src/quest.rs"
-symbol = "apply_accept_effects"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12866-12868 Player::AddQuest checks QUEST_TYPE_PVP (QuestDef.h:137). quest.rs:1468-1528 applies no PvP change."
 
 [[known_gaps]]
 description = "Fallen Sky Lords (7301 and 7302) lacks objective credit when a player comes within 10 horizontal yards of the corresponding Alterac Valley trigger 14026–14031."
