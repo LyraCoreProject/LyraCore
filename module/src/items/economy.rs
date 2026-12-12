@@ -199,7 +199,8 @@ pub(crate) fn apply_item_sell_count(
     if tmpl.sell_price == 0 {
         return Err("item has no sell value".to_string().into());
     }
-    let mut earned = sell_value(tmpl.sell_price, count);
+    let spent = super::spent_charges(ctx, inst.guid);
+    let mut earned = super::charged_sale_value(&tmpl, spent, sell_value(tmpl.sell_price, count));
     let lost_durability = tmpl.max_durability.saturating_sub(inst.durability);
     if lost_durability > 0 {
         let cost = wear_repair_cost(ctx, &tmpl, lost_durability)

@@ -1,0 +1,32 @@
+schema_version = 1
+id = "diminishing_returns"
+system = "spells"
+scope = "Repeated control effects in a shared group reduce duration or cause immunity until the group resets for that target."
+requests = []
+replies = ["0x0137"]
+dependencies = []
+required_rungs = ["tier1", "conformance_audit", "real_client"]
+scenarios = []
+deliberate_deviations = []
+prerequisites = []
+tests = []
+
+[vmangos]
+commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
+path = "src/game/Objects/Unit.cpp"
+symbol = "Unit::ApplyDiminishingToDuration"
+
+[real_client]
+status = "unverified"
+
+[[known_gaps]]
+description = "Cheap Shot, Kidney Shot and triggered stuns share one diminishing returns group. vmangos tracks controlled stuns, Kidney Shot and triggered stuns separately."
+path = "module/src/spell/stacking.rs"
+symbol = "dr_category_for_mechanic"
+evidence = "vmangos d9173eca src/game/Spells/SpellEntry.cpp SpellEntry::GetDiminishingReturnsGroup. All M_STUN effects map to DR_CAT_STUN."
+
+[[known_gaps]]
+description = "Repeated hostile stuns on creatures and pets never diminish. vmangos applies stun diminishing returns to all unit types."
+path = "module/src/spell/stacking.rs"
+symbol = "dr_category_for_effect"
+evidence = "vmangos d9173eca src/game/Spells/SpellEntry.h GetDiminishingReturnsGroupType and Objects/Unit.cpp Unit::ApplyDiminishingToDuration. dr_category_for_effect excludes non-player targets."

@@ -6,6 +6,7 @@ use lyracore_protocol::{
         LootMethodError, LootSlotType, SMSG_INVENTORY_CHANGE_FAILURE,
     },
 };
+use lyracore_shared::constants::unit_flags;
 use lyracore_shared::guid;
 use lyracore_shared::item::ItemRefusal;
 use lyracore_shared::loot_roll as roll;
@@ -61,11 +62,15 @@ fn master_list(ctx: &ReducerContext, guid: u64, corpse: u64) -> Option<Packet> {
     )))
 }
 
+fn loot_removed(slot: u8) -> Packet {
+    super::bounded(ServerOpcodeMessage::SMSG_LOOT_REMOVED(
+        codec::build_loot_removed(slot),
+    ))
+}
+
 /// Takes `slot` out of every Loot Window open on `source`, as vmangos `Loot::NotifyItemRemoved`.
 pub(crate) fn remove_from_windows(ctx: &ReducerContext, source: u64, slot: u8) {
-    let packet = super::bounded(ServerOpcodeMessage::SMSG_LOOT_REMOVED(
-        codec::build_loot_removed(slot),
-    ));
+    let packet = loot_removed(slot);
     for viewer in ctx.db.game_native_player().by_open_loot().filter(source) {
         super::send_raw(
             ctx,
@@ -275,9 +280,26 @@ pub(crate) fn close_window(ctx: &ReducerContext, guid: u64) {
     release(ctx, player.connection_id, guid, player.open_loot);
 }
 
+/// vmangos `UNIT_FLAG_LOOTING`: `SendLoot` sets it for a corpse's loot, `DoLootRelease` clears it.
+fn set_looting(ctx: &ReducerContext, guid: u64, looting: bool) {
+    let Some(mut looter) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    let flags = if looting {
+        looter.unit_flags | unit_flags::LOOTING
+    } else {
+        looter.unit_flags & !unit_flags::LOOTING
+    };
+    if flags != looter.unit_flags {
+        looter.unit_flags = flags;
+        looter.update(ctx);
+    }
+}
+
 /// The Loot Release of `looter_guid`'s Loot Window on `source`. A teleport or a logout that closes
 /// the window does it too, as vmangos `TeleportTo` and `LogoutPlayer` call `DoLootRelease`.
 pub(super) fn release_source(ctx: &ReducerContext, looter_guid: u64, source: u64) {
+    set_looting(ctx, looter_guid, false);
     if guid::is_item(source) {
         crate::loot::release_item(ctx, looter_guid, source);
     } else if guid::is_gameobject(source) {
@@ -332,6 +354,9 @@ pub(super) fn receive(
                 codec::LOOT_TYPE_CORPSE
             };
             show(ctx, connection, guid, target, loot_type, money, &items);
+            if !skinning {
+                set_looting(ctx, guid, true);
+            }
             Ok(())
         }
         ClientOpcodeMessage::CMSG_GAMEOBJ_USE(c) => {
@@ -378,19 +403,17 @@ pub(super) fn receive(
             if current == 0 {
                 return Ok(());
             }
-            let taken = crate::loot::take_item(ctx, guid, current, c.item_slot)
-                .map_err(|reason| take_refusal(current, reason))?;
-            // A shared row leaves every open Loot Window; a reserved copy leaves only its taker's.
-            if taken.reserved_for == 0 {
-                remove_from_windows(ctx, current, taken.slot);
-            } else {
-                super::send(
-                    ctx,
-                    connection,
-                    ServerOpcodeMessage::SMSG_LOOT_REMOVED(codec::build_loot_removed(taken.slot)),
-                    false,
-                )?;
-            }
+            // vmangos HandleAutostoreLootItemOpcode sends the removal before the item push.
+            crate::loot::take_item(ctx, guid, current, c.item_slot, |taken| {
+                // A shared row leaves every open Loot Window; a reserved copy only its taker's.
+                if taken.reserved_for == 0 {
+                    remove_from_windows(ctx, current, taken.slot);
+                } else {
+                    let packet = loot_removed(taken.slot);
+                    super::send_raw(ctx, connection, packet.opcode, packet.body, false);
+                }
+            })
+            .map_err(|reason| take_refusal(current, reason))?;
             Ok(())
         }
         ClientOpcodeMessage::CMSG_LOOT_RELEASE(_) => {

@@ -38,10 +38,36 @@ pub struct CharacterView {
     pub hide_equipment_flags: u32,
     /// Whether the Character has held an Honor Rank.
     pub has_honor_rank: bool,
+    /// Saved at logout, as vmangos `Player::UpdateCharacterFlags` reads them.
+    pub resting: bool,
+    pub ghost: bool,
+    pub pvp_flagged: bool,
+    pub pvp_desired: bool,
 }
 
-// vmangos CHARACTER_FLAG_HAS_PVP_RANK, which gtker's CharacterFlags does not name.
+// vmangos `CharacterFlags`; gtker's type does not name them all.
+const CHARACTER_FLAG_RESTING: u32 = 0x2;
+const CHARACTER_FLAG_PVP_ENABLED: u32 = 0x40;
 const CHARACTER_FLAG_HAS_PVP_RANK: u32 = 0x200;
+const CHARACTER_FLAG_GHOST: u32 = 0x2000;
+const CHARACTER_FLAG_PVP_DESIRED: u32 = 0x1_0000;
+
+fn character_flags(c: &CharacterView) -> CharacterFlags {
+    let marks = [
+        (c.resting, CHARACTER_FLAG_RESTING),
+        (c.pvp_flagged, CHARACTER_FLAG_PVP_ENABLED),
+        (c.has_honor_rank, CHARACTER_FLAG_HAS_PVP_RANK),
+        (c.ghost, CHARACTER_FLAG_GHOST),
+        (c.pvp_desired, CHARACTER_FLAG_PVP_DESIRED),
+    ];
+    let hidden = c.hide_equipment_flags & (CharacterFlags::HIDE_HELM | CharacterFlags::HIDE_CLOAK);
+    CharacterFlags::new(
+        marks
+            .into_iter()
+            .filter(|(set, _)| *set)
+            .fold(hidden, |flags, (_, flag)| flags | flag),
+    )
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Appearance {
@@ -112,14 +138,7 @@ pub fn build_char_enum(chars: &[CharacterView]) -> Result<SMSG_CHAR_ENUM> {
                 z: c.z,
             },
             guild_id: c.guild_id,
-            flags: CharacterFlags::new(
-                (c.hide_equipment_flags & (CharacterFlags::HIDE_HELM | CharacterFlags::HIDE_CLOAK))
-                    | if c.has_honor_rank {
-                        CHARACTER_FLAG_HAS_PVP_RANK
-                    } else {
-                        0
-                    },
-            ),
+            flags: character_flags(c),
             first_login: c.first_login,
             pet_display_id: 0,
             pet_level: Level::new(0),
@@ -154,20 +173,38 @@ pub fn build_inspect_response(target_guid: u64) -> SMSG_INSPECT {
     }
 }
 
+/// What vmangos `Player::CombatStop` and `LogoutPlayer` send as a Character leaves the world.
 pub fn logout_sequence() -> Vec<ServerOpcodeMessage> {
     vec![
-        ServerOpcodeMessage::SMSG_LOGOUT_RESPONSE(SMSG_LOGOUT_RESPONSE {
-            result: LogoutResult::Success,
-            speed: LogoutSpeed::Instant,
-        }),
+        ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
+        ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
         ServerOpcodeMessage::SMSG_LOGOUT_COMPLETE,
     ]
+}
+
+/// A logout that starts: `instant` leaves at once, otherwise after the countdown.
+pub fn logout_accepted(instant: bool) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_LOGOUT_RESPONSE(SMSG_LOGOUT_RESPONSE {
+        result: LogoutResult::Success,
+        speed: if instant {
+            LogoutSpeed::Instant
+        } else {
+            LogoutSpeed::Delayed
+        },
+    })
+}
+
+pub fn logout_denied_airborne() -> SMSG_LOGOUT_RESPONSE {
+    SMSG_LOGOUT_RESPONSE {
+        result: LogoutResult::FailureJumpingOrFalling,
+        speed: LogoutSpeed::Delayed,
+    }
 }
 
 pub fn logout_denied_in_combat() -> SMSG_LOGOUT_RESPONSE {
     SMSG_LOGOUT_RESPONSE {
         result: LogoutResult::FailureInCombat,
-        speed: LogoutSpeed::Instant,
+        speed: LogoutSpeed::Delayed,
     }
 }
 
@@ -180,16 +217,6 @@ pub fn build_character_login_failed() -> SMSG_CHARACTER_LOGIN_FAILED {
     SMSG_CHARACTER_LOGIN_FAILED {
         result: WorldResult::ResponseFailure,
     }
-}
-
-/// u32 section, u32 size 0, no zlib stream. `None` past the client's eight sections.
-pub fn build_empty_account_data(section: u32) -> Option<(u16, Vec<u8>)> {
-    const SECTIONS: u32 = 8;
-    (section < SECTIONS).then(|| {
-        let mut body = section.to_le_bytes().to_vec();
-        body.extend_from_slice(&0u32.to_le_bytes());
-        (0x020c, body)
-    })
 }
 
 /// ChrRaces.dbc CinematicSequenceID (column 16), build 5875.
@@ -370,20 +397,10 @@ pub fn build_player_bound(binder_guid: u64, area_id: u32) -> (u16, Vec<u8>) {
     (0x0158, body)
 }
 
-pub fn build_played_time(
-    played_total_secs: u32,
-    session_start_micros: u64,
-    now_micros: u64,
-) -> SMSG_PLAYED_TIME {
-    let live_secs = if session_start_micros == 0 {
-        0
-    } else {
-        now_micros.saturating_sub(session_start_micros) / 1_000_000
-    };
-    let total = played_total_secs.saturating_add(live_secs as u32);
+pub fn build_played_time(total_secs: u32, level_start_secs: u32) -> SMSG_PLAYED_TIME {
     SMSG_PLAYED_TIME {
-        total_played_time: total,
-        level_played_time: total,
+        total_played_time: total_secs,
+        level_played_time: total_secs.saturating_sub(level_start_secs),
     }
 }
 
@@ -430,10 +447,10 @@ mod tests {
     #[test]
     fn empty_account_data_is_the_section_and_a_zero_size() {
         assert_eq!(
-            raw_frame(build_empty_account_data(7).unwrap()),
+            raw_frame(crate::codec::build_account_data(7, &[]).unwrap()),
             [0x00, 0x0a, 0x0c, 0x02, 7, 0, 0, 0, 0, 0, 0, 0]
         );
-        assert_eq!(build_empty_account_data(8), None);
+        assert_eq!(crate::codec::build_account_data(8, &[]), None);
     }
 
     #[test]
@@ -545,17 +562,15 @@ mod tests {
     }
 
     #[test]
-    fn logout_sequence_acks_then_completes_instantly() {
-        let seq = logout_sequence();
-        assert_eq!(seq.len(), 2);
-        match &seq[0] {
-            ServerOpcodeMessage::SMSG_LOGOUT_RESPONSE(r) => {
-                assert_eq!(r.result, LogoutResult::Success);
-                assert_eq!(r.speed, LogoutSpeed::Instant);
-            }
-            other => panic!("expected SMSG_LOGOUT_RESPONSE, got {other}"),
-        }
-        assert!(matches!(seq[1], ServerOpcodeMessage::SMSG_LOGOUT_COMPLETE));
+    fn logout_sequence_stops_combat_then_completes() {
+        assert!(matches!(
+            logout_sequence()[..],
+            [
+                ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
+                ServerOpcodeMessage::SMSG_CANCEL_COMBAT,
+                ServerOpcodeMessage::SMSG_LOGOUT_COMPLETE,
+            ]
+        ));
     }
 
     #[test]
@@ -565,23 +580,10 @@ mod tests {
     }
 
     #[test]
-    fn played_time_folds_the_live_session_span_into_the_durable_total() {
-        let offline = build_played_time(3600, 0, 999_999);
-        assert_eq!(offline.total_played_time, 3600);
-        assert_eq!(offline.level_played_time, 3600);
-        let now = 10_000_000_000u64;
-        let session_start = now - 5_000_000;
-        let online = build_played_time(3600, session_start, now);
-        assert_eq!(online.total_played_time, 3605);
-    }
-
-    #[test]
-    fn played_time_never_underflows_a_clock_that_moved_backward() {
-        let msg = build_played_time(100, 5_000_000, 1_000_000);
-        assert_eq!(
-            msg.total_played_time, 100,
-            "backward clock must not inflate the total"
-        );
+    fn level_played_time_counts_from_the_start_of_the_level() {
+        let msg = build_played_time(3600, 3000);
+        assert_eq!(msg.total_played_time, 3600);
+        assert_eq!(msg.level_played_time, 600);
     }
 
     #[test]
@@ -662,6 +664,24 @@ mod tests {
         };
         let flags = build_char_enum(&[view]).unwrap().characters[0].flags;
         assert_eq!(flags.as_int(), 0x200);
+    }
+
+    #[test]
+    fn char_enum_marks_a_resting_ghost_with_its_pvp_state() {
+        let view = CharacterView {
+            guid: 1,
+            name: "Tester".into(),
+            race: 1,
+            class: 1,
+            level: 1,
+            resting: true,
+            ghost: true,
+            pvp_flagged: true,
+            pvp_desired: true,
+            ..Default::default()
+        };
+        let flags = build_char_enum(&[view]).unwrap().characters[0].flags;
+        assert_eq!(flags.as_int(), 0x1_2042);
     }
 
     #[test]

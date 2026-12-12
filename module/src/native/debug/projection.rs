@@ -1,7 +1,6 @@
 use crate::aoi::game_aoi_grant;
 use crate::game_item_instance;
-use crate::group::game_group_member;
-use crate::native::{self, game_native_player};
+use crate::native::{self, game_native_player, game_native_world_connection};
 use crate::skill::game_player_skill;
 use crate::{game_aura, game_corpse, game_dynamic_object, game_gameobject, game_world_entity};
 use lyracore_protocol::codec::{self, update_mask::idx};
@@ -184,6 +183,11 @@ fn entity_projection(
     } else {
         Vec::new()
     };
+    let party_log = if entity.is_player() {
+        native::quest::party_log_ids(ctx, guid, viewer)
+    } else {
+        Vec::new()
+    };
     if viewer != guid {
         view.dynamic_flags = native::loot::dynamic_flags(ctx, &entity, viewer);
         (view.health, view.max_health) = native::health::VisibleHealth::of(ctx, &entity).to(viewer);
@@ -196,10 +200,14 @@ fn entity_projection(
     view.last_move_ms = 0;
     view.movement_flags = 0;
     view.run_speed_mult_bp = 10_000;
+    // `progression::replay_exploration` sends the explored zones right after the owner's CREATE.
+    let explored = (viewer == guid).then(|| native::progression::explored_words(ctx, guid));
     let stats = (viewer == guid).then(|| native::view::sheet_stats(&entity));
     let damage_bonuses = (viewer == guid).then(|| crate::spell::bonuses::damage_fields(ctx, guid));
     let defence = (viewer == guid).then(|| native::view::defence(ctx, &entity));
     let power_costs = (viewer == guid).then(|| crate::spell::power_cost_fields(ctx, guid));
+    let ammo = (viewer == guid).then(|| crate::client_state::ammo(ctx, guid));
+    let field_bytes = (viewer == guid).then(|| native::logout::held_player_field_bytes(ctx, guid));
     // `aura::replay` sends the owner's resistance buff mods right after its CREATE.
     let resistances = (viewer == guid).then(|| {
         let auras: Vec<_> = ctx.db.game_aura().by_target().filter(guid).collect();
@@ -216,11 +224,11 @@ fn entity_projection(
             &items,
             &buyback,
             &skills,
-            &quests,
+            (&quests, &party_log, &explored),
             &stats,
             &damage_bonuses,
             &power_costs,
-            &defence,
+            (&defence, ammo, field_bytes),
             stats.as_ref().map(|stats| stats.crit_pct.to_bits()),
             resistances.as_ref().map(|values| {
                 (
@@ -243,17 +251,24 @@ fn entity_projection(
             if let Some(values) = &power_costs {
                 codec::set_create_power_costs(&mut create, values);
             }
+            if let Some(ammo @ 1..) = ammo {
+                codec::set_create_ammo(&mut create, ammo);
+            }
+            if let Some(bytes) = field_bytes {
+                codec::set_create_player_field_bytes(&mut create, bytes);
+            }
+            if !party_log.is_empty() {
+                let (_, body) = native::quest::log_id_values(guid, &party_log);
+                return Ok((create, Some(body)));
+            }
             let extra = stats.as_ref().map(|stats| {
                 let mut sheet = codec::update_mask::UpdateMaskValues::new();
                 codec::set_sheet_stats(&mut sheet, stats);
+                if let Some(words) = &explored {
+                    native::progression::set_explored_words(&mut sheet, words);
+                }
                 if let Some(values) = &resistances {
-                    for (offset, (&buff, &malus)) in
-                        (0u16..).zip(values.buff.iter().zip(&values.malus))
-                    {
-                        sheet
-                            .set_f32(idx::PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE + offset, buff)
-                            .set_f32(idx::PLAYER_FIELD_RESISTANCEBUFFMODSNEGATIVE + offset, malus);
-                    }
+                    codec::set_resistance_buff_mods(&mut sheet, values);
                 }
                 let mut buyback_fields = codec::update_mask::UpdateMaskValues::new();
                 for index in 0..12u16 {
@@ -304,13 +319,28 @@ pub fn debug_native_project(
         )?;
     }
     let connection_id = native::connection_id(ctx)?;
-    let viewer = ctx
+    let Some(player) = ctx
         .db
         .game_native_player()
         .connection_id()
         .find(connection_id)
-        .ok_or("conformance Character is not in world")?
-        .character_guid;
+    else {
+        // A logout leaves the World Session at Character selection, with nothing to project.
+        return match ctx
+            .db
+            .game_native_world_connection()
+            .connection_id()
+            .find(connection_id)
+            .map(|connection| connection.state)
+        {
+            Some(native::NativeWorldState::CharacterSelection { .. }) => {
+                close(ctx, connection_id);
+                Ok(())
+            }
+            _ => Err("conformance Character is not in world".into()),
+        };
+    };
+    let viewer = player.character_guid;
     let buyback = native::economy::buyback(ctx, viewer)
         .iter()
         .map(|row| native::economy::buyback_item(ctx, row))
@@ -449,15 +479,7 @@ pub fn debug_native_project(
                 "object {guid} is not visible to conformance Character"
             ));
         };
-        let group_id = |character| {
-            ctx.db
-                .game_group_member()
-                .by_character()
-                .filter(character)
-                .next()
-                .map(|member| member.group_id)
-        };
-        let same_raid = group_id(viewer).is_some_and(|group| Some(group) == group_id(owner_guid));
+        let same_raid = crate::group::same_group(ctx, viewer, owner_guid);
         table.insert(NativeConformanceProjection {
             guid,
             object_type,

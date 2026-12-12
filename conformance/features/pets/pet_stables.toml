@@ -6,7 +6,7 @@ requests = ["0x026F", "0x0270", "0x0271", "0x0272", "0x0274", "0x0275"]
 replies = []
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["pet_stables"]
 prerequisites = ["The Character is a Hunter beside a Stable Master."]
 
 [vmangos]
@@ -16,6 +16,42 @@ symbol = "WorldSession::HandleListStabledPetsOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "Not yet compared field by field with pet_stables; the implementer measures it with tier 1."
+path = "module/src/native/stable.rs"
+symbol = "receive"
+evidence = "Scenario pet_stables step stable. vmangos d9173eca src/game/Handlers/NPCHandler.cpp:609 WorldSession::HandleStablePet."
+
+[[known_gaps]]
+description = "A Character's pet has a Unit GUID derived from the owner. Retrieving the pet reuses that GUID. vmangos gives the pet a new Pet GUID each time it enters the world."
+path = "module/src/creatures/pet.rs"
+symbol = "pet_guid_for"
+evidence = "At 867dc2487 pet_guid_for uses guid::UNIT and the Character's low GUID. In the pet_stables Golden Trace, stable destroys 17383894562002436118 and unstable creates 17383894562002436119. vmangos d9173eca src/game/Objects/Pet.cpp:226-228 Pet::LoadPetFromDB."
+
+[[known_gaps]]
+description = "The owner's PLAYER_FIELD_BYTES lacks the controlling-pet bit when the pet is out. vmangos clears the bit on stabling and sets it again on retrieval."
+path = "crates/lyracore-protocol/src/codec/values.rs"
+symbol = "set_player_field_bytes"
+evidence = "pet_stables Golden Trace, SMSG_UPDATE_OBJECT field_1222 is 0 at stable and 1 at unstable. At 867dc2487 only the logout flag is written in that byte. vmangos d9173eca src/game/Objects/Unit.cpp:4905-4912 Unit::SetPet."
+
+[[known_gaps]]
+description = "A retrieved pet appears at the Hunter's position. vmangos places it at its follow distance and angle."
+path = "module/src/creatures/hunter_pet.rs"
+symbol = "materialize_beside"
+evidence = "At 867dc2487 materialize_beside uses the owner's pose. In pet_stables step unstable the Golden Trace puts the wolf at (15800, 14404.18457, 500) and the Hunter at (15800, 14400, 500). vmangos d9173eca src/game/Objects/Pet.cpp:226 Pet::LoadPetFromDB."
+
+[[known_gaps]]
+description = "On retrieval the owner gets two pet bars and repeated pet stats. The vmangos trace has one pet bar and one set of stats in the pet CREATE."
+path = "module/src/native/pet.rs"
+symbol = "PetReplay::send"
+evidence = "pet_stables step unstable in https://github.com/LyraCoreProject/LyraCore/actions/runs/48772646658 on modified branch 739a053a9. Two extra 0x0179 packets against one missing, and duplicate 0x00A9 fields 149-155. At 867dc2487 both PetReplay::send and pet_spell::pet_built send the bar and sheet. vmangos d9173eca src/game/Objects/Pet.cpp:406."
+
+[[known_gaps]]
+description = "CMSG_STABLE_REVIVE_PET (0x0274) fails to decode. vmangos accepts the empty request and does nothing."
+path = "crates/lyracore-protocol/src/world.rs"
+symbol = "decode"
+evidence = "Source comparison at 867dc2487. The pinned wow_world_messages 260dc92ee src/world/vanilla/opcodes.rs:568-571,630 has no 0x0274 arm and the Module has no raw handler. vmangos d9173eca src/game/Handlers/NPCHandler.cpp:840 WorldSession::HandleStableRevivePet. The pet_stables scenario sends no revival request."
 
 [[tests]]
 path = "module/tests/pet_stable.rs"

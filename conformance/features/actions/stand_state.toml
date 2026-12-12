@@ -6,7 +6,7 @@ requests = ["0x0101"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["stand_state"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,15 @@ symbol = "WorldSession::HandleStandStateChangeOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "The stand state handler omits the UNIT_FLAG_PREVENT_ANIM check that makes vmangos ignore a request."
+path = "module/src/world.rs"
+symbol = "apply_set_stand_state"
+evidence = "CMSG_STANDSTATECHANGE in module/src/native/world.rs:707 and module/src/world.rs:1126 (LyraCore 867dc2487). vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456."
+
+[[known_gaps]]
+description = "The stand state handler omits the channel and Aura interruptions that vmangos applies for AURA_INTERRUPT_ANIM_CANCELS."
+path = "module/src/world.rs"
+symbol = "apply_set_stand_state"
+evidence = "CMSG_STANDSTATECHANGE in module/src/native/world.rs:707 and module/src/world.rs:1126 (LyraCore 867dc2487). vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456."

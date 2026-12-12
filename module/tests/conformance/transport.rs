@@ -968,8 +968,18 @@ impl MultiTransport for MultiOperatorTransport<'_> {
             .context("scenario Character is disconnected")?;
         transport.capture()?;
         entry.completed.extend_from_slice(transport.batches());
-        self.shard
-            .assert_call("debug_logout_character", &[&entry.guid.to_string()]);
+        // A logout request in the scenario can have taken the Character out of the world already.
+        let in_world = !self
+            .shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE guid = {}",
+                entry.guid
+            ))
+            .is_empty();
+        if in_world {
+            self.shard
+                .assert_call("debug_logout_character", &[&entry.guid.to_string()]);
+        }
         drop(transport);
         self.capture_except(None)
     }

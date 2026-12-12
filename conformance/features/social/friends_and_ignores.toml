@@ -6,7 +6,7 @@ requests = ["0x0066", "0x0069", "0x006A", "0x006C", "0x006D"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["friends_and_ignores"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,27 @@ symbol = "WorldSession::HandleFriendListOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "The friend and ignore lists are not sent at login, and CMSG_FRIEND_LIST answers with both. vmangos sends SMSG_FRIEND_LIST and SMSG_IGNORE_LIST at login and answers CMSG_FRIEND_LIST with the friend list only. Fix both together, or the client loses its ignore list."
+path = "module/src/native/social.rs"
+symbol = "lists"
+evidence = "Scenario friends_and_ignores, opening (both lists) and steps empty_lists and with_friend (friend list only). vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:527-528, src/game/Handlers/MiscHandler.cpp:458-462. social::enter sends neither."
+
+[[known_gaps]]
+description = "Adding an unknown name answers FRIEND_NOT_FOUND or FRIEND_IGNORE_NOT_FOUND. vmangos sends nothing."
+path = "module/src/native/social.rs"
+symbol = "add"
+evidence = "Scenario friends_and_ignores, step add_unknown. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:474-476 and 531-533."
+
+[[known_gaps]]
+description = "A whisper from an ignored Character is withheld and the server sends the ignored notice itself. vmangos delivers the whisper; the client answers CMSG_CHAT_IGNORED and the server then sends the notice to the speaker."
+path = "module/src/realm_chat.rs"
+symbol = "whisper_lines"
+evidence = "Scenario friends_and_ignores, step ignored_whisper. vmangos d9173eca src/game/Chat/MasterPlayerChat.cpp:41-57 (no ignore check), src/game/Handlers/ChatHandler.cpp:754-763."
+
+[[known_gaps]]
+description = "Removing a friend or ignore twice reports the Character missing on the second request. vmangos acknowledges both removals with FRIEND_REMOVED or FRIEND_IGNORE_REMOVED."
+path = "module/src/native/social.rs"
+symbol = "refused"
+evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:511-518 HandleDelFriendOpcode and :557-564 HandleDelIgnoreOpcode."

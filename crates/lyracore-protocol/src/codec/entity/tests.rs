@@ -156,6 +156,25 @@ fn warrior_entity() -> EntityView {
 }
 
 #[test]
+fn a_channel_in_progress_is_visible_to_the_caster_and_new_observers() {
+    let caster = EntityView {
+        channel: Some(ChannelView {
+            object: Some(0xF130_0000_0E00_0001),
+            spell_id: 15407,
+        }),
+        ..warrior_entity()
+    };
+    for create in [self_sent(&caster, &[], &[]), peer_sent(&caster, &[])] {
+        assert_eq!(create.field(idx::UNIT_CHANNEL_OBJECT), Some(0x0E00_0001));
+        assert_eq!(
+            create.field(idx::UNIT_CHANNEL_OBJECT + 1),
+            Some(0xF130_0000)
+        );
+        assert_eq!(create.field(idx::UNIT_CHANNEL_SPELL), Some(15407));
+    }
+}
+
+#[test]
 fn fresh_character_create_has_no_watched_faction() {
     let create = self_sent(&warrior_entity(), &[], &[]);
     assert_eq!(
@@ -395,7 +414,7 @@ fn creature_create_carries_its_stand_state_emote_state_and_model_extents() {
 }
 
 #[test]
-fn a_character_create_carries_neither_an_emote_state_nor_model_extents() {
+fn a_character_create_carries_its_model_extents_but_no_emote_state() {
     let character = EntityView {
         emote_state: 233,
         model_extents: Some(ModelExtents {
@@ -405,9 +424,9 @@ fn a_character_create_carries_neither_an_emote_state_nor_model_extents() {
         ..warrior_entity()
     };
     let create = peer_sent(&character, &[]);
-    for field in [129, 130, 148] {
-        assert_eq!(create.field(field), None, "field {field}");
-    }
+    assert_eq!(create.field(129), Some(0.306_f32.to_bits()));
+    assert_eq!(create.field(130), Some(1.5_f32.to_bits()));
+    assert_eq!(create.field(148), None);
 }
 
 // Build 5875: UNIT_FIELD_POWER1 23, UNIT_FIELD_MAXPOWER1 29.
@@ -1358,6 +1377,24 @@ fn self_create_preserves_non_quest_fields_and_movement() {
         [with.field(slot), with.field(slot + 1), with.field(slot + 2)],
         [Some(777), Some(3), Some(123456)]
     );
+}
+
+#[test]
+fn a_pending_logout_preserves_the_other_three_bytes_in_create_and_values() {
+    let mut create =
+        build_self_create_object(&warrior_entity(), &DefenceView::default(), &[], &[], &[])
+            .unwrap();
+    let bytes = crate::codec::PlayerFieldBytes {
+        logging_out: true,
+        combo_points: 2,
+        action_bars: 3,
+        highest_honor_rank: 9,
+    };
+    crate::codec::set_create_player_field_bytes(&mut create, bytes);
+    let values = crate::codec::build_logout_values(create.guid(), None, Some(bytes));
+    for update in [sent(&create.packet()), sent_raw(&values)] {
+        assert_eq!(update.field(idx::PLAYER_FIELD_BYTES), Some(0x0903_0204));
+    }
 }
 
 #[test]

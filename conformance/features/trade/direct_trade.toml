@@ -6,7 +6,7 @@ requests = ["0x0116", "0x0117", "0x0118", "0x0119", "0x011A", "0x011B", "0x011C"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["direct_trade"]
 prerequisites = []
 tests = [
     { path = "module/tests/trade_offered_items.rs", function = "a_ranged_strike_spends_carried_ammo_and_leaves_offered_ammo_in_the_trade", rung = "durable_module" },
@@ -52,8 +52,74 @@ path = "crates/lyracore-protocol/src/codec/trade.rs"
 symbol = "trade_offer_extended"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L71-L88"
 
+[[known_gaps]]
+description = "Not yet compared field by field with direct_trade; the implementer measures it with tier 1."
+path = "module/src/native/trade.rs"
+symbol = "receive"
+evidence = "direct_trade step initiate; vmangos d9173eca src/game/Handlers/TradeHandler.cpp:567 HandleInitiateTradeOpcode (Opcodes.cpp:359)"
+
 [[deliberate_deviations]]
 id = "offered_item_stays_in_the_trade"
 result = "The Auction House, destroy, vendor sale, permanent enchanting and Feed Pet refuse an item offered in a Trade Session, and ranged ammo, quest hand-ins and spell reagents take from other stacks. Quest abandon and the Package API's remove_items take from other stacks first and then from an offered one, so the abandon always succeeds and the Package call refuses only for a shortage. An offered stack that loses items shrinks in the offer, and one that empties leaves it. A write that changes what the trade window shows of an offered item, or its soulbound state, resets both accepts and resends the offer. A Trade Commit whose offered item is gone or has another owner cancels the trade for both Characters. The Reference Server lets the Auction House, destroy, vendor sale and Feed Pet take an offered item, lets Spell::TakeAmmo and Player::DestroyItemCount take from an offered stack because Item::IsInTrade is set only while HandleAcceptTradeOpcode completes the trade, and lets a permanent enchant overwrite an offered item without resetting the accepts. Its HandleAcceptTradeOpcode then skips the slot, because TradeData::GetItem finds no item for it, so the partner pays for nothing. Leaving the quest log destroys every copy of a quest-bonded required item, offered or not, and an offered copy leaves the offer. The Reference Server destroys it too, because Item::IsInTrade is not set then, and its trade slot then dangles."
 reason = "The partner accepted a specific item. An offered item that leaves or changes must not let the trade complete without it."
 source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/TradeHandler.cpp#L308-L338"
+
+[[known_gaps]]
+description = "A Character who tries to trade with itself gets TRADE_STATUS_NO_TARGET. vmangos answers TRADE_STATUS_BUSY."
+path = "module/src/trade.rs"
+symbol = "apply_initiate_trade"
+evidence = "direct_trade trade_self. Source comparison at 867dc2487 against vmangos d9173eca TradeHandler.cpp 604-607."
+
+[[known_gaps]]
+description = "Empty trade slots all carry slot number zero. vmangos numbers each slot from 0 through 6."
+path = "crates/lyracore-protocol/src/codec/trade.rs"
+symbol = "trade_offer_extended"
+evidence = "direct_trade offer_item, offer_money and counter_offer, opcode 289 slots 1-6 on modified 6f1ecce66. Default slots at 867dc2487. vmangos d9173eca TradeHandler.cpp 65-68."
+
+[[known_gaps]]
+description = "Changing an item or money offer sends the extended trade window to both Characters. vmangos sends the offer only to the partner."
+path = "module/src/trade.rs"
+symbol = "push_offer_events"
+evidence = "direct_trade offer_item, offer_money and counter_offer, extra opcode 289 on modified 6f1ecce66. At 867dc2487 both OFFER_SELF and OFFER_PARTNER are sent. vmangos d9173eca TradeData.cpp SetItem, SetMoney and Update."
+
+[[known_gaps]]
+description = "A changed offer before either Character accepts sends no BACK_TO_TRADE status. vmangos sends one to the offerer and two to the partner."
+path = "module/src/trade.rs"
+symbol = "reset_accepts"
+evidence = "direct_trade offer_item, offer_money and counter_offer, three missing opcode 288 replies each on modified 6f1ecce66. At 867dc2487 reset_accepts returns early. vmangos d9173eca TradeHandler.cpp 678 and 723, TradeData.cpp SetAccepted."
+
+[[known_gaps]]
+description = "The trade window can show more money than the offerer holds. vmangos ignores such an offer."
+path = "module/src/trade.rs"
+symbol = "apply_set_trade_gold"
+evidence = "Source comparison at 867dc2487, apply_set_trade_gold stores the amount before the Trade Commit checks funds. vmangos d9173eca TradeHandler.cpp 666-681."
+
+[[known_gaps]]
+description = "A traded item that moves intact receives a new GUID. vmangos moves the same item to the partner."
+path = "module/src/trade.rs"
+symbol = "run_trade_commit"
+evidence = "direct_trade complete, GUID mapping differs on fields 536 and 537 on modified 6f1ecce66. At 867dc2487 run_trade_commit reserves new GUIDs. vmangos d9173eca TradeHandler.cpp MoveItems and Player.cpp 10564 MoveItemToInventory."
+
+[[known_gaps]]
+description = "When the second Character accepts, the first misses TRADE_STATUS_TRADE_ACCEPT before TRADE_STATUS_TRADE_COMPLETE."
+path = "module/src/trade.rs"
+symbol = "apply_accept_trade"
+evidence = "direct_trade complete, missing opcode 288 on modified 6f1ecce66. At 867dc2487 the second accept goes straight to run_trade_commit. vmangos d9173eca TradeHandler.cpp 422 and 526-527."
+
+[[known_gaps]]
+description = "Accepting in the same clock second as a money offer can advance the trade. vmangos answers BACK_TO_TRADE because it measures the 200 ms delay in whole seconds."
+path = "module/src/trade.rs"
+symbol = "apply_accept_trade"
+evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:245-258,657-658,666-681 HandleAcceptTradeOpcode, HandleInitiateTradeOpcode and HandleSetTradeGoldOpcode."
+
+[[known_gaps]]
+description = "The first acceptance tells the partner TRADE_ACCEPT even after the two Characters move out of range. vmangos checks range on each acceptance and tells the acceptor the target is too far away."
+path = "module/src/trade.rs"
+symbol = "apply_accept_trade"
+evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:269-276 HandleAcceptTradeOpcode. LyraCore checks distance in run_trade_commit after both accept."
+
+[[known_gaps]]
+description = "A trade invitation to a Character who ignores the initiator is refused immediately. vmangos sends the invitation and reports IGNORE_YOU when the target sends CMSG_IGNORE_TRADE."
+path = "module/src/trade.rs"
+symbol = "initiate_verdict"
+evidence = "vmangos d9173eca src/game/Handlers/TradeHandler.cpp:44-47 HandleIgnoreTradeOpcode and :567-664 HandleInitiateTradeOpcode."

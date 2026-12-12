@@ -30,6 +30,10 @@ pub(crate) mod character_owned_tripwire {
             "A run's holder_guid outlives its holder: the Transfer cascade runs the delete sweeps when the holder leaves the Instance Shard, and a deleted holder's run routes nobody and is reaped when empty",
         ),
         (
+            &["game_gm_survey"],
+            "Operator record of a post-support survey outlives the Character, as vmangos gm_surveys does",
+        ),
+        (
             &["game_character_migration"],
             "Operator record of a Character Migration outlives the Character, so a rerun does not migrate a deleted Character again",
         ),
@@ -216,6 +220,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_dynamic_object",
                 "game_global_cooldown",
                 "game_ground_area",
+                "game_ground_area_visit",
                 "game_pending_cast",
                 "game_pending_spell_impact",
                 "game_ranged_impact_schedule",
@@ -993,7 +998,7 @@ mod equipped_summary_tripwire {
     const AURA_TABLES: &str = "module/src/spell/tables.rs";
     const AURA_WRITERS: [&str; 3] = ["delete_row", "insert_from_item", "update"];
     const UNIT_ROWS: &str = "module/src/world/simulation.rs";
-    const UNIT_WRITERS: [&str; 3] = ["delete", "insert", "update"];
+    const UNIT_WRITERS: [&str; 3] = ["delete", "insert", "write"];
     // Writes that change only a temporary enchantment's charges, which no summary reads.
     const CHARGE_ONLY: [&str; 1] = ["spend_one_of_several"];
     // What the summary reads; a new table or helper needs clears on its writers and an audit first.

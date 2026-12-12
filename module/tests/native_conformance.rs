@@ -10,6 +10,10 @@ use wow_world_messages::vanilla::{ClientMessage, CMSG_AUTH_SESSION};
 
 #[path = "conformance/auction_offered_item.rs"]
 mod auction_offered_item;
+#[path = "../../conformance/support/barrens_quest_world.rs"]
+mod barrens_quest_world;
+#[path = "../../conformance/support/battleground_world.rs"]
+mod battleground_world;
 #[path = "conformance/buy_in_slot.rs"]
 mod buy_in_slot;
 #[path = "conformance/buyback.rs"]
@@ -18,12 +22,16 @@ mod buyback;
 mod character_world;
 #[path = "../../conformance/support/corpse_world.rs"]
 mod corpse_world;
+#[path = "../../conformance/support/faction_world.rs"]
+mod faction_world;
 #[path = "../../conformance/support/gameobject_world.rs"]
 mod gameobject_world;
 #[path = "../../conformance/support/gossip_world.rs"]
 mod gossip_world;
 #[path = "conformance/group_loot.rs"]
 mod group_loot;
+#[path = "../../conformance/support/inventory_world.rs"]
+mod inventory_world;
 #[path = "conformance/item_equip.rs"]
 mod item_equip;
 #[path = "conformance/item_learn.rs"]
@@ -56,12 +64,16 @@ mod ranged_swings;
 mod repair;
 #[path = "conformance/reputation.rs"]
 mod reputation;
+#[path = "../../conformance/support/reputation_world.rs"]
+mod reputation_world;
 #[path = "conformance/rolls.rs"]
 mod rolls;
 #[path = "conformance/skill_unlearning.rs"]
 mod skill_unlearning;
 #[path = "conformance/skills.rs"]
 mod skills;
+#[path = "../../conformance/support/social_world.rs"]
+mod social_world;
 #[path = "../../conformance/support/spell_cast_world.rs"]
 mod spell_cast_world;
 #[path = "conformance/spell_rolls.rs"]
@@ -76,6 +88,8 @@ mod strike_rolls;
 mod swing_times;
 #[path = "conformance/taxi.rs"]
 mod taxi;
+#[path = "../../conformance/support/taxi_chain_route.rs"]
+mod taxi_chain_route;
 #[path = "../../conformance/support/taxi_route.rs"]
 mod taxi_route;
 #[path = "conformance/tier1.rs"]
@@ -2605,6 +2619,73 @@ fn neutral_capital_does_not_rest_on_ffa_pvp_realm() {
     ))[0];
     assert_eq!(row["resting"], "false");
     assert_eq!(row["player_flags"], "0");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_zone_update_settles_the_character_in_the_zone_at_its_position() {
+    let (shard, character, _) = fixture("zone-update");
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &5090901),
+            ("area_bit", &1),
+            ("name", &"Zone update fixture"),
+        ],
+    );
+    let cell = lyracore_shared::terrain::cell_index(0.0).unwrap();
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "0",
+            &format!("[{}]", taxi_route::terrain_cell(5090901, (cell, cell))),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_character SET map_id = 0, x = 0, y = 0, z = 0 WHERE guid = {character}"
+    ));
+    let mut connection = enter(&shard, character);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET zone_id = 0 WHERE guid = {character}"
+    ));
+
+    // The client names zone 7; vmangos takes the zone at the Character's position.
+    connection
+        .call(
+            "native_world_receive",
+            json!([0x1f4u32, 7u32.to_le_bytes()]),
+        )
+        .unwrap();
+
+    let entity = &shard.query_rows(&format!(
+        "SELECT zone_id FROM game_world_entity WHERE guid = {character}"
+    ))[0];
+    assert_eq!(entity["zone_id"], "5090901");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_submitted_gm_survey_is_stored_with_the_first_answer_to_each_question() {
+    let (shard, character, _) = fixture("gm-survey");
+    let mut connection = enter(&shard, character);
+
+    let mut body = 7u32.to_le_bytes().to_vec();
+    for (question, rank) in [(3u32, 4u8), (3, 1)] {
+        body.extend_from_slice(&question.to_le_bytes());
+        body.push(rank);
+        body.extend_from_slice(b"quick\0");
+    }
+    body.extend_from_slice(&0u32.to_le_bytes());
+    body.extend_from_slice(b"thanks\0");
+    connection
+        .call("native_world_receive", json!([0x32au32, body]))
+        .unwrap();
+
+    let surveys = shard.query_rows("SELECT character_guid,main_survey,comment FROM game_gm_survey");
+    assert_eq!(surveys.len(), 1);
+    assert_eq!(surveys[0]["character_guid"], character.to_string());
+    assert_eq!(surveys[0]["main_survey"], "7");
+    assert_eq!(surveys[0]["comment"], "thanks");
 }
 
 fn start_taxi_flight(shard: &Standalone, passenger: u64, destination_x: u32) {

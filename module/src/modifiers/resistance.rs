@@ -228,8 +228,17 @@ pub(crate) fn effective_resistance(
     unit: &WorldEntity,
     school_mask: u8,
 ) -> u32 {
-    let mut terms = unit_gear_terms(ctx, unit.guid, school_mask)
-        .with_auras(school_mask, aura_amounts(ctx, unit.guid));
+    resistance_with(ctx, unit, school_mask, aura_amounts(ctx, unit.guid))
+}
+
+/// The school's UNIT_FIELD_RESISTANCES value while the unit holds `auras`.
+fn resistance_with(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    school_mask: u8,
+    auras: impl IntoIterator<Item = AuraAmount>,
+) -> u32 {
+    let mut terms = unit_gear_terms(ctx, unit.guid, school_mask).with_auras(school_mask, auras);
     if terms.intellect_pct != 0 && school_mask == RESIST_ARMOR && unit.is_player() {
         terms.intellect = super::effective_stat(ctx, unit, STAT_INT);
     }
@@ -238,8 +247,9 @@ pub(crate) fn effective_resistance(
         .max(0) as u32
 }
 
-/// The resistance fields of a Character: each school's total, and the green buff and red malus
-/// that vmangos `ApplyResistanceBuffModsMod` records from the Auras.
+/// The resistance fields of a Character holding `auras`: each school's total, and the green buff
+/// and red malus that vmangos `ApplyResistanceBuffModsMod` records from the Auras. An intellect
+/// share of armor reads the unit's current intellect.
 pub(crate) fn resistance_values(
     ctx: &ReducerContext,
     unit: &WorldEntity,
@@ -250,7 +260,7 @@ pub(crate) fn resistance_values(
     let in_order: Vec<AuraAmount> = in_order.into_iter().map(AuraAmount::from).collect();
     let mut values = lyracore_protocol::codec::ResistanceValues::default();
     for (index, school_mask) in SCHOOL_BITS.into_iter().enumerate() {
-        values.total[index] = effective_resistance(ctx, unit, school_mask);
+        values.total[index] = resistance_with(ctx, unit, school_mask, in_order.iter().copied());
         let gear = unit_gear_terms(ctx, unit.guid, school_mask);
         (values.buff[index], values.malus[index]) =
             recorded_changes(&in_order, school_mask, |held| {

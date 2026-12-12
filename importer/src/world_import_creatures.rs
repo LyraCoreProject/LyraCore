@@ -211,6 +211,7 @@ fn display_reaches(
                 .with("display_id", *display)
                 .with("combat_reach", model.combat_reach)
                 .with("display_scale", scale)
+                .with("bounding_radius", model.bounding_radius)
         })
         .collect()
 }
@@ -2533,7 +2534,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             crate::load::loaded_text(&loads, "game_display_combat_reach"),
-            ["display_id=100,combat_reach=4.05,display_scale=1"]
+            ["display_id=100,combat_reach=4.05,display_scale=1,bounding_radius=0.75"]
         );
     }
 
@@ -2550,7 +2551,7 @@ pub(crate) mod tests {
         let scales = HashMap::from([(59, 1.35)]);
         assert_eq!(
             crate::load::texts(&display_reaches(&models, &scales)),
-            ["display_id=59,combat_reach=4.05,display_scale=1.35"]
+            ["display_id=59,combat_reach=4.05,display_scale=1.35,bounding_radius=0.9747"]
         );
     }
 

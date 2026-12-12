@@ -478,6 +478,13 @@ money.
 purse rows. An older destination refuses the new manifest, so update both Shards before moving
 active World Sessions.
 
+### Account data migration
+
+`game_account_data` and `game_character_account_data` are new tables, so World Sessions stay
+connected. `game_character_account_data` goes into `TRANSFER_TABLES_OLD_BLOBS_MAY_LACK`: an older
+destination refuses a blob that names it, so update every World Shard before you move active World
+Sessions.
+
 ### Client request migration
 
 `game_page_text` (Row Loader table of the `items` family), the Character-owned
@@ -1862,6 +1869,28 @@ generations](operations/vmap-rollout.md#superseded-generations)).
 `game_world_entity` loses its `by_map`, `by_grid`, `by_cell_entry` and `by_regeneration_type`
 indexes; readers use `by_cell`. The playerbots and dungeons Packages read `by_cell` from the same
 release, so apply them with this Module.
+
+### Level played time migration
+
+`game_character` gains `level_played_start_secs`, END-appended with default 0. `/played` reports an
+existing Character's level time as its total until its next level up. `migrate_character` gains
+`played_level_secs`, so use the Migrator of the same release.
+
+### GM survey migration
+
+The private `game_gm_survey` table is new and starts empty, so World Sessions stay connected. No
+import or repair is needed.
+
+### Percent tick, action interrupt, teleport and Ground Area visit migration
+
+The private `game_ground_area_visit` table is new and starts empty; a new table disconnects no
+client. An area placed before the publish visits each unit inside at its first pass after it.
+Reimport the `spell` family. Until then food and drink Auras (Spell.dbc aura 20 and 21) keep their
+`A_MOD_HEALTH_POWER` rows and restore nothing, aura 62 stays inert, and `game_spell.aura_interrupt`
+lacks bits 8 to 11, so no cast ends Prowl, Shadowmeld, Vanish, Feign Death or World Enlarger and
+no hostile spell ends an Aura that a hostile action cancels. Teleport spells such as the Mage
+Teleports keep their `E_SCRIPTED` effect and move no one until the reimport gives them
+`E_TELEPORT_UNITS`.
 
 ## 2. Tooling gotchas
 

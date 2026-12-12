@@ -6,6 +6,8 @@ use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{ensure, Context, Result};
+use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_shared::spell::taxonomy::{A_FLAG, T_SELF};
 use lyracore_test_support::{core_root, Field, Standalone};
 use wire_client::runner::Transport;
 use wire_client::scenario::FixtureVerb;
@@ -277,6 +279,59 @@ fn run_multi_scenario(
     record_and_check(id, &path, &golden, recorded_at, &comparison, &violations)
 }
 
+/// ChrRaces displays and faction templates for humans and orcs, and the male displays' extents
+/// from vmangos `creature_display_info_addon`.
+fn seed_race_displays(shard: &Standalone) {
+    for (race, male, female, faction, radius) in
+        [(1u8, 49u32, 50u32, 1u32, 0.306f32), (2, 51, 52, 2, 0.372)]
+    {
+        shard.insert_row(
+            "game_race_info",
+            &[
+                ("race", &race),
+                ("male_display", &male),
+                ("female_display", &female),
+                ("faction_template", &faction),
+            ],
+        );
+        shard.insert_row(
+            "game_display_combat_reach",
+            &[
+                ("display_id", &male),
+                ("combat_reach", &1.5),
+                ("display_scale", &1.0),
+                ("bounding_radius", &radius),
+            ],
+        );
+    }
+}
+
+/// Honorless Target, which the Reference Server's GM teleport casts on a Character it places in
+/// enemy territory. 159 is vmangos `SPELL_AURA_NO_PVP_CREDIT`.
+fn seed_honorless_target(shard: &Standalone) {
+    const HONORLESS_TARGET: u32 = 2479;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &HONORLESS_TARGET),
+            ("name", &"Honorless Target"),
+            ("duration_ms", &30_000),
+            ("spell_level", &1),
+            ("gcd_ms", &0),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(HONORLESS_TARGET, 0)),
+            ("spell_id", &HONORLESS_TARGET),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+            ("p_1", &159),
+        ],
+    );
+}
+
 fn seed_visibility_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -308,6 +363,8 @@ fn seed_visibility_world(
         );
     }
 
+    seed_race_displays(shard);
+    seed_honorless_target(shard);
     // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
     shard.assert_call("debug_seed_warrior_forms", &[]);
     shard.assert_sql(super::taxi_route::stormwind_area_statement());
@@ -315,6 +372,11 @@ fn seed_visibility_world(
         "debug_put_terrain_cells",
         &["0", &super::taxi_route::stormwind_terrain_cells()],
     );
+    seed_start_outfits(shard, &races)
+}
+
+/// The Reference Server's starting outfit for a human or orc warrior.
+fn seed_start_outfits(shard: &Standalone, races: &BTreeSet<u8>) -> Result<()> {
     let base = shard
         .query_rows("SELECT * FROM game_item_template WHERE entry = 51")
         .into_iter()
@@ -355,7 +417,7 @@ fn seed_visibility_world(
         shard.insert_row("game_item_template", &fields);
     }
     let mut id = 0;
-    for race in races {
+    for &race in races {
         let race_class = lyracore_package_delta::packed_race_class_id(race, 1);
         let items: &[u32] = match race {
             1 => &[25, 38, 39, 40, 2362],
@@ -378,6 +440,7 @@ fn seed_visibility_world(
 }
 
 fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_race_displays(shard);
     // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
     shard.assert_call("debug_seed_warrior_forms", &[]);
     let mut route = scenario.clone();
@@ -394,60 +457,103 @@ fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenari
         "debug_put_terrain_cells",
         &["0", &super::taxi_route::terrain_cells()],
     );
+    seed_start_outfits(shard, &BTreeSet::from([1]))?;
+    seed_human_spirit(shard);
     Ok(())
 }
 
-fn seed_taxi_single_hop_world(
+/// The human racial passive The Human Spirit, which the debug seed links without its spell rows.
+fn seed_human_spirit(shard: &Standalone) {
+    use lyracore_shared::spell::taxonomy::{A_MOD_STAT_PCT, SPELL_ATTR_PASSIVE, STAT_SPI};
+
+    shard.assert_sql("DELETE FROM game_createinfo_spell WHERE spell_id = 20598");
+    shard.insert_row(
+        "game_createinfo_spell",
+        &[
+            ("id", &5090908),
+            ("race", &1),
+            ("class", &1),
+            ("spell_id", &20598),
+        ],
+    );
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &20598),
+            ("name", &"The Human Spirit"),
+            ("school_mask", &1),
+            ("max_stacks", &1),
+            ("attributes", &SPELL_ATTR_PASSIVE),
+            ("spell_level", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &82392),
+            ("spell_id", &20598),
+            ("kind", &A_MOD_STAT_PCT),
+            ("base_points", &5),
+            ("p_0", &STAT_SPI),
+        ],
+    );
+}
+
+/// The reconnecting passenger resumes beside a hostile Riverpaw Outrunner.
+fn seed_taxi_reconnect_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
 ) -> Result<()> {
     seed_taxi_world(shard, scenario)?;
-    shard.assert_sql("DELETE FROM game_faction_template WHERE id = 1 OR id = 14");
-    shard.insert_rows(
+    seed_statements(shard, super::taxi_route::RECONNECT_CHARACTER)?;
+    // FactionTemplate.dbc row 20: a monster that attacks players.
+    shard.assert_sql("DELETE FROM game_faction_template WHERE id = 20");
+    shard.insert_row(
         "game_faction_template",
         &[
-            &[
-                ("id", &1),
-                ("faction", &1),
-                ("faction_group", &3),
-                ("friend_group", &2),
-                ("enemy_group", &12),
-            ],
-            &[
-                ("id", &14),
-                ("faction", &14),
-                ("faction_group", &8),
-                ("enemy_group", &1),
-            ],
+            ("id", &20),
+            ("faction", &16),
+            ("faction_group", &8),
+            ("enemy_group", &1),
         ],
     );
+    seed_creature(shard, 478, 20, (-9824.3, 620.795, 41.6051), 18);
+    Ok(())
+}
+
+fn seed_creature(
+    shard: &Standalone,
+    entry: u32,
+    faction_template: u32,
+    (x, y, z): (f32, f32, f32),
+    aggro_range: u32,
+) {
     shard.insert_row(
         "game_creature_template",
         &[
-            ("entry", &990002),
-            ("name", &"Fixture creature 990002"),
+            ("entry", &entry),
+            ("name", &format!("Fixture creature {entry}")),
             ("display_id", &1),
             ("level", &1),
             ("health", &100),
-            ("faction_template", &14),
+            ("faction_template", &faction_template),
             ("creature_type", &1),
             ("scale", &1),
             ("base_attack_time_ms", &2000),
             ("max_level", &1),
             ("max_level_health", &100),
-            ("aggro_range", &80),
+            ("aggro_range", &aggro_range),
             ("damage_min", &1),
             ("damage_max", &1),
         ],
     );
-    let guid = lyracore_shared::guid::creature(990002, 1);
     let spawn = lyracore_module::CreatureSpawn {
-        guid,
-        entry: 990002,
+        guid: lyracore_shared::guid::creature(entry, 1),
+        entry,
         map_id: 0,
-        x: -9451.38,
-        y: 386.52017,
-        z: 56.92871,
+        x,
+        y,
+        z,
         orientation: 0.0,
         respawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
         despawn_at: spacetimedb::Timestamp::UNIX_EPOCH,
@@ -476,6 +582,33 @@ fn seed_taxi_single_hop_world(
         "insert",
         &spacetimedb::sats::bsatn::to_vec(&vec![spawn]).unwrap(),
     );
+}
+
+fn seed_taxi_single_hop_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_taxi_world(shard, scenario)?;
+    shard.assert_sql("DELETE FROM game_faction_template WHERE id = 1 OR id = 14");
+    shard.insert_rows(
+        "game_faction_template",
+        &[
+            &[
+                ("id", &1),
+                ("faction", &1),
+                ("faction_group", &3),
+                ("friend_group", &2),
+                ("enemy_group", &12),
+            ],
+            &[
+                ("id", &14),
+                ("faction", &14),
+                ("faction_group", &8),
+                ("enemy_group", &1),
+            ],
+        ],
+    );
+    seed_creature(shard, 990002, 14, (-9451.38, 386.52017, 56.92871), 80);
     Ok(())
 }
 
@@ -523,6 +656,57 @@ fn result_updates_preserve_other_scenarios_and_clear_failed_setup() -> Result<()
     Ok(())
 }
 
+fn seed_area_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    // The tavern trigger the Character stands in, and one far away on the same map. The shapes are
+    // fixture-authored.
+    for (id, x, y, z) in [
+        (4090, 2716.6, 1496.82, 236.828),
+        (743, -2000.0, -2000.0, 0.0),
+    ] {
+        shard.insert_row(
+            "game_area_trigger",
+            &[
+                ("id", &id),
+                ("map_id", &1),
+                ("x", &x),
+                ("y", &y),
+                ("z", &z),
+                ("radius", &10.0),
+            ],
+        );
+    }
+    shard.insert_row("game_tavern_area_trigger", &[("trigger_id", &4090)]);
+    Ok(())
+}
+
+/// The camera Eye of Azora, and the area under the Character on map 449. The area has bit 0 and no
+/// level, as the Reference Server's awards show.
+fn seed_cinematic_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    shard.insert_row(
+        "game_gameobject_template",
+        &[
+            ("entry", &19548),
+            ("type_id", &13),
+            ("display_id", &1),
+            ("name", &"Eye of Azora"),
+            ("data_1", &1),
+        ],
+    );
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &2918),
+            ("map_id", &449),
+            ("area_bit", &0),
+            ("name", &"Fixture cinematic area"),
+        ],
+    );
+    let cell = |at: f32| lyracore_shared::terrain::cell_index(at).context("fixture cell");
+    let cells = super::taxi_route::terrain_cell(2918, (cell(16200.0)?, cell(14300.0)?));
+    shard.assert_call("debug_put_terrain_cells", &["449", &format!("[{cells}]")]);
+    Ok(())
+}
+
 fn seed_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     for statement in super::quest_world::STATEMENTS {
         shard.assert_sql(statement);
@@ -540,6 +724,38 @@ fn seed_transaction_world(shard: &Standalone, _: &wire_client::scenario::Scenari
     Ok(())
 }
 
+fn seed_character_management_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    // The reference list shows the whole starting outfit.
+    seed_transaction_world(shard, scenario)?;
+    // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    // The Character logs out in Champions' Hall, and the list names its zone.
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &2918),
+            ("map_id", &449),
+            ("area_bit", &-1),
+            ("name", &"Champions Hall"),
+        ],
+    );
+    let cell = (
+        lyracore_shared::terrain::cell_index(16500.0).context("the hall's cell column")?,
+        lyracore_shared::terrain::cell_index(13500.0).context("the hall's cell row")?,
+    );
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "449",
+            &format!("[{}]", super::taxi_route::terrain_cell(2918, cell)),
+        ],
+    );
+    Ok(())
+}
+
 fn seed_quest_transaction_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -551,6 +767,25 @@ fn seed_quest_transaction_world(
         "game_faction",
         &[("faction_id", &72), ("reputation_index", &19)],
     );
+    Ok(())
+}
+
+fn seed_reputation_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_quest_transaction_world(shard, scenario)?;
+    seed_statements(shard, super::reputation_world::STATEMENTS)
+}
+
+// The reference warriors enter the world in Battle Stance, which needs the stance Forms. Their
+// positions are in no zone, so they start with none.
+fn seed_chat_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    shard.assert_sql(&format!(
+        "UPDATE game_start_position SET zone_id = 0 WHERE race_class = {}",
+        lyracore_package_delta::packed_race_class_id(1, 1)
+    ));
     Ok(())
 }
 
@@ -571,15 +806,58 @@ fn seed_statements(shard: &Standalone, statements: &[&str]) -> Result<()> {
 
 fn seed_corpse_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_transaction_world(shard, scenario)?;
-    seed_statements(shard, super::corpse_world::STATEMENTS)
+    seed_statements(shard, super::corpse_world::STATEMENTS)?;
+    // GM Island under the looter: on the reference's PvP Realm it flags the Character.
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "1",
+            &format!("[{}]", super::taxi_route::terrain_cell(876, (24, 22))),
+        ],
+    );
+    Ok(())
+}
+
+fn seed_barrens_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::barrens_quest_world::STATEMENTS)?;
+    // The Forgotten Pools, whose discovery the reference Character is paid for at login.
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "1",
+            &format!("[{}]", super::taxi_route::terrain_cell(386, (509, 570))),
+        ],
+    );
+    Ok(())
 }
 
 fn seed_gameobject_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     seed_statements(shard, super::gameobject_world::STATEMENTS)
 }
 
+fn seed_faction_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::faction_world::STATEMENTS)
+}
+
 fn seed_gossip_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     seed_statements(shard, super::gossip_world::STATEMENTS)
+}
+
+fn seed_warrior_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    seed_transaction_world(shard, scenario)
+}
+
+fn seed_battleground_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_warrior_world(shard, scenario)?;
+    seed_statements(shard, super::battleground_world::STATEMENTS)
 }
 
 fn seed_spell_cast_world(
@@ -590,8 +868,54 @@ fn seed_spell_cast_world(
     seed_statements(shard, super::spell_cast_world::STATEMENTS)
 }
 
+fn seed_inventory_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_transaction_world(shard, scenario)?;
+    seed_statements(shard, super::inventory_world::STATEMENTS)
+}
 fn seed_trainer_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     seed_statements(shard, super::trainer_world::STATEMENTS)
+}
+
+fn seed_taxi_chains_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    // The reference warrior is in Battle Stance, so Honorless Target takes the second Aura slot.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    seed_statements(shard, super::taxi_chain_route::STATEMENTS)?;
+    seed_honorless_target(shard);
+    let cells: Vec<_> = super::taxi_chain_route::AREA_CELLS
+        .iter()
+        .flat_map(|(area, cells)| {
+            cells
+                .iter()
+                .map(move |cell| super::taxi_route::terrain_cell(*area, *cell))
+        })
+        .collect();
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &["0", &format!("[{}]", cells.join(","))],
+    );
+    Ok(())
+}
+
+fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
+    // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    seed_transaction_world(shard, scenario)?;
+    for statements in [
+        super::social_world::FACTIONS,
+        super::social_world::ACTIONS,
+        super::social_world::GUILD,
+        super::social_world::MAIL,
+        super::social_world::MEETING_STONES,
+        super::social_world::PAGES,
+        super::social_world::QUERIES,
+        super::social_world::ZONELESS_START,
+    ] {
+        seed_statements(shard, statements)?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -626,10 +950,22 @@ macro_rules! golden_trace_tests {
 // `conformance/workspace.py` and `lyracore_conformance::tier1_scenarios` find each tested scenario by
 // a line that starts with `fn <id>_matches_its_golden_trace(`. Keep that shape.
 golden_trace_tests! {
+    fn reputation_gain_matches_its_golden_trace() =
+        run_scenario("reputation_gain", seed_reputation_world, None);
+    fn stand_state_matches_its_golden_trace() =
+        run_scenario("stand_state", seed_social_world, None);
+    fn area_updates_matches_its_golden_trace() =
+        run_scenario("area_updates", seed_area_world, None);
+    fn cinematics_matches_its_golden_trace() =
+        run_scenario("cinematics", seed_cinematic_world, None);
     fn connection_identity_matches_its_golden_trace() =
         run_scenario("connection_identity", |_, _| Ok(()), None);
+    fn world_state_controls_matches_its_golden_trace() =
+        run_scenario("world_state_controls", |_, _| Ok(()), None);
     fn taxi_single_hop_matches_its_golden_trace() =
         run_scenario("taxi_single_hop", seed_taxi_single_hop_world, None);
+    fn taxi_chains_matches_its_golden_trace() =
+        run_scenario("taxi_chains", seed_taxi_chains_world, None);
     fn bank_slot_purchase_matches_its_golden_trace() =
         run_scenario("bank_slot_purchase", seed_bank_world, Some(5099));
     fn two_character_visibility_matches_its_golden_trace() =
@@ -641,11 +977,21 @@ golden_trace_tests! {
     fn taxi_single_hop__late_observer_matches_its_golden_trace() =
         run_multi_scenario("taxi_single_hop__late_observer", seed_taxi_world);
     fn taxi_single_hop__reconnect_matches_its_golden_trace() =
-        run_multi_scenario("taxi_single_hop__reconnect", seed_taxi_world);
+        run_multi_scenario("taxi_single_hop__reconnect", seed_taxi_reconnect_world);
+    fn taxi_node_controls_matches_its_golden_trace() =
+        run_scenario("taxi_node_controls", |_, _| Ok(()), None);
+    fn legacy_motion_controls_matches_its_golden_trace() =
+        run_scenario("legacy_motion_controls", |_, _| Ok(()), None);
+    fn debug_motion_controls_matches_its_golden_trace() =
+        run_scenario("debug_motion_controls", |_, _| Ok(()), None);
     fn two_character_visibility__opposite_faction_matches_its_golden_trace() =
         run_multi_scenario("two_character_visibility__opposite_faction", seed_visibility_world);
     fn quest_offers_matches_its_golden_trace() =
         run_scenario("quest_offers", seed_quest_world, None);
+    fn quest_debug_controls_matches_its_golden_trace() =
+        run_scenario("quest_debug_controls", |_, _| Ok(()), None);
+    fn quest_sharing_matches_its_golden_trace() =
+        run_multi_scenario("quest_sharing", seed_barrens_quest_world);
     fn quest_log_matches_its_golden_trace() =
         run_scenario("quest_log", seed_quest_world, None);
     fn vendor_transactions_matches_its_golden_trace() =
@@ -656,15 +1002,21 @@ golden_trace_tests! {
         run_scenario("quest_completion", seed_quest_transaction_world, None);
     fn quest_reward_matches_its_golden_trace() =
         run_scenario("quest_reward", seed_quest_transaction_world, None);
+    fn bug_reports_matches_its_golden_trace() =
+        run_scenario("bug_reports", |_, _| Ok(()), None);
     fn cast_and_interrupt_matches_its_golden_trace() =
         run_scenario("cast_and_interrupt", seed_spell_world, None);
     fn white_melee_outcomes_matches_its_golden_trace() = super::rolls::public_seeds();
     fn spell_direct_damage_outcomes_matches_its_golden_trace() =
         super::spell_rolls::public_seeds();
+    fn channel_membership_matches_its_golden_trace() =
+        run_multi_scenario("channel_membership", seed_chat_world);
     fn corpse_loot_matches_its_golden_trace() =
         run_scenario("corpse_loot", seed_corpse_world, None);
     fn faction_debug_controls_matches_its_golden_trace() =
         run_scenario("faction_debug_controls", |_, _| Ok(()), None);
+    fn faction_preferences_matches_its_golden_trace() =
+        run_multi_scenario("faction_preferences", seed_faction_world);
     fn gameobject_interaction_matches_its_golden_trace() =
         run_scenario("gameobject_interaction", seed_gameobject_world, None);
     fn gossip_conditions_matches_its_golden_trace() =
@@ -673,6 +1025,8 @@ golden_trace_tests! {
         run_scenario("gossip_menu", seed_gossip_world, None);
     fn legacy_macro_request_matches_its_golden_trace() =
         run_scenario("legacy_macro_request", |_, _| Ok(()), None);
+    fn legacy_spell_controls_matches_its_golden_trace() =
+        run_scenario("legacy_spell_controls", |_, _| Ok(()), None);
     fn lottery_requests_matches_its_golden_trace() =
         run_scenario("lottery_requests", |_, _| Ok(()), None);
     fn minigame_requests_matches_its_golden_trace() =
@@ -683,10 +1037,50 @@ golden_trace_tests! {
         run_scenario("spell_cast_channel", seed_spell_cast_world, None);
     fn spell_cast_kinds_matches_its_golden_trace() =
         run_scenario("spell_cast_kinds", seed_spell_cast_world, None);
+    fn time_and_played_matches_its_golden_trace() =
+        run_scenario("time_and_played", |_, _| Ok(()), None);
     fn time_controls_matches_its_golden_trace() =
         run_scenario("time_controls", |_, _| Ok(()), None);
     fn trainer_offers_matches_its_golden_trace() =
         run_scenario("trainer_offers", seed_trainer_world, None);
     fn trainer_purchases_matches_its_golden_trace() =
         run_scenario("trainer_purchases", seed_trainer_world, None);
+    fn legacy_session_requests_matches_its_golden_trace() =
+        run_scenario("legacy_session_requests", |_, _| Ok(()), None);
+    fn account_controls_matches_its_golden_trace() =
+        run_scenario("account_controls", |_, _| Ok(()), None);
+    fn character_presence_matches_its_golden_trace() =
+        run_scenario("character_presence", |_, _| Ok(()), None);
+    fn character_progression_matches_its_golden_trace() =
+        run_scenario("character_progression", |_, _| Ok(()), None);
+    fn corpse_controls_matches_its_golden_trace() =
+        run_scenario("corpse_controls", |_, _| Ok(()), None);
+    fn creature_controls_matches_its_golden_trace() =
+        run_scenario("creature_controls", |_, _| Ok(()), None);
+    fn item_controls_matches_its_golden_trace() =
+        run_scenario("item_controls", |_, _| Ok(()), None);
+    fn operator_commands_matches_its_golden_trace() =
+        run_scenario("operator_commands", |_, _| Ok(()), None);
+    fn world_controls_matches_its_golden_trace() =
+        run_scenario("world_controls", |_, _| Ok(()), None);
+    fn character_management_matches_its_golden_trace() =
+        run_scenario("character_management", seed_character_management_world, None);
+    fn account_preferences_matches_its_golden_trace() =
+        run_multi_scenario("account_preferences", |shard, _| {
+            // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
+            shard.assert_call("debug_seed_warrior_forms", &[]);
+            Ok(())
+        });
+    fn world_entry_matches_its_golden_trace() =
+        run_multi_scenario("world_entry", |shard, _| {
+            // The reference warrior enters the world in Battle Stance, which needs the stance Forms.
+            shard.assert_call("debug_seed_warrior_forms", &[]);
+            Ok(())
+        });
+    fn pvp_debug_controls_matches_its_golden_trace() =
+        run_scenario("pvp_debug_controls", |_, _| Ok(()), None);
+    fn battleground_queue_matches_its_golden_trace() =
+        run_scenario("battleground_queue", seed_battleground_world, None);
+    fn ammunition_matches_its_golden_trace() =
+        run_scenario("ammunition", seed_inventory_world, None);
 }

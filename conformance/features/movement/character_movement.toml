@@ -6,7 +6,7 @@ requests = ["0x00B6", "0x00B7", "0x00B8", "0x00B9", "0x00BA", "0x00BB", "0x00BC"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["character_movement"]
 deliberate_deviations = []
 prerequisites = []
 
@@ -69,3 +69,15 @@ description = "No Aura that changes physical damage taken scales fall damage, so
 path = "module/src/world.rs"
 symbol = "landing_damage"
 evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::HandleFall multiplies by GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN, SPELL_SCHOOL_MASK_NORMAL). LyraCore applies A_MOD_DAMAGE_TAKEN in spell/bonuses.rs, which environmental damage does not reach. spell_template at 464179081673cfd240f7ffe7f0daf96bca0b5a70, highest build <= 5875: 34 spells with aura 87 and misc value bit 1."
+
+[[known_gaps]]
+description = "vmangos drops a movement packet whose position is off the map. LyraCore's acceptance check tests only that the values are finite and the client time advances."
+path = "module/src/world.rs"
+symbol = "movement_is_accepted"
+evidence = "character_movement step off_map. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:1042 VerifyMovementInfo"
+
+[[known_gaps]]
+description = "Ten patch-10 creature spawns use cyclic spline patrols. The importer emits patrol paths only for waypoint movement type 2, so those type 3 spawns do not follow their authored loops."
+path = "importer/src/world_import_creatures.rs"
+symbol = "waypoints"
+evidence = "Patch-10 creature.movement_type = 3; vmangos d9173eca src/game/Movement/CyclicMovementGenerator.cpp CyclicMovementGenerator<Creature>::_setTargetLocation."

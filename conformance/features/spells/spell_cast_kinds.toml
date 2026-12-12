@@ -208,10 +208,10 @@ symbol = "begin_loaded_cast"
 evidence = "Source reading, not measured; the World Source count is a spell_template query at 464179081673cfd240f7ffe7f0daf96bca0b5a70. At d9173eca, Spell.cpp Spell::cast calls handle_immediate for a channeled spell, which sends SMSG_SPELL_GO and then SendChannelStart. LyraCore: begin_loaded_cast schedules a completed_channel cast and inserts a Start row with cast_time_ms set to the duration; launch_cast sends the GO at completion."
 
 [[known_gaps]]
-description = "A Triggered Cast that is not a periodic trigger's tick, such as a Proc or a spell another spell triggers, always sends SMSG_SPELL_START and SMSG_SPELL_GO. vmangos sends them for a triggered spell only when it has a spell visual, channels or travels. A periodic trigger's tick, a channel's or a Ground Area's, already follows that rule."
+description = "A resolving nonperiodic Triggered Cast, such as the Training the Beast reward cast, can send SMSG_SPELL_START and sends SMSG_SPELL_GO even without a visual, channel or travel time. vmangos skips START for triggered casts and sends GO only when one of those is present."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "sends_launch"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp:7705 Spell::IsNeedSendToClient returns true for a triggered spell only with SpellVisual, m_channeled or speed; SendSpellStart and SendSpellGo return early otherwise (Spell.cpp:4494, 4532)."
+evidence = "LyraCore CastOrigin::sends_launch and native::spell::launch_messages. vmangos d9173eca Spell.cpp:3487-3492 Spell::prepare and :7705-7709 Spell::IsNeedSendToClient. https://github.com/LyraCoreProject/LyraCore/pull/1668"
 
 [[known_gaps]]
 description = "A cast with an instant-kill or spawn effect sends its SMSG_SPELL_GO before its effects. vmangos sends that GO after the effects."
@@ -1317,61 +1317,133 @@ function = "a_taunt_aura_leaves_a_characters_pet_on_its_own_target"
 rung = "durable_module"
 
 [[known_gaps]]
-description = "A spell whose only effect is A_FLAG casts on a hostile unit here: check_target_faction skips A_FLAG effects, so Unending Breath (5697) on a hostile creature starts and lands. vmangos refuses it with SPELL_FAILED_BAD_TARGETS. In spell_cast_kinds the global cooldown it starts then refuses the next step's Corruption with SPELL_FAILED_NOT_READY, so that step measures nothing of the periodic cast yet."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_target_faction"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_kinds.toml"
-
-[[known_gaps]]
-description = "Every Aura change writes all 48 aura slots with their flags, levels and applications here; vmangos writes only the fields of the slot that changed."
-path = "crates/lyracore-protocol/src/codec/update_mask.rs"
-symbol = "full_aura_mask"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_kinds.toml"
-
-[[known_gaps]]
-description = "An Aura slot's flags come from its first effect row and always carry AFLAG_CANCELABLE here, so Demon Skin shows 9 and Mind Flay 9. vmangos SpellAuraHolder::SetAuraFlag sets AFLAG_EFF_INDEX_n for each effect the Aura has and AFLAG_CANCELABLE only on a positive Aura: 13 and 12."
-path = "module/src/native/aura.rs"
-symbol = "client_slots"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/SpellAuras.cpp"
-
-[[known_gaps]]
-description = "A resistance change writes UNIT_FIELD_RESISTANCES and both buff-mod fields for all seven schools, and writes PLAYER_FIELD_RESISTANCEBUFFMODSPOSITIVE as a float; vmangos writes only the changed school, and the buff mod as the integer 40 for Demon Skin's armor."
-path = "crates/lyracore-protocol/src/codec/values.rs"
-symbol = "build_player_resistance_values"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_kinds.toml"
-
-[[known_gaps]]
-description = "Mind Flay at a unit behind the Character starts here (SMSG_SPELL_START) and fails after; vmangos refuses it before the start with SPELL_FAILED_UNIT_NOT_INFRONT."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "check_facing"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
-
-[[known_gaps]]
-description = "A client cast's SMSG_SPELL_START names no unit target (target flags 0) unless the spell is ranged; vmangos sends TARGET_FLAG_UNIT and the target guid."
-path = "module/src/native/cast.rs"
-symbol = "receive"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
-
-[[known_gaps]]
-description = "A channel at a unit does not set UNIT_FIELD_CHANNEL_OBJECT and UNIT_CHANNEL_SPELL on the caster and sends no SMSG_SPELL_UPDATE_CHAIN_TARGETS; vmangos sends all three, and the client draws the channel beam from them."
+description = "A channel at a unit sends no SMSG_SPELL_UPDATE_CHAIN_TARGETS. vmangos Spell::SendChannelStart sends it for a spell whose SpellVisual has a channel kit, which the importer does not read from SpellVisual.dbc, and the client draws the channel beam from it."
 path = "module/src/native/aura.rs"
 symbol = "channel"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
 
 [[known_gaps]]
-description = "A slowed unit's run speed starts from 7.0 here, and a run slow does not change swim speed. vmangos starts from the creature template's speed_run (8.00002 for the Mind Flay target, slowed to 4.00001), which the importer does not load, and its decrease-speed Aura also sends the swim speed."
+description = "A creature's run speed starts from 7.0 here. vmangos starts from the creature template's speed_run (8.00002 for the Mind Flay target, slowed to 4.00001), which the importer does not load."
 path = "module/src/native/aura.rs"
 symbol = "movement"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
 
 [[known_gaps]]
-description = "Mind Flay's UNIT_FLAG_IN_COMBAT changes do not line up with vmangos here. vmangos sets it on the target (UNIT_FIELD_FLAGS 0x80000) and on the caster (0x81008) in the one update that follows SMSG_SPELL_GO, together with the target's aura fields and the caster's channel fields."
-path = "module/src/combat/engage.rs"
-symbol = "enter_combat"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/traces/spell_cast_channel.json"
+description = "Spell effect 87 (SPELL_EFFECT_SUMMON_TOTEM_SLOT1) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Searing Totem, summons no totem."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:147 maps it to Spell::EffectSummonTotem (:4923)."
 
 [[known_gaps]]
-description = "The struck totem (13838, creature type 11) sends SMSG_MONSTER_MOVE while Mind Flay holds it; the vmangos totem sends no movement."
-path = "module/src/native/creature.rs"
-symbol = "spline_changed"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/traces/spell_cast_channel.json"
+description = "Spell effect 88 (SPELL_EFFECT_SUMMON_TOTEM_SLOT2) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Stoneclaw Totem, summons no totem."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:148 maps it to Spell::EffectSummonTotem (:4923)."
+
+[[known_gaps]]
+description = "Spell effect 89 (SPELL_EFFECT_SUMMON_TOTEM_SLOT3) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Healing Stream Totem, summons no totem."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:149 maps it to Spell::EffectSummonTotem (:4923)."
+
+[[known_gaps]]
+description = "Spell effect 90 (SPELL_EFFECT_SUMMON_TOTEM_SLOT4) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Windfury Totem, summons no totem."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:150 maps it to Spell::EffectSummonTotem (:4923)."
+
+[[known_gaps]]
+description = "Spell effect 9 (SPELL_EFFECT_HEALTH_LEECH) has no Module kind: the importer keeps it E_SCRIPTED, so Death Coil neither damages nor heals its caster."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:69 maps it to Spell::EffectHealthLeech (:1852)."
+
+[[known_gaps]]
+description = "Spell effect 79 (SPELL_EFFECT_SANCTUARY) has no Module kind: the importer keeps it E_SCRIPTED, so Vanish and Divine Intervention neither interrupt the casts and attacks on their target nor drop it from combat."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:139 maps it to Spell::EffectSanctuary (:4574)."
+
+[[known_gaps]]
+description = "Spell effect 72 (SPELL_EFFECT_ADD_FARSIGHT) has no Module kind: the importer keeps it E_SCRIPTED, so Far Sight and Eagle Eye move no Character's view."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:132 maps it to Spell::EffectAddFarsight (:2663)."
+
+[[known_gaps]]
+description = "Spell effect 1 (SPELL_EFFECT_INSTAKILL) has no Module kind: the importer keeps it E_SCRIPTED, so Divine Intervention does not kill its caster."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:61 maps it to Spell::EffectInstaKill (:268)."
+
+[[known_gaps]]
+description = "Spell effect 73 (SPELL_EFFECT_SUMMON_POSSESSED) has no Module kind: the importer keeps it E_SCRIPTED, so Eye of Kilrogg summons no eye for its caster to possess."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:133 maps it to Spell::EffectSummonPossessed (:2916)."
+
+[[known_gaps]]
+description = "Aura type 74 (SPELL_AURA_REFLECT_SPELLS_SCHOOL) imports as A_INERT, so Fire Ward and Frost Ward never reflect a spell of their school. The Module has no spell hit path that returns SPELL_MISS_REFLECT and redirects the cast."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:139 maps it to Aura::HandleReflectSpellsSchool (:5422); src/game/Objects/SpellCaster.cpp SpellCaster::SpellHitResult reads it."
+
+[[known_gaps]]
+description = "Aura type 118 (SPELL_AURA_MOD_HEALING_PCT) imports as A_INERT, so Hex of Weakness does not reduce the healing its target receives."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:183 (Aura::HandleNoImmediateEffect); src/game/Objects/Unit.cpp Unit::SpellHealingBonusTaken reads it."
+
+[[known_gaps]]
+description = "Aura type 113 (SPELL_AURA_MOD_RANGED_DAMAGE_TAKEN) imports as A_INERT, so Elune's Grace does not reduce the ranged damage its target takes."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:178 (Aura::HandleNoImmediateEffect); src/game/Objects/Unit.cpp Unit::MeleeDamageBonusTaken reads it."
+
+[[known_gaps]]
+description = "Aura type 153 (SPELL_AURA_SPLIT_DAMAGE_FLAT) imports as A_INERT, so Blessing of Sacrifice moves no damage from its target to the Paladin."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:218 (Aura::HandleNoImmediateEffect); src/game/Objects/Unit.cpp Unit::CalculateDamageAbsorbAndResist reads it."
+
+[[known_gaps]]
+description = "Aura type 117 (SPELL_AURA_MOD_MECHANIC_RESISTANCE) imports as A_INERT, so Concentration Aura gives no chance to resist interrupting mechanics."
+path = "importer/src/spell_kind.rs"
+symbol = "aura_mod_to_kind"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:182 (Aura::HandleNoImmediateEffect); src/game/Objects/SpellCaster.cpp SpellCaster::RollMeleeOutcomeAgainst and src/game/Objects/Unit.cpp Unit::IsEffectResist read it."
+
+[[known_gaps]]
+description = "Implicit target 23 (TARGET_GAMEOBJECT) has no Module target: the importer resolves it to T_SCRIPTED, so Disarm Trap selects no trap."
+path = "importer/src/spell.rs"
+symbol = "resolve_target"
+evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/Spell.cpp:2619, case TARGET_GAMEOBJECT in Spell::SetTargetMap."
+
+[[known_gaps]]
+description = "When Corruption or Mind Flay puts the Character in combat, its UNIT_FIELD_FLAGS is 0x80008 here and 0x81008 in the Golden Trace: the Character is not flagged for PvP (UNIT_FLAG_PVP 0x1000). The Reference Server runs with vmangos's default GameType = 1, a PvP Realm, so Player::UpdateZone flags every Character; tier 1 runs the Module with realm_type 0. A fixture difference: the tier 1 Realm type is for a maintainer to decide."
+path = "module/src/pvp.rs"
+symbol = "is_pvp_realm"
+evidence = "Tier 1 signature exact_field objects.0.values.field_46 at cast_time_periodic (spell_cast_kinds) and channel (spell_cast_channel). vmangos d9173eca src/mangosd/mangosd.conf.dist.in GameType = 1; wire-harness 050b2854 adapters/vmangos/setup.py keeps it."
+
+[[known_gaps]]
+description = "The Module dispatches no PROC_FLAG_HEARTBEAT event for aura procs on the unit heartbeat."
+path = "module/src/spell/proc.rs"
+symbol = "fire_procs_for_bits"
+evidence = "vmangos d9173eca Unit.cpp Unit::TriggerAuraHeartbeat dispatches PROC_FLAG_HEARTBEAT on the aura holder. The build-5875 effective masks include this bit for Mark of the Wild, though the flag alone does not establish that an aura fires."
+
+[[known_gaps]]
+description = "A ranged weapon ability does not raise PROC_FLAG_DEAL_RANGED_ABILITY on its caster. The ranged hit path uses the auto-attack proc bit."
+path = "module/src/spell/proc.rs"
+symbol = "hit_bits"
+evidence = "vmangos d9173eca Spell.cpp Spell::prepareDataForTriggerSystem distinguishes autorepeat from ranged abilities. The build-5875 masks for the higher ranks of Aspect of the Hawk carry the ability bit."
+
+[[known_gaps]]
+description = "A ranged weapon ability does not raise PROC_FLAG_TAKE_RANGED_ABILITY on its target, so a proc restricted to that event cannot match it."
+path = "module/src/spell/proc.rs"
+symbol = "hit_bits"
+evidence = "vmangos d9173eca Spell.cpp Spell::prepareDataForTriggerSystem sets the victim ability bit for ranged abilities such as Arcane Shot. The build-5875 masks for Lightning Shield carry it."
+
+[[known_gaps]]
+description = "A harmful ability with damage class zero has no PROC_FLAG_TAKE_HARMFUL_ABILITY dispatch. Target auras cannot select that event separately from a damaging magic spell."
+path = "module/src/spell/proc.rs"
+symbol = "hit_bits"
+evidence = "vmangos d9173eca Spell.cpp Spell::prepareDataForTriggerSystem gives the victim this bit in the harmful non-magic, non-periodic ability branch. The build-5875 masks for Lightning Shield carry it."

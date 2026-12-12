@@ -314,8 +314,9 @@ a pass from a test declaration or claim overall completion from these columns.
 `Module durable tests` publishes the `conformance-scoreboard-<commit>` artifact on each push to
 `main`. CI never commits this evidence.
 
-`--summary` prints the short summary CI uses. Low counts do not fail the scoreboard; invalid inputs
-do. A pass total of zero alone does not mean measured failure: check `evidence` and `states`.
+`--summary` prints the short summary CI uses, including the committed [breadth](#breadth) numbers,
+marked stale when they were measured at another harness revision. Low counts do not fail the
+scoreboard; invalid inputs do. A pass total of zero alone does not mean measured failure: check `evidence` and `states`.
 `absent` means no report; `not_run` means a Behavior lacks complete evidence; `unmeasured` (tier 1
 only) means a listed scenario has no tier 1 test. An `unmeasured` implementer item names that
 scenario in `next_command` and asks for its tier 1 test as a prerequisite.
@@ -492,11 +493,62 @@ Reference Server candidate; Golden Traces belong in the harness. Commit the impl
 capturing a report for current evidence, then commit only the report and its candidates. Dirty
 captures remain unverified.
 
+## Source and Behavior coverage
+
+The [source inventory](reports/source-coverage.md) checks the request list against the pinned
+vmangos dispatcher and indexes literal script registrations, World Source bindings and C++
+file references. The optional TSV lists individual rows for follow-up. A missing name can
+already have a broader Ledger gap. Check the owning Behavior before adding a finding.
+
+The [Behavior matrix](reports/behavior-coverage.md) links to examples of successful and refused
+requests, interactions, state changes, reconnects and multiplayer observations. Unknown cells
+are recording or classification questions. Only a comparison against LyraCore measures parity.
+
+Regenerate after changing the corresponding source pins, Ledger references or recording links.
+Use a clean vmangos checkout at the commit in the inventory and a wire-harness checkout
+containing the pinned Git revision. Both commands read local files.
+
+```bash
+python3 conformance/source_coverage.py --source /path/to/core --vmangos /path/to/mangos.sqlite \
+  --details "$HOME/.cache/lyracore-scratch/source.tsv" > conformance/reports/source-coverage.md
+python3 conformance/behavior_coverage.py --harness /path/to/wire-harness
+```
+
 ## Opcode coverage
 
 The coverage rules are in [Migration and source evidence](#migration-and-source-evidence).
 The scanner uses `cargo metadata --locked`, which can download missing workspace dependency
 sources on a fresh checkout.
+
+## Breadth
+
+A scenario walks a few paths of its Behavior; breadth measures how much of the World Source's
+content the Golden Traces exercise. `conformance/breadth.py` writes the ranked report
+[`breadth.md`](breadth.md) and the summary `breadth/summary.json`, which the scoreboard prints:
+
+```bash
+python3 conformance/breadth.py [--vmangos /path/to/mangos.sqlite] [--traces /path/to/traces]
+```
+
+It finds the World Source as `spell_counts.py` does and the Golden Traces in Cargo's checkout of
+`.wire-harness-rev` (`cargo fetch` places it). A second run writes the same files. Rerun it and
+commit the result after a pin bump, a change to the handled kinds or a World Source change.
+
+- The **dimensions** measure spell effects, auras, targets, quests, equipment, GameObjects,
+  gossip, AI events, database script commands, conditions, creature movement, world events,
+  loot sources and generation rules, item charges, enchantments, profession training, proc triggers and combat outcomes.
+  The report defines the weight and packet evidence for each one. Combat outcomes have equal
+  weight. Observing an outcome does not establish its probability. A kind with no recognized
+  witness remains uncovered even when its handler exists.
+- Each **kind** is weighted by how much content uses it. A kind is **covered** when a Golden Trace
+  exercises it; `breadth.md` states how the traces are read.
+- A kind is **handled** when the Module has a code path for it, by the rule in the report header.
+  Each unhandled kind has one known gap in the Behavior that owns it, with its vmangos handler.
+  Uncovered kinds get no Behavior of their own.
+- `breadth/blocked.toml` alone can leave a kind out, with a reason, as for a blocked Behavior.
+
+**1.12 parity** means every Behavior is done (a scenario, a clean tier 1 result and no open core
+gap) and every dimension covers at least 95% of its weight.
 
 ## Trainable spells
 
@@ -511,6 +563,19 @@ The count calls `lyracore-importer::spell_kind::supported_effect` for each effec
 copied mapping. Raw 5, 29 and 96 are not blanket support for Blink or Charge. This is a
 kind-coverage count, not a check of parameters, targeting, quests, talents or complete spell
 behavior. Dispatch is `module/src/spell/cast/targeting.rs::apply_effect`.
+
+## Climb lane L12 data
+
+Tier 1 seeds the social, mail, ticket, page, query and meeting stone scenarios from
+`support/social_world.rs`, over the transaction world and the warrior stance Forms. Values come
+from a read-only query of the World Source snapshot at database commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70` (the highest patch at or below 10) or of the 1.12 client
+DBCs: faction templates 1 and 12, the warrior's start buttons and the two spells on them, creature,
+gameobject and item templates, page chains and meeting stone ranges. Names and page text are
+fixture-authored, and fixture rows that need a key of their own use ids from 900000.
+
+The seed moves the human warrior start to map 0, zone 0. The fixture has no area data, so the
+Reference Server reports zone 0 for the Characters, in the party member stats and guild roster.
 
 ## Quest data
 
@@ -542,7 +607,8 @@ The baselines record differences from unsupported data and gameplay without weak
 
 Tier 1 seeds the scenarios of harness PRs #56–#61 from `support/corpse_world.rs`,
 `support/gameobject_world.rs`, `support/gossip_world.rs`, `support/spell_cast_world.rs` and
-`support/trainer_world.rs`. The six unhandled-request scenarios need no seed. Every value comes from
+`support/trainer_world.rs`. `support/faction_world.rs` seeds the reputation scenarios from the same
+snapshot. The six unhandled-request scenarios need no seed. Every value comes from
 a read-only query of the World Source snapshot at database commit
 `464179081673cfd240f7ffe7f0daf96bca0b5a70` (the highest patch at or below 10, and the highest build
 at or below 5875), or of the 1.12 client DBCs, converted as the importer converts it: creature
@@ -552,6 +618,10 @@ conditions and NPC text as `world_import_gossip.rs` and `conditions.rs`, trainer
 `world_import_trainers.rs`, spell ranks as `world_import_spellmeta.rs`, skill rows as `dbc.rs` and
 spell headers and effects as `spell.rs`. Fixture rows that need a key of their own use ids from
 900000 (9000001 for the loot row).
+
+The Reference Server keeps vmangos's default `GameType = 1`, a PvP Realm, so GM Island, which no
+team controls, flags a Character. The corpse seed makes the Realm a PvP Realm and puts that area
+under the looter, so the compared unit flags carry the PvP flag.
 
 The corpse loot and spell cast scenarios compare the Character's own fields, so their Characters
 start with the vmangos start outfit, as an import gives them: the corpse looter from
@@ -578,3 +648,24 @@ The seeds are smaller than an import, and each omission is inert for its scenari
   refuses a Character of another class before the list or a purchase reads any offer.
 
 These are approved tier 1 fixtures, not imported world data or gameplay changes.
+
+## Loot and quest scenario data
+
+Tier 1 seeds `quest_progress` and `quest_sharing` from `support/barrens_quest_world.rs`. Numeric
+values come from the read-only World Source snapshot at database commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70` and the 1.12 client DBCs (areas, faction templates,
+reputation index), converted as the importer converts them. All quest, area, creature and item names
+and text are fixture-authored. Creature combat values are inert placeholders. The terrain under The
+Forgotten Pools is one flat cell, so that the Character's login discovers the area as it does on the
+Reference Server.
+
+## Inventory, trade and auction data
+
+Tier 1 seeds the ammunition, item_inspection, equipment_display, item_use, bag_management,
+direct_trade and auction_house scenarios from `support/inventory_world.rs`, on top of the
+transaction and spell data. The numbers come from the World Source snapshot at database commit
+`464179081673cfd240f7ffe7f0daf96bca0b5a70`, patch at or below 10 and build at or below 5875: the
+item templates, elixir spells 2367 and 3593, and the night elf hunter's start position, items,
+spells, action buttons and level stats. Names are fixture-authored, except Linen Cloth, which the
+Auction House search names. Auctioneers 8670 and 8719 carry fixture health and combat values,
+because no scenario fights them.

@@ -6,7 +6,7 @@ requests = ["0x026A", "0x02D1"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["active_mover"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -18,3 +18,15 @@ symbol = "WorldSession::HandleSetActiveMoverOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "vmangos drops a client's movement until it has named its mover with CMSG_SET_ACTIVE_MOVER. LyraCore takes the Character as the confirmed mover when the client has named none."
+path = "module/src/native/motion_permit.rs"
+symbol = "confirmed_mover"
+evidence = "active_mover step unselected. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:290 HandleMovementOpcodes, src/game/Objects/Player.cpp:20133 GetConfirmedMover"
+
+[[known_gaps]]
+description = "LyraCore ignores CMSG_MOVE_NOT_ACTIVE_MOVER. vmangos releases the mover and shows observers a stop, and drops that client's movement until it names a mover again."
+path = "module/src/native/unavailable.rs"
+symbol = "is_ignored"
+evidence = "active_mover steps release, dropped. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:893 HandleMoveNotActiveMoverOpcode"

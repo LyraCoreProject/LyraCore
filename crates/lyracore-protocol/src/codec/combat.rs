@@ -210,6 +210,22 @@ pub fn build_spell_go(
     build_spell_go_outcome(caster_guid, spell_id, hit_target, ammo, None)
 }
 
+/// The GO of LOGINEFFECT (836), which vmangos casts on every login. It names the Character as an
+/// explicit unit target, where an ordinary self cast sends no target.
+pub fn build_login_effect_go(guid: u64) -> SMSG_SPELL_GO {
+    SMSG_SPELL_GO {
+        hits: vec![Guid::new(guid)],
+        targets: SpellCastTargets {
+            target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
+                SpellCastTargets_SpellCastTargetFlags_Unit {
+                    unit_target: Guid::new(guid),
+                },
+            ),
+        },
+        ..build_spell_go_area(guid, 836)
+    }
+}
+
 pub fn build_spell_go_area(caster_guid: u64, spell_id: u32) -> SMSG_SPELL_GO {
     SMSG_SPELL_GO {
         cast_item: Guid::new(caster_guid),
@@ -342,12 +358,15 @@ pub enum PeriodicTick {
         absorbed: u32,
         resisted: u32,
     },
+    // `percent_of_max` names aura 20 or 21 (SPELL_AURA_OBS_MOD_HEALTH, _MANA) in place of 8 or 24.
     Heal {
         amount: u32,
+        percent_of_max: bool,
     },
     Energize {
         power_type: u8,
         amount: u32,
+        percent_of_max: bool,
     },
 }
 
@@ -361,6 +380,8 @@ pub fn build_periodic_aura_log(
     const SPELL_AURA_PERIODIC_DAMAGE: u32 = 3;
     const SPELL_AURA_PERIODIC_HEAL: u32 = 8;
     const SPELL_AURA_PERIODIC_ENERGIZE: u32 = 24;
+    const SPELL_AURA_OBS_MOD_HEALTH: u32 = 20;
+    const SPELL_AURA_OBS_MOD_MANA: u32 = 21;
     let mut body = Vec::with_capacity(40);
     write_packed_guid_u64(&mut body, target_guid);
     write_packed_guid_u64(&mut body, caster_guid);
@@ -379,9 +400,28 @@ pub fn build_periodic_aura_log(
             absorbed,
             resisted,
         ],
-        PeriodicTick::Heal { amount } => vec![SPELL_AURA_PERIODIC_HEAL, amount],
-        PeriodicTick::Energize { power_type, amount } => {
-            vec![SPELL_AURA_PERIODIC_ENERGIZE, u32::from(power_type), amount]
+        PeriodicTick::Heal {
+            amount,
+            percent_of_max,
+        } => {
+            let aura = if percent_of_max {
+                SPELL_AURA_OBS_MOD_HEALTH
+            } else {
+                SPELL_AURA_PERIODIC_HEAL
+            };
+            vec![aura, amount]
+        }
+        PeriodicTick::Energize {
+            power_type,
+            amount,
+            percent_of_max,
+        } => {
+            let aura = if percent_of_max {
+                SPELL_AURA_OBS_MOD_MANA
+            } else {
+                SPELL_AURA_PERIODIC_ENERGIZE
+            };
+            vec![aura, u32::from(power_type), amount]
         }
     };
     for field in fields {

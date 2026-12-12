@@ -41,6 +41,18 @@ path = "module/src/creatures/pet.rs"
 symbol = "check_caster_pet"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CheckCast TARGET_UNIT_CASTER_PET"
 
+[[known_gaps]]
+description = "Tame Beast, Dismiss Pet and Call Pet send no SMSG_SPELLLOGEXECUTE; the Module sends it only for Create Item. vmangos logs the tame's threat, Dismiss Pet's happiness drain and dismissal, and Call Pet's summoned pet."
+path = "module/src/native/spell.rs"
+symbol = "item_creation_log"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:3180 Spell::EffectSummonPet and :5148 Spell::EffectDismissPet call AddExecuteLogInfo."
+
+[[known_gaps]]
+description = "The hunter_pet_lifecycle scenario awaits a harness pin update and a Ledger link. The harness now includes a checked tame and dismiss recording."
+path = "module/src/creatures/hunter_pet.rs"
+symbol = "dismiss_hunter_pet"
+evidence = "wire-harness v0.2.0-conformance.35 (af307b87), scenarios/hunter_pet_lifecycle.toml and traces/hunter_pet_lifecycle.json. The current pin 050b2854 predates the recording."
+
 [[tests]]
 path = "module/tests/hunter_pet.rs"
 function = "tame_and_dismiss_keep_one_durable_identity_and_a_second_tame_is_refused"

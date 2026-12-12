@@ -384,8 +384,9 @@ The standalone DBC pass combines vmangos taxi nodes with client TaxiPath and Tax
 the in-memory MPQ patch chain. It validates every endpoint/path reference and every
 `(path, node_index)` ordinal, client id against the vanilla 1..=256 mask range, reserved wire-id
 collisions, and negative delays before its first `load_rows` call. Apply is a recoverable
-clear-and-reload: `game_taxi_node`, `game_taxi_path` and `game_taxi_path_node` each clear and
-reload in their own transaction, in that order, with the imported rows and the reserved fixture.
+clear-and-reload: `game_taxi_node`, `game_taxi_path`, `game_taxi_path_node` and
+`game_taxi_path_transition` each clear and reload in their own transaction, in that order, with the
+imported rows and the reserved fixture.
 Between those transactions a reader sees new nodes with the old paths, then new paths with the old
 points, so stop flights while the pass runs. A failure after the first of them leaves a partial
 family, but `import-world.sh` stops on that failure and the next run clears each table again before

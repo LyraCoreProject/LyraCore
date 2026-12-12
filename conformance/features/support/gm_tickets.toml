@@ -6,7 +6,7 @@ requests = ["0x0205", "0x0207", "0x0211", "0x0217", "0x021A"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["gm_tickets"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -75,3 +75,9 @@ description = "Character Migration does not bring the source gm_tickets table, s
 path = "migrator/src/read.rs"
 symbol = "read_character"
 evidence = "docs/character-migration.md"
+
+[[known_gaps]]
+description = "Not yet compared field by field with gm_tickets; the implementer measures it with tier 1."
+path = "module/src/native/ticket.rs"
+symbol = "receive"
+evidence = "gm_tickets step create; vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:88 HandleGMTicketCreateOpcode (Opcodes.cpp:608)"

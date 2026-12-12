@@ -60,7 +60,7 @@ when its endpoint values no longer match the imported endpoints. The presence of
 entry preserves the imported stat convention even after an edit changes the template endpoints;
 edited values never acquire classic rank multipliers. An authored display or scale change likewise
 takes precedence over the imported display choices. vmangos imports replace the level rows with
-selected source class-level stats. `game_display_combat_reach` holds combat reach by display id,
+selected source class-level stats. `game_display_combat_reach` holds combat reach and bounding radius by display id,
 filled by the creatures import. `game_creature_equipment` holds a template's weighted virtual
 equipment choices, as main hand, off hand and ranged item entries, from vmangos
 `creature_equip_template` through `creature_template.equipment_id`. The creatures import makes an
@@ -394,7 +394,9 @@ selected trigger; a missing geometry row cannot grant rest.
 ### Taxi catalogue (`module/src/taxi/catalogue.rs`)
 
 `game_taxi_node` comes from vmangos `taxi_nodes`. `game_taxi_path` and `game_taxi_path_node` come
-from the Operator's `TaxiPath.dbc` and `TaxiPathNode.dbc`. A node's `id` is its storage key and
+from the Operator's `TaxiPath.dbc` and `TaxiPathNode.dbc`. `game_taxi_path_transition` comes from
+vmangos `taxi_path_transitions` and moves the point where a multi-leg flight leaves one path for the
+next. A node's `id` is its storage key and
 `client_node_id` is its unique wire id in the client's fixed 256-bit taxi mask. Imported nodes use
 their source id for both; reserved fixtures keep 509xxxx storage ids with bounded synthetic wire
 ids. Paths are directed edges with their fare in copper; the reverse direction exists only when the
@@ -663,7 +665,8 @@ leaves it, its passives and its Form Set rows in place.
   the Horde model, every other unit the Alliance one, and a model of 0 keeps the unit's own. A
   transform Aura wins over the Form's model and shows at its creature's scale, and the Form's model
   and scale return when it ends; leaving the Form restores the unit's native model and scale. A
-  Character's base scale is 1 and a creature's is its template's, and a model's scale multiplies it.
+  Character's base scale is its native display's and a creature's is its template's, and a model's
+  scale multiplies it.
   Combat reach follows the shown scale, as vmangos `Unit::UpdateModelData` does. The stances, Shadowform and Stealth have no model.
 - **1.12 client presentation.** `client_form` is the form byte the 1.12 client reads from
   `UNIT_FIELD_BYTES_1`. It is a projection, never the Form's identity, so a Form a client does not
@@ -918,6 +921,12 @@ has no row, and Transfer carries it. `game_account_tutorial` (`module/src/tutori
 Account's eight tutorial words; each Shard keeps its own, so a split Realm shows a hint again on a
 Shard that never saw it dismissed.
 
+`game_account_data` and `game_character_account_data` (`module/src/account_data.rs`) hold the
+account data a client saves with CMSG_UPDATE_ACCOUNT_DATA, as the uncompressed text of each section:
+the global settings, bindings and macros (types 0, 2 and 4) per Account, the others per Character.
+Transfer carries the Character's row. Each Shard keeps its own Account row, as with the tutorial
+words.
+
 `game_chat_channel` is one Chat Channel, keyed by team and lowercase name, with the creator's
 spelling, owner, password and flags. `game_chat_channel_member` is one Channel Membership; its `id`
 is join order. `game_chat_channel_ban` holds bans, and `game_chat_channel_notice_event` is one
@@ -925,6 +934,9 @@ Channel Notice with its recipients. `realm_channel_op` runs every channel op fro
 last member to leave deletes the channel with its password and bans.
 
 ### GM tickets (`module/src/native/ticket.rs`)
+
+`game_gm_survey` holds each post-support survey a Character submits. Nothing deletes a row. The
+Operator reads it with `spacetime sql`.
 
 `game_gm_ticket` is the one ticket of a Character, open or completed. A closed or abandoned ticket
 has no row. Transfer carries it and Character deletion removes it. `game_gm_ticket_system` is the
@@ -1223,7 +1235,9 @@ place of their `spell_cone` rows. It is private. The `spellmeta` dump family loa
 
 `game_spell_target_position` (`module/src/spell/tables.rs`) carries the vmangos
 `spell_target_position` row: the map and point of a spell aimed at TARGET_LOCATION_DATABASE (17).
-Only a [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` reads it. It is private.
+A [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` is placed there, and an
+`E_TELEPORT_UNITS` effect (Spell.dbc effect 5 with target B 17, such as a Mage Teleport) sends a
+Character target there. That Character keeps its facing, because the row has no orientation. It is private.
 The `spellmeta` dump family loads it, and packages cannot claim it.
 
 `game_spell_threat` (`module/src/spell/tables.rs`) carries the vmangos `spell_threat` row: a spell's flat
@@ -1285,7 +1299,10 @@ current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
 - A party Aura reaches the living members of the owner's Subgroup within the effect radius, and
   their pets. It skips a dead member, a member in a Duel with someone else, an unfriendly one, and
   a PvP-flagged one when the caster is not flagged; a skipped member's pet is skipped too. With no
-  Group it reaches the owner and the caster's pet.
+  Group it reaches the owner and the caster's pet. The party Aura of a caster that no Character
+  owns reaches the living units of the caster's faction template within the radius, its owner and
+  its pet, as vmangos `AREA_AURA_CREATURE_GROUP` does for a creature without a creature group, and
+  its copies skip the Subgroup check.
 - A pet Aura reaches only its caster's owner.
 - A party Aura member gets the highest rank at most ten levels above their own
   (`SelectAuraRankForLevel`). The caster's rank passes on the caster's amount; a lower rank takes
@@ -1337,11 +1354,14 @@ inside the vmap query cache and the nav cell cache, as the melee pass does:
 
 - The area gives its Aura to each living unit inside its radius that the target rules admit and
   that holds no Aura of this effect from this caster. Two areas of one caster and effect share
-  that Aura, and it goes with the area that gave it. The radius is measured between the area's
-  centre and the unit's centre. A harmful area never reaches its own caster.
-- A pass applies the target rules to a unit that lacks the Aura. It visits a unit that holds the
-  Aura again only on the 2 s refresh, the first pass after each 2 s boundary of the Realm Clock,
-  as vmangos `DynamicObject::NeedsRefresh` does for each unit.
+  that Aura, and it goes with the area that gave it. A visit of an area that did not give it, of a
+  spell that is not channelled, raises its end to that area's when that is later. The radius is
+  measured between the area's centre and the unit's centre. A harmful area never reaches its own
+  caster.
+- `game_ground_area_visit` records when each area last visited each unit that it did not find
+  immune. An area visits a unit again only more than 2 s after that, as vmangos
+  `DynamicObject::NeedsRefresh` does, and forgets the unit when the unit loses the Aura the area
+  gave.
 - Target rules: a harmful area, one whose spell is negative, reaches the units `area_may_harm`
   admits. A helpful area reaches the units `area_may_help` admits, which include its caster. No
   area reaches a creature that is immune to area spells (a totem, or
@@ -1724,6 +1744,10 @@ applied in the same Durable Request survives.
 | 5 | `STEALTH_INVIS_CANCELS` 0x100000 | a stealth, invisibility or Feign Death Aura lands on the unit |
 | 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character, or an unattackable Aura on any unit |
 | 7 | `INTERACTING_CANCELS` 0x400 | the Character uses an NPC |
+| 8 | `ACTION_CANCELS` 0x4 | the unit begins a cast that is not triggered, of another spell; a stealth-safe spell spares Auras of dispel type stealth, and one with `SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE` those of dispel type invisibility |
+| 9 | `HOSTILE_ACTION_RECEIVED_CANCELS` 0x1 | a unit not friendly to it launches a travelling spell at it, hit or miss, or lands a spell on it that deals damage |
+| 10 | `ATTACKING_CANCELS` 0x1000 | the unit completes a cast that is not triggered, of another spell whose first effect aims at enemies (`CAST_FLAG_AIMS_AT_ENEMIES`), with the stealth and invisibility exceptions of bit 8 |
+| 11 | `ACTION_CANCELS_LATE` 0x10000 | the unit completes a cast that is not triggered, of another spell, with the same exceptions |
 
 Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
 requests whose vmangos handler does it: gossip hello and option, quest giver hello, vendor list,
@@ -2016,8 +2040,9 @@ so a haste, slow or Form change waits for the next swing, as a vmangos attack ti
 length it was reset to (`ApplyAttackTimePercentMod` and `SetAttackTime` with `resetAttTime` false
 for a Form). A restart stores the interval it begins in `game_swing_clock`, and a kept stamp keeps
 its row's interval there; a 0 interval, as on a row from before the column, waits the current
-one. Melee haste is `SPEED_SWING`, ranged haste `SPEED_RANGED_SWING`, and an Aura of both
-`SPEED_EVERY_SWING`, as vmangos aura 138, 140 and 141, and 9 split them. A friendly or unharmable victim ends the attack at that check, as vmangos
+one. Melee haste is `SPEED_SWING`, ranged haste `SPEED_RANGED_SWING`, ammo haste
+`SPEED_AMMO_SWING` (only while the ranged weapon takes ammo) and an Aura of both
+`SPEED_EVERY_SWING`, as vmangos aura 138, 140, 141 and 9 split them. A friendly or unharmable victim ends the attack at that check, as vmangos
 `UpdateMeleeAttackingState` tests the victim only when an attack is ready.
 
 A Disarm that lands on a Character outside a natural Form restarts its main hand, as vmangos
@@ -2546,7 +2571,7 @@ feature ledger records this remaining item-enchantment representation and delive
 | 138 ModMeleeHaste | 3 | `SPEED_SWING` consumer exists; equip use not certified | Inert | 18065 |
 | 139 ForceReaction | 1 | faction reaction needs mechanics | Inert | 28282 |
 | 140 ModRangedHaste | 1 | `SPEED_RANGED_SWING` consumer exists; equip use not certified | Inert | 23674 |
-| 141 ModRangedAmmoHaste | 21 | ammo haste ignores whether the launcher takes ammo | Inert | 14824 |
+| 141 ModRangedAmmoHaste | 21 | `SPEED_AMMO_SWING` consumer exists; equip use not certified | Inert | 14824 |
 | 144 SafeFall | 2 | fall damage reads the Aura; equip use not certified | Inert | 23409 |
 | 154 ModStealthLevel | 5 | stealth level needs mechanics | Inert | 17746 |
 | 158 ModShieldBlockvalue | 21 | block value needs mechanics | Inert | 22852 |
@@ -2606,8 +2631,8 @@ it for all three, in this order:
 
 ### Health leech Auras
 
-A `SPELL_AURA_PERIODIC_LEECH` (53) effect imports as `A_PERIODIC_DAMAGE` with its `EffectMultipleValue`
-in `p1`, in hundredths (a value of zero or less imports as 100); every other periodic damage row has
+A `SPELL_AURA_PERIODIC_LEECH` (53) or `SPELL_AURA_PERIODIC_HEALTH_FUNNEL` (62) effect imports as
+`A_PERIODIC_DAMAGE` with its `EffectMultipleValue` in `p1`, in hundredths (a value of zero or less imports as 100); every other periodic damage row has
 `p1` 0, and its Aura copies `p1` to `eff_p1`. A tick of such an Aura damages the target as any periodic
 tick does, logs it as a `SpellCastEventKind::LeechLog` event (an `SMSG_SPELLNONMELEEDAMAGELOG` with the
 periodic flag), heals the caster for the damage dealt times the multiple and adds half the amount gained
@@ -2615,6 +2640,15 @@ as heal threat. A player caster also gets a `LeechHealLog` event, an `SMSG_SPELL
 caster as healer and victim, even for a heal of 0. A tick that kills the target heals only the health the
 target had left. A dead caster does not tick, and a persistent-area leech still imports as a ground
 area.
+
+### Percent-of-maximum ticks
+
+Food and drink Auras of type `SPELL_AURA_OBS_MOD_HEALTH` (20) and `SPELL_AURA_OBS_MOD_MANA` (21)
+import as `A_PERIODIC_HEAL` and `A_PERIODIC_ENERGIZE` (mana) with `p1` `PERIODIC_PERCENT_OF_MAX` (1).
+Each tick restores the Aura's amount as a percent of the unit's maximum health or mana; a percent
+heal takes no healing bonus at apply. A drink with no amplitude ticks each second, as vmangos
+`Aura::HandleAuraModTotalManaPercentRegen` sets. Their ticks log as
+`SpellCastEventKind::PercentPeriodicLog`, an `SMSG_PERIODICAURALOG` that names aura 20 or 21.
 
 ### Resistance auras
 

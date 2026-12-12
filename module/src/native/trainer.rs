@@ -11,6 +11,16 @@ use spacetimedb::{ConnectionId, ReducerContext};
 use super::{Rollback, Unhandled};
 use crate::{trainer::game_trainer_spell, Refusal};
 
+/// vmangos `PlayerMenu::ClearMenus` then `SendGossipMenu`: a text with no options and no quests.
+fn text_menu(trainer: u64, text: u32) -> ServerOpcodeMessage {
+    ServerOpcodeMessage::SMSG_GOSSIP_MESSAGE(Box::new(codec::build_gossip_message(
+        trainer,
+        text,
+        Vec::new(),
+        &[],
+    )))
+}
+
 pub(super) fn list(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -18,6 +28,14 @@ pub(super) fn list(
     trainer: u64,
 ) -> Result<(), Refusal> {
     let character = super::actor(ctx, guid)?;
+    if let Some(text) = crate::trainer::turn_away_text(ctx, &character, trainer) {
+        return Ok(super::send(
+            ctx,
+            connection,
+            text_menu(trainer, text),
+            false,
+        )?);
+    }
     let trainer = crate::trainer::validate_trainer_interaction(ctx, &character, trainer)?;
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let trainee = crate::trainer::Trainee::load(ctx, guid);
@@ -83,20 +101,29 @@ pub(super) fn receive(
             Ok(list(ctx, connection, guid, c.guid.guid())?)
         }
         ClientOpcodeMessage::CMSG_TRAINER_BUY_SPELL(c) => {
-            let buy_failed = |reason, cause: &str| {
-                Rollback::reply(
-                    ServerOpcodeMessage::SMSG_TRAINER_BUY_FAILED(Box::new(
-                        codec::build_trainer_buy_failed(c.guid.guid(), c.id, reason),
-                    )),
-                    cause,
-                )
+            let buy_failed = |reason| {
+                ServerOpcodeMessage::SMSG_TRAINER_BUY_FAILED(Box::new(
+                    codec::build_trainer_buy_failed(c.guid.guid(), c.id, reason),
+                ))
             };
-            super::actor(ctx, guid).map_err(|refusal| {
-                buy_failed(TrainingFailureReason::Unavailable, &refusal.to_string())
+            let character = super::actor(ctx, guid).map_err(|refusal| {
+                Rollback::reply(
+                    buy_failed(TrainingFailureReason::Unavailable),
+                    refusal.to_string(),
+                )
             })?;
             crate::spell::interrupt_on_npc_interaction(ctx, guid);
-            crate::trainer::apply_trainer_buy(ctx, guid, c.guid.guid(), c.id)
-                .map_err(|refusal| buy_failed(failure_reason(refusal), refusal.as_tag()))?;
+            crate::trainer::apply_trainer_buy(ctx, guid, c.guid.guid(), c.id).map_err(
+                |refusal| {
+                    let text = crate::trainer::turn_away_text(ctx, &character, c.guid.guid());
+                    Rollback::messages(
+                        text.map(|text| text_menu(c.guid.guid(), text))
+                            .into_iter()
+                            .chain([buy_failed(failure_reason(refusal))]),
+                        refusal.as_tag(),
+                    )
+                },
+            )?;
             Ok(super::send(
                 ctx,
                 connection,

@@ -6,7 +6,7 @@ requests = ["0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
 replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["battleground_state"]
 prerequisites = ["The battlegrounds Import Family, and the spell family for the flag, buff, Deserter, Waiting to Resurrect and Mark of Honor spells."]
 
 [vmangos]
@@ -266,3 +266,39 @@ description = "A buff is taken when a position sample of a Character lies within
 path = "module/src/battleground/battle.rs"
 symbol = "take_buffs"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp GameObject::Update"
+
+[[known_gaps]]
+description = "Not yet compared field by field with battleground_state; the implementer measures it with tier 1."
+path = "module/src/native/battleground.rs"
+symbol = "scoreboard"
+evidence = "Scenario battleground_state steps arrive_a1, arrive_h1, scoreboard, positions and scoreboard_outside; vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:328 HandlePVPLogDataOpcode and :266 HandleBattleGroundPlayerPositionsOpcode."
+
+[[known_gaps]]
+description = "The battleground_state scenario accepts one Character per side and checks the scoreboard and positions before leaving. It has no checkpoints for the gates opening, flag pickup and capture, spirit healer requests or Arathi Basin."
+path = "module/src/native/battleground.rs"
+symbol = "receive"
+evidence = "Harness 050b2854 scenarios/battleground_state.toml steps accept_a1 through back_h1."
+
+[[known_gaps]]
+description = "Both sides enter Warsong Gulch on map 489 with zone 12 in the fixture. The Golden Trace reports zone 3277."
+path = "module/tests/conformance/tier1.rs"
+symbol = "seed_battleground_world"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state arrive_a1 and arrive_h1, SMSG_INIT_WORLD_STATES (706) zone against vmangos d9173eca Player.cpp:8156."
+
+[[known_gaps]]
+description = "The initial Warsong Gulch world states omit the 55 Ahn'Qiraj War Effort entries that vmangos includes while the event is active."
+path = "module/src/native/environment.rs"
+symbol = "enter_zone"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state arrive_a1 and arrive_h1, opcode 706 missing states[116] through states[170]. vmangos d9173eca Player.cpp:8156–8214 Player::SendInitWorldStates. The war_effort_world_states deviation belongs to taxi_single_hop."
+
+[[known_gaps]]
+description = "On return to the battlemaster, both Characters receive initial world states and weather. The Golden Trace has neither packet at this location."
+path = "module/src/native/environment.rs"
+symbol = "enter_zone"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state back_a1 and back_h1, unexpected opcodes 706 and 756 against vmangos d9173eca."
+
+[[known_gaps]]
+description = "The battleground fixture shows the returning orc warrior with faction template 1, display 49 and weapon 25. vmangos shows template 2, display 51 and weapon 12282, with three additional visible clothing items."
+path = "module/tests/conformance/tier1.rs"
+symbol = "seed_battleground_world"
+evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state back_h1, opcode 169 fields 35, 131, 132, 440 and missing fields 296, 332 and 344 against vmangos d9173eca."

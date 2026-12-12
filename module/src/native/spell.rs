@@ -40,6 +40,21 @@ pub(crate) enum GoDelivery {
     Sent,
 }
 
+/// vmangos `Spell::SendSpellStart` and `SendSpellGo` of an instant cast at one unit, for a cast the
+/// spell engine does not run.
+pub(crate) fn instant_cast(ctx: &ReducerContext, caster: u64, spell: u32, target: u64) {
+    for packet in [
+        ServerOpcodeMessage::SMSG_SPELL_START(Box::new(codec::build_spell_start(
+            caster, spell, 0, target, None,
+        ))),
+        ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_spell_go(
+            caster, spell, target, None,
+        ))),
+    ] {
+        deliver(ctx, caster, EventAudience::Everyone, message(packet));
+    }
+}
+
 /// vmangos `MovementPacketSender::SendKnockBackToController`: the client throws its Character.
 pub(crate) fn knock_back(
     ctx: &ReducerContext,
@@ -302,6 +317,7 @@ fn cast_event_messages(
         6 => SpellCastEventKind::PeriodicLog,
         7 => SpellCastEventKind::LeechLog,
         8 => SpellCastEventKind::LeechHealLog,
+        9 => SpellCastEventKind::PercentPeriodicLog,
         _ => return out,
     };
     if kind == SpellCastEventKind::Interrupt {
@@ -340,8 +356,14 @@ fn cast_event_messages(
         out.extend(heal_log(row).map(|packet| (EventAudience::Everyone, packet)));
         return out;
     }
-    if kind == SpellCastEventKind::PeriodicLog {
-        out.extend(periodic_log_outbound(row).map(|out| (EventAudience::Everyone, out)));
+    if matches!(
+        kind,
+        SpellCastEventKind::PeriodicLog | SpellCastEventKind::PercentPeriodicLog
+    ) {
+        let percent_of_max = kind == SpellCastEventKind::PercentPeriodicLog;
+        out.extend(
+            periodic_log_outbound(row, percent_of_max).map(|out| (EventAudience::Everyone, out)),
+        );
         return out;
     }
     if kind == SpellCastEventKind::LeechLog {
@@ -353,8 +375,13 @@ fn cast_event_messages(
         return out;
     }
     if kind == SpellCastEventKind::Start {
-        let start =
-            codec::build_spell_start(row.caster_guid, row.spell_id, row.cast_time_ms, 0, ammo);
+        let start = codec::build_spell_start(
+            row.caster_guid,
+            row.spell_id,
+            row.cast_time_ms,
+            row.target_guid,
+            ammo,
+        );
         out.push((
             EventAudience::Everyone,
             message(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start))),
@@ -404,7 +431,8 @@ fn launch_messages(
         EventAudience::Everyone
     };
     if !row.is_completion {
-        let start = codec::build_spell_start(row.caster_guid, row.spell_id, 0, 0, ammo);
+        let start =
+            codec::build_spell_start(row.caster_guid, row.spell_id, 0, row.target_guid, ammo);
         out.push((
             start_audience,
             message(ServerOpcodeMessage::SMSG_SPELL_START(Box::new(start))),
@@ -484,13 +512,17 @@ fn cast_miss_info(code: u8) -> Option<wow_world_messages::vanilla::SpellMissInfo
     }
 }
 
-fn periodic_log_outbound(row: &SpellCastEvent) -> Option<Packet> {
+fn periodic_log_outbound(row: &SpellCastEvent, percent_of_max: bool) -> Option<Packet> {
     let tick = if row.healed > 0 {
-        codec::PeriodicTick::Heal { amount: row.healed }
+        codec::PeriodicTick::Heal {
+            amount: row.healed,
+            percent_of_max,
+        }
     } else if row.energized > 0 {
         codec::PeriodicTick::Energize {
             power_type: row.power_type,
             amount: row.energized,
+            percent_of_max,
         }
     } else if row.damage > 0 || row.absorbed > 0 || row.resisted > 0 {
         codec::PeriodicTick::Damage {

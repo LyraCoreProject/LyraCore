@@ -6,7 +6,7 @@ requests = ["0x0036", "0x0037", "0x0038", "0x02C7"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["character_management"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -20,7 +20,7 @@ symbol = "WorldSession::HandleCharCreateOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "The character list marks only a hidden helm, a hidden cloak and a held Honor Rank. A ghost, a PvP-flagged or resting Character and one in GM mode look like any other."
-path = "crates/lyracore-protocol/src/codec/char.rs"
-symbol = "build_char_enum"
-evidence = "At d9173eca, Player.cpp Player::BuildEnumData sends the stored character_flags, which Player::UpdateCharacterFlags fills with, among others, CHARACTER_FLAG_RESTING 0x2, CHARACTER_FLAG_PVP_ENABLED 0x40, CHARACTER_FLAG_GHOST 0x2000 and CHARACTER_FLAG_GM_MODE 0x20000."
+description = "An active listing or highest bid blocks Character deletion. vmangos allows the owner to delete an offline Character with either, provided the Character is not a guild leader."
+path = "module/src/character.rs"
+symbol = "character_deletion_gate"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:324-368 HandleCharDeleteOpcode and Objects/Player.cpp:4314 Player::DeleteFromDB."

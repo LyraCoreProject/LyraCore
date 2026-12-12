@@ -32,6 +32,7 @@ pub(super) fn vendor(
     npc: u64,
 ) -> Result<(), Refusal> {
     let npc = interaction(ctx, guid, npc, NpcService::Vendor)?;
+    crate::spell::remove_feign_death(ctx, guid);
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let items = crate::items::vendor_offers(ctx, guid, &npc)
         .into_iter()

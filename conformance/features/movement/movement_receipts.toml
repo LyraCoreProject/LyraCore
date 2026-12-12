@@ -6,7 +6,7 @@ requests = ["0x00E3", "0x00E5", "0x00E7", "0x00E9", "0x00EB", "0x00F0", "0x00F6"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["movement_receipts"]
 deliberate_deviations = []
 prerequisites = []
 
@@ -25,6 +25,12 @@ symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
 
+[[known_gaps]]
+description = "LyraCore accepts CMSG_FORCE_RUN_SPEED_CHANGE_ACK and does nothing. vmangos relays the new speed to observers when the mover acknowledges it, and ignores a repeated acknowledgement. LyraCore sends observers the spline speed packet when the speed changes."
+path = "module/src/native/unavailable.rs"
+symbol = "is_ignored"
+evidence = "movement_receipts steps sprint, acknowledge, repeat. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:415 HandleForceSpeedChangeAckOpcodes"
+
 [[tests]]
 path = "crates/lyracore-protocol/src/codec/movement.rs"
 function = "a_knock_back_carries_its_direction_and_both_speeds_after_the_counter"
@@ -34,3 +40,9 @@ rung = "unit"
 path = "crates/lyracore-protocol/src/codec/movement.rs"
 function = "a_knock_back_acknowledgement_relays_its_jump_after_the_movement"
 rung = "unit"
+
+[[known_gaps]]
+description = "The runner receives an extra SMSG_SPELL_COOLDOWN when casting Sprint (2983)."
+path = "module/src/native/spell.rs"
+symbol = "cooldown_message"
+evidence = "movement_receipts, sprint, runner. The survey at af56e35f5 with local changes sends 0x0134. The vmangos d9173eca Golden Trace at harness 050b2854 has no such reply. LyraCore 867dc2487 cast_event_messages sends the caster the cooldown."

@@ -539,6 +539,19 @@ fn spell_7598_updates_both_melee_and_ranged_crit_fields() {
 }
 
 #[test]
+fn a_sheet_change_carries_only_the_changed_fields_and_the_ammunition() {
+    let old = ranged_sheet_stats(30, 14, 18);
+    assert!(build_sheet_change_values(1, &old, &old, None).is_none());
+    let new = ranged_sheet_stats(30, 15, 20);
+    let update = sent_raw(&build_sheet_change_values(1, &old, &new, Some(2512)).unwrap());
+    assert_eq!(update.float(idx::UNIT_MINRANGEDDAMAGE), Some(15.0));
+    assert_eq!(update.float(idx::UNIT_MAXRANGEDDAMAGE), Some(20.0));
+    assert_eq!(update.field(idx::PLAYER_AMMO_ID), Some(2512));
+    assert_eq!(update.field(idx::UNIT_RANGED_ATTACK_POWER), None);
+    assert_eq!(update.field(idx::UNIT_ATTACK_POWER), None);
+}
+
+#[test]
 fn sheet_values_carry_a_flat_wand_projection() {
     assert_sheet_values_projection(ranged_sheet_stats(0, 8, 12), (0, 8.0, 12.0));
 }
@@ -708,20 +721,24 @@ fn player_resistance_values_carry_each_schools_total_buff_and_malus_without_type
     assert!(!fields.iter().any(|(index, _)| *index == 2));
     assert!(fields.contains(&(155, 60)));
     assert!(fields.contains(&(159, 25)));
-    assert!(fields.contains(&(1187, 20.0f32.to_bits())));
-    assert!(fields.contains(&(1189, 7.0f32.to_bits())));
-    assert!(fields.contains(&(1200, (-9.0f32).to_bits())));
-    assert!(fields.contains(&(1194, 0.0f32.to_bits())));
+    // vmangos sends these floats as `uint32(value)`; build 5875 reads them as integers.
+    assert!(fields.contains(&(1187, 20)));
+    assert!(fields.contains(&(1189, 7)));
+    assert!(fields.contains(&(1200, -9i32 as u32)));
+    assert!(fields.contains(&(1194, 0)));
     assert_eq!(fields.len(), 21);
 }
 
 #[test]
-fn sheet_stat_bonuses_are_floats_in_the_pos_and_neg_stat_fields() {
+fn sheet_stat_bonuses_are_integers_in_the_pos_and_neg_stat_fields() {
     let mut stats = ranged_sheet_stats(0, 0, 0);
     stats.agi_bonus = 7;
     stats.spi_bonus = -4;
     let update = sent_raw(&build_sheet_stats_values(1, &stats));
-    assert_eq!(update.float(idx::PLAYER_FIELD_POSSTAT0 + 1), Some(7.0));
-    assert_eq!(update.float(idx::PLAYER_FIELD_NEGSTAT0 + 4), Some(-4.0));
+    assert_eq!(update.field(idx::PLAYER_FIELD_POSSTAT0 + 1), Some(7));
+    assert_eq!(
+        update.field(idx::PLAYER_FIELD_NEGSTAT0 + 4),
+        Some(-4i32 as u32)
+    );
     assert_eq!(update.field(idx::PLAYER_FIELD_NEGSTAT0 + 1), Some(0));
 }

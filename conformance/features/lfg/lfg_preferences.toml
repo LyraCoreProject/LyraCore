@@ -7,7 +7,7 @@ replies = []
 scope_verification = "stock_client_use_unverified"
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["lfg_preferences"]
 deliberate_deviations = []
 prerequisites = []
 tests = []
@@ -32,3 +32,9 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "An empty CMSG_SET_LOOKING_FOR_GROUP fails validation and the subsequent name query gets no reply. vmangos discards the request without reading its body."
+path = "module/src/native/unavailable.rs"
+symbol = "raw_responses"
+evidence = "lfg_preferences step set_looking_for_group, missing barrier reply 81 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:603."

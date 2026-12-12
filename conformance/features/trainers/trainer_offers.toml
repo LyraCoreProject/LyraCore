@@ -88,12 +88,6 @@ symbol = "forget_spell"
 evidence = "vmangos Player::RemoveSpell at d9173eca3ea08dd985c52dabbcc826898d1d0b77. The 5875 client SkillLineAbility.dbc and World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 skill_line_ability at build 5875: 406 distinct (spell_id, superseded_by_spell) pairs with a nonzero successor, 405 of them with both spells in spell_template (1515 to 2997 names an absent spell, an importer finding), 287 of them chained to another link; 49 of the 406 retire a spell_template spell with SPELL_ATTR_PASSIVE and a SPELL_EFFECT_APPLY_AURA effect."
 
 [[known_gaps]]
-description = "A class trainer of another class answers CMSG_TRAINER_LIST with nothing here: validate_trainer_interaction refuses the request. vmangos Creature::IsTrainerOf sends a gossip menu with the class's refusal text (1635 for a Paladin trainer, 328 for a Mage trainer)."
-path = "module/src/trainer.rs"
-symbol = "validate_trainer_interaction"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
-
-[[known_gaps]]
 description = "The list sorts offers by spell id; vmangos sends them in its own trainer storage order. The scenario treats the order as data, so which order the stock client shows needs a real-client check."
 path = "module/src/native/trainer.rs"
 symbol = "list"

@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["gameobject_world"]
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/item_loot.rs", function = "a_fully_looted_chest_disappears_at_its_release_and_respawns_its_delay_later", rung = "durable_module" },
@@ -105,3 +105,63 @@ description = "A world trap whose template sets stealthed shows to every client.
 path = "module/src/aoi.rs"
 symbol = "sees_object"
 evidence = "Source reading, not measured. At d9173eca, GameObject.cpp GameObject::IsVisibleForInState hides a GAMEOBJECT_TYPE_TRAP with trap.stealthed from a unit it IsHostileTo without bit 3 of m_detectInvisibilityMask, and GameObject::IsHostileTo is hostile to every unit for an ownerless object of faction 0. gameobject_template (highest patch) and gameobject (patch_min <= 10) at 464179081673cfd240f7ffe7f0daf96bca0b5a70: 29 type 6 templates set data9, 12 of them the Hunter Traps, and 12 others have spawns, 615 in all."
+
+[[known_gaps]]
+description = "LyraCore does not close a door or button that a Character used after its auto-close time."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "gameobject_world step closes_itself; vmangos d9173eca src/game/Objects/GameObject.cpp:579 GameObject::Update"
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_GAMEOBJECT_DESPAWN_ANIM when a used button resets."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "gameobject_world step closes_itself; vmangos d9173eca src/game/Objects/GameObject.cpp:656 GameObject::Update"
+
+[[known_gaps]]
+description = "A use of an already used button toggles it back; vmangos ignores it."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "gameobject_world step pull_while_used; vmangos d9173eca src/game/Handlers/SpellHandler.cpp HandleGameObjectUseOpcode (Opcodes.cpp:258)"
+
+[[known_gaps]]
+description = "Ordinary Characters can see server-only world objects. The importer drops the serverOnly setting on generic objects, traps, spell foci and aura generators."
+path = "importer/src/world_import.rs"
+symbol = "collect_gameobject_spawns"
+evidence = "LyraCore 867dc2487 world_import.rs:1887-1977 omits serverOnly and module/src/aoi.rs:304-306 only checks despawn and Hunter Trap visibility. vmangos d9173eca GameObjectDefines.h:725-736 and GameObject.cpp:1142-1155 hide server-only objects from non-GMs."
+
+[[known_gaps]]
+description = "The debug spawn used by the gate and lever scenarios shows READY objects as open. Imported READY objects start closed."
+path = "module/src/debug/mod.rs"
+symbol = "debug_spawn_gameobject_at_feet"
+evidence = "Fixture only. LyraCore 867dc2487 debug/mod.rs:315-320 sets state 1, which native/object.rs:24 sends as ACTIVE (0). world_import.rs:2015-2024 maps READY (1) to Module state 0. vmangos d9173eca GameObject.cpp:1385-1397 switches READY to ACTIVE on use. See https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/gameobject_world.toml and https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/gameobject_interaction.toml"
+
+[[known_gaps]]
+description = "Text objects (type 9) lose their page ID, language and page material on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines text data0 through data2. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
+
+[[known_gaps]]
+description = "Auction house objects (type 20) lose their auction house ID on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines auctionhouse.auctionHouseID in data0. GameObjectQueryResponse::AppendBodyTo sends it, but the imported template supplies zero."
+
+[[known_gaps]]
+description = "Guard posts (type 21) lose their creature ID and charge count on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines guardpost.creatureID and charges in data0 and data1. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
+
+[[known_gaps]]
+description = "The mini-game object (type 27) loses its game type on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines miniGame.gameType in data0. GameObjectQueryResponse::AppendBodyTo sends it, but the imported template supplies zero."
+
+[[known_gaps]]
+description = "Aura generators (type 30) lose their radius, aura IDs and conditions on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines auraGenerator data1 through data5. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."

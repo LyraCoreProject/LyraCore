@@ -33,6 +33,22 @@ pub struct GroundAreaAura {
     pub area_id: u64,
 }
 
+/// vmangos `DynamicObject::m_affected`: when the area last visited a unit inside. The area visits
+/// it again only after 2 s, until the unit loses the area's Aura.
+#[table(
+    accessor = game_ground_area_visit,
+    index(accessor = by_area, btree(columns = [area_id])),
+    index(accessor = by_area_unit, btree(columns = [area_id, unit_guid]))
+)]
+pub struct GroundAreaVisit {
+    #[primary_key]
+    #[auto_inc]
+    pub id: u64,
+    pub area_id: u64,
+    pub unit_guid: u64,
+    pub at_micros: i64,
+}
+
 /// The Realm Clock time of the last pass, while a Ground Area exists.
 #[table(accessor = game_ground_area_pass)]
 pub struct GroundAreaPass {
@@ -41,7 +57,11 @@ pub struct GroundAreaPass {
     pub at_micros: i64,
 }
 
-crate::outside_table_catalog!(game_ground_area_aura, game_ground_area_pass);
+crate::outside_table_catalog!(
+    game_ground_area_aura,
+    game_ground_area_visit,
+    game_ground_area_pass
+);
 
 /// Whether a Ground Area gave the Aura and still holds it; the area's pass ticks and ends it.
 pub(crate) fn gave(ctx: &ReducerContext, aura_id: u64) -> bool {
@@ -52,9 +72,37 @@ pub(crate) fn gave(ctx: &ReducerContext, aura_id: u64) -> bool {
         .is_some()
 }
 
-/// Forgets a deleted Aura; the Aura delete path calls it.
-pub(crate) fn aura_deleted(ctx: &ReducerContext, aura_id: u64) {
-    ctx.db.game_ground_area_aura().aura_id().delete(aura_id);
+/// Forgets a deleted Aura, and its area's visit of the unit, as vmangos
+/// `SpellAuraHolder::_RemoveSpellAuraHolder` calls `RemoveAffected`; the Aura delete path calls it.
+pub(crate) fn aura_deleted(ctx: &ReducerContext, aura: &Aura) {
+    let held = ctx.db.game_ground_area_aura();
+    if let Some(link) = held.aura_id().find(aura.id) {
+        held.aura_id().delete(aura.id);
+        forget_visit(ctx, link.area_id, aura.target_guid);
+    }
+}
+
+fn forget_visit(ctx: &ReducerContext, area_id: u64, unit_guid: u64) {
+    let visits = ctx.db.game_ground_area_visit();
+    let ids: Vec<u64> = visits
+        .by_area_unit()
+        .filter((area_id, unit_guid))
+        .map(|visit| visit.id)
+        .collect();
+    for id in ids {
+        visits.id().delete(id);
+    }
+}
+
+/// Records the area's visit of the unit now, as vmangos `DynamicObject::AddAffected` does.
+fn record_visit(ctx: &ReducerContext, area_id: u64, unit_guid: u64, at_micros: i64) {
+    forget_visit(ctx, area_id, unit_guid);
+    ctx.db.game_ground_area_visit().insert(GroundAreaVisit {
+        id: 0,
+        area_id,
+        unit_guid,
+        at_micros,
+    });
 }
 
 pub(crate) fn any_placed(ctx: &ReducerContext) -> bool {
@@ -184,7 +232,7 @@ pub(crate) fn place(
     if hdr.channelled() && !channel_running {
         crate::native::aura::channel_started(ctx, caster_guid, e.spell_id, hdr.duration_ms);
     }
-    Reach::of(ctx, &area, false).give(ctx, now, true);
+    Reach::of(ctx, &area).give(ctx, now, true);
 }
 
 /// vmangos `SetTargetMap` TARGET_LOCATION_DATABASE: the spell's position, on the caster's map only.
@@ -216,6 +264,7 @@ pub(crate) fn end(ctx: &ReducerContext, area: &GroundArea) {
         super::tables::shed_auras_of_ending_channel(ctx, held);
     }
     ctx.db.game_ground_area_aura().by_area().delete(area.id);
+    ctx.db.game_ground_area_visit().by_area().delete(area.id);
     ctx.db.game_ground_area().id().delete(area.id);
     crate::DynamicObject::delete(ctx, dynamic_object_guid(area.id));
     if spell.is_some_and(|spell| spell.channelled())
@@ -260,7 +309,7 @@ pub(crate) fn run_pass(ctx: &ReducerContext) {
             end(ctx, area);
             continue;
         }
-        let reach = Reach::of(ctx, area, refreshes);
+        let reach = Reach::of(ctx, area);
         reach.take_from_leavers(ctx);
         reach.give(ctx, now, false);
     }
@@ -320,7 +369,13 @@ fn shed_auras_without_area(ctx: &ReducerContext) {
     for held in orphaned {
         match auras.id().find(held.aura_id) {
             Some(aura) => shed.push(aura),
-            None => aura_deleted(ctx, held.aura_id),
+            // The area went with its visits, so only the link is left to forget.
+            None => {
+                ctx.db
+                    .game_ground_area_aura()
+                    .aura_id()
+                    .delete(held.aura_id);
+            }
         }
     }
     super::tables::shed_auras_of_ending_channel(ctx, shed);
@@ -332,18 +387,15 @@ struct Reach {
     caster: Option<WorldEntity>,
     spell: Option<Spell>,
     effect: Option<SpellEffect>,
-    /// Whether this pass is the 2 s refresh, which visits the units that hold the Aura too.
-    refreshes: bool,
 }
 
 impl Reach {
-    fn of(ctx: &ReducerContext, area: &GroundArea, refreshes: bool) -> Self {
+    fn of(ctx: &ReducerContext, area: &GroundArea) -> Self {
         let effects = ctx.db.game_spell_effect();
         Self {
             caster: ctx.db.game_world_entity().guid().find(area.caster_guid),
             spell: ctx.db.game_spell().spell_id().find(area.spell_id),
             effect: effects.id().find(area.effect_id).map(as_ground_area_effect),
-            refreshes,
             area: area.clone(),
         }
     }
@@ -387,8 +439,15 @@ impl Reach {
             return;
         }
         let helpful = !spell.negative();
-        // vmangos `NeedsRefresh`: a unit that holds the Aura is visited again only after 2 s.
-        let revisits = placing || self.refreshes;
+        let now_micros = now.to_micros_since_unix_epoch();
+        // vmangos `NeedsRefresh`: a unit the area visited is visited again only after 2 s.
+        let visited: std::collections::BTreeMap<u64, i64> = ctx
+            .db
+            .game_ground_area_visit()
+            .by_area()
+            .filter(area.id)
+            .map(|visit| (visit.unit_guid, visit.at_micros))
+            .collect();
         let holders: std::collections::BTreeSet<u64> = ctx
             .db
             .game_aura()
@@ -406,18 +465,19 @@ impl Reach {
             area.radius_yd,
         );
         for unit in candidates {
-            let holds = holders.contains(&unit.guid);
-            if unit.dead
+            let due = visited
+                .get(&unit.guid)
+                .is_none_or(|&at| now_micros - at > COMBAT_REFRESH_MICROS);
+            if !due
+                || unit.dead
                 || (!helpful && unit.guid == area.caster_guid)
-                || (holds && !revisits)
                 || !self.within(ctx, &unit)
                 || !admits(ctx, caster, &unit, helpful)
             {
                 continue;
             }
-            let gets_aura = !holds && self.grants(ctx, spell, effect, &unit, helpful);
             // The ray comes last, so a unit the pass leaves as it is costs none.
-            if !(gets_aura || revisits) || (caster.is_player() && !sees(ctx, area, &unit)) {
+            if caster.is_player() && !sees(ctx, area, &unit) {
                 continue;
             }
             // vmangos enters combat before its immunity check, and again after each 2 s.
@@ -427,29 +487,49 @@ impl Reach {
             {
                 crate::combat::engage_hit_units(ctx, caster_guid, unit.guid);
             }
-            if gets_aura {
-                self.give_to(ctx, caster, spell, effect, &unit, now);
+            if immune(ctx, area, spell, effect, &unit, helpful) {
+                continue;
             }
+            if !holders.contains(&unit.guid) {
+                if self.grants(ctx, spell, effect, &unit) {
+                    self.give_to(ctx, caster, spell, effect, &unit, now);
+                }
+            } else if !spell.channelled() {
+                self.lengthen_held(ctx, effect, &unit);
+            }
+            record_visit(ctx, area.id, unit.guid, now_micros);
         }
     }
 
-    /// Whether a unit the target rules admit, which lacks the Aura, gets it.
+    /// vmangos `DynamicObjectUpdater::VisitHelper`: two areas of one caster and effect share the
+    /// unit's Aura, which takes the visiting area's remaining time when that is longer.
+    fn lengthen_held(&self, ctx: &ReducerContext, effect: &SpellEffect, unit: &WorldEntity) {
+        let area = &self.area;
+        let held = ctx
+            .db
+            .game_aura()
+            .by_target()
+            .filter(unit.guid)
+            .find(|aura| aura.caster_guid == area.caster_guid && aura.effect_id == effect.id);
+        if let Some(mut aura) = held.filter(|aura| aura.expires_at < area.expires_at) {
+            aura.expires_at = area.expires_at;
+            aura.update(ctx);
+        }
+    }
+
+    /// Whether a unit the target rules admit, not immune and lacking the Aura, gets it.
     fn grants(
         &self,
         ctx: &ReducerContext,
         spell: &Spell,
         effect: &SpellEffect,
         unit: &WorldEntity,
-        helpful: bool,
     ) -> bool {
         let held: Vec<Aura> = ctx.db.game_aura().by_target().filter(unit.guid).collect();
         // Casters share one stacking Aura, which another caster's area must not stack each pass.
         let shares_stack = crate::spell::source_behavior::stacks_across_casters(spell)
             && held.iter().any(|aura| aura.effect_id == effect.id);
-        gives_aura(effect.kind)
-            && !shares_stack
-            && !yields(ctx, spell, effect, &self.area, &held)
-            && !immune(ctx, &self.area, spell, effect, unit, helpful)
+        gives_aura(effect.kind) && !shares_stack && !yields(ctx, spell, effect, &self.area, &held)
     }
 
     fn give_to(

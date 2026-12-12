@@ -6,7 +6,7 @@ requests = ["0x02B9", "0x02BA"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["equipment_display"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -33,3 +33,9 @@ description = "Flattened defense enchantments retain the existing item-stat fold
 path = "module/src/items/properties.rs"
 symbol = "EquipStat::kind"
 evidence = "importer/src/item_property.rs; module/src/skill.rs; docs/schema.md#equip-aura-support"
+
+[[known_gaps]]
+description = "Not yet compared field by field with equipment_display; the implementer measures it with tier 1."
+path = "module/src/native/equipment_display.rs"
+symbol = "receive"
+evidence = "equipment_display steps hide_helm, hide_cloak, show_helm, show_cloak; vmangos d9173eca src/game/Server/Protocol/Opcodes.cpp:793 HandleShowingHelmOpcode, :794 HandleShowingCloakOpcode"

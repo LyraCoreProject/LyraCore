@@ -2,6 +2,7 @@ use spacetimedb::{log, reducer, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::world::power_pool::request_resurrected_power;
 use crate::{game_world_entity, WorldEntity};
+use lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
 
 use super::*;
 use crate::{
@@ -317,6 +318,39 @@ fn channel_target_gone(ctx: &ReducerContext, aura: &Aura) -> bool {
             .is_none_or(|unit| unit.dead)
 }
 
+/// vmangos `Aura::Update`: the next tick is a period after the one dealt, unless the tick dealt
+/// was more than a period late; then the timer restarts at zero and the backlog is dropped, so the
+/// next tick falls on the next map update.
+fn next_tick_after(dealt_micros: i64, period_ms: u32, now_micros: i64) -> i64 {
+    let period = i64::from(period_ms) * 1000;
+    if now_micros - dealt_micros > period {
+        now_micros + 1
+    } else {
+        dealt_micros + period
+    }
+}
+
+/// Whether the spell applies an Aura to a unit other than its caster.
+fn channel_aims_an_aura_away(ctx: &ReducerContext, spell_id: u32) -> bool {
+    ctx.db
+        .game_spell_effect()
+        .by_spell()
+        .filter(&spell_id)
+        .any(|effect| {
+            effect.kind & lyracore_shared::spell::taxonomy::KIND_AURA_BIT != 0
+                && effect.target != lyracore_shared::spell::taxonomy::T_SELF
+        })
+}
+
+/// The log kind of a heal or energize tick, by whether it restores a percent of the maximum.
+fn periodic_log_kind(aura: &Aura) -> SpellCastEventKind {
+    if aura.eff_p1 == PERIODIC_PERCENT_OF_MAX {
+        SpellCastEventKind::PercentPeriodicLog
+    } else {
+        SpellCastEventKind::PeriodicLog
+    }
+}
+
 pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timestamp) -> bool {
     expires_at <= now && eff_kind != A_STEALTH
 }
@@ -428,7 +462,11 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 continue;
             }
             if channel_target_gone(ctx, a) {
-                targets_gone.push((a.caster_guid, a.spell_id));
+                // vmangos `Spell::HasValidUnitPresentInTargetList`: a channel that puts all its
+                // Auras on its caster, such as Arcane Missiles, needs only a living caster.
+                if channel_aims_an_aura_away(ctx, a.spell_id) {
+                    targets_gone.push((a.caster_guid, a.spell_id));
+                }
             } else {
                 break_channel(ctx, a.caster_guid);
                 channel_end.push(a.id);
@@ -656,13 +694,20 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     .copied()
                     .unwrap_or(target.health);
                 let healing = crate::modifiers::stacked_amount(a.amount, a.stacks);
+                // vmangos `Aura::PeriodicTick`: SPELL_AURA_OBS_MOD_HEALTH heals a percent of the
+                // unit's maximum health.
+                let healing = if a.eff_p1 == PERIODIC_PERCENT_OF_MAX {
+                    target.max_health as f32 * healing.max(0) as f32 / 100.0
+                } else {
+                    healing as f32
+                };
                 let healing = ctx
                     .db
                     .game_spell()
                     .spell_id()
                     .find(a.spell_id)
                     .zip(ctx.db.game_spell_effect().id().find(a.effect_id))
-                    .map_or(healing, |(hdr, effect)| {
+                    .map_or(healing as i32, |(hdr, effect)| {
                         bonuses::round_damage(
                             ctx,
                             a.target_guid,
@@ -671,7 +716,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                                 &hdr,
                                 &effect,
                                 a.target_guid,
-                                healing as f32,
+                                healing,
                                 a.stacks,
                             ),
                         )
@@ -688,7 +733,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                                 a.caster_guid,
                                 a.spell_id,
                                 &target,
-                                SpellCastEventKind::PeriodicLog,
+                                periodic_log_kind(a),
                             )
                         },
                     );
@@ -712,19 +757,30 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 } else {
                     &mut pending_reserve_power
                 };
+                // vmangos `Aura::PeriodicTick`: SPELL_AURA_OBS_MOD_MANA restores a percent of the
+                // unit's maximum mana.
+                let amount = if a.eff_p1 == PERIODIC_PERCENT_OF_MAX {
+                    bonuses::round_damage(
+                        ctx,
+                        a.target_guid,
+                        pool.max as f32 * a.amount.max(0) as f32 / 100.0,
+                    )
+                } else {
+                    a.amount
+                };
                 let cur = batch.get(&a.target_guid).copied().unwrap_or(pool.current);
-                batch.insert(a.target_guid, energized_value(cur, pool.max, a.amount));
+                batch.insert(a.target_guid, energized_value(cur, pool.max, amount));
                 crate::SpellCastEvent::insert(
                     ctx,
                     SpellCastEvent {
-                        energized: a.amount.max(0) as u32,
+                        energized: amount.max(0) as u32,
                         power_type: pool.power_type,
                         ..SpellCastEvent::tick_log(
                             ctx,
                             a.caster_guid,
                             a.spell_id,
                             &target,
-                            SpellCastEventKind::PeriodicLog,
+                            periodic_log_kind(a),
                         )
                     },
                 );
@@ -791,11 +847,12 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
         }
     }
     // Death handling may delete or change due auras; advance only surviving rows.
+    let now_micros = now.to_micros_since_unix_epoch();
     for a in due {
         let Some(mut a2) = auras.id().find(a.id) else {
             continue;
         };
-        a2.next_tick_micros += (a2.period_ms as i64) * 1000;
+        a2.next_tick_micros = next_tick_after(a2.next_tick_micros, a2.period_ms, now_micros);
         a2.update(ctx);
     }
     periodic_hits.fire(ctx, |guid| dying.contains_key(&guid));
@@ -1115,5 +1172,14 @@ mod expiry_tests {
         for aura in [periodic(A_CONTROL, 20_000_000), range_check, unplaced] {
             assert!(!is_periodic_effect(&aura));
         }
+    }
+
+    #[test]
+    fn a_tick_more_than_a_period_late_drops_the_backlog() {
+        // Corruption's 3 s period: a tick dealt on time or up to a period late keeps the cadence.
+        assert_eq!(next_tick_after(3_000_000, 3000, 3_000_000), 6_000_000);
+        assert_eq!(next_tick_after(3_000_000, 3000, 6_000_000), 6_000_000);
+        // After a stall the next tick waits for the next map update, not the missed ones.
+        assert_eq!(next_tick_after(3_000_000, 3000, 30_000_000), 30_000_001);
     }
 }

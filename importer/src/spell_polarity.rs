@@ -3,6 +3,7 @@
 //! caster when this returns false.
 
 use crate::spell_dbc::Spell;
+use lyracore_shared::spell::taxonomy::{CAST_FLAG_AIMS_AT_ENEMIES, CAST_FLAG_REFUSES_SELF_CAST};
 use lyracore_shared::spell_custom::{NEGATIVE, POSITIVE};
 
 const EFFECT_INSTAKILL: i32 = 1;
@@ -43,6 +44,19 @@ const SPELLMOD_COST: u32 = 14;
 pub(crate) fn refuses_self_cast(spell: &Spell, spells: &[Spell]) -> bool {
     is_explicitly_selected_unit_target(spell.implicit_target_a[0])
         && !is_positive_spell(spell, spells)
+}
+
+/// `CAST_FLAG_REFUSES_SELF_CAST`, and `CAST_FLAG_AIMS_AT_ENEMIES` when the first effect's targets
+/// are not positive, as vmangos `Spell::cast` reads them.
+pub(crate) fn target_cast_flags(spell: &Spell, spells: &[Spell]) -> u32 {
+    let mut flags = 0;
+    if refuses_self_cast(spell, spells) {
+        flags |= CAST_FLAG_REFUSES_SELF_CAST;
+    }
+    if !is_positive_target(spell.implicit_target_a[0], spell.implicit_target_b[0]) {
+        flags |= CAST_FLAG_AIMS_AT_ENEMIES;
+    }
+    flags
 }
 
 fn is_explicitly_selected_unit_target(target: i32) -> bool {

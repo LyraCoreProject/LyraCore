@@ -6,7 +6,7 @@ requests = ["0x010A", "0x010B", "0x010C", "0x010D", "0x010E", "0x010F", "0x0111"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["bag_management"]
 prerequisites = []
 
 [[tests]]
@@ -246,6 +246,12 @@ path = "module/src/items/inventory.rs"
 symbol = "validate_equipment"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L10347-L10366"
 
+[[known_gaps]]
+description = "Relics (inventory type 28) cannot be equipped in the ranged slot. The pinned World Source has 19 relic templates."
+path = "module/src/items/rules.rs"
+symbol = "inventory_type_to_slot"
+evidence = "vmangos src/game/Objects/Item.cpp ItemPrototype::GetAllowedEquipSlots at d9173eca3ea08dd985c52dabbcc826898d1d0b77 routes eligible relics to EQUIPMENT_SLOT_RANGED. The latest item_template revision through patch 10 has 19 rows of inventory type 28."
+
 [[tests]]
 path = "module/tests/bag_families.rs"
 function = "a_24_slot_bag_holds_24_items_and_a_client_reaches_its_last_position"
@@ -346,3 +352,27 @@ description = "Eight set bonus spells are Dummy auras (aura 4) that vmangos scri
 path = "module/src/items/set_bonus.rs"
 symbol = "reconcile"
 evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/UnitAuraProcHandler.cpp handles 23582, 26169, 28719, 28764, 28789, 28809 and 28823; src/scripts/spells/spell_paladin.cpp handles 28775, which module/src/spell/cast/judgement.rs follows."
+
+[[known_gaps]]
+description = "LyraCore never sends SMSG_OPEN_CONTAINER, which vmangos sends when a bag is equipped."
+path = "module/src/native/inventory.rs"
+symbol = "receive"
+evidence = "bag_management step equip_bag; vmangos d9173eca src/game/Objects/Player.cpp:11552 Player::SendOpenContainer"
+
+[[known_gaps]]
+description = "Moving an item between slots omits the two item creation updates that show it leaving one container and entering the next."
+path = "module/src/native/inventory.rs"
+symbol = "item_changed"
+evidence = "bag_management take_out and move, two missing opcode 169 packets each on modified 6f1ecce66. At 867dc2487 the slot-change path sends links and a container value. vmangos d9173eca Player.cpp SwapItem and RemoveItem."
+
+[[known_gaps]]
+description = "The item GUID high word is 0x40008000 in LyraCore and 0x40000000 in the Golden Trace, including references to a bag."
+path = "module/src/items/guids.rs"
+symbol = "allocate_item_guids"
+evidence = "bag_management split, opcode 169 fields 1, 9 and 51 on modified fb8e9b7cf. FORMAT_BIT at 867dc2487 sets bit 47. vmangos d9173eca Item.cpp 209 Item::Create."
+
+[[known_gaps]]
+description = "The starter food fixture omits the spell charge on item 117. Its move updates lack field 16, which is -1 in vmangos."
+path = "conformance/support/transaction_world.rs"
+symbol = "STATEMENTS"
+evidence = "bag_management move, opcode 169 on modified fb8e9b7cf. The 867dc2487 fixture omits spellcharges_1. vmangos d9173eca Item.cpp 226 copies template charges."

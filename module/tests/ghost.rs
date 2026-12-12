@@ -214,6 +214,10 @@ fn a_character_that_logs_out_dead_logs_in_as_a_ghost_at_the_graveyard() {
     let died_at = place(&row("game_world_entity", "guid"));
     shard.assert_call("debug_set_health", &[&sleeper.to_string(), "0"]);
 
+    // Resting, the logout is instant.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {sleeper}"
+    ));
     wire.call("native_world_receive", json!([CMSG_LOGOUT_REQUEST, []]))
         .unwrap();
 

@@ -6,7 +6,7 @@ requests = ["0x0202", "0x021F", "0x0220"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["skill_unlearning"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
@@ -30,3 +30,15 @@ path = "module/src/native/mod.rs"
 symbol = "receive"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/Protocol/Opcodes.cpp"
 needs_real_client = true
+
+[[known_gaps]]
+description = "Learning a profession rank spell outside a trainer leaves the profession skill and its associated spells unset. vmangos grants the skill at a minimum of 1 with a cap of 75 per rank and teaches its associated spells."
+path = "module/src/spell/spellbook.rs"
+symbol = "learn"
+evidence = "PR #1678 source comparison and skill_unlearning Mining fixture. Main imports Spell.dbc effect 118 as E_SCRIPTED and the spellbook does not apply the profession step as vmangos d9173eca Player::UpdateSpellTrainedSkills does."
+
+[[known_gaps]]
+description = "Unlearning a profession walks its ability rows in storage order, which can change the order of SMSG_REMOVED_SPELL packets. vmangos walks those rows in SkillLineAbility.dbc order."
+path = "module/src/skill/unlearn.rs"
+symbol = "drop_skill"
+evidence = "PR #1678 source comparison; vmangos d9173eca Player::UpdateSkillTrainedSpells. The skill_unlearning Mining trace expects spell ids 2580, 2575, 2656 and 2657 in that order."

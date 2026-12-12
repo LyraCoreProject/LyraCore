@@ -6,7 +6,7 @@ requests = ["0x00B5", "0x00EE"]
 replies = ["0x00B5", "0x00EE"]
 dependencies = []
 required_rungs = ["codec", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["transport_movement"]
 deliberate_deviations = []
 prerequisites = ["World entry and AOI Grants are active."]
 
@@ -18,7 +18,19 @@ symbol = "WorldSession::HandleMovementOpcodes"
 [real_client]
 status = "unverified"
 
+[[known_gaps]]
+description = "Not yet compared field by field with transport_movement; the implementer measures it with tier 1."
+path = "module/src/transport/mod.rs"
+symbol = "claim"
+evidence = "transport_movement steps aboard, offset_too_far, still_aboard. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:1042 VerifyMovementInfo"
+
 [[tests]]
 path = "crates/lyracore-protocol/tests/benilla_movement.rs"
 function = "benilla_transport_movement_survives_decode_and_relay"
 rung = "codec"
+
+[[known_gaps]]
+description = "LyraCore refuses movement aboard a Transport when either horizontal offset exceeds 50 yards. vmangos allows up to 250 yards on each axis if the combined position is valid."
+path = "module/src/transport/mod.rs"
+symbol = "claim"
+evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp:1042 WorldSession::VerifyMovementInfo. At harness 6aca9e3, transport_movement offset_too_far uses 300 yards, which both reject."

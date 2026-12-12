@@ -1,5 +1,7 @@
 // See conformance/README.md#scenario-batch-s1-data for provenance and scope.
 pub const STATEMENTS: &[&str] = &[
+    "UPDATE game_realm SET realm_type = 1 WHERE id = 1",
+    "INSERT INTO game_area (id,map_id,parent_area_id,area_bit,flags,exploration_level,faction_group,name) VALUES (876,1,0,-1,0,0,0,'GM Island')",
     "DELETE FROM game_creature_level_stats WHERE entry = 3569",
     "DELETE FROM game_creature_defense WHERE entry = 3569",
     "DELETE FROM game_creature_display WHERE entry = 3569",
@@ -17,9 +19,9 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_creature_defense (entry,no_parry,no_block,no_defense,immune_to_area) VALUES (1501,false,false,false,false)",
     "INSERT INTO game_creature_display (id,entry,display_id,scale,weight,gender,bounding_radius) VALUES (12009,1501,10973,0.85,1,2,0.29495)",
     "DELETE FROM game_display_combat_reach WHERE display_id = 1081",
-    "INSERT INTO game_display_combat_reach (display_id,combat_reach,display_scale) VALUES (1081,0.45,0.3)",
+    "INSERT INTO game_display_combat_reach (display_id,combat_reach,display_scale,bounding_radius) VALUES (1081,0.45,0.3,0.389)",
     "DELETE FROM game_display_combat_reach WHERE display_id = 10973",
-    "INSERT INTO game_display_combat_reach (display_id,combat_reach,display_scale) VALUES (10973,0.85,0.85)",
+    "INSERT INTO game_display_combat_reach (display_id,combat_reach,display_scale,bounding_radius) VALUES (10973,0.85,0.85,0.389)",
     "DELETE FROM game_faction_template WHERE id = 1",
     "INSERT INTO game_faction_template (id,faction,faction_group,friend_group,enemy_group,enemy_0,enemy_1,enemy_2,enemy_3,friend_0,friend_1,friend_2,friend_3,flags) VALUES (1,1,3,2,12,0,0,0,0,0,0,0,0,72)",
     "DELETE FROM game_faction_template WHERE id = 7",

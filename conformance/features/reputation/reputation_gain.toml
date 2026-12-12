@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["reputation_gain"]
 deliberate_deviations = []
 prerequisites = ["The `globals` Import Family has loaded game_creature_onkill_reputation; before it a kill changes no reputation.", "The `spell` Import Family has been reimported, so reputation effects have a handler; before it they do nothing and Cenarion Favor raises nothing.", "The `globals` Import Family has loaded game_reputation_spillover and the `quests` family game_quest_no_spillover; before them nothing spills over."]
 

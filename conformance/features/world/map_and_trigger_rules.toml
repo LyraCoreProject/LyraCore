@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["map_and_trigger_rules"]
 prerequisites = []
 
 [vmangos]
@@ -54,10 +54,10 @@ symbol = "findings"
 evidence = "Compatibility Manifest dbc.trigger-script-id; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "dbc.trigger-script-name selected 53: Source named trigger scripts are unsupported."
+description = "dbc.trigger-script-name selected 53: Source named trigger scripts are unsupported. Entering the Ring of Law does not start its arena event or summon Grimstone. The Orb of Command does not revive an attuned ghost with a corpse in Blackwing Lair and teleport it inside."
 path = "importer/src/dbc_source.rs"
 symbol = "findings"
-evidence = "Compatibility Manifest dbc.trigger-script-name; conformance/vmangos-port-census/dbc.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Compatibility Manifest dbc.trigger-script-name; vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.cpp AreaTrigger_at_ring_of_law and blackwing_lair/instance_blackwing_lair.cpp AreaTrigger_at_orb_of_command; module/src/areatrigger.rs apply_enter_areatrigger."
 
 [[known_gaps]]
 description = "On a split Realm a Shard hands over only the runs and bindings it holds, so the formation and leader-change handovers of vmangos Group::Create and Group::_setLeader need the run and the leader's binding on one Shard. A leader outside the dungeon holds its binding on a continent World Shard while its solo run is on the Instance Shard: the Group takes that run only when the leader enters it first, a new leader outside the dungeon does not take the Group to its own run, and an old leader on another Shard does not keep the Group's former run. With several Instance hosts for one map, a run the Group adopts on one host is not the Group's Instance Placement, so the Realm Shard can send a member to a fresh run on another host."
@@ -142,6 +142,12 @@ description = "On a split Realm every Shard runs the leader change, and a Shard 
 path = "module/src/instance.rs"
 symbol = "hand_runs_to_leader"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
+
+[[known_gaps]]
+description = "Not yet compared field by field with map_and_trigger_rules; the implementer measures it with tier 1."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "map_and_trigger_rules steps far_trigger, enter_inn. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:622 HandleAreaTriggerOpcode"
 
 [[tests]]
 path = "module/tests/raid_lockout.rs"

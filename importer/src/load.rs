@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     /// Every (Import Family, table) `load_rows` takes.
-    const LOADED: [(&str, &str); 145] = [
+    const LOADED: [(&str, &str); 146] = [
         ("casts", "game_creature_cast"),
         ("casts", "game_creature_spell"),
         ("casts", "game_creature_spell_list"),
@@ -1098,6 +1098,7 @@ mod tests {
         ("dbc", "game_taxi_node"),
         ("dbc", "game_taxi_path"),
         ("dbc", "game_taxi_path_node"),
+        ("dbc", "game_taxi_path_transition"),
         ("dbc", "game_transport"),
         ("events", "game_event"),
         ("events", "game_event_creature_data"),

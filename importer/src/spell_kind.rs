@@ -67,9 +67,11 @@ pub fn correct_script_effect_kind(name: &str, kind: u8, aura: AuraMod) -> u8 {
 pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
     use AuraMod::*;
     match aura {
-        PeriodicDamage | PeriodicLeech | PeriodicDamagePercent => A_PERIODIC_DAMAGE,
-        PeriodicHeal => A_PERIODIC_HEAL,
-        PeriodicEnergize | PeriodicManaLeech | PowerBurnMana => A_PERIODIC_ENERGIZE,
+        PeriodicDamage | PeriodicLeech | PeriodicHealthFunnel | PeriodicDamagePercent => {
+            A_PERIODIC_DAMAGE
+        }
+        PeriodicHeal | ObsModHealth => A_PERIODIC_HEAL,
+        PeriodicEnergize | ObsModMana | PeriodicManaLeech | PowerBurnMana => A_PERIODIC_ENERGIZE,
         PeriodicTriggerSpell => E_TRIGGER,
         ProcTriggerSpell => A_PROC_TRIGGER,
         ProcTriggerDamage => A_PROC_DAMAGE,
@@ -116,7 +118,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
 
         ModDamagePercentTaken => A_MOD_DAMAGE_TAKEN,
 
-        ModIncreaseHealth | ModIncreaseEnergy | ObsModHealth | ObsModMana => A_MOD_HEALTH_POWER,
+        ModIncreaseHealth | ModIncreaseEnergy => A_MOD_HEALTH_POWER,
 
         ModStun => A_CONTROL,
         ModRoot => A_CONTROL,
@@ -174,6 +176,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | TrackStealthed
         | ModWaterBreathing
         | NoPvpCredit
+        | Empathy
         | ModAoeAvoidance
         | FeignDeath
         | ModSilence
@@ -248,6 +251,8 @@ pub fn supported_effect(name: &str, slot: &EffectSlot) -> bool {
         aura_mod_to_kind(aura)
     } else if slot.effect == 5 && (slot.target_a == 9 || slot.target_b == 9) {
         E_RECALL_HOME
+    } else if slot.effect == 5 && slot.target_b == 17 {
+        E_TELEPORT_UNITS
     } else {
         instant_effect_to_kind(slot.effect)
     };

@@ -6,13 +6,37 @@ requests = ["0x016C", "0x016D"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["duel_response"]
 deliberate_deviations = [
   { id = "unstarted_duel_removes_no_auras", result = "A Duel that ends before its countdown finishes removes no Aura. vmangos DuelComplete compares each Aura's apply time with a start time that is still 0, so it removes every negative Aura the opponent cast, including ones that predate the challenge.", reason = "Auras cast before the challenge are not part of the Duel, and no Aura can be cast on the opponent between the challenge and the start.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L6726-L6821" },
   { id = "pending_challenge_teleport_has_no_winner", result = "A Character that teleports to another map or Instance while its challenge is still pending interrupts it with no SMSG_DUEL_WINNER. vmangos completes it as DUEL_FLED and names the other Character the winner.", reason = "A challenge nobody accepted has no winner to announce.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L1870-L1884" },
   { id = "duel_end_removes_only_the_opponents_auras", result = "A Duel's end removes only the opponent's Auras of each negative spell. vmangos RemoveAurasDueToSpell removes every Aura of that spell id, including a third party's identical debuff.", reason = "A third party's debuff is not part of the Duel and stays on the duelist.", source = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp#L6726-L6821" },
 ]
 prerequisites = []
+
+[[known_gaps]]
+description = "The end of a Duel sends no SMSG_GAMEOBJECT_DESPAWN_ANIM for the Duel flag."
+path = "module/src/native/duel.rs"
+symbol = "participant"
+evidence = "Scenario duel_response, steps decline and forfeit. vmangos d9173eca src/game/Objects/Player.cpp:6754-6755 (RemoveGameObject with the animation). No sender exists in module/src."
+
+[[known_gaps]]
+description = "The Duel flag's create block lacks CREATED_BY, FACTION and LEVEL, sends its rotation as a separate values update, and takes its height as the average of the two duelists instead of the caster's."
+path = "crates/lyracore-protocol/src/codec/gameobject.rs"
+symbol = "build_gameobject_create_object"
+evidence = "Scenario duel_response, step challenge (update fields 6, 20 and 22 of the flag). vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDuel."
+
+[[known_gaps]]
+description = "When the countdown ends the initiator gets Duel team 1 and the challenged Character 2. The recorded trace has the opposite. vmangos gives 1 to whichever player updates first, so this is update order and not a game rule: match it or record a deliberate deviation."
+path = "module/src/native/duel.rs"
+symbol = "participant"
+evidence = "Scenario duel_response, step accept (field 188). vmangos d9173eca src/game/Objects/Player.cpp:17248-17263 (UpdateDuelFlag)."
+
+[[known_gaps]]
+description = "Ending a Duel that never started writes PLAYER_DUEL_TEAM 0. vmangos sends no team field there, because the value did not change."
+path = "module/src/native/duel.rs"
+symbol = "participant"
+evidence = "Scenario duel_response, step decline. vmangos d9173eca src/game/Objects/Player.cpp:6815."
 
 [[tests]]
 path = "module/src/duel.rs"
@@ -71,3 +95,33 @@ symbol = "WorldSession::HandleDuelAcceptedOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A duelist goes out of bounds beyond 50 yards and returns at the same boundary. vmangos uses 75 yards to leave and 70 yards to return."
+path = "module/src/duel.rs"
+symbol = "outside_duel_boundary_at"
+evidence = "LyraCore 867dc2487 duel.rs:32,490-500 compares both transitions with DUEL_BOUNDARY_YARDS. vmangos d9173eca Player.cpp:6672-6715 selects the distance from the previous out-of-bounds state."
+
+[[known_gaps]]
+description = "LyraCore ignores accept and cancel requests whose GUID differs from the Duel flag. vmangos acts on the sender's current Duel without reading the packet GUID."
+path = "module/src/duel.rs"
+symbol = "accept_allowed"
+evidence = "LyraCore 867dc2487 duel.rs:434-453,732-745 checks the flag for both requests. vmangos d9173eca DuelHandler.cpp:30-71 ignores both packet bodies."
+
+[[known_gaps]]
+description = "A second acceptance by the challenged Character during the countdown is ignored. vmangos restarts the countdown and sends both duelists another three-second timer."
+path = "module/src/duel.rs"
+symbol = "accept_duel"
+evidence = "LyraCore 867dc2487 duel.rs:434-453 requires REQUESTED and changes it to COUNTDOWN. vmangos d9173eca DuelHandler.cpp:30-47 checks startTime and resets startTimer. Player.cpp:17248-17263 sets startTime only when the countdown ends."
+
+[[known_gaps]]
+description = "The Duel flag's GUID high word and the high word of PLAYER_DUEL_ARBITER are 0xF1102000 in the duel fixture. vmangos sends 0xF1100054 for flag entry 21680."
+path = "module/src/duel.rs"
+symbol = "duel_flag_guid"
+evidence = "LyraCore 867dc2487 duel.rs:339-342 uses DUEL_FLAG_BAND. Observed on the modified branch at 20676413a1. vmangos d9173eca SpellEffects.cpp::EffectDuel creates the flag from its entry and a map-local GUID. Compare fields 1 and 189 at challenge and challenge_two in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/duel_response.toml"
+
+[[known_gaps]]
+description = "On forfeit, both duelists receive an extra SMSG_SPELL_START for Beg (7267). Its SMSG_SPELL_GO omits the loser as the explicit unit target."
+path = "module/src/native/spell.rs"
+symbol = "launch_messages"
+evidence = "Observed on the modified branch at 20676413a1. LyraCore 867dc2487 duel.rs:604-615 triggers Beg on the loser. native/spell.rs:421-455 sends START and codec/combat.rs:293-317 omits self targets. vmangos d9173eca DuelHandler.cpp:50-68 and Spell.cpp:3481-3489. See forfeit in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/duel_response.toml"

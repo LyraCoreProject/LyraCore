@@ -430,6 +430,54 @@ fn a_rest_area_aura_reaches_its_creatures_pet() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_creatures_party_aura_reaches_the_units_of_its_faction_template() {
+    const PACK_FACTION: u32 = 9_401;
+    let shard = stage("creature-area-aura-faction");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_flags = {CAST_FLAG_AREA_AURA} WHERE spell_id = {TEMPLATE_AURA}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET radius_yd = 30.0 WHERE spell_id = {TEMPLATE_AURA}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET aura_1 = {TEMPLATE_AURA} \
+         WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let wolf = wolf_beside(&shard, 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET aura_1 = 0 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let packmate = wolf_beside(&shard, 0);
+    assert!(spells(&auras(&shard, packmate)).is_empty());
+    shard.insert_row(
+        "game_faction_template",
+        &[
+            ("id", &PACK_FACTION),
+            ("faction", &PACK_FACTION),
+            ("faction_group", &2),
+            ("friend_group", &2),
+        ],
+    );
+    for unit in [wolf, packmate] {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET faction_template = {PACK_FACTION} WHERE guid = {unit}"
+        ));
+    }
+    shard.assert_call("debug_advance_roll_batch", &["20"]);
+
+    assert_eq!(
+        spells(&auras(&shard, packmate)),
+        [TEMPLATE_AURA],
+        "vmangos AREA_AURA_CREATURE_GROUP gives it to the units of the caster's faction template"
+    );
+    assert!(
+        !spells(&auras(&shard, 1)).contains(&TEMPLATE_AURA),
+        "a Character of another faction template gets none"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_periodic_rest_aura_ticks_on_a_creature_that_stays_asleep() {
     const MOVEMENT_RANDOM: u8 = 1;
     let shard = stage("creature-rest-periodic");
@@ -893,6 +941,7 @@ fn a_transformed_creature_takes_the_templates_equipment_and_extents_until_the_au
             ("display_id", &TRANSFORM_DISPLAY),
             ("combat_reach", &FORM_REACH_YD),
             ("display_scale", &1.0),
+            ("bounding_radius", &0.389),
         ],
     );
     shard.insert_row(
