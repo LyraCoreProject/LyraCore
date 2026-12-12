@@ -132,5 +132,5 @@ class KillProcEvidenceTests(unittest.TestCase):
         sample['packets'][3]['fields']['victim']['value'] += 1
         self.assertEqual(list(proc.sequence_evidence(sample)), [])
         sample['packets'][3]['fields']['victim']['value'] = victim
-        sample['packets'][-1] = update(5, field_47=0, field_48=18371)
+        sample['packets'] = (*sample['packets'][:-1], update(5, field_47=0, field_48=18371))
         self.assertEqual(list(proc.sequence_evidence(sample)), [])
