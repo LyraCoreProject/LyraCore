@@ -1,7 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
-use lyracore_shared::quest::{share_event_kind, share_result, QUEST_FLAG_SHARABLE};
+use lyracore_shared::quest::{quest_role, share_event_kind, share_result, QUEST_FLAG_SHARABLE};
 use serde_json::{json, Value};
 use support::{stage_group, Standalone};
 
@@ -252,6 +252,62 @@ fn session(guid: u64) -> String {
         "ownership": { "some": { "account_id": guid, "generation": 1, "request_nonce": guid } },
     })
     .to_string()
+}
+
+fn stage_quest_giver(realm: &Standalone, role: u8) -> String {
+    realm.assert_call("debug_seed_scenario_fixtures", &[]);
+    realm.assert_sql(&format!(
+        "DELETE FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    realm.assert_call(
+        "debug_spawn_at_feet",
+        &[&RECEIVER.to_string(), &TEST_WOLF_ENTRY.to_string(), "3"],
+    );
+    let giver = realm
+        .query_rows(&format!(
+            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
+        ))
+        .remove(0)["guid"]
+        .clone();
+    realm.assert_sql(&format!(
+        "UPDATE game_world_entity SET npc_flags = {}, faction_template = 35 WHERE guid = {giver}",
+        lyracore_shared::constants::npc_flags::QUESTGIVER
+    ));
+    realm.insert_row(
+        "game_creature_quest",
+        &[
+            ("id", &u64::from(SHARED)),
+            ("creature_entry", &TEST_WOLF_ENTRY),
+            ("quest_entry", &SHARED),
+            ("role", &role),
+        ],
+    );
+    giver
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_shared_quest_due_now_cannot_pay_out_before_the_timer_pass() {
+    let realm = start("quest-share-due-now");
+    let giver = stage_quest_giver(&realm, quest_role::END);
+    let now = 1_800_000_000_000_000_i64;
+    realm.assert_call("debug_start_virtual_clock", &[&now.to_string()]);
+    realm.assert_sql(&format!(
+        "UPDATE game_quest_template SET limit_time = 60 WHERE entry = {SHARED}"
+    ));
+    realm.assert_sql(&format!(
+        "UPDATE game_character_quest SET deadline_micros = {} \
+         WHERE character_guid = {SHARER} AND quest_entry = {SHARED}",
+        now + 999_999
+    ));
+    assert!(push(&realm, SHARED).status.success());
+    assert!(accept_from_sharer(&realm, SHARED).status.success());
+
+    let attempt = realm.call(
+        "debug_turn_in_quest",
+        &[&RECEIVER.to_string(), &giver, &SHARED.to_string(), "0"],
+    );
+    assert_refused(&attempt, "quest objectives not complete");
 }
 
 #[test]
@@ -698,32 +754,7 @@ fn the_sharer_hears_accept_quest_before_the_log_check_refuses_the_accept() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_npc_accept_of_the_shared_quest_beyond_14_yards_of_the_sharer_sends_too_far() {
     let realm = start("quest-share-npc-accept");
-    realm.assert_call("debug_seed_scenario_fixtures", &[]);
-    realm.assert_sql(&format!(
-        "DELETE FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-    ));
-    realm.assert_call(
-        "debug_spawn_at_feet",
-        &[&RECEIVER.to_string(), &TEST_WOLF_ENTRY.to_string(), "3"],
-    );
-    let giver = realm
-        .query_rows(&format!(
-            "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY}"
-        ))
-        .remove(0)["guid"]
-        .clone();
-    realm.assert_sql(&format!(
-        "UPDATE game_world_entity SET npc_flags = {}, faction_template = 35 WHERE guid = {giver}",
-        lyracore_shared::constants::npc_flags::QUESTGIVER
-    ));
-    realm.insert_row(
-        "game_creature_quest",
-        &[
-            ("id", &u64::from(SHARED)),
-            ("creature_entry", &TEST_WOLF_ENTRY),
-            ("quest_entry", &SHARED),
-        ],
-    );
+    let giver = stage_quest_giver(&realm, quest_role::START);
     assert!(push(&realm, SHARED).status.success());
     move_east(&realm, SHARER, 15.0);
     let output = realm.call(
