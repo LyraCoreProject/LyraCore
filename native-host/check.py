@@ -2913,7 +2913,7 @@ def check_meeting_stones(host):
 
 
 def check_member_stats(host):
-    client, peer = native_and_peer(host, grouped=True)
+    client, peer = native_and_peer(host)
     guid, peer_guid = client.guid, peer.guid
     def decode(body):
         target = packed_guid(body)
@@ -2966,11 +2966,21 @@ def check_member_stats(host):
             time.sleep(0.05)
         raise AssertionError(f'member stats did not arrive: {seen}')
 
-    assert full(guid) == {0: 0}
-    assert full(1) == {0: 0}
+    solo = full(guid)
+    assert set(solo) == set(range(21)) and solo[0] == 1
+    assert full(peer_guid) == {0: 0}
+    client.send(0x6e, b'Peer\0')
+    client.collect()
+    peer.send(0x72)
+    peer.collect()
+    assert full(guid)[0] == 1
+    assert full(TESTER) == {0: 0}
     initial = full(peer_guid)
     assert initial[0] == 1 and initial[6] > 0
-    assert 11 not in initial
+    assert set(initial) == set(range(21))
+    assert initial[11] == 0 and initial[12] == ''
+    assert all(initial[bit] == 0 for bit in range(13, 19))
+    assert initial[19] == initial[20] == {}
     host.call('debug_teleport', [peer_guid, 1, 11, 12, 0, 0])
     peer.collect()
     baseline = changed_until(lambda fields: fields.get(8) == (11, 12))
@@ -3002,7 +3012,7 @@ def check_member_stats(host):
     host.sql(f'UPDATE game_aura SET spell_id = 789 WHERE target_guid = {pet_guid} AND slot = 0')
     changed_until(lambda fields: fields.get(11) == pet_guid and fields.get(12) == 'Nativepet' and fields.get(19) == {0: 789})
     complete = full(peer_guid)
-    assert complete[11] == pet_guid and complete[12] == 'Nativepet' and complete[19][0] == 789
+    assert complete[11] == pet_guid and complete[12] == 'Nativepet' and complete[19] == {0: 789}
     changed_until(lambda fields: fields.get(11) == pet_guid)
     host.call('debug_dismiss_pet', [peer_guid])
     removed = changed_until(lambda fields: fields.get(11) == 0)
