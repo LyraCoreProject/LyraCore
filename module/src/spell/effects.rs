@@ -11,7 +11,9 @@ use super::{
 };
 use crate::{game_aura, game_spell, Aura};
 use lyracore_shared::packing::power_type;
-use lyracore_shared::spell::taxonomy::{P_MANA_SHIELD_MASK, SPELLMOD_OP_MULTIPLE_VALUE};
+use lyracore_shared::spell::taxonomy::{
+    A_SPLIT_DAMAGE_FLAT, P_MANA_SHIELD_MASK, SPELLMOD_OP_MULTIPLE_VALUE,
+};
 
 pub(crate) fn arm_spell_retaliation(ctx: &ReducerContext, caster_guid: u64, target_guid: u64) {
     crate::combat::engage_passive_creature(ctx, target_guid, caster_guid);
@@ -227,20 +229,127 @@ fn mana_shield_cost_hundredths(ctx: &ReducerContext, shield: &Aura) -> u32 {
     apply_spell_mod(base, flat.saturating_mul(100), pct)
 }
 
-/// vmangos `Unit::CalculateDamageAbsorbAndResist`: school absorbs whose mask covers `school_mask`
-/// take damage first, then Mana Shields pay for it in mana. Returns the damage left.
+/// vmangos Unit::CalculateDamageAbsorbAndResist applies school and mana shields before
+/// splitting the remaining damage. The entire transfer counts as absorbed on the first victim.
 pub(crate) fn absorb_incoming(
     ctx: &ReducerContext,
+    attacker_guid: u64,
     target_guid: u64,
     incoming: u32,
     school_mask: u8,
+    spell_id: u32,
+    mut split_caster: impl FnMut(u64) -> Option<crate::WorldEntity>,
 ) -> u32 {
     if incoming == 0 {
         return 0;
     }
-    let mut shields: Vec<Aura> = super::auras_on(ctx, target_guid)
-        .filter(|a| a.eff_kind == A_ABSORB && a.eff_p0 & i32::from(school_mask) != 0)
-        .collect();
+    let mut shields = Vec::new();
+    let mut splits = Vec::new();
+    for aura in super::auras_on(ctx, target_guid) {
+        if aura.eff_p0 & i32::from(school_mask) == 0 {
+            continue;
+        }
+        match aura.eff_kind {
+            A_ABSORB => shields.push(aura),
+            A_SPLIT_DAMAGE_FLAT
+                if aura.caster_guid != target_guid && aura.expires_at > crate::time::now(ctx) =>
+            {
+                splits.push(aura)
+            }
+            _ => {}
+        }
+    }
+    let mut left = absorb_with_shields(ctx, target_guid, incoming, shields);
+    if splits.is_empty() {
+        return left;
+    }
+    let entities = ctx.db.game_world_entity();
+    let (Some(target), Some(attacker)) = (
+        entities.guid().find(target_guid),
+        entities.guid().find(attacker_guid),
+    ) else {
+        return left;
+    };
+    splits.sort_by_key(|a| a.id);
+    for aura in splits {
+        let Some(caster) = split_caster(aura.caster_guid) else {
+            continue;
+        };
+        if caster.dead || caster.map_id != target.map_id || caster.instance_id != target.instance_id
+        {
+            continue;
+        }
+        let share =
+            left.min(crate::modifiers::stacked_amount(aura.amount, aura.stacks).max(0) as u32);
+        left -= share;
+        let (damage, absorbed) =
+            mitigate_share(ctx, &caster, attacker.level, share, school_mask, spell_id);
+        crate::combat::damage::land_split_damage(
+            ctx,
+            attacker_guid,
+            &caster,
+            aura.spell_id,
+            school_mask,
+            damage,
+            absorbed,
+        );
+    }
+    left
+}
+
+fn mitigate_share(
+    ctx: &ReducerContext,
+    caster: &crate::WorldEntity,
+    attacker_level: u32,
+    share: u32,
+    school_mask: u8,
+    spell_id: u32,
+) -> (u32, u32) {
+    // Even a fully shielded original hit produces a zero damage split log.
+    if share == 0 {
+        return (0, 0);
+    }
+    // The reference skips the entire second mitigation pass if the caster has a flat
+    // split, even one for another school. This also terminates mutual blessings.
+    let mut shields = Vec::new();
+    for aura in super::auras_on(ctx, caster.guid) {
+        if aura.eff_kind == A_SPLIT_DAMAGE_FLAT && aura.expires_at > crate::time::now(ctx) {
+            return (share, 0);
+        }
+        if aura.eff_kind == A_ABSORB && aura.eff_p0 & i32::from(school_mask) != 0 {
+            shields.push(aura);
+        }
+    }
+    if super::immune_to_school(ctx, caster, school_mask)
+        && !ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(spell_id)
+            .is_some_and(|spell| spell.attributes & super::control::SPELL_ATTR_NO_IMMUNITIES != 0)
+    {
+        return (0, share);
+    }
+    let after_resist = super::resist_magic_damage(
+        ctx,
+        caster.guid,
+        school_mask,
+        attacker_level,
+        share as i32,
+        spell_id,
+        true,
+    )
+    .max(0) as u32;
+    let damage = absorb_with_shields(ctx, caster.guid, after_resist, shields);
+    (damage, after_resist - damage)
+}
+
+fn absorb_with_shields(
+    ctx: &ReducerContext,
+    target_guid: u64,
+    incoming: u32,
+    mut shields: Vec<Aura>,
+) -> u32 {
     if shields.is_empty() {
         return incoming;
     }

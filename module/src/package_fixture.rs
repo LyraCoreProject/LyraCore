@@ -47,6 +47,7 @@ pub(crate) fn fold_incoming_damage(
         target_guid,
         rolled,
         crate::spell::SCHOOL_MASK_PHYSICAL,
+        0,
     )
 }
 
@@ -126,6 +127,7 @@ pub fn apply_damage(
         target_guid,
         capped,
         crate::spell::SCHOOL_MASK_PHYSICAL,
+        0,
     )
     .land(
         ctx,

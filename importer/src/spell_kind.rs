@@ -91,6 +91,7 @@ pub fn aura_mod_to_kind(aura: AuraMod) -> u8 {
         | ModResistanceExclusive
         | ModResistanceOfStatPercent => A_MOD_RESISTANCE,
 
+        SplitDamageFlat => A_SPLIT_DAMAGE_FLAT,
         SchoolAbsorb | ManaShield => A_ABSORB,
         DamageShield => A_DAMAGE_SHIELD,
 
