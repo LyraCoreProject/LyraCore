@@ -1362,6 +1362,8 @@ fn pet_victim<W: PetSink>(w: &mut W, pet: &Pet, owner: &PetOwner) -> Option<u64>
     }
 }
 
+const PET_FOLLOW_DIST: f32 = 2.0;
+
 /// vmangos FollowMovementGenerator measures the offset from the edges of both models.
 /// PET_FOLLOW_ANGLE is a quarter turn to the owner's left.
 pub(crate) fn follow_aim(
@@ -1371,13 +1373,26 @@ pub(crate) fn follow_aim(
     combined_radii: f32,
     moving: bool,
 ) -> Option<(f32, f32)> {
-    const OFFSET: f32 = 2.0;
-    if !moving && dist_sq(pet_at, owner_at) < (1.4 * OFFSET + combined_radii).powi(2) {
+    if !moving && dist_sq(pet_at, owner_at) < (1.4 * PET_FOLLOW_DIST + combined_radii).powi(2) {
         return None;
     }
-    let distance = OFFSET + combined_radii;
+    Some(pet_follow_point(
+        owner_at.x,
+        owner_at.y,
+        orientation,
+        combined_radii,
+    ))
+}
+
+pub(super) fn pet_follow_point(
+    x: f32,
+    y: f32,
+    orientation: f32,
+    combined_radii: f32,
+) -> (f32, f32) {
+    let distance = PET_FOLLOW_DIST + combined_radii;
     let (sin, cos) = orientation.sin_cos();
-    Some((owner_at.x - distance * sin, owner_at.y + distance * cos))
+    (x - distance * sin, y + distance * cos)
 }
 
 fn follow<W: IdleSink>(w: &W, sense_secs: f32, pet: &Pet, owner: &PetOwner) -> Option<PetAction> {

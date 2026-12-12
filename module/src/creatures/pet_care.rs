@@ -374,13 +374,16 @@ fn feed_item(
     first.base_points = benefit;
 
     let mut item = item.expect("validated item exists");
+    let food_entry = item.entry;
     if item.stack_count > 1 {
         item.stack_count -= 1;
         item.update(ctx);
     } else {
         crate::ItemInstance::delete(ctx, item.guid);
     }
-    feeding.cast_triggered(ctx, actor_guid, actor.level as u8, actor_guid)
+    feeding.cast_triggered(ctx, actor_guid, actor.level as u8, actor_guid)?;
+    crate::native::spell::feed_pet_log(ctx, actor_guid, spell_id, food_entry);
+    Ok(())
 }
 
 /// Takes up to `amount` happiness from a living Hunter pet, as vmangos `EffectPowerDrain` does.

@@ -301,6 +301,18 @@ fn a_hunter_buys_a_slot_stables_its_pet_and_swaps_it_for_a_second_tame() {
     let second = stable.tame();
     assert_ne!(second, first, "a stabled pet does not block a tame");
     let replies = stable.request(CMSG_STABLE_SWAP_PET, Some(first));
+    let pose = |guid: u64| {
+        let rows = stable.shard.query_rows(&format!(
+            "SELECT x, y, orientation FROM game_world_entity WHERE guid = {guid}"
+        ));
+        ["x", "y", "orientation"].map(|field| number::<f32>(&rows[0], field))
+    };
+    let [x, y, facing] = pose(stable.hunter);
+    let [px, py, pet_facing] = pose(guid::compose(guid::UNIT, guid::low(stable.hunter)));
+    let (sin, cos) = facing.sin_cos();
+    assert!(((px - x) * cos + (py - y) * sin).abs() < 0.01);
+    assert!((py - y) * cos - (px - x) * sin > 2.0);
+    assert_eq!(pet_facing, facing);
     let name = replies
         .iter()
         .position(|(opcode, body)| {
