@@ -332,7 +332,38 @@ pub(crate) fn return_point(ctx: &ReducerContext, creature_guid: u64) -> Option<H
         });
     }
     let intent = super::eventai::movement::intent(ctx, creature_guid);
-    base_home(ctx, creature_guid, intent.as_ref())
+    base_home(ctx, creature_guid, intent.as_ref()).or_else(|| {
+        // MotionMaster::MoveTargetedHome resumes a follower instead of sending it
+        // back to the point where it was summoned.
+        let creature = crate::pass::unit(ctx, creature_guid)?;
+        if !creature.has_trait(lyracore_shared::constants::creature_traits::SESSILE)
+            && (creature.owner_guid != 0
+                || intent.is_some_and(|i| i.follow_movement_active && i.follow_movement_enabled))
+        {
+            return None;
+        }
+        summon_home(ctx, creature_guid)
+    })
+}
+
+pub(super) fn summon_home(ctx: &ReducerContext, guid: u64) -> Option<Home> {
+    use super::eventai::mobility::game_creature_ai_summon_origin;
+    let home = ctx
+        .db
+        .game_creature_ai_summon_origin()
+        .creature_guid()
+        .find(guid)?
+        .home?;
+    Some(Home {
+        at: Point {
+            x: home.x,
+            y: home.y,
+            z: home.z,
+        },
+        wanders: false,
+        // Creature::Creature initializes a summon without spawn data to five yards.
+        wander_yd: 5.0,
+    })
 }
 
 pub(crate) fn base_home(

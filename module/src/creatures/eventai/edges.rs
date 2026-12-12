@@ -31,7 +31,7 @@ pub struct CreatureAiReturningHome {
     #[primary_key]
     #[unique]
     pub creature_guid: u64,
-    /// Whether the creature takes a rest state back on arrival.
+    /// Legacy column. Every arrival reloads the creature's addon, even an empty one.
     #[default(false)]
     pub rests: bool,
     /// PatrolMovementGenerator samples the leader once when the member evades.
@@ -41,9 +41,7 @@ pub struct CreatureAiReturningHome {
 
 /// A creature that is home after an evade.
 #[must_use]
-pub(crate) struct HomeArrival {
-    rests: bool,
-}
+pub(crate) struct HomeArrival;
 
 pub(crate) fn begin_death_dispatch(
     ctx: &ReducerContext,
@@ -472,11 +470,10 @@ pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Opti
     );
     let formation = formation_home(ctx, &creature);
     let home = formation.or_else(|| crate::creatures::patrol::return_point(ctx, creature_guid))?;
-    let rests = creature.has_trait(lyracore_shared::constants::creature_traits::RESTS);
     if crate::creatures::patrol::can_stay(ctx, &creature, home) {
-        return Some(HomeArrival { rests });
+        return Some(HomeArrival);
     }
-    await_arrival(ctx, creature_guid, rests, formation.map(|home| home.at));
+    await_arrival(ctx, creature_guid, formation.map(|home| home.at));
     None
 }
 
@@ -487,34 +484,29 @@ pub(crate) fn eventai_on_left_combat(ctx: &ReducerContext, creature: &WorldEntit
         return;
     }
     crate::combat::swing::evade_group_peers(ctx, creature);
-    let rests = creature.has_trait(lyracore_shared::constants::creature_traits::RESTS)
-        && ctx
-            .db
-            .game_creature_spawn()
-            .guid()
-            .find(creature.guid)
-            .is_some();
-    if !rests && !crate::creatures::patrol::left_its_path(ctx, creature.guid) {
+    if !creature.needs_rest_reset() && !crate::creatures::patrol::left_its_path(ctx, creature.guid)
+    {
         return;
     }
     if super::movement::returning_home(ctx, creature.guid) {
         return;
     }
-    if crate::creatures::patrol::return_point(ctx, creature.guid)
-        .is_some_and(|home| crate::creatures::patrol::can_stay(ctx, creature, home))
-    {
-        eventai_arrived_home(ctx, creature.guid, HomeArrival { rests });
+    let Some(home) = crate::creatures::patrol::return_point(ctx, creature.guid) else {
+        return;
+    };
+    if crate::creatures::patrol::can_stay(ctx, creature, home) {
+        eventai_arrived_home(ctx, creature.guid, HomeArrival);
     } else {
-        await_arrival(ctx, creature.guid, rests, None);
+        await_arrival(ctx, creature.guid, None);
     }
 }
 
-fn await_arrival(ctx: &ReducerContext, creature_guid: u64, rests: bool, formation: Option<Point>) {
+fn await_arrival(ctx: &ReducerContext, creature_guid: u64, formation: Option<Point>) {
     let returning = ctx.db.game_creature_ai_returning_home();
     if returning.creature_guid().find(creature_guid).is_none() {
         returning.insert(CreatureAiReturningHome {
             creature_guid,
-            rests,
+            rests: false,
             formation_reset: formation.map(|at| CreaturePathPoint {
                 x: at.x,
                 y: at.y,
@@ -524,24 +516,28 @@ fn await_arrival(ctx: &ReducerContext, creature_guid: u64, rests: bool, formatio
     }
 }
 
-pub(crate) fn eventai_arrived_home(ctx: &ReducerContext, creature_guid: u64, arrival: HomeArrival) {
+pub(crate) fn eventai_arrived_home(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    _arrival: HomeArrival,
+) {
     crate::creatures::patrol::resume(ctx, creature_guid);
     // vmangos `HomeMovementGenerator::Finalize` restores the rest state before `JustReachedHome`.
-    if arrival.rests {
-        crate::creatures::rest::take_back(ctx, creature_guid);
-    }
+    crate::creatures::rest::take_back(ctx, creature_guid);
     crate::instance::blackwing_lair::razorgore_combat(ctx, creature_guid, false);
     blackrock_depths::boss_event(ctx, creature_guid, EncounterSignal::Fail);
     fire_reached_home(ctx, creature_guid);
 }
 
 pub(crate) fn eventai_on_reached_home(ctx: &ReducerContext, creature_guid: u64) {
-    let returning = ctx.db.game_creature_ai_returning_home();
-    let Some(row) = returning.creature_guid().find(creature_guid) else {
-        return;
-    };
-    returning.creature_guid().delete(creature_guid);
-    eventai_arrived_home(ctx, creature_guid, HomeArrival { rests: row.rests });
+    if ctx
+        .db
+        .game_creature_ai_returning_home()
+        .creature_guid()
+        .delete(creature_guid)
+    {
+        eventai_arrived_home(ctx, creature_guid, HomeArrival);
+    }
 }
 
 fn fire_reached_home(ctx: &ReducerContext, creature_guid: u64) {

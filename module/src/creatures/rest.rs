@@ -41,6 +41,7 @@ impl WorldEntity {
             self.dynamic_flags |= unit_dynamic_flags::DEAD;
         }
         let rests = spawn.stand_state != 0
+            || spawn.sheath_state != sheath_state::MELEE
             || spawn.emote_state != 0
             || mount != 0
             || spawn.rest_auras(template).into_iter().any(holds);
@@ -56,6 +57,14 @@ impl WorldEntity {
         self.unit_bytes_1 &= !STAND_STATE_MASK;
         self.emote_state = 0;
         self.mount_display_id = 0;
+    }
+
+    /// Even without an addon, a script can leave a combat pose to reset at home.
+    pub(crate) fn needs_rest_reset(&self) -> bool {
+        self.has_trait(creature_traits::RESTS)
+            || self.unit_bytes_1 & STAND_STATE_MASK != 0
+            || self.unit_bytes_2 & 0xff != u32::from(sheath_state::MELEE)
+            || self.emote_state != 0
     }
 
     /// A move ends a held emote. Moving or turning a possessed creature also stands it up.
@@ -110,13 +119,17 @@ pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
 
 /// vmangos `HomeMovementGenerator::Finalize`: shows the rest state again and recasts its Auras.
 pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
+    if let Some(spawn) = rest_spawn(ctx, creature_guid) {
+        reload(ctx, &spawn);
+    }
+}
+
+fn reload(ctx: &ReducerContext, spawn: &CreatureSpawn) {
+    let creature_guid = spawn.guid;
     let Some(mut creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return;
     };
-    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(creature_guid) else {
-        return;
-    };
-    let Some(template) = rest_template(ctx, &spawn, creature.entry) else {
+    let Some(template) = rest_template(ctx, spawn, creature.entry) else {
         return;
     };
     let pose = |unit: &WorldEntity| {
@@ -137,7 +150,7 @@ pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
         .find(creature_guid)
         .and_then(|state| state.default_mount_override)
         .unwrap_or_else(|| spawn.rest_mount(&template));
-    creature.take_rest_with_mount(&spawn, &template, mount, |spell_id| {
+    creature.take_rest_with_mount(spawn, &template, mount, |spell_id| {
         holds_aura(ctx, spell_id)
     });
     let creature = if pose(&creature) == before {
@@ -148,23 +161,34 @@ pub(crate) fn take_back(ctx: &ReducerContext, creature_guid: u64) {
     hold_rest_auras(ctx, &creature, spawn.rest_auras(&template));
 }
 
+// A summon has no database addon. Its GUID retains the creating template even
+// after UpdateEntry, so reloads keep that template's mount and use the new Auras.
+fn rest_spawn(ctx: &ReducerContext, guid: u64) -> Option<CreatureSpawn> {
+    ctx.db.game_creature_spawn().guid().find(guid).or_else(|| {
+        use super::eventai::mobility::game_creature_ai_summon_origin;
+        ctx.db
+            .game_creature_ai_summon_origin()
+            .creature_guid()
+            .find(guid)?;
+        Some(CreatureSpawn {
+            entry: (lyracore_shared::guid::low(guid) >> 24) as u32,
+            ..crate::world_rows::defaulted(guid)
+        })
+    })
+}
+
 /// vmangos `Creature::UpdateEntry`: a spawn with no rest state of its own takes the new template's.
 pub(crate) fn follow_template(ctx: &ReducerContext, creature_guid: u64, left: &CreatureTemplate) {
-    if ctx
-        .db
-        .game_creature_spawn()
-        .guid()
-        .find(creature_guid)
-        .is_none_or(|spawn| spawn.has_own_rest_state())
-    {
+    let Some(spawn) = rest_spawn(ctx, creature_guid).filter(|spawn| !spawn.has_own_rest_state())
+    else {
         return;
-    }
+    };
     let left = [left.aura_1, left.aura_2, left.aura_3, left.aura_4];
     let shed = crate::spell::auras_on(ctx, creature_guid)
         .filter(|aura| left.contains(&aura.spell_id))
         .collect();
     crate::spell::shed_auras(ctx, shed);
-    take_back(ctx, creature_guid);
+    reload(ctx, &spawn);
 }
 
 // vmangos `m_mountId` is the creating template's mount, an event's too; this reads the spawn's.
@@ -310,6 +334,28 @@ mod tests {
         creature.leave_rest();
         creature.take_rest_with_mount(&spawn(), &mounted, 0, every_spell);
         assert_eq!(creature.mount_display_id, 0);
+    }
+
+    #[test]
+    fn a_combat_pose_or_a_custom_sheath_alone_needs_a_reset() {
+        let mut creature = WorldEntity::blank(7, 0, 0, [0.0; 4]);
+        creature.take_rest(&spawn(), &template(), every_spell);
+        assert!(!creature.needs_rest_reset());
+        creature.emote_state = 233;
+        assert!(creature.needs_rest_reset());
+        creature.emote_state = 0;
+        creature.unit_bytes_1 = 3;
+        assert!(creature.needs_rest_reset());
+        creature.unit_bytes_1 = 0;
+        creature.unit_bytes_2 = u32::from(sheath_state::RANGED);
+        assert!(creature.needs_rest_reset());
+        let unarmed = CreatureSpawn {
+            sheath_state: sheath_state::UNARMED,
+            ..spawn()
+        };
+        creature.take_rest(&unarmed, &template(), every_spell);
+        creature.unit_bytes_2 = u32::from(sheath_state::MELEE);
+        assert!(creature.needs_rest_reset());
     }
 
     #[test]
