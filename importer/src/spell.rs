@@ -23,6 +23,7 @@ use wow_dbc::vanilla_tables::spell_duration::{SpellDuration, SpellDurationKey};
 use wow_dbc::vanilla_tables::spell_radius::{SpellRadius, SpellRadiusKey};
 use wow_dbc::vanilla_tables::spell_range::{SpellRange, SpellRangeKey};
 use wow_dbc::vanilla_tables::spell_shapeshift_form::SpellShapeshiftForm;
+use wow_dbc::vanilla_tables::spell_visual::{SpellVisual, SpellVisualKey};
 use wow_dbc::{DbcTable, Indexable};
 use wow_world_base::vanilla::AuraMod;
 
@@ -49,9 +50,9 @@ use lyracore_shared::spell::taxonomy::{
     A_MOD_SPEED, A_MOD_STAT, A_MOD_STAT_PCT, A_MOUNTED, A_PERIODIC_DAMAGE, A_PERIODIC_ENERGIZE,
     A_PERIODIC_HEAL, A_PERIODIC_SELF_TRIGGER, A_PERIODIC_TRIGGER, A_PROC_DAMAGE, A_PROC_TRIGGER,
     A_SEAL, A_SELF_RESURRECT, A_SHAPESHIFT, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, A_SPLIT_DAMAGE_FLAT,
-    A_TRANSFORM, CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER,
-    CAST_FLAG_ITEM_TARGET, CAST_FLAG_JUDGEMENT_OF_COMMAND, CAST_FLAG_LEVEL_SKILL,
-    CAST_FLAG_LOCKS_FORM, CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA,
+    A_TRANSFORM, CAST_FLAG_AREA_AURA, CAST_FLAG_CHANNELED, CAST_FLAG_CHANNEL_TARGETS,
+    CAST_FLAG_COMBO_FINISHER, CAST_FLAG_ITEM_TARGET, CAST_FLAG_JUDGEMENT_OF_COMMAND,
+    CAST_FLAG_LEVEL_SKILL, CAST_FLAG_LOCKS_FORM, CAST_FLAG_NO_AURA_CANCEL, CAST_FLAG_PET_AREA_AURA,
     CAST_FLAG_RANGED_AUTO_REPEAT, CAST_FLAG_RIGHTEOUSNESS, CAST_FLAG_WEAPON_PROCS,
     COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT, COMBAT_CRIT, COMBAT_DODGE, COMBAT_HIT,
     COMBAT_RANGED_ATTACK_POWER, COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT, COMBAT_THREAT,
@@ -765,6 +766,7 @@ pub(crate) struct SpellTables {
     pub(crate) ranges: SpellRange,
     pub(crate) durations: SpellDuration,
     pub(crate) radii: SpellRadius,
+    pub(crate) visuals: SpellVisual,
 }
 
 fn open_spell_tables(data_dir: &Path, spells: Vec<Spell>) -> Result<SpellTables> {
@@ -775,14 +777,16 @@ fn open_spell_tables(data_dir: &Path, spells: Vec<Spell>) -> Result<SpellTables>
     let ranges: SpellRange = read_table(&mut chain)?;
     let durations: SpellDuration = read_table(&mut chain)?;
     let radii: SpellRadius = read_table(&mut chain)?;
+    let visuals: SpellVisual = read_table(&mut chain)?;
     let shapeshift_forms: SpellShapeshiftForm = read_table(&mut chain)?;
     eprintln!(
-        "spells: parsed Spell({}) + SpellCastTimes({}) + SpellRange({}) + SpellDuration({}) + SpellRadius({})",
+        "spells: parsed Spell({}) + SpellCastTimes({}) + SpellRange({}) + SpellDuration({}) + SpellRadius({}) + SpellVisual({})",
         spells.len(),
         cast_times.rows().len(),
         ranges.rows().len(),
         durations.rows().len(),
         radii.rows().len(),
+        visuals.rows().len(),
     );
 
     Ok(SpellTables {
@@ -800,6 +804,7 @@ fn open_spell_tables(data_dir: &Path, spells: Vec<Spell>) -> Result<SpellTables>
         ranges,
         durations,
         radii,
+        visuals,
     })
 }
 
@@ -908,6 +913,16 @@ fn push_spell_header_row(
     let mut cast_flags = overrides.map_or(0, |spell| spell.cast_flags);
     if channeled {
         cast_flags |= CAST_FLAG_CHANNELED;
+        // Spell::SendChannelStart requires IS_CHANNELED specifically. vmangos d9173eca
+        // SpellVisualEntry::channelKit is column 5, named state_done_kit by wow_dbc.
+        if s.attributes_ex1 & 0x04 != 0
+            && dbc
+                .visuals
+                .get(SpellVisualKey::new(s.visual_id))
+                .is_some_and(|visual| visual.state_done_kit.id != 0)
+        {
+            cast_flags |= CAST_FLAG_CHANNEL_TARGETS;
+        }
     }
     if auto_repeat {
         cast_flags |= CAST_FLAG_RANGED_AUTO_REPEAT;
@@ -2239,6 +2254,7 @@ pub(crate) mod tests {
             cast_times: authored_table(4, &[&[1, 1500, 0, 1500]]),
             ranges: authored_table(22, &[&[1, 0, 35.0f32.to_bits()]]),
             durations: authored_table(4, &[&[1, 12000, 0, 12000]]),
+            visuals: authored_table(16, &[]),
             radii: authored_table(4, &[&[1, 7.0f32.to_bits()], &[2, 9.0f32.to_bits()]]),
         }
     }
@@ -2341,6 +2357,7 @@ pub(crate) mod tests {
         add!(tables.ranges, "SpellRange.dbc");
         add!(tables.durations, "SpellDuration.dbc");
         add!(tables.radii, "SpellRadius.dbc");
+        add!(tables.visuals, "SpellVisual.dbc");
         add!(
             SpellShapeshiftForm { rows: Vec::new() },
             "SpellShapeshiftForm.dbc"
@@ -3490,6 +3507,30 @@ pub(crate) mod tests {
             let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
             let header = &rows.headers[0];
             assert_eq!((header.min_range_yd, header.range_yd), expected);
+        }
+    }
+
+    #[test]
+    fn chain_targets_require_the_channel_attribute_and_vmangos_channel_kit() {
+        let mut dbc = fixture_tables();
+        // Mind Flay visual 277 from build 5875, and a visual with only column 6 set.
+        dbc.visuals = authored_table(
+            16,
+            &[&[277, 0, 429, 0, 814, 430, 0], &[1, 0, 0, 0, 0, 0, 430]],
+        );
+        for (attributes, visual, expected) in [
+            (0x4004, 277, true),
+            (0x40, 277, false),
+            (0x04, 1, false),
+            (0x04, 999, false),
+        ] {
+            dbc.spells[0].attributes_ex1 = attributes;
+            dbc.spells[0].visual_id = visual;
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(
+                rows.headers[0].cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0,
+                expected
+            );
         }
     }
 
@@ -6247,6 +6288,7 @@ mod binding_tests {
                 },
                 durations: SpellDuration { rows: vec![] },
                 radii: SpellRadius { rows: vec![] },
+                visuals: SpellVisual { rows: vec![] },
             };
             let mut acc = SpellAccumulator::default();
             let allow = std::collections::HashSet::new();
