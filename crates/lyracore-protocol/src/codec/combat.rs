@@ -155,6 +155,7 @@ pub mod cast_failure {
     pub const CHARMED: u8 = 0x14;
     pub const DONT_REPORT: u8 = 0x17;
     pub const FIZZLE: u8 = 0x1D;
+    pub const FOOD_LOWLEVEL: u8 = 0x1F;
     pub const HIGHLEVEL: u8 = 0x20;
     pub const INTERRUPTED: u8 = 0x23;
     pub const NO_AMMO: u8 = 0x24;
@@ -192,6 +193,7 @@ pub mod cast_failure {
     pub const TRAINING_POINTS: u8 = 0x79;
     pub const TRY_AGAIN: u8 = 0x7A;
     pub const UNIT_NOT_INFRONT: u8 = 0x7C;
+    pub const WRONG_PET_FOOD: u8 = 0x7D;
 }
 
 pub fn build_cast_result_ok(spell_id: u32) -> Vec<u8> {
