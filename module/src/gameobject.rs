@@ -135,6 +135,34 @@ pub(crate) fn door_or_button_active(ctx: &ReducerContext, guid: u64) -> bool {
         .is_some()
 }
 
+/// Per-placement uses survive a goober's animation reset, but never its removal.
+#[table(accessor = game_gameobject_uses)]
+pub struct GameObjectUses {
+    #[primary_key]
+    pub guid: u64,
+    pub count: u32,
+}
+
+fn spend_use(ctx: &ReducerContext, guid: u64, limit: u32) -> bool {
+    match limit {
+        0 => return false,
+        1 => return true,
+        _ => {}
+    }
+    let uses = ctx.db.game_gameobject_uses();
+    if let Some(mut row) = uses.guid().find(guid) {
+        if row.count >= limit - 1 {
+            uses.guid().delete(guid);
+            return true;
+        }
+        row.count += 1;
+        uses.guid().update(row);
+    } else {
+        uses.insert(GameObjectUses { guid, count: 1 });
+    }
+    false
+}
+
 #[table(accessor = game_gameobject_unlocked, public)]
 pub struct GameObjectUnlocked {
     #[primary_key]
@@ -208,11 +236,21 @@ impl GameObject {
     /// Inserts the object with its grid address stamped from its position and registers its
     /// collider; `Err` on a guid already in use.
     pub(crate) fn try_insert(mut self, ctx: &ReducerContext) -> Result<Self, String> {
+        let reopen = named_use::viewing_room_open(ctx, &self);
+        if reopen {
+            self.state = 1;
+            self.respawn_at_micros = 0;
+        }
         crate::instance::blackwing_lair::restore_object(ctx, &mut self);
         crate::instance::molten_core::restore(ctx, &mut self);
         crate::encounter::blackrock_depths::restore_exit(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
+        if reopen {
+            ctx.db
+                .game_active_door_or_button()
+                .insert(ActiveDoorOrButton { guid: object.guid });
+        }
         #[cfg(feature = "conformance_test_fixture")]
         crate::native::debug::record_birth(
             ctx,
@@ -277,6 +315,7 @@ impl GameObject {
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
         let guid = *guid.borrow();
         script::forget(ctx, guid);
+        ctx.db.game_gameobject_uses().guid().delete(guid);
         ctx.db.game_active_door_or_button().guid().delete(guid);
         let removed = ctx.db.game_gameobject().guid().delete(guid);
         crate::go_collider::remove(ctx, guid);
@@ -416,6 +455,7 @@ pub struct GameObjectCopy {
 
 crate::outside_table_catalog!(
     game_active_door_or_button,
+    game_gameobject_uses,
     game_gameobject_copy,
     game_gameobject_script_start,
     game_gameobject_summoned_spawn
@@ -1583,6 +1623,7 @@ fn hide(ctx: &ReducerContext, mut object: GameObject) {
 
 /// Shows the object again, preserving the resting pose of doors and buttons.
 pub(crate) fn respawn(ctx: &ReducerContext, mut object: GameObject) {
+    ctx.db.game_gameobject_uses().guid().delete(object.guid);
     crate::loot::reap_corpse_loot_family(ctx, object.guid);
     ctx.db
         .game_gameobject_unlocked()
@@ -2212,10 +2253,29 @@ pub(crate) fn use_picked_chest(
     target: u64,
 ) -> Result<bool, crate::actor::ActionRefusal> {
     let (object, template) = reachable_go(ctx, guid, target)?;
-    if template.type_id != go_type::CHEST {
+    // Spell::SendLoot invokes Use before the GOOpen callback, including on
+    // doors, buttons and goobers. Only a chest can request a loot window.
+    if !matches!(
+        template.type_id,
+        go_type::CHEST | go_type::DOOR | go_type::BUTTON | go_type::GOOBER
+    ) {
         return Ok(false);
     }
-    use_resolved_gameobject(ctx, guid, object, template, false).map_err(Into::into)
+    let brazier = template.type_id == go_type::BUTTON
+        && ctx
+            .db
+            .game_gameobject_script_start()
+            .entry()
+            .find(template.entry)
+            .is_some_and(|s| s.script_name == "go_brazier_herald");
+    let show = use_resolved_gameobject(ctx, guid, object, template, false)?;
+    if brazier {
+        let user = crate::helpers::live_entity(ctx, guid)?;
+        if let Some(object) = ctx.db.game_gameobject().guid().find(target) {
+            named_use::brazier(ctx, &user, &object)?;
+        }
+    }
+    Ok(show)
 }
 
 // Project onto the row of slots perpendicular to the chair's facing. Numbering
@@ -2272,6 +2332,13 @@ fn use_resolved_gameobject(
     let player = user.is_player();
     let name = settings.as_ref().map_or("", |s| s.script_name.as_str());
     // GameObjectAI::OnUse runs before the mounted check and the player's GOHello hook.
+    if name == "go_sandworm_base" {
+        if spend_use(ctx, go.guid, 2) {
+            remove_from_script(ctx, &go)?;
+            return Ok(false);
+        }
+        crate::native::object::custom_anim(ctx, go.guid, 0);
+    }
     if name == "go_herod_lever" {
         named_use::herod_lever(ctx, &go);
         return Ok(false);
@@ -2368,10 +2435,14 @@ fn use_resolved_gameobject(
                 go.update(ctx);
                 return Ok(false);
             }
-            // Both ambushes claim the object before checking quest status. The
-            // Landmark consumes use. The basket still runs ordinary goober events.
             if player {
                 match name {
+                    "go_scarlet_cannon" => named_use::scarlet_cannon(ctx, &user)?,
+                    "go_gong_of_bethekk" if !named_use::begin_encounter(ctx, &go)? => {
+                        return Ok(false)
+                    }
+                    // Both ambushes claim the object even without a quest. The
+                    // Landmark consumes use. The basket still runs normal events.
                     "go_inconspicuous_landmark" => {
                         if go.state == 0 {
                             named_use::landmark(ctx, &user)?;
@@ -2418,8 +2489,11 @@ fn use_resolved_gameobject(
                     0
                 };
                 go.state = 1;
-                go.respawn_at_micros =
-                    reset_deadline(now_micros(ctx), tmpl.type_id, tmpl.data0, lifetime);
+                // The first animation must not shorten Ouro's summon lifetime.
+                if name != "go_sandworm_base" || !script::is_summon(go.guid) {
+                    go.respawn_at_micros =
+                        reset_deadline(now_micros(ctx), tmpl.type_id, tmpl.data0, lifetime);
+                }
                 go.update(ctx);
             }
         }
@@ -2462,6 +2536,17 @@ fn use_resolved_gameobject(
             }
             if crate::battleground::holds(ctx, &go) {
                 return Err("its battleground opens it".to_string());
+            }
+            if name == "go_viewing_room_door" && go.instance_id != 0 {
+                crate::encounter::set_encounter_state(
+                    ctx,
+                    go.instance_id,
+                    go.template_entry,
+                    crate::encounter::ENCOUNTER_DONE,
+                )?;
+            }
+            if player && name == "go_panther_cage" {
+                named_use::panther_cage(ctx, &user, &go)?;
             }
             // UseDoorOrButton skips reactivation, but GameObject::Use still starts the script.
             use_door_or_button(ctx, go, &tmpl);
@@ -2546,6 +2631,17 @@ fn trigger_linked_trap(
     let Some(object) = nearest_object(candidates, center, range) else {
         return;
     };
+    trigger_trap(ctx, user, object, &template, trap, spell);
+}
+
+fn trigger_trap(
+    ctx: &ReducerContext,
+    user: &crate::WorldEntity,
+    object: GameObject,
+    template: &GameObjectTemplate,
+    trap: Option<GameObjectTrap>,
+    spell: Option<crate::Spell>,
+) {
     // GameObject::Use applies only explicit cooldowns, before attempting the cast.
     if let Some(trap) = trap.filter(|t| t.cooldown_secs != 0) {
         if trap_cooling_down(ctx, object.guid) {
@@ -2568,10 +2664,14 @@ fn trigger_linked_trap(
     if template.data1 & go_activation::CUSTOM_ANIM != 0 {
         crate::native::object::custom_anim(ctx, object.guid, 0);
     }
-    if template.data0 == 1 {
+    if spend_use(ctx, object.guid, template.data0) {
         deactivate_from_script(ctx, object, 0);
     }
 }
+
+crate::game_hook!(on_creature_death, fn object_boss_died(ctx, payload) {
+    named_use::finish_encounter(ctx, payload.instance_id, payload.entry);
+});
 
 /// vmangos keys gameobject_scripts by the original spawn, including inside instances.
 fn use_script(

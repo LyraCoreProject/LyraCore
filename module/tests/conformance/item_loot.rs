@@ -1107,6 +1107,110 @@ fn a_stack_cannot_be_gift_wrapped() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_sandworm_base_animates_once_and_is_removed_after_its_second_use() {
+    let mut stage = stage("item-loot-sandworm");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    let base = stage.spawn_chest(180795, &[]);
+    stage
+        .shard
+        .assert_sql("UPDATE game_gameobject_template SET type_id = 10 WHERE entry = 180795");
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &180795), ("script_name", &"go_sandworm_base")],
+    );
+    let packets = stage.use_chest(base);
+    assert!(packets
+        .iter()
+        .any(|(opcode, body)| *opcode == 0x0b3 && body.starts_with(&base.to_le_bytes())));
+    stage.force_due(base);
+    assert_eq!(stage.chest_row(base).0, "0");
+    stage.use_chest(base);
+    assert!(stage
+        .shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_gameobject WHERE guid = {base}"
+        ))
+        .is_empty());
+    assert!(stage
+        .shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_gameobject_uses WHERE guid = {base}"
+        ))
+        .is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_scarlet_cannon_activates_its_own_temporary_ball_on_unlock() {
+    let mut stage = stage("item-loot-scarlet-cannon");
+    stage
+        .shard
+        .assert_call("debug_start_virtual_clock", &[VIRTUAL_START_MICROS]);
+    let _ = stage.lockbox(90);
+    stage.define_flag_aura(PREVENT_FLEEING_SELF);
+    let cannon = stage.spawn_chest(176216, &[("lock_id", &LOCKBOX_LOCK)]);
+    stage
+        .shard
+        .assert_sql("UPDATE game_gameobject_template SET type_id = 10 WHERE entry = 176216");
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &176216), ("script_name", &"go_scarlet_cannon")],
+    );
+    stage.shard.insert_row(
+        "game_gameobject_template",
+        &[("entry", &176211), ("type_id", &6), ("name", &"Cannonball")],
+    );
+    stage.shard.insert_row(
+        "game_gameobject_trap",
+        &[("entry", &176211), ("spell_id", &PREVENT_FLEEING_SELF)],
+    );
+    stage.pick_target(SpellCastTargets_SpellCastTargetFlags::new_gameobject(
+        SpellCastTargets_SpellCastTargetFlags_Gameobject::Gameobject {
+            gameobject: Guid::new(cannon),
+        },
+    ));
+    let balls = "SELECT guid, respawn_at_micros FROM game_gameobject WHERE template_entry = 176211";
+    let rows = stage.shard.query_rows(balls);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0]["respawn_at_micros"].parse::<u64>().unwrap(),
+        VIRTUAL_START_MICROS.parse::<u64>().unwrap() + 1_000_000
+    );
+    assert_eq!(stage.shard.query_rows(&format!(
+        "SELECT id FROM game_aura WHERE target_guid = {} AND spell_id = {PREVENT_FLEEING_SELF}", stage.character
+    )).len(), 1);
+    stage
+        .shard
+        .assert_call("debug_advance_roll_batch", &["1000"]);
+    assert!(stage.shard.query_rows(balls).is_empty());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_linked_trap_deactivates_only_after_its_last_charge() {
+    let mut stage = stage("item-loot-trap-charges");
+    let source = stage.spawn_chest(RESPAWNING_CHEST, &[]);
+    let trap = stage.spawn_chest(COIN_CHEST, &[("data_0", &2), ("respawn_secs", &300)]);
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 6 WHERE entry = {COIN_CHEST}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET type_id = 1 WHERE entry = {RESPAWNING_CHEST}"
+    ));
+    stage.shard.insert_row(
+        "game_gameobject_script_start",
+        &[("entry", &RESPAWNING_CHEST), ("linked_trap", &COIN_CHEST)],
+    );
+    stage.use_chest(source);
+    assert!(!stage.despawned(trap));
+    stage.use_chest(source);
+    assert!(stage.despawned(trap));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn herods_lever_toggles_the_armory_door_without_toggling_itself() {
     let mut stage = stage("item-loot-herod");
     let door = stage.spawn_chest(101854, &[]);
