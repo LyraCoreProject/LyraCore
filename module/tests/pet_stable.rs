@@ -13,6 +13,7 @@ const MSG_LIST_STABLED_PETS: u32 = 0x026F;
 const CMSG_STABLE_PET: u32 = 0x0270;
 const CMSG_UNSTABLE_PET: u32 = 0x0271;
 const CMSG_BUY_STABLE_SLOT: u32 = 0x0272;
+const CMSG_STABLE_REVIVE_PET: u32 = 0x0274;
 const CMSG_STABLE_SWAP_PET: u32 = 0x0275;
 const CMSG_LOGOUT_REQUEST: u32 = 0x004B;
 const CMSG_PLAYER_LOGIN: u32 = 0x003D;
@@ -382,6 +383,15 @@ fn a_stabled_pet_stays_stabled_through_logout_and_a_dead_one_unstables_without_a
         "UPDATE game_hunter_pet SET presence = {DEAD} WHERE owner_guid = {} AND stable_slot = 1",
         stable.hunter
     ));
+    let money = stable.money();
+    let replies = send(&mut stable.wire, CMSG_STABLE_REVIVE_PET, Vec::new());
+    assert!(!replies
+        .iter()
+        .any(|(opcode, _)| *opcode == SMSG_STABLE_RESULT));
+    assert_eq!(stable.money(), money);
+    assert_eq!(stable.pets(), [(second, 0, DISMISSED), (first, 1, DEAD)]);
+    assert_eq!(stable.live_pet_level(), None);
+
     assert_eq!(
         stable.results(CMSG_UNSTABLE_PET, Some(first)),
         [SUCCESS_UNSTABLE]
