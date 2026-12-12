@@ -165,6 +165,13 @@ pub(crate) fn item_creation_log(ctx: &ReducerContext, caster: u64, spell: u32, i
     );
 }
 
+pub(crate) fn clear_cooldown(ctx: &ReducerContext, caster: u64, spell: u32) {
+    let packet = message(ServerOpcodeMessage::SMSG_CLEAR_COOLDOWN(Box::new(
+        codec::build_clear_cooldown(spell, caster),
+    )));
+    deliver(ctx, caster, EventAudience::Source, packet);
+}
+
 pub(crate) fn spell_cooldown(
     ctx: &ReducerContext,
     caster_guid: u64,

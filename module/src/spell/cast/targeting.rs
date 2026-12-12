@@ -2446,6 +2446,61 @@ fn apply_inventory_effect(
     }
 }
 
+fn cooldown_reset(effect: &SpellEffect) -> Option<impl Fn(&Spell) -> bool> {
+    use lyracore_shared::spell::taxonomy::SPELL_FAMILY_ROGUE;
+
+    const SPELL_FAMILY_MAGE: u8 = 3;
+    const SPELL_FAMILY_HUNTER: u8 = 9;
+    const FROST: u8 = 0x10;
+    const PREPARATION: u32 = 14185;
+    const COLD_SNAP: u32 = 12472;
+    const READINESS: u32 = 23989;
+    let eligible: fn(&Spell) -> bool = match (effect.spell_id, effect.effect_index) {
+        (PREPARATION, _) => |spell| spell.family_name == SPELL_FAMILY_ROGUE,
+        (COLD_SNAP, 0) => {
+            |spell| spell.family_name == SPELL_FAMILY_MAGE && spell.school_mask & FROST != 0
+        }
+        (READINESS, 0) => {
+            |spell| spell.family_name == SPELL_FAMILY_HUNTER && spell.spell_id != READINESS
+        }
+        _ => return None,
+    };
+    // The importer stores vmangos GetRecoveryTime() in cooldown_ms.
+    Some(move |spell: &Spell| spell.cooldown_ms > 0 && eligible(spell))
+}
+
+// vmangos Player::RemoveSomeCooldown clears each matching timer on the caster's client too.
+fn reset_cooldowns(ctx: &ReducerContext, caster: u64, effect: &SpellEffect) {
+    use crate::game_spell_cd;
+
+    let Some(matches) = cooldown_reset(effect) else {
+        return;
+    };
+    if !ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(caster)
+        .is_some_and(|unit| unit.is_player())
+    {
+        return;
+    }
+    let cooldowns = ctx.db.game_spell_cd();
+    for row in cooldowns.by_caster().filter(&caster).collect::<Vec<_>>() {
+        if ctx
+            .db
+            .game_spell()
+            .spell_id()
+            .find(row.spell_id)
+            .as_ref()
+            .is_some_and(&matches)
+        {
+            cooldowns.id().delete(row.id);
+            crate::native::spell::clear_cooldown(ctx, caster, row.spell_id);
+        }
+    }
+}
+
 fn apply_delegating_effect(
     ctx: &ReducerContext,
     e: &SpellEffect,
@@ -2477,6 +2532,7 @@ fn apply_delegating_effect(
             EffectHit::none()
         }
         E_SCRIPTED => {
+            reset_cooldowns(ctx, caster_guid, e);
             if e.script_id != 0 {
                 // An earlier effect can change or remove this script after the cast Gates ran.
                 if let Some(script) = ctx.db.game_script().script_id().find(e.script_id) {
@@ -2825,6 +2881,24 @@ fn pickpocket_copper(level: u32) -> u32 {
 
 #[cfg(test)]
 mod effect_handler_tests {
+    #[test]
+    fn readiness_skips_itself_and_only_runs_on_the_first_effect() {
+        let reset = super::cooldown_reset(&super::SpellEffect::blank(23989, 0)).unwrap();
+        let mut spell = super::Spell {
+            family_name: 9,
+            cooldown_ms: 300_000,
+            ..super::Spell::blank(23989, "Readiness")
+        };
+        assert!(!reset(&spell));
+        spell.spell_id = 5384;
+        assert!(reset(&spell));
+        spell.cooldown_ms = 0;
+        assert!(!reset(&spell));
+        for id in [23989, 12472] {
+            assert!(super::cooldown_reset(&super::SpellEffect::blank(id, 1)).is_none());
+        }
+    }
+
     #[test]
     fn revive_amount_is_pct_of_max_floored_at_one() {
         assert_eq!(super::revive_amount(1000, 70), 700);
