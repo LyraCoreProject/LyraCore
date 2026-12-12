@@ -265,6 +265,87 @@ def _opening_creature(trace, entry, position):
     return matches[0] if len(matches) == 1 else (None, {})
 
 
+def _jarad_salute(db, trace):
+    from hashlib import sha256
+
+    criton, _ = _opening_creature(trace, 4924, (-3649, -4515, 9.5))
+    jarad, _ = _opening_creature(trace, 4923, (-3653, -4515, 9.5))
+    if not criton or not jarad:
+        return
+    participants = [g for g, _ in opening_units(trace)
+                    if any(fixture_entry(g, e) for e in (4922, 4923, 4924))]
+    if sorted(participants) != sorted((criton, jarad)):
+        return
+
+    # The original script contains one early salute. The second belongs to
+    # Jarad's extra-target callback, three seconds after Criton's stop line.
+    rows = db.execute("""
+        SELECT s.datalong, a.rowid, b.rowid, f.male_text, f.language_id,
+               c.male_text, c.language_id, r.datalong
+        FROM creature_ai_events e
+        JOIN creature_ai_scripts s ON s.id = e.action1_script
+        JOIN generic_scripts a ON a.id = s.datalong
+        JOIN generic_scripts b ON b.id = a.id AND b.datalong = a.datalong
+        JOIN generic_scripts t ON t.id = a.id
+        JOIN broadcast_text f ON f.entry = t.dataint
+        JOIN generic_scripts u ON u.id = a.dataint4
+        JOIN broadcast_text c ON c.entry = u.dataint
+        JOIN generic_scripts r ON r.id = b.dataint4
+        WHERE e.creature_id = 4924 AND e.event_type = 1 AND e.event_chance = 100
+          AND e.event_param1 = 60000 AND e.event_param2 = 60000
+          AND e.condition_id = 0 AND e.event_inverse_phase_mask = 0
+          AND s.command = 39 AND s.delay = 0 AND s.dataint = 100 AND s.datalong = 492402
+          AND s.target_type = 0 AND s.data_flags = 0 AND s.condition_id = 0
+          AND a.command = 61 AND a.delay = 0 AND a.datalong = 4400 AND a.datalong2 = 120
+          AND a.dataint = 0 AND a.dataint3 = 0 AND a.dataint2 = a.dataint4
+          AND a.target_type = 0 AND a.data_flags = 8 AND a.condition_id = 0
+          AND b.command = 63 AND b.delay = 1 AND b.target_type = 10 AND b.data_flags = 2
+          AND b.target_param1 = 4923 AND b.target_param2 = 30 AND b.condition_id = 0
+          AND b.dataint = 0 AND b.dataint3 = 0 AND b.dataint2 = b.dataint4
+          AND t.command = 0 AND t.delay = 22 AND t.dataint = 1641 AND t.datalong = 0
+          AND t.target_type = 0 AND t.data_flags = 0 AND t.condition_id = 0
+          AND u.command = 0 AND u.delay = 0 AND u.dataint = 1636 AND u.datalong = 0
+          AND u.target_type = 0 AND u.data_flags = 0 AND u.condition_id = 0
+          AND r.command = 1 AND r.delay = 3 AND r.datalong = 66
+          AND r.target_type = 0 AND r.data_flags = 0 AND r.condition_id = 0
+    """).fetchall()
+    if len(rows) != 1:
+        return
+    script, start, add, fight, common, stop, language, salute = rows[0]
+
+    def says(p, text, lang):
+        return (p['opcode'] == 150 and field(p, 'guid') == criton and field(p, 'kind') == 11
+                and field(p, 'language') == lang and field(p, 'target') == 0
+                and field(p, 'text') == sha256(text.encode()).hexdigest())
+
+    def salutes(p):
+        return (p['opcode'] == 259 and field(p, 'guid') == jarad and field(p, 'emote') == salute)
+
+    events = []
+    for p in trace['packets']:
+        if p['checkpoint'] == 'spar':
+            if salutes(p):
+                events.append(('first', p.get('received_after_ms')))
+            if says(p, fight, common):
+                events.append(('fight', p.get('received_after_ms')))
+        if p['checkpoint'] == 'timeout':
+            if says(p, stop, language):
+                events.append(('stop', p.get('received_after_ms')))
+            if salutes(p):
+                events.append(('second', p.get('received_after_ms')))
+    if [event for event, _ in events] != ['first', 'fight', 'stop', 'second']:
+        return
+    if not all(isinstance(ms, int) for _, ms in events):
+        return
+    first, ready, end, second = (ms for _, ms in events)
+    # Check the two script delays and the 120-second expiry across the
+    # 95-second checkpoint boundary. Map time advances in whole seconds.
+    if (12000 <= ready - first <= 16000 and 96000 <= 95000 + end - ready <= 102000
+            and 1500 <= second - end <= 4500):
+        yield 61, row_id('generic_scripts', script, start)
+        yield 63, row_id('generic_scripts', script, add)
+
+
 def _waypoint(db, trace, checkpoint, guid, entry):
     rows = db.execute('''
         SELECT position_x, position_y, position_z FROM creature_movement_template
@@ -417,6 +498,10 @@ def trace_evidence(connection, trace):
         yield command, row_id('creature_ai_scripts', script, row)
     if scenario == 'quest_lore_event':
         yield from lore_credit(connection, trace)
+    elif (scenario == 'eventai_jarad_salute'
+          and trace['header'].get('behavior') == 'creature_script_behavior'
+          and trace['header'].get('character_guid')):
+        yield from _jarad_salute(connection, trace)
     elif scenario == 'mount_flourish':
         yield from felsteed_cast(connection, trace)
 
