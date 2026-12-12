@@ -416,13 +416,15 @@ fn pick_rank_spell(rank: u8, r1: u32, r2: u32, r3: u32, r4: u32, r5: u32) -> u32
 }
 
 fn apply_talent_rank(ctx: &ReducerContext, talent: &Talent, guid: u64, rank: u8, level: u8) {
-    crate::native::aura::relay_scope(ctx, || {
-        let rank_spell = talent_rank_spell(talent, rank);
-        if rank_spell != 0 {
-            if let Some(spell) = ctx.db.game_spell().spell_id().find(rank_spell) {
-                crate::spell::spellbook::learn_talent_rank(ctx, guid, rank_spell);
+    let rank_spell = talent_rank_spell(talent, rank);
+    if rank_spell != 0 {
+        if let Some(spell) = ctx.db.game_spell().spell_id().find(rank_spell) {
+            // A Form reads its passives from the spellbook, so it learns the rank first.
+            let binds_to_forms = crate::form::binds_to_forms(ctx, &spell);
+            crate::native::aura::relay_scope(ctx, || {
                 let stack = if talent.tab_id != 0 { 1 } else { rank };
-                if crate::form::binds_to_forms(ctx, &spell) {
+                if binds_to_forms {
+                    crate::spell::spellbook::learn_talent_rank(ctx, guid, rank_spell);
                     crate::form::project_form(ctx, guid);
                 } else {
                     crate::spell::apply_spell_auras(ctx, rank_spell, guid, level, stack);
@@ -435,14 +437,19 @@ fn apply_talent_rank(ctx: &ReducerContext, talent: &Talent, guid: u64, rank: u8,
                     crate::spell::forget_spell(ctx, guid, prev);
                 }
                 crate::spell::recompute_sheet(ctx, guid);
-            } else {
-                spacetimedb::log::info!(
-                    "talent {} rank {rank}: rank spell {rank_spell} not imported yet",
-                    talent.talent_id
-                );
+            });
+            // vmangos `Player::addSpell` casts the passive, so its spell modifier packets go
+            // before the SMSG_LEARNED_SPELL that `Player::learnSpell` sends after it.
+            if !binds_to_forms {
+                crate::spell::spellbook::learn_talent_rank(ctx, guid, rank_spell);
             }
+        } else {
+            spacetimedb::log::info!(
+                "talent {} rank {rank}: rank spell {rank_spell} not imported yet",
+                talent.talent_id
+            );
         }
-    });
+    }
     if talent.grant_spell_id != 0 && rank == 1 {
         crate::spell::learn_spell(ctx, guid, talent.grant_spell_id);
     }
@@ -537,6 +544,28 @@ fn reset_price(
     *multiplier = (*multiplier + 1).min(10);
     *last = now;
     ResetOutcome::Paid(cost)
+}
+
+/// What a talent reset at a trainer did: vmangos `Player::ResetTalents`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TalentReset {
+    /// The talents went, and the Character paid for the reset.
+    Reset,
+    /// The Character spent no talent point, so nothing changed and nothing was charged.
+    NothingSpent,
+    /// The Character cannot pay this many copper, so nothing changed.
+    NotEnoughMoney(u32),
+}
+
+impl TalentReset {
+    /// The reducer result of a reset that is not a client request.
+    pub(crate) fn into_result(self) -> Result<(), String> {
+        match self {
+            Self::Reset => Ok(()),
+            Self::NothingSpent => Err("no talent points spent".to_string()),
+            Self::NotEnoughMoney(cost) => Err(format!("not enough money (need {cost})")),
+        }
+    }
 }
 
 pub(crate) fn do_reset_talents(

@@ -1142,4 +1142,6 @@ golden_trace_tests! {
         run_scenario("battleground_queue", seed_battleground_world, None);
     fn ammunition_matches_its_golden_trace() =
         run_scenario("ammunition", seed_inventory_world, None);
+    fn talent_learning_matches_its_golden_trace() =
+        run_scenario("talent_learning", seed_talent_world, None);
 }
