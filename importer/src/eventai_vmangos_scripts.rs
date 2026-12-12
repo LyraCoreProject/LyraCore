@@ -546,6 +546,7 @@ impl Compiling<'_> {
                 ))
             }
             18 if b == 0 && no_extra => Ok(format!("despawn-source:{a}")),
+            20 => Ok(format!("set-movement:{}:inherit", c.idle_movement()?)),
             21 if a <= 1 => Ok(format!("set-active:{a}")),
             // vmangos TemporaryFactionFlags: 1 restores at respawn, 2 when combat stops.
             22 if a != 0 && b <= 3 && no_extra => {
@@ -793,6 +794,77 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn both_compilers_keep_idle_motion_and_the_random_center_without_changing_gait() {
+        let source = source();
+        let compile = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        for (args, radius, motion) in [
+            ([0, 0, 0, 1], 0.0, "stationary"),
+            ([0, 0, 0, 0], 0.0, "stationary"),
+            ([1, 0, 0, 0], 3.0, "random-home:3"),
+            ([1, 0, 0, 0], 0.0, "random-home:0"),
+            ([1, 1, 0, 0], 0.0, "random-current:5"),
+            ([1, 1, 0, 1], 15.0, "random-current:15"),
+        ] {
+            let mut command = step(20, args);
+            command.position[0] = radius;
+            assert_eq!(compile(&command).unwrap(), format!("idle:{motion}"));
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!(
+                    "source>optional-selected,set-movement:{motion}:inherit"
+                )]
+            );
+        }
+        for (args, radius) in [
+            ([1, 0, 0, 0], -1.0),
+            ([1, 1, 0, 0], 2.5),
+            ([1, 2, 0, 0], 3.0),
+            ([0, 0, 0, 2], 0.0),
+            ([2, 0, 12, 0], 0.0),
+            ([19, 0, 20, 0], 15.0),
+        ] {
+            let mut command = step(20, args);
+            command.position[0] = radius;
+            assert!(compile(&command).is_err());
+            assert!(compiled(&source, &[command]).is_err());
+        }
+    }
+
+    #[test]
+    fn mana_surge_keeps_its_guarded_wander_after_the_summon() {
+        let mut source = source();
+        source.evaluable.insert(117);
+        source.world.summoned_gameobjects.insert(28294);
+        let mut wander = step(20, [1, 0, 0, 0]);
+        wander.flags = TARGET_SELF;
+        wander.condition = 117;
+        wander.position[0] = 8.0;
+        source
+            .delayed
+            .insert("generic_scripts", BTreeMap::from([(6550, vec![wander])]));
+        let mut summon = step(10, [6550, 60000, 0, 0]);
+        summon.delay = 10;
+        summon.ints = [0, 6550, -1, 2];
+        summon.position = [-4019.22, -3383.91, 38.2265, 0.0];
+        start_from(
+            &mut source,
+            ScriptTable::Event,
+            1653,
+            vec![step(9, [28294, 200, 0, 0]), summon],
+        );
+        let entries = HashSet::from([6550]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan.scripts.contains(&(ScriptTable::Event, 1653)));
+        assert!(plan.relay_definition_rows.iter().any(|row| {
+            row.starts_with("6550@")
+                && row.contains("source>source,skip-unless:117")
+                && row.contains("source>source,set-movement:random-home:8:inherit")
+        }));
     }
 
     #[test]

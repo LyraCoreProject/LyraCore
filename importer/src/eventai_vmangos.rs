@@ -931,6 +931,7 @@ impl Source {
                 ))
             }
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
+            20 if actor => Ok(format!("idle:{}", c.idle_movement()?)),
             22 if actor && a != 0 && b == 0 && no_extra => Ok(format!("faction:{a}")),
             23 | 27
                 if actor
@@ -1058,6 +1059,28 @@ fn compile_summon(
 }
 
 impl Command {
+    /// Map::ScriptCommand_SetMovementType and RandomMovementGenerator. Both clear modes
+    /// replace the active idle motion. Zero uses the spawn's wander distance around home
+    /// or the generator's initial five yards around the current position.
+    fn idle_movement(&self) -> std::result::Result<String, String> {
+        let radius = self.position[0];
+        match self.longs {
+            [0, 0, 0, 0 | 1] => Ok("stationary".into()),
+            [1, current @ (0 | 1), 0, 0 | 1]
+                if radius.fract() == 0.0 && (0.0..u32::MAX as f32).contains(&radius) =>
+            {
+                let anchor = if current == 1 { "current" } else { "home" };
+                let yards = if current == 1 && radius == 0.0 {
+                    5
+                } else {
+                    radius as u32
+                };
+                Ok(format!("random-{anchor}:{yards}"))
+            }
+            _ => Err("command:20:parameters".into()),
+        }
+    }
+
     fn help_radius(&self) -> std::result::Result<u32, String> {
         let radius = self.position[0];
         if radius.fract() != 0.0 || !(0.0..u32::MAX as f32).contains(&radius) {

@@ -2688,27 +2688,30 @@ impl IdleSink for Scenario {
     }
     fn home_of(&self, guid: u64) -> Option<Home> {
         if let Some(intent) = self.movement_intent(guid) {
-            if matches!(
-                intent.idle,
-                Some(IdleMovementIntent::RandomAroundCurrentPosition(_))
-            ) {
-                return intent.anchor.map(|at| Home {
-                    at,
-                    wanders: true,
-                    wander_yd: 0.0,
-                });
-            }
-            if matches!(
-                intent.idle,
-                Some(IdleMovementIntent::RandomAroundHomePosition(_))
-            ) {
-                return self.homes.borrow().get(&guid).copied().map(|home| Home {
-                    wanders: true,
-                    ..home
-                });
+            match intent.idle {
+                Some(IdleMovementIntent::RandomAroundCurrentPosition(random)) => {
+                    return Some(Home {
+                        at: intent.anchor?,
+                        wanders: true,
+                        wander_yd: random.radius_yd as f32,
+                    });
+                }
+                Some(IdleMovementIntent::RandomAroundHomePosition(random)) => {
+                    return Some(
+                        self.homes
+                            .borrow()
+                            .get(&guid)?
+                            .scripted_wander(random.radius_yd as f32),
+                    );
+                }
+                _ => {}
             }
         }
-        self.homes.borrow().get(&guid).copied()
+        self.homes
+            .borrow()
+            .get(&guid)
+            .copied()
+            .map(Home::spawn_idle)
     }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
         self.homes.borrow().get(&guid).copied()
@@ -2773,18 +2776,6 @@ impl IdleSink for Scenario {
             Some(WalkingMode::WalkByDefault) if default == Gait::Run => Gait::Walk,
             _ => default,
         }
-    }
-    fn wander_radius(&self, guid: u64) -> f32 {
-        self.movement_intent(guid)
-            .and_then(|intent| intent.idle)
-            .and_then(|idle| match idle {
-                IdleMovementIntent::RandomAroundHomePosition(random)
-                | IdleMovementIntent::RandomAroundCurrentPosition(random) => {
-                    Some(random.radius_yd as f32)
-                }
-                _ => None,
-            })
-            .unwrap_or(WANDER_RADIUS)
     }
     fn engaged(&self, guid: u64) -> bool {
         self.engaged.borrow().contains(&guid)

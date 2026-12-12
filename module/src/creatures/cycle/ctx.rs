@@ -18,6 +18,7 @@ use super::{
 use crate::combat::reach::{combat_reach, in_melee_reach, leg_movement_flags, MeleeBody};
 use crate::creatures::cast_condition;
 use crate::creatures::distraction;
+use crate::creatures::eventai::mobility::game_creature_ai_summon_origin;
 use crate::creatures::eventai::movement::{AuthoredIdleMovement, AuthoredWalkingMode};
 use crate::creatures::eventai::{self, EventAiRequest};
 use crate::creatures::leg;
@@ -458,40 +459,59 @@ impl MotionSink for CtxWorld<'_> {
 }
 
 pub(crate) fn home_of(ctx: &ReducerContext, guid: u64) -> Option<Home> {
-    let authored_idle = eventai::movement::intent(ctx, guid).filter(|intent| intent.idle_active);
-    if let Some(intent) = authored_idle
-        .as_ref()
-        .filter(|intent| intent.idle == AuthoredIdleMovement::RandomAroundCurrentPosition)
-    {
-        return Some(Home {
-            at: Point {
-                x: intent.anchor_x,
-                y: intent.anchor_y,
-                z: intent.anchor_z,
-            },
-            wanders: true,
-            wander_yd: 0.0,
-        });
+    let spawn = || {
+        ctx.db
+            .game_creature_spawn()
+            .guid()
+            .find(guid)
+            .map(|spawn| Home {
+                at: Point {
+                    x: spawn.x,
+                    y: spawn.y,
+                    z: spawn.z,
+                },
+                wanders: spawn.movement_type == crate::creatures::MOVEMENT_RANDOM,
+                wander_yd: spawn.wander_distance,
+            })
+    };
+    if let Some(intent) = eventai::movement::intent(ctx, guid).filter(|i| i.idle_active) {
+        match intent.idle {
+            AuthoredIdleMovement::RandomAroundCurrentPosition => {
+                return Some(Home {
+                    at: Point {
+                        x: intent.anchor_x,
+                        y: intent.anchor_y,
+                        z: intent.anchor_z,
+                    },
+                    wanders: true,
+                    wander_yd: intent.random_radius_yd,
+                });
+            }
+            AuthoredIdleMovement::RandomAroundHomePosition => {
+                let home = spawn().or_else(|| {
+                    let home = ctx
+                        .db
+                        .game_creature_ai_summon_origin()
+                        .creature_guid()
+                        .find(guid)?
+                        .home?;
+                    Some(Home {
+                        at: Point {
+                            x: home.x,
+                            y: home.y,
+                            z: home.z,
+                        },
+                        wanders: true,
+                        // Creature::Creature initializes a summon without spawn data to five yards.
+                        wander_yd: 5.0,
+                    })
+                })?;
+                return Some(home.scripted_wander(intent.random_radius_yd));
+            }
+            _ => {}
+        }
     }
-    let authored_home = authored_idle
-        .is_some_and(|intent| intent.idle == AuthoredIdleMovement::RandomAroundHomePosition);
-    ctx.db
-        .game_creature_spawn()
-        .guid()
-        .find(guid)
-        .map(|spawn| Home {
-            at: Point {
-                x: spawn.x,
-                y: spawn.y,
-                z: spawn.z,
-            },
-            wanders: authored_home || spawn.movement_type == crate::creatures::MOVEMENT_RANDOM,
-            wander_yd: if authored_home {
-                0.0
-            } else {
-                spawn.wander_distance
-            },
-        })
+    spawn().map(Home::spawn_idle)
 }
 
 impl IdleSink for CtxWorld<'_> {
@@ -626,18 +646,6 @@ impl IdleSink for CtxWorld<'_> {
             Some(AuthoredWalkingMode::WalkByDefault) if default == Gait::Run => Gait::Walk,
             _ => default,
         }
-    }
-    fn wander_radius(&self, guid: u64) -> f32 {
-        eventai::movement::intent(self.ctx, guid)
-            .filter(|intent| {
-                intent.idle_active
-                    && matches!(
-                        intent.idle,
-                        AuthoredIdleMovement::RandomAroundHomePosition
-                            | AuthoredIdleMovement::RandomAroundCurrentPosition
-                    )
-            })
-            .map_or(super::WANDER_RADIUS, |intent| intent.random_radius_yd)
     }
     fn home_of(&self, guid: u64) -> Option<Home> {
         home_of(self.ctx, guid)

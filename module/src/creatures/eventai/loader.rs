@@ -966,6 +966,13 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
         ["idle", "stationary"] => Ok(CreatureInstruction::Movement(
             MovementOperation::ReplaceIdle(IdleMovementIntent::Stationary),
         )),
+        ["idle", "random-home", radius] => Ok(CreatureInstruction::Movement(
+            MovementOperation::ReplaceIdle(IdleMovementIntent::RandomAroundHomePosition(
+                RandomMovementIntent {
+                    radius_yd: parse_u32(radius)?,
+                },
+            )),
+        )),
         ["idle", "random-current", radius] => Ok(CreatureInstruction::Movement(
             MovementOperation::ReplaceIdle(IdleMovementIntent::RandomAroundCurrentPosition(
                 RandomMovementIntent {
@@ -1626,6 +1633,26 @@ mod tests {
         assert!(parse_instruction("quest-event:8353:nearest-character").is_err());
         assert!(parse_instruction("cast-credit:12297:456:invoker-beneficiary").is_err());
         assert!(parse_instruction("quest-event:8353:threat-list-characters").is_err());
+    }
+
+    #[test]
+    fn random_idle_keeps_the_script_center_and_radius() {
+        let radius = RandomMovementIntent { radius_yd: 10 };
+        for (encoded, idle) in [
+            (
+                "idle:random-home:10",
+                IdleMovementIntent::RandomAroundHomePosition(radius),
+            ),
+            (
+                "idle:random-current:10",
+                IdleMovementIntent::RandomAroundCurrentPosition(radius),
+            ),
+        ] {
+            assert_eq!(
+                parse_instruction(encoded).unwrap(),
+                CreatureInstruction::Movement(MovementOperation::ReplaceIdle(idle))
+            );
+        }
     }
 
     #[test]
