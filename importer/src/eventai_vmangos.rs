@@ -1680,6 +1680,7 @@ mod tests {
             [1384, 11, 30050, 11, 2, 0, 0],
             [1385, -1, 1383, 1384, 0, 0, 0],
             [28, 34, 1, 0, 0, 0, 0],
+            [29, 99, 1, 0, 0, 0, 0],
         ];
         let rows: Vec<Vec<_>> = values
             .into_iter()
@@ -1711,10 +1712,10 @@ mod tests {
         }
         assert_eq!(predicates[&110].as_deref(), Some("event.2"));
         assert_eq!(predicates[&309].as_deref(), Some("not-event.1"));
-        for id in [24, 26, 27, 1383, 1384, 1385] {
+        for id in [24, 26, 27, 28, 1383, 1384, 1385] {
             assert_eq!(predicates[&id], Some(format!("condition.{id}")));
         }
-        assert_eq!(predicates[&28], None);
+        assert_eq!(predicates[&29], None);
     }
 
     pub(super) fn source() -> Source {
@@ -2056,7 +2057,7 @@ mod tests {
                 .unwrap();
         }
         connection.execute_batch("INSERT INTO generic_scripts VALUES (24,106,0),(23,107,1),(23,0,0),(23,999,0),(27,10042,0);
-            CREATE TABLE creature_template (entry INTEGER, patch INTEGER);
+            CREATE TABLE creature_template (entry INTEGER, patch INTEGER, PRIMARY KEY (entry, patch));
             INSERT INTO creature_template VALUES (106,10),(107,10),(10042,10);
             CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);

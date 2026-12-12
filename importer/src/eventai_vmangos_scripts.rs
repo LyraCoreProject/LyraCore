@@ -1557,13 +1557,18 @@ mod tests {
             ([1, 2, 0, 0], 3.0),
             ([0, 0, 0, 2], 0.0),
             ([2, 0, 12, 0], 0.0),
-            ([19, 0, 20, 0], 15.0),
+            ([19, 0, 101, 0], 15.0),
         ] {
             let mut command = step(20, args);
             command.position[0] = radius;
             assert!(compile(&command).is_err());
             assert!(compiled(&source, &[command]).is_err());
         }
+        // Distancing needs the EventAI target. Delayed scripts only implement idle motion.
+        let mut distancing = step(20, [19, 0, 20, 0]);
+        distancing.position[0] = 15.0;
+        assert_eq!(compile(&distancing).unwrap(), "distance-from-target:15:20");
+        assert!(compiled(&source, &[distancing]).is_err());
     }
 
     #[test]

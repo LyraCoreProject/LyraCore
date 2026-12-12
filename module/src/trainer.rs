@@ -97,11 +97,19 @@ pub(crate) struct Trainee {
 fn taught_profession(ctx: &ReducerContext, spell: u32) -> Option<(u32, i32)> {
     let id = lyracore_package_delta::packed_spell_effect_id(spell, 1);
     let effect = ctx.db.game_spell_effect().id().find(id)?;
-    let line = u32::try_from(effect.p0).ok()?;
-    (effect.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED
-        && effect.p1 == lyracore_shared::trainer::SPELL_EFFECT_SKILL
-        && crate::skill::is_profession_line(line))
-    .then_some((line, effect.base_points))
+    let line = profession_line(effect.kind, effect.p0, effect.p1)?;
+    Some((line, effect.base_points))
+}
+
+fn profession_line(kind: u8, p0: i32, p1: i32) -> Option<u32> {
+    use lyracore_shared::spell::taxonomy::{E_SCRIPTED, E_SKILL};
+    use lyracore_shared::trainer::SPELL_EFFECT_SKILL;
+
+    if !matches!((kind, p1), (E_SKILL, _) | (E_SCRIPTED, SPELL_EFFECT_SKILL)) {
+        return None;
+    }
+    let line = u32::try_from(p0).ok()?;
+    crate::skill::is_profession_line(line).then_some(line)
 }
 
 impl Trainee {
@@ -906,6 +914,17 @@ pub(crate) fn buy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trainers_recognize_profession_lines_in_current_and_legacy_skill_effects() {
+        use lyracore_shared::spell::taxonomy::{E_DAMAGE, E_SCRIPTED, E_SKILL};
+        assert_eq!(profession_line(E_SKILL, 186, 0), Some(186));
+        assert_eq!(profession_line(E_SCRIPTED, 186, 118), Some(186));
+        assert_eq!(profession_line(E_SCRIPTED, 186, 0), None);
+        assert_eq!(profession_line(E_DAMAGE, 186, 118), None);
+        assert_eq!(profession_line(E_SKILL, 44, 0), None);
+        assert_eq!(profession_line(E_SKILL, -1, 0), None);
+    }
 
     #[test]
     fn trainers_read_an_old_format_or_pet_learn_effect_but_no_other_scripted_effect_as_learn() {
