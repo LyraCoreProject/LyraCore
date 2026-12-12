@@ -9,6 +9,7 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["quest_sharing"]
 prerequisites = ["Quest templates and their QuestFlags are imported, or a Package claims `game_quest_flags` for a quest it adds."]
 tests = [
+    { path = "module/tests/native_conformance.rs", function = "character_health_reaches_strangers_as_a_percent_and_the_party_in_full", rung = "durable_module" },
     { path = "module/tests/native_conformance.rs", function = "a_taxi_passenger_can_share_a_quest_with_a_nearby_member", rung = "durable_module" },
     { path = "crates/lyracore-shared/src/quest.rs", function = "share_result_priority_order", rung = "unit" },
     { path = "crates/lyracore-shared/src/quest.rs", function = "only_the_sharable_flag_makes_a_quest_shareable", rung = "unit" },
@@ -90,7 +91,7 @@ symbol = "finish_logout"
 evidence = "vmangos d9173eca HandleQuestConfirmAccept finds the starter with ObjectAccessor::FindPlayer. Count: quest_template at patch 10 of World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70, QuestFlags & 2."
 
 [[known_gaps]]
-description = "When a party forms, members in view do not get each other's health, faction and unit flags resent, and the health percent comes before the group list. vmangos Group::AddMember resends those fields."
+description = "Party formation resends health, faction and player flags together. The exact order of the roster and field updates and the values for level 20 Tauren still require comparison."
 path = "module/src/group.rs"
 symbol = "JoinPlan::apply"
 evidence = "quest_sharing step join: field_22, field_28, field_35 and field_190 on both members and the SMSG_GROUP_LIST order; vmangos d9173eca src/game/Group/Group.cpp AddMember, Player::ForceValuesUpdateAtIndex."

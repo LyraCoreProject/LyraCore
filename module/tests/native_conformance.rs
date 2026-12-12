@@ -706,13 +706,28 @@ fn character_health_reaches_strangers_as_a_percent_and_the_party_in_full() {
         "vmangos Unit::SetMaxHealth sends health with the new maximum"
     );
 
+    // Unlike a normal damage update, a roster refresh sends one combined
+    // projection per viewer, without a preliminary percentage for party members.
+    let refresh = |together: bool| {
+        sorted(units.into_iter().flat_map(|unit| {
+            let (health, max_health) = vitals(&shard, unit);
+            [(subject, own_id), (viewer, other_id)].map(|(recipient, connection)| {
+                let values = if together || recipient == unit {
+                    (Some(health), Some(max_health))
+                } else {
+                    hidden(health, max_health)
+                };
+                (unit, HealthDelivery::Connection(connection), values)
+            })
+        }))
+    };
     group_op(&shard, 0, subject, viewer);
     let sent = health_after(&mut own, &units, || {
         group_op(&shard, 1, viewer, 0);
     });
     assert_eq!(
         sent,
-        sorted(party(subject).into_iter().chain(party(viewer))),
+        refresh(true),
         "vmangos Group::BroadcastGroupUpdate shows each member's health to the other"
     );
 
@@ -727,22 +742,14 @@ fn character_health_reaches_strangers_as_a_percent_and_the_party_in_full() {
     let sent = health_after(&mut own, &units, || {
         group_op(&shard, 3, viewer, 0);
     });
-    assert_eq!(
-        sent,
-        sorted(
-            solo(subject, own_id)
-                .into_iter()
-                .chain(solo(viewer, other_id))
-        ),
-        "a former member sees a percent again"
-    );
+    assert_eq!(sent, refresh(false), "a former member sees a percent again");
 
     let sent = health_after(&mut own, &units, || {
         mirror_group(&shard, 900, &[(subject, 100), (viewer, 100)]);
     });
     assert_eq!(
         sent,
-        sorted(party(subject).into_iter().chain(party(viewer))),
+        refresh(true),
         "a mirrored roster shows each member's health to the other"
     );
     let sent = health_after(&mut own, &units, || {
@@ -750,11 +757,7 @@ fn character_health_reaches_strangers_as_a_percent_and_the_party_in_full() {
     });
     assert_eq!(
         sent,
-        sorted(
-            solo(subject, own_id)
-                .into_iter()
-                .chain(solo(viewer, other_id))
-        ),
+        refresh(false),
         "the member left behind in the old group sees a percent again"
     );
 }
