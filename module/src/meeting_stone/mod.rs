@@ -16,7 +16,7 @@ mod matching;
 use matching::{formation, next_stone_add, open_roles};
 
 use crate::game_group;
-use crate::group::{Departure, GroupAction, JoinPlan, JoinTarget};
+use crate::group::{GroupAction, JoinPlan, JoinTarget};
 use crate::online::{is_online, Online};
 
 const REMINDER_INTERVAL_MICROS: i64 = 5 * 60 * 1_000_000;
@@ -66,9 +66,9 @@ pub struct MeetingStoneReminderSchedule {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Bucket {
-    pub(crate) area_id: u32,
-    pub(crate) team: u32,
+struct Bucket {
+    area_id: u32,
+    team: u32,
 }
 
 #[derive(SpacetimeType, Clone, Copy, Debug, PartialEq, Eq)]
@@ -421,7 +421,7 @@ fn complete_party(ctx: &ReducerContext, group_id: u64) {
     dequeue_party_rows(ctx, group_id);
 }
 
-pub(crate) fn match_bucket(ctx: &ReducerContext, bucket: Bucket) -> Result<(), String> {
+fn match_bucket(ctx: &ReducerContext, bucket: Bucket) -> Result<(), String> {
     loop {
         let (mut solos, parties) = read_bucket(ctx, bucket);
         for party in &parties {
@@ -461,6 +461,7 @@ fn read_bucket(
     let mut parties: Vec<MeetingStoneParty> = group_ids
         .into_iter()
         .filter_map(|group_id| ctx.db.game_meeting_stone_party().group_id().find(group_id))
+        .filter(|party| party.area_id == bucket.area_id && party.team == bucket.team)
         .filter(|party| {
             let kind = ctx
                 .db
@@ -612,102 +613,61 @@ fn stone_add(
         .ok_or_else(|| format!("stone add left {} outside a group", joiner.character_guid))
 }
 
-pub(crate) fn party_joined(
-    ctx: &ReducerContext,
-    group_id: u64,
-    character_guid: u64,
-    class: u8,
-) -> Result<(), String> {
-    let party = ctx.db.game_meeting_stone_party().group_id().find(group_id);
-    let seekers = ctx.db.game_meeting_stone_seeker();
-    if let Some(solo) = seekers
-        .character_guid()
-        .find(character_guid)
-        .filter(|seeker| seeker.group_id == 0)
-    {
-        seekers.character_guid().delete(character_guid);
-        if party.as_ref().map(|party| party.area_id) != Some(solo.area_id) {
-            push_queue(ctx, character_guid, 0, queue_status::LEAVE_QUEUE);
-        }
-    }
-    let Some(party) = party else {
-        return Ok(());
-    };
-    let bucket = Bucket {
-        area_id: party.area_id,
-        team: party.team,
-    };
-    upsert_seeker(ctx, character_guid, bucket, class, group_id);
-    if crate::group::members_of(ctx, group_id).len() >= GROUP_MAX_MEMBERS {
-        complete_party(ctx, group_id);
-        return Ok(());
-    }
-    match_bucket(ctx, bucket)
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct PartyDeparture {
-    pub(crate) group_id: u64,
-    pub(crate) character_guid: u64,
-    pub(crate) departure: Departure,
-    pub(crate) leader_changed: bool,
-}
-
-pub(crate) fn party_left(ctx: &ReducerContext, departed: PartyDeparture) -> Option<Bucket> {
-    let party = ctx
+// vMaNGOS LFGMgr::UpdateGroup replaces the matching entry with default area,
+// team and timer, even for a manual fifth member (playerCount defaults to zero).
+// The Group keeps its original area for status packets in the member rows.
+fn reset_party_matching(ctx: &ReducerContext, group_id: u64) -> Option<Bucket> {
+    let parties = ctx.db.game_meeting_stone_party();
+    let party = parties.group_id().find(group_id)?;
+    let member = ctx
         .db
-        .game_meeting_stone_party()
-        .group_id()
-        .find(departed.group_id)?;
-    let bucket = Bucket {
-        area_id: party.area_id,
-        team: party.team,
+        .game_meeting_stone_seeker()
+        .by_group()
+        .filter(group_id)
+        .next()?;
+    parties.group_id().update(MeetingStoneParty {
+        area_id: 0,
+        team: 0,
+        next_reminder_at: crate::time::now(ctx),
+        ..party
+    });
+    Some(Bucket {
+        area_id: member.area_id,
+        team: member.team,
+    })
+}
+
+pub(crate) fn party_joined(ctx: &ReducerContext, group_id: u64, character_guid: u64, class: u8) {
+    if let Some(bucket) = reset_party_matching(ctx, group_id) {
+        upsert_seeker(ctx, character_guid, bucket, class, group_id);
+    } else {
+        remove_solo_seeker(ctx, character_guid);
+    }
+}
+
+pub(crate) fn party_left(ctx: &ReducerContext, group_id: u64, guid: u64, leader_changed: bool) {
+    // Both uninvite handlers call Player::RemoveFromGroup with GROUP_LEAVE.
+    let Some(bucket) = reset_party_matching(ctx, group_id) else {
+        return;
     };
-    let guid = departed.character_guid;
-    match departed.departure {
-        Departure::Kicked => {
-            let class = party_class(ctx, guid, departed.group_id);
-            for rest in member_guids(ctx, departed.group_id) {
-                push_queue(
-                    ctx,
-                    rest,
-                    0,
-                    queue_status::PARTY_MEMBER_REMOVED_PARTY_REMOVED,
-                );
-            }
-            dequeue_party(ctx, departed.group_id, queue_status::LEAVE_QUEUE);
-            if !is_online(ctx, guid, Online::SessionOrClaim) {
-                return None;
-            }
+    ctx.db
+        .game_meeting_stone_seeker()
+        .character_guid()
+        .delete(guid);
+    let online = is_online(ctx, guid, Online::SessionOrClaim);
+    if online {
+        push_queue(ctx, guid, 0, queue_status::NONE);
+    }
+    if leader_changed {
+        dequeue_party(ctx, group_id, queue_status::LEAVE_QUEUE);
+    } else if online {
+        for rest in member_guids(ctx, group_id) {
             push_queue(
                 ctx,
-                guid,
+                rest,
                 bucket.area_id,
-                queue_status::LOOKING_FOR_NEW_PARTY_IN_QUEUE,
+                queue_status::PARTY_MEMBER_LEFT_LFG,
             );
-            upsert_seeker(ctx, guid, bucket, class, 0);
-            push_queue(ctx, guid, bucket.area_id, queue_status::JOINED_QUEUE);
-            Some(bucket)
-        }
-        Departure::Left => {
-            push_queue(ctx, guid, 0, queue_status::NONE);
-            if departed.leader_changed {
-                dequeue_party(ctx, departed.group_id, queue_status::LEAVE_QUEUE);
-                return None;
-            }
-            for rest in member_guids(ctx, departed.group_id) {
-                push_queue(
-                    ctx,
-                    rest,
-                    bucket.area_id,
-                    queue_status::PARTY_MEMBER_LEFT_LFG,
-                );
-            }
-            ctx.db
-                .game_meeting_stone_seeker()
-                .character_guid()
-                .delete(guid);
-            Some(bucket)
         }
     }
 }

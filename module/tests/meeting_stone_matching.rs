@@ -30,8 +30,6 @@ const RAID_CONVERT: &str = "6";
 const LEAVE_QUEUE: u8 = 0;
 const JOINED_QUEUE: u8 = 1;
 const PARTY_MEMBER_LEFT_LFG: u8 = 2;
-const PARTY_MEMBER_REMOVED_PARTY_REMOVED: u8 = 3;
-const LOOKING_FOR_NEW_PARTY_IN_QUEUE: u8 = 4;
 const NONE: u8 = 5;
 
 const LIST: u8 = 1;
@@ -219,7 +217,8 @@ impl Heard {
     fn stone(&self, guid: u64) -> Vec<Event> {
         self.with_lists(guid)
             .into_iter()
-            .filter(|event| *event != Event::List)
+            // The scheduled reminder can fire between an action and its event query.
+            .filter(|event| !matches!(event, Event::List | Event::InProgress))
             .collect()
     }
 
@@ -554,7 +553,7 @@ fn a_seeker_without_a_live_claim_is_dropped_by_the_pass() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_member_who_leaves_keeps_the_party_queued_and_frees_a_role() {
+fn a_member_who_leaves_keeps_the_party_queued_without_refilling_the_role() {
     for plane in PLANES {
         let realm = plane.start("stone-hook-leave");
         const LEADER: u64 = 509_6050;
@@ -588,21 +587,17 @@ fn a_member_who_leaves_keeps_the_party_queued_and_frees_a_role() {
         let left = heard(&realm, || plane.leave(&realm, LEAVER));
         assert_eq!(left.stone(LEAVER), [Event::Queue(0, NONE)], "{plane:?}");
         const LEFT_LFG: Event = Event::Queue(DEADMINES, PARTY_MEMBER_LEFT_LFG);
-        assert_eq!(
-            left.stone(LEADER),
-            [LEFT_LFG, Event::MemberAdded(WAITING)],
-            "{plane:?}"
-        );
+        assert_eq!(left.stone(LEADER), [LEFT_LFG], "{plane:?}");
         assert_eq!(left.stone(WAITING), [], "{plane:?}");
         assert_eq!(
             members(&realm, group),
-            [LEADER, DPS[0], DPS[1], WAITING],
+            [LEADER, DPS[0], DPS[1]],
             "{plane:?}"
         );
 
         let deleted = heard(&realm, || plane.delete(&realm, DPS[0]));
         assert_eq!(deleted.stone(DPS[0]), [Event::Queue(0, NONE)], "{plane:?}");
-        for rest in [LEADER, DPS[1], WAITING] {
+        for rest in [LEADER, DPS[1]] {
             assert_eq!(deleted.stone(rest), [LEFT_LFG], "{plane:?}");
         }
         assert_eq!(queued_parties(&realm), [group], "{plane:?}");
@@ -611,7 +606,7 @@ fn a_member_who_leaves_keeps_the_party_queued_and_frees_a_role() {
             BTreeMap::from([
                 (LEADER, in_party(group, WARRIOR)),
                 (DPS[1], in_party(group, MAGE)),
-                (WAITING, in_party(group, MAGE)),
+                (WAITING, alone(DEADMINES, ALLIANCE, MAGE)),
             ]),
             "{plane:?}"
         );
@@ -652,7 +647,7 @@ fn a_leader_who_leaves_takes_the_party_out_of_the_queue() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_kicked_member_waits_alone_and_the_party_leaves_the_queue() {
+fn uninviting_an_online_member_reports_a_leave_and_keeps_the_party_queued() {
     for plane in PLANES {
         let realm = plane.start("stone-hook-kick");
         const LEADER: u64 = 509_6065;
@@ -669,29 +664,23 @@ fn a_kicked_member_waits_alone_and_the_party_leaves_the_queue() {
             &[(LEADER, WARRIOR), (KICKED, PRIEST), (STAYS, MAGE)],
         );
 
+        let group = group_of(&realm, LEADER).unwrap();
         let kicked = heard(&realm, || plane.kick(&realm, LEADER, KICKED));
         for rest in [LEADER, STAYS] {
             assert_eq!(
                 kicked.stone(rest),
-                [
-                    Event::Queue(0, PARTY_MEMBER_REMOVED_PARTY_REMOVED),
-                    Event::Queue(0, LEAVE_QUEUE),
-                ],
+                [Event::Queue(DEADMINES, PARTY_MEMBER_LEFT_LFG)],
                 "{plane:?}"
             );
         }
-        assert_eq!(
-            kicked.stone(KICKED),
-            [
-                Event::Queue(DEADMINES, LOOKING_FOR_NEW_PARTY_IN_QUEUE),
-                Event::Queue(DEADMINES, JOINED_QUEUE),
-            ],
-            "{plane:?}"
-        );
-        assert!(queued_parties(&realm).is_empty(), "{plane:?}");
+        assert_eq!(kicked.stone(KICKED), [Event::Queue(0, NONE)], "{plane:?}");
+        assert_eq!(queued_parties(&realm), [group], "{plane:?}");
         assert_eq!(
             seekers(&realm),
-            BTreeMap::from([(KICKED, alone(DEADMINES, ALLIANCE, PRIEST))]),
+            BTreeMap::from([
+                (LEADER, in_party(group, WARRIOR)),
+                (STAYS, in_party(group, MAGE))
+            ]),
             "{plane:?}"
         );
     }
@@ -720,18 +709,11 @@ fn a_kicked_member_without_a_claim_does_not_wait_alone() {
 
     let kicked = heard(&realm, || group_op(&realm, UNINVITE, LEADER, KICKED, 0, 0));
 
-    for rest in [LEADER, STAYS] {
-        assert_eq!(
-            kicked.stone(rest),
-            [
-                Event::Queue(0, PARTY_MEMBER_REMOVED_PARTY_REMOVED),
-                Event::Queue(0, LEAVE_QUEUE),
-            ]
-        );
+    for guid in [LEADER, STAYS, KICKED] {
+        assert!(kicked.stone(guid).is_empty());
     }
-    assert!(kicked.stone(KICKED).is_empty());
-    assert!(queued_parties(&realm).is_empty());
-    assert!(seekers(&realm).is_empty());
+    assert_eq!(queued_parties(&realm), [group_of(&realm, LEADER).unwrap()]);
+    assert!(!seekers(&realm).contains_key(&KICKED));
 }
 
 #[test]
@@ -809,7 +791,7 @@ fn a_disband_answers_every_former_member_with_none() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn accepting_an_invite_moves_a_solo_seeker_into_the_party() {
+fn a_manual_fifth_member_keeps_the_party_queued_without_completion() {
     for plane in PLANES {
         let realm = plane.start("stone-hook-accept");
         const LEADER: u64 = 509_6075;
@@ -838,11 +820,7 @@ fn accepting_an_invite_moves_a_solo_seeker_into_the_party() {
 
         plane.invite(&realm, LEADER, ELSEWHERE);
         let other_area = heard(&realm, || plane.accept(&realm, ELSEWHERE, MAGE));
-        assert_eq!(
-            other_area.stone(ELSEWHERE),
-            [Event::Queue(0, LEAVE_QUEUE)],
-            "{plane:?}"
-        );
+        assert!(other_area.stone(ELSEWHERE).is_empty(), "{plane:?}");
         assert_eq!(
             seekers(&realm).get(&ELSEWHERE),
             Some(&in_party(group, MAGE)),
@@ -852,23 +830,22 @@ fn accepting_an_invite_moves_a_solo_seeker_into_the_party() {
         plane.invite(&realm, LEADER, UNREAD);
         let same_area = heard(&realm, || plane.accept(&realm, UNREAD, MAGE));
         for guid in [LEADER, HEALER, DPS, ELSEWHERE, UNREAD] {
-            assert_eq!(
-                same_area.stone(guid),
-                [Event::Complete, Event::Queue(0, NONE)],
-                "{plane:?}: the fifth member completes the party"
-            );
+            assert!(same_area.stone(guid).is_empty(), "{plane:?}");
         }
-        assert!(queued_parties(&realm).is_empty(), "{plane:?}");
+        assert_eq!(queued_parties(&realm), [group], "{plane:?}");
+        assert_eq!(seekers(&realm)[&UNREAD], in_party(group, MAGE));
 
         plane.invite(&realm, INVITER, INVITED);
         let formed = heard(&realm, || plane.accept(&realm, INVITED, MAGE));
-        assert_eq!(
-            formed.stone(INVITER),
-            [Event::Queue(0, LEAVE_QUEUE)],
-            "{plane:?}: the inviter joins the party its invite formed"
-        );
-        assert_eq!(formed.stone(INVITED), [], "{plane:?}");
-        assert!(seekers(&realm).is_empty(), "{plane:?}");
+        assert!(formed.stone(INVITER).is_empty(), "{plane:?}");
+        assert!(formed.stone(INVITED).is_empty(), "{plane:?}");
+        assert!(!seekers(&realm).contains_key(&INVITER));
+
+        const WAITING: u64 = 509_6082;
+        stage(&realm, WAITING, HUMAN, MAGE);
+        let pass = heard(&realm, || join_alone(&realm, WAITING, MAGE, DEADMINES));
+        assert!(pass.stone(LEADER).is_empty(), "{plane:?}");
+        assert_eq!(queued_parties(&realm), [group], "{plane:?}");
     }
 }
 
@@ -901,56 +878,52 @@ fn a_queued_party_that_converts_to_a_raid_leaves_the_queue() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_kicked_member_joins_a_second_queued_party_at_once() {
-    let realm = start("stone-match-kick-requeue");
-    const FIRST_LEADER: u64 = 509_6090;
-    const KICKED: u64 = 509_6091;
-    const FIRST_DPS: u64 = 509_6092;
-    const SECOND_LEADER: u64 = 509_6093;
-    const SECOND_DPS: u64 = 509_6094;
-    stage(&realm, FIRST_LEADER, HUMAN, WARRIOR);
-    stage(&realm, KICKED, HUMAN, PRIEST);
-    stage(&realm, SECOND_LEADER, HUMAN, WARRIOR);
-    for guid in [FIRST_DPS, SECOND_DPS] {
-        stage(&realm, guid, HUMAN, MAGE);
+fn a_manual_third_member_resets_matching_and_makes_the_reminder_due() {
+    let realm = start("stone-manual-third");
+    const LEADER: u64 = 509_6090;
+    const MEMBER: u64 = 509_6091;
+    const THIRD: u64 = 509_6092;
+    const HEALER: u64 = 509_6093;
+    for (guid, class) in [
+        (LEADER, WARRIOR),
+        (MEMBER, MAGE),
+        (THIRD, MAGE),
+        (HEALER, PRIEST),
+    ] {
+        stage(&realm, guid, HUMAN, class);
     }
-    stage_group(&realm, FIRST_LEADER, &[KICKED, FIRST_DPS]);
-    stage_group(&realm, SECOND_LEADER, &[SECOND_DPS]);
-    let second = group_of(&realm, SECOND_LEADER).unwrap();
+    stage_group(&realm, LEADER, &[MEMBER]);
+    let group = group_of(&realm, LEADER).unwrap();
     join_party(
         &realm,
-        FIRST_LEADER,
+        LEADER,
         DEADMINES,
-        &[(FIRST_LEADER, WARRIOR), (KICKED, PRIEST), (FIRST_DPS, MAGE)],
+        &[(LEADER, WARRIOR), (MEMBER, MAGE)],
     );
+    Plane::RealmCore.invite(&realm, LEADER, THIRD);
+    Plane::RealmCore.accept(&realm, THIRD, MAGE);
+    let parties = realm.query_rows("SELECT area_id, team FROM game_meeting_stone_party");
+    assert_eq!(parties[0]["area_id"], "0");
+    assert_eq!(parties[0]["team"], "0");
+    join_alone(&realm, HEALER, PRIEST, DEADMINES);
+    assert_eq!(group_of(&realm, HEALER), None);
+    assert_eq!(seekers(&realm)[&THIRD], in_party(group, MAGE));
+    assert!(support::poll_until(Duration::from_secs(20), || {
+        let mut reminded: Vec<_> = events(&realm)
+            .into_iter()
+            .filter(|(_, _, event)| *event == Event::InProgress)
+            .map(|(_, guid, _)| guid)
+            .collect();
+        reminded.sort_unstable();
+        reminded == [LEADER, MEMBER, THIRD]
+    }));
     join_party(
         &realm,
-        SECOND_LEADER,
+        LEADER,
         DEADMINES,
-        &[(SECOND_LEADER, WARRIOR), (SECOND_DPS, MAGE)],
+        &[(LEADER, WARRIOR), (MEMBER, MAGE), (THIRD, MAGE)],
     );
-
-    let kicked = heard(&realm, || {
-        group_op(&realm, UNINVITE, FIRST_LEADER, KICKED, 0, 0)
-    });
-
-    assert_eq!(group_of(&realm, KICKED), Some(second));
-    assert_eq!(
-        kicked.stone(KICKED),
-        [
-            Event::Queue(DEADMINES, LOOKING_FOR_NEW_PARTY_IN_QUEUE),
-            Event::Queue(DEADMINES, JOINED_QUEUE),
-        ]
-    );
-    for guid in [SECOND_LEADER, SECOND_DPS] {
-        assert_eq!(kicked.stone(guid), [Event::MemberAdded(KICKED)]);
-    }
-    assert_eq!(queued_parties(&realm), [second]);
-    assert_eq!(seekers(&realm)[&KICKED], in_party(second, PRIEST));
-    assert!(
-        revision(&realm, second) > Some(1),
-        "a staged party starts at the implicit revision 1"
-    );
+    assert_eq!(group_of(&realm, HEALER), Some(group));
 }
 
 #[test]
