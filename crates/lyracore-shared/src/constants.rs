@@ -71,6 +71,7 @@ pub mod go_type {
     pub const BUTTON: u8 = 1;
     pub const QUESTGIVER: u8 = 2;
     pub const CHEST: u8 = 3;
+    pub const GENERIC: u8 = 5;
     pub const TRAP: u8 = 6;
     pub const GOOBER: u8 = 10;
     pub const ELEVATOR: u8 = 11;
