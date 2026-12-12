@@ -707,6 +707,67 @@ fn seed_cinematic_world(shard: &Standalone, _: &wire_client::scenario::Scenario)
     Ok(())
 }
 
+fn seed_event_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    for (event, entry, quest, title) in [
+        (10, 14450, 1468u32, "Children's Week"),
+        (12, 15310, 8311, "Fixture quest 8311"),
+    ] {
+        shard.insert_row(
+            "game_event",
+            &[
+                ("event_entry", &event),
+                ("start_secs", &0i64),
+                ("end_secs", &i64::from(i32::MAX)),
+                ("occurrence_mins", &525_600),
+                ("length_mins", &1_440),
+                ("scripted", &true),
+                ("description", &"Fixture event"),
+            ],
+        );
+        shard.insert_row(
+            "game_event_quest",
+            &[("quest_entry", &quest), ("event_entry", &event)],
+        );
+        shard.insert_row(
+            "game_quest_template",
+            &[
+                ("entry", &quest),
+                ("min_level", &10),
+                ("quest_level", &60),
+                ("title", &title),
+            ],
+        );
+        shard.insert_row(
+            "game_creature_quest",
+            &[
+                ("id", &u64::from(quest)),
+                ("creature_entry", &entry),
+                ("quest_entry", &quest),
+                ("role", &0),
+            ],
+        );
+        shard.insert_row(
+            "game_creature_template",
+            &[
+                ("entry", &entry),
+                ("name", &"Fixture quest giver"),
+                ("display_id", &1),
+                ("level", &1),
+                ("health", &100),
+                ("faction_template", &35),
+                ("npc_flags", &3),
+                ("creature_type", &7),
+                ("scale", &1),
+                ("base_attack_time_ms", &2000),
+                ("max_level", &1),
+                ("max_level_health", &100),
+            ],
+        );
+    }
+    shard.insert_row("game_gossip_menu", &[("entry", &14450), ("text_id", &7011)]);
+    Ok(())
+}
+
 fn seed_quest_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     for statement in super::quest_world::STATEMENTS {
         shard.assert_sql(statement);
@@ -986,6 +1047,8 @@ golden_trace_tests! {
         run_scenario("debug_motion_controls", |_, _| Ok(()), None);
     fn two_character_visibility__opposite_faction_matches_its_golden_trace() =
         run_multi_scenario("two_character_visibility__opposite_faction", seed_visibility_world);
+    fn game_events_matches_its_golden_trace() =
+        run_scenario("game_events", seed_event_world, None);
     fn quest_offers_matches_its_golden_trace() =
         run_scenario("quest_offers", seed_quest_world, None);
     fn quest_debug_controls_matches_its_golden_trace() =
