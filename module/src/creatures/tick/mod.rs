@@ -245,40 +245,37 @@ pub(crate) fn active_cell_creatures(
         }
     }
 
-    let players: Vec<WorldEntity> = entities
+    let players = entities
         .by_entry()
         .filter(&0u32)
         .filter(|e| e.is_player() && scope.covers(e.instance_id))
         .filter(|e| !is_idle_bot(e, now_ms, || package_controlled(e.guid)))
-        .collect();
-    let slice = scope.slice();
-    for state in ctx
-        .db
-        .game_creature_ai_state()
+        .map(|e| {
+            let at = crate::world::Position::stored(&e);
+            (e.map_id, e.instance_id, at.x, at.y, radius)
+        });
+    // Map::UpdateCellsAroundObject visits the union once. A creature on another
+    // slice can wake this slice's neighbours, so only slice the cell contents.
+    let states = ctx.db.game_creature_ai_state();
+    let objects = states
         .by_active_object()
         .filter(&true)
-    {
-        if !slice.owns(state.creature_guid) {
-            continue;
+        .filter_map(|state| entities.guid().find(state.creature_guid))
+        .filter_map(|e| active_object_center(scope, &e));
+    let cells = active_cells(players.chain(objects));
+    let slice = scope.slice();
+    // A formation can activate many empty cells. Read adjacent cell ids
+    // together through the same (map, instance, cell) index.
+    let mut cells = cells.into_iter().peekable();
+    while let Some((map, instance, first)) = cells.next() {
+        let mut last = first;
+        while cells
+            .next_if(|&(m, i, id)| m == map && i == instance && last.checked_add(1) == Some(id))
+            .is_some()
+        {
+            last += 1;
         }
-        let Some(e) = entities.guid().find(state.creature_guid) else {
-            continue;
-        };
-        if !e.is_player() && scope.covers(e.instance_id) {
-            awake.insert(e.guid);
-            crate::pass::hold_unit(e);
-        }
-    }
-    // Cells wake by stored position, as AOI grants them.
-    let cells = active_cells(
-        players
-            .into_iter()
-            .map(|p| (p.map_id, p.instance_id, crate::world::Position::stored(&p)))
-            .map(|(map_id, instance_id, at)| (map_id, instance_id, at.x, at.y)),
-        radius,
-    );
-    for cell in cells {
-        for creature in entities.by_cell().filter(cell) {
+        for creature in entities.by_cell().filter((map, instance, first..=last)) {
             if !creature.is_player() && slice.owns(creature.guid) && awake.insert(creature.guid) {
                 crate::pass::hold_unit(creature);
             }
@@ -441,12 +438,25 @@ pub(crate) fn end_rout_on_landing(ctx: &ReducerContext, effect: &crate::SpellEff
     crate::MeleeAttack::update(ctx, fight);
 }
 
+fn active_object_center(scope: &TickScope, e: &WorldEntity) -> Option<(u32, u64, f32, f32, f32)> {
+    if e.is_player() || !scope.covers(e.instance_id) {
+        return None;
+    }
+    let at = crate::world::Position::stored(e);
+    Some((
+        e.map_id,
+        e.instance_id,
+        at.x,
+        at.y,
+        crate::combat::grid_activation_distance(e.map_id),
+    ))
+}
+
 fn active_cells(
-    positions: impl IntoIterator<Item = (u32, u64, f32, f32)>,
-    radius: f32,
+    positions: impl IntoIterator<Item = (u32, u64, f32, f32, f32)>,
 ) -> std::collections::BTreeSet<(u32, u64, i64)> {
     let mut cells = std::collections::BTreeSet::new();
-    for (map, instance, x, y) in positions {
+    for (map, instance, x, y, radius) in positions {
         let (gx0, gx1, gy0, gy1) = spatial::covering_cell_box(x, y, radius);
         for gx in gx0..=gx1 {
             for gy in gy0..=gy1 {
@@ -462,8 +472,24 @@ mod relay_tripwire {
     use lyracore_shared::spatial;
 
     #[test]
+    fn active_creatures_wake_neighbours_across_slices_only_in_their_instance() {
+        use super::cadence::{TickScope, TickSlice};
+        let scope = TickScope::CatchAll {
+            dedicated: [7].into_iter().collect(),
+            slice: TickSlice { index: 0, count: 2 },
+        };
+        let mut creature = crate::helpers::tests::entity(3, 36, 7, 341, 341);
+        assert!(super::active_object_center(&scope, &creature).is_none());
+        creature.instance_id = 8;
+        assert!(!scope.owns(creature.guid, 8));
+        let cells = super::active_cells(super::active_object_center(&scope, &creature));
+        assert!(cells.contains(&(36, 8, spatial::cell_id_at(150.0, 0.0))));
+        assert!(!cells.contains(&(36, 8, spatial::cell_id_at(250.0, 0.0))));
+    }
+
+    #[test]
     fn overlapping_characters_read_each_active_cell_once() {
-        let cells = super::active_cells([(0, 0, 0.0, 0.0); 1_000], 100.0);
+        let cells = super::active_cells([(0, 0, 0.0, 0.0, 100.0); 1_000]);
         assert_eq!(cells.len(), 25);
         assert!(cells.contains(&(0, 0, spatial::grid_cell_id(339, 339))));
         assert!(cells.contains(&(0, 0, spatial::grid_cell_id(343, 343))));
@@ -472,10 +498,11 @@ mod relay_tripwire {
 
     #[test]
     fn active_cells_keep_maps_and_instances_separate() {
-        let cells = super::active_cells(
-            [(0, 0, 0.0, 0.0), (1, 0, 0.0, 0.0), (0, 7, 0.0, 0.0)],
-            100.0,
-        );
+        let cells = super::active_cells([
+            (0, 0, 0.0, 0.0, 100.0),
+            (1, 0, 0.0, 0.0, 100.0),
+            (0, 7, 0.0, 0.0, 100.0),
+        ]);
         assert_eq!(cells.len(), 75);
         for partition in [(0, 0), (1, 0), (0, 7)] {
             assert!(cells.contains(&(partition.0, partition.1, spatial::grid_cell_id(339, 339))));
@@ -485,7 +512,7 @@ mod relay_tripwire {
 
     #[test]
     fn adjacent_neighborhoods_preserve_their_outer_cells() {
-        let cells = super::active_cells([(0, 0, 0.0, 0.0), (0, 0, 50.0, 0.0)], 100.0);
+        let cells = super::active_cells([(0, 0, 0.0, 0.0, 100.0), (0, 0, 50.0, 0.0, 100.0)]);
         assert_eq!(cells.len(), 30);
         assert!(cells.contains(&(0, 0, spatial::grid_cell_id(338, 339))));
         assert!(cells.contains(&(0, 0, spatial::grid_cell_id(343, 343))));
