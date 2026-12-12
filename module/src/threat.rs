@@ -137,6 +137,23 @@ pub(crate) fn add_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: 
     if amount > 0 {
         crate::loot::tag::record_first_threat(ctx, creature_guid, source_guid);
     }
+    credit_threat(ctx, creature_guid, source_guid, amount);
+}
+
+/// Charm release redirects aggression without awarding a Loot Tag.
+pub(crate) fn add_charm_threat(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    source_guid: u64,
+    amount: u32,
+) {
+    if !returning_home(ctx, creature_guid) {
+        let amount = i64::from(amount) * source_threat_pct(ctx, source_guid) / 100;
+        credit_threat(ctx, creature_guid, source_guid, amount);
+    }
+}
+
+fn credit_threat(ctx: &ReducerContext, creature_guid: u64, source_guid: u64, amount: i64) {
     let threats = ctx.db.game_threat();
     if let Some(mut row) = threats
         .by_creature()

@@ -48,6 +48,7 @@ const SPELL_ATTR_HEARTBEAT_RESIST: u32 = 0x4000_0000;
 
 const CMSG_CANCEL_AURA: u32 = 0x0136;
 const CMSG_PET_ACTION: u32 = 0x0175;
+const CMSG_REQUEST_PET_INFO: u32 = 0x0279;
 const CMSG_SET_ACTIVE_MOVER: u32 = 0x026A;
 const CMSG_FORCE_MOVE_ROOT_ACK: u32 = 0x00E9;
 const SMSG_FORCE_MOVE_ROOT: u16 = 0x00E8;
@@ -729,7 +730,14 @@ fn a_creature_freed_from_a_charm_returns_to_its_faction_and_attacks_its_former_c
     );
     warlock.settled();
 
+    assert_eq!(warlock.tagger(boar), None);
+    warlock.shard.insert_row(
+        "game_creature_ai_returning_home",
+        &[("creature_guid", &boar), ("rests", &false)],
+    );
     warlock.end_aura(boar, CHARM);
+    assert_eq!(warlock.tagger(boar), None, "retaliation deals no damage");
+    assert_eq!(warlock.melee_target(boar), Some(warlock.guid));
 
     let unit = warlock.unit(boar);
     assert_eq!(number::<u64>(&unit, "owner_guid"), 0);
@@ -1103,7 +1111,9 @@ fn a_mind_controlled_mob_keeps_its_loot_tag_and_its_attackers_turn_on_the_priest
         ],
     );
     priest.end_aura(boar, CHARM);
+    // HandleModCharm explicitly deletes hostile references after RemoveAttackersThreat.
     assert!(priest.threat(wolf, boar).is_empty());
+    assert_eq!(priest.tagger(wolf), None);
     assert_eq!(
         priest.threat(wolf, priest.guid),
         vec![1],
@@ -1527,4 +1537,82 @@ fn a_feared_possessor_gets_its_body_back_only_when_its_fear_ends() {
         vec![client_control(priest.guid, true)],
         "FearMovementGenerator::Finalize gives the client its Character back"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn possession_release_zeros_existing_attacker_threat_without_tagging_either_creature() {
+    let priest = charmer("possession-threat");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    let wolf = priest.boar(9, CHARM_LEVEL_CAP);
+    priest.cast(POSSESS, boar);
+    priest
+        .shard
+        .assert_call("debug_engage", &[&wolf.to_string(), &boar.to_string()]);
+    priest.shard.insert_row(
+        "game_threat",
+        &[
+            ("id", &9_002),
+            ("creature_guid", &wolf),
+            ("source_guid", &boar),
+            ("threat", &500),
+        ],
+    );
+    priest.end_aura(boar, POSSESS);
+    assert_eq!(priest.threat(wolf, boar), vec![0]);
+    assert_eq!(priest.threat(wolf, priest.guid), vec![1]);
+    assert_eq!(priest.tagger(wolf), None);
+    assert_eq!(priest.tagger(boar), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_empty_mover_stops_input_and_a_wrong_mover_selects_the_server_mover() {
+    let mut priest = charmer("possession-mover-correction");
+    let boar = priest.boar(5, CHARM_LEVEL_CAP);
+    let other = priest.boar(9, CHARM_LEVEL_CAP);
+    priest.cast(POSSESS, boar);
+    priest.take_mover(0);
+    assert_eq!(priest.permitted_mover(), None);
+    priest.take_mover(other);
+    assert_eq!(priest.permitted_mover(), Some(boar));
+    priest.end_aura(boar, POSSESS);
+    assert_eq!(priest.permitted_mover(), None);
+    priest.take_mover(boar);
+    assert_eq!(priest.permitted_mover(), Some(priest.guid));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn eyes_of_the_beast_counts_both_bounding_radii_when_returning_control() {
+    let mut hunter = charmer("eyes-of-the-beast-radii");
+    let pet = hunter.tame();
+    let at = position(&hunter.unit(hunter.guid));
+    hunter.cast(EYES, pet);
+    hunter.take_mover(pet);
+    hunter.stop_at((at.0 + 100.5, at.1, at.2));
+    assert_eq!(position(&hunter.unit(pet)), (at.0 + 100.5, at.1, at.2));
+    hunter.end_aura(pet, EYES);
+    hunter.take_mover(hunter.guid);
+    assert!(hunter.in_world(pet));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn requesting_a_charmed_characters_bar_reports_its_current_orders() {
+    let mut priest = charmer("charm-character-bar");
+    let rival = priest.rival();
+    let flagged = flags(&priest.unit(rival)) | PVP;
+    priest.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET faction_template = {ENEMY_FACTION}, unit_flags = {flagged}, godmode = false WHERE guid = {rival}"
+    ));
+    priest.force_cast(priest.guid, CHARM, rival);
+    priest.press(rival, button(COMMAND_STAY, ACT_COMMAND), 0);
+    priest.press(rival, button(REACT_PASSIVE, ACT_REACTION), 0);
+    priest.settled();
+    priest.send(CMSG_REQUEST_PET_INFO, Vec::new());
+    let bars = priest.own_packets(SMSG_PET_SPELLS);
+    assert_eq!(bars.len(), 1);
+    assert_eq!(bars[0][..8], rival.to_le_bytes());
+    assert_eq!(bars[0][12..14], [REACT_PASSIVE as u8, COMMAND_STAY as u8]);
 }
