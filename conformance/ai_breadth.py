@@ -305,6 +305,7 @@ def event_commands(connection, trace):
     if not player or header.get('behavior') != 'creature_script_behavior':
         return
     entries = {
+        'eventai_death_pyron': 9026,
         'eventai_spawn_dorius': 8284,
         'eventai_emote_taruc': 14859,
         'eventai_spawn_zumrah': 7271,
@@ -337,6 +338,23 @@ def event_commands(connection, trace):
         ''', (entry, kind, first, second, command, arg, arg2, arg3)).fetchall()
         if len(rows) == 1:
             yield kind, command, *rows[0]
+
+    if entry == 9026:
+        # A death line must follow the kill of the same fixture by the pulling Character.
+        hit = False
+        for index, packet in enumerate(trace['packets']):
+            if packet['checkpoint'] != 'pull':
+                continue
+            hit |= cast_hit(packet, player, 26667, subject)
+            if (hit and packet['opcode'] == 501 and field(packet, 'killer') == player
+                    and field(packet, 'victim') == subject):
+                after = {'packets': trace['packets'][index + 1:]}
+                row = scripted_talk_evidence(connection, after, 'pull', entry, 6,
+                                             lambda speaker, target: (speaker, target) == (subject, player))
+                if row:
+                    yield 6, 0, *row
+                return
+        return
 
     if entry == 8284:
         # UNIT_FIELD_BYTES_1 low byte. The two immunity flags also exist on
