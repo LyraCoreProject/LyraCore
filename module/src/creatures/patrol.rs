@@ -245,7 +245,7 @@ pub(crate) fn left_its_path(ctx: &ReducerContext, creature_guid: u64) -> bool {
     home(ctx, creature_guid).is_some()
 }
 
-/// Where a creature returns to after combat: its patrol's last waypoint, else its spawn point.
+/// A reached waypoint takes precedence over the creature's home after combat.
 pub(crate) fn return_point(ctx: &ReducerContext, creature_guid: u64) -> Option<Home> {
     if let Some(at) = home(ctx, creature_guid) {
         return Some(Home {
@@ -254,19 +254,36 @@ pub(crate) fn return_point(ctx: &ReducerContext, creature_guid: u64) -> Option<H
             wander_yd: 0.0,
         });
     }
-    ctx.db
-        .game_creature_spawn()
-        .guid()
-        .find(creature_guid)
-        .map(|spawn| Home {
-            at: Point {
+    let intent = super::eventai::movement::intent(ctx, creature_guid);
+    base_home(ctx, creature_guid, intent.as_ref())
+}
+
+pub(crate) fn base_home(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    intent: Option<&super::eventai::movement::CreatureAiMovementIntent>,
+) -> Option<Home> {
+    let spawn = ctx.db.game_creature_spawn().guid().find(creature_guid);
+    let at = intent
+        .and_then(|i| i.home)
+        .map(|home| home.point())
+        .or_else(|| {
+            let spawn = spawn.as_ref()?;
+            Some(Point {
                 x: spawn.x,
                 y: spawn.y,
                 z: spawn.z,
-            },
-            wanders: spawn.movement_type == super::MOVEMENT_RANDOM,
-            wander_yd: spawn.wander_distance,
-        })
+            })
+        })?;
+    let radius = intent.and_then(|i| i.default_wander_yd);
+    Some(Home {
+        at,
+        wanders: radius.is_some()
+            || spawn
+                .as_ref()
+                .is_some_and(|s| s.movement_type == super::MOVEMENT_RANDOM),
+        wander_yd: radius.map_or_else(|| spawn.map_or(5.0, |s| s.wander_distance), |r| r as f32),
+    })
 }
 
 /// Select the reset point once. A wanderer starting outside its radius must finish the trip

@@ -149,6 +149,8 @@ struct ScenarioMovement {
     instance_id: u64,
     idle: Option<IdleMovementIntent>,
     anchor: Option<Point>,
+    home: Option<Point>,
+    default_wander_yd: Option<u32>,
     patrol_paused: bool,
     script_repeat: Option<bool>,
     combat_movement: Option<bool>,
@@ -2241,7 +2243,14 @@ impl EventAiWorld for Scenario {
         intent.map_id = creature.map_id;
         intent.instance_id = creature.instance_id;
         match operation {
-            MovementOperation::ReplaceIdle(idle) => {
+            MovementOperation::SetHome(home) => {
+                let at = self.drawn(creature_guid);
+                intent.home = home
+                    .resolve([at.x, at.y, at.z, creature.orientation])
+                    .map(|h| h.point());
+            }
+            MovementOperation::ReplaceIdle(idle)
+            | MovementOperation::SetDefault(eventai::DefaultMovement { idle, .. }) => {
                 if let IdleMovementIntent::Patrol(patrol) = idle {
                     let exists = if patrol.path_id == 0 {
                         self.routes.borrow().contains_key(&creature_guid)
@@ -2255,6 +2264,14 @@ impl EventAiWorld for Scenario {
                     if !exists {
                         return false;
                     }
+                }
+                if matches!(operation, MovementOperation::SetDefault(_)) {
+                    intent.default_wander_yd = match idle {
+                        IdleMovementIntent::RandomAroundHomePosition(random) => {
+                            Some(random.radius_yd)
+                        }
+                        _ => None,
+                    };
                 }
                 intent.script_repeat = None;
                 intent.idle = Some(idle);
@@ -2995,6 +3012,7 @@ impl IdleSink for Scenario {
         self.routes.borrow().get(&guid).cloned().unwrap_or_default()
     }
     fn home_of(&self, guid: u64) -> Option<Home> {
+        let home = self.return_home_of(guid);
         if let Some(intent) = self.movement_intent(guid) {
             match intent.idle {
                 Some(IdleMovementIntent::RandomAroundCurrentPosition(random)) => {
@@ -3005,24 +3023,29 @@ impl IdleSink for Scenario {
                     });
                 }
                 Some(IdleMovementIntent::RandomAroundHomePosition(random)) => {
-                    return Some(
-                        self.homes
-                            .borrow()
-                            .get(&guid)?
-                            .scripted_wander(random.radius_yd as f32),
-                    );
+                    return Some(home?.scripted_wander(random.radius_yd as f32));
                 }
                 _ => {}
             }
         }
-        self.homes
-            .borrow()
-            .get(&guid)
-            .copied()
-            .map(Home::spawn_idle)
+        home.map(Home::spawn_idle)
     }
     fn return_home_of(&self, guid: u64) -> Option<Home> {
-        self.homes.borrow().get(&guid).copied()
+        let mut home = self.homes.borrow().get(&guid).copied();
+        if let Some(intent) = self.movement_intent(guid) {
+            if let Some(at) = intent.home {
+                home.get_or_insert(Home {
+                    at,
+                    wanders: false,
+                    wander_yd: 5.0,
+                })
+                .at = at;
+            }
+            if let Some(radius) = intent.default_wander_yd {
+                return Some(home?.scripted_wander(radius as f32));
+            }
+        }
+        home
     }
     fn script_repeat(&self, guid: u64) -> Option<bool> {
         self.movement_intent(guid)?.script_repeat

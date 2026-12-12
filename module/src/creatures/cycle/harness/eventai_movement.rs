@@ -9,6 +9,41 @@ fn apply(world: &mut Scenario, guid: u64, operation: MovementOperation) -> bool 
 }
 
 #[test]
+fn saved_home_uses_the_rendered_position_and_reset_keeps_the_new_default() {
+    let spawn = p(-12.0, 0.0, 10.0);
+    let mut world = wolf_mid_flight(HALF_WAY).home(WOLF, spawn, false);
+    let drawn = world.drawn(WOLF);
+    assert_ne!(drawn, world.at(WOLF).at);
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::SetHome(eventai::HomePosition::Current)
+    ));
+    assert_eq!(world.return_home_of(WOLF).unwrap().at, drawn);
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::SetDefault(eventai::DefaultMovement {
+            always_replace: true,
+            idle: IdleMovementIntent::RandomAroundHomePosition(RandomMovementIntent {
+                radius_yd: 5
+            }),
+        })
+    ));
+    let home = world.home_of(WOLF).unwrap();
+    assert_eq!(home.at, drawn);
+    assert_eq!(home.wander_yd, 5.0);
+    assert!(apply(
+        &mut world,
+        WOLF,
+        MovementOperation::SetHome(eventai::HomePosition::Reset)
+    ));
+    let reset = world.home_of(WOLF).unwrap();
+    assert_eq!(reset.at, spawn);
+    assert_eq!(reset.wander_yd, 5.0);
+}
+
+#[test]
 fn patrol_replacement_pause_and_resume_keep_the_route_cursor() {
     let mut world = Scenario::new(SETTLED)
         .creature(WOLF, p(2.0, 0.0, 10.0))

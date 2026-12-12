@@ -30,10 +30,10 @@ use crate::creatures::TickScope;
 use crate::threat::ThreatEntry;
 use crate::world::{MoveClock, Position};
 use crate::{
-    game_aura, game_creature_ai_state, game_creature_cast, game_creature_spawn,
-    game_creature_spell, game_creature_spline, game_creature_template, game_creature_waypoint,
-    game_melee_attack, game_spell, game_spell_effect, game_threat, game_world_entity,
-    CreatureSpellListSlot, MeleeAttack, WorldEntity,
+    game_aura, game_creature_ai_state, game_creature_cast, game_creature_spell,
+    game_creature_spline, game_creature_template, game_creature_waypoint, game_melee_attack,
+    game_spell, game_spell_effect, game_threat, game_world_entity, CreatureSpellListSlot,
+    MeleeAttack, WorldEntity,
 };
 
 // Path-search nodes for one chase search and for all of one tick's chase searches.
@@ -495,22 +495,9 @@ impl MotionSink for CtxWorld<'_> {
 }
 
 pub(crate) fn home_of(ctx: &ReducerContext, guid: u64) -> Option<Home> {
-    let spawn = || {
-        ctx.db
-            .game_creature_spawn()
-            .guid()
-            .find(guid)
-            .map(|spawn| Home {
-                at: Point {
-                    x: spawn.x,
-                    y: spawn.y,
-                    z: spawn.z,
-                },
-                wanders: spawn.movement_type == crate::creatures::MOVEMENT_RANDOM,
-                wander_yd: spawn.wander_distance,
-            })
-    };
-    if let Some(intent) = eventai::movement::intent(ctx, guid).filter(|i| i.idle_active) {
+    let intent = eventai::movement::intent(ctx, guid);
+    let spawn = || crate::creatures::patrol::base_home(ctx, guid, intent.as_ref());
+    if let Some(intent) = intent.as_ref().filter(|i| i.idle_active) {
         match intent.idle {
             AuthoredIdleMovement::RandomAroundCurrentPosition => {
                 return Some(Home {

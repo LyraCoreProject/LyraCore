@@ -2,7 +2,7 @@ use spacetimedb::{table, ReducerContext, Table};
 
 use super::edges::game_creature_ai_returning_home;
 use super::mobility::game_creature_ai_summon_origin;
-use super::{DefinitionRevision, IdleMovementIntent, MovementOperation, WalkingMode};
+use super::{DefinitionRevision, HomePose, IdleMovementIntent, MovementOperation, WalkingMode};
 use super::{RelayForcedMovement, RelayMovement};
 use crate::creatures::patrol::game_creature_script_waypoint;
 use crate::{game_creature_spawn, game_creature_waypoint, game_world_entity};
@@ -58,6 +58,10 @@ pub struct CreatureAiMovementIntent {
     pub script_origin: u8,
     #[default(false)]
     pub script_repeat: bool,
+    #[default(None::<HomePose>)]
+    pub home: Option<HomePose>,
+    #[default(None::<u32>)]
+    pub default_wander_yd: Option<u32>,
 }
 
 #[table(
@@ -77,6 +81,65 @@ pub struct CreatureAiMovementPathWaypoint {
     pub z: f32,
 }
 
+impl super::HomePosition {
+    pub(crate) fn resolve(self, current: [f32; 4]) -> Option<HomePose> {
+        let pose = match self {
+            Self::Provided(pose) => pose,
+            Self::Current => {
+                let [x, y, z, facing] = current.map(f32::to_bits);
+                HomePose { x, y, z, facing }
+            }
+            Self::Reset => return None,
+        };
+        // Creature::GetRespawnCoord falls back to spawn or summon near the X origin.
+        (f32::from_bits(pose.x).abs() > 0.1).then_some(pose)
+    }
+}
+
+impl HomePose {
+    pub(crate) fn point(self) -> crate::creatures::cycle::Point {
+        crate::creatures::cycle::Point {
+            x: f32::from_bits(self.x),
+            y: f32::from_bits(self.y),
+            z: f32::from_bits(self.z),
+        }
+    }
+}
+
+fn same_idle(
+    ctx: &ReducerContext,
+    intent: &CreatureAiMovementIntent,
+    idle: IdleMovementIntent,
+) -> bool {
+    let current = if intent.idle_active {
+        intent.idle
+    } else if path_exists(ctx, intent.creature_guid, 0) {
+        AuthoredIdleMovement::Patrol
+    } else if ctx
+        .db
+        .game_creature_spawn()
+        .guid()
+        .find(intent.creature_guid)
+        .is_some_and(|spawn| spawn.movement_type == crate::creatures::MOVEMENT_RANDOM)
+    {
+        AuthoredIdleMovement::RandomAroundHomePosition
+    } else {
+        AuthoredIdleMovement::Stationary
+    };
+    matches!(
+        (current, idle),
+        (
+            AuthoredIdleMovement::Stationary,
+            IdleMovementIntent::Stationary
+        ) | (AuthoredIdleMovement::Patrol, IdleMovementIntent::Patrol(_))
+            | (
+                AuthoredIdleMovement::RandomAroundHomePosition
+                    | AuthoredIdleMovement::RandomAroundCurrentPosition,
+                IdleMovementIntent::RandomAroundHomePosition(_)
+            )
+    )
+}
+
 pub(crate) fn apply(
     ctx: &ReducerContext,
     creature_guid: u64,
@@ -86,6 +149,13 @@ pub(crate) fn apply(
     let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return false;
     };
+    if matches!(
+        operation,
+        MovementOperation::SetHome(_) | MovementOperation::SetDefault(_)
+    ) && !super::runs_eventai(ctx, &creature)
+    {
+        return false;
+    }
     let at = crate::world::position(ctx, &creature);
     let table = ctx.db.game_creature_ai_movement_intent();
     let mut intent = table
@@ -97,7 +167,9 @@ pub(crate) fn apply(
         .unwrap_or_else(|| empty_intent(creature_guid, revision, &creature, at));
 
     match operation {
-        MovementOperation::ReplaceIdle(idle) => {
+        MovementOperation::SetHome(home) => intent.home = home.resolve(at.pose()),
+        MovementOperation::ReplaceIdle(idle)
+        | MovementOperation::SetDefault(super::DefaultMovement { idle, .. }) => {
             if creature.dead {
                 return false;
             }
@@ -110,16 +182,35 @@ pub(crate) fn apply(
             {
                 return false;
             }
-            // A waypoint script can run after the patrol already launched its next leg.
-            // Stop at the rendered position and release any hold from the old movement.
-            if !matches!(idle, IdleMovementIntent::Patrol(_)) {
-                crate::creatures::patrol::resume(ctx, creature_guid);
+            if let MovementOperation::SetDefault(default) = operation {
+                let busy = crate::combat::is_engaged(ctx, creature_guid)
+                    || returning_home(ctx, creature_guid);
+                intent.default_wander_yd = match idle {
+                    IdleMovementIntent::RandomAroundHomePosition(random) => Some(random.radius_yd),
+                    _ => None,
+                };
+                if !busy && !default.always_replace && same_idle(ctx, &intent, idle) {
+                    // Keep the current generator and its radius until replacement.
+                    if intent.idle_active {
+                        table.creature_guid().update(intent);
+                    }
+                    return true;
+                }
+                if !busy {
+                    crate::creatures::patrol::resume(ctx, creature_guid);
+                }
+                crate::creatures::patrol::forget(ctx, creature_guid);
+            } else {
+                // A waypoint script can run after the patrol launched its next leg.
+                if !matches!(idle, IdleMovementIntent::Patrol(_)) {
+                    crate::creatures::patrol::resume(ctx, creature_guid);
+                }
+                if intent.script_origin != 0 {
+                    crate::creatures::patrol::forget(ctx, creature_guid);
+                }
             }
             intent.idle_active = true;
             intent.patrol_paused = false;
-            if intent.script_origin != 0 {
-                crate::creatures::patrol::forget(ctx, creature_guid);
-            }
             intent.script_origin = 0;
             intent.script_repeat = false;
             intent.path_id = path_id;
@@ -516,6 +607,8 @@ fn empty_intent(
         facing_target_guid: 0,
         script_origin: 0,
         script_repeat: false,
+        home: None,
+        default_wander_yd: None,
     }
 }
 
@@ -595,6 +688,9 @@ pub(crate) fn facing(ctx: &ReducerContext, creature_guid: u64) -> Option<f32> {
         return None;
     }
     if intent.facing_reset {
+        if let Some(home) = intent.home {
+            return Some(f32::from_bits(home.facing));
+        }
         return ctx
             .db
             .game_creature_spawn()

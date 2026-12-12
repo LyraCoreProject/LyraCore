@@ -763,6 +763,7 @@ impl Compiling<'_> {
             74 => source.add_aura(c),
             76 => source.summon_object(c),
             89 => c.custom_animation(),
+            34 | 67 => c.home_or_default_movement(),
             60 => c.start_waypoints(),
             80..=82 => gameobject_command(source, c),
             84 => source.set_gossip_menu(a),
@@ -783,6 +784,7 @@ impl Compiling<'_> {
         match c.kind {
             // Object commands check their own participants. Termination accepts any source.
             9 | 11..=13 | 16 | 17 | 31 | 32 | 54 | 61..=66 | 69 | 76 | 80..=82 | 87 | 89 => {}
+            34 if self.target.kind() == Kind::Creature => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 74 | 83 => return Err(self.refused("source-kind")),
@@ -1894,6 +1896,46 @@ mod tests {
             assert!(direct(&invalid).is_err());
             assert!(delayed(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn both_compilers_keep_home_modes_and_default_motion_parameters() {
+        let source = source();
+        for (kind, longs, encoded) in [
+            (34, [0; 4], "set-home:314.867:90.3021:101.646:0"),
+            (34, [1, 0, 0, 0], "set-home:current"),
+            (34, [2, 0, 0, 0], "set-home:reset"),
+            (67, [1, 1, 5, 0], "default-movement:1:random:5"),
+            (67, [1, 0, 8, 0], "default-movement:0:random:8"),
+            (67, [2, 0, 8, 0], "default-movement:0:patrol"),
+        ] {
+            let mut command = step(kind, longs);
+            command.position = [314.867, 90.3021, 101.646, 0.0];
+            let compile =
+                |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+            let delayed = |c| compiled_for(&source, ScriptTable::CreatureMovement, c);
+            assert_eq!(compile(&command).unwrap(), encoded);
+            assert_eq!(
+                delayed(command.clone()).unwrap(),
+                format!("source>optional-selected,{encoded}")
+            );
+            command.longs[0] = 3;
+            assert!(compile(&command).is_err());
+            assert!(delayed(command).is_err());
+        }
+    }
+
+    #[test]
+    fn only_set_home_can_fall_back_to_the_creature_target() {
+        let source = source();
+        let mut command = step(34, [1, 0, 0, 0]);
+        command.flags = SWAP_FINAL;
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Gossip, command.clone()).unwrap(),
+            "selected>source,set-home:current"
+        );
+        command.kind = 67;
+        assert!(compiled_for(&source, ScriptTable::Gossip, command).is_err());
     }
 
     #[test]

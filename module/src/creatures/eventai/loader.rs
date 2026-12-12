@@ -1288,6 +1288,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 min_mana_pct: percent(mana, "100")?.min_pct,
             },
         )),
+        ["set-home" | "default-movement", ..] => {
+            parse_home_or_default(&fields).map(CreatureInstruction::Movement)
+        }
         ["start-waypoints", rest @ ..] => Ok(CreatureInstruction::Movement(
             MovementOperation::StartWaypoints(parse_waypoints(rest)?),
         )),
@@ -1556,6 +1559,47 @@ fn parse_ai_event(value: &str) -> Result<AiEventKind, String> {
         "custom-e" => Ok(AiEventKind::CustomE),
         "custom-f" => Ok(AiEventKind::CustomF),
         _ => Err(format!("unknown AI event: {value}")),
+    }
+}
+
+pub(super) fn parse_home_or_default(fields: &[&str]) -> Result<MovementOperation, String> {
+    use super::{DefaultMovement, HomePose, HomePosition};
+
+    let bits = |s: &str| {
+        s.parse::<f32>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(f32::to_bits)
+            .ok_or_else(|| format!("invalid home coordinate: {s}"))
+    };
+    match fields {
+        ["set-home", "current"] => Ok(MovementOperation::SetHome(HomePosition::Current)),
+        ["set-home", "reset"] => Ok(MovementOperation::SetHome(HomePosition::Reset)),
+        ["set-home", x, y, z, facing] => Ok(MovementOperation::SetHome(HomePosition::Provided(
+            HomePose {
+                x: bits(x)?,
+                y: bits(y)?,
+                z: bits(z)?,
+                facing: bits(facing)?,
+            },
+        ))),
+        ["default-movement", replace, motion @ ..] => {
+            let idle = match motion {
+                ["stationary"] => IdleMovementIntent::Stationary,
+                ["random", radius] => {
+                    IdleMovementIntent::RandomAroundHomePosition(RandomMovementIntent {
+                        radius_yd: parse_u32(radius)?,
+                    })
+                }
+                ["patrol"] => IdleMovementIntent::Patrol(PatrolIntent { path_id: 0 }),
+                _ => return Err("invalid default movement".into()),
+            };
+            Ok(MovementOperation::SetDefault(DefaultMovement {
+                idle,
+                always_replace: parse_bool(replace)?,
+            }))
+        }
+        _ => Err("invalid home position".into()),
     }
 }
 
@@ -1828,6 +1872,23 @@ mod tests {
             })
         );
         assert!(parse_instruction("respawn-creature:0:2").is_err());
+    }
+
+    #[test]
+    fn home_coordinates_keep_the_heading_and_use_the_respawn_threshold() {
+        let CreatureInstruction::Movement(MovementOperation::SetHome(home)) =
+            parse_instruction("set-home:-3652.81:-4515.01:9.49876:0.787199").unwrap()
+        else {
+            panic!("expected a home position");
+        };
+        let pose = home.resolve([0.0; 4]).unwrap();
+        assert_eq!(pose.point().x, -3652.81);
+        assert_eq!(f32::from_bits(pose.facing), 0.787199);
+        assert!(super::super::HomePosition::Current
+            .resolve([0.1; 4])
+            .is_none());
+        assert!(parse_instruction("set-home:1:NaN:3:0").is_err());
+        assert!(parse_instruction("default-movement:2:patrol").is_err());
     }
 
     #[test]

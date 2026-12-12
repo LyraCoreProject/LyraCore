@@ -342,10 +342,10 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 34 (SCRIPT_COMMAND_SET_HOME_POSITION) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 86 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers support provided, current and reset home positions for creature actors. A reached waypoint still takes precedence on evade. Delayed scripts can fall back to a known creature target. Direct EventAI source swaps and applying the scripted heading to the final return spline remain unsupported."
+path = "module/src/creatures/eventai/movement.rs"
+symbol = "apply"
+evidence = "World Source 46417908, patch 10. 51 supplied poses, 17 saves and 18 resets. Generic script 492402 sets Guard Jarad’s home at two seconds. See vmangos d9173eca Map::ScriptCommand_SetHomePosition and Creature::GetRespawnCoord."
 
 [[known_gaps]]
 description = "Script command 36 (SCRIPT_COMMAND_MEETINGSTONE) is refused by both the EventAI and delayed script compilers."
@@ -384,10 +384,10 @@ symbol = "script_start"
 evidence = "World Source 46417908, patch 10. Of 126 rows, 6 use default lookup, 20 name a GUID path, 19 a template path and 81 a special path. Nine delay the start and eleven repeat. Quest end 3182 waits 5000 ms, quest start 96 selects point 2 and movement script 149713 repeats from point 15. See vmangos d9173eca Map::ScriptCommand_StartWaypoints, WaypointManager::GetDefaultPath and WaypointMovementGenerator::InitializeWaypointPath and StartMove."
 
 [[known_gaps]]
-description = "Script command 67 (SCRIPT_COMMAND_SET_DEFAULT_MOVEMENT) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 4 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers support idle, random and ordinary waypoint defaults. The Module preserves combat and return movement but does not model the full movement generator stack or change defaults on dead creatures. A missing waypoint path refuses the change."
+path = "module/src/creatures/eventai/movement.rs"
+symbol = "apply"
+evidence = "World Source 46417908, patch 10. Movement script 56851 switches to eight-yard wandering and back to waypoints under condition 120. Creature AI scripts 1763503 and 1799503 force five-yard wandering and also require commands 68 and 79. See vmangos d9173eca Map::ScriptCommand_SetDefaultMovement and MotionMaster::InitializeNewDefault."
 
 [[known_gaps]]
 description = "Script command 68 (SCRIPT_COMMAND_START_SCRIPT_FOR_ALL) is refused by both the EventAI and delayed script compilers."

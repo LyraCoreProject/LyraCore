@@ -622,6 +622,30 @@ pub enum MovementOperation {
     SetFollowMovement(MovementSwitch),
     Evade(EvadeInstruction),
     StartWaypoints(StartWaypoints),
+    SetHome(HomePosition),
+    SetDefault(DefaultMovement),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HomePosition {
+    Provided(HomePose),
+    Current,
+    Reset,
+}
+
+/// IEEE 754 bits preserve the authored coordinates in an Eq instruction.
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HomePose {
+    pub x: u32,
+    pub y: u32,
+    pub z: u32,
+    pub facing: u32,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DefaultMovement {
+    pub idle: IdleMovementIntent,
+    pub always_replace: bool,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
