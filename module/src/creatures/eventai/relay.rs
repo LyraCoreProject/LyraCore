@@ -2679,11 +2679,13 @@ fn apply_leaf_for_pair(
         RelayInstruction::BeginTombOfSeven => {
             crate::encounter::blackrock_depths::challenge(ctx, guid)
         }
-        RelayInstruction::OpenDoor(timer) => crate::gameobject::open_door_from_relay(
+        RelayInstruction::OpenDoor(timer) => crate::gameobject::switch_door_from_relay(
             ctx,
             (run.map_id, run.instance_id),
             timer.gameobject_guid,
             timer.secs,
+            target_guid,
+            true,
         ),
         RelayInstruction::SetEquipment(equipment) => {
             let creature = crate::helpers::live_entity(ctx, guid)?;
@@ -2697,12 +2699,13 @@ fn apply_leaf_for_pair(
                 change.operation,
             )
         }
-        RelayInstruction::CloseDoor(timer) => crate::gameobject::close_door_from_relay(
+        RelayInstruction::CloseDoor(timer) => crate::gameobject::switch_door_from_relay(
             ctx,
             (run.map_id, run.instance_id),
             timer.gameobject_guid,
             timer.secs,
             target_guid,
+            false,
         ),
         RelayInstruction::ActivateObject(_) | RelayInstruction::ResetDoorOrButton => {
             let (user, object) = if crate::gameobject::is_gameobject_guid(target_guid) {
@@ -3230,12 +3233,13 @@ pub(super) fn direct_object_command(
     let scope = (actor.map_id, actor.instance_id);
     let selector = match command {
         ObjectCommand::CloseDoor(timer) => {
-            return crate::gameobject::close_door_from_relay(
+            return crate::gameobject::switch_door_from_relay(
                 ctx,
                 scope,
                 timer.gameobject_guid,
                 timer.secs,
                 0,
+                false,
             );
         }
         ObjectCommand::Activate(selector) | ObjectCommand::Reset(selector) => selector,

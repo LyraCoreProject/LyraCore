@@ -307,6 +307,37 @@ fn another_pull_does_not_extend_a_buttons_auto_close_timer() {
         "UPDATE game_gameobject SET respawn_at_micros = 1 WHERE template_entry = {BUTTON_ENTRY}"
     ));
     assert!(poll_until(Duration::from_secs(10), || state() == (0, 0)));
+
+    // An initially open button activates closed. Command 80 can then change its
+    // pose without granting a new use or preventing the scheduled reset.
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET data_1 = {} WHERE entry = {BUTTON_ENTRY}",
+        lyracore_shared::constants::go_activation::START_OPEN
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET state = 1 WHERE template_entry = {BUTTON_ENTRY}"
+    ));
+    pull();
+    let (closed, deadline) = state();
+    assert_eq!(closed, 0);
+    assert_ne!(deadline, 0);
+    let packed = format!(
+        "{},{BUTTON_ENTRY};0,0,0,source>optional-selected,set-go-state:0",
+        ScriptTable::GameObject as u8
+    );
+    shard.assert_call("debug_load_scripts", &[&format!("{packed:?}")]);
+    pull();
+    assert!(poll_until(Duration::from_secs(10), || state() == (1, deadline)));
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET respawn_at_micros = {} WHERE template_entry = {BUTTON_ENTRY}",
+        deadline - 10_000_000
+    ));
+    pull();
+    assert_eq!(state(), (1, deadline - 10_000_000));
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET respawn_at_micros = 1 WHERE template_entry = {BUTTON_ENTRY}"
+    ));
+    assert!(poll_until(Duration::from_secs(10), || state() == (0, 0)));
 }
 
 #[test]
