@@ -839,6 +839,8 @@ pub enum CreatureInstruction {
     SetCommandState(crate::creatures::pet::ScriptPetCommand),
     MapEvent(MapEventInstruction),
     CombatStop(InstructionTarget),
+    SummonObject(crate::gameobject::script::ObjectSummon),
+    CustomAnimation(crate::gameobject::script::SpawnAnimation),
     AssistUnit(InstructionTarget),
     AddThreat(InstructionTarget),
     SetVariable(crate::saved_variable::SavedVariable),

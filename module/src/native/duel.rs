@@ -86,6 +86,7 @@ fn participant(ctx: &ReducerContext, connection: ConnectionId, row: &DuelEvent, 
             };
             let flag = codec::GameObjectView {
                 guid: row.flag_guid,
+                creator_guid: 0,
                 template_entry: row.flag_entry,
                 x: row.flag_x,
                 y: row.flag_y,

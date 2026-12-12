@@ -254,3 +254,31 @@ fn map_event_keeps_signed_edit_operands_and_an_absent_invoker() {
     fire(&mut world);
     assert_eq!(world.eventai_map_events, [(CREATURE, 0, command)]);
 }
+
+#[test]
+fn object_commands_run_from_the_creature_without_an_invoker() {
+    use crate::gameobject::script::{ObjectSummon, SpawnAnimation};
+    for instruction in [
+        CreatureInstruction::SummonObject(
+            ObjectSummon::parse(&["141980", "300", "0", "0", "0", "0"]).unwrap(),
+        ),
+        CreatureInstruction::CustomAnimation(SpawnAnimation {
+            spawn: crate::gameobject::gameobject_guid(88),
+            id: 1,
+        }),
+    ] {
+        let mut world = Scenario::new(1_000_000)
+            .creature(
+                CREATURE,
+                Point {
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                },
+            )
+            .entry(CREATURE, ENTRY)
+            .eventai_native_definition(definition(instruction.clone()));
+        fire(&mut world);
+        assert_eq!(world.eventai_objects, [(CREATURE, instruction)]);
+    }
+}

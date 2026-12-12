@@ -270,6 +270,7 @@ struct Scenario {
     eventai_pet_orders: RefCell<HashMap<u64, PetOrder>>,
     eventai_encounter_notifications: RefCell<Vec<(u64, NotifyEncounterInstruction)>>,
     eventai_variables: Vec<crate::saved_variable::SavedVariable>,
+    eventai_objects: Vec<(u64, CreatureInstruction)>,
     eventai_map_events: Vec<(u64, u64, eventai::MapEventCommand)>,
     eventai_relay_starts: RefCell<Vec<(u32, u64, u64, u64)>>,
     eventai_next_summon: Cell<u64>,
@@ -2856,6 +2857,25 @@ impl EventAiWorld for Scenario {
 
     fn eventai_set_variable(&mut self, variable: crate::saved_variable::SavedVariable) {
         self.eventai_variables.push(variable);
+    }
+    fn eventai_summon_object(
+        &mut self,
+        source: u64,
+        summon: crate::gameobject::script::ObjectSummon,
+    ) -> bool {
+        self.eventai_objects
+            .push((source, CreatureInstruction::SummonObject(summon)));
+        true
+    }
+
+    fn eventai_custom_animation(
+        &mut self,
+        source: u64,
+        anim: crate::gameobject::script::SpawnAnimation,
+    ) -> bool {
+        self.eventai_objects
+            .push((source, CreatureInstruction::CustomAnimation(anim)));
+        true
     }
 
     fn eventai_map_event(&mut self, source: u64, target: u64, command: eventai::MapEventCommand) {
