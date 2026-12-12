@@ -594,6 +594,11 @@ fn inventory_refusal(
             item2,
             bag_type_subclass,
         },
+        ItemRefusal::NotWhileDisarmed => SMSG_INVENTORY_CHANGE_FAILURE::NotWhileDisarmed {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
     }
 }
 
@@ -713,10 +718,6 @@ pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
         .set_f32(idx::OBJECT_SCALE_X, 1.0)
         .set_u32(idx::ITEM_RANDOM_PROPERTIES_ID, inst.random_property_id)
         .set_u64(idx::ITEM_OWNER, inst.owner_guid)
-        .set_u64(
-            idx::ITEM_CONTAINED,
-            inst.contained_guid.unwrap_or(inst.owner_guid),
-        )
         .set_u32(idx::ITEM_FLAGS, item_dynamic_flags(inst))
         .set_u32(idx::ITEM_STACK_COUNT, inst.stack_count.max(1))
         .set_u32(idx::ITEM_DURABILITY, inst.durability)

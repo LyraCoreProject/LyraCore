@@ -3,7 +3,7 @@ id = "bag_management"
 system = "inventory"
 scope = "A Character can equip, move, split and destroy items across bags and equipment."
 requests = ["0x010A", "0x010B", "0x010C", "0x010D", "0x010E", "0x010F", "0x0111", "0x0106", "0x0107", "0x0110"]
-replies = []
+replies = ["0x0113"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
@@ -15,6 +15,11 @@ scenarios = [
   "equipment_two_hand",
 ]
 prerequisites = []
+
+[[tests]]
+path = "module/tests/inventory_protocol.rs"
+function = "armor_stays_on_in_combat_and_a_shield_comes_off"
+rung = "durable_module"
 
 [[tests]]
 path = "module/tests/conformance/buy_in_slot.rs"

@@ -6,6 +6,7 @@ use lyracore_protocol::{
         SpellCastTargets_SpellCastTargetFlags_Item as ItemTarget, CMSG_WRAP_ITEM,
         SMSG_OPEN_CONTAINER,
     },
+    messages::Guid,
     world::Packet,
 };
 use lyracore_shared::item::ItemRefusal;
@@ -320,6 +321,18 @@ pub(crate) fn item_changed(
                 if old.slot == row.slot {
                     slot(ctx, row.owner_guid, row.slot, &view, &mut packets);
                 }
+            } else if old.slot != row.slot {
+                // vmangos sends the create block again when `Player::RemoveItem` takes an Item
+                // out of its slot, and again when the next slot gets it.
+                let removed = codec::ItemInstanceView {
+                    contained_guid: Some(0),
+                    ..view.clone()
+                };
+                create_item(&removed, &mut packets);
+                create_item(&view, &mut packets);
+            } else if old.stack_count != row.stack_count {
+                // `Player::SplitItem`, `_StoreItem` and `DestroyItemCount` do so for a new count.
+                create_item(&view, &mut packets);
             }
             if old.slot != row.slot {
                 clear_slot(ctx, old, &mut packets);
@@ -350,8 +363,8 @@ pub(crate) fn item_changed(
             if old.stack_count != row.stack_count || old.durability != row.durability {
                 packets.push(update(codec::build_item_values(
                     row.guid,
-                    row.stack_count,
-                    row.durability,
+                    (old.stack_count != row.stack_count).then_some(row.stack_count),
+                    (old.durability != row.durability).then_some(row.durability),
                 )));
             }
             if let Some(push) = push.filter(|_| old.slot == row.slot) {
