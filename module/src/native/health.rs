@@ -83,6 +83,7 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
     use codec::update_mask::{idx, UpdateMaskValues};
     let entities = ctx.db.game_world_entity();
     for guid in characters {
+        crate::aoi::party_visibility_changed(ctx, guid);
         let character = entities.guid().find(guid);
         for unit in character
             .into_iter()

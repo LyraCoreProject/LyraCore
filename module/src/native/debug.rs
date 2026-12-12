@@ -52,7 +52,7 @@ pub(crate) fn record_birth(
             super::world_session(ctx, viewer.guid).is_some()
                 && entity
                     .as_ref()
-                    .is_none_or(|entity| viewer.sees_entity(entity, concealment))
+                    .is_none_or(|entity| viewer.sees_entity(ctx, entity, concealment))
         })
         .map(|viewer| viewer.guid)
         .collect();

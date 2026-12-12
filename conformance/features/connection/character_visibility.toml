@@ -11,6 +11,11 @@ deliberate_deviations = []
 prerequisites = ["Two human warrior Characters on separate Accounts at the scenario positions", "Bundled Stormwind area row and terrain cell under both Characters", "Bundled human warrior starting outfit and item templates for entries 38, 39, 40 and 2362"]
 
 [[tests]]
+path = "module/src/aoi.rs"
+function = "ghosts_see_living_players_within_a_hundred_yards_of_the_corpse_in_three_dimensions"
+rung = "unit"
+
+[[tests]]
 path = "module/tests/native_conformance.rs"
 function = "character_health_reaches_strangers_as_a_percent_and_the_party_in_full"
 rung = "durable_module"
@@ -469,10 +474,10 @@ symbol = "AoiViewer::sees_entity"
 evidence = "Source comparison with vmangos d9173eca Objects/Unit.cpp:6415–6455 IsVisibleForOrDetect and 6582–6617 CanDetectStealthOf. Creature aggro uses a separate check."
 
 [[known_gaps]]
-description = "Nearby living Characters can see released ghosts outside their raid. A ghost can also see unrelated living Characters far from its corpse and hostile ghosts. vmangos checks raid membership, friendliness between ghosts and a 100-yard radius around the viewer’s corpse for living targets."
+description = "The ghost visibility boundary uses center distance without object radii. GM rank also stands in for GM mode."
 path = "module/src/aoi.rs"
 symbol = "AoiViewer::sees_entity"
-evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:6341-6349 IsVisibleForOrDetect calls Objects/Player.cpp:18709-18742 Player::IsVisibleInGridForPlayer. LyraCore e5550d70a module/src/aoi.rs:74-99,229-247,341-345 filters by cell and concealment. npc_interaction.rs:209-213 excludes players from invisible_to_living."
+evidence = "vmangos d9173eca Objects/Player.cpp Player::IsVisibleInGridForPlayer uses corpse IsWithinDistInMap and GM mode."
 
 [[known_gaps]]
 description = "When a viewer moves far enough to lose sight of another Character, the Module sends SMSG_DESTROY_OBJECT. The batched visibility pass in vmangos puts the departing GUID in an out-of-range block of the object update."
