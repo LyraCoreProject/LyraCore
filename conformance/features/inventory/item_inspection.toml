@@ -18,6 +18,12 @@ symbol = "WorldSession::HandleInspectOpcode"
 [real_client]
 status = "unverified"
 
+[[known_gaps]]
+description = "LyraCore refuses inspection across maps or instances even when the two Characters have matching coordinates. vmangos can answer in that case."
+path = "module/src/inspect.rs"
+symbol = "apply_inspect"
+evidence = "At a0cd25fab, apply_inspect requires the same map and instance. vmangos d9173eca MiscHandler.cpp:945–958 looks up a player globally via ObjectMgr.h:635. Object.cpp:1658 compares coordinates and :3753 rules out an attack across maps."
+
 [[tests]]
 path = "module/src/inspect.rs"
 function = "inspection_requires_an_in_range_player_the_inspector_cannot_attack"
