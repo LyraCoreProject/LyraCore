@@ -81,21 +81,3 @@ description = "Ten patch-10 creature spawns use cyclic spline patrols. The impor
 path = "importer/src/world_import_creatures.rs"
 symbol = "waypoints"
 evidence = "Patch-10 creature.movement_type = 3; vmangos d9173eca src/game/Movement/CyclicMovementGenerator.cpp CyclicMovementGenerator<Creature>::_setTargetLocation."
-
-[[known_gaps]]
-description = "A Character who surfaces but stays in the water loses the breath bar immediately and recovers six seconds of air per second. vmangos shows the bar refilling at ten seconds per second until full."
-path = "module/src/breath.rs"
-symbol = "update_breath_edge"
-evidence = "LyraCore stops the timer and refills 60 seconds in 10. vmangos d9173eca src/game/Objects/Player.cpp Player::SetEnvironmentFlags and CheckMirrorTimerDeactivation, Objects/MirrorTimer.cpp MirrorTimer::Update."
-
-[[known_gaps]]
-description = "Each drowning tick takes a fixed fifth of maximum health rounded up. vmangos rounds down and adds a roll from zero through the Character's level minus one."
-path = "module/src/breath.rs"
-symbol = "drowning_damage"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:1031 Player::OnMirrorTimerExpirationPulse, BREATH. At level 1 with 101 maximum health the base hit is 20 there and 21 here."
-
-[[known_gaps]]
-description = "A Character who leaves deep water for dry land keeps a recovering fatigue timer. vmangos stops it on leaving liquid, so an immediate return to deep water starts with a full minute."
-path = "module/src/fatigue.rs"
-symbol = "update_fatigue_edge"
-evidence = "module/src/world.rs passes only in_deep_water. vmangos d9173eca src/game/Objects/Player.cpp:1008 Player::CheckMirrorTimerDeactivation tests ENVIRONMENT_FLAG_LIQUID separately from high sea."
