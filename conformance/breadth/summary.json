@@ -64,6 +64,114 @@
       "covered_weight": 2327,
       "unhandled": 6,
       "blocked": 0
+    },
+    {
+      "name": "Creature AI event types",
+      "kinds": 34,
+      "covered": 1,
+      "weight": 6179,
+      "covered_weight": 150,
+      "unhandled": 7,
+      "blocked": 0
+    },
+    {
+      "name": "Database script command kinds",
+      "kinds": 87,
+      "covered": 2,
+      "weight": 15638,
+      "covered_weight": 5870,
+      "unhandled": 52,
+      "blocked": 0
+    },
+    {
+      "name": "Condition types",
+      "kinds": 58,
+      "covered": 5,
+      "weight": 1882,
+      "covered_weight": 517,
+      "unhandled": 23,
+      "blocked": 0
+    },
+    {
+      "name": "Creature movement",
+      "kinds": 4,
+      "covered": 3,
+      "weight": 45382,
+      "covered_weight": 45372,
+      "unhandled": 1,
+      "blocked": 0
+    },
+    {
+      "name": "World event mechanisms",
+      "kinds": 19,
+      "covered": 1,
+      "weight": 194,
+      "covered_weight": 10,
+      "unhandled": 2,
+      "blocked": 0
+    },
+    {
+      "name": "Loot sources",
+      "kinds": 8,
+      "covered": 1,
+      "weight": 256242,
+      "covered_weight": 227235,
+      "unhandled": 1,
+      "blocked": 0
+    },
+    {
+      "name": "Loot generation rules",
+      "kinds": 7,
+      "covered": 2,
+      "weight": 331279,
+      "covered_weight": 211292,
+      "unhandled": 0,
+      "blocked": 0
+    },
+    {
+      "name": "Item use charge policies",
+      "kinds": 3,
+      "covered": 1,
+      "weight": 3609,
+      "covered_weight": 2887,
+      "unhandled": 0,
+      "blocked": 0
+    },
+    {
+      "name": "Spell-applied item enchantments",
+      "kinds": 2,
+      "covered": 0,
+      "weight": 360,
+      "covered_weight": 0,
+      "unhandled": 1,
+      "blocked": 0
+    },
+    {
+      "name": "Profession skill lines",
+      "kinds": 12,
+      "covered": 1,
+      "weight": 1342,
+      "covered_weight": 22,
+      "unhandled": 0,
+      "blocked": 0
+    },
+    {
+      "name": "Spell proc triggers",
+      "kinds": 15,
+      "covered": 0,
+      "weight": 441,
+      "covered_weight": 0,
+      "unhandled": 4,
+      "blocked": 0
+    },
+    {
+      "name": "Combat outcomes",
+      "kinds": 21,
+      "covered": 1,
+      "weight": 21,
+      "covered_weight": 1,
+      "unhandled": 1,
+      "blocked": 0
     }
   ]
 }

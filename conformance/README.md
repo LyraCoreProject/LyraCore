@@ -534,9 +534,12 @@ It finds the World Source as `spell_counts.py` does and the Golden Traces in Car
 `.wire-harness-rev` (`cargo fetch` places it). A second run writes the same files. Rerun it and
 commit the result after a pin bump, a change to the handled kinds or a World Source change.
 
-- The three spell **dimensions** count effect ids, aura types and implicit targets across trainable
-  class spells. Quests, items, GameObjects and gossip each have a separate dimension. The report
-  describes the unit of weight and the packet evidence required for each one.
+- The **dimensions** measure spell effects, auras, targets, quests, equipment, GameObjects,
+  gossip, AI events, database script commands, conditions, creature movement, world events,
+  loot sources and generation rules, item charges, enchantments, profession training, proc triggers and combat outcomes.
+  The report defines the weight and packet evidence for each one. Combat outcomes have equal
+  weight. Observing an outcome does not establish its probability. A kind with no recognized
+  witness remains uncovered even when its handler exists.
 - Each **kind** is weighted by how much content uses it. A kind is **covered** when a Golden Trace
   exercises it; `breadth.md` states how the traces are read.
 - A kind is **handled** when the Module has a code path for it, by the rule in the report header.

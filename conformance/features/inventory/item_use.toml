@@ -157,3 +157,9 @@ description = "The item_use fixture omits the expendable spell charge on item 24
 path = "conformance/support/inventory_world.rs"
 symbol = "STATEMENTS"
 evidence = "item_use drink, field 16 is -1 and field 14 is 1. Fixture at 867dc2487 omits spellcharges_1. See items/spell_charges.rs cast_item_use and vmangos d9173eca Spell.cpp 4991 TakeCastItem."
+
+[[known_gaps]]
+description = "Imported permanent enchant spells do not apply their enchantment."
+path = "importer/src/spell_kind.rs"
+symbol = "instant_effect_to_kind"
+evidence = "vmangos d9173eca Spell::EffectEnchantItemPerm writes PERM_ENCHANTMENT_SLOT for effect 53. The importer maps 54 to E_ENCHANT_ITEM_TEMPORARY and leaves 53 on the scripted fallback, so the native permanent enchant route does not receive it."

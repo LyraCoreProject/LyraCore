@@ -91,9 +91,3 @@ description = "When a party forms, members in view do not get each other's healt
 path = "module/src/group.rs"
 symbol = "JoinPlan::apply"
 evidence = "quest_sharing step join: field_22, field_28, field_35 and field_190 on both members and the SMSG_GROUP_LIST order; vmangos d9173eca src/game/Group/Group.cpp AddMember, Player::ForceValuesUpdateAtIndex."
-
-[[known_gaps]]
-description = "After a Quest Share, each Group member sees quest 870 in the other member's first log slot. The fresh projection shows an empty slot for both members."
-path = "module/src/native/debug/projection.rs"
-symbol = "entity_projection"
-evidence = "quest_sharing at 5dccd16f8 (same tree as main 00b4d015b) matched the packet baseline but failed client_view_consistency for field 198 in both directions between Characters 2 and 7. vmangos d9173eca Group.cpp Group::AddMember sends group-only fields. UpdateFields_1_12_1.cpp marks PLAYER_QUEST_LOG_1_1 as group-only."

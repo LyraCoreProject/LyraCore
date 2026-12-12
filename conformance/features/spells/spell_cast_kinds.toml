@@ -1383,7 +1383,7 @@ symbol = "instant_effect_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:133 maps it to Spell::EffectSummonPossessed (:2916)."
 
 [[known_gaps]]
-description = "Aura type 74 (SPELL_AURA_REFLECT_SPELLS_SCHOOL) imports as A_INERT, so Fire Ward and Frost Ward never reflect a spell of their school."
+description = "Aura type 74 (SPELL_AURA_REFLECT_SPELLS_SCHOOL) imports as A_INERT, so Fire Ward and Frost Ward never reflect a spell of their school. The Module has no spell hit path that returns SPELL_MISS_REFLECT and redirects the cast."
 path = "importer/src/spell_kind.rs"
 symbol = "aura_mod_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:139 maps it to Aura::HandleReflectSpellsSchool (:5422); src/game/Objects/SpellCaster.cpp SpellCaster::SpellHitResult reads it."
@@ -1425,7 +1425,25 @@ symbol = "is_pvp_realm"
 evidence = "Tier 1 signature exact_field objects.0.values.field_46 at cast_time_periodic (spell_cast_kinds) and channel (spell_cast_channel). vmangos d9173eca src/mangosd/mangosd.conf.dist.in GameType = 1; wire-harness 050b2854 adapters/vmangos/setup.py keeps it."
 
 [[known_gaps]]
-description = "When a Character comes into view during Mind Flay, the caster's CREATE omits UNIT_FIELD_CHANNEL_OBJECT and UNIT_CHANNEL_SPELL. Incremental updates carry both fields."
-path = "module/src/native/view.rs"
-symbol = "entity"
-evidence = "Saved spell_cast_channel Tier 1 run 48766479094 failed client_view_consistency on fields 20, 21 and 144 with a matching packet baseline. The CREATE fix in parked PR #1686 clears the violations in run 48946900789. https://github.com/LyraCoreProject/LyraCore/pull/1686"
+description = "The Module dispatches no PROC_FLAG_HEARTBEAT event for aura procs on the unit heartbeat."
+path = "module/src/spell/proc.rs"
+symbol = "fire_procs_for_bits"
+evidence = "vmangos d9173eca Unit.cpp Unit::TriggerAuraHeartbeat dispatches PROC_FLAG_HEARTBEAT on the aura holder. The build-5875 effective masks include this bit for Mark of the Wild, though the flag alone does not establish that an aura fires."
+
+[[known_gaps]]
+description = "A ranged weapon ability does not raise PROC_FLAG_DEAL_RANGED_ABILITY on its caster. The ranged hit path uses the auto-attack proc bit."
+path = "module/src/spell/proc.rs"
+symbol = "hit_bits"
+evidence = "vmangos d9173eca Spell.cpp Spell::prepareDataForTriggerSystem distinguishes autorepeat from ranged abilities. The build-5875 masks for the higher ranks of Aspect of the Hawk carry the ability bit."
+
+[[known_gaps]]
+description = "A ranged weapon ability does not raise PROC_FLAG_TAKE_RANGED_ABILITY on its target, so a proc restricted to that event cannot match it."
+path = "module/src/spell/proc.rs"
+symbol = "hit_bits"
+evidence = "vmangos d9173eca Spell.cpp Spell::prepareDataForTriggerSystem sets the victim ability bit for ranged abilities such as Arcane Shot. The build-5875 masks for Lightning Shield carry it."
+
+[[known_gaps]]
+description = "A harmful ability with damage class zero has no PROC_FLAG_TAKE_HARMFUL_ABILITY dispatch. Target auras cannot select that event separately from a damaging magic spell."
+path = "module/src/spell/proc.rs"
+symbol = "hit_bits"
+evidence = "vmangos d9173eca Spell.cpp Spell::prepareDataForTriggerSystem gives the victim this bit in the harmful non-magic, non-periodic ability branch. The build-5875 masks for Lightning Shield carry it."
