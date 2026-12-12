@@ -3235,6 +3235,19 @@
       },
       "locked_rows": 10231
     },
+    "reputation_reward_rate": {
+      "columns": {
+        "integer": [
+          "faction"
+        ],
+        "real": [
+          "creature_rate",
+          "quest_rate",
+          "spell_rate"
+        ]
+      },
+      "locked_rows": 0
+    },
     "reputation_spillover_template": {
       "columns": {
         "integer": [

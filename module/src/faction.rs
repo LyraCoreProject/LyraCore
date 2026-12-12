@@ -64,6 +64,16 @@ pub struct CreatureOnKillReputation {
     pub team_faction_2: u32,
 }
 
+/// Source multipliers for both gains and losses. Missing factions use 1.0.
+#[table(accessor = game_reputation_reward_rate)]
+pub struct ReputationRewardRate {
+    #[primary_key]
+    pub faction: u32,
+    pub quest_rate: f32,
+    pub creature_rate: f32,
+    pub spell_rate: f32,
+}
+
 /// vmangos `reputation_spillover_template`: the factions a change to `faction` also changes. A
 /// slot with `faction_N` 0 is empty.
 #[table(accessor = game_reputation_spillover)]
@@ -100,7 +110,11 @@ impl ReputationSpillover {
     }
 }
 
-crate::outside_table_catalog!(game_creature_onkill_reputation, game_reputation_spillover);
+crate::outside_table_catalog!(
+    game_creature_onkill_reputation,
+    game_reputation_reward_rate,
+    game_reputation_spillover
+);
 
 #[table(accessor = game_faction, public)]
 pub struct Faction {

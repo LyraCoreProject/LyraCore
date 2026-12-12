@@ -374,13 +374,47 @@ fn build_onkill_reputation(dump: &(impl crate::dump::TableRows + ?Sized)) -> Res
     ))
 }
 
-/// vmangos `LoadReputationSpilloverTemplate`: a template whose faction, or any related faction it
-/// names, Faction.dbc lacks is dropped whole.
-fn build_reputation_spillover(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
-    let factions = parse_table(dump, "faction")?
+fn reputation_factions(
+    dump: &(impl TableRows + ?Sized),
+) -> Result<std::collections::BTreeSet<u32>> {
+    parse_table(dump, "faction")?
         .iter()
         .map(|row| row.number::<u32>("id"))
-        .collect::<Result<std::collections::BTreeSet<_>>>()?;
+        .collect()
+}
+
+/// vmangos `LoadReputationRewardRate` rejects the whole row if any rate is negative.
+fn build_reputation_reward_rate(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
+    let factions = reputation_factions(dump)?;
+    let mut rows = std::collections::BTreeMap::new();
+    for source in parse_table(dump, "reputation_reward_rate")?.iter() {
+        let faction = source.number::<u32>("faction")?;
+        let quest = source.number::<f32>("quest_rate")?;
+        let creature = source.number::<f32>("creature_rate")?;
+        let spell = source.number::<f32>("spell_rate")?;
+        if !factions.contains(&faction)
+            || [quest, creature, spell]
+                .into_iter()
+                .any(|rate| !rate.is_finite() || rate < 0.0)
+        {
+            continue;
+        }
+        let row = Row::new()
+            .with("faction", faction)
+            .with("quest_rate", quest)
+            .with("creature_rate", creature)
+            .with("spell_rate", spell);
+        rows.insert(faction, row);
+    }
+    Ok(global(
+        "game_reputation_reward_rate",
+        rows.into_values().collect(),
+    ))
+}
+
+/// vmangos `LoadReputationSpilloverTemplate` drops the whole template for an unknown faction.
+fn build_reputation_spillover(dump: &(impl TableRows + ?Sized)) -> Result<TableLoad> {
+    let factions = reputation_factions(dump)?;
     let mut rows = Vec::new();
     for source in parse_table(dump, "reputation_spillover_template")?.iter() {
         let faction = source.number::<u32>("faction")?;
@@ -2473,6 +2507,7 @@ pub(crate) fn globals_loads(
         build_areatrigger_teleport(dump)?,
         build_tavern_area_trigger(dump)?,
         build_onkill_reputation(dump)?,
+        build_reputation_reward_rate(dump)?,
         build_reputation_spillover(dump)?,
     ]);
     Ok(loads)

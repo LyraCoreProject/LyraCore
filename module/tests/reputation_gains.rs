@@ -194,6 +194,51 @@ fn both_reputation_gain_auras_raise_a_kill() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn faction_rates_scale_kills_and_spell_losses_once_before_spillover() {
+    let (shard, account) = realm("reputation-source-rates");
+    let killer = character(&shard, &account, "Killer", HUMAN);
+    spawn(&shard, killer);
+    for faction in [FIRST, RELATED] {
+        shard.insert_row(
+            "game_reputation_reward_rate",
+            &[
+                ("faction", &faction),
+                ("quest_rate", &0.0f32),
+                ("creature_rate", &2.0f32),
+                ("spell_rate", &0.5f32),
+            ],
+        );
+    }
+    reward(&shard, false, (FIRST, 100, EXALTED, PARENT), NOTHING);
+    spillover(&shard, FIRST, [(RELATED, 0.5, EXALTED), (0, 0.0, 0)]);
+    gain_auras(&shard, killer);
+
+    kill_tagged_wolf(&shard, killer, &[killer], None);
+
+    assert_eq!(standing(&shard, killer, FIRST), Some(270));
+    assert_eq!(standing(&shard, killer, PARENT), Some(135));
+    assert_eq!(standing(&shard, killer, RELATED), Some(135));
+
+    spell(
+        &shard,
+        LOSS,
+        0,
+        &[
+            ("kind", &E_REPUTATION),
+            ("target", &T_SELF),
+            ("base_points", &-50),
+            ("p_0", &(FIRST as i32)),
+            ("p_0_kind", &P_RAW),
+        ],
+    );
+    cast(&shard, killer, LOSS);
+
+    assert_eq!(standing(&shard, killer, FIRST), Some(245));
+    assert_eq!(standing(&shard, killer, RELATED), Some(123));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_kill_spills_a_share_over_to_each_related_faction_whose_rank_allows_it() {
     let (shard, account) = realm("reputation-kill-spillover");
     let killer = character(&shard, &account, "Killer", HUMAN);

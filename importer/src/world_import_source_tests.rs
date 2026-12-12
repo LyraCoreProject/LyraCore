@@ -272,8 +272,10 @@ fn globals_source() -> WorldSource {
              INSERT INTO faction VALUES (169,5875,0),(369,5875,169),(87,5875,0);
              CREATE TABLE creature_onkill_reputation (creature_id INTEGER, patch INTEGER, RewOnKillRepFaction1 INTEGER, RewOnKillRepFaction2 INTEGER, MaxStanding1 INTEGER, IsTeamAward1 INTEGER, RewOnKillRepValue1 INTEGER, MaxStanding2 INTEGER, IsTeamAward2 INTEGER, RewOnKillRepValue2 INTEGER, TeamDependent INTEGER, PRIMARY KEY (creature_id, patch));
              INSERT INTO creature_onkill_reputation VALUES (7883,0,369,87,3,1,5,7,0,-25,0),(7883,10,369,87,5,1,25,7,0,-125,0),(7883,11,369,87,7,1,99,7,0,-99,0),(7884,0,999,0,7,0,5,0,0,0,0);
+             CREATE TABLE reputation_reward_rate (faction INTEGER PRIMARY KEY, quest_rate REAL, creature_rate REAL, spell_rate REAL);
+             INSERT INTO reputation_reward_rate VALUES (169,0,1.5,2),(369,1,-1,2),(87,1,1,-1),(999,1,1,1);
              CREATE TABLE reputation_spillover_template (faction INTEGER, faction1 INTEGER, rate_1 REAL, rank_1 INTEGER, faction2 INTEGER, rate_2 REAL, rank_2 INTEGER, faction3 INTEGER, rate_3 REAL, rank_3 INTEGER, faction4 INTEGER, rate_4 REAL, rank_4 INTEGER, PRIMARY KEY (faction));
-             INSERT INTO reputation_spillover_template VALUES (169,369,0.5,7,87,0.25,3,0,0.0,0,0,0.0,0),(168,369,1.0,7,999,1.0,7,0,0.0,0,0,0.0,0),(998,369,1.0,7,0,0.0,0,0,0.0,0,0,0.0,0);",
+             INSERT INTO reputation_spillover_template VALUES (169,369,0.5,7,87,0.25,3,0,0.0,0,0,0.0,0),(369,369,1.0,7,999,1.0,7,0,0.0,0,0,0.0,0),(998,369,1.0,7,0,0.0,0,0,0.0,0,0,0.0,0);",
         )
         .unwrap();
     WorldSource::fixture(connection)
@@ -363,6 +365,17 @@ fn on_kill_reputation_takes_the_latest_patch_and_names_the_team_award_faction() 
             "game_creature_onkill_reputation"
         ),
         "creature_entry=7883,team_dependent=false,faction_1=369,value_1=25,max_rank_1=5,team_faction_1=169,faction_2=87,value_2=-125,max_rank_2=7,team_faction_2=0"
+    );
+}
+
+#[test]
+fn reputation_rates_keep_zero_and_skip_unknown_factions_and_negative_rows() {
+    assert_eq!(
+        one_row(
+            &build_reputation_reward_rate(&globals_source()).unwrap(),
+            "game_reputation_reward_rate"
+        ),
+        "faction=169,quest_rate=0,creature_rate=1.5,spell_rate=2"
     );
 }
 
