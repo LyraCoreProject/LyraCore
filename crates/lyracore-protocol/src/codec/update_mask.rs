@@ -11,6 +11,7 @@ pub mod idx {
 
     pub const ITEM_OWNER: u16 = 6;
     pub const ITEM_CONTAINED: u16 = 8;
+    pub const ITEM_CREATOR: u16 = 10;
     pub const ITEM_GIFTCREATOR: u16 = 12;
     pub const ITEM_STACK_COUNT: u16 = 14;
     /// Five words, one per item spell slot.

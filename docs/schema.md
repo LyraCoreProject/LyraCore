@@ -1031,6 +1031,10 @@ gift's contents. The row goes when the Item is taken or the Mail is removed. A T
 the payload only when a departing Mail has one, and a Mail Parcel carries it in its own variant.
 
 `game_item_text` is a Letter Copy's durable text, keyed by its mail id narrowed to u32.
+New copies store the sender in `creator_guid`. Existing letters default to zero.
+Character Transfers carry the creator in `game_item_text_v2` and still read older
+text rows. Upgrade both Shards before sending a Character with copied letters.
+
 `mail_text::apply_copy_text` sets the COPIED bit and files the row in one reducer, so a Mail and
 its item text always agree. The row outlives the Mail. Its END-appended `letters` counts the Plain
 Letters that can carry it: each copy adds one, and `mail_text::drop_letter_text` takes one away

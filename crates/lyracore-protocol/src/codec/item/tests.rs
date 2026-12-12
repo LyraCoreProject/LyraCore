@@ -733,6 +733,7 @@ fn item_create_object_is_item_typed_and_serializes() {
         soulbound: false,
         unlocked: false,
         wrapped: false,
+        creator_guid: 0,
         gift_creator_guid: 0,
         slot: 23,
         stack_count: 1,
@@ -765,6 +766,7 @@ fn a_copied_letters_create_block_carries_its_item_text_id() {
         soulbound: false,
         unlocked: false,
         wrapped: false,
+        creator_guid: 16,
         gift_creator_guid: 0,
         slot: 23,
         stack_count: 1,
@@ -779,7 +781,10 @@ fn a_copied_letters_create_block_carries_its_item_text_id() {
         spell_charges: [0; 5],
     };
     assert_eq!(item_create(&inst).field(idx::ITEM_TEXT_ID), Some(7));
+    assert_eq!(item_create(&inst).field(idx::ITEM_CREATOR), Some(16));
+    assert_eq!(item_create(&inst).field(idx::ITEM_CREATOR + 1), Some(0));
     let plain = ItemInstanceView {
+        creator_guid: 0,
         item_text_id: 0,
         ..inst
     };
@@ -834,6 +839,7 @@ fn item_create_object_bag_slots_build_a_container_with_num_slots() {
         soulbound: false,
         unlocked: false,
         wrapped: false,
+        creator_guid: 0,
         gift_creator_guid: 0,
         slot: 19,
         stack_count: 1,
@@ -879,6 +885,7 @@ fn a_felcloth_bag_shows_24_slots_and_addresses_its_last_position() {
         soulbound: false,
         unlocked: false,
         wrapped: false,
+        creator_guid: 0,
         gift_creator_guid: 0,
         slot: 20,
         stack_count: 1,
