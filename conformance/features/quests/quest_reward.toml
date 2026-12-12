@@ -198,3 +198,21 @@ source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52da
 path = "module/tests/bag_families.rs"
 function = "a_granted_item_takes_the_keyring_or_its_own_bag_and_no_other_family_bag"
 rung = "durable_module"
+
+[[known_gaps]]
+description = "When a turn-in raises the Character from level 59 to 60, the completion packet shows XP and omits the max-level money bonus. vmangos awards XP but builds the packet at the new level, showing zero XP and the bonus."
+path = "module/src/native/quest.rs"
+symbol = "choose_reward"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::RewardQuest and Player::SendQuestReward. choose_reward captures the payout before turn_in_offered_quest."
+
+[[known_gaps]]
+description = "A Rogue who levels up from a quest keeps partial energy. vmangos fills energy on level-up."
+path = "module/src/xp.rs"
+symbol = "grant_xp"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GiveLevel. module/src/stats.rs apply_level_stats preserves current power and grant_xp refills only mana."
+
+[[known_gaps]]
+description = "When a quest grants more XP than needed to reach level 60, LyraCore clears the excess. vmangos stores the remaining XP in PLAYER_XP."
+path = "module/src/xp.rs"
+symbol = "progression_after_award"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GiveXP writes newXP after the level loop. progression_after_award returns zero XP as soon as the Character reaches the cap."

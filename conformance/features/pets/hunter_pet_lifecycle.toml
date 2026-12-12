@@ -252,3 +252,21 @@ rung = "unit"
 path = "module/src/native/cast.rs"
 function = "every_cast_refusal_reason_reports_its_1_12_1_cast_result"
 rung = "unit"
+
+[[known_gaps]]
+description = "A Hunter pet gains or loses loyalty every 7.5 seconds with happiness decay. vmangos updates loyalty on a separate 12-second timer."
+path = "module/src/creatures/pet_care.rs"
+symbol = "update_care"
+evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::RegenerateAll. update_care applies both changes for each CARE_INTERVAL_MICROS."
+
+[[known_gaps]]
+description = "A rebellious Hunter pet stays with its owner when a loyalty loss takes it below zero. vmangos sends SMSG_PET_BROKEN and deletes the pet."
+path = "module/src/creatures/pet_progression.rs"
+symbol = "loyalty_after_delta"
+evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::ModifyLoyalty. loyalty_after_delta clamps the pet to level one with zero points."
+
+[[known_gaps]]
+description = "A Hunter pet loses a band of happiness when it dies in a battleground. vmangos exempts battleground deaths."
+path = "module/src/creatures/pet_care.rs"
+symbol = "on_pet_death"
+evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::SetDeathState. on_pet_death subtracts HAPPINESS_BAND without checking the map."
