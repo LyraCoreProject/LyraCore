@@ -81,13 +81,13 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
     }
 }
 
-/// Sends a resolving cast's START, CAST_RESULT and GO, which name `ground_point` when it has one.
-/// A GO at a unit lists `units`, each with its `CAST_MISS_*` code.
+/// Each unit in SMSG_SPELL_GO pairs its GUID with a `CAST_MISS_*` code.
 pub(crate) fn cast_launch(
     ctx: &ReducerContext,
     launch: &SpellCastEvent,
     ground_point: Option<(f32, f32, f32)>,
     units: &[(u64, u8)],
+    triggered: bool,
 ) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -101,7 +101,8 @@ pub(crate) fn cast_launch(
         ),
         other => other,
     };
-    for (audience, packet) in launch_messages(launch, projectile(ctx, launch), go_targets) {
+    let ammo = projectile(ctx, launch);
+    for (audience, packet) in launch_messages(launch, ammo, go_targets, triggered) {
         deliver(ctx, launch.caster_guid, audience, packet);
     }
 }
@@ -382,7 +383,7 @@ fn cast_event_messages(
         return out;
     }
     if let Some(go_targets) = launch {
-        out.extend(launch_messages(row, ammo, go_targets));
+        out.extend(launch_messages(row, ammo, go_targets, false));
     }
     // vmangos sends a queued strike's swing after its GO and before its damage log.
     out.extend(strike_swing(row).map(|packet| (EventAudience::Everyone, packet)));
@@ -415,6 +416,7 @@ fn launch_messages(
     row: &SpellCastEvent,
     ammo: Option<(u32, u32)>,
     go_targets: GoTargets,
+    triggered: bool,
 ) -> Vec<(EventAudience, Packet)> {
     let mut out = Vec::new();
     // A client-initiated cast's own handler already sent its caster START and CAST_RESULT.
@@ -423,7 +425,7 @@ fn launch_messages(
     } else {
         EventAudience::Everyone
     };
-    if !row.is_completion {
+    if !row.is_completion && !triggered {
         let start =
             codec::build_spell_start(row.caster_guid, row.spell_id, 0, row.target_guid, ammo);
         out.push((
@@ -683,6 +685,14 @@ mod tests {
                 .unwrap();
             assert!(matches!(go.0, EventAudience::Everyone));
         }
+    }
+
+    #[test]
+    fn a_visible_triggered_cast_sends_go_without_start() {
+        let packets = launch_messages(&event(), None, GoTargets::Unit, true);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].1.opcode, 0x0132, "SMSG_SPELL_GO");
+        assert!(matches!(packets[0].0, EventAudience::Everyone));
     }
 
     #[test]

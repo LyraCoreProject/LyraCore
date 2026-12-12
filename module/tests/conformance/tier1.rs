@@ -780,7 +780,7 @@ fn seed_reputation_world(
 
 // The reference warriors enter the world in Battle Stance, which needs the stance Forms. Their
 // positions are in no zone, so they start with none.
-fn seed_social_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+fn seed_chat_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
     shard.assert_call("debug_seed_warrior_forms", &[]);
     shard.assert_sql(&format!(
         "UPDATE game_start_position SET zone_id = 0 WHERE race_class = {}",
@@ -918,6 +918,14 @@ fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
     Ok(())
 }
 
+fn seed_spell_learning_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_transaction_world(shard, scenario)?;
+    seed_statements(shard, super::spell_learning_world::STATEMENTS)
+}
+
 #[test]
 #[ignore = "runs once on main with the merge commit seed"]
 fn white_melee_outcomes_merge_seed() -> Result<()> {
@@ -1010,7 +1018,7 @@ golden_trace_tests! {
     fn spell_direct_damage_outcomes_matches_its_golden_trace() =
         super::spell_rolls::public_seeds();
     fn channel_membership_matches_its_golden_trace() =
-        run_multi_scenario("channel_membership", seed_social_world);
+        run_multi_scenario("channel_membership", seed_chat_world);
     fn corpse_loot_matches_its_golden_trace() =
         run_scenario("corpse_loot", seed_corpse_world, None);
     fn faction_debug_controls_matches_its_golden_trace() =
@@ -1037,6 +1045,8 @@ golden_trace_tests! {
         run_scenario("spell_cast_channel", seed_spell_cast_world, None);
     fn spell_cast_kinds_matches_its_golden_trace() =
         run_scenario("spell_cast_kinds", seed_spell_cast_world, None);
+    fn spell_learning_links_matches_its_golden_trace() =
+        run_scenario("spell_learning_links", seed_spell_learning_world, None);
     fn time_and_played_matches_its_golden_trace() =
         run_scenario("time_and_played", |_, _| Ok(()), None);
     fn time_controls_matches_its_golden_trace() =
