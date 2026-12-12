@@ -149,6 +149,15 @@ pub struct CreatureFamily {
     /// the `dbc` family is reimported.
     #[default(0u32)]
     pub skill_line: u32,
+    // Zero minimum scale keeps the native model until CreatureFamily.dbc is reimported.
+    #[default(0.0f32)]
+    pub min_scale: f32,
+    #[default(0u32)]
+    pub min_scale_level: u32,
+    #[default(0.0f32)]
+    pub max_scale: f32,
+    #[default(0u32)]
+    pub max_scale_level: u32,
 }
 
 pub(crate) fn set_creature_gossip_menu(

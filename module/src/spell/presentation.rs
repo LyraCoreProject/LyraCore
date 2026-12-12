@@ -96,6 +96,20 @@ fn base_scale(ctx: &ReducerContext, unit: &WorldEntity) -> Option<f32> {
         return Some(native_character_scale(ctx, unit.native_display_id));
     }
     let template = ctx.db.game_creature_template().entry().find(unit.entry)?;
+    if unit.owner_guid != 0
+        && matches!(
+            crate::creatures::live_pet_kind(ctx, unit.guid),
+            crate::creatures::PetKind::Hunter { .. }
+        )
+    {
+        if let Some(scale) = crate::creatures::hunter_pet::family_scale(
+            ctx,
+            u32::from(template.creature_family),
+            unit.level,
+        ) {
+            return Some(scale);
+        }
+    }
     Some(crate::creatures::catalogue::native_scale(
         ctx,
         &template,

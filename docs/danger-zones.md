@@ -2036,3 +2036,9 @@ segment after it, and a gap between segments stops the database from starting. D
 in the middle, or the newest snapshot, makes the database unrecoverable. Install the pruner, the
 disk monitor and the journald cap from the [disk policy](./operations/disk-policy.md) before
 another sustained bot run.
+
+### Hunter pet family scale
+
+The four scale and level endpoints appended to `game_creature_family` default to zero. Publishing
+the schema disconnects clients. Reimport `dbc` to enable growth by level. Until then Hunter pets
+retain their native model scale. No repair of saved pets is required.

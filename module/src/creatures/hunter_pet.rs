@@ -364,6 +364,31 @@ pub(super) fn creature_family(
         .flatten()
 }
 
+pub(crate) fn family_scale(ctx: &ReducerContext, family_id: u32, level: u32) -> Option<f32> {
+    let family = creature_family(ctx, family_id)?;
+    scale_at_level(
+        level,
+        family.min_scale,
+        family.min_scale_level,
+        family.max_scale,
+        family.max_scale_level,
+    )
+}
+
+fn scale_at_level(level: u32, min: f32, first: u32, max: f32, last: u32) -> Option<f32> {
+    if min <= 0.0 {
+        return None;
+    }
+    // Pet::InitStatsForLevel divides by the last level, even when the first is nonzero.
+    Some(if level >= last {
+        max
+    } else if level <= first {
+        min
+    } else {
+        min + (level - first) as f32 / last as f32 * (max - min)
+    })
+}
+
 const CREATURE_TYPE_BEAST: u8 = 1;
 /// The client's CREATURE_TYPEFLAGS_TAMEABLE, imported from vmangos CREATURE_STATIC_FLAG_TAMEABLE.
 const TYPE_FLAG_TAMEABLE: u32 = 0x1;
@@ -855,6 +880,9 @@ fn materialize(
         live.native_display_id = pet.display_id;
         live.scale_x = super::catalogue::native_scale(ctx, template, pet.display_id);
     }
+    if let Some(scale) = family_scale(ctx, pet.creature_family, pet.level) {
+        live.scale_x = scale;
+    }
     let pet_guid = live.guid;
     super::spawn::insert_creature_entity(ctx, live);
     mark_live_pet_kind(ctx, pet_guid, pet.pet_id);
@@ -976,6 +1004,16 @@ pub fn gw_pet_rename(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn family_scale_uses_the_maximum_level_as_divisor_and_clamps_both_ends() {
+        let wolf = |level| scale_at_level(level, 0.7, 1, 1.0, 60);
+        assert_eq!(wolf(1), Some(0.7));
+        assert!((wolf(31).unwrap() - 0.85).abs() < 0.00001);
+        assert_eq!(wolf(60), Some(1.0));
+        assert_eq!(wolf(61), Some(1.0));
+        assert_eq!(scale_at_level(10, 0.0, 0, 0.0, 0), None);
+    }
 
     #[test]
     fn a_pet_name_is_two_to_twelve_letters_of_one_script() {
