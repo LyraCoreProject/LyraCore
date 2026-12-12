@@ -106,13 +106,13 @@ fn a_cast_melee_strike_with_no_active_defense_is_never_blocked() {
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_fully_blocked_cast_melee_strike_fires_the_victims_block_proc() {
-    assert_full_block_spends_a_watch_charge("melee-strike-full-block", Some(PROC_EX_BLOCK));
+    assert_full_block_charges("melee-strike-full-block", Some(PROC_EX_BLOCK));
 }
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_fully_blocked_cast_melee_strike_also_raises_a_normal_hit_for_a_default_proc() {
-    assert_full_block_spends_a_watch_charge("melee-strike-default-proc", None);
+fn a_fully_blocked_cast_melee_strike_keeps_the_default_proc_charge() {
+    assert_full_block_charges("melee-strike-default-proc", None);
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn a_completely_blocked_strike_that_rolls_a_block_takes_none_of_its_effects() {
     );
 }
 
-fn assert_full_block_spends_a_watch_charge(name: &str, proc_ex: Option<u32>) {
+fn assert_full_block_charges(name: &str, proc_ex: Option<u32>) {
     let mut standalone = Standalone::start(name);
     let wolf = stage(&mut standalone);
     stage_strike(&standalone, 5, STRIKE_ATTRIBUTES);
@@ -175,8 +175,8 @@ fn assert_full_block_spends_a_watch_charge(name: &str, proc_ex: Option<u32>) {
     assert_eq!(health(&standalone, wolf), WOLF_HEALTH);
     assert_eq!(
         watch_charges(&standalone, wolf),
-        Some(WATCH_CHARGES - 1),
-        "vmangos raises PROC_EX_BLOCK with the hit's quality on the victim for a full block"
+        Some(WATCH_CHARGES - u8::from(proc_ex == Some(PROC_EX_BLOCK))),
+        "only the explicit block proc spends a charge without damage"
     );
 }
 

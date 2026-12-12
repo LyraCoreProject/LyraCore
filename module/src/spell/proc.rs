@@ -1,6 +1,7 @@
 use spacetimedb::{log, ReducerContext};
 
-use crate::game_world_entity;
+use crate::items::equip_slot;
+use lyracore_shared::item::item_class;
 
 use crate::combat::{AttackOutcome, Hit, HitSource};
 use lyracore_shared::spell::taxonomy::{
@@ -9,17 +10,21 @@ use lyracore_shared::spell::taxonomy::{
     A_SPELLMOD_PCT, E_SCRIPTED, P_MECHANIC, SPEED_CAST, SPEED_SWING,
 };
 
-// vmangos SpellDefines.h SpellModOp SPELLMOD_CHARGES.
-const SPELLMOD_OP_CHARGES: i32 = 4;
-
 use super::control::is_mechanic_immunity_mask;
 use super::*;
 use crate::{
-    game_aura, game_spell, game_spell_effect, game_spell_proc_event, Aura, Spell, SpellCastEvent,
-    SpellEffect, SpellProcEvent,
+    game_aura, game_item_template, game_melee_attack, game_spell, game_spell_effect,
+    game_spell_proc_event, game_world_entity, Aura, Spell, SpellCastEvent, SpellEffect,
+    SpellProcEvent,
 };
 
-// Bit values match procFlags and procEx in cmangos SpellMgr.h.
+// vmangos SpellDefines.h SpellModOp and SpellAttributesEx3.
+const SPELLMOD_OP_CHARGES: i32 = 4;
+const SPELLMOD_OP_CHANCE_OF_SUCCESS: i32 = 18;
+const NO_PROC_EQUIP_REQUIREMENT: u32 = 0x0000_0002;
+const ONLY_PROC_ON_CASTER: u32 = 0x0800_0000;
+
+// Bit values match procFlags and procEx in vmangos SpellDefines.h.
 
 // Vanilla off-hand hits set this shared melee bit as well as the off-hand bit.
 pub(crate) const PROC_FLAG_SUCCESSFUL_MELEE_HIT: u32 = 0x0000_0004;
@@ -44,8 +49,8 @@ pub(crate) const PROC_EX_PARRY: u32 = 0x0000_0020;
 pub(crate) const PROC_EX_BLOCK: u32 = 0x0000_0040;
 pub(crate) const PROC_EX_IMMUNE: u32 = 0x0000_0100;
 pub(crate) const PROC_EX_ABSORB: u32 = 0x0000_0400;
-// procEx bits below this name hit results; the bits above it are conditions.
-const PROC_EX_RESULTS: u32 = 0x0000_0FFF;
+const PROC_EX_NO_PERIODIC: u32 = 0x0002_0000;
+const PROC_EX_CAST_END: u32 = 0x0008_0000;
 pub(crate) const PROC_EX_TRIGGER_ALWAYS: u32 = 0x0001_0000;
 // vmangos PROX_EX_NO_DAMAGE_MASK: every result from PROC_EX_MISS to PROC_EX_REFLECT.
 const PROC_EX_NO_DAMAGE: u32 = 0x0000_0FFC;
@@ -67,6 +72,7 @@ pub(crate) struct ProcProfile {
     // Percent.
     pub chance: u8,
     pub ppm: f32,
+    pub chance_mod: (i32, i32),
     pub proc_ex: u32,
     pub school_mask: u8,
     pub family_name: u8,
@@ -83,6 +89,7 @@ impl ProcProfile {
             flags: a.proc_flags,
             chance: a.proc_chance,
             ppm: a.proc_ppm,
+            chance_mod: (0, 0),
             proc_ex: a.proc_ex,
             school_mask: a.proc_school_mask,
             family_name: a.proc_family_name,
@@ -115,7 +122,7 @@ pub(crate) struct ProcHit {
     pub result: u32,
     /// Whether any damage landed; a fully absorbed hit still raises PROC_EX_NORMAL_HIT.
     pub dealt_damage: bool,
-    pub periodic: bool,
+    pub attack_slot: u8,
     pub attack_time_ms: u32,
 }
 
@@ -266,47 +273,73 @@ fn taken_damage_bits(hit: &Hit, victim_bits: u32, dealt_damage: bool) -> u32 {
 }
 
 pub(crate) fn proc_chance_bp(profile: &ProcProfile, side: ProcSide, attack_time_ms: u32) -> u32 {
-    if profile.ppm > 0.0 && side == ProcSide::Dealer {
-        let pct = profile.ppm * attack_time_ms as f32 / PPM_DIVISOR_PCT;
-        return ((pct * 100.0) as u32).min(BASIS_POINTS);
-    }
-    (profile.chance as u32 * 100).min(BASIS_POINTS)
+    let base = if profile.ppm > 0.0 && side == ProcSide::Dealer {
+        profile.ppm * attack_time_ms as f32 / PPM_DIVISOR_PCT
+    } else {
+        f32::from(profile.chance)
+    };
+    let (flat, pct) = profile.chance_mod;
+    let chance = base + flat as f32;
+    let adjusted = if base == 0.0 {
+        chance
+    } else {
+        chance + chance * pct as f32 / 100.0
+    };
+    ((adjusted * 100.0) as u32).min(BASIS_POINTS)
 }
 
-fn filter_matches(profile: &ProcProfile, spell: Option<&TriggeringSpell>) -> bool {
-    let Some(spell) = spell else {
-        return profile.school_mask == 0 || profile.school_mask & SCHOOL_MASK_PHYSICAL != 0;
-    };
-    if profile.school_mask != 0 && profile.school_mask & spell.school_mask == 0 {
+// SpellMgr::IsSpellProcEventCanTriggeredBy checks the holder. Unit::HandleTriggers
+// still checks the effect mask after a trap bypasses the holder's school and hit rules.
+fn event_matches(profile: &ProcProfile, side: ProcSide, hit: &ProcHit) -> bool {
+    let bits = hit.bits(side);
+    if profile.flags & bits == 0 || (profile.proc_ex ^ hit.result) & PROC_EX_CAST_END != 0 {
         return false;
     }
-    if profile.family_name != 0 {
-        if profile.family_name != spell.family_name {
-            return false;
-        }
-        if profile.family_flags != 0 && profile.family_flags & spell.family_flags == 0 {
-            return false;
-        }
+    if profile.family_flags != 0
+        && hit
+            .spell
+            .is_some_and(|spell| profile.family_flags & spell.family_flags == 0)
+    {
+        return false;
     }
-    true
-}
-
-// vmangos SpellMgr::IsSpellProcEventCanTriggeredBy; LyraCore has no cast-end pass, so a
-// PROC_EX_CAST_END proc fires on the hit instead.
-fn proc_ex_allows(proc_ex: u32, result: u32) -> bool {
-    if proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
+    if profile.flags & PROC_FLAG_ON_TRAP_ACTIVATION != 0 {
+        // CanProcFrom still requires a hit or crit for an unmasked default effect.
+        return hit.spell.is_none()
+            || profile.family_flags != 0
+            || profile.proc_ex != 0
+            || hit.result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
+    }
+    let school = hit
+        .spell
+        .map_or(SCHOOL_MASK_PHYSICAL, |spell| spell.school_mask);
+    if profile.school_mask != 0 && profile.school_mask & school == 0 {
+        return false;
+    }
+    if profile.family_name != 0
+        && hit
+            .spell
+            .is_some_and(|spell| spell.family_name != profile.family_name)
+    {
+        return false;
+    }
+    if profile.proc_ex == 0 {
+        return hit.result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
+    }
+    if profile.proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
         return true;
     }
-    match proc_ex & PROC_EX_RESULTS {
-        0 => result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0,
-        wanted => wanted & result != 0,
+    if profile.proc_ex & PROC_EX_NO_PERIODIC != 0
+        && bits & (PROC_FLAG_DEAL_HARMFUL_PERIODIC | PROC_FLAG_TAKE_HARMFUL_PERIODIC) != 0
+    {
+        return false;
     }
+    profile.proc_ex & hit.result != 0
 }
 
 // vmangos Unit::HandleTriggers hands Aura::CanProcFrom `active` false for a Spell that left no
 // damage past the absorb and resist. An Aura with no family mask then fires only if it triggers
 // always, or its procEx names no hit quality the Spell raised, or names a result it raised that
-// deals no damage. LyraCore holds only periodic ticks to it so far.
+// deals no damage.
 fn fires_without_damage(profile: &ProcProfile, result: u32) -> bool {
     if profile.family_flags != 0 || profile.proc_ex & PROC_EX_TRIGGER_ALWAYS != 0 {
         return true;
@@ -325,16 +358,12 @@ pub(crate) fn decide(
     now_micros: i64,
     roll_bp: u32,
 ) -> Option<ProcFire> {
-    if profile.flags & hit.bits(side) == 0 {
+    if !event_matches(profile, side, hit) {
         return None;
     }
-    if !filter_matches(profile, hit.spell.as_ref()) {
-        return None;
-    }
-    if !proc_ex_allows(profile.proc_ex, hit.result) {
-        return None;
-    }
-    if hit.periodic && !hit.dealt_damage && !fires_without_damage(profile, hit.result) {
+    // Auto Shot and Shoot arrive as weapon hits but run through Spell in vmangos.
+    let spell_hit = hit.spell.is_some() || hit.dealer_bits & PROC_FLAG_SUCCESSFUL_RANGED_HIT != 0;
+    if spell_hit && !hit.dealt_damage && !fires_without_damage(profile, hit.result) {
         return None;
     }
     if profile.ready_micros > now_micros {
@@ -653,22 +682,24 @@ fn fire_procs_for_bits(
     candidates.retain(|(holder, side, _)| {
         *side == ProcSide::Victim || holder[0].proc_flags & dealer_bits != 0
     });
+    let attack = proc_attack(hit.source, spell.map(|spell| spell.damage_class));
     let proc_hit = ProcHit {
         dealer_bits,
         victim_bits,
         spell,
         result,
         dealt_damage,
-        periodic: hit.periodic,
+        attack_slot: match attack {
+            HitSource::OffHand => equip_slot::OFFHAND,
+            HitSource::Ranged => equip_slot::RANGED,
+            _ => equip_slot::MAINHAND,
+        },
         attack_time_ms: ctx
             .db
             .game_world_entity()
             .guid()
             .find(attacker_guid)
-            .map_or(0, |a| {
-                let damage_class = spell.map(|spell| spell.damage_class);
-                crate::combat::attack_time(ctx, &a, proc_attack(hit.source, damage_class))
-            }),
+            .map_or(0, |a| crate::combat::attack_time(ctx, &a, attack)),
     };
     let victim_hit = ProcHit {
         result: victim_result(hit, result),
@@ -712,19 +743,69 @@ struct HolderSpell {
     visual_id: u32,
 }
 
-impl HolderSpell {
-    fn of(ctx: &ReducerContext, spell_id: u32) -> Self {
-        ctx.db
-            .game_spell()
-            .spell_id()
-            .find(spell_id)
-            .map_or(Self::default(), |hdr| Self {
-                family_name: hdr.family_name,
-                family_flags: hdr.family_flags,
-                attributes: hdr.attributes,
-                visual_id: hdr.visual_id,
-            })
+impl From<&Spell> for HolderSpell {
+    fn from(hdr: &Spell) -> Self {
+        Self {
+            family_name: hdr.family_name,
+            family_flags: hdr.family_flags,
+            attributes: hdr.attributes,
+            visual_id: hdr.visual_id,
+        }
     }
+}
+
+fn holder_allows(row: &Aura, attributes_ex_3: u32, hit: &ProcHit) -> bool {
+    if attributes_ex_3 & ONLY_PROC_ON_CASTER != 0 && row.target_guid != row.caster_guid {
+        return false;
+    }
+    row.proc_flags & PROC_FLAG_TAKE_HARMFUL_PERIODIC != 0
+        || hit.spell.is_none_or(|spell| spell.spell_id != row.spell_id)
+}
+
+fn required_slot(hdr: &Spell, attack_slot: u8) -> Option<u8> {
+    if hdr.attributes_ex_3 & NO_PROC_EQUIP_REQUIREMENT != 0 {
+        return None;
+    }
+    match u8::try_from(hdr.equipped_item_class).ok()? {
+        item_class::WEAPON => Some(attack_slot),
+        item_class::ARMOR => Some(equip_slot::OFFHAND),
+        _ => None,
+    }
+}
+
+fn equipment_allows(ctx: &ReducerContext, guid: u64, hdr: &Spell, attack_slot: u8) -> bool {
+    let Some(slot) = required_slot(hdr, attack_slot) else {
+        return true;
+    };
+    // Unit::CanUseEquippedWeapon checks disarm only for BASE_ATTACK.
+    if hdr.equipped_item_class == i32::from(item_class::WEAPON)
+        && !super::chance_on_hit::holds_weapon(crate::form::combat_profile(ctx, guid), slot, || {
+            super::is_disarmed(ctx, guid)
+        })
+    {
+        return false;
+    }
+    let Some(item) = crate::items::item_in_slot(ctx, guid, slot) else {
+        return false;
+    };
+    let Some(template) = ctx.db.game_item_template().entry().find(item.entry) else {
+        return false;
+    };
+    !crate::items::item_is_broken(&template, &item)
+        && i32::from(template.class) == hdr.equipped_item_class
+        && hdr.equipped_item_subclass_mask
+            & 1u32.checked_shl(u32::from(template.subclass)).unwrap_or(0)
+            != 0
+}
+
+fn modifier_owner(ctx: &ReducerContext, unit: &crate::WorldEntity) -> Option<u64> {
+    if unit.is_player() {
+        return Some(unit.guid);
+    }
+    (unit.has_character_owner()
+        && (unit.guid == crate::creatures::pet_guid_for(unit.owner_guid)
+            || crate::combat::is_totem(ctx, unit)))
+    .then_some(unit.owner_guid)
 }
 
 // vmangos Unit::IsTriggeredAtSpellProcEvent, called from ProcDamageAndSpellFor, rolls each
@@ -737,17 +818,46 @@ fn fire_holder(
     hit: &ProcHit,
     now_micros: i64,
 ) {
-    let profile = holder_profile(holder);
-    let roll_bp = ctx.random::<u32>() % BASIS_POINTS;
-    let decision = if holder[0].spell_id == FEAR_WARD && side == ProcSide::Victim {
+    let row = &holder[0];
+    let header = ctx.db.game_spell().spell_id().find(row.spell_id);
+    let mut profile = holder_profile(holder);
+    let decision = if row.spell_id == FEAR_WARD && side == ProcSide::Victim {
         fear_ward_decide(&profile, hit, now_micros)
     } else {
-        decide(&profile, side, hit, now_micros, roll_bp)
+        if !holder_allows(
+            row,
+            header.as_ref().map_or(0, |hdr| hdr.attributes_ex_3),
+            hit,
+        ) {
+            return;
+        }
+        if let Some(hdr) = header.as_ref() {
+            let Some(unit) = ctx.db.game_world_entity().guid().find(row.target_guid) else {
+                return;
+            };
+            if side == ProcSide::Dealer
+                && unit.is_player()
+                && !equipment_allows(ctx, unit.guid, hdr, hit.attack_slot)
+            {
+                return;
+            }
+            if let Some(owner) = modifier_owner(ctx, &unit) {
+                profile.chance_mod =
+                    super::spell_mod(ctx, owner, SPELLMOD_OP_CHANCE_OF_SUCCESS, hdr);
+            }
+        }
+        decide(
+            &profile,
+            side,
+            hit,
+            now_micros,
+            ctx.random::<u32>() % BASIS_POINTS,
+        )
     };
     let Some(fire) = decision else {
         return;
     };
-    let spell = HolderSpell::of(ctx, holder[0].spell_id);
+    let spell = header.as_ref().map(HolderSpell::from).unwrap_or_default();
     let results: Vec<AuraProc> = holder
         .iter()
         .map(|row| aura_proc(ctx, row, &spell, profile.charges, counterparty_guid, hit))
@@ -1046,10 +1156,24 @@ fn triggering_spell(ctx: &ReducerContext, spell_id: u32) -> Option<TriggeringSpe
         })
 }
 
+// Rogue Setup awards its combo point only against the current victim.
+fn trigger_target_allows(trigger: u32, target: u64, victim: impl FnOnce() -> Option<u64>) -> bool {
+    trigger != 15250 || victim() == Some(target)
+}
+
 fn fire_proc(ctx: &ReducerContext, row: &Aura, counterparty_guid: u64, raising_spell: u32) -> bool {
     match row.eff_kind {
         A_PROC_TRIGGER => {
             let trigger_spell = row.eff_p1.max(0) as u32;
+            if !trigger_target_allows(trigger_spell, counterparty_guid, || {
+                ctx.db
+                    .game_melee_attack()
+                    .attacker_guid()
+                    .find(row.target_guid)
+                    .map(|attack| attack.target_guid)
+            }) {
+                return false;
+            }
             if trigger_spell == 0 {
                 log::info!(
                     "proc: spell {} on {} has no trigger spell — nothing fired",
@@ -1356,7 +1480,7 @@ mod tests {
             spell: None,
             result: PROC_EX_NORMAL_HIT,
             dealt_damage: true,
-            periodic: false,
+            attack_slot: equip_slot::MAINHAND,
             attack_time_ms: 2000,
         }
     }
@@ -1407,7 +1531,7 @@ mod tests {
             spell: Some(spell_facts()),
             result: PROC_EX_NORMAL_HIT,
             dealt_damage: false,
-            periodic: true,
+            attack_slot: equip_slot::MAINHAND,
             attack_time_ms: 2000,
         };
         let damaging_tick = ProcHit {
@@ -1640,6 +1764,142 @@ mod tests {
         let fire = decide(&always(), ProcSide::Victim, &melee_hit(), 0, 0).expect("fires");
         assert_eq!(fire.charges_left, 0);
         assert!(!fire.remove_buff);
+    }
+
+    #[test]
+    fn setup_only_rewards_the_current_victim() {
+        assert!(trigger_target_allows(15250, 7, || Some(7)));
+        assert!(!trigger_target_allows(15250, 7, || Some(8)));
+        assert!(!trigger_target_allows(15250, 7, || None));
+        assert!(trigger_target_allows(123, 7, || None));
+    }
+
+    #[test]
+    fn a_holder_checks_its_recipient_and_rejects_its_own_spell_except_for_taken_ticks() {
+        let mut row = aura(42, A_PROC_TRIGGER, 1);
+        let hit = spell_hit(
+            TriggeringSpell {
+                spell_id: 42,
+                ..spell_facts()
+            },
+            PROC_EX_NORMAL_HIT,
+        );
+        assert!(!holder_allows(&row, 0, &hit));
+        row.proc_flags |= PROC_FLAG_DEAL_HARMFUL_PERIODIC;
+        assert!(!holder_allows(&row, 0, &hit));
+        row.proc_flags |= PROC_FLAG_TAKE_HARMFUL_PERIODIC;
+        assert!(holder_allows(&row, ONLY_PROC_ON_CASTER, &hit));
+        row.caster_guid += 1;
+        assert!(!holder_allows(&row, ONLY_PROC_ON_CASTER, &melee_hit()));
+        assert!(holder_allows(&row, 0, &melee_hit()));
+    }
+
+    #[test]
+    fn weapon_procs_check_the_attacking_hand_and_armor_procs_check_the_offhand() {
+        let mut hdr = proc_header();
+        hdr.equipped_item_class = i32::from(item_class::WEAPON);
+        for slot in [
+            equip_slot::MAINHAND,
+            equip_slot::OFFHAND,
+            equip_slot::RANGED,
+        ] {
+            assert_eq!(required_slot(&hdr, slot), Some(slot));
+        }
+        hdr.equipped_item_class = i32::from(item_class::ARMOR);
+        assert_eq!(
+            required_slot(&hdr, equip_slot::RANGED),
+            Some(equip_slot::OFFHAND)
+        );
+        hdr.attributes_ex_3 |= NO_PROC_EQUIP_REQUIREMENT;
+        assert_eq!(required_slot(&hdr, equip_slot::MAINHAND), None);
+    }
+
+    #[test]
+    fn chance_modifiers_follow_rate_selection_and_precede_the_cap() {
+        let profile = ProcProfile {
+            chance: 20,
+            ppm: 3.0,
+            chance_mod: (2, 50),
+            ..always()
+        };
+        assert_eq!(proc_chance_bp(&profile, ProcSide::Dealer, 2000), 1800);
+        assert_eq!(proc_chance_bp(&profile, ProcSide::Victim, 2000), 3300);
+        let reduced = ProcProfile {
+            chance: 110,
+            chance_mod: (-20, 0),
+            ..profile
+        };
+        assert_eq!(proc_chance_bp(&reduced, ProcSide::Victim, 2000), 9000);
+    }
+
+    #[test]
+    fn a_zero_damage_spell_needs_a_matching_exception_but_a_white_swing_does_not() {
+        let hit = ProcHit {
+            dealt_damage: false,
+            ..spell_hit(spell_facts(), PROC_EX_NORMAL_HIT | PROC_EX_BLOCK)
+        };
+        for (proc_ex, fires) in [
+            (0, false),
+            (PROC_EX_NORMAL_HIT, false),
+            (PROC_EX_NORMAL_HIT | PROC_EX_ABSORB, false),
+            (PROC_EX_NORMAL_HIT | PROC_EX_BLOCK, true),
+            (PROC_EX_TRIGGER_ALWAYS, true),
+        ] {
+            let profile = ProcProfile {
+                proc_ex,
+                ..always()
+            };
+            assert_eq!(
+                decide(&profile, ProcSide::Victim, &hit, 0, 0).is_some(),
+                fires
+            );
+        }
+        let swing = ProcHit { spell: None, ..hit };
+        assert!(decide(&always(), ProcSide::Victim, &swing, 0, 0).is_some());
+    }
+
+    #[test]
+    fn trap_activation_bypasses_school_and_result_but_keeps_phase_and_effect_mask() {
+        let hit = ProcHit {
+            dealer_bits: PROC_FLAG_ON_TRAP_ACTIVATION,
+            ..spell_hit(spell_facts(), PROC_EX_NORMAL_HIT)
+        };
+        let trap = ProcProfile {
+            flags: PROC_FLAG_ON_TRAP_ACTIVATION,
+            school_mask: 4,
+            proc_ex: PROC_EX_CRITICAL_HIT,
+            ..always()
+        };
+        assert!(event_matches(&trap, ProcSide::Dealer, &hit));
+        let cast = ProcProfile {
+            proc_ex: PROC_EX_CAST_END | PROC_EX_TRIGGER_ALWAYS,
+            ..trap
+        };
+        assert!(!event_matches(&cast, ProcSide::Dealer, &hit));
+        let masked = ProcProfile {
+            family_flags: 1,
+            ..trap
+        };
+        assert!(!event_matches(&masked, ProcSide::Dealer, &hit));
+    }
+
+    #[test]
+    fn no_periodic_rejects_ticks_even_when_the_hit_quality_matches() {
+        let profile = ProcProfile {
+            flags: PROC_FLAG_TAKE_HARMFUL_PERIODIC,
+            proc_ex: PROC_EX_NORMAL_HIT | PROC_EX_NO_PERIODIC,
+            ..always()
+        };
+        let tick = ProcHit {
+            victim_bits: PROC_FLAG_TAKE_HARMFUL_PERIODIC,
+            ..melee_hit()
+        };
+        assert!(!event_matches(&profile, ProcSide::Victim, &tick));
+        let unconditional = ProcProfile {
+            proc_ex: PROC_EX_TRIGGER_ALWAYS | PROC_EX_NO_PERIODIC,
+            ..profile
+        };
+        assert!(event_matches(&unconditional, ProcSide::Victim, &tick));
     }
 
     #[test]

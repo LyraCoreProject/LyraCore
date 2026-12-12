@@ -304,12 +304,6 @@ symbol = "tick_due"
 evidence = "Source reading, not measured. At d9173eca, SpellAuras.cpp Aura::PeriodicTick calls DealDamageMods, then ProcDamageAndSpell (5903-5917) whatever damage remains; tick_due skips a returning creature before the tick is noted for procs."
 
 [[known_gaps]]
-description = "A Spell hit that an absorb, block or resist takes whole fires a Proc with no family mask whose procEx names a hit or names nothing: a fully blocked melee or ranged strike, a fully resisted wand shot. vmangos fires such a Proc only on a Spell hit that leaves damage, or when its procEx also names a result the hit raised that deals no damage; LyraCore holds only periodic ticks to that rule."
-path = "module/src/spell/proc.rs"
-symbol = "fires_without_damage"
-evidence = "Source reading, not measured. At d9173eca, Unit.cpp:4288-4300 Unit::HandleTriggers passes Aura::CanProcFrom active = amount != 0, the damage left after absorb, block and resist (Spell.cpp:1448 passes damageInfo.damage); SpellAuras.cpp:982-995 CanProcFrom returns false for an inactive hit unless the Aura has a class mask, PROC_EX_EX_TRIGGER_ALWAYS or a PROX_EX_NO_DAMAGE_MASK result. vmangos contradicts three durable tests that expect such a default Proc to fire: melee_strike_block.rs a_fully_blocked_cast_melee_strike_also_raises_a_normal_hit_for_a_default_proc, ranged_impact.rs a_fully_resisted_wand_shot_fires_the_victims_default_proc and a_fully_blocked_cast_ranged_strike_also_raises_a_normal_hit_for_a_default_proc."
-
-[[known_gaps]]
 description = "A melee swing folds its Seal's holy portion through absorbs as physical damage, so a Mana Shield takes it and a holy absorb does not. vmangos absorbs the Seal's holy damage as its own Spell hit."
 path = "module/src/combat/swing.rs"
 symbol = "fire_melee_swing"
@@ -1473,6 +1467,18 @@ symbol = "is_pvp_realm"
 evidence = "Tier 1 signature exact_field objects.0.values.field_46 at cast_time_periodic (spell_cast_kinds) and channel (spell_cast_channel). vmangos d9173eca src/mangosd/mangosd.conf.dist.in GameType = 1; wire-harness 050b2854 adapters/vmangos/setup.py keeps it."
 
 [[known_gaps]]
+description = "A proc requiring PROC_EX_CAST_END receives no event at cast completion. The hit pass rejects cast-end profiles."
+path = "module/src/spell/proc.rs"
+symbol = "event_matches"
+evidence = "vmangos d9173eca Spell.cpp:3729-3744 dispatches a separate caster event and SpellMgr.cpp:451 requires matching phases. Core emits hit results only."
+
+[[known_gaps]]
+description = "PROC_EX_NO_PERIODIC rejects ticks but can admit a non-tick event raised by a spell that applies only periodic effects."
+path = "module/src/spell/proc.rs"
+symbol = "event_matches"
+evidence = "vmangos d9173eca SpellMgr.cpp:495-500 also checks IsSpellAppliesPeriodicAura, classified at 3144. Core tests the event flags only."
+
+[[known_gaps]]
 description = "The Module dispatches no PROC_FLAG_HEARTBEAT event for aura procs on the unit heartbeat."
 path = "module/src/spell/proc.rs"
 symbol = "fire_procs_for_bits"
@@ -1539,24 +1545,6 @@ symbol = "break_auras_on_aura_landed"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4107 Aura::HandleAuraModSchoolImmunity checks !target->IsCharmed(). The Module checks only polarity and player type."
 
 [[known_gaps]]
-description = "An attacker’s Aura can proc on a swing from the wrong hand for its equipment requirement. vmangos checks the attacking slot, usability, durability and subclass unless the requirement is waived."
-path = "module/src/spell/proc.rs"
-symbol = "fire_holder"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::IsTriggeredAtSpellProcEvent at 434–458. The Module uses attack time for the roll without testing the equipped item."
-
-[[known_gaps]]
-description = "A proc restricted to its caster can fire on another recipient. vmangos requires the holder and caster GUIDs to match for SPELL_ATTR_EX3_ONLY_PROC_ON_CASTER."
-path = "module/src/spell/proc.rs"
-symbol = "fire_holder"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::IsTriggeredAtSpellProcEvent at 469. The Module admits holders by flags and time without that GUID comparison."
-
-[[known_gaps]]
-description = "An older Aura can proc from a later hit of its own spell. vmangos rejects equal spell IDs unless the Aura listens for taken harmful periodic events."
-path = "module/src/spell/proc.rs"
-symbol = "fire_holder"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::IsTriggeredAtSpellProcEvent at 429. proc_holders skips newly applied rows, but decide has no holder spell ID to compare."
-
-[[known_gaps]]
 description = "Mana Drain Trigger (27522) lacks the paired mana gain and drain. vmangos casts 29471 on the living carrier and 27526 on the living victim independently."
 path = "module/src/spell/proc.rs"
 symbol = "fire_proc"
@@ -1575,12 +1563,6 @@ symbol = "fire_proc"
 evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1214 sets spell 26470 and custom base points. The Module uses the configured trigger without a scaled amount."
 
 [[known_gaps]]
-description = "Rogue Setup can trigger spell 15250 against an attacker other than the Rogue’s current victim. vmangos rejects that proc."
-path = "module/src/spell/proc.rs"
-symbol = "fire_proc"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1586 compares pVictim with GetVictim(). The Module forwards the counterparty without that check."
-
-[[known_gaps]]
 description = "Shield Slam attempts a dispel on every execution of its dispel effect. vmangos first rolls a separate 50 percent chance."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_dispel"
@@ -1591,12 +1573,6 @@ description = "A Warlock using a Spellstone keeps beneficial magic Auras. vmango
 path = "module/src/spell/effects.rs"
 symbol = "dispel_removes"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:2469 Spell::EffectDispel checks CF_WARLOCK_SPELLSTONE. The Module always applies polarity to magic."
-
-[[known_gaps]]
-description = "Proc chance ignores the spell modifier owner's SPELLMOD_CHANCE_OF_SUCCESS. vmangos applies it after selecting the base, custom or procs-per-minute chance."
-path = "module/src/spell/proc.rs"
-symbol = "proc_chance_bp"
-evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp:489 Unit::IsTriggeredAtSpellProcEvent. freeze_profile modifies charges only and decide rolls the unmodified chance."
 
 [[known_gaps]]
 description = "Cannon Ball (4170) in Death From Below lacks the exclusion for Characters and units a Character owns or charms."
