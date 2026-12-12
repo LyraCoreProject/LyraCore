@@ -24,6 +24,7 @@ const SMSG_ATTACKSTART: u16 = 0x0143;
 const SMSG_PET_SPELLS: u16 = 0x0179;
 const SMSG_SPLINE_SET_RUN_SPEED: u16 = 0x02FE;
 const SMSG_SPLINE_SET_RUN_BACK_SPEED: u16 = 0x02FF;
+const SMSG_SPLINE_SET_SWIM_SPEED: u16 = 0x0300;
 const SMSG_SPLINE_SET_WALK_SPEED: u16 = 0x0301;
 const SMSG_ATTACKSTOP: u16 = 0x0144;
 const CREATE_OBJECT: u64 = 2;
@@ -928,6 +929,7 @@ fn a_character_is_known_to_its_peers_and_replays_its_own_auras_to_itself() {
                 CREATED,
                 Delivery::Packet(SMSG_SPLINE_SET_RUN_SPEED),
                 Delivery::Packet(SMSG_SPLINE_SET_RUN_BACK_SPEED),
+                Delivery::Packet(SMSG_SPLINE_SET_SWIM_SPEED),
             ],
         );
         let create = character.create(name);
