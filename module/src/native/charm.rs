@@ -3,14 +3,15 @@
 use lyracore_protocol::codec;
 use lyracore_protocol::messages::vanilla::{
     opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-    SMSG_CLIENT_CONTROL_UPDATE,
+    SMSG_CLIENT_CONTROL_UPDATE, SMSG_SPELL_UPDATE_CHAIN_TARGETS, SMSG_SPLINE_MOVE_SET_RUN_MODE,
+    SMSG_SPLINE_MOVE_SET_WALK_MODE,
 };
 use lyracore_protocol::messages::Guid;
 use spacetimedb::{ReducerContext, Table};
 
 use super::game_native_player;
 use crate::spell::charm::{mover_of, Charm, Mover};
-use crate::{game_world_entity, WorldEntity};
+use crate::{game_spell, game_world_entity, WorldEntity};
 
 fn is_character(guid: u64) -> bool {
     lyracore_shared::guid::high(guid) == 0
@@ -90,11 +91,50 @@ pub(super) fn ignores(
     }
 }
 
+/// SpellVisual.dbc channel kits used by build-5875 channeled charm and possession spells.
+/// vmangos Spell::SendChannelStart excludes the caster from the chain.
+fn channel_target(ctx: &ReducerContext, charm: &Charm) {
+    let Some(spell) = ctx.db.game_spell().spell_id().find(charm.spell_id) else {
+        return;
+    };
+    if spell.attributes_ex & 4 == 0 || !matches!(spell.visual_id, 137 | 177 | 1423 | 5444 | 7330) {
+        return;
+    }
+    let packet = super::bounded(ServerOpcodeMessage::SMSG_SPELL_UPDATE_CHAIN_TARGETS(
+        Box::new(SMSG_SPELL_UPDATE_CHAIN_TARGETS {
+            caster: Guid::new(charm.charmer_guid),
+            spell: charm.spell_id,
+            targets: vec![Guid::new(charm.charmed_guid)],
+        }),
+    ));
+    super::visibility::broadcast(ctx, charm.charmer_guid, packet.opcode, packet.body, false);
+}
+
+fn movement_mode(ctx: &ReducerContext, charm: &Charm) {
+    let Some(caster) = ctx.db.game_world_entity().guid().find(charm.charmer_guid) else {
+        return;
+    };
+    let guid = Guid::new(charm.charmed_guid);
+    let packet = super::bounded(
+        if caster.movement_flags & lyracore_shared::movement_flags::WALK_MODE == 0 {
+            ServerOpcodeMessage::SMSG_SPLINE_MOVE_SET_RUN_MODE(SMSG_SPLINE_MOVE_SET_RUN_MODE {
+                guid,
+            })
+        } else {
+            ServerOpcodeMessage::SMSG_SPLINE_MOVE_SET_WALK_MODE(SMSG_SPLINE_MOVE_SET_WALK_MODE {
+                guid,
+            })
+        },
+    );
+    super::visibility::broadcast(ctx, charm.charmed_guid, packet.opcode, packet.body, false);
+}
+
 /// vmangos `Unit::ModPossess` order: charm fields, far sight view, bar, mover.
 pub(crate) fn landed(ctx: &ReducerContext, charm: &Charm, unit: &WorldEntity) {
     if ctx.db.game_native_player().count() == 0 {
         return;
     }
+    channel_target(ctx, charm);
     let charmer_guid = charm.charmer_guid;
     let (opcode, body) = codec::build_charmed_values(
         unit.guid,
@@ -120,6 +160,9 @@ pub(crate) fn landed(ctx: &ReducerContext, charm: &Charm, unit: &WorldEntity) {
     if charm.moves_the_unit() {
         let steers = !crate::spell::charm::moves_on_its_own(ctx, unit);
         client_control(ctx, charmer_guid, unit.guid, steers);
+        if !unit.is_player() {
+            movement_mode(ctx, charm);
+        }
     }
     // vmangos `Player::ModPossessPet` roots a pet held in place for its controller; `ModPossess`
     // leaves that to `HandleSetActiveMoverOpcode`.
