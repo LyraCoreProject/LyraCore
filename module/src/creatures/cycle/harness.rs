@@ -219,7 +219,7 @@ struct Scenario {
     standings: RefCell<HashMap<u64, SourceStanding>>,
     taunts: RefCell<HashMap<u64, u64>>,
     pet_owners: RefCell<HashMap<u64, u64>>,
-    pet_bars: RefCell<HashMap<u64, (PetOrder, PetReact)>>,
+    pet_bars: RefCell<HashMap<u64, (PetOrder, PetReact, u64)>>,
     pet_autocasts: RefCell<HashMap<u64, ScenarioAutocast>>,
     pet_autocast_rolls: RefCell<VecDeque<u32>>,
     pet_bar_reads: RefCell<Vec<u64>>,
@@ -936,7 +936,18 @@ impl Scenario {
     }
 
     fn pet_bar(self, owner: u64, command: PetOrder, react: PetReact) -> Self {
-        self.pet_bars.borrow_mut().insert(owner, (command, react));
+        self.pet_bars
+            .borrow_mut()
+            .insert(owner, (command, react, 0));
+        self
+    }
+
+    fn pet_attack(self, owner: u64, target: u64) -> Self {
+        self.pet_bars
+            .borrow_mut()
+            .entry(owner)
+            .or_insert((PetOrder::Follow, PetReact::Defensive, 0))
+            .2 = target;
         self
     }
 
@@ -1402,6 +1413,9 @@ impl Scenario {
             .map(|f| f.victim)
             .unwrap_or(0);
         Some(PetOwner {
+            orientation: 0.0,
+            combined_radii: 1.0,
+            either_moving: false,
             guid,
             at,
             map_id,
@@ -3668,10 +3682,11 @@ impl PetSink for Scenario {
             .filter_map(|guid| {
                 let c = creatures.get(guid)?;
                 let owner_guid = *owners.get(guid)?;
-                let (command, react) = bars
-                    .get(&owner_guid)
-                    .copied()
-                    .unwrap_or((PetOrder::Follow, PetReact::Defensive));
+                let (command, react, attack_target) = bars.get(&owner_guid).copied().unwrap_or((
+                    PetOrder::Follow,
+                    PetReact::Defensive,
+                    0,
+                ));
                 scope.covers(c.instance_id).then_some(Pet {
                     guid: *guid,
                     at: self.drawn_of(*guid, c),
@@ -3682,6 +3697,7 @@ impl PetSink for Scenario {
                     suppressed: self.cc(*guid).2,
                     casting: self.pet_is_casting(*guid),
                     command,
+                    attack_target,
                     react,
                     fighting: self.fights.borrow().iter().any(|f| f.attacker == *guid),
                 })
@@ -3720,8 +3736,8 @@ impl PetSink for Scenario {
             .borrow_mut()
             .push(PetEffect::OrderCleared(owner));
         let mut bars = self.pet_bars.borrow_mut();
-        if let Some((command, _)) = bars.get_mut(&owner) {
-            *command = PetOrder::Follow;
+        if let Some((_, _, target)) = bars.get_mut(&owner) {
+            *target = 0;
         }
     }
     fn take_victim(&mut self, pet: u64, victim: u64) {
@@ -7109,7 +7125,7 @@ fn an_attack_order_wins_over_the_owners_fight_and_a_stale_one_is_dropped() {
             .creature(WOLF, p(20.0, 0.0, 10.0))
             .creature(PACK_MATE, p(-20.0, 0.0, 10.0))
             .attacking(HUNTER, WOLF)
-            .pet_bar(HUNTER, PetOrder::Attack(PACK_MATE), PetReact::Defensive)
+            .pet_attack(HUNTER, PACK_MATE)
     };
 
     let mut w = commanded();
@@ -7132,33 +7148,46 @@ fn an_attack_order_wins_over_the_owners_fight_and_a_stale_one_is_dropped() {
 }
 
 #[test]
-fn a_pet_that_drifted_out_of_the_follow_band_runs_back_and_one_inside_it_holds() {
-    for (imp_at, legs) in [(p(-20.0, 0.0, 10.0), 1), (p(-7.0, 0.0, 10.0), 0)] {
-        let mut w = warlock_and_imp(imp_at);
-        let tick = w.tick(true, catch_all());
-        run_cycle(&mut w, tick);
-
-        assert_eq!(
-            w.effects().len(),
-            legs,
-            "no follow leg inside the follow band ({imp_at:?})"
-        );
-    }
-
-    let mut w = warlock_and_imp(p(-20.0, 0.0, 10.0));
+fn a_pet_follows_to_the_owners_left_and_holds_near_a_stationary_owner() {
+    let mut w = warlock_and_imp(p(-7.0, 0.0, 10.0));
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
     let leg = w.effects()[0];
-    assert_eq!(
-        (leg.dest, leg.run),
-        (p(-4.0, 0.0, 10.0), true),
-        "the pet runs back and stops short of its owner"
-    );
-    assert_eq!(
-        leg.dur_ms,
-        (16.0 / lyracore_shared::constants::speeds::RUN * 1000.0) as u32,
-        "the follow leg spans the sense period"
-    );
+    assert!(leg.run);
+    assert!(dist_sq(leg.dest, p(0.0, 3.0, 10.0)) < 0.0001);
+
+    let owner = p(10.0, 10.0, 0.0);
+    let heading = std::f32::consts::FRAC_PI_2;
+    let near = p(10.0, 13.79, 0.0);
+    assert_eq!(follow_aim(near, owner, heading, 1.0, false), None);
+    for (at, moving) in [(near, true), (p(10.0, 13.81, 0.0), false)] {
+        let (x, y) = follow_aim(at, owner, heading, 1.0, moving).unwrap();
+        assert!((x - 7.0).abs() < 0.001 && (y - 10.0).abs() < 0.001);
+    }
+}
+
+#[test]
+fn a_pet_returns_to_stay_or_follow_as_its_fight_ends() {
+    let stay = p(-10.0, 4.0, 10.0);
+    for (command, dest) in [
+        (PetOrder::Stay(stay), stay),
+        (PetOrder::Follow, p(0.0, 3.0, 10.0)),
+    ] {
+        let mut w = warlock_and_imp(p(-15.0, 0.0, 10.0))
+            .pet_bar(HUNTER, command, PetReact::Passive)
+            .pet_attack(HUNTER, PACK_MATE)
+            .attacking(IMP, PACK_MATE)
+            .creature(PACK_MATE, p(-16.0, 0.0, 10.0))
+            .slain(PACK_MATE);
+        let tick = w.tick(true, catch_all());
+        run_cycle(&mut w, tick);
+        assert_eq!(
+            w.pet_effects(),
+            [PetEffect::OrderCleared(HUNTER), PetEffect::StoodDown(IMP)]
+        );
+        assert_eq!(w.effects().len(), 1);
+        assert!(dist_sq(w.effects()[0].dest, dest) < 0.0001);
+    }
 }
 
 #[test]
@@ -7217,7 +7246,13 @@ fn a_frozen_pet_holds_still_and_a_feared_one_is_moved_by_fear_alone() {
 
 #[test]
 fn a_pet_told_to_stay_stops_trailing_its_owner_but_still_fights() {
-    let stay = |w: Scenario| w.pet_bar(HUNTER, PetOrder::Stay, PetReact::Defensive);
+    let stay = |w: Scenario| {
+        w.pet_bar(
+            HUNTER,
+            PetOrder::Stay(p(-20.0, 0.0, 10.0)),
+            PetReact::Defensive,
+        )
+    };
 
     let mut w = stay(warlock_and_imp(p(-20.0, 0.0, 10.0)));
     let tick = w.tick(true, catch_all());
@@ -7306,7 +7341,11 @@ fn a_pet_whose_owner_changed_instance_is_snapped_across_rather_than_walked() {
 fn a_pet_told_to_stay_still_crosses_to_the_instance_its_owner_went_to() {
     let mut w = warlock_and_imp(p(-20.0, 0.0, 10.0))
         .in_instance(IMP, 7)
-        .pet_bar(HUNTER, PetOrder::Stay, PetReact::Defensive);
+        .pet_bar(
+            HUNTER,
+            PetOrder::Stay(p(-20.0, 0.0, 10.0)),
+            PetReact::Defensive,
+        );
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
@@ -7564,7 +7603,7 @@ fn a_casting_pet_takes_a_new_attack_order_at_the_next_sense_tick() {
         .creature(WOLF, p(20.0, 0.0, 10.0))
         .creature(PACK_MATE, p(-20.0, 0.0, 10.0))
         .attacking(IMP, WOLF)
-        .pet_bar(HUNTER, PetOrder::Attack(PACK_MATE), PetReact::Defensive);
+        .pet_attack(HUNTER, PACK_MATE);
     let tick = w.tick(true, catch_all());
     run_cycle(&mut w, tick);
 
