@@ -34,10 +34,11 @@ pub enum ScriptTable {
     Event,
     CreatureMovement,
     GameObject,
+    AreaTrigger,
 }
 
 impl ScriptTable {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Generic,
         Self::QuestStart,
         Self::QuestEnd,
@@ -45,6 +46,7 @@ impl ScriptTable {
         Self::Event,
         Self::CreatureMovement,
         Self::GameObject,
+        Self::AreaTrigger,
     ];
 
     pub const MAX_SCRIPT_ID: u32 = (1 << Self::ID_BITS) - 1;
@@ -61,6 +63,7 @@ impl ScriptTable {
             Self::Event => "event_scripts",
             Self::CreatureMovement => "creature_movement_scripts",
             Self::GameObject => "gameobject_scripts",
+            Self::AreaTrigger => "areatrigger_scripts",
         }
     }
 
@@ -76,7 +79,7 @@ impl ScriptTable {
     /// A Character may start this table's scripts as their source; a creature starts every other.
     #[must_use]
     pub const fn character_is_source(self) -> bool {
-        matches!(self, Self::Event | Self::GameObject)
+        matches!(self, Self::Event | Self::GameObject | Self::AreaTrigger)
     }
 }
 

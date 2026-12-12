@@ -148,6 +148,12 @@ pub struct GameAreaTrigger {
     pub box_width: f32,
     pub box_height: f32,
     pub box_yaw: f32,
+    #[default(0)]
+    pub cooldown: u32,
+    #[default(0)]
+    pub condition_id: u32,
+    #[default(0)]
+    pub script_id: u32,
 }
 
 #[table(accessor = game_tavern_area_trigger, public)]
