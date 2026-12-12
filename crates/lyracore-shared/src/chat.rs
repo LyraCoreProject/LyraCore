@@ -42,8 +42,8 @@ pub mod broadcast_chat {
         matches!(chat_type, CREATURE_ZONE_YELL | CREATURE_ZONE_EMOTE)
     }
 
-    // Text emotes use ListenRange.TextEmote, equal to ListenRange.Say.
-    pub const TEXT_EMOTE_RANGE_YD: f32 = 25.0;
+    // Reference Realm ListenRange.TextEmote.
+    pub const TEXT_EMOTE_RANGE_YD: f32 = 40.0;
 }
 
 // Build-5875 Language wire values.

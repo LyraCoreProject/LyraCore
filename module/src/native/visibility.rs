@@ -804,10 +804,11 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         let m = codec::build_sheath_values(new.guid, new.unit_bytes_2);
         out.push(values(m));
     }
-    if !is_player && (old.unit_bytes_1 != new.unit_bytes_1 || old.emote_state != new.emote_state) {
+    let creature_stance = !is_player && old.unit_bytes_1 != new.unit_bytes_1;
+    if creature_stance || old.emote_state != new.emote_state {
         let m = codec::build_creature_pose_values(
             new.guid,
-            (old.unit_bytes_1 != new.unit_bytes_1).then_some(new.unit_bytes_1),
+            creature_stance.then_some(new.unit_bytes_1),
             (old.emote_state != new.emote_state).then_some(new.emote_state),
         );
         out.push(values(m));
@@ -865,6 +866,19 @@ mod tests {
         druid.power = 700;
         druid.max_power = 900;
         druid
+    }
+
+    #[test]
+    fn a_character_starts_and_stops_dancing_in_the_public_emote_field() {
+        let standing = druid();
+        let mut dancing = druid();
+        dancing.emote_state = 10;
+        assert_eq!(sent_fields(&updates(&standing, &dancing)[0]), [(148, 10)]);
+        assert!(!dancing.rise_on_move(lyracore_shared::movement_flags::TURN_LEFT));
+        let mut moved = druid();
+        moved.emote_state = dancing.emote_state;
+        assert!(moved.rise_on_move(lyracore_shared::movement_flags::FORWARD));
+        assert_eq!(sent_fields(&updates(&dancing, &moved)[0]), [(148, 0)]);
     }
 
     #[test]

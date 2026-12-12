@@ -48,15 +48,14 @@ impl WorldEntity {
         self.mount_display_id = 0;
     }
 
-    /// vmangos `Unit::HandleInterruptsOnMovement` for a creature its possessor's client moves: a
-    /// move ends its emote state, a move or a turn stands it up. True when either changed.
+    /// A move ends a held emote. Moving or turning a possessed creature also stands it up.
     pub(crate) fn rise_on_move(&mut self, movement_flags: u32) -> bool {
         use lyracore_shared::movement_flags::{MASK_MOVING, MASK_MOVING_OR_TURN};
         let before = (self.unit_bytes_1, self.emote_state);
         if movement_flags & MASK_MOVING != 0 {
             self.emote_state = 0;
         }
-        if movement_flags & MASK_MOVING_OR_TURN != 0 {
+        if !self.is_player() && movement_flags & MASK_MOVING_OR_TURN != 0 {
             self.unit_bytes_1 &= !STAND_STATE_MASK;
         }
         before != (self.unit_bytes_1, self.emote_state)
