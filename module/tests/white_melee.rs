@@ -548,10 +548,59 @@ fn a_casters_flat_attack_power_offsets_a_negative_base() {
     assert_eq!(range(&shard), ("33".into(), "35".into()), "with +232 AP");
 }
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn shield_block_and_holy_shield_raise_block_only_with_a_usable_shield() {
+    use lyracore_package_delta::fixture_ids::FIXTURE_BLADE;
+    use lyracore_shared::spell::taxonomy::COMBAT_BLOCK;
+
+    let mut shard = Standalone::start("white-melee-block-percent");
+    let wolf = beside_a_wolf(
+        &mut shard,
+        "UPDATE game_character SET class = 1, level = 60 WHERE guid = 1",
+    );
+    shard.assert_sql(
+        "UPDATE game_world_entity SET level = 60, x = 0, y = 0, orientation = 0 WHERE guid = 1",
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 60, x = 2, y = 0 WHERE guid = {wolf}"
+    ));
+    shard.assert_call("debug_set_skill", &["1", "95", "300"]);
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET class = 4, subclass = 6, inventory_type = 14, \
+         block_value = 20, max_durability = 50 WHERE entry = {FIXTURE_BLADE}"
+    ));
+    let block = || chances(&shard, &wolf, "1")[3];
+    for (spell, percent) in [(2565, 75), (20925, 30)] {
+        combat_field_aura(&shard, spell, COMBAT_BLOCK, percent);
+        shard.assert_call("debug_force_cast", &["1", &spell.to_string()]);
+        assert_eq!(block(), 0);
+        shard.assert_call("debug_equip_offhand", &["1", &FIXTURE_BLADE.to_string()]);
+        assert_eq!(block(), 500 + percent as u32 * 100);
+        shard.assert_sql(
+            "UPDATE game_item_instance SET durability = 0 WHERE owner_guid = 1 AND slot = 16",
+        );
+        assert_eq!(block(), 0);
+        shard.assert_sql(
+            "UPDATE game_item_instance SET durability = 50 WHERE owner_guid = 1 AND slot = 16",
+        );
+        shard.assert_call("debug_shed_spell_auras", &["1", &spell.to_string()]);
+        assert_eq!(block(), 500);
+        shard.assert_call("debug_unequip_item", &["1", "16"]);
+    }
+}
+
 fn combat_field_aura(shard: &Standalone, spell_id: u32, field: u8, amount: i32) {
     use lyracore_package_delta::packed_spell_effect_id;
-    use lyracore_shared::spell::taxonomy::{A_MOD_COMBAT, T_SELF};
+    use lyracore_shared::spell::taxonomy::{
+        A_MOD_COMBAT, COMBAT_BLOCK, P_COMBAT_FIELD, P_COMBAT_PERCENT, T_SELF,
+    };
 
+    let parameter = if field == COMBAT_BLOCK {
+        P_COMBAT_PERCENT
+    } else {
+        P_COMBAT_FIELD
+    };
     // Spells that share a name are ranks of one spell, so each fixture names itself.
     let name = format!("Combat field fixture {spell_id}");
     shard.insert_row(
@@ -573,6 +622,7 @@ fn combat_field_aura(shard: &Standalone, spell_id: u32, field: u8, amount: i32) 
             ("base_points", &amount),
             ("target", &T_SELF),
             ("p_0", &field),
+            ("p_0_kind", &parameter),
         ],
     );
 }
