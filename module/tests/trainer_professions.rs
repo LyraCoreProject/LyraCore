@@ -105,29 +105,21 @@ fn profession_wrappers_teach_the_spell_at_every_skill_tier() {
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
-fn classic_wrapper_and_synthesized_profession_offers_keep_working_in_either_order() {
-    let (shard, npc) = fixture("trainer-classic-professions");
-    for (tier, spell) in [2259, 3101, 3464, 11611].into_iter().enumerate() {
-        let id = 5_090_900 + tier as u32;
-        let cap = (tier as u32 + 1) * 75;
-        wrapper(&shard, id, spell);
-        offer(&shard, id, id, 0, 75);
-        offer(&shard, id + 10, spell, 171, cap);
-        if tier % 2 == 0 {
-            shard.assert_call("gw_trainer_buy", &[&actor("1"), &npc, &id.to_string()]);
-        }
-        shard.assert_call("gw_trainer_buy", &[&actor("1"), &npc, &spell.to_string()]);
-        assert_learned(&shard, spell, 171, cap);
-        let money = shard.query_rows("SELECT money FROM game_world_entity WHERE guid = 1");
-        assert!(!shard
-            .call("gw_trainer_buy", &[&actor("1"), &npc, &id.to_string()])
-            .status
-            .success());
-        assert_eq!(
-            shard.query_rows("SELECT money FROM game_world_entity WHERE guid = 1"),
-            money
-        );
-    }
+fn a_known_taught_spell_makes_a_skill_grant_gray_even_without_the_skill() {
+    use lyracore_shared::trainer::TrainerRefusal;
+    let (shard, npc) = fixture("trainer-known-without-skill");
+    wrapper(&shard, 5_090_900, 2259);
+    offer(&shard, 5_090_900, 5_090_900, 171, 75);
+    let mut wire = open_world(&shard);
+    shard.assert_call("debug_learn_spell", &["1", "2259"]);
+    assert_eq!(listed_entry(&mut wire, &npc, 5_090_900).1, 2);
+    refused_buy(
+        &shard,
+        &npc,
+        5_090_900,
+        TrainerRefusal::AlreadyKnown.as_tag(),
+    );
+    assert!(skill_row(&shard, 171).is_empty());
 }
 
 fn money(shard: &Standalone) -> u64 {
@@ -265,6 +257,65 @@ fn a_third_primary_profession_is_refused_while_a_secondary_one_and_a_later_rank_
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_line_zero_wrapper_uses_the_taught_profession_rank_for_listing_and_purchase() {
+    use lyracore_shared::spell::taxonomy::E_SCRIPTED;
+    use lyracore_shared::trainer::TrainerRefusal;
+    let (shard, npc) = fixture("trainer-taught-profession");
+    for (id, spell, line, first, rank) in [
+        (5_091_211, 2259, 171, 2259, 1),
+        (5_091_212, 2575, 186, 2575, 1),
+        (5_091_213, 3101, 171, 2259, 2),
+        (5_091_214, 2550, 185, 2550, 1),
+    ] {
+        wrapper(&shard, id, spell);
+        offer(&shard, id, id, 0, 75);
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 1)),
+                ("spell_id", &spell),
+                ("effect_index", &1),
+                ("kind", &E_SCRIPTED),
+                ("base_points", &rank),
+                ("p_0", &line),
+                ("p_1", &118),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_chain",
+            &[
+                ("spell_id", &spell),
+                ("prev_spell", &if rank == 1 { 0 } else { first }),
+                ("first_spell", &first),
+                ("rank", &rank),
+            ],
+        );
+    }
+    let mut wire = open_world(&shard);
+    shard.assert_call("debug_learn_profession", &["1", "164", "75"]);
+    assert_eq!(listed_entry(&mut wire, &npc, 5_091_211).4, [1, 1]);
+    buy(&shard, &npc, 5_091_211);
+    assert_learned(&shard, 2259, 171, 75);
+    let mining = listed_entry(&mut wire, &npc, 5_091_212);
+    assert_eq!((mining.1, mining.4), (0, [0, 1]));
+    refused_buy(
+        &shard,
+        &npc,
+        5_091_212,
+        TrainerRefusal::PrimaryProfessionLimit.as_tag(),
+    );
+    assert!(!knows(&shard, 2575));
+    assert!(skill_row(&shard, 186).is_empty());
+    for id in [5_091_213, 5_091_214] {
+        assert_eq!(listed_entry(&mut wire, &npc, id).4, [0, 0]);
+        buy(&shard, &npc, id);
+    }
+    assert_learned(&shard, 3101, 171, 150);
+    assert_learned(&shard, 2550, 185, 75);
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
 fn a_higher_rank_is_refused_until_the_previous_rank_is_known() {
     use lyracore_shared::trainer::TrainerRefusal;
     const FIRST: u32 = 5_091_301;
@@ -362,6 +413,7 @@ const FIXTURE_FACTION: u32 = 50900;
 const NON_CAPITAL_FACTION: u32 = 5_091_602;
 const CMSG_TRAINER_LIST: u32 = 0x1b0;
 const SMSG_TRAINER_LIST: u16 = 0x1b1;
+const SMSG_GOSSIP_MESSAGE: u16 = 0x17d;
 const TRAINER_SPELL_BYTES: usize = 38;
 const TRAINER_LIST_HEADER_BYTES: usize = 16;
 
@@ -385,7 +437,7 @@ fn set_money(shard: &Standalone, money: u32) {
     shard.assert_call("debug_set_money", &["1", &money.to_string()]);
 }
 
-type Listed = (u32, u8, u32, [u32; 3]);
+type Listed = (u32, u8, u32, [u32; 3], [u32; 2]);
 
 fn open_world(shard: &Standalone) -> support::ReducerConnection {
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
@@ -395,7 +447,7 @@ fn open_world(shard: &Standalone) -> support::ReducerConnection {
     wire
 }
 
-/// The trainer's list as (spell, state, cost, required spells). The connection stays open:
+/// The trainer's list as (spell, state, cost, required spells, profession flags). The connection stays open:
 /// dropping it logs the Character out.
 fn listed(wire: &mut support::ReducerConnection, npc: &str) -> Vec<Listed> {
     let npc: u64 = npc.parse().unwrap();
@@ -421,6 +473,7 @@ fn listed(wire: &mut support::ReducerConnection, npc: &str) -> Vec<Listed> {
                 list.body[at + 4],
                 word(at + 5),
                 [word(at + 26), word(at + 30), word(at + 34)],
+                [word(at + 9), word(at + 13)],
             )
         })
         .collect()
@@ -431,6 +484,28 @@ fn listed_entry(wire: &mut support::ReducerConnection, npc: &str, spell: u32) ->
         .into_iter()
         .find(|entry| entry.0 == spell)
         .unwrap_or_else(|| panic!("the list offers spell {spell}"))
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_trainer_without_offers_sends_no_list_or_class_refusal() {
+    let (shard, npc) = fixture("trainer-empty");
+    let mut wire = open_world(&shard);
+    let guid = npc.parse::<u64>().unwrap().to_le_bytes().to_vec();
+    assert!(!listed(&mut wire, &npc).is_empty());
+    shard.assert_sql(&format!(
+        "DELETE FROM game_trainer_spell WHERE trainer_entry = {PROFESSION_TRAINER_ENTRY}"
+    ));
+    for trainer_type in [2, 0] {
+        shard.assert_sql(&format!("UPDATE game_creature_template SET trainer_type = {trainer_type}, trainer_class = 8 WHERE entry = {PROFESSION_TRAINER_ENTRY}"));
+        let reply = wire
+            .call("native_world_receive", json!([CMSG_TRAINER_LIST, guid]))
+            .unwrap();
+        assert!(!reply
+            .packets()
+            .iter()
+            .any(|packet| matches!(packet.opcode, Some(SMSG_TRAINER_LIST | SMSG_GOSSIP_MESSAGE))));
+    }
 }
 
 #[test]
@@ -605,11 +680,23 @@ fn journeyman_riding_is_bought_after_apprentice_riding_taught_its_spell() {
 
 #[test]
 #[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
-fn a_character_holding_only_the_apprentice_riding_skill_still_buys_journeyman() {
+fn riding_skill_alone_neither_marks_apprentice_known_nor_unlocks_journeyman() {
+    use lyracore_shared::trainer::TrainerRefusal;
     let (shard, npc) = riding_fixture("trainer-riding-skill-only");
+    let mut wire = open_world(&shard);
     shard.assert_call("debug_learn_riding", &["1", "75"]);
     assert!(!knows(&shard, 33388));
-
+    assert_eq!(listed_entry(&mut wire, &npc, 33389).1, 0);
+    assert_eq!(listed_entry(&mut wire, &npc, 33392).1, 1);
+    refused_buy(
+        &shard,
+        &npc,
+        33392,
+        TrainerRefusal::PreviousRankMissing.as_tag(),
+    );
+    assert_eq!(skill_row(&shard, RIDING)[0]["max_rank"], "75");
+    buy(&shard, &npc, 33389);
+    assert_eq!(listed_entry(&mut wire, &npc, 33389).1, 2);
     buy(&shard, &npc, 33392);
     assert_eq!(skill_row(&shard, RIDING)[0]["max_rank"], "150");
 }

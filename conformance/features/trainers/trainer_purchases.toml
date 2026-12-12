@@ -38,7 +38,7 @@ tests = [
     { path = "module/tests/trainer_professions.rs", function = "a_trainer_outside_the_capitals_gives_no_rank_discount", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_skill_line_offer_lists_and_enforces_its_required_spell", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "journeyman_riding_is_bought_after_apprentice_riding_taught_its_spell", rung = "durable_module" },
-    { path = "module/tests/trainer_professions.rs", function = "a_character_holding_only_the_apprentice_riding_skill_still_buys_journeyman", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "riding_skill_alone_neither_marks_apprentice_known_nor_unlocks_journeyman", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_trainer_purchase_dismounts_the_buyer", rung = "durable_module" },
 ]
 

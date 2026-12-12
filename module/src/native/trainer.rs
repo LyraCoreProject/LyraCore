@@ -9,7 +9,7 @@ use lyracore_shared::trainer::TrainerRefusal;
 use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::{Rollback, Unhandled};
-use crate::{trainer::game_trainer_spell, Refusal};
+use crate::{game_world_entity, trainer::game_trainer_spell, Refusal};
 
 /// vmangos `PlayerMenu::ClearMenus` then `SendGossipMenu`: a text with no options and no quests.
 fn text_menu(trainer: u64, text: u32) -> ServerOpcodeMessage {
@@ -28,6 +28,15 @@ pub(super) fn list(
     trainer: u64,
 ) -> Result<(), Refusal> {
     let character = super::actor(ctx, guid)?;
+    // Creature::IsTrainerOf checks the source list before class refusals or interaction interrupts.
+    let Some(npc) = ctx.db.game_world_entity().guid().find(trainer) else {
+        return Ok(());
+    };
+    let by_trainer = ctx.db.game_trainer_spell().by_trainer();
+    let mut offers = by_trainer.filter(npc.entry).peekable();
+    if offers.peek().is_none() {
+        return Ok(());
+    }
     if let Some(text) = crate::trainer::turn_away_text(ctx, &character, trainer) {
         return Ok(super::send(
             ctx,
@@ -40,11 +49,7 @@ pub(super) fn list(
     crate::spell::interrupt_on_npc_interaction(ctx, guid);
     let trainee = crate::trainer::Trainee::load(ctx, guid);
     let price_modifier = crate::trainer::trainer_price_modifier(ctx, guid, &trainer);
-    let mut spells: Vec<_> = ctx
-        .db
-        .game_trainer_spell()
-        .by_trainer()
-        .filter(trainer.entry)
+    let mut spells: Vec<_> = offers
         .map(|row| (crate::trainer::resolve_learn_target(ctx, row.spell_id), row))
         .filter(|&(taught, _)| crate::trainer::open_to_learner(ctx, &character, taught))
         .map(|(taught, row)| {
@@ -55,7 +60,7 @@ pub(super) fn list(
                 required_level: row.required_level,
                 player_level: character.level,
                 known: assessment.known,
-                learn_skill_line: row.learn_skill_line,
+                learn_skill_line: assessment.skill_line,
                 required_skill: row.required_skill,
                 required_skill_value: row.required_skill_value,
                 previous_spell: assessment.previous_spell,

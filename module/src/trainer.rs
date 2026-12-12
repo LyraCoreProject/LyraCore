@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use lyracore_shared::race_class::{mask_admits, ZeroMask};
 use lyracore_shared::trainer::{
-    is_primary_first_rank, is_primary_profession_line, offering_known, offering_state,
-    OfferingGates, OfferingState, TrainerRefusal,
+    is_primary_first_rank, is_primary_profession_line, offering_state, OfferingGates,
+    OfferingState, TrainerRefusal,
 };
 use spacetimedb::{table, ReducerContext, Table};
 
@@ -69,6 +69,8 @@ pub(crate) fn prerequisite_met(required_spell: u32, knows_required: bool) -> boo
 
 pub(crate) struct Assessment {
     pub known: bool,
+    pub skill_line: u32,
+    pub skill_cap: u32,
     pub previous_spell: u32,
     pub required_spell: u32,
     pub gates: OfferingGates,
@@ -77,7 +79,18 @@ pub(crate) struct Assessment {
 pub(crate) struct Trainee {
     guid: u64,
     learned: HashSet<u32>,
-    skills: HashMap<u32, (u32, u32)>,
+    skills: HashMap<u32, u32>,
+}
+
+/// SpellMgr::IsPrimaryProfessionSpell reads the taught spell's second effect.
+fn taught_profession(ctx: &ReducerContext, spell: u32) -> Option<(u32, i32)> {
+    let id = lyracore_package_delta::packed_spell_effect_id(spell, 1);
+    let effect = ctx.db.game_spell_effect().id().find(id)?;
+    let line = u32::try_from(effect.p0).ok()?;
+    (effect.kind == lyracore_shared::spell::taxonomy::E_SCRIPTED
+        && effect.p1 == lyracore_shared::trainer::SPELL_EFFECT_SKILL
+        && crate::skill::is_profession_line(line))
+    .then_some((line, effect.base_points))
 }
 
 impl Trainee {
@@ -96,12 +109,7 @@ impl Trainee {
                 .game_player_skill()
                 .by_character()
                 .filter(guid)
-                .map(|row| {
-                    (
-                        row.skill_line,
-                        (u32::from(row.current), u32::from(row.max_rank)),
-                    )
-                })
+                .map(|row| (row.skill_line, u32::from(row.current)))
                 .collect(),
         }
     }
@@ -112,39 +120,48 @@ impl Trainee {
         offered: &TrainerSpell,
         learn_target: u32,
     ) -> Assessment {
-        let line = offered.learn_skill_line;
-        let known = offering_known(
-            line,
-            offered.learn_skill_cap,
-            self.skills.get(&line).map(|&(_, max_rank)| max_rank),
-            self.learned.contains(&learn_target),
-        );
         let chain = ctx.db.game_spell_chain().spell_id().find(learn_target);
+        // Synthetic grants and older imports can carry only the offer's skill step.
+        let (skill_line, skill_cap, primary_first_rank) = match taught_profession(ctx, learn_target)
+        {
+            Some((line, step)) => {
+                let cap = match step {
+                    1..=4 => step as u32 * lyracore_shared::trainer::APPRENTICE_SKILL_CAP,
+                    _ => offered.learn_skill_cap,
+                };
+                (
+                    line,
+                    cap,
+                    is_primary_profession_line(line)
+                        && chain.as_ref().is_some_and(|row| row.rank == 1),
+                )
+            }
+            None => (
+                offered.learn_skill_line,
+                offered.learn_skill_cap,
+                is_primary_first_rank(offered.learn_skill_line, offered.learn_skill_cap),
+            ),
+        };
         let lacks = |spell: u32| !prerequisite_met(spell, self.learned.contains(&spell));
-        // A Character that bought an earlier riding step before it taught its spell holds only the skill.
-        let riding_step_held = line == lyracore_shared::trainer::RIDING_SKILL_LINE
-            && self.skills.get(&line).is_some_and(|&(_, max_rank)| {
-                max_rank + lyracore_shared::trainer::APPRENTICE_SKILL_CAP >= offered.learn_skill_cap
-            });
-        let previous_rank_missing = chain
-            .as_ref()
-            .is_some_and(|chain| lacks(chain.prev_spell) && !riding_step_held);
+        let previous_rank_missing = chain.as_ref().is_some_and(|chain| lacks(chain.prev_spell));
         let required_spell_missing = chain.as_ref().is_some_and(|chain| lacks(chain.req_spell));
-        let base_required_skill =
-            self.skills
-                .get(&offered.required_skill)
-                .map_or(0, |&(current, _)| {
-                    let (_, permanent) =
-                        crate::skill::skill_bonuses(ctx, self.guid, offered.required_skill);
-                    u32::try_from(i64::from(current) + i64::from(permanent)).unwrap_or(0)
-                });
+        let base_required_skill = self
+            .skills
+            .get(&offered.required_skill)
+            .map_or(0, |&current| {
+                let (_, permanent) =
+                    crate::skill::skill_bonuses(ctx, self.guid, offered.required_skill);
+                u32::try_from(i64::from(current) + i64::from(permanent)).unwrap_or(0)
+            });
         let held_primaries = self
             .skills
             .keys()
             .filter(|&&held| is_primary_profession_line(held))
             .count();
         Assessment {
-            known,
+            known: self.learned.contains(&learn_target),
+            skill_line,
+            skill_cap,
             previous_spell: chain.as_ref().map_or(0, |chain| chain.prev_spell),
             required_spell: chain.as_ref().map_or(0, |chain| chain.req_spell),
             gates: OfferingGates {
@@ -152,7 +169,7 @@ impl Trainee {
                 required_spell_missing,
                 skill_requirement_unmet: offered.required_skill != 0
                     && base_required_skill < offered.required_skill_value,
-                primary_first_rank: is_primary_first_rank(line, offered.learn_skill_cap),
+                primary_first_rank,
                 primary_slot_free: lyracore_shared::trainer::free_primary_profession_slots(
                     held_primaries,
                 ) > 0,
@@ -703,9 +720,6 @@ pub(crate) fn apply_trainer_buy(
             )
         })?;
 
-    let profession_line = offered.learn_skill_line;
-    let is_weapon_learn =
-        profession_line != 0 && crate::skill::is_combat_skill_line(profession_line);
     let learn_targets = learn_targets(ctx, spell_id);
     if !open_to_learner(ctx, &caster, learn_targets[0]) {
         return Err(refused(
@@ -713,6 +727,10 @@ pub(crate) fn apply_trainer_buy(
             "closed to the buyer's race, class or level",
         ));
     }
+    let assessment = Trainee::load(ctx, caster_guid).assess(ctx, &offered, learn_targets[0]);
+    let profession_line = assessment.skill_line;
+    let is_weapon_learn =
+        profession_line != 0 && crate::skill::is_combat_skill_line(profession_line);
     let grant = if crate::skill::is_riding_skill_line(profession_line) {
         if ctx
             .db
@@ -733,11 +751,10 @@ pub(crate) fn apply_trainer_buy(
             crate::skill::skill_cap_for_level(caster.level),
         )
     } else if profession_line != 0 {
-        BuyGrant::Profession(profession_line, offered.learn_skill_cap)
+        BuyGrant::Profession(profession_line, assessment.skill_cap)
     } else {
         BuyGrant::Spell
     };
-    let assessment = Trainee::load(ctx, caster_guid).assess(ctx, &offered, learn_targets[0]);
     let state = offering_state(
         assessment.known,
         caster.level,
@@ -861,49 +878,5 @@ mod tests {
             Err(TrainerRefusal::NotEnoughMoney)
         );
         assert_eq!(trainer_buy_check(OfferingState::Available, 10, 10), Ok(()));
-    }
-
-    #[test]
-    fn profession_already_capped_compares_stored_max_rank_against_the_offering_cap() {
-        assert!(
-            !lyracore_shared::trainer::offering_known(185, 75, None, false),
-            "never learned -> not capped"
-        );
-        assert!(
-            lyracore_shared::trainer::offering_known(185, 75, Some(75), false),
-            "Apprentice re-buy at the same cap is rejected"
-        );
-        assert!(
-            !lyracore_shared::trainer::offering_known(185, 150, Some(75), false),
-            "Apprentice-75 has NOT met the Journeyman-150 cap"
-        );
-        assert!(
-            lyracore_shared::trainer::offering_known(185, 150, Some(150), false),
-            "a 2nd Journeyman buy (150 >= 150) is rejected"
-        );
-        assert!(
-            !lyracore_shared::trainer::offering_known(185, 75, Some(74), false),
-            "one rank below the cap is not yet capped"
-        );
-    }
-
-    #[test]
-    fn a_riding_tier_is_buyable_once_and_the_next_tier_still_sells() {
-        assert!(
-            !lyracore_shared::trainer::offering_known(762, 75, None, false),
-            "an untrained rider can buy Apprentice"
-        );
-        assert!(
-            lyracore_shared::trainer::offering_known(762, 75, Some(75), false),
-            "re-buying Apprentice is refused"
-        );
-        assert!(
-            !lyracore_shared::trainer::offering_known(762, 150, Some(75), false),
-            "Apprentice-75 has not met the Journeyman-150 tier"
-        );
-        assert!(
-            lyracore_shared::trainer::offering_known(762, 150, Some(150), false),
-            "re-buying Journeyman is refused"
-        );
     }
 }
