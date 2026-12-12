@@ -1586,7 +1586,7 @@ fn a_timed_quest_that_expires_offline_reports_failure_once_on_return() {
 
     let mut returning = enter(&shard, guid);
     let replies = choose_reward(&mut returning, giver);
-    assert!(!opcodes(&replies).contains(&SMSG_QUESTGIVER_QUEST_COMPLETE));
+    assert_eq!(opcodes(&replies), [SMSG_QUESTGIVER_OFFER_REWARD]);
     assert_eq!(attempt()["deadline_micros"], "1800000001000000");
     returning
         .call("debug_advance_roll_batch", json!([40]))
