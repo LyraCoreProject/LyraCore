@@ -238,6 +238,7 @@ fn rank_edit_add_and_delete_respect_leadership_five_to_ten_bounds_and_move_membe
     ));
     assert_eq!(events[0]["kind"], "128", "ROSTER_REFRESH is 0x80");
     assert_eq!(events[0]["recipient_guid"], "0");
+    assert_eq!(events[0]["subject_guid"], GM.to_string());
 
     realm.assert_call(
         "realm_guild_op",
@@ -260,8 +261,8 @@ fn rank_edit_add_and_delete_respect_leadership_five_to_ten_bounds_and_move_membe
     );
     assert_eq!(
         event_count(&realm, &guild_id),
-        2,
-        "an unknown rank id pushes no event"
+        3,
+        "an unknown rank id still refreshes the guild"
     );
 
     guild_op_refused(
@@ -300,7 +301,8 @@ fn rank_edit_add_and_delete_respect_leadership_five_to_ten_bounds_and_move_membe
         "a deleted rank's members move to the new lowest rank"
     );
 
-    guild_op_refused(&realm, &[&actor(GM), DELETE_RANK], "guild:ranks_at_limit");
+    realm.assert_call("realm_guild_op", &[&actor(GM), DELETE_RANK]);
+    assert_eq!(rank_row(&realm, &guild_id, 4)["name"], "Initiate");
     guild_op_refused(
         &realm,
         &[&actor(LOW_RANK), &add_rank("Nope")],

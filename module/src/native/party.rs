@@ -19,6 +19,7 @@ use crate::{
 
 #[derive(SpacetimeType, Default, Clone)]
 pub struct BroadcastCooldowns {
+    // Retained for stored World Sessions. Ready checks have no cooldown.
     ready_until_micros: i64,
     ping_until_micros: i64,
     roll_until_micros: i64,
@@ -27,7 +28,6 @@ pub struct BroadcastCooldowns {
 impl BroadcastCooldowns {
     fn admit(&mut self, now: i64, action: GroupAction) -> bool {
         let until = match action {
-            GroupAction::ReadyCheckStart => &mut self.ready_until_micros,
             GroupAction::MinimapPing { .. } => &mut self.ping_until_micros,
             GroupAction::RandomRoll { .. } => &mut self.roll_until_micros,
             _ => return true,
@@ -169,7 +169,6 @@ pub(super) fn receive(
         )?);
     }
     let limited_action = match &request {
-        PartyRequest::ReadyCheck(check) if check.answer.is_none() => Some(A::ReadyCheckStart),
         PartyRequest::MinimapPing(_) => Some(A::MinimapPing {
             x_bits: 0,
             y_bits: 0,
@@ -197,13 +196,22 @@ pub(super) fn receive(
     let Some((action, reply)) = command(ctx, guid, actor.class(), request)? else {
         return Ok(());
     };
-    let limited = matches!(
+    let ignore_refusal = matches!(
         action,
         A::ReadyCheckStart | A::MinimapPing { .. } | A::RandomRoll { .. }
     );
-    let id = connection.connection_id;
+    let send_success = || -> Result<(), String> {
+        if let Some(packet) = reply.packet(PartyResult::Success) {
+            super::send(ctx, connection.connection_id, packet, false)?;
+        }
+        Ok(())
+    };
+    // Conversion sends success before the roster. A refusal rolls back both in this reducer.
+    if matches!(action, A::RaidConvert) {
+        send_success()?;
+    }
     if let Err(error) = crate::group::apply_action(ctx, Plane::Shard, guid, action) {
-        if limited && matches!(error, GroupOpError::Refused(_)) {
+        if ignore_refusal && matches!(error, GroupOpError::Refused(_)) {
             return Ok(());
         }
         return Err(reply.refused(error).into());
@@ -212,8 +220,8 @@ pub(super) fn receive(
         crate::group::answer_sessionless_invite(ctx, target)
             .map_err(|error| reply.refused(error))?;
     }
-    if let Some(packet) = reply.packet(PartyResult::Success) {
-        super::send(ctx, id, packet, false)?;
+    if !matches!(action, A::RaidConvert) {
+        send_success()?;
     }
     Ok(())
 }
@@ -430,9 +438,20 @@ pub(super) fn send_roster(
 
 #[derive(PartialEq, Eq)]
 pub(super) struct RosterState {
-    payload: String,
+    roster: RosterPayload,
     online: Vec<bool>,
     icons: String,
+}
+
+impl RosterState {
+    pub(super) fn same_members(&self, other: &Self) -> bool {
+        let members = self.roster.members.iter().map(|m| m.guid);
+        members.eq(other.roster.members.iter().map(|m| m.guid))
+    }
+
+    pub(super) fn leads(&self, guid: u64) -> bool {
+        self.roster.leader == guid
+    }
 }
 
 pub(super) fn roster_state(ctx: &ReducerContext, guid: u64) -> Option<RosterState> {
@@ -452,7 +471,7 @@ pub(super) fn roster_state(ctx: &ReducerContext, guid: u64) -> Option<RosterStat
         })
         .collect();
     Some(RosterState {
-        payload,
+        roster,
         online,
         icons: group::encode_target_icons(&crate::group::target_icons_of(ctx, member.group_id)),
     })
@@ -571,5 +590,20 @@ pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64,
         }
     } else {
         log::warn!("native group event {kind} for {guid} has an invalid payload");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn consecutive_ready_checks_are_admitted_while_rolls_are_rate_limited() {
+        let mut cooldowns = BroadcastCooldowns::default();
+        let roll = GroupAction::RandomRoll { min: 1, max: 100 };
+        assert!(cooldowns.admit(1, roll));
+        assert!(cooldowns.admit(1, GroupAction::ReadyCheckStart));
+        assert!(cooldowns.admit(1, GroupAction::ReadyCheckStart));
+        assert!(!cooldowns.admit(1, roll));
     }
 }

@@ -308,7 +308,6 @@ fn moderator_rights_gate_ownership_and_moderator_changes() {
     assert_eq!(
         handed,
         [
-            (MODE_CHANGE, 1, vec![1, 2, 3]),
             (MODE_CHANGE, 2, vec![1, 2, 3]),
             (OWNER_CHANGED, 2, vec![1, 2, 3]),
         ]

@@ -53,7 +53,7 @@ fn away_status_lives_on_the_entity_and_ends_at_login() {
 
     set_away(&shard, AFK, "");
     assert_eq!(player_flags(&shard), "2");
-    assert_eq!(auto_reply(&shard), reply(AFK, "Away from Keyboard"));
+    assert_eq!(auto_reply(&shard), reply(AFK, ""));
 
     set_away(&shard, AFK, "Brb");
     assert_eq!(player_flags(&shard), "2", "only the text changes");
@@ -61,7 +61,7 @@ fn away_status_lives_on_the_entity_and_ends_at_login() {
 
     set_away(&shard, DND, "");
     assert_eq!(player_flags(&shard), "4", "DND ends AFK");
-    assert_eq!(auto_reply(&shard), reply(DND, "Do not Disturb"));
+    assert_eq!(auto_reply(&shard), reply(DND, ""));
 
     set_away(&shard, AFK, "lunch");
     assert_eq!(player_flags(&shard), "2", "AFK ends DND");
@@ -160,8 +160,8 @@ fn realm_whisper_writes_the_vanilla_lines() {
         plan(&afk),
         [
             (WHISPER, 100, 2, text.clone(), vec![101]),
-            (WHISPER_INFORM, 101, 0, text.clone(), vec![100]),
-            (AFK, 101, 0, "Away from Keyboard".to_string(), vec![100]),
+            (WHISPER_INFORM, 101, 1, text.clone(), vec![100]),
+            (AFK, 101, 0, "".to_string(), vec![100]),
         ]
     );
     assert!(afk.iter().all(|row| row["language"] == 0), "{afk:?}");

@@ -9,7 +9,6 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["who_search"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -18,6 +17,16 @@ symbol = "WorldSession::HandleWhoOpcode"
 
 [real_client]
 status = "unverified"
+
+[[tests]]
+path = "module/src/native/who.rs"
+function = "who_matches_accented_player_and_guild_substrings_across_case"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/who.rs"
+function = "who_search_terms_use_the_same_case_rules_for_names_guilds_and_areas"
+rung = "unit"
 
 [[known_gaps]]
 description = "A who reply that lists 49 Characters shows another total than vmangos. vmangos shows the number of Characters online on the server once more than 49 are online, whatever the filters matched. LyraCore shows the number of Characters that matched the filters, on one Shard and on a split Realm alike."
@@ -54,9 +63,3 @@ description = "Who search terms match only the stored area name. vmangos selects
 path = "module/src/native/social.rs"
 symbol = "who_matches"
 evidence = "Static comparison at e5550d70a module/src/native/social.rs:476 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:180-194."
-
-[[known_gaps]]
-description = "Who folds only ASCII letters when matching player and guild names. vmangos lowercases wide strings for both the query and candidate, so accented letters can match across case."
-path = "module/src/native/who.rs"
-symbol = "name_matches"
-evidence = "Static comparison at e5550d70a module/src/native/who.rs:30 with vmangos d9173eca src/game/Handlers/MiscHandler.cpp:144-160, src/game/Handlers/MiscHandler.cpp:253-266, src/shared/Util.h:296-326."

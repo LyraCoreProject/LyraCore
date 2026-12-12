@@ -3,13 +3,12 @@ id = "stand_state"
 system = "actions"
 scope = "A Character can change its standing or sitting state."
 requests = ["0x0101"]
-replies = []
+replies = ["0x029D", "0x00A9"]
 dependencies = []
-required_rungs = ["tier1", "conformance_audit", "real_client"]
+required_rungs = ["unit", "durable_module", "tier1", "conformance_audit", "real_client"]
 scenarios = ["stand_state"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -19,20 +18,22 @@ symbol = "WorldSession::HandleStandStateChangeOpcode"
 [real_client]
 status = "unverified"
 
-[[known_gaps]]
-description = "The stand state handler omits the UNIT_FLAG_PREVENT_ANIM check that makes vmangos ignore a request."
-path = "module/src/world.rs"
-symbol = "apply_set_stand_state"
-evidence = "CMSG_STANDSTATECHANGE in module/src/native/world.rs:707 and module/src/world.rs:1126 (LyraCore 867dc2487). vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456."
+[[tests]]
+path = "importer/src/spell.rs"
+function = "aura_interrupt_keeps_the_flags_the_module_acts_on"
+rung = "unit"
 
-[[known_gaps]]
-description = "The stand state handler omits the channel and Aura interruptions that vmangos applies for AURA_INTERRUPT_ANIM_CANCELS."
-path = "module/src/world.rs"
-symbol = "apply_set_stand_state"
-evidence = "CMSG_STANDSTATECHANGE in module/src/native/world.rs:707 and module/src/world.rs:1126 (LyraCore 867dc2487). vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456."
+[[tests]]
+path = "module/tests/stand_state.rs"
+function = "a_player_sits_and_stands_but_cannot_pick_a_server_state"
+rung = "durable_module"
 
-[[known_gaps]]
-description = "Standing up from a seated position leaves Auras with AURA_INTERRUPT_STANDING_CANCELS active. vmangos removes them when the new posture counts as standing."
-path = "module/src/world.rs"
-symbol = "apply_set_stand_state"
-evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:437-456 HandleStandStateChangeOpcode calls Objects/Unit.cpp:9301-9316 Unit::SetStandState, which checks the distinct standing flag in Spells/SpellDefines.h:595. LyraCore e5550d70a module/src/world.rs:1126-1140 changes only the packed state and updates the entity."
+[[tests]]
+path = "module/tests/stand_state.rs"
+function = "damage_stands_a_seated_player"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/stand_state.rs"
+function = "an_allowed_request_interrupts_animation_but_only_standing_ends_a_seated_aura"
+rung = "durable_module"

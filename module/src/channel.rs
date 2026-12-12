@@ -206,20 +206,15 @@ fn join(
         return Err(ChannelRefusal::WrongPassword);
     }
     let takes_ownership = channel.builtin_id == 0 && channel.owner_guid == 0;
-    let others = if channel.announcements || takes_ownership {
-        members_in_join_order(ctx, channel.channel_id)
-    } else {
-        Vec::new()
-    };
     if channel.announcements {
         notify(
             ctx,
             &channel,
             Notice::about(notice::JOINED, joiner),
-            guids(&others),
+            guids(&members_in_join_order(ctx, channel.channel_id)),
         );
     }
-    ctx.db.game_chat_channel_member().insert(ChatChannelMember {
+    let member = ctx.db.game_chat_channel_member().insert(ChatChannelMember {
         id: 0,
         channel_id: channel.channel_id,
         character_guid: joiner,
@@ -238,8 +233,7 @@ fn join(
         vec![joiner],
     );
     if takes_ownership {
-        let exclaim = !others.is_empty();
-        hand_ownership(ctx, channel, joiner, exclaim);
+        hand_ownership(ctx, channel, member, Ownership::Join);
     }
     Ok(())
 }
@@ -257,8 +251,7 @@ fn leave(
         Notice::about(notice::YOU_LEFT, 0),
         vec![leaver],
     );
-    let announced = channel.announcements;
-    depart(ctx, channel, member, announced);
+    depart(ctx, channel, member, Departure::Leave);
     Ok(())
 }
 
@@ -294,15 +287,17 @@ fn set_owner(
     actor: u64,
     request: &ChannelRequest,
 ) -> Result<(), ChannelRefusal> {
-    let (channel, _) = membership(ctx, team, &request.channel_name, actor)?;
+    let (channel, mut owner) = membership(ctx, team, &request.channel_name, actor)?;
     if actor != channel.owner_guid {
         return Err(ChannelRefusal::NotOwner);
     }
-    if member_of(ctx, channel.channel_id, request.target_guid).is_none() {
-        return Err(ChannelRefusal::PlayerNotFound);
+    let target = member_of(ctx, channel.channel_id, request.target_guid)
+        .ok_or(ChannelRefusal::PlayerNotFound)?;
+    if owner.character_guid != target.character_guid {
+        owner.member_flags &= !member_flag::OWNER;
+        ctx.db.game_chat_channel_member().id().update(owner);
     }
-    let exclaim = members_in_join_order(ctx, channel.channel_id).len() > 1;
-    hand_ownership(ctx, channel, request.target_guid, exclaim);
+    hand_ownership(ctx, channel, target, Ownership::Assignment);
     Ok(())
 }
 
@@ -381,7 +376,7 @@ fn kick_or_ban(
         },
         guids(&members_in_join_order(ctx, channel.channel_id)),
     );
-    depart(ctx, channel, target_member, false);
+    depart(ctx, channel, target_member, Departure::Removal);
     Ok(())
 }
 
@@ -527,18 +522,23 @@ pub(crate) fn leave_all(ctx: &ReducerContext, character_guid: u64) {
             .channel_id()
             .find(member.channel_id)
         {
-            let announced = channel.announcements;
-            depart(ctx, channel, member, announced);
+            depart(ctx, channel, member, Departure::Leave);
         }
     }
+}
+
+enum Departure {
+    Leave,
+    Removal,
 }
 
 fn depart(
     ctx: &ReducerContext,
     channel: ChatChannel,
     member: ChatChannelMember,
-    notify_left: bool,
+    departure: Departure,
 ) {
+    let notify_left = matches!(departure, Departure::Leave) && channel.announcements;
     ctx.db.game_chat_channel_member().id().delete(member.id);
     let empty = ctx
         .db
@@ -565,48 +565,76 @@ fn depart(
         );
     }
     if hands_over {
-        let successor = successor(&rest);
-        hand_ownership(ctx, channel, successor, rest.len() > 1);
+        match departure {
+            Departure::Leave => {
+                if let Some(next) = successor(rest) {
+                    hand_ownership(ctx, channel, next, Ownership::Succession);
+                }
+            }
+            Departure::Removal => {
+                // A self-kick or self-ban leaves no acting moderator to take ownership.
+                let next = rest.into_iter().min_by_key(|member| {
+                    (member.member_flags & member_flag::MODERATOR == 0, member.id)
+                });
+                if let Some(next) = next {
+                    hand_ownership(ctx, channel, next, Ownership::Removal);
+                }
+            }
+        }
     }
 }
 
-pub(crate) fn successor(members: &[ChatChannelMember]) -> u64 {
+fn successor(members: Vec<ChatChannelMember>) -> Option<ChatChannelMember> {
     members
-        .iter()
-        .find(|member| member.member_flags & member_flag::MODERATOR != 0)
-        .or(members.first())
-        .map_or(0, |member| member.character_guid)
+        .into_iter()
+        .min_by_key(|member| member.character_guid)
 }
 
-pub(crate) fn hand_ownership(
+enum Ownership {
+    Join,
+    Assignment,
+    Succession,
+    Removal,
+}
+
+fn hand_ownership(
     ctx: &ReducerContext,
     mut channel: ChatChannel,
-    new_owner: u64,
-    exclaim: bool,
+    mut member: ChatChannelMember,
+    reason: Ownership,
 ) {
-    let previous = channel.owner_guid;
-    if previous != 0 && previous != new_owner {
-        change_member_flags(ctx, &channel, previous, |flags| flags & !member_flag::OWNER);
-    }
+    let new_owner = member.character_guid;
     channel.owner_guid = new_owner;
     let channel = ctx.db.game_chat_channel().channel_id().update(channel);
-    change_member_flags(ctx, &channel, new_owner, |flags| flags | member_flag::OWNER);
-    // vmangos Channel::Join makes the owner moderator without a notice.
-    if let Some(mut member) = member_of(ctx, channel.channel_id, new_owner) {
-        member.member_flags |= member_flag::MODERATOR;
-        ctx.db.game_chat_channel_member().id().update(member);
+    let recipients = guids(&members_in_join_order(ctx, channel.channel_id));
+    // Assignment promotes before the notice. The first join promotes silently afterwards.
+    let mut old_flags = member.member_flags & !member_flag::OWNER;
+    if matches!(reason, Ownership::Assignment) {
+        old_flags |= member_flag::MODERATOR;
     }
-    if exclaim {
+    let new_flags = old_flags | member_flag::OWNER;
+    member.member_flags = new_flags;
+    if matches!(reason, Ownership::Join | Ownership::Removal) {
+        member.member_flags |= member_flag::MODERATOR;
+    }
+    ctx.db.game_chat_channel_member().id().update(member);
+    notify(
+        ctx,
+        &channel,
+        Notice::mode(new_owner, old_flags, new_flags),
+        recipients.clone(),
+    );
+    if recipients.len() > 1 || matches!(reason, Ownership::Assignment | Ownership::Succession) {
         notify(
             ctx,
             &channel,
             Notice::about(notice::OWNER_CHANGED, new_owner),
-            guids(&members_in_join_order(ctx, channel.channel_id)),
+            recipients,
         );
     }
 }
 
-pub(crate) fn change_member_flags(
+fn change_member_flags(
     ctx: &ReducerContext,
     channel: &ChatChannel,
     character_guid: u64,
@@ -630,13 +658,7 @@ pub(crate) fn change_member_flags(
     notify(
         ctx,
         channel,
-        Notice {
-            notice: notice::MODE_CHANGE,
-            subject_guid: character_guid,
-            old_flags,
-            new_flags,
-            ..Notice::default()
-        },
+        Notice::mode(character_guid, old_flags, new_flags),
         recipients,
     );
 }
@@ -767,6 +789,16 @@ pub(crate) struct Notice {
 }
 
 impl Notice {
+    fn mode(subject_guid: u64, old_flags: u8, new_flags: u8) -> Self {
+        Self {
+            notice: notice::MODE_CHANGE,
+            subject_guid,
+            old_flags,
+            new_flags,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn about(notice: u8, subject_guid: u64) -> Self {
         Self {
             notice,
@@ -824,14 +856,12 @@ mod tests {
     }
 
     #[test]
-    fn the_earliest_moderator_succeeds_before_an_earlier_joiner() {
-        let members = [member(3, 30, 0), member(5, 50, 0x02), member(7, 70, 0x02)];
-        assert_eq!(successor(&members), 50);
-    }
-
-    #[test]
-    fn without_a_moderator_the_earliest_joiner_succeeds() {
-        let members = [member(3, 30, 0x08), member(5, 50, 0)];
-        assert_eq!(successor(&members), 30);
+    fn the_lowest_guid_succeeds_regardless_of_join_order_or_moderator_status() {
+        let members = vec![
+            member(3, 70, 0),
+            member(5, 50, member_flag::MODERATOR),
+            member(7, 30, 0),
+        ];
+        assert_eq!(successor(members).unwrap().character_guid, 30);
     }
 }

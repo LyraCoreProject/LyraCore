@@ -9,9 +9,13 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["auction_house"]
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/auction_offered_item.rs", function = "a_bid_on_a_missing_auction_returns_item_not_found_with_id_zero", rung = "durable_module" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "a_soulbound_quest_bonded_item_cannot_be_listed", rung = "durable_module" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "a_zero_item_guid_answers_the_bare_code_and_a_missing_item_the_inventory_pair", rung = "durable_module" },
     { path = "module/tests/conformance/auction_offered_item.rs", function = "a_conjured_item_cannot_be_listed", rung = "durable_module" },
+    { path = "crates/lyracore-shared/src/auction.rs", function = "bid_increment_counts_whole_silver_with_a_one_copper_floor", rung = "unit" },
+    { path = "module/src/auction/tests.rs", function = "bid_decision_enforces_the_vanilla_price_ladder_and_revision", rung = "unit" },
+    { path = "crates/lyracore-protocol/src/codec/auction.rs", function = "auction_row_maps_every_wire_field_and_clamps_derived_values", rung = "unit" },
 ]
 
 [vmangos]
@@ -57,12 +61,6 @@ description = "A bid on the seller's own Auction returns the requested Auction I
 path = "module/src/native/auction.rs"
 symbol = "bid_refusal"
 evidence = "auction_house bid_own, opcode 603 auction = 0. Source comparison at 867dc2487 against vmangos d9173eca AuctionHouseHandler.cpp 459."
-
-[[known_gaps]]
-description = "At a current bid of 199 copper LyraCore requires 10 more copper. vmangos requires 5."
-path = "crates/lyracore-shared/src/auction.rs"
-symbol = "bid_increment"
-evidence = "Source comparison at 867dc2487, bid_increment rounds up after division by 20. vmangos d9173eca AuctionHouseMgr.cpp 851 divides by 100 before multiplying by 5. auction_house bid uses 100, where both give 5."
 
 [[known_gaps]]
 description = "A bid above the bidder's balance returns a not-enough-money error. vmangos silently ignores an otherwise valid bid above the balance."
@@ -135,12 +133,6 @@ description = "With a standing bid, an affordable positive bid below the startin
 path = "module/src/auction.rs"
 symbol = "decide_bid"
 evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 845-852 compare against highest_bid before rejecting a low minimum. AuctionHouseHandler.cpp 474-489 WorldSession::HandleAuctionPlaceBid checks startbid before the standing bid."
-
-[[known_gaps]]
-description = "A funded bid for a missing nonzero Auction ID returns that ID with ItemNotFound. vmangos returns zero with the same error."
-path = "module/src/native/auction.rs"
-symbol = "bid_refusal"
-evidence = "Static comparison at e5550d70a against vmangos d9173eca. auction.rs decide_bid returns ItemNotFound for an absent listing and bid_refusal passes id to command. AuctionHouseHandler.cpp 449-454 WorldSession::HandleAuctionPlaceBid passes nullptr and SendAuctionCommandResult at 70-75 writes zero."
 
 [[known_gaps]]
 description = "Another player on a different IP address can see a fresh Listing immediately in local Auction searches. vmangos hides the row until an Auction update more than five minutes after posting."

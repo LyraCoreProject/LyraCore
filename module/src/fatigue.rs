@@ -1,6 +1,6 @@
 use spacetimedb::{table, ReducerContext, Table, Timestamp};
 
-use crate::breath::{advance_mirror_timer, MirrorTimerAdvance};
+use crate::breath::{advance_mirror_timer, mirror_timer_damage, MirrorTimerAdvance};
 use crate::combat::EnvironmentalHit;
 use crate::{game_world_entity, world::WorldEntity};
 use lyracore_shared::constants::player_flags;
@@ -20,10 +20,6 @@ fn advance_fatigue(
         in_deep_water,
         elapsed_micros,
     )
-}
-
-fn exhaustion_damage(max_health: u32, level: u32, roll: u32) -> u32 {
-    (max_health / 5).saturating_add(roll % level.max(1))
 }
 
 #[table(accessor = game_fatigue_state)]
@@ -105,8 +101,8 @@ pub(crate) fn tick_fatigue(ctx: &ReducerContext) {
             now.to_micros_since_unix_epoch() - state.last_evaluated.to_micros_since_unix_epoch();
         let advanced = advance_fatigue(state.remaining_micros, draining, elapsed);
         state.remaining_micros = advanced.remaining_micros;
-        state.last_evaluated = now;
-        let ended = advanced.expired_ticks > 0 && exhaust(ctx, entity, advanced.expired_ticks);
+        state.last_evaluated = advanced.evaluated_at(now);
+        let ended = advanced.pulse && exhaust(ctx, entity);
         if ended || (!state.in_deep_water && state.remaining_micros == FULL_FATIGUE_MICROS) {
             states.entity_guid().delete(guid);
             crate::breath_relay::fatigue_stop(ctx, guid);
@@ -117,7 +113,7 @@ pub(crate) fn tick_fatigue(ctx: &ReducerContext) {
 }
 
 // Returns true when exhaustion ends the timer: a death, or a ghost returned to a graveyard.
-fn exhaust(ctx: &ReducerContext, entity: WorldEntity, ticks: u32) -> bool {
+fn exhaust(ctx: &ReducerContext, entity: WorldEntity) -> bool {
     let guid = entity.guid;
     if entity.dead {
         let at = crate::world::position(ctx, &entity);
@@ -129,19 +125,17 @@ fn exhaust(ctx: &ReducerContext, entity: WorldEntity, ticks: u32) -> bool {
         }
         return true;
     }
-    for _ in 0..ticks {
-        let nominal = exhaustion_damage(entity.max_health, entity.level, ctx.random::<u32>());
-        match crate::combat::deal_environmental_damage(ctx, guid, nominal) {
-            EnvironmentalHit::Hurt(lost) => {
-                crate::breath_relay::exhaustion_damage(ctx, guid, lost);
-                crate::combat::wear_for_environmental_damage(ctx, guid, 1);
-            }
-            EnvironmentalHit::Killed(health) => {
-                crate::breath_relay::exhaustion_damage(ctx, guid, health);
-                return true;
-            }
-            EnvironmentalHit::Unhurt => {}
+    let nominal = mirror_timer_damage(entity.max_health, entity.level, ctx.random::<u32>());
+    match crate::combat::deal_environmental_damage(ctx, guid, nominal) {
+        EnvironmentalHit::Hurt(lost) => {
+            crate::breath_relay::exhaustion_damage(ctx, guid, lost);
+            crate::combat::wear_for_environmental_damage(ctx, guid, 1);
         }
+        EnvironmentalHit::Killed(health) => {
+            crate::breath_relay::exhaustion_damage(ctx, guid, health);
+            return true;
+        }
+        EnvironmentalHit::Unhurt => {}
     }
     false
 }
@@ -151,21 +145,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fatigue_drains_for_a_minute_then_exhausts_each_second() {
-        assert_eq!(
-            advance_fatigue(FULL_FATIGUE_MICROS, true, 59_000_000),
-            MirrorTimerAdvance {
-                remaining_micros: 1_000_000,
-                expired_ticks: 0
-            }
-        );
-        assert_eq!(
-            advance_fatigue(1_000_000, true, 3_000_000),
-            MirrorTimerAdvance {
-                remaining_micros: 0,
-                expired_ticks: 3
-            }
-        );
+    fn fatigue_pulses_after_a_minute_and_repeats_every_two_seconds() {
+        let before = advance_fatigue(FULL_FATIGUE_MICROS, true, 59_000_000);
+        assert_eq!(before.remaining_micros, 1_000_000);
+        assert!(!before.pulse);
+        assert!(advance_fatigue(before.remaining_micros, true, 1_000_000).pulse);
+        assert!(!advance_fatigue(0, true, 1_000_000).pulse);
+        assert!(advance_fatigue(0, true, 2_000_000).pulse);
     }
 
     #[test]
@@ -182,9 +168,9 @@ mod tests {
 
     #[test]
     fn exhaustion_damage_is_a_fifth_of_health_plus_a_level_roll() {
-        assert_eq!(exhaustion_damage(1000, 60, 0), 200);
-        assert_eq!(exhaustion_damage(1000, 60, 59), 259);
-        assert_eq!(exhaustion_damage(1000, 60, 60), 200);
-        assert_eq!(exhaustion_damage(1000, 1, 7), 200);
+        assert_eq!(mirror_timer_damage(1000, 60, 0), 200);
+        assert_eq!(mirror_timer_damage(1000, 60, 59), 259);
+        assert_eq!(mirror_timer_damage(1000, 60, 60), 200);
+        assert_eq!(mirror_timer_damage(1000, 1, 7), 200);
     }
 }

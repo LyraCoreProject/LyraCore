@@ -100,10 +100,13 @@ fn item_name_response_is_the_entry_then_a_terminated_name() {
 }
 
 #[test]
-fn read_item_failure_carries_the_guid_and_a_closing_reason() {
+fn read_item_failure_repeats_the_guid_after_the_reason() {
     let (opcode, body) = build_read_item_failed_raw(0x4000_0000_0000_0009);
     assert_eq!(opcode, 0x00AF);
-    assert_eq!(body, [0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x02]);
+    assert_eq!(
+        body,
+        [9, 0, 0, 0, 0, 0, 0, 0x40, 0, 9, 0, 0, 0, 0, 0, 0, 0x40]
+    );
 }
 
 #[test]
@@ -1036,9 +1039,12 @@ fn a_page_text_response_is_the_page_id_the_c_string_text_and_the_next_page() {
 }
 
 #[test]
-fn a_read_item_ok_is_the_item_guid() {
+fn a_read_item_ok_repeats_the_item_guid() {
     assert_eq!(
         build_read_item_ok_raw(0x4000_0000_0000_0007),
-        (0x00AE, vec![7, 0, 0, 0, 0, 0, 0, 0x40])
+        (
+            0x00AE,
+            vec![7, 0, 0, 0, 0, 0, 0, 0x40, 7, 0, 0, 0, 0, 0, 0, 0x40]
+        )
     );
 }

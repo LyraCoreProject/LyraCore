@@ -1,7 +1,7 @@
 schema_version = 1
 id = "duel_response"
 system = "combat"
-scope = "Two Characters can accept or cancel a duel challenge."
+scope = "Only the challenged Character can start or restart the countdown before combat. Either participant can cancel their current Duel regardless of the GUID in the reply. Cancelling during combat forfeits the Duel."
 requests = ["0x016C", "0x016D"]
 replies = []
 dependencies = []
@@ -37,6 +37,11 @@ description = "Ending a Duel that never started writes PLAYER_DUEL_TEAM 0. vmang
 path = "module/src/native/duel.rs"
 symbol = "participant"
 evidence = "Scenario duel_response, step decline. vmangos d9173eca src/game/Objects/Player.cpp:6815."
+
+[[tests]]
+path = "module/src/duel.rs"
+function = "only_the_challenged_character_can_start_or_restart_the_countdown"
+rung = "unit"
 
 [[tests]]
 path = "module/src/duel.rs"
@@ -103,18 +108,6 @@ symbol = "outside_duel_boundary_at"
 evidence = "LyraCore 867dc2487 duel.rs:32,490-500 compares both transitions with DUEL_BOUNDARY_YARDS. vmangos d9173eca Player.cpp:6672-6715 selects the distance from the previous out-of-bounds state."
 
 [[known_gaps]]
-description = "LyraCore ignores accept and cancel requests whose GUID differs from the Duel flag. vmangos acts on the sender's current Duel without reading the packet GUID."
-path = "module/src/duel.rs"
-symbol = "accept_allowed"
-evidence = "LyraCore 867dc2487 duel.rs:434-453,732-745 checks the flag for both requests. vmangos d9173eca DuelHandler.cpp:30-71 ignores both packet bodies."
-
-[[known_gaps]]
-description = "A second acceptance by the challenged Character during the countdown is ignored. vmangos restarts the countdown and sends both duelists another three-second timer."
-path = "module/src/duel.rs"
-symbol = "accept_duel"
-evidence = "LyraCore 867dc2487 duel.rs:434-453 requires REQUESTED and changes it to COUNTDOWN. vmangos d9173eca DuelHandler.cpp:30-47 checks startTime and resets startTimer. Player.cpp:17248-17263 sets startTime only when the countdown ends."
-
-[[known_gaps]]
 description = "The Duel flag's GUID high word and the high word of PLAYER_DUEL_ARBITER are 0xF1102000 in the duel fixture. vmangos sends 0xF1100054 for flag entry 21680."
 path = "module/src/duel.rs"
 symbol = "duel_flag_guid"
@@ -155,9 +148,3 @@ description = "Spectators near the Duel flag receive SMSG_DUEL_WINNER even when 
 path = "module/src/native/duel.rs"
 symbol = "event"
 evidence = "LyraCore 9b976670f native/duel.rs:37-54 selects cells around the flag via aoi.rs:326-338. vmangos d9173eca src/game/Objects/Player.cpp:6744-6750 broadcasts from the loser and Objects/Object.cpp:2246-2252,2300-2309 checks the sender’s visibility."
-
-[[known_gaps]]
-description = "A countdown accepted partway through a second must run a full three seconds before the Duel can start. vmangos can start it up to nearly a second earlier, so a cancellation in that interval can count as a forfeit."
-path = "module/src/duel.rs"
-symbol = "accept_duel"
-evidence = "vmangos d9173eca src/game/Handlers/DuelHandler.cpp:30 WorldSession::HandleDuelAcceptedOpcode stores time(nullptr). Objects/Player.cpp:17248 Player::UpdateDuelFlag compares whole seconds against startTimer + 3. The Module adds 3000000 microseconds to the precise acceptance time and tick_duels checks that deadline."

@@ -83,18 +83,6 @@ symbol = "receive"
 evidence = "gm_tickets step create; vmangos d9173eca src/game/Handlers/GMTicketHandler.cpp:88 HandleGMTicketCreateOpcode (Opcodes.cpp:608)"
 
 [[known_gaps]]
-description = "Ticket ages include fractional seconds. A read half a second after creation within the same clock second reports nonzero ages for the new ticket and queue change, while vmangos reports zero for both."
-path = "module/src/native/ticket.rs"
-symbol = "ticket_packet"
-evidence = "vmangos d9173eca src/game/GMTicketMgr.cpp:33,138-145 GetAge and GmTicket::FillPacket, src/game/GMTicketMgr.h SetMessage and UpdateLastChange. The Module divides elapsed microseconds by MICROS_PER_DAY."
-
-[[known_gaps]]
-description = "When a GM answers an online player, the immediate ticket reply reports a queue-change age of zero. vmangos reports the time since the preceding queue change, then resets the clock."
-path = "module/src/native/ticket.rs"
-symbol = "complete_gm_ticket"
-evidence = "vmangos d9173eca src/game/Commands/TicketCommands.cpp:188–199 sends the response before UpdateLastChange. GmTicket::FillPacket in src/game/GMTicketMgr.cpp:145 reads GetLastChange. The Module calls record_change before ticket_packet."
-
-[[known_gaps]]
 description = "The answered-ticket notification and the refusal to edit a completed ticket always use English, even for sessions with a translated message."
 path = "module/src/native/ticket.rs"
 symbol = "update_text"

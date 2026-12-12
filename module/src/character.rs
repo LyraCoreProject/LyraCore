@@ -407,20 +407,21 @@ pub(crate) fn apply_delete_character(
     crate::native::directory::changed(ctx, account_id, character_guid, false);
     Ok(())
 }
-pub(crate) fn set_home(ctx: &ReducerContext, guid: u64) {
-    let Some(e) = ctx.db.game_world_entity().guid().find(guid) else {
-        return;
-    };
-    let chars = ctx.db.game_character();
-    if let Some(mut c) = chars.guid().find(guid) {
-        let at = crate::world::position(ctx, &e);
-        c.home_map = e.map_id;
-        c.home_x = at.x;
-        c.home_y = at.y;
-        c.home_z = at.z;
-        c.home_zone = c.zone_id;
-        chars.guid().update(c);
+
+pub(crate) fn set_home(ctx: &ReducerContext, guid: u64) -> Result<Character, String> {
+    let entity = crate::helpers::live_entity(ctx, guid)?;
+    if crate::instance::is_instanceable(ctx, entity.map_id) {
+        return Err("cannot bind a home on an instanceable map".into());
     }
+    let chars = ctx.db.game_character();
+    let mut character = chars.guid().find(guid).ok_or("Character is unavailable")?;
+    let at = crate::world::position(ctx, &entity);
+    character.home_map = entity.map_id;
+    character.home_x = at.x;
+    character.home_y = at.y;
+    character.home_z = at.z;
+    character.home_zone = character.zone_id;
+    Ok(chars.guid().update(character))
 }
 
 /// Returns a Character to its home, in world or offline.
@@ -771,8 +772,10 @@ fn accrue_played_on_persist(now_micros: i64, session_start_micros: u64, pool: u3
     if session_start_micros == 0 {
         return pool;
     }
-    let elapsed_secs = (now_micros as u64).saturating_sub(session_start_micros) / 1_000_000;
-    pool.saturating_add(elapsed_secs as u32)
+    // Player::Update subtracts whole wall-clock readings, so a short session can cross a tick.
+    let now_secs = now_micros.max(0) as u64 / 1_000_000;
+    let elapsed_secs = now_secs.saturating_sub(session_start_micros / 1_000_000);
+    pool.saturating_add(u32::try_from(elapsed_secs).unwrap_or(u32::MAX))
 }
 
 #[expect(
@@ -952,6 +955,15 @@ mod tests {
             persisted_gm_playtest(false, RUN_SPEED_BP_1X, false),
             (false, RUN_SPEED_BP_1X)
         );
+    }
+
+    #[test]
+    fn played_time_counts_crossed_second_boundaries() {
+        assert_eq!(accrue_played_on_persist(2_000_000, 1_999_999, 42), 43);
+        assert_eq!(accrue_played_on_persist(1_999_999, 1_000_001, 42), 42);
+        assert_eq!(accrue_played_on_persist(1_999_999, 2_000_000, 42), 42);
+        assert_eq!(accrue_played_on_persist(-1, 2_000_000, 42), 42);
+        assert_eq!(accrue_played_on_persist(i64::MAX, 1, 42), u32::MAX);
     }
 
     #[test]
