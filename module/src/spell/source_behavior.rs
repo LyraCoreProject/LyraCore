@@ -171,7 +171,7 @@ pub(super) fn wyvern_sting_removed(ctx: &ReducerContext, aura: &Aura) {
         aura.target_guid,
         0,
     ) {
-        log::info!(
+        spacetimedb::log::info!(
             "Wyvern Sting: failed to cast {damage} on {}: {err}",
             aura.target_guid
         );
