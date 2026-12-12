@@ -949,6 +949,19 @@ impl Source {
                 _ => {}
             }
         }
+        // The creature cannot be the object. Swapping the final pair still animates
+        // the same spawn because command 89 accepts either side.
+        if c.kind == 89 && c.target == 14 && c.flags & 5 == 0 {
+            let [spawn, unused] = c.target_params;
+            if unused != 0 || !self.world.gameobject_spawns.contains(&spawn) {
+                return Err(format!("target:14:spawn:{spawn}"));
+            }
+            return Ok(format!(
+                "{}:{}",
+                c.custom_animation()?,
+                crate::world_import::go_guid(spawn)
+            ));
+        }
         if c.flags & 3 != 0 {
             return Err(format!("command:{}:source-target-swap", c.kind));
         }
@@ -1192,10 +1205,23 @@ impl Source {
                 Ok(format!("{instruction}:{target}"))
             }
             60 if actor => c.start_waypoints(),
+            76 if actor => self.summon_object(c),
             84 if c.target <= 1 => self.set_gossip_menu(a),
             88 if c.target <= 1 => c.command_state(),
             _ => Err(unsupported()),
         }
+    }
+
+    fn summon_object(&self, c: &Command) -> std::result::Result<String, String> {
+        let [entry, seconds, _, _] = c.longs;
+        if entry == 0 || !self.world.gameobject_templates.contains(&entry) {
+            return Err(format!("command:76:gameobject-template:{entry}"));
+        }
+        if !c.position.iter().all(|v| v.is_finite()) {
+            return Err("command:76:position".into());
+        }
+        let [x, y, z, o] = c.position;
+        Ok(format!("summon-object:{entry}:{seconds}:{x}:{y}:{z}:{o}"))
     }
 
     fn set_gossip_menu(&self, menu: u32) -> std::result::Result<String, String> {
@@ -1326,6 +1352,14 @@ impl Command {
             1 => Ok("command-state:follow".into()),
             _ => Err("command:88:parameters".into()),
         }
+    }
+
+    fn custom_animation(&self) -> std::result::Result<String, String> {
+        let id = self.longs[0];
+        if id > 3 {
+            return Err(format!("command:89:animation:{id}"));
+        }
+        Ok(format!("custom-anim:{id}"))
     }
 
     fn target(&self) -> std::result::Result<&'static str, String> {

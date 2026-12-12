@@ -31,6 +31,7 @@ pub(super) fn view(
     );
     Ok(codec::GameObjectView {
         guid: object.guid,
+        creator_guid: crate::gameobject::script::creator(ctx, object.guid),
         template_entry: object.template_entry,
         flags,
         x: object.x,
@@ -127,13 +128,13 @@ pub(crate) fn changed(ctx: &ReducerContext, old: &GameObject, object: &GameObjec
     }
 }
 
-pub(crate) fn custom_anim(ctx: &ReducerContext, guid: u64) {
+pub(crate) fn custom_anim(ctx: &ReducerContext, guid: u64, animation_id: u32) {
     animation(
         ctx,
         guid,
         ServerOpcodeMessage::SMSG_GAMEOBJECT_CUSTOM_ANIM(Box::new(SMSG_GAMEOBJECT_CUSTOM_ANIM {
             guid: Guid::new(guid),
-            animation_id: 0,
+            animation_id,
         })),
     );
 }

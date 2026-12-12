@@ -8,6 +8,7 @@ use wow_world_messages::vanilla::{
 #[derive(Clone, Debug, Default)]
 pub struct GameObjectView {
     pub guid: u64,
+    pub creator_guid: u64,
     pub template_entry: u32,
     pub x: f32,
     pub y: f32,
@@ -64,6 +65,7 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
     let mut fields = UpdateMaskValues::new();
     fields
         .set_u32(idx::OBJECT_ENTRY, go.template_entry)
+        .set_u64(idx::GAMEOBJECT_CREATED_BY, go.creator_guid)
         .set_f32(idx::OBJECT_SCALE_X, object_scale_x(go.size))
         .set_u32(idx::GAMEOBJECT_FLAGS, object_flags(go))
         .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
@@ -365,6 +367,7 @@ mod tests {
     fn gameobject_create_object_carries_descriptor_fields_and_serializes() {
         let go = GameObjectView {
             guid: lyracore_shared::guid::compose(lyracore_shared::guid::GAMEOBJECT, 1),
+            creator_guid: 0xf130_0000_0000_0017,
             template_entry: 50100,
             x: -8949.0,
             y: -139.0,
@@ -386,6 +389,11 @@ mod tests {
         assert_eq!(create.guid, go.guid);
         assert_eq!(create.object_type, Some(5), "TYPEID_GAMEOBJECT");
         assert_eq!(create.field(idx::OBJECT_ENTRY), Some(50100));
+        assert_eq!(create.field(idx::GAMEOBJECT_CREATED_BY), Some(0x17));
+        assert_eq!(
+            create.field(idx::GAMEOBJECT_CREATED_BY + 1),
+            Some(0xf130_0000)
+        );
         assert_eq!(create.field(idx::GAMEOBJECT_DISPLAYID), Some(259));
         assert_eq!(create.field(idx::GAMEOBJECT_STATE), Some(1));
         assert_eq!(create.field(idx::GAMEOBJECT_TYPE_ID), Some(3));
@@ -482,6 +490,7 @@ mod tests {
     fn gameobject_rotation_values_passes_through_a_stored_nonzero_quaternion() {
         let go = GameObjectView {
             guid: 5,
+            creator_guid: 0,
             template_entry: 446,
             x: -9450.0,
             y: -90.0,
@@ -508,6 +517,7 @@ mod tests {
     fn gameobject_rotation_values_derives_yaw_only_from_orientation_when_quaternion_is_all_zero() {
         let go = GameObjectView {
             guid: 5,
+            creator_guid: 0,
             template_entry: 446,
             x: -9450.0,
             y: -90.0,

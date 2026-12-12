@@ -1035,6 +1035,7 @@ pub(crate) fn create_instance(
                 && g.instance_id == 0
                 && g.guid & crate::gameobject::POOL_TAG == 0
                 && g.guid & GO_COPY_BAND == 0
+                && !crate::gameobject::script::is_summon(g.guid)
                 && (crate::gameobject::summoned_only_spawn(ctx, g.guid)
                     || molten_core::is_rune_object(map_id, g.template_entry)
                     || ctx

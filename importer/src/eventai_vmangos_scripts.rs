@@ -664,6 +664,8 @@ impl Compiling<'_> {
                 .into())
             }
             73 => Ok("combat-stop".into()),
+            76 => source.summon_object(c),
+            89 => c.custom_animation(),
             60 => c.start_waypoints(),
             84 => source.set_gossip_menu(a),
             88 => Ok(format!("creature-control:{}", c.command_state()?)),
@@ -682,7 +684,7 @@ impl Compiling<'_> {
         }?;
         match c.kind {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
-            9 | 11 | 16 | 31 | 54 | 61..=66 | 69 => {}
+            9 | 11 | 16 | 31 | 54 | 61..=66 | 69 | 76 | 89 => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
             5 | 8 | 10 | 35 | 70 | 73 | 83 if self.actor.kind().is_unit() => {}
             5 | 8 | 10 | 35 | 70 | 73 | 83 => return Err(self.refused("source-kind")),
@@ -881,6 +883,42 @@ mod tests {
                 [format!("selected>source,{direct}")]
             );
         }
+    }
+
+    #[test]
+    fn both_compilers_keep_object_seconds_coordinates_and_animation_targets() {
+        let source = placed();
+        let event =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+        let mut summon = step(76, [180, 300, 0, 0]);
+        summon.position = [0.0, -7.5, 0.0, 1.25];
+        let wire = "summon-object:180:300:0:-7.5:0:1.25";
+        assert_eq!(event(&summon).unwrap(), wire);
+        assert_eq!(
+            compiled(&source, std::slice::from_ref(&summon)).unwrap(),
+            [format!("source>optional-selected,{wire}")]
+        );
+        summon.longs[0] = 181;
+        assert!(event(&summon).is_err());
+        assert!(compiled(&source, &[summon]).is_err());
+
+        let guid = crate::world_import::go_guid(700);
+        for flags in [0, SWAP_FINAL] {
+            let anim = aimed(89, [2, 0, 0, 0], (14, [700, 0]), flags);
+            assert_eq!(event(&anim).unwrap(), format!("custom-anim:2:{guid}"));
+            let pair = if flags == 0 {
+                format!("source>gameobject-guid:{guid}")
+            } else {
+                format!("gameobject-guid:{guid}>source")
+            };
+            assert_eq!(
+                compiled(&source, &[anim]).unwrap(),
+                [format!("{pair},custom-anim:2")]
+            );
+        }
+        let invalid = aimed(89, [4, 0, 0, 0], (14, [700, 0]), 0);
+        assert!(event(&invalid).is_err());
+        assert!(compiled(&source, &[invalid]).is_err());
     }
 
     #[test]

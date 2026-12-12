@@ -185,6 +185,16 @@ pub(crate) trait EventAiWorld {
         notification: super::NotifyEncounterInstruction,
     ) -> bool;
     fn eventai_set_variable(&mut self, variable: crate::saved_variable::SavedVariable);
+    fn eventai_summon_object(
+        &mut self,
+        source: u64,
+        summon: crate::gameobject::script::ObjectSummon,
+    ) -> bool;
+    fn eventai_custom_animation(
+        &mut self,
+        source: u64,
+        anim: crate::gameobject::script::SpawnAnimation,
+    ) -> bool;
     fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand);
     fn eventai_start_relay(
         &mut self,
@@ -778,6 +788,12 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
             world.eventai_set_variable(*variable);
             ActionResult::Applied
         }
+        CreatureInstruction::SummonObject(summon) => {
+            action_outcome(world.eventai_summon_object(context.creature_guid, *summon))
+        }
+        CreatureInstruction::CustomAnimation(anim) => {
+            action_outcome(world.eventai_custom_animation(context.creature_guid, *anim))
+        }
         CreatureInstruction::MapEvent(event) => {
             let Some(target) = script_target(event.target) else {
                 return ActionResult::Refused;
@@ -1125,6 +1141,8 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetVariable(_)
         | CreatureInstruction::SetSpellList(_)
         | CreatureInstruction::SetAutoAttack(_)
+        | CreatureInstruction::SummonObject(_)
+        | CreatureInstruction::CustomAnimation(_)
         | CreatureInstruction::CombatStop(_)
         | CreatureInstruction::ZoneCombat
         | CreatureInstruction::ZoneCombatRefresh
@@ -2138,6 +2156,21 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_set_variable(&mut self, variable: crate::saved_variable::SavedVariable) {
         variable.save(self.ctx);
+    }
+    fn eventai_summon_object(
+        &mut self,
+        source: u64,
+        summon: crate::gameobject::script::ObjectSummon,
+    ) -> bool {
+        summon.place(self.ctx, source).is_ok()
+    }
+
+    fn eventai_custom_animation(
+        &mut self,
+        source: u64,
+        anim: crate::gameobject::script::SpawnAnimation,
+    ) -> bool {
+        anim.execute(self.ctx, source)
     }
 
     fn eventai_map_event(&mut self, source: u64, target: u64, command: super::MapEventCommand) {

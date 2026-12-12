@@ -3067,9 +3067,10 @@ fn script_world(
             .filter(|placement| of_type(placement, &[GO_DOOR]))
             .map(|placement| placement.db_guid)
             .collect(),
+        // Command 76 can create a template with no permanent placement.
         gameobject_templates: gameobjects
-            .used_go
-            .iter()
+            .go_meta
+            .keys()
             .filter_map(|entry| u32::try_from(*entry).ok())
             .collect(),
     })

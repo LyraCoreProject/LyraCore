@@ -448,6 +448,8 @@ pub enum RelayInstruction {
     SetVariable(crate::saved_variable::SavedVariable),
     AssistUnit,
     AddThreat,
+    SummonObject(crate::gameobject::script::ObjectSummon),
+    CustomAnimation(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -704,6 +706,21 @@ fn validate_definition_dependencies(
     for definition in definitions {
         for step in &definition.steps {
             match &step.instruction {
+                RelayInstruction::SummonObject(summon)
+                    if ctx
+                        .db
+                        .game_gameobject_template()
+                        .entry()
+                        .find(summon.entry)
+                        .is_none() =>
+                {
+                    return Err(missing_dependency(
+                        definition,
+                        step,
+                        "gameobject_template",
+                        summon.entry,
+                    ));
+                }
                 RelayInstruction::SetSpellList(choices) => {
                     crate::creatures::spell_list::validate_choices(ctx, choices)?;
                 }
@@ -1244,6 +1261,12 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         )),
         ["map-event", fields @ ..] => Ok(RelayInstruction::MapEvent(
             super::loader::parse_map_event(fields)?,
+        )),
+        ["summon-object", fields @ ..] => Ok(RelayInstruction::SummonObject(
+            crate::gameobject::script::ObjectSummon::parse(fields)?,
+        )),
+        ["custom-anim", id] => Ok(RelayInstruction::CustomAnimation(
+            crate::gameobject::script::animation_id(id)?,
         )),
         ["play-sound", id, flags] => Ok(RelayInstruction::PlaySound(super::ScriptSound {
             sound_id: parse_u32(id)?,
@@ -1988,6 +2011,10 @@ fn apply_leaf_for_pair(
             variable.save(ctx);
             Ok(())
         }
+        RelayInstruction::SummonObject(summon) => summon.place(ctx, guid),
+        RelayInstruction::CustomAnimation(id) => {
+            crate::gameobject::script::animate(ctx, guid, target_guid, *id)
+        }
         RelayInstruction::MapEvent(event) => {
             event.execute(ctx, guid, target_guid);
             Ok(())
@@ -2717,6 +2744,7 @@ fn resolve_subject(
         }
         RelaySubject::CreatureGuid(guid) => live_unit_in_run(ctx, run, guid).map(|_| vec![guid]),
         RelaySubject::GameObjectGuid(guid) => {
+            let guid = crate::gameobject::spawn_in(ctx, guid, run.instance_id);
             live_gameobject_in_run(ctx, run, guid).map(|_| vec![guid])
         }
         RelaySubject::NearestPlayer(radius) => {
@@ -3221,6 +3249,21 @@ mod tests {
             );
         }
         assert!(parse_instruction("interrupt-casts:-1").is_err());
+    }
+
+    #[test]
+    fn relay_decodes_object_summons_and_bounds_custom_animations() {
+        let RelayInstruction::SummonObject(summon) =
+            parse_instruction("summon-object:141980:300:0:-2:0:0").unwrap()
+        else {
+            panic!("expected object summon")
+        };
+        assert_eq!((summon.entry, summon.seconds), (141980, 300));
+        assert_eq!(
+            parse_instruction("custom-anim:0").unwrap(),
+            RelayInstruction::CustomAnimation(0)
+        );
+        assert!(parse_instruction("custom-anim:4").is_err());
     }
 
     #[test]

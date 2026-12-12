@@ -1,3 +1,5 @@
+pub(crate) mod script;
+
 use std::collections::HashSet;
 
 use lyracore_shared::constants::{go_activation, go_type};
@@ -257,6 +259,7 @@ impl GameObject {
 
     pub(crate) fn delete(ctx: &ReducerContext, guid: impl std::borrow::Borrow<u64>) -> bool {
         let guid = *guid.borrow();
+        script::forget(ctx, guid);
         let removed = ctx.db.game_gameobject().guid().delete(guid);
         crate::go_collider::remove(ctx, guid);
         crate::aoi::remove_subject(ctx, crate::aoi::GAME_OBJECT, guid);
@@ -1466,6 +1469,10 @@ fn reveal_for_events(ctx: &ReducerContext, mut object: GameObject) {
 
 /// Hides the object with no respawn time: until its Game Events show it or a script summons it.
 fn hide(ctx: &ReducerContext, mut object: GameObject) {
+    if script::is_summon(object.guid) {
+        let _ = despawn_from_relay(ctx, object.guid);
+        return;
+    }
     crate::loot::reap_corpse_loot_family(ctx, object.guid);
     close_loot_windows(ctx, object.guid);
     // Hiding cancels the activation timer. A later event or summon must not
@@ -1533,7 +1540,7 @@ pub(crate) fn summoned_only_spawn(ctx: &ReducerContext, spawn_guid: u64) -> bool
 }
 
 fn summoned_only(ctx: &ReducerContext, object: &GameObject) -> bool {
-    summoned_only_spawn(ctx, spawn_guid_of(ctx, object))
+    script::is_summon(object.guid) || summoned_only_spawn(ctx, spawn_guid_of(ctx, object))
 }
 
 /// Whether world spawn `guid` waits hidden: its Game Events hide it, or only a summon shows it.
@@ -2039,7 +2046,7 @@ fn use_resolved_gameobject(
             }
             crate::quest::on_gameobject_cast(ctx, caster_guid, go.template_entry, 0);
             if tmpl.data1 & go_activation::CUSTOM_ANIM != 0 {
-                crate::native::object::custom_anim(ctx, go.guid);
+                crate::native::object::custom_anim(ctx, go.guid, 0);
             }
             let lifetime = if summoned_only(ctx, &go) {
                 go.respawn_at_micros

@@ -7,6 +7,7 @@ impl WorldEntity {
         let guid = *guid.borrow();
         // Before the row goes, so an interrupted ritual cast is addressed at its caster.
         crate::summoning_ritual::character_left(ctx, guid);
+        crate::gameobject::script::remove_owned(ctx, guid);
         let removed = ctx.db.game_world_entity().guid().delete(guid);
         crate::pass::forget_unit(guid);
         crate::items::equip::clear(ctx, guid);

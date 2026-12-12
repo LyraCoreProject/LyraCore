@@ -1,4 +1,5 @@
-use crate::CreatureAiDefinition;
+use crate::gameobject::script::{animation_id, ObjectSummon, SpawnAnimation};
+use crate::{game_gameobject, game_gameobject_template, CreatureAiDefinition};
 use std::collections::HashSet;
 
 use spacetimedb::{reducer, ReducerContext, Table};
@@ -170,6 +171,27 @@ fn validate_definition_dependencies(
                     CreatureInstruction::SetSpellList(choices) => {
                         crate::creatures::spell_list::validate_choices(ctx, choices)?;
                         continue;
+                    }
+                    CreatureInstruction::SummonObject(summon)
+                        if ctx
+                            .db
+                            .game_gameobject_template()
+                            .entry()
+                            .find(summon.entry)
+                            .is_none() =>
+                    {
+                        return Err(format!(
+                            "EventAI rule {rule_id} needs gameobject template {}",
+                            summon.entry
+                        ));
+                    }
+                    CreatureInstruction::CustomAnimation(anim)
+                        if ctx.db.game_gameobject().guid().find(anim.spawn).is_none() =>
+                    {
+                        return Err(format!(
+                            "EventAI rule {rule_id} needs gameobject {}",
+                            anim.spawn
+                        ));
                     }
                     CreatureInstruction::MapEvent(event) => {
                         for id in event.command.callbacks()? {
@@ -819,6 +841,13 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 target: parse_target(target)?,
             }))
         }
+        ["summon-object", fields @ ..] => Ok(CreatureInstruction::SummonObject(
+            ObjectSummon::parse(fields)?,
+        )),
+        ["custom-anim", id, spawn] => Ok(CreatureInstruction::CustomAnimation(SpawnAnimation {
+            id: animation_id(id)?,
+            spawn: parse_u64(spawn)?,
+        })),
         ["play-sound", id, flags, target] => Ok(CreatureInstruction::PlaySound(
             super::PlaySoundInstruction {
                 sound: super::ScriptSound {
