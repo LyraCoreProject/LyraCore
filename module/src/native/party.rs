@@ -68,6 +68,9 @@ impl CommandReply {
     pub(super) fn refused(&self, error: GroupOpError) -> Rollback {
         use GroupRefusal as R;
         let result = match &error {
+            GroupOpError::Refused(R::ActionSuppressed) => {
+                return Rollback::silent(error.to_string())
+            }
             GroupOpError::Refused(R::AlreadyInGroup) => PartyResult::AlreadyInGroup,
             GroupOpError::Refused(R::GroupFull) => PartyResult::GroupFull,
             GroupOpError::Refused(R::NotLeader) => PartyResult::NotLeader,
@@ -84,7 +87,6 @@ impl CommandReply {
                 | R::KickSelf
                 | R::InvalidLootRules
                 | R::IntentAlreadyClaimed
-                | R::ActionSuppressed
                 | R::NotRaid
                 | R::TargetIsSelf
                 | R::InvalidSubgroup
@@ -596,6 +598,22 @@ pub(super) fn group_event(ctx: &ReducerContext, guid: u64, kind: u8, other: u64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blocked_solo_inviter_gets_no_packet_but_a_competing_inviter_gets_a_refusal() {
+        let reply = CommandReply::Invite("Guest".into());
+        assert!(matches!(
+            reply.refused(GroupRefusal::ActionSuppressed.into()),
+            Rollback::Refusal { replies, .. } if replies.is_empty()
+        ));
+        let expected =
+            lyracore_protocol::world::encode(&reply.packet(PartyResult::AlreadyInGroup).unwrap())
+                .unwrap();
+        assert!(matches!(
+            reply.refused(GroupRefusal::AlreadyInGroup.into()),
+            Rollback::Refusal { replies, .. } if replies == [expected]
+        ));
+    }
 
     #[test]
     fn consecutive_ready_checks_are_admitted_while_rolls_are_rate_limited() {

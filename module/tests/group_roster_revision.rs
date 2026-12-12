@@ -185,3 +185,78 @@ fn a_cross_faction_acceptance_through_the_package_path_is_refused() {
         .query_rows("SELECT * FROM game_group_roster_revision")
         .is_empty());
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_solo_invitation_reserves_both_players_until_answered() {
+    let realm = start("group-solo-invitation");
+    let [leader, guest, other] = [509_7140, 509_7141, 509_7142];
+    for guid in [leader, guest, other] {
+        stage(&realm, guid, HUMAN);
+    }
+    realm.assert_call("gw_group_invite", &[&session(leader), &guest.to_string()]);
+    let pending = || realm.query_rows("SELECT * FROM game_group_invite");
+    let original = pending();
+    assert_eq!(original.len(), 1);
+    for player in [leader, guest] {
+        support::refused(
+            &realm,
+            "gw_group_invite",
+            &[&session(other), &player.to_string()],
+            "group:already_in_group",
+        );
+        support::refused(
+            &realm,
+            "gw_group_invite",
+            &[&session(player), &other.to_string()],
+            "group:action_suppressed",
+        );
+    }
+    assert_eq!(pending(), original);
+    realm.assert_call("gw_group_decline", &[&session(guest)]);
+    package_invite_and_accept(&realm, leader, other);
+    assert_eq!(group_of(&realm, leader), group_of(&realm, other));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn outstanding_invites_follow_the_party_when_leadership_changes() {
+    let realm = start("group-invitation-leader");
+    let [leader, successor, member, first, second] =
+        [509_7150, 509_7151, 509_7152, 509_7153, 509_7154];
+    let party = party_of_three(&realm, leader, [successor, member]);
+    for guest in [first, second] {
+        stage(&realm, guest, HUMAN);
+        realm.assert_call("gw_group_invite", &[&session(leader), &guest.to_string()]);
+    }
+    realm_group_op(&realm, realm_op::SET_LEADER, leader, successor);
+    let revision = roster_revision(&realm, party);
+    support::refused(
+        &realm,
+        "gw_group_uninvite",
+        &[&session(leader), &first.to_string()],
+        "group:not_leader",
+    );
+    realm.assert_call(
+        "gw_group_uninvite",
+        &[&session(successor), &first.to_string()],
+    );
+    support::refused(
+        &realm,
+        "gw_accept_group_invite",
+        &[&session(first)],
+        "group:no_pending_invite",
+    );
+    realm.assert_call("gw_group_decline", &[&session(second)]);
+    let declines = realm.query_rows(&format!(
+        "SELECT recipient_guid, other_guid FROM game_group_event WHERE kind = {}",
+        event_kind::DECLINE
+    ));
+    assert_eq!(declines.len(), 1);
+    assert_eq!(declines[0]["recipient_guid"], successor.to_string());
+    assert_eq!(declines[0]["other_guid"], second.to_string());
+    assert!(realm
+        .query_rows("SELECT * FROM game_group_invite")
+        .is_empty());
+    assert_eq!(roster_revision(&realm, party), revision);
+}

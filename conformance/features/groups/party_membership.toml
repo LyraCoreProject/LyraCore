@@ -9,6 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["party_membership"]
 prerequisites = []
 tests = [
+    { path = "module/src/native/party.rs", function = "a_blocked_solo_inviter_gets_no_packet_but_a_competing_inviter_gets_a_refusal", rung = "unit" },
+    { path = "module/tests/group_roster_revision.rs", function = "outstanding_invites_follow_the_party_when_leadership_changes", rung = "durable_module" },
+    { path = "module/tests/group_roster_revision.rs", function = "a_solo_invitation_reserves_both_players_until_answered", rung = "durable_module" },
     { path = "module/tests/group_uninvite.rs", function = "disband_cancels_only_invitations_to_that_party", rung = "durable_module" },
 ]
 
@@ -64,34 +67,10 @@ symbol = "members_of"
 evidence = "party_membership steps third_accepts and third_rejoins, packet 125, members.0 and members.1 (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Group/Group.cpp:1344 Group::SendUpdate."
 
 [[known_gaps]]
-description = "A second inviter can replace a pending party invitation. vmangos returns ERR_ALREADY_IN_GROUP_S to the second inviter and keeps the original invitation."
-path = "module/src/group.rs"
-symbol = "invite_core_on"
-evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:97-102 WorldSession::HandleGroupInviteOpcode."
-
-[[known_gaps]]
 description = "A same-faction player can invite a Character who ignores them. vmangos returns ERR_IGNORING_YOU_S and sends no party invitation."
 path = "module/src/group.rs"
 symbol = "invite_core_on"
 evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:83-88 WorldSession::HandleGroupInviteOpcode."
-
-[[known_gaps]]
-description = "Before anyone accepts, a solo inviter can send invitations to several players. vmangos rejects the second attempt silently because the inviter already holds the leader invitation."
-path = "module/src/group.rs"
-symbol = "invite_core_on"
-evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:120-138 WorldSession::HandleGroupInviteOpcode and Group/Group.cpp:259-288 Group::AddInvite and Group::AddLeaderInvite."
-
-[[known_gaps]]
-description = "A party leader cannot cancel an outstanding invitation by name or GUID because the Module requires membership. vmangos removes the invitation from an established group in either case."
-path = "module/src/group.rs"
-symbol = "uninvite_on"
-evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:235-251,271-295 WorldSession::HandleGroupUninviteGuidOpcode and WorldSession::HandleGroupUninviteOpcode."
-
-[[known_gaps]]
-description = "When a raid assistant invites someone or the party changes leaders before a decline, the Module tells the original inviter. vmangos sends the decline to the current leader if online."
-path = "module/src/group.rs"
-symbol = "decline_invite_on"
-evidence = "vmangos d9173eca src/game/Handlers/GroupHandler.cpp:198-216 WorldSession::HandleGroupDeclineOpcode."
 
 [[known_gaps]]
 description = "If the last slot fills before acceptance, the Module silently leaves the invitation pending and the invitee can try again when a slot opens. vmangos consumes the invitation and replies ERR_GROUP_FULL."
