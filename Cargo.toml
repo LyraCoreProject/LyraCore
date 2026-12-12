@@ -26,7 +26,7 @@ publish = false
 too_many_lines = "warn"
 
 [workspace.dependencies]
-wire-client = { git = "https://github.com/LyraCoreProject/wire-harness", rev = "050b28547d8f70590630baa047302d8331efe938" }
+wire-client = { git = "https://github.com/LyraCoreProject/wire-harness", rev = "6aca9e34627e75204307dfd1b081d59e27f9b897" }
 lyracore-conformance = { path = "conformance" }
 lyracore-http = { path = "crates/lyracore-http" }
 lyracore-shared = { path = "crates/lyracore-shared" }
