@@ -939,6 +939,12 @@ fn push_spell_header_row(
         cast_flags |= CAST_FLAG_LEVEL_SKILL;
     }
     cast_flags |= roll_cast_flags(s);
+    // Spell::ShouldRemoveStealthAuras checks the icon even on spells with another name.
+    cast_flags |= match s.icon_id {
+        103 | 250 | 252 => lyracore_shared::spell::taxonomy::CAST_FLAG_STEALTH_SAFE,
+        249 => lyracore_shared::spell::taxonomy::CAST_FLAG_SAP_ICON,
+        _ => 0,
+    };
     if s.icon_id == 153 || s.effect.contains(&EFFECT_INSTAKILL) {
         cast_flags |= lyracore_shared::spell::taxonomy::CAST_FLAG_PET_COMBAT_BUFF;
     }
@@ -2964,10 +2970,7 @@ pub(crate) mod tests {
             ),
             (30, 3, 30, 30_000, 0)
         );
-        assert_ne!(
-            header.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_STEALTH_SAFE,
-            0
-        );
+        assert_ne!(header.attributes_ex & 0x20, 0);
     }
 
     #[test]
@@ -3573,6 +3576,31 @@ pub(crate) mod tests {
             assert_eq!(
                 rows.headers[0].cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0,
                 expected
+            );
+        }
+    }
+
+    #[test]
+    fn stealth_exceptions_follow_the_icon_even_when_the_name_disagrees() {
+        use lyracore_shared::spell::taxonomy::{CAST_FLAG_SAP_ICON, CAST_FLAG_STEALTH_SAFE};
+        for (name, icon, expected) in [
+            ("Sap", 249, CAST_FLAG_SAP_ICON),
+            ("Stun Forever", 249, CAST_FLAG_SAP_ICON),
+            ("Sap", 0, 0),
+            ("Distract", 1478, 0),
+            ("Pick Pocket", 227, 0),
+            ("Shadowmeld", 103, CAST_FLAG_STEALTH_SAFE),
+            ("Phasing Stealth", 250, CAST_FLAG_STEALTH_SAFE),
+            ("Vanish", 252, CAST_FLAG_STEALTH_SAFE),
+        ] {
+            let mut dbc = fixture_tables();
+            dbc.spells[0].name = name.into();
+            dbc.spells[0].icon_id = icon;
+            let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+            assert_eq!(
+                rows.headers[0].cast_flags & (CAST_FLAG_SAP_ICON | CAST_FLAG_STEALTH_SAFE),
+                expected,
+                "{name} ({icon})"
             );
         }
     }
