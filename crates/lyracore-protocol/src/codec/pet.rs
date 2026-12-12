@@ -32,16 +32,7 @@ pub struct PetNameView {
 
 /// Loyalty uses UNIT_FIELD_BYTES_1 byte 1; happiness uses the hidden POWER5 pair.
 pub fn build_hunter_pet_values(pet: &HunterPetProtocolView) -> (u16, Vec<u8>) {
-    let mut fields = UpdateMaskValues::new();
-    fields
-        .set_u32(idx::UNIT_LEVEL, pet.level)
-        .set_u32(idx::UNIT_POWER1 + 4, pet.happiness)
-        .set_u32(idx::UNIT_MAXPOWER1 + 4, MAX_HUNTER_PET_HAPPINESS)
-        .set_u32(idx::UNIT_BYTES_1, u32::from(pet.loyalty_level) << 8)
-        .set_u32(idx::UNIT_PETEXPERIENCE, pet.pet_xp)
-        .set_u32(idx::UNIT_PETNEXTLEVELEXP, pet.next_level_xp);
-    set_pet_identity(&mut fields, pet);
-    build_values_update_raw(pet.live_pet_guid, &fields)
+    build_values_update_raw(pet.live_pet_guid, &mask(&owner_fields(pet), None))
 }
 
 pub fn build_hunter_pet_identity_values(pet: &HunterPetProtocolView) -> (u16, Vec<u8>) {
@@ -54,7 +45,40 @@ pub fn build_pet_name_timestamp(guid: u64, timestamp: u32) -> (u16, Vec<u8>) {
     build_values_update_raw(guid, &fields)
 }
 
-fn set_pet_identity(fields: &mut UpdateMaskValues, pet: &HunterPetProtocolView) {
+/// The VALUES update of what changed since `before` in the same live pet, as vmangos sends only
+/// the fields it changed: the owner's fields, or what every other viewer sees. `None` when no
+/// field changed.
+pub fn build_hunter_pet_changed_values(
+    before: &HunterPetProtocolView,
+    pet: &HunterPetProtocolView,
+    owner: bool,
+) -> Option<(u16, Vec<u8>)> {
+    let fields = if owner { owner_fields } else { identity_fields };
+    let changed = mask(&fields(pet), Some(&fields(before)));
+    (!changed.is_empty()).then(|| build_values_update_raw(pet.live_pet_guid, &changed))
+}
+
+/// Each field present in `fields` and, given `before`, holding another value there.
+fn mask(fields: &[(u16, u32)], before: Option<&[(u16, u32)]>) -> UpdateMaskValues {
+    let mut mask = UpdateMaskValues::new();
+    for &(index, value) in fields {
+        if before.is_none_or(|before| !before.contains(&(index, value))) {
+            mask.set_u32(index, value);
+        }
+    }
+    mask
+}
+
+fn owner_fields(pet: &HunterPetProtocolView) -> Vec<(u16, u32)> {
+    let mut fields = vec![
+        (idx::UNIT_LEVEL, pet.level),
+        (idx::UNIT_POWER1 + 4, pet.happiness),
+        (idx::UNIT_MAXPOWER1 + 4, MAX_HUNTER_PET_HAPPINESS),
+        (idx::UNIT_BYTES_1, u32::from(pet.loyalty_level) << 8),
+        (idx::UNIT_PETEXPERIENCE, pet.pet_xp),
+        (idx::UNIT_PETNEXTLEVELEXP, pet.next_level_xp),
+    ];
+    fields.extend(identity_fields(pet));
     fields
 }
 

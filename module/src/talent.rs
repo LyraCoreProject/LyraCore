@@ -546,22 +546,11 @@ fn reset_price(
     ResetOutcome::Paid(cost)
 }
 
-/// What a talent reset at a trainer did: vmangos `Player::ResetTalents`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TalentReset {
-    /// The talents went, and the Character paid for the reset.
-    Reset,
-    /// The Character spent no talent point, so nothing changed and nothing was charged.
-    NothingSpent,
-    /// The Character cannot pay this many copper, so nothing changed.
-    NotEnoughMoney(u32),
-}
-
-impl TalentReset {
+impl ResetOutcome {
     /// The reducer result of a reset that is not a client request.
     pub(crate) fn into_result(self) -> Result<(), String> {
         match self {
-            Self::Reset => Ok(()),
+            Self::Paid(_) => Ok(()),
             Self::NothingSpent => Err("no talent points spent".to_string()),
             Self::NotEnoughMoney(cost) => Err(format!("not enough money (need {cost})")),
         }

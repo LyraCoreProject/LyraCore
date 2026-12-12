@@ -143,19 +143,10 @@ fn finding(findings: &mut Findings, code: &'static str, key: impl ToString) {
     findings.entry(code).or_default().insert(key.to_string());
 }
 
-fn broadcast(dump: &impl TableRows) -> Result<Broadcast> {
+fn broadcast(dump: &impl TableRows, findings: &mut Findings) -> Result<Broadcast> {
     let mut output = BTreeMap::new();
     for row in dump.rows("broadcast_text")?.iter() {
         let id = row.number::<u64>("entry")?;
-        let text = |column| -> Result<String> {
-            Ok(row.optional_text(column)?.unwrap_or_default().to_string())
-        };
-        let emote = |index| -> Result<(u32, u32)> {
-            Ok((
-                row.number::<u32>(&format!("emote_delay{index}"))?,
-                row.number::<u32>(&format!("emote_id{index}"))?,
-            ))
-        };
         output.insert(
             id,
             (
@@ -176,6 +167,21 @@ fn broadcast(dump: &impl TableRows) -> Result<Broadcast> {
                 ],
             ),
         );
+        for column in [
+            "chat_type",
+            "sound_id",
+            "language_id",
+            "emote_id1",
+            "emote_id2",
+            "emote_id3",
+            "emote_delay1",
+            "emote_delay2",
+            "emote_delay3",
+        ] {
+            if row.number::<u32>(column)? != 0 {
+                finding(findings, "gossip.broadcast-metadata", id);
+            }
+        }
     }
     Ok(output)
 }
@@ -427,7 +433,7 @@ fn plan_with_scripts(
         row.number::<u32>("textid")?;
         finding(&mut findings, "gossip.spawn-greeting", guid);
     }
-    let broadcast = broadcast(dump)?;
+    let broadcast = broadcast(dump, &mut findings)?;
     let texts = slots(dump, &broadcast, &mut findings)?;
     let conditions = conditions::read(dump)?;
     condition_findings(&conditions, &mut findings);

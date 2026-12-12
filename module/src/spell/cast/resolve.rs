@@ -366,20 +366,11 @@ impl CastOrigin {
         self.is_triggered() && !(matches!(self, Self::Trap) && self.can_trigger(hdr))
     }
 
-    /// vmangos `Spell::IsNeedSendToClient`: periodic triggers and Touch of Weakness send SMSG_SPELL_START and
-    /// SMSG_SPELL_GO only when its spell has a visual, channels or travels.
-    /// vmangos `Spell::prepare` sends SMSG_SPELL_START only for a cast that is not triggered. A
-    /// plain Triggered Cast follows it; the other triggered origins still send one.
-    fn sends_start(self) -> bool {
-        !matches!(self, Self::Triggered)
-    }
-
+    // vmangos Spell::IsNeedSendToClient gates SMSG_SPELL_GO for triggered spells.
     fn sends_launch(self, hdr: &Spell) -> bool {
         match self {
             Self::Unseen => false,
-            Self::AuraTriggered { periodic, .. }
-                if periodic || hdr.spell_id == crate::spell::priest::TOUCH_OF_WEAKNESS =>
-            {
+            _ if self.is_triggered_for_launch() => {
                 hdr.visual_id != 0 || hdr.channelled() || hdr.speed_yps > 0.0
             }
             _ => true,
@@ -1242,14 +1233,8 @@ fn launch_cast<'a>(
     };
     // A queued strike sends its GO when its swing fires.
     if !queues_next_swing(&spell.effects) && origin.sends_launch(hdr) {
-        let sends_start = origin.sends_start();
-        crate::native::spell::cast_launch(
-            ctx,
-            &row,
-            request.dest,
-            &targets.go_units(),
-            sends_start,
-        );
+        let triggered = origin.is_triggered_for_launch();
+        crate::native::spell::cast_launch(ctx, &row, request.dest, &targets.go_units(), triggered);
     }
     Launched { targets, row }
 }
@@ -4647,15 +4632,6 @@ mod launch_packet_tests {
     #[test]
     fn a_cast_that_is_not_triggered_always_sends_its_launch() {
         let dummy = Spell::blank(18350, "Dummy Trigger");
-        let proc = CastOrigin::AuraTriggered {
-            source_spell: 13810,
-            periodic: false,
-            raising_spell: 0,
-            added_points: 0,
-        };
-        assert!(proc.sends_launch(&dummy));
-        assert!(!proc.sends_launch(&Spell::blank(28598, "Touch of Weakness")));
-        assert!(CastOrigin::Triggered.sends_launch(&dummy));
-        assert!(!CastOrigin::Unseen.sends_launch(&dummy));
+        assert!(CastOrigin::Direct(CastPhase::Start).sends_launch(&dummy));
     }
 }

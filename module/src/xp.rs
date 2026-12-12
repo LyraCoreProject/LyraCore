@@ -1,5 +1,5 @@
 use lyracore_shared::packing::power_type;
-use spacetimedb::{log, table, Identity, ReducerContext, Timestamp};
+use spacetimedb::{log, ReducerContext};
 
 use crate::game_character;
 use crate::game_world_entity;
@@ -7,7 +7,6 @@ use crate::WorldEntity;
 
 pub(crate) const LEVEL_CAP: u32 = 60;
 
-#[table(accessor = game_xp_event, public)]
 pub struct XpEvent {
     pub killed_guid: u64,
     pub total_exp: u32,
@@ -15,7 +14,6 @@ pub struct XpEvent {
     pub rested_bonus: u32,
 }
 
-#[table(accessor = game_levelup_event, public)]
 pub struct LevelupEvent {
     pub new_level: u32,
     pub health_gained: u32,
@@ -424,8 +422,6 @@ fn award_xp(ctx: &ReducerContext, attacker_guid: u64, killed_guid: u64, base: u3
         ctx,
         attacker_guid,
         XpEvent {
-            id: 0,
-            recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
             killed_guid,
             total_exp: award,
             is_kill: true,
@@ -475,11 +471,7 @@ fn apply_xp(ctx: &ReducerContext, p: &mut WorldEntity, amount: u64) {
         p.level += 1;
         crate::skill::raise_combat_caps(ctx, p.guid, p.level);
         let new = crate::stats::apply_level_stats(ctx, p, race, class, p.level);
-        LevelupEvent::send(
-            ctx,
-            p.guid,
-            levelup_event(p, &old, &new, crate::time::now(ctx)),
-        );
+        LevelupEvent::send(ctx, p.guid, levelup_event(p, &old, &new));
         old = new;
         // Level-up hooks read the payload; the entity row is persisted only after this loop.
         crate::hooks::fire_on_levelup(
@@ -530,16 +522,12 @@ fn levelup_event(
     p: &WorldEntity,
     old: &crate::stats::LevelBase,
     new: &crate::stats::LevelBase,
-    created_at: Timestamp,
 ) -> LevelupEvent {
     let (strength, agility, stamina, intellect, spirit) = new.attributes;
     let (old_strength, old_agility, old_stamina, old_intellect, old_spirit) = old.attributes;
     LevelupEvent {
-        id: 0,
-        recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         new_level: p.level,
         health_gained: new.health.saturating_sub(old.health),
-        created_at,
         mana_gained: if p.power_type() == power_type::MANA {
             new.power.saturating_sub(old.power)
         } else {
@@ -551,11 +539,6 @@ fn levelup_event(
         intellect_gained: intellect.saturating_sub(old_intellect),
         spirit_gained: spirit.saturating_sub(old_spirit),
     }
-}
-
-pub(crate) fn sweep_expired(ctx: &ReducerContext) {
-    crate::gc::reap_expired!(ctx, game_xp_event, crate::EVENT_TTL_MICROS);
-    crate::gc::reap_expired!(ctx, game_levelup_event, crate::EVENT_TTL_MICROS);
 }
 
 #[cfg(test)]
@@ -754,7 +737,6 @@ mod tests {
     fn level_up_reports_creation_gains_and_refills_both_cat_form_pools() {
         use crate::stats::LevelBase;
         use lyracore_shared::packing::{power_type, unit_bytes_0};
-        use spacetimedb::Timestamp;
 
         let mut p = crate::helpers::tests::entity(7, 0, 0, 0, 0);
         p.unit_bytes_0 = unit_bytes_0(4, 11, 0, power_type::MANA);
@@ -771,7 +753,7 @@ mod tests {
             power: 730,
             attributes: (20, 22, 23, 25, 25),
         };
-        let gain = super::levelup_event(&p, &old, &new, Timestamp::UNIX_EPOCH);
+        let gain = super::levelup_event(&p, &old, &new);
         assert_eq!(
             (gain.new_level, gain.health_gained, gain.mana_gained),
             (21, 25, 30)
@@ -788,7 +770,7 @@ mod tests {
         );
 
         p.show_pool(power_type::ENERGY);
-        let gain = super::levelup_event(&p, &old, &new, Timestamp::UNIX_EPOCH);
+        let gain = super::levelup_event(&p, &old, &new);
         assert_eq!(gain.mana_gained, 0);
         super::refill_level_pools(&mut p);
         assert_eq!((p.power, p.own_pool().current), (100, 850));

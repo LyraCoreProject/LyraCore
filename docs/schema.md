@@ -213,10 +213,6 @@ sets it, and an `item_target_guid` naming the same Item, to zero and runs on, as
 one Item. The item query carries these charges, and `ITEM_FIELD_SPELL_CHARGES` carries the charges
 an Item has left. A use with none left answers `SPELL_FAILED_NO_CHARGES_REMAIN`.
 
-Nothing writes the tables in `module/src/retired.rs`. `debug_repair_after_publish` empties them, and
-a later release deletes their declarations; see [Removing a
-table](danger-zones.md#removing-a-table).
-
 Two shapes recur:
 
 - **Catalogue tables**: `game_item_template`, `game_spell`, `game_spell_effect`,
@@ -1065,10 +1061,9 @@ A letter and its attachment text travel between Shards as a Peer Call of the Mai
 again, resolving the recipient's current World on the Realm. Both are private and survive Character
 logout, deletion and Transfer. Resident inboxes use `game_mail`.
 
-`game_mail_escrow` and `game_mail_delivery` hold legacy cross-Shard Mail value. Only Character
-Transfer still writes `game_mail_escrow`, carrying the rows a source Shard holds; the repair after
-publish empties `game_mail_delivery`. World Session mail between Shards travels as Peer Calls, and a
-Reward Letter inserts or forwards its Mail directly (`module/src/mail_reward.rs`).
+`game_mail_escrow` holds legacy cross-Shard Mail value. Only Character Transfer still writes it,
+carrying the rows a source Shard holds. World Session mail between Shards travels as Peer Calls,
+and a Reward Letter inserts or forwards its Mail directly (`module/src/mail_reward.rs`).
 
 ### Item slots (`module/src/items/tables.rs`)
 
@@ -1123,8 +1118,8 @@ while no inventory row exists, and the house and rate columns keep the policy fr
 `game_auction_operation_receipt` makes a repeated sell request idempotent and keeps the snapshot for
 expiry. `game_auction_expiry` is a private one-shot schedule at the listing's original deadline; it
 returns an unbid item or settles a winning bid, then does nothing when replayed. Native requests
-create no `game_auction_hold`, `game_auction_bid_hold` or `game_auction_bid_decision` rows; those
-are legacy Gateway rows. Deletion is refused while a Character owns Auction value.
+create no `game_auction_hold` or `game_auction_bid_hold` rows. Those are legacy Gateway rows.
+Deletion is refused while a Character owns Auction value.
 
 Every mail a bid, buyout, expiry, Cancellation or refused listing sends is an Auction Mail:
 `MailSender::AuctionHouse(house)`, `checked = COPIED`, and a machine subject
@@ -1486,16 +1481,6 @@ for every viewer, as vmangos decides at the next visibility update. A stealthed 
 world masks.
 
 A trap and its owner are on the Shard that holds the map, so a split Realm needs no Peer Call.
-
-### GameObject use
-
-A Character reaches a gameobject as vmangos `GameObject::IsAtInteractDistance` decides: within the
-type's interaction distance (5 yards for most types) of the display's model box, rotated and scaled
-as the object is. `game_gameobject_display_bounds` holds that box per display from vmangos
-`gameobject_display_info_addon`; a display without a row is measured from the object's centre.
-`game_gameobject_use.flags` holds the vmangos template flags. A door or button opens or closes
-once and is in use until `auto_close_secs` pass, when it switches back; 0 keeps it switched. A row in
-`game_gameobject_in_use` marks it in use, which the client sees as flag 1 (`GO_FLAG_IN_USE`).
 
 ### GameObject pools
 

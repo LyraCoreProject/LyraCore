@@ -64,7 +64,6 @@ pub struct Duel {
     pub transport_entry: u32,
 }
 
-#[table(accessor = game_duel_event, public)]
 pub struct DuelEvent {
     pub recipient_guid: u64,
     pub kind: u8,
@@ -327,8 +326,6 @@ fn push_event(
     loser_guid: u64,
 ) {
     let event = DuelEvent {
-        id: 0,
-        recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
         recipient_guid,
         kind,
         completion_kind,

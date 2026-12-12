@@ -103,13 +103,13 @@ pub(crate) fn cast_event(ctx: &ReducerContext, event: &SpellCastEvent, delivery:
 
 /// Sends a resolving cast's START, CAST_RESULT and GO, which name `ground_point` when it has one.
 /// A GO at a unit lists `units`, each with its `CAST_MISS_*` code.
-/// `sends_start` is false for a triggered cast, which vmangos `Spell::prepare` starts unseen.
+/// vmangos `Spell::prepare` skips START for triggered casts.
 pub(crate) fn cast_launch(
     ctx: &ReducerContext,
     launch: &SpellCastEvent,
     ground_point: Option<(f32, f32, f32)>,
     units: &[(u64, u8)],
-    sends_start: bool,
+    triggered: bool,
 ) {
     if ctx.db.game_native_player().count() == 0 {
         return;
@@ -124,7 +124,7 @@ pub(crate) fn cast_launch(
         other => other,
     };
     let ammo = projectile(ctx, launch);
-    for (audience, packet) in launch_messages(launch, ammo, go_targets, sends_start) {
+    for (audience, packet) in launch_messages(launch, ammo, go_targets, triggered) {
         deliver(ctx, launch.caster_guid, audience, packet);
     }
 }
@@ -480,7 +480,7 @@ fn cast_event_messages(
         return out;
     }
     if let Some(go_targets) = launch {
-        out.extend(launch_messages(row, ammo, go_targets, true));
+        out.extend(launch_messages(row, ammo, go_targets, false));
     }
     // vmangos sends a queued strike's swing after its GO and before its damage log.
     out.extend(strike_swing(row).map(|packet| (EventAudience::Everyone, packet)));
@@ -513,7 +513,7 @@ fn launch_messages(
     row: &SpellCastEvent,
     ammo: Option<(u32, u32)>,
     go_targets: GoTargets,
-    sends_start: bool,
+    triggered: bool,
 ) -> Vec<(EventAudience, Packet)> {
     let mut out = Vec::new();
     // A client-initiated cast's own handler already sent its caster START and CAST_RESULT.
@@ -522,7 +522,7 @@ fn launch_messages(
     } else {
         EventAudience::Everyone
     };
-    if !row.is_completion && sends_start {
+    if !row.is_completion && !triggered {
         let start =
             codec::build_spell_start(row.caster_guid, row.spell_id, 0, row.target_guid, ammo);
         out.push((

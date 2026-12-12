@@ -392,7 +392,11 @@ fn charm_lists_spells(ctx: &ReducerContext, charm: &Charm, unit: &crate::WorldEn
             .is_some_and(|template| template.creature_type == CREATURE_TYPE_DEMON)
 }
 
-fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMessage {
+fn send_bar(ctx: &ReducerContext, connection: ConnectionId, bar: Packet) {
+    super::send_raw(ctx, connection, bar.opcode, bar.body, false);
+}
+
+fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> Packet {
     let (command, react, _) = crate::creatures::pet::orders(ctx, pet.owner_guid);
     let bar = pet_spell::bar_of(ctx, pet).unwrap_or_default();
     let charm = crate::spell::charm::is_character_charm(pet)
@@ -422,20 +426,19 @@ fn pet_spells(ctx: &ReducerContext, pet: &crate::WorldEntity) -> ServerOpcodeMes
 
 /// Sends the bar of the unit a Character just charmed or possessed; a Character offers no spell.
 pub(super) fn charm_bar(ctx: &ReducerContext, charm: &Charm, unit: &crate::WorldEntity) {
-    let message = if unit.is_player() {
+    let bar = if unit.is_player() {
         let possessed = charm.moves_the_unit();
         let (command, react, _) = crate::creatures::pet::orders(ctx, charm.charmer_guid);
-        ServerOpcodeMessage::SMSG_PET_SPELLS(Box::new(codec::build_pet_spells(
-            &codec::PetSpellsView {
-                pet_guid: unit.guid,
-                duration_ms: charm.time_left_ms(ctx),
-                react,
-                command,
-                buttons: pet_spell::character_bar(possessed),
-                spells: Vec::new(),
-                cooldowns: Vec::new(),
-            },
-        )))
+        let (opcode, body) = codec::build_pet_spells(&codec::PetSpellsView {
+            pet_guid: unit.guid,
+            duration_ms: charm.time_left_ms(ctx),
+            react,
+            command,
+            buttons: pet_spell::character_bar(possessed),
+            spells: Vec::new(),
+            cooldowns: Vec::new(),
+        });
+        Packet { opcode, body }
     } else {
         pet_spells(ctx, unit)
     };

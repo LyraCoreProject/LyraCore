@@ -274,7 +274,7 @@ fn entity_projection(
                 let (_, body) = native::quest::log_id_values(guid, &party_log);
                 return Ok((create, Some(body)));
             }
-            let extra = stats.as_ref().map(|stats| {
+            let sheet_extra = stats.as_ref().map(|stats| {
                 let mut sheet = codec::update_mask::UpdateMaskValues::new();
                 codec::set_sheet_stats(&mut sheet, stats);
                 if let Some(words) = &explored {

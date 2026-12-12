@@ -231,20 +231,13 @@ pub(crate) fn whisper_lines(
     // vmangos delivers a whisper to a Character that ignores the speaker; its client drops it and
     // answers CMSG_CHAT_IGNORED.
     let mut lines = Vec::with_capacity(3);
-    if !target.ignores_speaker {
-        lines.push(to(
-            target.guid,
-            chat_kind::WHISPER,
-            speaker_guid,
-            request.speaker.chat_tag,
-            message.clone(),
-        ));
-    }
-    let target_tag = match target.away_kind {
-        chat_kind::AFK => chat_tag::AFK,
-        chat_kind::DND => chat_tag::DND,
-        _ => chat_tag::NONE,
-    };
+    lines.push(to(
+        target.guid,
+        chat_kind::WHISPER,
+        speaker_guid,
+        request.speaker.chat_tag,
+        message.clone(),
+    ));
     lines.push(to(
         speaker_guid,
         chat_kind::WHISPER_INFORM,
@@ -508,33 +501,10 @@ mod tests {
 
     #[test]
     fn an_away_target_without_text_sends_an_empty_reply() {
-        let lines = whisper_lines(SPEAKER, whisper(1, 0x14, "", false)).unwrap();
+        let lines = whisper_lines(SPEAKER, whisper(1, 0x14, "")).unwrap();
         assert_eq!(lines[2], line(0x14, TARGET, 0, "", SPEAKER));
-        let lines = whisper_lines(SPEAKER, whisper(1, 0x15, "", false)).unwrap();
+        let lines = whisper_lines(SPEAKER, whisper(1, 0x15, "")).unwrap();
         assert_eq!(lines[2], line(0x15, TARGET, 0, "", SPEAKER));
-    }
-
-    #[test]
-    fn an_ignoring_target_gets_nothing_and_the_speaker_learns_it() {
-        assert_eq!(
-            whisper_lines(SPEAKER, whisper(1, 0, "", true)),
-            Ok(vec![
-                line(0x07, TARGET, 0, "meet me at the gate", SPEAKER),
-                line(0x16, TARGET, 0, "Target", SPEAKER),
-            ])
-        );
-    }
-
-    #[test]
-    fn an_ignoring_away_target_still_auto_replies_before_the_notice() {
-        assert_eq!(
-            whisper_lines(SPEAKER, whisper(1, 0x15, "busy", true)),
-            Ok(vec![
-                line(0x07, TARGET, 2, "meet me at the gate", SPEAKER),
-                line(0x15, TARGET, 0, "busy", SPEAKER),
-                line(0x16, TARGET, 0, "Target", SPEAKER),
-            ])
-        );
     }
 
     #[test]

@@ -2072,11 +2072,8 @@ pub(crate) fn turn_in_offered_quest(
                 ctx,
                 player_guid,
                 crate::xp::XpEvent {
-                    id: 0,
-                    recipient_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                     killed_guid: 0,
                     total_exp: granted,
-                    created_at: crate::time::now(ctx),
                     is_kill: false,
                     rested_bonus: 0,
                 },
