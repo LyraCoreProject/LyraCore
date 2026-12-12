@@ -330,7 +330,7 @@ fn options(
             finding(findings, "gossip.option-condition", &key);
         }
         let target = if target == -1 {
-            0
+            gossip_option::CLOSE_MENU
         } else {
             u32::try_from(target).context("gossip action menu outside u32 or close sentinel -1")?
         };

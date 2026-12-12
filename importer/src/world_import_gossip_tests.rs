@@ -36,6 +36,7 @@ fn option(
         ("menu_id", menu),
         ("id", id),
         ("option_id", action),
+        ("action_menu_id", if menu == 0 { -1 } else { 0 }),
         ("option_broadcast_text", reference),
         ("condition_id", condition),
         ("npc_option_npcflag", flags),
@@ -386,7 +387,7 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     );
     assert_eq!(
         tail("game_gossip_option", 3),
-        ["row_id=1,entry=100,option_index=0,icon=0,text='123',action=1,action_menu_id=0,cond_type=7,cond_value_1=2,cond_value_2=0", "row_id=2,entry=100,option_index=1,icon=0,text='123',action=1,action_menu_id=0,cond_type=3,cond_value_1=0,cond_value_2=0", "row_id=3,entry=101,option_index=0,icon=0,text='123',action=1,action_menu_id=0,cond_type=0,cond_value_1=0,cond_value_2=0"]
+        ["row_id=1,entry=100,option_index=0,icon=0,text='123',action=1,action_menu_id=0,cond_type=7,cond_value_1=2,cond_value_2=0", "row_id=2,entry=100,option_index=1,icon=0,text='123',action=1,action_menu_id=0,cond_type=3,cond_value_1=0,cond_value_2=0", "row_id=3,entry=101,option_index=0,icon=0,text='123',action=1,action_menu_id=4294967295,cond_type=0,cond_value_1=0,cond_value_2=0"]
     );
     assert!(rows("game_gossip_menu_profile_option").iter().any(|row| {
         row.contains(

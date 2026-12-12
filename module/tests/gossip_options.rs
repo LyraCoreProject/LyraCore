@@ -232,7 +232,7 @@ fn choosing_a_direction_option_marks_its_point_of_interest_before_the_next_menu(
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn an_option_without_a_point_of_interest_marks_nothing() {
     let (shard, mut wire, npc) = stage("gossip-option-no-poi");
-    entry_option(&shard, "Farewell", 0);
+    entry_option(&shard, "Farewell", gossip_option::CLOSE_MENU);
     point(&shard, BANK, -8885.5, 640.0, "Stormwind Bank");
     hello(&mut wire, npc);
 
@@ -263,4 +263,51 @@ fn a_female_character_reads_the_female_label_until_the_option_text_changes() {
         "UPDATE game_gossip_option SET text = 'Greetings.' WHERE row_id = {ENTRY_OPTION}"
     ));
     assert_eq!(first_label(&hello(&mut wire, npc)), "Greetings.");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_a_closing_option_credits_non_event_talk_objectives() {
+    let (shard, mut wire, npc) = stage("gossip-talk-credit");
+    entry_option(&shard, "Tell me more", 0);
+    let normal = 5130040u32;
+    let event = normal + 1;
+    shard.insert_row(
+        "game_quest_event_requirement",
+        &[("id", &event), ("quest_entry", &event)],
+    );
+    for quest in [normal, event] {
+        shard.insert_row(
+            "game_quest_template",
+            &[
+                ("entry", &quest),
+                ("quest_level", &1),
+                ("title", &"Listen"),
+                ("zone_or_sort", &12),
+            ],
+        );
+        shard.insert_row(
+            "game_quest_objective",
+            &[
+                ("id", &quest),
+                ("quest_entry", &quest),
+                ("target_entry", &SCENARIO_VENDOR_ENTRY),
+                ("required_count", &1),
+            ],
+        );
+        shard.assert_call("debug_grant_quest", &["1", &quest.to_string()]);
+    }
+    let count = |quest: u32| {
+        shard.query_rows(&format!("SELECT counts FROM game_character_quest WHERE character_guid = 1 AND quest_entry = {quest}"))[0]["counts"].trim_matches(['[',']']).split(',').next().unwrap().trim().parse::<u32>().unwrap()
+    };
+    hello(&mut wire, npc);
+    assert!(choose_first(&mut wire, npc).is_empty());
+    assert_eq!(count(normal), 0);
+    shard.assert_sql(&format!(
+        "UPDATE game_gossip_option SET action_menu_id = {} WHERE row_id = {ENTRY_OPTION}",
+        gossip_option::CLOSE_MENU
+    ));
+    assert_eq!(opcodes(&choose_first(&mut wire, npc)), [GOSSIP_COMPLETE]);
+    assert_eq!(count(normal), 1);
+    assert_eq!(count(event), 0);
 }
