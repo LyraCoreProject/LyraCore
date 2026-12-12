@@ -3062,10 +3062,9 @@ def check_party(host):
     peer.send(0x322)
     assert not any(opcode == 0x322 for opcode, _ in peer.collect() + client.collect())
     client.send(0x322)
-    assert (0x322, b'') in client.collect()
-    assert (0x322, b'') in peer.collect()
     client.send(0x322)
-    assert not any(opcode == 0x322 for opcode, _ in client.collect() + peer.collect())
+    for world in (client, peer):
+        assert world.collect().count((0x322, b'')) == 2
     peer.send(0x322, b'\1')
     assert not any(opcode == 0x322 for opcode, _ in peer.collect())
     assert (0x322, struct.pack('<QB', peer_guid, 1)) in client.collect()
@@ -3102,11 +3101,15 @@ def check_party(host):
     assert icon_list in peer.collect()
     peer.send(0x7a, struct.pack('<IQI', 0, 0, 2))
     assert not any(op == 0x7d for op, _ in peer.collect() + client.collect())
-    client.send(0x28e)
-    changed = client.collect()
-    assert command(0, '', 0) in changed
-    assert roster(changed)[0] == 1
-    assert roster(peer.collect())[0] == 1
+    peer.send(0x28e)
+    assert not any(op in (0x7f, 0x7d) for op, _ in peer.collect() + client.collect())
+    for _ in range(2):
+        client.send(0x28e)
+        changed = client.collect()
+        assert [op for op, _ in changed if op in (0x7f, 0x7d)] == [0x7f, 0x7d]
+        assert command(0, '', 0) in changed
+        assert roster(changed)[0] == 1
+        assert roster(peer.collect())[0] == 1
     client.send(0x28f, struct.pack('<QB', peer_guid, 1))
     assert roster(client.collect())[2][peer_guid][2] == 0x80
     assert roster(peer.collect())[1] == 0x80
@@ -3131,6 +3134,8 @@ def check_party(host):
     peer.send(0x4b)
     peer.collect()
     assert roster(client.collect())[2][peer_guid][1] == 0
+    client.send(0x28f, struct.pack('<QB', peer_guid, 0))
+    assert not any(op == 0x7d for op, _ in client.collect())
     client.send(0x78, struct.pack('<Q', peer_guid))
     assert not any(op == 0x79 for op, _ in client.collect())
     peer.send(0x3d, struct.pack('<Q', peer_guid))

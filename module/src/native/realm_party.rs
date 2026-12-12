@@ -870,7 +870,9 @@ fn group_command(
         return Ok(());
     };
     let target = match action {
-        GroupAction::Invite(target) | GroupAction::SetLeader(target) => Some(target),
+        GroupAction::Invite(target)
+        | GroupAction::SetLeader(target)
+        | GroupAction::SetAssistant { target, .. } => Some(target),
         GroupAction::Accept { .. } => ctx
             .db
             .game_group_invite()

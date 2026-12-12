@@ -1388,6 +1388,7 @@ pub(crate) fn valid_loot_threshold(threshold: u8) -> bool {
 fn raid_convert_on(ctx: &ReducerContext, actor_guid: u64) -> Result<RosterChange, GroupOpError> {
     let (member, mut group) = led_group_of(ctx, actor_guid)?;
     if group_kind_of(&group) == GroupKind::Raid {
+        push_list_to_all(ctx, member.group_id);
         return Ok(RosterChange::Unchanged);
     }
     group.group_type = GroupKind::Raid.wire();
@@ -1812,9 +1813,12 @@ pub(crate) fn apply_action(
                 }
             }
         }
-        if let SetLeader(target) = action {
+        if let SetLeader(target) | SetAssistant { target, .. } = action {
             if !is_online(ctx, target, Online::SessionOrBody) {
-                return Err(logged(GroupRefusal::TargetOffline.into(), "group leader"));
+                return Err(logged(
+                    GroupRefusal::TargetOffline.into(),
+                    "group leadership",
+                ));
             }
         }
         if let Accept { .. } = action {
