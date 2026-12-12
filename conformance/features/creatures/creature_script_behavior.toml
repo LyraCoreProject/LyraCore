@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "a_failed_command_condition_skips_only_its_step_unless_marked_to_abort", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_sound_flags_separate_from_script_flags", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "sound_keeps_the_player_selector_separate_from_the_source", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "sound_checks_the_player_before_distance_and_zone_precedence", rung = "unit" },
@@ -106,7 +107,7 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command, 467 full-world in conformance/vmangos-port-census/creature-ai.md, less the 11 rules a model of the compiler keeps since emote 0 and every TempSummonType translate; the next manifest confirms it. vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "eventai.command-condition full-world 51, alliance-single 11: command predicates cannot be translated"
+description = "EventAI command predicates on retargeted or swapped commands and predicates unavailable to the shared evaluator still prevent translation."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.command-condition; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."

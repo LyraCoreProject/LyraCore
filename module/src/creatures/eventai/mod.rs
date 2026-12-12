@@ -46,6 +46,10 @@ pub(crate) use mobility::{drop_summon_expiry, melee_enabled, ranged_posture, rea
 #[cfg(feature = "debug_reducers")]
 pub(crate) use mobility::{mark_summon_origin_for_debug, remove_guardians};
 pub(crate) use mobility::{place_guardian, place_temporary_summon, summon_life_seq};
+#[cfg(test)]
+pub(crate) use model::GuardedLists;
+#[cfg(test)]
+pub(crate) use model::GuardedLists;
 pub(crate) use model::{
     normalized_revision, ActionResult, AiEventKind, AuraStackCondition, BroadcastLine,
     CallForHelpInstruction, CastInstruction, CommandLists, CreatureEntryCondition,

@@ -283,9 +283,7 @@ fn parse_rule(encoded: &str) -> Result<EventAiRule, String> {
     }
     let selection = parse_selection(fields[5], instructions.len())?;
     let execution = parse_execution(fields[6])?;
-    if matches!(selection, InstructionSelection::CommandLists(_))
-        != matches!(execution, ExecutionPolicy::ScriptEvent(_))
-    {
+    if selection.lists().is_some() != matches!(execution, ExecutionPolicy::ScriptEvent(_)) {
         return Err("command lists require a script event policy".to_string());
     }
     Ok(EventAiRule {
@@ -311,7 +309,7 @@ fn parse_selection(
         _ => {}
     }
     let fields = encoded.split(':').collect::<Vec<_>>();
-    let ["lists", random, ends, aborts] = fields.as_slice() else {
+    let ["lists", random, ends, aborts, guards @ ..] = fields.as_slice() else {
         return Err(format!("unknown instruction selection: {encoded}"));
     };
     let ends = ends
@@ -339,11 +337,27 @@ fn parse_selection(
     {
         return Err("invalid command list boundaries or abort indices".to_string());
     }
-    Ok(InstructionSelection::CommandLists(super::CommandLists {
+    let lists = super::CommandLists {
         ends,
         abort_on_failure,
         random: parse_bool(random)?,
-    }))
+    };
+    match guards {
+        [] => Ok(InstructionSelection::CommandLists(lists)),
+        [encoded] => {
+            let conditions = encoded
+                .split('.')
+                .map(parse_u32)
+                .collect::<Result<Vec<_>, _>>()?;
+            if conditions.len() != instruction_count || conditions.iter().all(|&id| id == 0) {
+                return Err("invalid command condition vector".into());
+            }
+            Ok(InstructionSelection::GuardedLists(
+                super::model::GuardedLists { lists, conditions },
+            ))
+        }
+        _ => Err("extra command list fields".into()),
+    }
 }
 
 fn parse_execution(encoded: &str) -> Result<ExecutionPolicy, String> {
@@ -1449,6 +1463,8 @@ mod tests {
         )
         .is_ok());
         for selection in [
+            "lists:0:2::2428",
+            "lists:0:2::0.0",
             "lists:1:0.3:",
             "lists:1:2.1:",
             "lists:0:2:2",

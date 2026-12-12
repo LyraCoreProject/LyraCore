@@ -39,6 +39,8 @@ pub struct CreatureAiScriptPolicy {
     pub id: String,
     pub selection: CommandLists,
     pub execution: ScriptEventPolicy,
+    #[default(None::<Vec<u32>>)]
+    pub conditions: Option<Vec<u32>>,
 }
 
 crate::outside_table_catalog!(game_creature_ai_script_policy);
@@ -48,16 +50,15 @@ fn policy_id(revision: u64, rule_id: u64) -> String {
 }
 
 pub(super) fn store(ctx: &ReducerContext, revision: u64, rule: EventAiRule) -> StoredEventAiRule {
-    if let (
-        InstructionSelection::CommandLists(selection),
-        ExecutionPolicy::ScriptEvent(execution),
-    ) = (&rule.selection, rule.execution)
+    if let (Some((selection, conditions)), ExecutionPolicy::ScriptEvent(execution)) =
+        (rule.selection.lists(), rule.execution)
     {
         ctx.db
             .game_creature_ai_script_policy()
             .insert(CreatureAiScriptPolicy {
                 id: policy_id(revision, rule.source_rule_id),
                 selection: selection.clone(),
+                conditions: (!conditions.is_empty()).then(|| conditions.to_vec()),
                 execution,
             });
     }
@@ -70,7 +71,9 @@ pub(super) fn store(ctx: &ReducerContext, revision: u64, rule: EventAiRule) -> S
         selection: match rule.selection {
             InstructionSelection::All => StoredSelection::All,
             InstructionSelection::RandomOne => StoredSelection::RandomOne,
-            InstructionSelection::CommandLists(_) => StoredSelection::CommandLists,
+            InstructionSelection::CommandLists(_) | InstructionSelection::GuardedLists(_) => {
+                StoredSelection::CommandLists
+            }
         },
         execution: match rule.execution {
             ExecutionPolicy::Ordinary => StoredExecution::Ordinary,
@@ -92,7 +95,16 @@ impl StoredEventAiRule {
                     .id()
                     .find(policy_id(revision, self.source_rule_id))?;
                 (
-                    InstructionSelection::CommandLists(policy.selection),
+                    match policy.conditions {
+                        None => InstructionSelection::CommandLists(policy.selection),
+                        Some(conditions) if conditions.len() == self.instructions.len() => {
+                            InstructionSelection::GuardedLists(super::model::GuardedLists {
+                                lists: policy.selection,
+                                conditions,
+                            })
+                        }
+                        Some(_) => return None,
+                    },
                     ExecutionPolicy::ScriptEvent(policy.execution),
                 )
             }
