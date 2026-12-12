@@ -91,8 +91,13 @@ fn receipt(row: &ItemInstance, count: u32, stack_add: bool, push: ItemPush) -> P
     )))
 }
 
-fn quest_gain(ctx: &ReducerContext, character_guid: u64, entry: u32, count: u32) -> Option<Packet> {
-    (count != 0 && super::quest::collects(ctx, character_guid, entry)).then(|| {
+pub(super) fn quest_gain(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    entry: u32,
+    count: u32,
+) -> Option<Packet> {
+    (count != 0 && super::quest::announces_item(ctx, character_guid, entry)).then(|| {
         packet(ServerOpcodeMessage::SMSG_QUESTUPDATE_ADD_ITEM(
             lyracore_protocol::messages::vanilla::SMSG_QUESTUPDATE_ADD_ITEM {
                 required_item_id: entry,
@@ -114,7 +119,10 @@ fn gain(
         return;
     }
     packets.push(receipt(row, count, stack_add, push));
-    if let Some(toast) = quest_gain(ctx, row.owner_guid, row.entry, count) {
+    let toast = push
+        .quest_toast
+        .then(|| quest_gain(ctx, row.owner_guid, row.entry, count));
+    if let Some(toast) = toast.flatten() {
         // The client's toast adds this count to its bags, so it must lead the item's update.
         packets.insert(0, toast);
     }
