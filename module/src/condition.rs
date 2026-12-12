@@ -73,6 +73,8 @@ pub(crate) struct Check<'a> {
     items: [Option<Vec<(u8, u32, u32)>>; 2],
     auras: [Option<Vec<(u32, u8)>>; 2],
     skills: [Option<Vec<(u32, u16)>>; 2],
+    pub(crate) quest_search: crate::quest::QuestSearch<'a>,
+    availability: BTreeMap<(usize, u32), Result<bool, Unavailable>>,
     quests: BTreeMap<(usize, u32), QuestState>,
     reputation: BTreeMap<(usize, u32), Option<u8>>,
 }
@@ -95,6 +97,8 @@ impl<'a> Check<'a> {
             items: [None, None],
             auras: [None, None],
             skills: [None, None],
+            quest_search: Default::default(),
+            availability: BTreeMap::new(),
             quests: BTreeMap::new(),
             reputation: BTreeMap::new(),
         }
@@ -307,6 +311,21 @@ impl ConditionFacts for Check<'_> {
         let state = quest_state(self.ctx, character, quest);
         self.quests.insert(key, state);
         Some(state)
+    }
+
+    fn quest_available(&mut self, who: Subject, quest: u32) -> Result<bool, Unavailable> {
+        let key = (slot(who), quest);
+        if let Some(result) = self.availability.get(&key) {
+            return *result;
+        }
+        let ctx = self.ctx;
+        let search = self.quest_search;
+        let player = self
+            .unit(who)
+            .ok_or(Unavailable::Fact(ConditionKind::QuestAvailable.code()))?;
+        let result = search.available(ctx, player, quest);
+        self.availability.insert(key, result);
+        result
     }
 
     fn game_event_running(&mut self, event: u32) -> Option<bool> {

@@ -16,6 +16,8 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "target_distance_subtracts_both_radii_before_truncating_yards", rung = "unit" },
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "quest_available_reads_takeability_for_the_effective_character", rung = "unit" },
+    { path = "module/tests/gossip_conditions.rs", function = "quest_available_checks_acceptance_and_refuses_reversed_recursion", rung = "durable_module" },
     { path = "module/tests/gossip_options.rs", function = "only_a_closing_option_credits_non_event_talk_objectives", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/npc.rs", function = "npc_text_update_fills_missing_slots_and_copies_the_present_gender", rung = "unit" },
     { path = "importer/src/world_import_gossip_tests.rs", function = "a_conditional_greeting_row_is_imported_and_a_missing_or_unavailable_condition_is_a_finding", rung = "unit" },
@@ -62,12 +64,6 @@ evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Cond
 
 [[known_gaps]]
 description = "Condition type 18 (Instance script) is unsupported by the shared evaluator."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
-
-[[known_gaps]]
-description = "Condition type 19 (Quest available) is unsupported by the shared evaluator."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."

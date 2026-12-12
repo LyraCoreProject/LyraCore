@@ -340,6 +340,7 @@ fn a_rewarded_repeatable_quest_is_neither_current_nor_rewarded_for_gossip() {
     for (kind, expected) in [
         (ConditionKind::QuestRewarded, false),
         (ConditionKind::QuestTaken, false),
+        (ConditionKind::QuestAvailable, true),
         (ConditionKind::QuestAbsent, true),
     ] {
         let kind = kind.code();
@@ -354,6 +355,58 @@ fn a_rewarded_repeatable_quest_is_neither_current_nor_rewarded_for_gossip() {
             );
         }
     }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn quest_available_checks_acceptance_and_refuses_reversed_recursion() {
+    let (shard, npc) = fixture("gossip-quest-available");
+    shard.assert_sql(&format!(
+        "UPDATE game_gossip_condition SET kind = 19, value2 = 0 WHERE condition_id = {CONDITION}"
+    ));
+    select(&shard, &npc, OPTION, ALLOWED);
+    shard.insert_row(
+        "game_event_quest",
+        &[
+            ("quest_entry", &SCENARIO_QUEST),
+            ("event_entry", &99_999u32),
+        ],
+    );
+    select(&shard, &npc, OPTION, CONDITION_FAILS);
+    shard.assert_sql(&format!(
+        "DELETE FROM game_event_quest WHERE quest_entry = {SCENARIO_QUEST}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET min_level = 60 WHERE entry = {SCENARIO_QUEST}"
+    ));
+    select(&shard, &npc, OPTION, CONDITION_FAILS);
+    shard.assert_sql(&format!(
+        "UPDATE game_gossip_condition SET flags = 1 WHERE condition_id = {CONDITION}"
+    ));
+    select(&shard, &npc, OPTION, ALLOWED);
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET min_level = 0, condition_id = 5099002 WHERE entry = {SCENARIO_QUEST}"
+    ));
+    select(
+        &shard,
+        &npc,
+        OPTION,
+        Err("gossip option condition is unavailable: Missing(5099002)"),
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET condition_id = {CONDITION} WHERE entry = {SCENARIO_QUEST}"
+    ));
+    select(
+        &shard,
+        &npc,
+        OPTION,
+        Err("gossip option condition is unavailable: QuestCycle(50900)"),
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET condition_id = 0 WHERE entry = {SCENARIO_QUEST}"
+    ));
+    shard.assert_call("debug_grant_quest", &["1", &SCENARIO_QUEST.to_string()]);
+    select(&shard, &npc, OPTION, ALLOWED);
 }
 
 #[test]
@@ -679,6 +732,7 @@ fn a_missing_quest_subject_refuses_selection_even_with_retained_progress() {
     for kind in [
         ConditionKind::QuestRewarded,
         ConditionKind::QuestTaken,
+        ConditionKind::QuestAvailable,
         ConditionKind::QuestAbsent,
     ] {
         let kind = kind.code();

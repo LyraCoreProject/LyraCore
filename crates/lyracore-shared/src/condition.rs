@@ -25,6 +25,7 @@ pub enum ConditionKind {
     Level,
     SourceEntry,
     Spell,
+    QuestAvailable,
     QuestAbsent,
     ItemWithBank,
     Gender,
@@ -68,6 +69,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (15, ConditionKind::Level),
     (16, ConditionKind::SourceEntry),
     (17, ConditionKind::Spell),
+    (19, ConditionKind::QuestAvailable),
     (22, ConditionKind::QuestAbsent),
     (23, ConditionKind::ItemWithBank),
     (27, ConditionKind::Gender),
@@ -146,6 +148,7 @@ impl ConditionKind {
             | Self::ArgentDawnCommission
             | Self::RaceClass
             | Self::Spell
+            | Self::QuestAvailable
             | Self::QuestAbsent
             | Self::ItemWithBank
             | Self::SkillBelow
@@ -274,6 +277,11 @@ pub trait ConditionFacts {
     fn quest(&mut self, _who: Subject, _quest: u32) -> Option<QuestState> {
         None
     }
+    /// Player::CanTakeQuest, including the quest's own condition. Preserve unavailable
+    /// requirements through negation and disjunction.
+    fn quest_available(&mut self, _who: Subject, _quest: u32) -> Result<bool, Unavailable> {
+        Err(Unavailable::Fact(ConditionKind::QuestAvailable.code()))
+    }
     fn game_event_running(&mut self, _event: u32) -> Option<bool> {
         None
     }
@@ -328,6 +336,7 @@ pub enum Unavailable {
     Missing(u32),
     MissingQuest(u32),
     Cycle(u32),
+    QuestCycle(u32),
     Unsupported(i32),
     Operands(i32),
     Flags(u8),
@@ -607,6 +616,7 @@ fn leaf<F: ConditionFacts + ?Sized>(
                 known.is_some_and(|base| u32::from(base) < b)
             }
         }
+        K::QuestAvailable => facts.facts.quest_available(target, a)?,
         K::QuestRewarded | K::QuestTaken | K::QuestAbsent => {
             let state = match fact(kind, facts.facts.quest(target, a))? {
                 QuestState::Missing => return Err(Unavailable::MissingQuest(a)),
@@ -713,6 +723,7 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         K::ItemEquipped
         | K::AreaId
         | K::QuestRewarded
+        | K::QuestAvailable
         | K::QuestAbsent
         | K::ActiveGameEvent
         | K::SourceEntry

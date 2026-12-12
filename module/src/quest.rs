@@ -1,4 +1,5 @@
 use crate::actor::{ActionRefusal, ActionRefusalKind};
+use lyracore_shared::condition::Unavailable;
 use lyracore_shared::eventai::ScriptTable;
 use lyracore_shared::quest::AcceptanceRefusal;
 use std::collections::BTreeSet;
@@ -1006,14 +1007,85 @@ pub(crate) fn accept_gates(
     Ok(existing)
 }
 
-/// How many breadcrumb targets deep one evaluation reads; a longer chain is refused.
-const BREADCRUMB_DEPTH: u8 = 4;
+/// Breadcrumbs and CONDITION_QUESTAVAILABLE can lead back into each other. Share the
+/// breadcrumb depth bound and limit branching across nested condition evaluations.
+const QUEST_DEPTH: usize = 4;
+
+#[derive(Default)]
+struct QuestBudget {
+    visits: std::cell::Cell<usize>,
+    // QuestHistory returns bool. Keep errors separate so reversing a condition cannot admit them.
+    error: std::cell::Cell<Option<Unavailable>>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct QuestSearch<'a> {
+    path: [u32; QUEST_DEPTH],
+    depth: usize,
+    budget: Option<&'a QuestBudget>,
+}
+
+impl QuestSearch<'_> {
+    fn refuse(self, error: Unavailable) -> bool {
+        if let Some(budget) = self.budget {
+            budget.error.set(Some(error));
+        }
+        false
+    }
+
+    pub(crate) fn available(
+        self,
+        ctx: &ReducerContext,
+        player: &crate::WorldEntity,
+        entry: u32,
+    ) -> Result<bool, Unavailable> {
+        let target = ctx
+            .db
+            .game_quest_template()
+            .entry()
+            .find(entry)
+            .ok_or(Unavailable::MissingQuest(entry))?;
+        let budget = QuestBudget::default();
+        let budget = self.budget.unwrap_or(&budget);
+        let search = QuestSearch {
+            budget: Some(budget),
+            ..self
+        };
+        let met = search.takeable(ctx, player.guid, applicant(player), &target);
+        budget.error.get().map_or(Ok(met), Err)
+    }
+
+    fn takeable(
+        mut self,
+        ctx: &ReducerContext,
+        character_guid: u64,
+        applicant: lyracore_shared::quest::Applicant,
+        target: &QuestTemplate,
+    ) -> bool {
+        if self.path[..self.depth].contains(&target.entry) {
+            return self.refuse(Unavailable::QuestCycle(target.entry));
+        }
+        if self.depth == QUEST_DEPTH {
+            return self.refuse(Unavailable::Limit);
+        }
+        if let Some(budget) = self.budget {
+            if budget.visits.get() >= 32 {
+                return self.refuse(Unavailable::Limit);
+            }
+            budget.visits.set(budget.visits.get() + 1);
+        }
+        self.path[self.depth] = target.entry;
+        self.depth += 1;
+        let inputs = acceptance_inputs_at(ctx, character_guid, applicant, target, self);
+        inputs.acceptance().is_ok() && crate::game_events::quest_offered(ctx, target.entry)
+    }
+}
 
 struct CharacterQuestHistory<'a> {
     ctx: &'a ReducerContext,
     character_guid: u64,
     applicant: lyracore_shared::quest::Applicant,
-    breadcrumb_depth: u8,
+    search: QuestSearch<'a>,
     /// The last breadcrumb target asked about, so a Gate and a mark evaluate it once.
     target: std::cell::Cell<Option<(u32, bool)>>,
     /// The quest's condition answer, so an offer's Gate and mark evaluate it once.
@@ -1070,8 +1142,11 @@ impl lyracore_shared::quest::QuestHistory for CharacterQuestHistory<'_> {
         if let Some((_, met)) = self.condition.get().filter(|&(id, _)| id == condition_id) {
             return met;
         }
-        let met = crate::condition::Check::for_character(self.ctx, self.character_guid)
-            .holds(condition_id);
+        let mut check = crate::condition::Check::for_character(self.ctx, self.character_guid);
+        check.quest_search = self.search;
+        let met = check
+            .evaluate(condition_id)
+            .unwrap_or_else(|error| self.search.refuse(error));
         self.condition.set(Some((condition_id, met)));
         met
     }
@@ -1100,23 +1175,8 @@ impl CharacterQuestHistory<'_> {
         let Some(target) = self.ctx.db.game_quest_template().entry().find(quest_entry) else {
             return true;
         };
-        if self.breadcrumb_depth >= BREADCRUMB_DEPTH {
-            return false;
-        }
-        let inputs = acceptance_inputs_at(
-            self.ctx,
-            self.character_guid,
-            self.applicant,
-            &target,
-            self.breadcrumb_depth + 1,
-        );
-        lyracore_shared::quest::acceptance(
-            &inputs.requirements,
-            inputs.applicant,
-            inputs.attempt(),
-            &inputs.history,
-        )
-        .is_ok()
+        self.search
+            .takeable(self.ctx, self.character_guid, self.applicant, &target)
     }
 }
 
@@ -1128,6 +1188,15 @@ struct AcceptanceInputs<'a> {
 }
 
 impl AcceptanceInputs<'_> {
+    fn acceptance(&self) -> Result<(), AcceptanceRefusal> {
+        lyracore_shared::quest::acceptance(
+            &self.requirements,
+            self.applicant,
+            self.attempt(),
+            &self.history,
+        )
+    }
+
     fn attempt(&self) -> Option<lyracore_shared::quest::Attempt> {
         self.existing
             .as_ref()
@@ -1160,12 +1229,21 @@ fn acceptance_inputs<'a>(
     player: &crate::WorldEntity,
     tmpl: &QuestTemplate,
 ) -> AcceptanceInputs<'a> {
-    let applicant = lyracore_shared::quest::Applicant {
+    acceptance_inputs_at(
+        ctx,
+        player.guid,
+        applicant(player),
+        tmpl,
+        QuestSearch::default(),
+    )
+}
+
+fn applicant(player: &crate::WorldEntity) -> lyracore_shared::quest::Applicant {
+    lyracore_shared::quest::Applicant {
         level: player.level,
         race: player.race(),
         class: player.class(),
-    };
-    acceptance_inputs_at(ctx, player.guid, applicant, tmpl, 0)
+    }
 }
 
 /// vmangos `DependentBreadcrumbQuests`: every breadcrumb that leads to `quest_entry`.
@@ -1193,7 +1271,7 @@ fn acceptance_inputs_at<'a>(
     character_guid: u64,
     applicant: lyracore_shared::quest::Applicant,
     tmpl: &QuestTemplate,
-    breadcrumb_depth: u8,
+    search: QuestSearch<'a>,
 ) -> AcceptanceInputs<'a> {
     use lyracore_shared::quest::{
         AcceptanceRequirements, Prerequisite, ReputationRequirement, SkillRequirement,
@@ -1261,7 +1339,7 @@ fn acceptance_inputs_at<'a>(
             ctx,
             character_guid,
             applicant,
-            breadcrumb_depth,
+            search,
             target: std::cell::Cell::new(None),
             condition: std::cell::Cell::new(None),
         },
@@ -1274,12 +1352,7 @@ fn acceptance_gate(
     tmpl: &QuestTemplate,
 ) -> Result<Option<CharacterQuest>, AcceptanceRefusal> {
     let inputs = acceptance_inputs(ctx, player, tmpl);
-    lyracore_shared::quest::acceptance(
-        &inputs.requirements,
-        inputs.applicant,
-        inputs.attempt(),
-        &inputs.history,
-    )?;
+    inputs.acceptance()?;
     Ok(inputs.existing)
 }
 
