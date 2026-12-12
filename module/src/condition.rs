@@ -181,6 +181,17 @@ impl<'a> Check<'a> {
             .map(|unit| unit.guid)
     }
 
+    fn event_location(&mut self, source: Subject) -> Option<(u32, u64)> {
+        let target = if source == Subject::Target {
+            Subject::Source
+        } else {
+            Subject::Target
+        };
+        self.place(source)
+            .or_else(|| self.place(target))
+            .map(|(map, instance, _)| (map, instance))
+    }
+
     /// The map and point of a subject.
     fn place(&mut self, who: Subject) -> Option<(u32, u64, [f32; 3])> {
         let ctx = self.ctx;
@@ -445,21 +456,42 @@ impl ConditionFacts for Check<'_> {
         })
     }
 
+    fn map_event_active(&mut self, source: Subject, event: u32) -> Option<bool> {
+        let (map, instance) = self.event_location(source)?;
+        Some(crate::map_event::active(self.ctx, map, instance, event))
+    }
+
+    fn map_event_data(&mut self, source: Subject, event: u32, index: u32) -> Option<u32> {
+        let (map, instance) = self.event_location(source)?;
+        Some(crate::map_event::data(
+            self.ctx, map, instance, event, index,
+        ))
+    }
+
+    fn map_event_targets(&mut self, source: Subject, event: u32) -> Option<Vec<u64>> {
+        let (map, instance) = self.event_location(source)?;
+        Some(crate::map_event::targets(self.ctx, map, instance, event))
+    }
+
+    fn with_event_target(&mut self, source: Subject, guid: u64) -> Option<Box<Self>> {
+        let location = self.event_location(source)?;
+        let party = if self.ctx.db.game_gameobject().guid().find(guid).is_some() {
+            Party::Object(guid)
+        } else {
+            Party::Unit(guid)
+        };
+        let mut check = Box::new(Self::new(self.ctx).target(party));
+        check.parties[1] = self.parties[slot(source)];
+        let (map, instance, _) = check.place(Subject::Target)?;
+        (location == (map, instance)).then_some(check)
+    }
+
     fn with_object(
         &mut self,
         source: Subject,
         spawn: u32,
     ) -> Result<Option<Box<Self>>, Unavailable> {
-        let (map, instance, _) = self
-            .place(source)
-            .or_else(|| {
-                self.place(if source == Subject::Target {
-                    Subject::Source
-                } else {
-                    Subject::Target
-                })
-            })
-            .ok_or(Unavailable::Fact(50))?;
+        let (map, instance) = self.event_location(source).ok_or(Unavailable::Fact(50))?;
         if instance != 0 {
             return Err(Unavailable::Fact(50));
         }
