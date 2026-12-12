@@ -1242,9 +1242,9 @@ impl Scenario {
         entitled && rout_window_open(now_ms, self.rout_ends_ms(guid)) && !self.cc(guid).2
     }
 
-    // As production `eventai_on_evade`: a creature within the leash of home arrives at once.
+    // As production `eventai_on_evade`: select the reset point at the start of the return.
     fn begin_return(&mut self, guid: u64) {
-        let home = self.homes.borrow().get(&guid).map(|home| home.at);
+        let home = self.return_home_of(guid);
         let at = self
             .creatures
             .borrow()
@@ -1253,7 +1253,7 @@ impl Scenario {
         let (Some(home), Some(at)) = (home, at) else {
             return;
         };
-        if (home.x - at.x).powi(2) + (home.y - at.y).powi(2) > RETURN_LEASH_SQ {
+        if !home.accepts(at, 0.389) {
             self.eventai_returning_home.borrow_mut().insert(guid);
             return;
         }
@@ -2508,6 +2508,19 @@ impl EventAiWorld for Scenario {
 }
 
 impl IdleSink for Scenario {
+    fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64> {
+        let creatures = self.creatures.borrow();
+        self.eventai_returning_home
+            .borrow()
+            .difference(active)
+            .copied()
+            .filter(|guid| {
+                creatures
+                    .get(guid)
+                    .is_some_and(|c| scope.owns(*guid, c.instance_id))
+            })
+            .collect()
+    }
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature> {
         let creatures = self.creatures.borrow();
         let routes = self.routes.borrow();
@@ -3958,7 +3971,7 @@ fn a_patroller_wanders_around_a_waypoint_for_its_wait_then_returns_and_goes_on()
         wander_yd: 3.0,
         ..Waypoint::passing(1, p(0.0, 0.0, 10.0))
     })
-    .rolls([1, 0, u32::MAX]);
+    .rolls([0, u32::MAX, 6, 8]);
     fire(&mut w, 0);
     assert_eq!(
         (w.effects().len(), w.at(WOLF).wp_target),
@@ -3967,26 +3980,52 @@ fn a_patroller_wanders_around_a_waypoint_for_its_wait_then_returns_and_goes_on()
     );
 
     fire(&mut w, 500_000);
+    assert!(w.effects().is_empty(), "the first step waits a second");
+    fire(&mut w, 500_000);
     assert_eq!(
         w.effects().last().map(|e| e.dest),
         Some(p(3.0, 0.0, 10.0)),
         "it wanders within the point's distance"
     );
 
-    fire(&mut w, 5_000_000);
+    fire(&mut w, 4_000_000);
+    assert_eq!(w.effects().last().unwrap().dur_ms, 1000);
     assert_eq!(
         w.effects().last().map(|e| e.dest),
         Some(p(0.0, 0.0, 10.0)),
         "the wait over, it walks back to the point"
     );
 
-    fire(&mut w, 2_000_000);
+    fire(&mut w, 1_000_000);
     let now_ms = (w.now_micros.get() / 1000) as u32;
     assert_eq!(
         (w.at(WOLF).wp_target, w.at(WOLF).leg_ends_ms),
         (2, now_ms + 1000),
         "back at the point, it stands a second before the next leg"
     );
+}
+
+#[test]
+fn a_waypoint_wander_rests_after_landing_then_counts_steps_by_radius() {
+    for (radius, steps) in [(1.0, 2), (3.0, 8)] {
+        let mut w = patroller_at_its_first_point(Waypoint {
+            wait_ms: 30_000,
+            wander_yd: radius,
+            ..Waypoint::passing(1, p(0.0, 0.0, 10.0))
+        })
+        .rolls([0, u32::MAX, 0, 8, 0, 0]);
+        fire(&mut w, 0);
+        fire(&mut w, 1_000_000);
+        assert_eq!(w.patrol_progress(WOLF).wander_steps, steps);
+        let travel_ms = w.effects()[0].dur_ms;
+        fire(&mut w, u64::from(travel_ms + 3999) * 1000);
+        assert_eq!(w.effects().len(), 1);
+        fire(&mut w, 1000);
+        assert_eq!(w.effects().len(), 2);
+        assert_eq!(w.patrol_progress(WOLF).wander_steps, steps - 1);
+        let now_ms = (w.now_micros.get() / 1000) as u32;
+        assert_eq!(w.at(WOLF).leg_ends_ms, now_ms + travel_ms + 50);
+    }
 }
 
 #[test]
@@ -4634,6 +4673,79 @@ fn a_creature_that_evades_at_its_home_is_not_left_returning() {
         w.victims().is_empty() && w.eventai_returning_home.borrow().is_empty(),
         "a creature that is already home has nothing to return to"
     );
+}
+
+#[test]
+fn a_return_finishes_after_the_last_player_leaves_the_cell() {
+    let home = p(0.0, 0.0, 10.0);
+    let mut w = Scenario::new(SETTLED)
+        .creature(WOLF, p(3.5, 0.0, 10.0))
+        .home(WOLF, home, false);
+    w.begin_return(WOLF);
+    let other = w.tick(true, TickScope::Only(INSTANCE + 1));
+    run_cycle(&mut w, other);
+    assert!(w.effects().is_empty());
+    run_once(&mut w);
+    fire(&mut w, 500_000);
+    assert_eq!(w.at(WOLF).at, home);
+    assert!(!w.returning_home(WOLF));
+}
+
+#[test]
+fn a_fixed_spawn_waits_for_the_last_home_leg_to_land() {
+    let home = p(0.0, 0.0, 10.0);
+    let mut w = Scenario::new(SETTLED)
+        .creature(WOLF, p(3.5, 0.0, 10.0))
+        .awake([WOLF])
+        .home(WOLF, home, false)
+        .wander_distance(WOLF, 30.0);
+    w.begin_return(WOLF);
+    run_once(&mut w);
+    assert!(w.returning_home(WOLF));
+    assert_eq!(w.effects()[0].dest, home);
+    fire(&mut w, 500_000);
+    assert!(!w.returning_home(WOLF));
+    assert_eq!(w.at(WOLF).at, home);
+}
+
+#[test]
+fn a_return_at_the_right_xy_but_wrong_height_still_goes_home() {
+    let home = p(0.0, 0.0, 10.0);
+    let mut w = returning_wolf(p(0.0, 0.0, 20.0), home);
+    run_once(&mut w);
+    assert_eq!(w.at(WOLF).at, home);
+    fire(&mut w, 500_000);
+    assert!(!w.returning_home(WOLF));
+}
+
+#[test]
+fn a_wanderer_chooses_its_reset_point_once_using_horizontal_distance_and_size() {
+    let home = p(0.0, 0.0, 10.0);
+    let wanderer = |x, radius| {
+        Scenario::new(SETTLED)
+            .creature(WOLF, p(x, 0.0, 12.0))
+            .awake([WOLF])
+            .home(WOLF, home, true)
+            .wander_distance(WOLF, radius)
+    };
+    for (x, radius) in [(20.0, 30.0), (5.25, 5.0)] {
+        let mut w = wanderer(x, radius);
+        w.begin_return(WOLF);
+        assert!(!w.returning_home(WOLF));
+        assert!(w.effects().is_empty());
+    }
+    let mut w = wanderer(7.0, 5.0);
+    w.begin_return(WOLF);
+    run_once(&mut w);
+    fire(&mut w, 500_000);
+    assert!(
+        w.returning_home(WOLF),
+        "crossing the radius does not end the trip"
+    );
+    assert_eq!(w.effects()[1].dest, home);
+    fire(&mut w, 500_000);
+    assert!(!w.returning_home(WOLF));
+    assert_eq!(w.at(WOLF).at, home);
 }
 
 #[test]

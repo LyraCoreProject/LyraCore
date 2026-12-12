@@ -6,8 +6,7 @@ use super::ai::{
     aggro_radius, feared_flee_step, finite_point, flee_step, hp_pct_below, is_aggro_candidate,
     leg_in_flight, leg_toward, may_start_rout, nearest_waypoint_idx, next_waypoint_idx,
     rout_close_ms, spline_t, stealth_detect_range, wander_point, wounded_slow_factor,
-    CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD, RETURN_LEASH_SQ, WANDER_CHANCE_PCT,
-    WANDER_RADIUS,
+    CHASE_LEASH_SQ, CHASE_REPATH_COS, FLEE_LEG_YD, WANDER_CHANCE_PCT, WANDER_RADIUS,
 };
 use super::cast_condition;
 use super::eventai::EventAiRequest;
@@ -72,12 +71,16 @@ impl LegInFlight {
                 t >= 1.0,
             );
         }
+        // Interpolation can round past the authored endpoint even at t == 1.
+        if t >= 1.0 {
+            return (self.dest, true);
+        }
         let at = Point {
             x: self.start.x + (self.dest.x - self.start.x) * t,
             y: self.start.y + (self.dest.y - self.start.y) * t,
             z: self.start.z + (self.dest.z - self.start.z) * t,
         };
-        (at, t >= 1.0)
+        (at, false)
     }
 
     /// The heading the client draws at `now_micros`: along a straight leg; on a path toward the
@@ -243,6 +246,8 @@ pub(crate) struct PatrolProgress {
     pub reached: u64,
     /// While it wanders at `reached`: when the wander ends, on the clock `leg_ends_ms` counts.
     pub wander_ends_ms: Option<u32>,
+    /// Steps followed by a short pause before the next step earns a long rest.
+    pub wander_steps: u8,
 }
 
 /// One change a patrol makes to its creature: its cursor, a hold, a facing, its progress and the
@@ -265,6 +270,16 @@ pub(crate) struct Home {
     pub wander_yd: f32,
 }
 
+impl Home {
+    /// RandomMovementGenerator::GetResetPosition uses IsWithinDist2d with the model radius.
+    pub(crate) fn accepts(self, at: Point, bounding_radius: f32) -> bool {
+        self.at == at
+            || (self.wanders
+                && (self.at.x - at.x).powi(2) + (self.at.y - at.y).powi(2)
+                    < (self.wander_yd + bounding_radius).powi(2))
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Gait {
     Walk,
@@ -282,6 +297,7 @@ pub(crate) struct Leg {
 
 pub(crate) trait IdleSink {
     fn idle_creatures(&self, active: &HashSet<u64>) -> Vec<IdleCreature>;
+    fn sleeping_returns(&self, active: &HashSet<u64>, scope: &TickScope) -> HashSet<u64>;
     fn route_of(&self, guid: u64) -> Vec<Waypoint>;
     fn patrol_paused(&self, _guid: u64) -> bool {
         false
@@ -843,8 +859,20 @@ const PATROL_DISPLACED_SQ: f32 = 1600.0;
 // Wander legs span the sense cadence, rather than one movement firing.
 const WANDER_HOP_SECS: f32 = MOVE_TICK_SECS * SENSE_EVERY_N_TICKS as f32;
 
-fn idle_order(w: &impl IdleSink, active: &HashSet<u64>) -> Vec<IdleCreature> {
+fn idle_order(
+    w: &impl IdleSink,
+    active: &HashSet<u64>,
+    returns: Option<&TickScope>,
+) -> Vec<IdleCreature> {
     let mut candidates = w.idle_creatures(active);
+    // Losing the last nearby player can itself trigger an evade. Finish those trips without
+    // waking the rest of the cell or admitting the returners to other passes.
+    if let Some(scope) = returns {
+        let returning = w.sleeping_returns(active, scope);
+        if !returning.is_empty() {
+            candidates.extend(w.idle_creatures(&returning));
+        }
+    }
     candidates.sort_unstable_by_key(|c| c.guid);
     candidates
 }
@@ -855,7 +883,7 @@ fn moves_itself<W: IdleSink + MotionSink>(w: &W, guid: u64) -> bool {
 
 fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &HashSet<u64>) -> usize {
     let mut visited = 0usize;
-    for c in idle_order(w, active) {
+    for c in idle_order(w, active, None) {
         if !c.patrols {
             continue;
         }
@@ -882,12 +910,8 @@ fn patrol<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, active: &Hash
     visited
 }
 
-// vmangos `WaypointMovementGenerator::OnArrived` stops a creature for a second once it is back
-// from its wander. A wander rests 4 to 10 whole seconds, as vmangos `RandomMovementGenerator` does,
-// but one decision in six instead of after a counted run of steps.
+const WANDER_START_MS: u32 = 1000;
 const WANDER_ENDS_MS: u32 = 1000;
-const WANDER_REST_ONE_IN: u32 = 6;
-const WANDER_REST_MS: (u32, u32) = (4000, 10_000);
 
 /// Where the patroller walks this firing; `None` while it stays where it stands. Arriving at its
 /// cursor runs what the point asks, as vmangos `OnArrived`, and moves the cursor on.
@@ -915,7 +939,7 @@ fn patrol_destination<W: IdleSink>(
     if here.wander_yd > 0.0 {
         let progress = w.patrol_progress(c.guid);
         if let (true, Some(ends_ms)) = (progress.reached == here.id, progress.wander_ends_ms) {
-            return wander_at_waypoint(w, tick, c, here, next.id, ends_ms, reached);
+            return wander_at_waypoint(w, tick, c, here, next.id, progress, ends_ms);
         }
     }
     if !reached {
@@ -926,11 +950,16 @@ fn patrol_destination<W: IdleSink>(
         c.guid,
         PatrolStep {
             cursor: if wanders { here.id } else { next.id },
-            hold_ms: if wanders { 0 } else { here.wait_ms },
+            hold_ms: if wanders {
+                WANDER_START_MS.min(here.wait_ms)
+            } else {
+                here.wait_ms
+            },
             facing: here.facing,
             progress: PatrolProgress {
                 reached: here.id,
                 wander_ends_ms: wanders.then(|| tick.now_ms.wrapping_add(here.wait_ms)),
+                wander_steps: 0,
             },
             script_id: here.script_id,
         },
@@ -945,12 +974,22 @@ fn wander_at_waypoint<W: IdleSink>(
     c: &IdleCreature,
     here: Waypoint,
     next: u64,
+    mut progress: PatrolProgress,
     ends_ms: u32,
-    reached: bool,
 ) -> Option<Point> {
     if !leg_in_flight(tick.now_ms, ends_ms) {
-        if !reached {
-            return Some(here.at);
+        if (here.at.x, here.at.y) != (c.at.x, c.at.y) {
+            w.commit_leg(
+                c.guid,
+                Leg {
+                    to: (here.at.x, here.at.y),
+                    z_fallback: here.at.z,
+                    dur_ms: 1000,
+                    gait: w.idle_gait(c.guid, Gait::Walk),
+                    hold_until_landed: true,
+                },
+            );
+            return None;
         }
         w.patrol_step(
             c.guid,
@@ -960,7 +999,7 @@ fn wander_at_waypoint<W: IdleSink>(
                 facing: None,
                 progress: PatrolProgress {
                     reached: here.id,
-                    wander_ends_ms: None,
+                    ..PatrolProgress::default()
                 },
                 script_id: 0,
             },
@@ -970,28 +1009,44 @@ fn wander_at_waypoint<W: IdleSink>(
     if dist_sq(here.at, c.at) > (here.wander_yd + WAYPOINT_ARRIVE_YD).powi(2) {
         return Some(here.at);
     }
-    if w.roll().is_multiple_of(WANDER_REST_ONE_IN) {
-        let (shortest, longest) = WANDER_REST_MS;
-        let seconds = w.roll() % ((longest - shortest) / 1000 + 1);
-        let rest_ms = (shortest + seconds * 1000).min(ends_ms.wrapping_sub(tick.now_ms));
-        w.patrol_step(
-            c.guid,
-            PatrolStep {
-                cursor: here.id,
-                hold_ms: rest_ms,
-                facing: None,
-                progress: PatrolProgress {
-                    reached: here.id,
-                    wander_ends_ms: Some(ends_ms),
-                },
-                script_id: 0,
-            },
-        );
-        return None;
-    }
     let to = wander_point(here.at.x, here.at.y, w.roll(), w.roll(), here.wander_yd);
-    let (x, y) = w.navigate(c.guid, to, 2.0 * here.wander_yd, 0.0);
-    Some(Point { x, y, z: here.at.z })
+    let step = w.navigate(c.guid, to, 2.0 * here.wander_yd, 0.0);
+    let gait = w.idle_gait(c.guid, Gait::Walk);
+    let speed = w.speed_of(c.guid, gait);
+    let (x, y, dur_ms) = leg_toward((c.at.x, c.at.y), step, speed)?;
+    // RandomMovementGenerator starts with zero steps. Its first move earns a full rest.
+    let pause_ms = if progress.wander_steps == 0 {
+        let pause = (4 + w.roll() % 7) * 1000;
+        progress.wander_steps = (w.roll() % if here.wander_yd <= 1.0 { 3 } else { 9 }) as u8;
+        pause
+    } else {
+        progress.wander_steps -= 1;
+        50
+    };
+    w.commit_leg(
+        c.guid,
+        Leg {
+            to: (x, y),
+            z_fallback: here.at.z,
+            dur_ms,
+            gait,
+            hold_until_landed: false,
+        },
+    );
+    // Expiry can interrupt a step as well as its pause.
+    w.patrol_step(
+        c.guid,
+        PatrolStep {
+            cursor: here.id,
+            hold_ms: dur_ms
+                .saturating_add(pause_ms)
+                .min(ends_ms.wrapping_sub(tick.now_ms)),
+            facing: None,
+            progress,
+            script_id: 0,
+        },
+    );
+    None
 }
 
 /// One held leg to a waypoint in reach, else one firing's step toward it.
@@ -1693,7 +1748,7 @@ fn idle_movement<W: IdleSink + MotionSink + PursuitSink>(
     active: &HashSet<u64>,
 ) -> usize {
     let mut visited = 0usize;
-    for c in idle_order(w, active) {
+    for c in idle_order(w, active, Some(&tick.scope)) {
         visited += 1;
         if w.returning_home(c.guid) {
             return_home(w, tick, &c);
@@ -1766,8 +1821,7 @@ fn return_home<W: IdleSink + MotionSink>(w: &mut W, tick: &TickContext, c: &Idle
         w.reached_home(c.guid);
         return;
     };
-    let (hdx, hdy) = (home.at.x - c.at.x, home.at.y - c.at.y);
-    if hdx * hdx + hdy * hdy <= RETURN_LEASH_SQ || w.movement_suppressed(c.guid) {
+    if c.at == home.at || w.movement_suppressed(c.guid) {
         w.reached_home(c.guid);
     } else if w.leg_parked(c.guid) {
         // A stop written earlier this firing is the creature's one movement row.
