@@ -17,7 +17,8 @@ const VISIBLE_FLAG: u32 = 0x1;
 const AT_WAR_FLAG: u32 = 0x2;
 const INACTIVE_FLAG: u32 = 0x20;
 const ACTION_BUTTONS: u8 = 120;
-const MAX_BANK_BAG_SLOTS: u8 = 6;
+// Preserve the purchased count through the last row of BankBagSlotPrices.dbc.
+const MAX_BANK_BAG_SLOTS: u8 = 12;
 const QUEST_STATUS_COMPLETE: u32 = 1;
 const QUEST_STATUS_INCOMPLETE: u32 = 3;
 const QUEST_STATUS_FAILED: u32 = 5;
@@ -1652,6 +1653,15 @@ mod tests {
         assert!(plan.characters.is_empty());
         assert_eq!(plan.findings[0].outcome, Outcome::Refused);
         assert!(plan.findings[0].detail.contains("character transfer"));
+    }
+
+    #[test]
+    fn bank_bag_purchases_are_capped_at_the_last_priced_row() {
+        for (count, expected) in [(7, 7), (12, 12), (13, 12)] {
+            let mut source = character();
+            source.bank_bag_slots = count;
+            assert_eq!(plan_one(source).characters[0].bank_bag_slots, expected);
+        }
     }
 
     #[test]

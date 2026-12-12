@@ -13,12 +13,25 @@ use super::tables::{
     item_in_slot, ItemInstance, ItemTemplate, NpcVendor,
 };
 
-use crate::npc_interaction::{NpcRefusal, NpcService};
+use crate::npc_interaction::{NpcGate, NpcRefusal, NpcService};
 
-// BankBagSlotPrices.dbc rows 1 through 6, in copper.
-const BANK_SLOT_PRICES: [u32; 6] = [1_000, 10_000, 100_000, 250_000, 500_000, 1_000_000];
-
-pub(crate) const MAX_BANK_BAG_SLOTS: u8 = BANK_SLOT_PRICES.len() as u8;
+// BankBagSlotPrices.dbc rows 1 through 12, in copper. The purchase handler
+// uses every priced row even though only six bank bags fit in the inventory.
+pub(crate) const MAX_BANK_BAG_SLOTS: u8 = 12;
+const BANK_SLOT_PRICES: [u32; MAX_BANK_BAG_SLOTS as usize] = [
+    1_000,
+    10_000,
+    100_000,
+    250_000,
+    500_000,
+    1_000_000,
+    999_999_999,
+    999_999_999,
+    999_999_999,
+    999_999_999,
+    999_999_999,
+    999_999_999,
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum BankSlotRefusal {
@@ -52,14 +65,26 @@ impl From<BankSlotRefusal> for String {
     }
 }
 
+const SEC_TICKETMASTER: u8 = 2;
+
 pub(crate) fn apply_buy_bank_slot(
     ctx: &ReducerContext,
     player_guid: u64,
     banker_guid: u64,
 ) -> Result<(), BankSlotRefusal> {
-    let (mut player, _banker) =
-        crate::npc_interaction::gate(ctx, player_guid, banker_guid, NpcService::Banker)
+    let mut player = crate::helpers::acting_entity_by_guid(ctx, player_guid)
+        .filter(crate::WorldEntity::is_player)
+        .ok_or(BankSlotRefusal::Banker(NpcRefusal {
+            gate: NpcGate::CharacterAbsent,
+            service: NpcService::Banker,
+        }))?;
+    // WorldSession::CheckBanker accepts the caller's own GUID with .bank access.
+    if banker_guid != player_guid
+        || crate::auth::gm_level(ctx, player.account_id) < SEC_TICKETMASTER
+    {
+        crate::npc_interaction::serving_npc(ctx, &player, banker_guid, NpcService::Banker)
             .map_err(BankSlotRefusal::Banker)?;
+    }
     let price = BANK_SLOT_PRICES
         .get(usize::from(player.bank_bag_slots))
         .copied()
@@ -710,11 +735,12 @@ mod tests {
     use crate::npc_interaction::{NpcGate, NpcRefusal, NpcService};
 
     #[test]
-    fn the_bank_slot_ladder_charges_the_six_vanilla_rungs_in_order() {
+    fn bank_slot_prices_end_after_the_twelfth_dbc_row() {
         assert_eq!(
-            BANK_SLOT_PRICES,
+            BANK_SLOT_PRICES[..6],
             [1_000, 10_000, 100_000, 250_000, 500_000, 1_000_000]
         );
+        assert_eq!(BANK_SLOT_PRICES[6..], [999_999_999; 6]);
     }
 
     #[test]

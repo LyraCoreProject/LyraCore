@@ -13,7 +13,8 @@ tests = [
     { path = "module/tests/bag_families.rs", function = "bank_transfers_follow_the_open_banker_and_the_requested_direction", rung = "durable_module" },
     { path = "module/tests/bag_families.rs", function = "full_bank_and_full_bags_identify_the_unmoved_item", rung = "durable_module" },
     { path = "module/tests/bag_families.rs", function = "bank_and_bags_top_up_partial_stacks_when_no_slot_is_empty", rung = "durable_module" },
-    { path = "module/tests/bag_families.rs", function = "fifth_and_sixth_bank_bag_slots_require_and_deduct_the_full_price", rung = "durable_module" },
+    { path = "module/tests/bag_families.rs", function = "bank_slot_purchases_charge_every_priced_row_then_refuse", rung = "durable_module" },
+    { path = "module/tests/bag_families.rs", function = "buying_a_bank_slot_from_self_requires_bank_command_access", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "bank_purchase_values_combine_coinage_and_bank_slots_without_object_type", rung = "codec" },
 ]
 
@@ -24,15 +25,3 @@ symbol = "WorldSession::HandleBankerActivateOpcode"
 
 [real_client]
 status = "unverified"
-
-[[known_gaps]]
-description = "Buying a bank slot with the Character’s own GUID fails even for an operator with bank command access. vmangos accepts that GUID when the Character has access to the bank command."
-path = "module/src/items/economy.rs"
-symbol = "apply_buy_bank_slot"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:847-880 WorldSession::CheckBanker and WorldSession::HandleBuyBankSlotOpcode. The Module rejects a player as the banker in module/src/npc_interaction.rs:252."
-
-[[known_gaps]]
-description = "After six bank bag slots the Module always returns the too-many-slots refusal. On a request for a seventh, vmangos finds a price of 999999999 copper and returns insufficient funds if the Character has less."
-path = "module/src/items/economy.rs"
-symbol = "apply_buy_bank_slot"
-evidence = "Static request handling only, stock client reachability unverified. At c16fa4b8f the six-entry BANK_SLOT_PRICES lookup returns AlreadyMaxed. vmangos d9173eca src/game/Handlers/ItemHandler.cpp:882-907 tests for a missing row first, then funds. BankBagSlotPrices.dbc has row 7."

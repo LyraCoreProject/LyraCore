@@ -461,7 +461,7 @@ fn full_bank_and_full_bags_identify_the_unmoved_item() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn fifth_and_sixth_bank_bag_slots_require_and_deduct_the_full_price() {
+fn bank_slot_purchases_charge_every_priced_row_then_refuse() {
     let (shard, mut wire) = stage("bank-slot-prices");
     let banker = spawn_banker(&shard);
     let state = || {
@@ -482,7 +482,10 @@ fn fifth_and_sixth_bank_bag_slots_require_and_deduct_the_full_price() {
     }
     assert_eq!(state(), (0, 4, 4));
 
-    for (slot, price) in [(5, 500_000_u32), (6, 1_000_000)] {
+    for (slot, price) in [(5, 500_000_u32), (6, 1_000_000)]
+        .into_iter()
+        .chain((7..=12).map(|slot| (slot, 999_999_999)))
+    {
         shard.assert_call("debug_set_money", &["1", &(price - 1).to_string()]);
         let error = wire
             .call("debug_buy_bank_slot", json!([1, banker]))
@@ -498,6 +501,31 @@ fn fifth_and_sixth_bank_bag_slots_require_and_deduct_the_full_price() {
             .unwrap();
         assert_eq!(state(), (0, slot, slot));
     }
+    let error = wire
+        .call("debug_buy_bank_slot", json!([1, banker]))
+        .unwrap_err();
+    assert!(error.contains("[0] no bank bag slots left"), "{error}");
+    assert_eq!(state(), (0, 12, 12));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn buying_a_bank_slot_from_self_requires_bank_command_access() {
+    let (shard, mut wire) = stage("bank-slot-self");
+    shard.assert_call("debug_set_money", &["1", "1000"]);
+    for level in ["0", "1"] {
+        shard.assert_call("set_gm_level", &["\"Tester\"", level]);
+        let error = wire.call("debug_buy_bank_slot", json!([1, 1])).unwrap_err();
+        assert!(error.contains("[2] target is not a banker"), "{error}");
+    }
+    shard.assert_call("set_gm_level", &["\"Tester\"", "2"]);
+    let error = wire.call("debug_buy_bank_slot", json!([1, 2])).unwrap_err();
+    assert!(error.contains("[2]"), "{error}");
+    wire.call("debug_buy_bank_slot", json!([1, 1])).unwrap();
+    let rows =
+        shard.query_rows("SELECT money, bank_bag_slots FROM game_world_entity WHERE guid = 1");
+    assert_eq!(number::<u32>(&rows[0], "money"), 0);
+    assert_eq!(number::<u8>(&rows[0], "bank_bag_slots"), 1);
 }
 
 #[test]
