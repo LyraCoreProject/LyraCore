@@ -584,7 +584,7 @@ fn award_honorable_kill(ctx: &ReducerContext, killer_guid: u64, victim: Victim, 
     commit(ctx, row);
 }
 
-/// vmangos `HonorMgr::Add` with `BONUS`, which names no victim; returns whether honor was added.
+/// vmangos `HonorMgr::Add` with `BONUS` or `QUEST`. Both award credit without a victim or kill.
 pub(crate) fn award_bonus(ctx: &ReducerContext, character_guid: u64, honor: u32) -> bool {
     if honor == 0 {
         return false;

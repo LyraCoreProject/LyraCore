@@ -2,9 +2,9 @@ use crate::spell::proc::DAMAGE_CLASS_MAGIC;
 use crate::spell::source_behavior;
 use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
-    E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_PLACE_TRAP,
-    E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT, E_TELEPORT_UNITS, E_THREAT,
-    P_FLAT_MANA, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    E_ADD_HONOR, E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK,
+    E_PLACE_TRAP, E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT, E_TELEPORT_UNITS,
+    E_THREAT, P_FLAT_MANA, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -1720,6 +1720,7 @@ pub(crate) fn apply_effect(
         | EffectKind::SendEvent
         | EffectKind::LearnSpell
         | EffectKind::QuestComplete
+        | EffectKind::AddHonor
         | EffectKind::Reputation => {
             apply_character_effect(ctx, e, caster_guid, target_guid, points)
         }
@@ -2680,6 +2681,18 @@ fn apply_character_effect(
         E_QUEST_COMPLETE => {
             // vmangos `Spell::EffectQuestComplete`; a unit without the quest in its log has no row.
             crate::quest::event_happened(ctx, target_guid, e.p0.max(0) as u32);
+            EffectHit::none()
+        }
+        E_ADD_HONOR => {
+            if ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target_guid)
+                .is_some_and(|unit| unit.is_player())
+            {
+                crate::honor::award_bonus(ctx, target_guid, points.max(0) as u32);
+            }
             EffectHit::none()
         }
         E_REPUTATION => {

@@ -55,7 +55,7 @@ use lyracore_shared::spell::taxonomy::{
     CAST_FLAG_RIGHTEOUSNESS, CAST_FLAG_WEAPON_PROCS, COMBAT_ATTACK_POWER, COMBAT_ATTACK_POWER_PCT,
     COMBAT_CRIT, COMBAT_DODGE, COMBAT_HIT, COMBAT_RANGED_ATTACK_POWER,
     COMBAT_RANGED_ATTACK_POWER_PCT, COMBAT_SPELL_CRIT, COMBAT_THREAT, E_ADD_COMBO,
-    E_ADD_EXTRA_ATTACKS, E_BLINK, E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE,
+    E_ADD_EXTRA_ATTACKS, E_ADD_HONOR, E_BLINK, E_CAST_FRIEND_OR_FOE, E_CHARGE, E_CONVERT_RESOURCE,
     E_CREATE_ITEM, E_DAMAGE, E_DISMISS_PET, E_DISPEL, E_DISTRACT, E_DRAIN_HAPPINESS, E_DUEL,
     E_ENCHANT_ITEM_TEMPORARY, E_ENERGIZE, E_FEED_PET, E_FINISHER_DAMAGE, E_FISH, E_HEAL,
     E_HEAL_MAX_HEALTH, E_INEBRIATE, E_INTERRUPT, E_JUDGEMENT, E_KNOCK_BACK, E_LEARN_SPELL,
@@ -612,7 +612,7 @@ fn supported_effect_default(effect_id: i32, kind: u8, is_negative: bool) -> u8 {
     let default = match effect_id {
         2 => 6,
         6 | 34 | 46 | 47 | 61 | 79 => 1,
-        11 | 18 | 24 | 36 | 44 | 85 | 116 | 118 | 123 => 25,
+        11 | 18 | 24 | 36 | 44 | 45 | 85 | 116 | 118 | 123 => 25,
         28 | 50 => 18,
         57 => 5,
         35 | 119 => return T_SELF,
@@ -1812,6 +1812,7 @@ fn kind_name(kind: u8) -> &'static str {
         E_THREAT => "E_THREAT",
         E_KNOCK_BACK => "E_KNOCK_BACK",
         E_REPUTATION => "E_REPUTATION",
+        E_ADD_HONOR => "E_ADD_HONOR",
         E_NEXT_SWING => "E_NEXT_SWING",
         E_WEAPON_STRIKE => "E_WEAPON_STRIKE",
         E_SET_STANCE => "E_SET_STANCE",
@@ -5362,6 +5363,25 @@ pub(crate) mod tests {
         assert_eq!(instant_effect_to_kind(112), E_SCRIPTED);
         assert_eq!(instant_effect_to_kind(109), E_REVIVE_PET);
         assert_eq!(instant_effect_to_kind(102), E_DISMISS_PET);
+    }
+
+    #[test]
+    fn honor_points_use_the_unit_target_and_the_spell_amount() {
+        // Honor Points +25 has no implicit targets. Spell::SetTargetMap uses the unit target.
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 31415,
+            effect: [45, 0, 0],
+            effect_base_points: [24, 0, 0],
+            effect_base_dice: [1, 0, 0],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let effect = &rows.effects[0];
+        assert_eq!(
+            (effect.kind, effect.target, effect.base_points),
+            (E_ADD_HONOR, T_TARGET_ALLY, 25)
+        );
     }
 
     #[test]

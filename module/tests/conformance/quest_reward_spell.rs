@@ -5,8 +5,8 @@ use lyracore_package_delta::{
 };
 use lyracore_shared::constants::npc_flags;
 use lyracore_shared::spell::taxonomy::{
-    A_MOD_STAT, E_CREATE_ITEM, E_LEARN_SPELL, P_ITEM_ENTRY, P_STAT_ID, STAT_STR, T_SELF,
-    T_TARGET_ALLY,
+    A_MOD_STAT, E_ADD_HONOR, E_CREATE_ITEM, E_LEARN_SPELL, P_ITEM_ENTRY, P_STAT_ID, STAT_STR,
+    T_SELF, T_TARGET_ALLY,
 };
 use lyracore_test_support::{ReducerConnection, Standalone};
 
@@ -159,6 +159,27 @@ fn knows(shard: &Standalone, character: u64, spell_id: u32) -> bool {
             "SELECT id FROM game_player_spell WHERE character_guid = {character} AND spell_id = {spell_id}"
         ))
         .is_empty()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_spell_credits_honor_to_the_character_without_a_kill() {
+    const HONOR: u32 = 5_091_307;
+    let mut stage = stage("quest-reward-honor", 0, HONOR);
+    spell(&stage.shard, HONOR, &[(E_ADD_HONOR, T_TARGET_ALLY, 0)]);
+
+    let replies = turn_in(&mut stage);
+
+    assert!(replies.contains(&lyracore_protocol::codec::build_pvp_credit(5, 0, 0)));
+    let rows = stage.shard.query_rows(
+        "SELECT character_guid, today_honor, week_honor, today_honorable_kills, week_honorable_kills FROM game_character_honor",
+    );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["character_guid"], stage.character.to_string());
+    assert_eq!(rows[0]["today_honor"], "5");
+    assert_eq!(rows[0]["week_honor"], "5");
+    assert_eq!(rows[0]["today_honorable_kills"], "0");
+    assert_eq!(rows[0]["week_honorable_kills"], "0");
 }
 
 #[test]
