@@ -678,6 +678,12 @@ fn holds_required_money(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
 }
 
 pub(crate) fn quest_is_complete(ctx: &ReducerContext, cq: &CharacterQuest) -> bool {
+    // A shared timer can reach zero before the next quest timer pass.
+    if cq.deadline_micros > 0
+        && cq.deadline_micros <= crate::time::now(ctx).to_micros_since_unix_epoch()
+    {
+        return false;
+    }
     if !holds_required_money(ctx, cq) {
         return false;
     }
@@ -2280,12 +2286,14 @@ pub(crate) fn on_areatrigger_entered(ctx: &ReducerContext, player_guid: u64, tri
 
 crate::game_tick_pass!(fn quest_timer_pass(ctx) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
-    // A deadline of 0 means untimed; timed deadlines are positive.
+    // Keep an offline deadline until world entry so the failure reaches the returning player.
+    let entities = ctx.db.game_world_entity();
     let expired: Vec<CharacterQuest> = ctx
         .db
         .game_character_quest()
         .by_active_deadline()
         .filter((false, false, 1i64..=now))
+        .filter(|q| entities.guid().find(q.character_guid).is_some())
         .filter(|q| !crate::transfer::is_in_transit(ctx, q.character_guid))
         .collect();
     for cq in expired {
