@@ -40,6 +40,7 @@ pub mod player_flags {
     pub const GHOST: u32 = 0x0010;
     pub const RESTING: u32 = 0x0020;
     pub const FFA_PVP: u32 = 0x0080;
+    pub const CONTESTED_PVP: u32 = 0x0100;
     pub const PVP_DESIRED: u32 = 0x0200;
     pub const HIDE_HELM: u32 = 0x0400;
     pub const HIDE_CLOAK: u32 = 0x0800;
@@ -133,6 +134,9 @@ pub mod creature_traits {
     pub const CAN_FLY: u32 = 1 << 14;
     /// NO_AGGRO or a disabled detection range prevents pulls but permits stealth alerts.
     pub const NO_PROXIMITY: u32 = 1 << 15;
+    /// CREATURE_FLAG_EXTRA_GUARD also controls the death alert independently of AI selection.
+    pub const GUARD: u32 = 1 << 24;
+    pub const GUARD_AI: u32 = 1 << 25;
     /// The template bits a creature copies onto its unit row.
     pub const ON_UNIT: u32 = UNKILLABLE
         | SESSILE
