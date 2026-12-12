@@ -1118,6 +1118,7 @@ mod tests {
         ("gameobjects", "game_gameobject_trap"),
         ("gameobjects", "game_meeting_stone"),
         ("gameobjects", "game_transport"),
+        ("globals", "game_areatrigger_requirement"),
         ("globals", "game_areatrigger_teleport"),
         ("globals", "game_class_level_stats"),
         ("globals", "game_createinfo_action"),

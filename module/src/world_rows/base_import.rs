@@ -64,9 +64,9 @@ use crate::stats::game_crit_per_agility;
 use crate::trainer::game_trainer_race;
 use crate::transport::game_transport;
 use crate::{
-    game_area, game_area_trigger, game_areatrigger_teleport, game_auction_house,
-    game_char_base_info, game_class_level_stats, game_createinfo_action, game_createinfo_spell,
-    game_creature_family, game_creature_loot, game_creature_spell_list,
+    game_area, game_area_trigger, game_areatrigger_requirement, game_areatrigger_teleport,
+    game_auction_house, game_char_base_info, game_class_level_stats, game_createinfo_action,
+    game_createinfo_spell, game_creature_family, game_creature_loot, game_creature_spell_list,
     game_creature_spell_list_slot, game_faction, game_faction_template, game_graveyard,
     game_graveyard_zone, game_item_enchantment, game_item_property_weight,
     game_item_random_property, game_item_template, game_level_stats, game_lock, game_mail_template,
@@ -580,6 +580,15 @@ fn whole_dbc_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Resu
 /// A `globals` table the family owns whole: a reload replaces every stored row.
 fn whole_globals_table(db: &Local, table: &str, mode: LoadMode, rows: &[u8]) -> Result<(), String> {
     match table {
+        "game_areatrigger_requirement" => {
+            keyed!(
+                db,
+                mode,
+                rows,
+                game_areatrigger_requirement.trigger_id,
+                |_| { true }
+            )
+        }
         "game_areatrigger_teleport" => {
             keyed!(db, mode, rows, game_areatrigger_teleport.trigger_id, |_| {
                 true

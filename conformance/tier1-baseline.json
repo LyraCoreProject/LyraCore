@@ -1023,6 +1023,14 @@
       "data": []
     },
     {
+      "scenario": "portal_entry",
+      "behavior": "portal_entry",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "fba78644630914e4b96efebde525c94c3821e373ed94c8902f51ebcc8512e339",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "pvp_debug_controls",
       "behavior": "pvp_debug_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

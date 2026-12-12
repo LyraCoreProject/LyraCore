@@ -2,13 +2,13 @@ use spacetimedb::{log, reducer, table, ReducerContext, Table};
 
 use crate::spell::stacking::{game_spell_group, game_spell_group_rule};
 use crate::{
-    game_area, game_area_trigger, game_areatrigger_teleport, game_char_base_info,
-    game_class_level_stats, game_createinfo_action, game_createinfo_spell, game_creature_family,
-    game_faction, game_faction_template, game_graveyard, game_graveyard_zone, game_item_template,
-    game_level_stats, game_lock, game_race_info, game_skill_ability, game_skill_availability,
-    game_skill_line, game_spell, game_spell_chain, game_spell_effect, game_spell_learn,
-    game_spell_reagent, game_start_item, game_start_position, game_talent, game_talent_tab,
-    game_tavern_area_trigger,
+    game_area, game_area_trigger, game_areatrigger_requirement, game_areatrigger_teleport,
+    game_char_base_info, game_class_level_stats, game_createinfo_action, game_createinfo_spell,
+    game_creature_family, game_faction, game_faction_template, game_graveyard, game_graveyard_zone,
+    game_item_template, game_level_stats, game_lock, game_race_info, game_skill_ability,
+    game_skill_availability, game_skill_line, game_spell, game_spell_chain, game_spell_effect,
+    game_spell_learn, game_spell_reagent, game_start_item, game_start_position, game_talent,
+    game_talent_tab, game_tavern_area_trigger,
 };
 
 #[table(accessor = game_catalogue_fingerprint, public)]
@@ -96,6 +96,7 @@ pub fn debug_catalogue_fingerprint(ctx: &ReducerContext) {
             game_area,
             game_area_trigger,
             game_tavern_area_trigger,
+            game_areatrigger_requirement,
             game_areatrigger_teleport,
             game_faction,
             game_faction_template,

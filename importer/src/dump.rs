@@ -78,6 +78,8 @@ pub(crate) mod at {
     pub const TARGET_Z: &str = "target_position_z";
     pub const TARGET_O: &str = "target_orientation";
     pub const REQUIRED_CONDITION: &str = "required_condition";
+    pub const REQUIRED_LEVEL: &str = "required_level";
+    pub const MESSAGE: &str = "message";
 }
 
 pub(crate) mod it {

@@ -1588,6 +1588,11 @@ resume. No repair or reimport is needed.
 A timed Item cast in flight at the publish already used up its Item at start. No repair or reimport
 is needed.
 
+### Portal level migration
+
+Publishing adds `game_areatrigger_requirement` and disconnects clients. Reimport `globals` to load
+the level checks and refusal messages. Existing portal rows and Package constructors stay valid.
+
 ### Taxi team mount migration
 
 `game_taxi_node` gains `own_mount_horde` and `own_mount_alliance`, END-appended with default true.

@@ -18,6 +18,15 @@ pub struct AreatriggerTeleport {
     pub condition_id: u32,
 }
 
+/// Optional entry requirements keep the portal row used by Packages stable.
+#[table(accessor = game_areatrigger_requirement)]
+pub struct AreatriggerRequirement {
+    #[primary_key]
+    pub trigger_id: u32,
+    pub required_level: u32,
+    pub message: String,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct AreaTriggerRoute {
     pub source_map: u32,
@@ -380,6 +389,42 @@ fn dead_character_portal(
     None
 }
 
+fn portal_refuses(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    portal_id: u32,
+    condition_id: u32,
+) -> bool {
+    if crate::auth::is_game_master(ctx, character_guid) {
+        return false;
+    }
+    let requirement = ctx
+        .db
+        .game_areatrigger_requirement()
+        .trigger_id()
+        .find(portal_id);
+    let required_level = requirement.as_ref().map_or(0, |row| row.required_level);
+    let low = required_level != 0
+        && crate::helpers::character_by_guid(ctx, character_guid)
+            .is_some_and(|character| u32::from(character.level) < required_level);
+    let unmet = condition_id != 0
+        && !crate::condition::Check::for_character(ctx, character_guid)
+            .source(crate::condition::Party::Unit(character_guid))
+            .holds(condition_id);
+    if !low && !unmet {
+        return false;
+    }
+    let message = requirement
+        .map(|row| row.message)
+        .filter(|text| !text.is_empty())
+        // vmangos `LANG_LEVEL_MINREQUIRED`.
+        .or_else(|| low.then(|| format!("You must be at least level {required_level} to enter.")));
+    if let Some(message) = message {
+        crate::native::battleground::area_trigger_message(ctx, character_guid, &message);
+    }
+    true
+}
+
 // A trigger may grant exploration credit and teleport; both effects are independent.
 pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, trigger_id: u32) {
     if crate::taxi::is_in_flight(ctx, player_guid) {
@@ -417,19 +462,13 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
         z,
         o,
         condition_id,
+        trigger_id: portal_id,
         ..
     }) = portal
     else {
         return;
     };
-    // vmangos checks the condition with the Character as target and source, except for a GM,
-    // and shows the trigger's message, which the import does not carry.
-    if condition_id != 0
-        && !crate::auth::is_game_master(ctx, player_guid)
-        && !crate::condition::Check::for_character(ctx, player_guid)
-            .source(crate::condition::Party::Unit(player_guid))
-            .holds(condition_id)
-    {
+    if portal_refuses(ctx, player_guid, portal_id, condition_id) {
         return;
     }
     crate::corpse::revive_ghost_bound_for_corpse_map(ctx, player_guid, target_map);

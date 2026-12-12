@@ -159,6 +159,16 @@ pub fn run(batches: &[Batch]) -> Result<Vec<Violation>> {
                 ));
                 view.apply(&update);
             }
+            // SMSG_NEW_WORLD drops the old map but keeps the recipient's inventory.
+            if packet.opcode == 0x003e {
+                known.retain(|&(recipient, guid), projection| {
+                    if recipient != batch.recipient || matches!(projection.object_type, 1 | 2) {
+                        return true;
+                    }
+                    view.remove(guid);
+                    batch.projections.contains_key(&guid)
+                });
+            }
             // SMSG_LOGOUT_COMPLETE returns the client to Character selection with no objects.
             if packet.opcode == 0x004d {
                 *view = ClientViews::default();
@@ -295,6 +305,34 @@ mod tests {
         let violations = run(&[spawn])?;
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].property, "create_kind_matches_freshness");
+        Ok(())
+    }
+
+    #[test]
+    fn a_world_port_clears_only_the_travelers_map_objects() -> Result<()> {
+        let opening = batch(vec![packet(1, 2, 9, 5, &[(14, 1)])], 5, &[(14, 1)]);
+        let mut peer = opening.clone();
+        peer.recipient = 8;
+        let mut traveler = opening;
+        traveler.packets.push(packet(2, 2, 10, 1, &[]));
+        traveler.projections.insert(
+            10,
+            Projection {
+                object_type: 1,
+                owner_guid: 7,
+                ..Default::default()
+            },
+        );
+        let mut port = traveler.clone();
+        port.packets = vec![Packet {
+            id: 3,
+            opcode: 0x003e,
+            body: vec![0; 20],
+        }];
+        port.projections.remove(&9);
+        let mut unchanged = peer.clone();
+        unchanged.packets.clear();
+        assert!(run(&[traveler, peer, port, unchanged])?.is_empty());
         Ok(())
     }
 

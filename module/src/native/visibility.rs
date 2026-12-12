@@ -354,6 +354,9 @@ pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
             Ok(packet) => {
                 recipient_packet(ctx, player.connection_id, grant, Some(packet), false);
                 if grant.layer == WORLD_ENTITY {
+                    if !lyracore_shared::guid::is_unit(grant.entity_guid) {
+                        destroy_worn_items(ctx, player.connection_id, grant.entity_guid);
+                    }
                     super::pet::removed(
                         ctx,
                         player.connection_id,
@@ -370,6 +373,16 @@ pub(crate) fn grant_removed(ctx: &ReducerContext, grant: &AoiGrant) {
                 super::disconnect(ctx, player.connection_id);
             }
         }
+    }
+}
+
+/// vmangos `Player::DestroyForPlayer` also destroys what a departing Player wears.
+fn destroy_worn_items(ctx: &ReducerContext, connection: ConnectionId, guid: u64) {
+    for item in crate::items::items_in_slots(ctx, guid, 0..=crate::items::BAG_SLOT_END_INCL) {
+        let packet = super::bounded(ServerOpcodeMessage::SMSG_DESTROY_OBJECT(
+            codec::build_destroy_object(item.guid),
+        ));
+        super::send_raw(ctx, connection, packet.opcode, packet.body, false);
     }
 }
 

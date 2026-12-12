@@ -385,6 +385,12 @@ refuse the import. The gameplay fields are `map_type`, `linked_zone`, `parent`, 
 Instance admission reads `player_limit` and the Raid Reset reads `reset_delay`. Ghost routing
 does not yet consume the ghost fields.
 
+### Portals (`module/src/areatrigger.rs`)
+
+`game_areatrigger_teleport` holds each destination and condition. The importer adds a
+`game_areatrigger_requirement` row for each portal with a minimum level or refusal message.
+When a Character falls below the minimum and the message is empty, the reply names the level.
+
 ### Tavern AreaTriggers (`module/src/config.rs`)
 
 `game_tavern_area_trigger` holds the selected vmangos `areatrigger_tavern` ids. Each id resolves

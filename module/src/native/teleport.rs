@@ -81,6 +81,10 @@ pub(super) fn restore_origin(
 pub(crate) fn begin(ctx: &ReducerContext, guid: u64, cross_map: bool) -> Option<u32> {
     let mut player = super::world_session(ctx, guid)?;
     super::loot::release_source(ctx, guid, player.open_loot);
+    // vmangos `ExecuteTeleportFar` stops combat before it sends the transfer.
+    if cross_map {
+        super::combat::cancel_combat(ctx, guid);
+    }
     player.teleport_origin = cross_map
         .then(|| ctx.db.game_world_entity().guid().find(guid))
         .flatten()
@@ -161,11 +165,15 @@ pub(crate) fn changed(
             ),
         ))])
     };
+    let far = aboard.is_some() || event.cross_map;
     let result = messages
         .map_err(|error| error.to_string())
         .and_then(|messages| {
             for message in messages {
                 super::send(ctx, player.connection_id, message, false)?;
+            }
+            if far {
+                super::instance::saved_instances(ctx, player.connection_id, event.mover_guid)?;
             }
             Ok(())
         });

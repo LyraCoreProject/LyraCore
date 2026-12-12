@@ -310,6 +310,25 @@ fn build_areatrigger_teleport(dump: &(impl crate::dump::TableRows + ?Sized)) -> 
     Ok(global("game_areatrigger_teleport", rows))
 }
 
+fn build_areatrigger_requirement(
+    dump: &(impl crate::dump::TableRows + ?Sized),
+) -> Result<TableLoad> {
+    let mut rows = Vec::new();
+    for source in parse_table(dump, "areatrigger_teleport")?.iter() {
+        let message = source.text(at::MESSAGE)?;
+        let required_level = source.number::<u32>(at::REQUIRED_LEVEL)?;
+        if required_level != 0 || !message.is_empty() {
+            rows.push(
+                Row::new()
+                    .with("trigger_id", source.number::<u32>(at::ID)?)
+                    .with("required_level", required_level)
+                    .with("message", message),
+            );
+        }
+    }
+    Ok(global("game_areatrigger_requirement", rows))
+}
+
 fn build_tavern_area_trigger(dump: &(impl crate::dump::TableRows + ?Sized)) -> Result<TableLoad> {
     let ids = parse_table(dump, "areatrigger_tavern")?
         .iter()
@@ -2463,6 +2482,7 @@ pub(crate) fn globals_loads(
         build_createinfo_action(dump)?,
         build_createinfo_item(dump, client)?,
         build_areatrigger_teleport(dump)?,
+        build_areatrigger_requirement(dump)?,
         build_tavern_area_trigger(dump)?,
         build_onkill_reputation(dump)?,
         build_reputation_spillover(dump)?,
