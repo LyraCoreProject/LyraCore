@@ -992,6 +992,18 @@ fn a_due_reminder_tells_every_member_once() {
         DEADMINES,
         &[(LEADER, WARRIOR), (MEMBER, PRIEST)],
     );
+    const OTHER: u64 = 509_6002;
+    const PARTNER: u64 = 509_6003;
+    stage(&realm, OTHER, HUMAN, WARRIOR);
+    stage(&realm, PARTNER, HUMAN, PRIEST);
+    stage_group(&realm, OTHER, &[PARTNER]);
+    join_party(
+        &realm,
+        OTHER,
+        STOCKADE,
+        &[(OTHER, WARRIOR), (PARTNER, PRIEST)],
+    );
+    let other_group = group_of(&realm, OTHER).unwrap();
     let reminders = |realm: &Standalone| {
         events(realm)
             .into_iter()
@@ -999,26 +1011,29 @@ fn a_due_reminder_tells_every_member_once() {
             .map(|(_, recipient, _)| recipient)
             .collect::<Vec<u64>>()
     };
-    let next_due = |realm: &Standalone| -> i64 {
-        let rows = realm.query_rows("SELECT next_reminder_at FROM game_meeting_stone_party");
+    let next_due = |group: u64| -> i64 {
+        let rows = realm.query_rows(&format!(
+            "SELECT next_reminder_at FROM game_meeting_stone_party WHERE group_id = {group}"
+        ));
         let value = &rows[0]["next_reminder_at"];
         spacetimedb::Timestamp::parse_from_rfc3339(value)
             .unwrap_or_else(|error| panic!("invalid durable timestamp {value:?}: {error}"))
             .to_micros_since_unix_epoch()
     };
-    let queued_due = next_due(&realm);
+    let queued_due = next_due(group);
+    let other_due = next_due(other_group);
 
     realm.assert_call(
         "debug_backdate_meeting_stone_party",
         &[&group.to_string(), "300"],
     );
-    let backdated_due = next_due(&realm);
-    assert_eq!(backdated_due, queued_due - 300_000_000);
+    let backdated_due = queued_due - 300_000_000;
     assert!(
         support::poll_until(Duration::from_secs(20), || reminders(&realm).len() == 2),
         "the reminder tick never fired"
     );
-    let first_due = next_due(&realm);
+    let first_due = next_due(group);
+    assert_eq!(next_due(other_group), other_due);
     let fired_after = first_due - 300_000_000 - backdated_due;
     assert!(
         (0..15_000_000).contains(&fired_after),
