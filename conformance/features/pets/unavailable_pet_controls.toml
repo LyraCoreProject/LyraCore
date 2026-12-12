@@ -30,6 +30,24 @@ path = "module/src/native/pet.rs"
 symbol = "set_action"
 evidence = "Scenario unavailable_pet_controls step swap_buttons. vmangos d9173eca src/game/Handlers/PetHandler.cpp:203 WorldSession::HandlePetSetAction."
 
+[[known_gaps]]
+description = "The pet bar omits family passives from the known spells. vmangos lists them even when they have no button."
+path = "module/src/native/pet.rs"
+symbol = "pet_spells"
+evidence = "At 867dc2487 pet_spells lists the stored bar spells only. pet_training::apply_passives applies family passives separately. The unavailable_pet_controls Golden Trace lists nine spells for the Young Wolf at swapped_bar and unchanged_bar. vmangos d9173eca src/game/Objects/Pet.cpp:2284 Pet::LearnPetPassives and src/game/Objects/Player.cpp:17354 Player::PetSpellInitialize."
+
+[[known_gaps]]
+description = "A mounted owner can swap buttons on a disabled pet bar. vmangos ignores CMSG_PET_SET_ACTION while the bar is disabled."
+path = "module/src/native/pet.rs"
+symbol = "set_action"
+evidence = "Source comparison at 867dc2487. set_action calls edit_bar for an owned pet without checking bar_enabled. vmangos d9173eca src/game/Objects/Player.cpp:18207-18214 disables a pet that stays out on mounting and src/game/Handlers/PetHandler.cpp:214-215 rejects the edit. The scenario swaps buttons while unmounted."
+
+[[known_gaps]]
+description = "When the pet is out and disabled, CMSG_REQUEST_PET_INFO returns an enabled bar followed by SMSG_PET_MODE to disable it. vmangos sends the disabled flag in the bar itself."
+path = "module/src/native/pet.rs"
+symbol = "info"
+evidence = "Source comparison at 867dc2487. build_pet_spells always writes bar flags 0 and info then sends disabled_mode. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:1168 and src/game/Objects/Player.cpp:17354 Player::PetSpellInitialize write 8 for a disabled bar."
+
 [[tests]]
 path = "module/tests/pet_spells.rs"
 function = "bar_buttons_swap_and_the_bar_outlives_a_dismissal"
