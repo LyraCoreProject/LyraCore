@@ -48,3 +48,45 @@ description = "Away from rest areas and taxi flights the Module grants instant l
 path = "module/src/native/logout.rs"
 symbol = "request"
 evidence = "vmangos d9173eca src/game/Handlers/MiscHandler.cpp:309-321 HandleLogoutRequestOpcode and World.cpp:809. Module hardcodes the threshold in native/logout.rs:70-77."
+
+[[known_gaps]]
+description = "A Character earns no rested XP between creation and first login. vmangos records creation time as the initial logout time and credits the elapsed offline rest on entry."
+path = "module/src/character.rs"
+symbol = "insert_new_character"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:16307-16310 SaveNewPlayer, 14884-14885,14956-14960 LoadFromDB and 8229-8248 ComputeRest. LyraCore e5550d70a module/src/character.rs:287-288,635-642 passes a zero logout timestamp to xp.rs:334-346, which skips accrual."
+
+[[known_gaps]]
+description = "A returning Character with recorded play time and no items receives the starting outfit again. vmangos grants starting items on login only when inventory is empty and total played time is zero."
+path = "module/src/character.rs"
+symbol = "apply_player_login"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:14989-14993 Player::LoadFromDB checks both conditions before AddStartingItems. LyraCore e5550d70a module/src/character.rs:604 calls items/ops.rs:24-33 grant_starter_item on every login with only an inventory check."
+
+[[known_gaps]]
+description = "Logging out alive aboard a Transport loses the passenger attachment. vmangos saves the Transport and relative position, then puts the Character back aboard when the Transport is available, safe and the offsets are valid."
+path = "module/src/character.rs"
+symbol = "finish_logout"
+evidence = "vmangos d9173eca src/game/Server/WorldSession.cpp:800-803 LogoutPlayer, Objects/Player.cpp:16427-16434 SaveToDB and 14796-14831 LoadFromDB. LyraCore e5550d70a module/src/character.rs:782-790,855-863,904-924 saves world coordinates and calls WorldEntity::delete. world/simulation.rs:6-16 and transport/mod.rs:516-526 delete the passenger row needed to rejoin."
+
+[[known_gaps]]
+description = "On logout inside a non-raid dungeon with no personal or Group bind, the Module saves the Character inside the run. vmangos teleports the Character to the exit trigger destination or home before saving."
+path = "module/src/character.rs"
+symbol = "remove_live_character"
+evidence = "vmangos d9173eca src/game/Server/WorldSession.cpp:784-803 WorldSession::LogoutPlayer. LyraCore e5550d70a module/src/character.rs:834-863,782-810 persists the location and instance ID without testing binds. restore_reaped_instance at 473-513 handles a missing or mismatched run."
+
+[[known_gaps]]
+description = "Login sends the game clock before the tutorial flags and leaves the rest and bind point packets until after reputations. vmangos sends rest and bind point before tutorials and the clock after reputations."
+path = "module/src/native/world.rs"
+symbol = "enter_character"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:19107-19145 SendInitialPacketsBeforeAddToMap. LyraCore e5550d70a module/src/native/world.rs:120-140 sends the sequence in crates/lyracore-protocol/src/codec/entity.rs:733-792 in vector order."
+
+[[known_gaps]]
+description = "The opening cinematic starts after the Character’s own CREATE and nearby object updates. vmangos sends the cinematic trigger before adding a new Character to the map and sending its own CREATE."
+path = "module/src/native/world.rs"
+symbol = "enter_character"
+evidence = "vmangos d9173eca src/game/Handlers/CharacterHandler.cpp:577-585 HandlePlayerLogin, Objects/Player.cpp:6049-6055 SendCinematicStart and Maps/Map.cpp:428-433 SendInitSelf. LyraCore e5550d70a module/src/native/world.rs:189-241 sends the trigger after self, grants and feature replay."
+
+[[known_gaps]]
+description = "Login omits SMSG_ITEM_TIME_UPDATE for carried items with remaining lifetime. vmangos sends the item GUID and remaining duration after map entry, separately from enchantment timers."
+path = "module/src/native/world.rs"
+symbol = "replay_item_details"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:19189-19190 SendInitialPacketsAfterAddToMap and 11916-11920 SendItemDurations call Objects/Item.cpp:1096-1106 Item::SendTimeUpdate. LyraCore e5550d70a module/src/native/world.rs:279-314 replays item fields, enchantment timers and bag contents only."

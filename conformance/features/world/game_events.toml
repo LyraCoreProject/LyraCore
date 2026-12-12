@@ -236,3 +236,9 @@ description = "During Children's Week, greeting creature 14450 opens quest 1468 
 path = "module/src/native/quest.rs"
 symbol = "menu"
 evidence = "game_events running_event_offer at harness 050b2854 expects SMSG_GOSSIP_MESSAGE (381). Tier 1 on 6d170d8be sent SMSG_QUESTGIVER_QUEST_DETAILS (392). Both event status checks matched. See vmangos d9173eca src/game/Handlers/QuestHandler.cpp HandleQuestgiverHelloOpcode."
+
+[[known_gaps]]
+description = "An Operator start or stop of a scheduled Game Event survives restart and continues to override the calendar until cleared. vmangos reevaluates the configured schedule on startup, so a forced start outside the scheduled window can lapse at restart."
+path = "module/src/game_events.rs"
+symbol = "hold"
+evidence = "vmangos d9173eca src/game/GameEventMgr.cpp:72-113,673-695,725-745 GameEventMgr::StartEvent and StopEvent adjust in-memory dates. Initialize and Update use the prior active list for resume only after CheckOneGameEvent succeeds. hold stores game_event_override and Calendar::load passes it to event_state ahead of the calendar."

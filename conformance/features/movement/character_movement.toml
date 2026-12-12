@@ -111,3 +111,9 @@ description = "Nearby observers miss the environmental damage log when a Charact
 path = "module/src/native/environment.rs"
 symbol = "fall_damage"
 evidence = "Source reading at d9173eca. Player.cpp Player::EnvironmentalDamage calls Unit.cpp Unit::SendEnvironmentalDamageLog, which uses SendMessageToSet including self. fall_damage uses send_to_character."
+
+[[known_gaps]]
+description = "LyraCore discards CMSG_MOVE_FALL_RESET when a jump hits an obstacle overhead. vmangos updates fall information and relocates the mover before suppressing the observer relay."
+path = "module/src/native/unavailable.rs"
+symbol = "is_obsolete"
+evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/MovementHandler.cpp#L338-L373"

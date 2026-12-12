@@ -1598,3 +1598,9 @@ description = "Ritual of Summoning can place a portal without first checking tha
 path = "module/src/spell/cast/resolve.rs"
 symbol = "check_summon_target"
 evidence = "vmangos d9173eca src/scripts/spells/spell_warlock.cpp:371 spell_warlock_ritual_of_summoning. OnCheckCast validates the selection for 698. The summon gate checks E_SUMMON_PLAYER only, while 698 imports as E_SUMMON_OBJECT and place stores caster.target_guid."
+
+[[known_gaps]]
+description = "Non-mount spells ignore indoor-only and outdoor-only cast restrictions. With indoor and line-of-sight checks enabled, vmangos refuses a non-GM Character in the wrong environment with ONLY_INDOORS or ONLY_OUTDOORS."
+path = "module/src/spell/cast/resolve.rs"
+symbol = "check_cast_gates"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:5378 Spell::CheckCast tests both attributes against terrain. The Module delegates location checks to mount.rs check_mount_cast, which exits for spells without A_MOUNTED."

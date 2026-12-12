@@ -97,3 +97,9 @@ description = "Accepting a timed quest shared directly by a party member starts 
 path = "module/src/quest.rs"
 symbol = "accept_offered_quest"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12851-12861 Player::AddQuest reads the player giver’s timer. quest.rs:1361,1391-1396 uses the template limit for every giver."
+
+[[known_gaps]]
+description = "A Character in taxi flight cannot push a shareable quest to a nearby eligible party member. vmangos sends the offer when the party member meets its distance and quest checks."
+path = "module/src/native/quest.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:403-459 WorldSession::HandlePushQuestToParty has no flight restriction. At e5550d70a native/quest.rs:762-765 calls native/mod.rs:1048-1051 actor before apply_push_quest_to_party, which blocks the request in taxi.rs:1325-1334."

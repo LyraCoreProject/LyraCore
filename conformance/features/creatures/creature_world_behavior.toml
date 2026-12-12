@@ -4748,3 +4748,45 @@ description = "Ringo’s quest 4491 follow event lacks fainting pauses cleared b
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca src/scripts/kalimdor/ungoro_crater/ungoro_crater.cpp:184-218,295-329 `npc_ringo` (binding at 946). LyraCore daa2fe6e9 records script_name as creatures.script without dispatching this behavior."
+
+[[known_gaps]]
+description = "Without a template override, a creature stops noticing Characters eight or more levels above it. vmangos still gives it a minimum attack distance of five yards at the default detection range and aggro rate."
+path = "module/src/creatures/ai.rs"
+symbol = "aggro_radius"
+evidence = "vmangos d9173eca src/game/Objects/Creature.cpp Creature::GetAttackDistance subtracts the level difference and floors the result at the smaller of five yards and detection range."
+
+[[known_gaps]]
+description = "A creature applies its own detection modifier after the distance floor and ignores the target’s detected-range modifier. A reduction can therefore suppress proximity aggro entirely. vmangos applies both modifiers before the minimum distance."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "nearest_noticed"
+evidence = "vmangos d9173eca src/game/Objects/Creature.cpp Creature::GetAttackDistance reads SPELL_AURA_MOD_DETECTED_RANGE from the target before enforcing minDistance."
+
+[[known_gaps]]
+description = "A ground creature can notice a Character on a different floor or ledge within its ordinary radius and line of sight. vmangos BasicAI also rejects a vertical gap greater than three yards after allowing for bounding radii."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "nearest_noticed"
+evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::MoveInLineOfSight, src/game/Objects/CreatureDefines.h CREATURE_Z_ATTACK_RANGE and src/game/Objects/Object.cpp WorldObject::GetDistanceZ."
+
+[[known_gaps]]
+description = "The ordinary proximity scan considers only Characters. An enabled pet sent ahead of its owner cannot draw a creature by proximity alone. vmangos evaluates the pet using its owner’s level."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "players"
+evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::MoveInLineOfSight and src/game/Objects/Creature.cpp Creature::GetAttackDistance distinguish disabled pets and use GetCharmerOrOwnerPlayer. The Module’s character_arrived also supplies only the arriving Character."
+
+[[known_gaps]]
+description = "A creature with a melee attack row drops out of the proximity scan even in a dungeon. vmangos BasicAI allows it to engage additional nearby hostile units there while it already has a victim."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "sensing_creatures"
+evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::IsProximityAggroAllowedFor and BasicAI::MoveInLineOfSight admit another target on a dungeon map."
+
+[[known_gaps]]
+description = "A mobile humanoid with no authored flee action can flee once below 15 percent health for a ten-second window. vmangos BasicAI has no automatic low-health flight rule for humanoids."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "rout"
+evidence = "vmangos d9173eca src/game/AI/BasicAI.cpp BasicAI::UpdateAI selects a victim, updates spells and attacks. Module cycle/ctx.rs routers, tick/mod.rs wounded_to_flee and ai.rs rout_close_ms supply the fallback."
+
+[[known_gaps]]
+description = "Ordinary critters lack their escape and combat timer. In vmangos a surviving hit or a harmful non-direct-damage spell can send a critter fleeing and reset its 30-second combat timer. When that expires in combat it evades."
+path = "module/src/creatures/tick/mod.rs"
+symbol = "wounded_to_flee"
+evidence = "vmangos d9173eca src/game/AI/CritterAI.cpp CritterAI::DamageTaken, CritterAI::SpellHit and CritterAI::UpdateAI use ESCAPE_TIMER. Module ai.rs flee_eligible admits only humanoids to automatic flight."
