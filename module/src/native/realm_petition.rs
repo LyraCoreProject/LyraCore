@@ -1,7 +1,7 @@
 use lyracore_protocol::messages::{
     vanilla::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-        GuildCommand, GuildCommandResult, GuildEmblemResult, PetitionResult, MSG_PETITION_RENAME,
+        GuildCommand, GuildCommandResult, PetitionResult, MSG_PETITION_RENAME,
     },
     Guid,
 };
@@ -185,7 +185,9 @@ pub(super) fn receive(
                     },
                 }),
             )
-            .map_err(|cause| wire::refused(cause, &|refusal| Some(emblem_refusal(refusal))))?;
+            .map_err(|cause| {
+                wire::refused(cause, &|refusal| Some(wire::emblem_refusal(refusal)))
+            })?;
             start(ctx, guid, Operation::Payment(payment), copper)?;
         }
         C::CMSG_PETITION_BUY(request) => {
@@ -233,15 +235,6 @@ pub(super) fn receive(
     Ok(())
 }
 
-fn emblem_refusal(refusal: GuildRefusal) -> ServerOpcodeMessage {
-    wire::emblem_result(match refusal {
-        GuildRefusal::NotInGuild => GuildEmblemResult::NoGuild,
-        GuildRefusal::NotLeader => GuildEmblemResult::NotGuildMaster,
-        GuildRefusal::NotEnoughMoney => GuildEmblemResult::NotEnoughMoney,
-        _ => GuildEmblemResult::NoMessage,
-    })
-}
-
 pub(super) fn apply(
     ctx: &ReducerContext,
     actor: &Actor,
@@ -259,12 +252,19 @@ pub(super) fn apply(
             }
             fee::accept(ctx, actor.guid, &payment).map_err(|refusal| {
                 wire::refused(refusal.as_tag().into(), &|refusal| match &payment {
-                    GuildPayment::Emblem(_) => Some(emblem_refusal(refusal)),
+                    GuildPayment::Emblem(_) => Some(wire::emblem_refusal(refusal)),
                     GuildPayment::Charter(terms) => wire::purchase_refusal(refusal, 0, &terms.name),
                 })
             })?;
-            Ok(matches!(payment, GuildPayment::Emblem(_))
-                .then(|| wire::emblem_result(GuildEmblemResult::Success)))
+            if matches!(payment, GuildPayment::Emblem(_)) {
+                let packets = wire::emblem_saved(ctx, actor.guid)?
+                    .into_iter()
+                    .map(super::bounded)
+                    .map(|packet| (packet.opcode, packet.body))
+                    .collect();
+                realm_guild::deliver(ctx, actor.guid, packets, None);
+            }
+            Ok(None)
         }
         Operation::TurnIn(charter) => {
             let name = wire::view(ctx, charter).map_or(String::new(), |petition| petition.name);

@@ -52,18 +52,36 @@ fn save_emblem(
             },
         }),
     )
-    .map_err(|cause| {
-        refused(cause, &|refusal| {
-            Some(emblem_result(match refusal {
-                GuildRefusal::NotInGuild => GuildEmblemResult::NoGuild,
-                GuildRefusal::NotLeader => GuildEmblemResult::NotGuildMaster,
-                GuildRefusal::NotEnoughMoney => GuildEmblemResult::NotEnoughMoney,
-                _ => GuildEmblemResult::NoMessage,
-            }))
-        })
-    })?;
-    super::send(ctx, id, emblem_result(GuildEmblemResult::Success), false)?;
+    .map_err(|cause| refused(cause, &|refusal| Some(emblem_refusal(refusal))))?;
+    for message in emblem_saved(ctx, guid)? {
+        super::send(ctx, id, message, false)?;
+    }
     Ok(())
+}
+
+// HandleSaveGuildEmblemOpcode sends both replies to the leader, in this order.
+pub(super) fn emblem_saved(
+    ctx: &ReducerContext,
+    guid: u64,
+) -> Result<[ServerOpcodeMessage; 2], Rollback> {
+    let guild = guild::member(ctx, guid)
+        .and_then(|member| super::guild::view(ctx, member.guild_id))
+        .ok_or("guild missing after emblem purchase")?;
+    Ok([
+        emblem_result(GuildEmblemResult::Success),
+        ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(Box::new(
+            codec::build_guild_query_response(&guild),
+        )),
+    ])
+}
+
+pub(super) fn emblem_refusal(refusal: GuildRefusal) -> ServerOpcodeMessage {
+    emblem_result(match refusal {
+        GuildRefusal::NotInGuild => GuildEmblemResult::NoGuild,
+        GuildRefusal::NotLeader => GuildEmblemResult::NotGuildMaster,
+        GuildRefusal::NotEnoughMoney => GuildEmblemResult::NotEnoughMoney,
+        _ => GuildEmblemResult::NoMessage,
+    })
 }
 
 pub(super) fn receive(
@@ -327,7 +345,7 @@ pub(super) fn command(
     )))
 }
 
-pub(super) fn emblem_result(result: GuildEmblemResult) -> ServerOpcodeMessage {
+fn emblem_result(result: GuildEmblemResult) -> ServerOpcodeMessage {
     ServerOpcodeMessage::MSG_SAVE_GUILD_EMBLEM(MSG_SAVE_GUILD_EMBLEM_Server { result })
 }
 

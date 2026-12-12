@@ -730,25 +730,8 @@ pub(crate) fn event(ctx: &ReducerContext, event: &GuildEvent) {
         }
         _ => codec::build_guild_event_raw(event.kind, &event.strings, event.subject_guid),
     };
-    let tabard = (event.kind == event_kind::TABARD_CHANGED)
-        .then(|| view(ctx, event.guild_id))
-        .flatten()
-        .map(|guild| {
-            super::bounded(ServerOpcodeMessage::SMSG_GUILD_QUERY_RESPONSE(Box::new(
-                codec::build_guild_query_response(&guild),
-            )))
-        });
     for player in recipients {
         super::send_raw(ctx, player.connection_id, opcode, body.clone(), false);
-        if let Some(query) = &tabard {
-            super::send_raw(
-                ctx,
-                player.connection_id,
-                query.opcode,
-                query.body.clone(),
-                false,
-            );
-        }
     }
 }
 
