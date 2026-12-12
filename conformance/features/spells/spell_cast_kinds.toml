@@ -1623,22 +1623,10 @@ symbol = "select_targets"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:1101 spell_bwl_suppression_aura (registration 1472). The Module selects from the imported target and radius without this encounter rule."
 
 [[known_gaps]]
-description = "Gate of Shazzrah (23138) lacks its one-target limit for the follow-up cast of 23139."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "affected_target_cap"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/molten_core/boss_shazzrah.cpp:141 spell_shazzrah_gate (registration 164). The selected template has maxAffectedTargets 0 and no chain cap."
-
-[[known_gaps]]
 description = "Collecting Fallout (12709) lacks the random choice made once per cast that allows exactly one of its two triggers, 11637 or 11638."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/dun_morogh/gnomeregan/gnomeregan.cpp:889 spell_gnomeregan_collecting_fallout (registration 928). importer/src/vmangos_spell.rs:343-348 records this binding as unsupported and the generic effect lacks this rule."
-
-[[known_gaps]]
-description = "Faerlina’s Poison Bolt Volley (28796) lacks its ten-target limit."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "affected_target_cap"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_faerlina.cpp:213 spell_faerlina_poison_bolt_volley (registration 236). The selected template has maxAffectedTargets 0 and no chain cap."
 
 [[known_gaps]]
 description = "Gluth’s Decimate (28375) uses ordinary spell points instead of the target’s current health above 5% of maximum health, floored at zero damage."
@@ -1687,18 +1675,6 @@ description = "Spider Web (28434) lacks Maexxna’s pull toward the caster. Hori
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_reposition_effect"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_maexxna.cpp:452 spell_maexxna_spider_web (registration 503). importer/src/vmangos_spell.rs:343-348 records this binding as unsupported and the generic effect lacks this rule."
-
-[[known_gaps]]
-description = "Curse of the Plaguebringer (29213) uses the ordinary random target cap when more than 20 units qualify. Noth should curse the closest 20."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "keep_affected_targets"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_noth.cpp:455 spell_noth_curse_of_the_plaguebringer (registration 478). The Module ranks capped hits by a seeded draw."
-
-[[known_gaps]]
-description = "Sapphiron’s Life Drain (28542) lacks the random target limit of seven to ten chosen during target selection."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "affected_target_cap"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_sapphiron.cpp:613 spell_sapphiron_life_drain (registration 681). The selected template has maxAffectedTargets 0 and no chain cap."
 
 [[known_gaps]]
 description = "Thaddius’s Positive Charge (28062) does not zero its first effect’s damage against targets already holding Positive Charge (28059)."
@@ -1773,7 +1749,7 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca spell_moam_summon_mana_fiends src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp:227. Effect 77 has no handler for the three destination casts."
 
 [[known_gaps]]
-description = "Drain Mana lacks the mana-user and minimum 1% mana checks and the six-target cap in AQ20 (25676, 25754) or twelve-target cap in AQ40 (26457, 26559)."
+description = "Drain Mana still lacks the mana-user and minimum 1% mana checks in AQ20 (25676, 25754) and AQ40 (26457, 26559)."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "affected_target_cap"
 evidence = "vmangos d9173eca spell_aq20_drain_mana src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1003, spell_aq40_drain_mana src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:901. Build 5875 gives all four a zero target cap. Area selection supplies no mana filter or encounter override."
@@ -1783,12 +1759,6 @@ description = "Rajaxx’s Thundercrash (25599) does not set its damage to half t
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_damage_effect"
 evidence = "vmangos d9173eca spell_rajaxx_thundercrash src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1025. The build 5875 script replaces effect zero’s amount. The Module rolls the ordinary spell amount."
-
-[[known_gaps]]
-description = "Huhuran’s Wyvern Sting (26180) and Poison Bolt Volley (26052) use random capped selection instead of the nearest 10 and 15 targets respectively."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "keep_affected_targets"
-evidence = "vmangos d9173eca spell_huhuran_wyvern_sting src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_huhuran.cpp:172, spell_huhuran_poison_bolt_volley src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_huhuran.cpp:186. Build 5875 supplies both caps. The Module ranks excess targets by a seeded GUID hash without the scripts’ distance ordering."
 
 [[known_gaps]]
 description = "Simone’s Chain Lightning (23206) lacks the 75% damage reduction against targets with Aspect of the Wild rank 2 (20190)."
@@ -2149,12 +2119,6 @@ description = "Sweeping Strikes (12292) ends when the warrior leaves Battle Stan
 path = "module/src/spell/tables.rs"
 symbol = "removed_on_shape_lost"
 evidence = "vmangos d9173eca src/scripts/spells/spell_warrior.cpp:150 spell_warrior_sweeping_strikes. OnHolderInit clears the shape-loss flag. The Module applies the generic stance rule, as exercised in module/tests/forms.rs:770."
-
-[[known_gaps]]
-description = "Dream Fog (24781) lacks the one-target limit on its area selection."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "affected_target_cap"
-evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp:258 spell_emerald_dragons_dream_fog. OnSetTargetMap forces one target. The template has maxAffectedTargets 0, which the Module treats as uncapped for non-chain effects."
 
 [[known_gaps]]
 description = "Shadowmeld (20580) does not apply and remove the player’s stealth level modifier 21009 with the main Aura."

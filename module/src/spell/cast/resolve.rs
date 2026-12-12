@@ -984,20 +984,36 @@ impl<'a> CastTargets<'a> {
             &spell.header,
             selection,
         );
-        let Some(cap) = affected_target_cap(spell.header.max_affected_targets, e) else {
+        let draw = || {
+            crate::conformance_rolls::draw(
+                ctx,
+                crate::conformance_rolls::RollStream::Caster(caster_guid),
+            )
+        };
+        let Some(cap) = affected_target_cap(spell.header.max_affected_targets, e, draw) else {
             return hits;
         };
+        if matches!(e.spell_id, 29213 | 26180 | 26052) && hits.len() > cap {
+            let Some(caster) = ctx.db.game_world_entity().guid().find(caster_guid) else {
+                return Vec::new();
+            };
+            let origin = crate::world::position(ctx, &caster);
+            return super::targeting::nearest_targets(hits, cap, |guid| {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .map_or(f32::INFINITY, |target| {
+                        crate::world::position(ctx, &target).dist_sq(&origin)
+                    })
+            });
+        }
         let kept = if target_guid == 0 {
             caster_guid
         } else {
             target_guid
         };
-        self.capped.pick(hits, cap, kept, || {
-            crate::conformance_rolls::draw(
-                ctx,
-                crate::conformance_rolls::RollStream::Caster(caster_guid),
-            )
-        })
+        self.capped.pick(hits, cap, kept, draw)
     }
 
     /// Admits every target the effects select now, before any effect changes the world.
