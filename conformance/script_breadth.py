@@ -239,6 +239,157 @@ def _matches_movement(fields, row, command):
     return mode == 1 and destination == _point(_field(fields, 'position', {}))
 
 
+def scripted_event_evidence(db, trace):
+    h = trace['header']
+    player = h.get('character_guid')
+    if not golden(trace) or not player:
+        return
+    if h['scenario'] == 'eventai_sethir' and h.get('behavior') == 'creature_script_behavior':
+        yield from _sethir(db, trace, player)
+    if h['scenario'] == 'quest_morrison' and h.get('behavior') == 'quest_progress':
+        yield from _morrison(db, trace, player)
+
+
+def _sethir(db, trace, player):
+    subject, _ = _opening_creature(trace, 6909, (16812, 14300, 500))
+    unit = dict(opening_units(trace)).get(player)
+    if not subject or not unit:
+        return
+    rows = db.execute("""
+        SELECT s.id, s.rowid, t.id, t.rowid, b.male_text, b.language_id
+        FROM creature_ai_events e
+        JOIN creature_ai_scripts s ON s.id = e.action1_script
+        JOIN generic_scripts t ON t.id = s.datalong
+        JOIN conditions c ON c.condition_entry = t.condition_id
+        JOIN broadcast_text b ON b.entry = t.dataint
+        WHERE e.creature_id = 6909 AND e.event_type = 1 AND e.event_chance = 100
+          AND e.condition_id = 0 AND e.event_inverse_phase_mask = 0
+          AND e.event_param1 = 30000 AND e.event_param2 = 30000
+          AND e.event_param3 = 60000 AND e.event_param4 = 60000
+          AND s.command = 68 AND s.delay = 0 AND s.condition_id = 0
+          AND s.target_type = 0 AND s.data_flags = 4
+          AND s.datalong2 = 3 AND s.datalong3 = 0 AND s.datalong4 = 15
+          AND t.command = 0 AND t.delay = 0 AND t.datalong = 0
+          AND t.target_type = 0 AND t.data_flags = 1 AND t.dataint2 = 0
+          AND c.type = 1 AND c.value1 = 1784 AND c.value2 = 0 AND c.flags = 0
+    """).fetchall()
+    if len(rows) != 1:
+        return
+    script, start, nested, talk, line, language = rows[0]
+    if _point(_field(_field(unit, 'movement'), 'position', {})) != (16800, 14300, 500):
+        return
+    # The opening and stealth checkpoints account for 1600 ms of the OOC timer.
+    events = []
+    for p in trace['packets']:
+        if p['checkpoint'] == 'stealth' and cast_hit(p, player, 1784, player):
+            events.append('hit')
+        if p['opcode'] == 169 and p['checkpoint'] in ('stealth', 'idle'):
+            for obj in field(p, 'objects') or ():
+                u = obj['value']
+                values = _field(u, 'values', {})
+                if _field(u, 'guid') == player and 'field_47' in values:
+                    events.append(_field(values, 'field_47'))
+        if (p['checkpoint'] == 'idle' and _says(p, subject, player, line, language)
+                and 27000 <= p.get('received_after_ms', -1) <= 30000):
+            events.append('warning')
+    if events == ['hit', 1784, 'warning']:
+        yield 68, row_id('creature_ai_scripts', script, start)
+        yield 0, row_id('generic_scripts', nested, talk)
+
+
+def _says(p, speaker, target, line, language):
+    return (p['opcode'] == 150 and field(p, 'guid') == speaker and field(p, 'target') == target
+            and field(p, 'kind') == 11 and field(p, 'language') == language
+            and field(p, 'text') == sha256(line.encode()).hexdigest())
+
+
+def _morrison(db, trace, player):
+    giver, _ = _opening_creature(trace, 2058, (-8748, -2187, 140))
+    mayor, _ = _opening_creature(trace, 2068, (-8720.5, -2187, 140))
+    if not giver or not mayor:
+        return
+    # Morrison is present before acceptance. His spawn requires an active event
+    # to add councilmen. The death occurs before Smithers can join at 9 s.
+    rows = db.execute("""
+        SELECT a.id, a.rowid, s.id, s.rowid, t.id, t.rowid, b.female_text, b.language_id,
+               q.rowid
+        FROM quest_template z
+        JOIN quest_start_scripts a ON a.id = z.StartScript
+        JOIN creature_ai_events e ON e.creature_id = 2068
+        JOIN creature_ai_scripts s ON s.id = e.action1_script AND s.datalong = a.datalong
+        JOIN conditions c ON c.condition_entry = s.condition_id
+        JOIN conditions active ON active.condition_entry = c.value1
+        JOIN conditions targets ON targets.condition_entry = c.value2
+        JOIN generic_scripts t ON t.id = a.dataint2
+        JOIN broadcast_text b ON b.entry = t.dataint
+        JOIN generic_scripts q ON q.id = t.id AND q.command = 7
+        WHERE z.entry = 452 AND z.patch = (SELECT MAX(patch) FROM quest_template
+                                         WHERE entry = 452 AND patch <= 10)
+          AND EXISTS (SELECT 1 FROM creature_questrelation r WHERE r.quest = z.entry
+                      AND r.id = 2058 AND r.patch_min <= 10 AND r.patch_max >= 10)
+          AND a.command = 61 AND a.delay = 0 AND a.datalong = 452 AND a.datalong2 = 600
+          AND a.dataint = 0 AND a.dataint2 = 45204 AND a.dataint4 = 45207
+          AND a.target_type = 0 AND a.data_flags = 8 AND a.condition_id = 0
+          AND e.event_type = 6 AND e.event_chance = 100 AND e.event_inverse_phase_mask = 0
+          AND e.condition_id = 0 AND s.command = 62 AND s.datalong2 = 1 AND s.delay = 0
+          AND s.target_type = 0 AND s.data_flags = 0
+          AND c.type = -1 AND c.flags = 0 AND active.type = 36 AND active.flags = 0
+          AND active.value1 = a.datalong AND targets.type = 47 AND targets.flags = 0
+          AND targets.value1 = a.datalong AND targets.value2 = 121
+          AND t.command = 0 AND t.datalong = 0 AND t.delay = 2 AND t.dataint2 = 0
+          AND t.target_type = 0 AND t.data_flags = 0 AND t.condition_id = 0
+          AND q.datalong = z.entry AND q.datalong2 = 60 AND q.datalong3 = 1
+          AND q.delay = 2 AND q.target_type = 0 AND q.data_flags = 0 AND q.condition_id = 0
+    """).fetchall()
+    if len(rows) != 1:
+        return
+    quest, start, script, end, callback, talk, line, language, credit = rows[0]
+    events = []
+    for p in trace['packets']:
+        cp = p['checkpoint']
+        if cp not in ('accept', 'pull'):
+            continue
+        if p['opcode'] == 169:
+            for obj in field(p, 'objects') or ():
+                u = obj['value']
+                guid, values = _field(u, 'guid'), _field(u, 'values', {})
+                if cp == 'accept' and guid == player and _field(values, 'field_198') == quest:
+                    events.append('accept')
+                if cp == 'accept' and guid == giver and _field(values, 'field_35') == 232:
+                    events.append('escort')
+                if cp == 'pull' and guid == mayor and _field(values, 'field_22') == 0:
+                    events.append('dead')
+                if cp == 'pull' and guid == giver and _field(values, 'field_35') == 68:
+                    events.append('restore')
+                if cp == 'pull' and guid == player and _field(values, 'field_199') == 1 << 24:
+                    events.append('complete')
+        if cp != 'pull':
+            continue
+        if cast_hit(p, player, 26667, mayor):
+            events.append('hit')
+        if p['opcode'] == 501 and field(p, 'killer') == player and field(p, 'victim') == mayor:
+            events.append('kill')
+            killed = p.get('received_after_ms')
+        if p['opcode'] == 408 and field(p, 'entry') == quest:
+            events.append('credit')
+            credited = p.get('received_after_ms')
+        if _says(p, giver, player, line, language):
+            events.append('speech')
+            spoken = p.get('received_after_ms')
+    if events != ['accept', 'escort', 'hit', 'kill', 'dead', 'restore', 'credit', 'speech', 'complete']:
+        return
+    if not all(isinstance(t, int) for t in (killed, credited, spoken)):
+        return
+    # The server schedules the two-second callback in whole seconds.
+    if not (0 < killed < credited <= spoken < 5900 and 900 <= credited - killed <= 2300
+            and spoken - credited <= 200):
+        return
+    yield 61, row_id('quest_start_scripts', quest, start)
+    yield 62, row_id('creature_ai_scripts', script, end)
+    yield 7, row_id('generic_scripts', callback, credit)
+    yield 0, row_id('generic_scripts', callback, talk)
+
+
 def _facing_moves(connection, trace, quest, giver, initial_point, command):
     if not _accepted(trace, quest):
         return
@@ -1415,6 +1566,7 @@ def trace_evidence(connection, trace):
     yield from object_lifecycle_evidence(connection, trace)
     if not golden(trace):
         return
+    yield from scripted_event_evidence(connection, trace)
     scenario = trace['header']['scenario']
     for _, command, _, script, row in event_commands(connection, trace):
         yield command, row_id('creature_ai_scripts', script, row)
