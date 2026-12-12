@@ -1287,7 +1287,22 @@ fn an_aura_that_one_cast_applies_and_dispels_leaves_its_slot_empty() {
             "SELECT id FROM game_aura WHERE spell_id = {RELAY_SELF_CURSED}"
         ))
         .is_empty());
-    assert_eq!(count_opcode(&packets, SMSG_SPELL_GO), 1);
+    let mut casts = packets.iter().filter(|p| p.opcode == Some(SMSG_SPELL_GO));
+    let go = casts.next().expect("the self-cast reached the client");
+    assert!(casts.next().is_none());
+    let mut frame = Vec::new();
+    frame.extend_from_slice(&u16::try_from(go.body.len() + 2).unwrap().to_be_bytes());
+    frame.extend_from_slice(&SMSG_SPELL_GO.to_le_bytes());
+    frame.extend_from_slice(&go.body);
+    use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
+    let ServerOpcodeMessage::SMSG_SPELL_GO(cast) =
+        ServerOpcodeMessage::read_unencrypted(&mut frame.as_slice()).unwrap()
+    else {
+        unreachable!();
+    };
+    assert_eq!(cast.spell, RELAY_SELF_CURSED);
+    assert_eq!(cast.hits, [wow_world_messages::Guid::new(subject)]);
+    assert!(cast.misses.is_empty());
     assert!(
         aura_fields(&packets, subject).is_empty(),
         "the slot is empty before and after the cast, so no Aura fields change"
