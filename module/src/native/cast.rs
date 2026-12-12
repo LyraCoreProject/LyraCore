@@ -157,7 +157,7 @@ fn refuse_before_start(
     targets: &SpellCastTargets,
 ) -> Result<(), Rollback> {
     // vmangos Spell::CheckCast: SPELL_FAILED_DONT_REPORT once the battleground has ended.
-    if crate::battleground::casts_refused(ctx, guid) {
+    if crate::battleground::match_ended(ctx, guid) {
         return Err(Rollback::replies(
             vec![failure(spell, CastRefusalReason::Unreported)],
             "the Character's battleground has ended",

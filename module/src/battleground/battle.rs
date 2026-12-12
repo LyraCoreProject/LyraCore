@@ -936,11 +936,18 @@ fn freeze_scoreboard(ctx: &ReducerContext, instance_id: u64) {
     }
 }
 
-/// vmangos `Spell::CheckCast`: a Character of a battleground that has ended casts nothing.
-pub(crate) fn casts_refused(ctx: &ReducerContext, character_guid: u64) -> bool {
-    super::participation(ctx, character_guid).is_some_and(|(battleground, player)| {
-        player.entered && u32::from(battleground.status) == status::WAIT_LEAVE
-    })
+fn entered_status(ctx: &ReducerContext, guid: u64) -> Option<u32> {
+    let (battle, player) = super::participation(ctx, guid)?;
+    player.entered.then_some(u32::from(battle.status))
+}
+
+pub(crate) fn match_ended(ctx: &ReducerContext, guid: u64) -> bool {
+    entered_status(ctx, guid) == Some(status::WAIT_LEAVE)
+}
+
+/// vmangos Spell::CheckCast checks leap effects even on triggered spells.
+pub(crate) fn blink_refused(ctx: &ReducerContext, guid: u64) -> bool {
+    entered_status(ctx, guid).is_some_and(|phase| phase != status::IN_PROGRESS)
 }
 
 pub(super) fn score(

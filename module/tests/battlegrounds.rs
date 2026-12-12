@@ -7,8 +7,8 @@ use lyracore_shared::battleground::ARATHI_BASIN_MAP;
 use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
-    A_FLAG, A_IMMUNITY, A_MOUNTED, E_DAMAGE, E_SUMMON_PET, E_SUMMON_PLAYER, P_DISPLAY_ID, P_ENTRY,
-    P_FLAG, P_SCHOOL_MASK, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
+    A_FLAG, A_IMMUNITY, A_MOUNTED, E_BLINK, E_DAMAGE, E_SUMMON_PET, E_SUMMON_PLAYER, P_DISPLAY_ID,
+    P_ENTRY, P_FLAG, P_SCHOOL_MASK, T_SELF, T_TARGET_ALLY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::ReducerConnection;
 use serde_json::json;
@@ -1537,30 +1537,128 @@ fn cast(connection: &mut ReducerConnection, spell: u32) -> Result<(), String> {
         .map(|_| ())
 }
 
+fn assert_cast_failure(refused: &str, spell: u32, reason: u8) {
+    let body = [spell.to_le_bytes().as_slice(), &[2, reason]]
+        .concat()
+        .iter()
+        .map(u8::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(
+        refused.contains(&format!("[304, [{body}]]]")),
+        "expected SMSG_CAST_RESULT failure {reason:#x}: {refused}"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn blink_and_its_item_wait_for_the_gates_and_the_item_stays_unused_after_the_end() {
+    const BLINK: u32 = 5_489_012;
+    const HEARTHSTONE: u32 = 6948;
+    let shard = warsong("battleground-blink", 1);
+    let (mut connection, guid) = entered_session(&shard);
+    shard.assert_call("debug_accept_battleground_invitations", &[]);
+    let instance_id = instance(&shard);
+    aura_spell(
+        &shard,
+        BLINK,
+        0,
+        &[("kind", &E_BLINK), ("target", &T_SELF), ("radius_yd", &5.0)],
+    );
+    shard.assert_call(
+        "debug_learn_spell",
+        &[&guid.to_string(), &BLINK.to_string()],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET spellid_1 = {BLINK}, spelltrigger_1 = 0, \
+         spellcharges_1 = -1 WHERE entry = {HEARTHSTONE}"
+    ));
+    shard.assert_call(
+        "debug_grant_item",
+        &[&guid.to_string(), &HEARTHSTONE.to_string(), "1"],
+    );
+    let item = || {
+        shard.query_rows(&format!(
+            "SELECT guid, slot, stack_count FROM game_item_instance \
+             WHERE owner_guid = {guid} AND entry = {HEARTHSTONE}"
+        ))
+    };
+    let original = item();
+    let slot: u8 = number(&original[0], "slot");
+    // CMSG_USE_ITEM in the backpack, spell index zero and an empty target mask.
+    let use_item = |connection: &mut ReducerConnection| {
+        connection
+            .call("native_world_receive", json!([0xAB, [255, slot, 0, 0, 0]]))
+            .expect_err("the item spell is refused")
+    };
+    let start = place(&shard, guid);
+    assert_eq!(status(&shard), WAIT_JOIN);
+    assert_cast_failure(&cast(&mut connection, BLINK).unwrap_err(), BLINK, 0x7A);
+    assert_cast_failure(&use_item(&mut connection), BLINK, 0x7A);
+    assert_eq!(item(), original);
+    assert_eq!(place(&shard, guid), start);
+
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    cast(&mut connection, BLINK).unwrap();
+    assert_ne!(place(&shard, guid), start);
+    let counter: u32 = number(
+        &shard.query_rows(&format!(
+            "SELECT teleport_counter FROM game_native_player WHERE character_guid = {guid}"
+        ))[0],
+        "teleport_counter",
+    );
+    let mut ack = guid.to_le_bytes().to_vec();
+    ack.extend(counter.to_le_bytes());
+    ack.extend(0u32.to_le_bytes());
+    receive(&mut connection, 0xC7, &ack); // MSG_MOVE_TELEPORT_ACK
+
+    shard.assert_call("debug_end_battleground", &[&instance_id.to_string(), "0"]);
+    assert_cast_failure(&use_item(&mut connection), BLINK, 0x17);
+    assert_eq!(item(), original);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn after_the_end_a_character_stands_still_casts_nothing_and_sees_the_final_scoreboard() {
     let shard = warsong("battleground-after-the-end", 1);
-    let (mut connection, guid) = world_session(&shard);
-    // A new Character is level 1, so its opponent queues in the same bracket.
-    fill_at_level(&shard, 0, 1, 1);
-    connection
-        .call(
-            "debug_queue_for_battleground",
-            json!([guid, WARSONG_GULCH, false]),
-        )
-        .unwrap();
-    connection
-        .call(
-            "native_world_receive",
-            json!([CMSG_BATTLEFIELD_PORT, enter_request()]),
-        )
-        .unwrap();
-    connection
-        .call("native_world_receive", json!([MSG_MOVE_WORLDPORT_ACK, []]))
-        .unwrap();
+    let (mut connection, guid) = entered_session(&shard);
     shard.assert_call("debug_accept_battleground_invitations", &[]);
     let instance_id = instance(&shard);
+
+    let permitted = || {
+        !shard
+            .query_rows(&format!(
+                "SELECT character_guid FROM game_native_motion_permit WHERE character_guid = {guid}"
+            ))
+            .is_empty()
+    };
+    let heartbeat = |connection: &mut ReducerConnection, time: u32, x: f32| {
+        let mut body = 0u32.to_le_bytes().to_vec();
+        body.extend(time.to_le_bytes());
+        for coordinate in [x, ALLIANCE_START[1], ALLIANCE_START[2], 0.0] {
+            body.extend(coordinate.to_le_bytes());
+        }
+        body.extend(0u32.to_le_bytes());
+        receive(
+            connection,
+            lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT,
+            &body,
+        );
+    };
+    heartbeat(&mut connection, 1000, ALLIANCE_START[0] + 5.0);
+    let standing = place(&shard, guid);
+    assert_eq!(
+        standing.2,
+        [
+            ALLIANCE_START[0] + 5.0,
+            ALLIANCE_START[1],
+            ALLIANCE_START[2]
+        ]
+    );
+    assert!(permitted());
 
     let ended = connection
         .call("debug_end_battleground", json!([instance_id, 0]))
@@ -1575,17 +1673,13 @@ fn after_the_end_a_character_stands_still_casts_nothing_and_sees_the_final_score
     stand_still.push(0);
     assert_eq!(control, [stand_still], "vmangos BlockMovement");
 
+    assert!(!permitted(), "the Native Host must stop relaying movement");
+    heartbeat(&mut connection, 2000, ALLIANCE_START[0] + 10.0);
+    assert_eq!(place(&shard, guid), standing);
+    assert!(!permitted(), "late movement cannot restore the permit");
+
     let refused = cast(&mut connection, SMITE_FIXTURE).expect_err("the battleground has ended");
-    let dont_report = [SMITE_FIXTURE.to_le_bytes().as_slice(), &[2, 0x17]]
-        .concat()
-        .iter()
-        .map(u8::to_string)
-        .collect::<Vec<_>>()
-        .join(", ");
-    assert!(
-        refused.contains(&format!("[304, [{dont_report}]]]")),
-        "SPELL_FAILED_DONT_REPORT: {refused}"
-    );
+    assert_cast_failure(&refused, SMITE_FIXTURE, 0x17);
 
     shard.assert_call("debug_logout_character", &[&FILLED.to_string()]);
     assert!(player(&shard, FILLED).is_none(), "the Horde Character left");
