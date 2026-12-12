@@ -1022,6 +1022,7 @@ def check_petitions(host):
     assert (0x1f2, struct.pack('<Q', vendor)) in client.collect()
     client.send(0x1bb, struct.pack('<Q', vendor))
     assert any(opcode == 0x1bc for opcode, _ in client.collect())
+    emblem(client, peer_guid, 5)
     emblem(client, vendor, 2)
     host.call('debug_set_money', [guid, 150000])
     client.collect()
@@ -1134,6 +1135,7 @@ def check_petitions(host):
     assert not host.rows(f'SELECT petition_id FROM game_guild_petition WHERE owner_guid = {guid}')
     assert not host.rows(f'SELECT signer_guid FROM game_guild_petition_signature WHERE petition_id = {petition_id}')
     assert not host.rows(f'SELECT guid FROM game_item_instance WHERE guid = {charter}')
+    emblem(peer, guid, 5)
     emblem(peer, vendor, 3)
     host.call('debug_set_money', [guid, 99999])
     client.collect()
@@ -1144,11 +1146,14 @@ def check_petitions(host):
     emblem(client, peer_guid, 5)
     assert money() == 150000
     packets = emblem(client, vendor, 0)
-    assert (0x92, bytes([9, 0])) in packets
-    assert [opcode for opcode, _ in packets if opcode in (0x92, 0x55, 0x1f1)] == [0x92, 0x55, 0x1f1]
+    assert [opcode for opcode, _ in packets if opcode in (0x92, 0x55, 0x1f1)] == [0x1f1, 0x55]
+    query = next(body for opcode, body in packets if opcode == 0x55)
+    assert query[:4] == struct.pack('<I', guild_id)
+    assert query[-20:] == struct.pack('<IIIII', 11, 12, 3, 14, 15)
     assert money() == 50000
     assert host.rows(f'SELECT emblem_style, emblem_color, border_style, border_color, background_color FROM game_guild WHERE guild_id = {guild_id}') == [[11, 12, 3, 14, 15]]
-    assert (0x92, bytes([9, 0])) in peer.collect()
+    for member in [peer, *(world for world, _ in extras)]:
+        assert not any(opcode in (0x92, 0x55, 0x1f1) for opcode, _ in member.collect())
     assert not host.rows('SELECT payer_guid FROM game_guild_fee_hold')
     assert not host.rows('SELECT operation_id FROM game_guild_fee_decision')
     client.send(0x8f)
