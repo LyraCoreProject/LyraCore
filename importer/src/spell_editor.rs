@@ -250,6 +250,7 @@ pub(crate) fn run(input: &str, dbc: &str) -> Result<()> {
         ranges: table(dir)?,
         durations: table(dir)?,
         radii: table(dir)?,
+        visuals: table(dir)?,
     };
     let trainers = requests
         .iter()
@@ -341,6 +342,7 @@ mod tests {
                 }],
             },
             radii: SpellRadius { rows: vec![] },
+            visuals: wow_dbc::vanilla_tables::spell_visual::SpellVisual { rows: vec![] },
         };
         (row, tables)
     }

@@ -1,10 +1,12 @@
 use super::{bounded as message, game_native_player};
 use crate::spell::{CastRefusalReason, SpellCastEventKind, StrikeSwingReport};
-use crate::{SpellCastEvent, SpellImpactEvent};
+use crate::{game_world_entity, SpellCastEvent, SpellImpactEvent};
 use lyracore_protocol::{codec, messages as wow_world_messages, world::Packet};
 use spacetimedb::{ReducerContext, Table};
 use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
-use wow_world_messages::vanilla::{SpellLog, SMSG_SPELLLOGEXECUTE};
+use wow_world_messages::vanilla::{
+    SpellLog, SMSG_SPELLLOGEXECUTE, SMSG_SPELL_UPDATE_CHAIN_TARGETS,
+};
 use wow_world_messages::Guid;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -122,6 +124,47 @@ pub(crate) fn cast_launch(
     for (audience, packet) in launch_messages(launch, projectile(ctx, launch), go_targets) {
         deliver(ctx, launch.caster_guid, audience, packet);
     }
+}
+
+/// Spell::SendChannelStart uses the same ordered unit list as GO, including misses.
+pub(crate) fn channel_targets(
+    ctx: &ReducerContext,
+    caster: u64,
+    spell: u32,
+    units: &[u64],
+    include_caster: bool,
+) {
+    if ctx.db.game_native_player().count() == 0 {
+        return;
+    }
+    let targets = units
+        .iter()
+        .copied()
+        .filter(|&guid| ctx.db.game_world_entity().guid().find(guid).is_some());
+    if let Some(packet) = chain_packet(caster, spell, targets, include_caster) {
+        deliver(ctx, caster, EventAudience::Everyone, packet);
+    }
+}
+
+fn chain_packet(
+    caster: u64,
+    spell: u32,
+    units: impl Iterator<Item = u64>,
+    include_caster: bool,
+) -> Option<Packet> {
+    let targets: Vec<_> = units
+        .filter(|&guid| include_caster || guid != caster)
+        .map(Guid::new)
+        .collect();
+    (!targets.is_empty()).then(|| {
+        message(ServerOpcodeMessage::SMSG_SPELL_UPDATE_CHAIN_TARGETS(
+            Box::new(SMSG_SPELL_UPDATE_CHAIN_TARGETS {
+                caster: Guid::new(caster),
+                spell,
+                targets,
+            }),
+        ))
+    })
 }
 
 /// A GO's target block and its hit and miss lists, as vmangos `Spell::SendSpellGo` writes them.
@@ -568,6 +611,30 @@ fn periodic_log_outbound(row: &SpellCastEvent, percent_of_max: bool) -> Option<P
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_targets_use_full_guids_in_cast_order_and_skip_an_empty_list() {
+        let caster = 0x1234_5678_9abc_def0u64;
+        let targets = [0xf130_0017_f000_0001u64, 7];
+        let packet = chain_packet(
+            caster,
+            15407,
+            [targets[0], caster, targets[1]].into_iter(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(packet.opcode, 0x0330);
+        let mut body = caster.to_le_bytes().to_vec();
+        body.extend(15407u32.to_le_bytes());
+        body.extend(2u32.to_le_bytes());
+        for target in targets {
+            body.extend(target.to_le_bytes());
+        }
+        assert_eq!(packet.body, body);
+        assert!(chain_packet(caster, 15407, [caster].into_iter(), false).is_none());
+        let item = chain_packet(caster, 15407, [caster].into_iter(), true).unwrap();
+        assert_eq!(&item.body[16..], &caster.to_le_bytes());
+    }
 
     fn event() -> SpellCastEvent {
         SpellCastEvent {

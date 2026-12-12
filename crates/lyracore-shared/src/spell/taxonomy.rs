@@ -344,6 +344,8 @@ pub const CAST_FLAG_JUDGEMENT_OF_COMMAND: u32 = 0x0200_0000;
 // vmangos Spells::IsPositiveTarget is false for the first effect's targets: its completion ends the
 // caster's AURA_INTERRUPT_ATTACKING_CANCELS Auras.
 pub const CAST_FLAG_AIMS_AT_ENEMIES: u32 = 0x0400_0000;
+// Spell::SendChannelStart broadcasts the unit targets for this channel visual.
+pub const CAST_FLAG_CHANNEL_TARGETS: u32 = 0x0800_0000;
 
 #[cfg(test)]
 mod tests {

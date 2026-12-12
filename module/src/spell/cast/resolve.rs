@@ -1,6 +1,6 @@
 use lyracore_shared::spell::taxonomy::{
-    CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT, E_DISMISS_PET, E_DISPEL,
-    T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    CAST_FLAG_CHANNEL_TARGETS, CAST_FLAG_DISCOUNT_POWER_ON_MISS, CAST_FLAG_RANGED_AUTO_REPEAT,
+    E_DISMISS_PET, E_DISPEL, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 use spacetimedb::{log, ReducerContext, Table, TimeDuration, Timestamp};
@@ -1257,6 +1257,21 @@ fn run_spell_effects(
     super::execute::on_cast(ctx, spell, request);
     let mut landed = Vec::new();
     if hdr.channelled() {
+        if hdr.duration_ms != 0 && hdr.cast_flags & CAST_FLAG_CHANNEL_TARGETS != 0 {
+            // Only an item cast whose first effect targets the caster includes the caster.
+            let include_caster = request.cast_item.is_some()
+                && matches!(
+                    targets.admitted.get(&(0, caster_guid)),
+                    Some(Some((_, false)))
+                );
+            crate::native::spell::channel_targets(
+                ctx,
+                caster_guid,
+                hdr.spell_id,
+                &targets.units,
+                include_caster,
+            );
+        }
         crate::spell::record_channel_origin(
             ctx,
             caster_guid,

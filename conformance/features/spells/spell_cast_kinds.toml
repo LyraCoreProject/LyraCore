@@ -1417,11 +1417,15 @@ path = "module/tests/threat_victim_margin.rs"
 function = "a_taunt_aura_leaves_a_characters_pet_on_its_own_target"
 rung = "durable_module"
 
-[[known_gaps]]
-description = "A channel at a unit sends no SMSG_SPELL_UPDATE_CHAIN_TARGETS. vmangos Spell::SendChannelStart sends it for a spell whose SpellVisual has a channel kit, which the importer does not read from SpellVisual.dbc, and the client draws the channel beam from it."
-path = "module/src/native/aura.rs"
-symbol = "channel"
-evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
+[[tests]]
+path = "importer/src/spell.rs"
+function = "chain_targets_require_the_channel_attribute_and_vmangos_channel_kit"
+rung = "unit"
+
+[[tests]]
+path = "module/src/native/spell.rs"
+function = "channel_targets_use_full_guids_in_cast_order_and_skip_an_empty_list"
+rung = "unit"
 
 [[known_gaps]]
 description = "A creature's run speed starts from 7.0 here. vmangos starts from the creature template's speed_run (8.00002 for the Mind Flay target, slowed to 4.00001), which the importer does not load."
