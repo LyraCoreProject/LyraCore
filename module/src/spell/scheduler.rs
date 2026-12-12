@@ -134,6 +134,40 @@ pub(crate) fn apply_cast_spell_at(
     .map(|_| ())
 }
 
+// Far teleports remove the live entity. Persist the offered vitals before leaving this map.
+fn return_to_resurrector(ctx: &ReducerContext, guid: u64, site: super::tables::ResurrectionSite) {
+    let mut map = site.map_id;
+    let mut instance = site.instance_id;
+    let mut pose = [site.x, site.y, site.z, site.orientation];
+    // A reset or a different group must never carry the recipient deep into a new run.
+    if instance != 0
+        && crate::instance::is_dungeon_map(map)
+        && crate::instance::bound_run(ctx, guid, map) != Some(instance)
+    {
+        let Some(portal) = crate::areatrigger::resurrection_entrance(ctx, map) else {
+            return;
+        };
+        map = portal.target_map;
+        pose = [portal.x, portal.y, portal.z, portal.o];
+        instance = 0;
+    }
+    if !matches!(
+        crate::world::teleport_gate(ctx, guid, map, instance),
+        Ok(None)
+    ) {
+        return;
+    }
+    if crate::instance::is_dungeon_map(map) {
+        let Ok(run) = crate::instance::resolve_or_create_instance(ctx, guid, map) else {
+            return;
+        };
+        instance = run;
+    }
+    if let Err(refusal) = crate::world::teleport(ctx, guid, map, instance, pose) {
+        log::info!("resurrection: {guid} revived in place: {refusal}");
+    }
+}
+
 pub(crate) fn do_resurrect_response(
     ctx: &ReducerContext,
     target_guid: u64,
@@ -157,6 +191,32 @@ pub(crate) fn do_resurrect_response(
     else {
         return Ok(());
     };
+    // On this map, move while dead so UpdateZone runs only at the landing point.
+    let site = req.site.filter(|site| {
+        crate::native::directory::transfer_destination(
+            ctx,
+            target_guid,
+            site.map_id,
+            site.instance_id,
+        )
+        .is_none()
+    });
+    let (near, far) = match site {
+        Some(site) if site.map_id == target.map_id => {
+            let pose = [site.x, site.y, site.z, site.orientation];
+            let moved =
+                crate::world::teleport(ctx, target_guid, target.map_id, target.instance_id, pose)
+                    .is_ok();
+            target = ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(target_guid)
+                .ok_or_else(|| "resurrection target left the world".to_string())?;
+            (moved, None)
+        }
+        site => (false, site),
+    };
     let (health, mana) = if req.health == 0 {
         resurrection_percent(&target, req.points)
     } else {
@@ -166,8 +226,10 @@ pub(crate) fn do_resurrect_response(
     target.set_each_pool(|pool| request_resurrected_power(pool, mana));
     target.update(ctx);
     crate::ghost::finish_resurrection(ctx, target_guid);
-    // vmangos `ResurrectUsingRequestData` teleports to a player resurrector first.
-    if lyracore_shared::guid::high(req.caster_guid) == 0 {
+    if let Some(site) = far {
+        return_to_resurrector(ctx, target_guid, site);
+    } else if near {
+        // The teleport skipped Honorless Target while the recipient was dead.
         crate::pvp::landed(ctx, target_guid);
     }
     Ok(())

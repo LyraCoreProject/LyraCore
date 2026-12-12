@@ -195,6 +195,38 @@ fn resurrection_sickness_micros(level: u32) -> Option<i64> {
     (level >= 11).then(|| i64::from(level.min(20) - 10) * MINUTE_MICROS)
 }
 
+fn spirit_healer_destination(
+    ctx: &ReducerContext,
+    ghost: &WorldEntity,
+) -> Option<graveyard::GraveyardLoc> {
+    use crate::corpse::game_corpse;
+
+    let corpse = ctx
+        .db
+        .game_corpse()
+        .guid()
+        .find(crate::corpse::corpse_guid_for(ghost.guid))
+        .filter(|corpse| !corpse.is_bones)?;
+    let mut grave = graveyard::linked_graveyard(
+        ctx,
+        corpse.map_id,
+        [corpse.x, corpse.y, corpse.z],
+        ghost.race(),
+    )?;
+    let at = crate::world::position(ctx, ghost);
+    let nearby = graveyard::linked_graveyard(ctx, ghost.map_id, [at.x, at.y, at.z], ghost.race());
+    if nearby.is_some_and(|near| near.id == grave.id)
+        || crate::native::directory::transfer_destination(ctx, ghost.guid, grave.map_id, 0)
+            .is_some()
+    {
+        return None;
+    }
+    if grave.o == 0.0 {
+        grave.o = at.orientation;
+    }
+    Some(grave)
+}
+
 pub(crate) fn do_spirit_healer_res(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Refusal> {
     use lyracore_shared::constants::player_flags;
     let entities = ctx.db.game_world_entity();
@@ -205,14 +237,26 @@ pub(crate) fn do_spirit_healer_res(ctx: &ReducerContext, guid: u64) -> Result<()
     if !player.dead || player.player_flags & player_flags::GHOST == 0 {
         return Err("caller is not a ghost".into());
     }
+    // Capture the destination before finish_resurrection turns the corpse into bones.
+    let destination = spirit_healer_destination(ctx, &player);
     let player_level = player.level;
     player.health = spirit_res_health(player.max_health);
     player.set_each_pool(|pool| crate::world::power_pool::resurrected_power(pool, 50));
     player.update(ctx);
     finish_resurrection(ctx, guid);
     crate::items::apply_spirit_healer_durability_loss(ctx, guid);
+    apply_sickness(ctx, guid, player_level);
+    if let Some(gy) = destination {
+        if let Err(refusal) = teleport(ctx, guid, gy.map_id, 0, [gy.x, gy.y, gy.z, gy.o]) {
+            spacetimedb::log::info!("Spirit Healer: {guid} revived in place: {refusal}");
+        }
+    }
+    Ok(())
+}
+
+fn apply_sickness(ctx: &ReducerContext, guid: u64, player_level: u32) {
     let Some(sickness_micros) = resurrection_sickness_micros(player_level) else {
-        return Ok(());
+        return;
     };
     crate::native::aura::relay_scope(ctx, || {
         crate::spell::apply_spell_auras(ctx, RESURRECTION_SICKNESS_SPELL, guid, 1, 1);
@@ -231,7 +275,6 @@ pub(crate) fn do_spirit_healer_res(ctx: &ReducerContext, guid: u64) -> Result<()
             aura.update(ctx);
         }
     });
-    Ok(())
 }
 
 #[cfg(test)]

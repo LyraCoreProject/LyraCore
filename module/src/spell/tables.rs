@@ -1666,6 +1666,16 @@ pub struct SpellImpactEvent {
     pub blocked: u32,
 }
 
+#[derive(spacetimedb::SpacetimeType, Clone, Copy)]
+pub struct ResurrectionSite {
+    pub map_id: u32,
+    pub instance_id: u64,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub orientation: f32,
+}
+
 #[table(accessor = game_resurrect_request, public)]
 pub struct ResurrectRequest {
     #[primary_key]
@@ -1680,6 +1690,9 @@ pub struct ResurrectRequest {
     pub health: u32,
     #[default(0u32)]
     pub mana: u32,
+    // Creature casts and offers from before placement was recorded revive in place.
+    #[default(None::<ResurrectionSite>)]
+    pub site: Option<ResurrectionSite>,
 }
 
 impl ResurrectRequest {

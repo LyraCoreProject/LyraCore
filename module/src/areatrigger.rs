@@ -319,6 +319,29 @@ fn entrances(ctx: &ReducerContext, map_id: u32) -> Vec<(AreatriggerTeleport, u32
         .collect()
 }
 
+fn map_entrance(ctx: &ReducerContext, map_id: u32) -> Option<AreatriggerTeleport> {
+    entrances(ctx, map_id)
+        .into_iter()
+        .map(|(entrance, _)| entrance)
+        .min_by_key(|entrance| entrance.trigger_id)
+}
+
+/// vmangos Player::ResurrectUsingRequestData tries GetMapEntranceTrigger, then GetGoBackTrigger.
+pub(crate) fn resurrection_entrance(
+    ctx: &ReducerContext,
+    map_id: u32,
+) -> Option<AreatriggerTeleport> {
+    map_entrance(ctx, map_id).or_else(|| {
+        let outside =
+            u32::try_from(crate::instance::dungeon_row(ctx, map_id)?.ghost_entrance_map).ok()?;
+        entrances(ctx, outside)
+            .into_iter()
+            .filter(|(_, from)| *from == map_id)
+            .map(|(exit, _)| exit)
+            .min_by_key(|exit| exit.trigger_id)
+    })
+}
+
 /// The dungeon `map_id` lies behind: its imported parent, else the one an entrance stands in.
 fn outer_dungeon(ctx: &ReducerContext, map_id: u32) -> Option<u32> {
     let map = crate::instance::dungeon_row(ctx, map_id)?;
@@ -361,11 +384,7 @@ fn dead_character_portal(
         }
         if is_on_the_way_to(ctx, dungeon.id, corpse_map) {
             // vmangos `ObjectMgr::GetMapEntranceTrigger` takes the lowest trigger id.
-            let inner = entrances(ctx, corpse_map)
-                .into_iter()
-                .map(|(entrance, _)| entrance)
-                .min_by_key(|entrance| entrance.trigger_id);
-            return Some(inner.unwrap_or(portal));
+            return Some(map_entrance(ctx, corpse_map).unwrap_or(portal));
         }
     }
     // A World Shard of a split Realm cannot see a corpse that another Shard holds.

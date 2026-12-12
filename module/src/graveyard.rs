@@ -143,6 +143,19 @@ fn to_gy(g: GraveyardLoc) -> Graveyard {
     }
 }
 
+fn team_links(
+    ctx: &ReducerContext,
+    zone_id: u32,
+    team: u32,
+) -> impl Iterator<Item = GraveyardLoc> + '_ {
+    ctx.db
+        .game_graveyard_zone()
+        .by_zone()
+        .filter(zone_id)
+        .filter(move |gz| gz.faction == 0 || gz.faction == team)
+        .filter_map(move |gz| ctx.db.game_graveyard().id().find(gz.safe_loc_id))
+}
+
 fn linked_to(
     ctx: &ReducerContext,
     zone_id: u32,
@@ -150,12 +163,7 @@ fn linked_to(
     map_filter: Option<u32>,
     outside_instance: bool,
 ) -> Vec<Graveyard> {
-    ctx.db
-        .game_graveyard_zone()
-        .by_zone()
-        .filter(&zone_id)
-        .filter(|gz| gz.faction == 0 || gz.faction == team)
-        .filter_map(|gz| ctx.db.game_graveyard().id().find(gz.safe_loc_id))
+    team_links(ctx, zone_id, team)
         .filter(|g| map_filter.is_none_or(|m| g.map_id == m))
         .filter(|g| {
             !outside_instance || !lyracore_shared::instance::has_instance_population(g.map_id)
@@ -192,6 +200,59 @@ fn all_on_map(ctx: &ReducerContext, map_id: u32) -> Vec<Graveyard> {
         .filter(|g| g.map_id == map_id)
         .map(to_gy)
         .collect()
+}
+
+/// SendSpiritResurrect compares safe location IDs and needs a missing link to stay missing.
+/// ObjectMgr::GetClosestGraveYardForArea ranks the current map, entrance map, then other maps.
+pub(crate) fn linked_graveyard(
+    ctx: &ReducerContext,
+    map_id: u32,
+    [x, y, z]: [f32; 3],
+    race: u8,
+) -> Option<GraveyardLoc> {
+    use crate::game_map;
+
+    let area = crate::terrain::area_id_at(ctx, map_id, x, y);
+    let zone = crate::terrain::zone_id_at(ctx, map_id, x, y);
+    let team = team_for_race(race);
+    let entrance = ctx
+        .db
+        .game_map()
+        .id()
+        .find(map_id)
+        .filter(|map| map.ghost_entrance_x != 0.0 || map.ghost_entrance_y != 0.0);
+    for id in area.into_iter().chain(zone.filter(|z| Some(*z) != area)) {
+        let mut best: Option<((u8, f32), GraveyardLoc)> = None;
+        for grave in team_links(ctx, id, team) {
+            let rank = if grave.map_id == map_id {
+                (
+                    0,
+                    (grave.x - x).powi(2) + (grave.y - y).powi(2) + (grave.z - z).powi(2),
+                )
+            } else if let Some(map) = entrance
+                .as_ref()
+                .filter(|m| u32::try_from(m.ghost_entrance_map).ok() == Some(grave.map_id))
+            {
+                (
+                    1,
+                    (grave.x - map.ghost_entrance_x).powi(2)
+                        + (grave.y - map.ghost_entrance_y).powi(2),
+                )
+            } else {
+                (2, 0.0)
+            };
+            if best
+                .as_ref()
+                .is_none_or(|(old, _)| rank < *old || rank.0 == 2 && old.0 == 2)
+            {
+                best = Some((rank, grave));
+            }
+        }
+        if let Some((_, grave)) = best {
+            return Some(grave);
+        }
+    }
+    None
 }
 
 pub(crate) fn resolve_graveyard(
