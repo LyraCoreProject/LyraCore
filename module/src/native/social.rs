@@ -267,17 +267,6 @@ fn add(
     is_ignore: bool,
 ) -> Result<(), Rollback> {
     let Some((target_guid, race)) = named(ctx, name) else {
-        result(
-            ctx,
-            connection,
-            if is_ignore {
-                FriendResult::IgnoreNotFound
-            } else {
-                FriendResult::NotFound
-            },
-            0,
-            None,
-        );
         return Ok(());
     };
     crate::taxi::reject_action_while_in_flight(ctx, actor.guid)?;
@@ -310,10 +299,10 @@ fn remove(
 ) -> Result<(), Rollback> {
     crate::taxi::reject_action_while_in_flight(ctx, actor.guid)?;
     let guid = actor.guid;
-    crate::chat::remove_contact(ctx, actor, target, is_ignore)
-        .map_err(|refusal| refused(refusal, target, is_ignore))?;
-    if is_ignore {
-        super::realm_party::presence(ctx, guid, true);
+    match crate::chat::remove_contact(ctx, actor, target, is_ignore) {
+        Ok(()) if is_ignore => super::realm_party::presence(ctx, guid, true),
+        Ok(()) | Err(ContactRefusal::NotOnList) => {}
+        Err(refusal) => return Err(refused(refusal, target, is_ignore)),
     }
     result(
         ctx,
