@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from hashlib import sha256
+from math import dist
 
 
 KEY = 'creature_ai_events'
@@ -178,6 +179,11 @@ def opening_units(trace):
                     yield unit['guid']['value'], unit
 
 
+def position(unit):
+    coords = unit['movement']['value']['position']['value']
+    return tuple(coords[k]['value'] for k in 'xyz')
+
+
 def script_cast_evidence(connection, trace, scenario, entry, kind, pull, spell):
     header = trace['header']
     player = header.get('character_guid')
@@ -198,51 +204,66 @@ def script_cast_evidence(connection, trace, scenario, entry, kind, pull, spell):
           AND e.condition_id = 0 AND e.event_inverse_phase_mask = 0
           AND e.event_chance = 100 AND e.action2_script = 0 AND e.action3_script = 0
           AND s.target_type = ? AND s.data_flags = ? AND s.condition_id = 0 AND s.delay = 0
-    ''', (entry, spell, 0, 4)).fetchall()
+    ''', (entry, spell, 1 if kind == 9 else 0, 8 if kind == 9 else 4)).fetchall()
     if len(rows) != 1 or rows[0][3] != kind:
         return None
     first, second = rows[0][4:]
     if kind == 0 and (first, second) != (0, 0):
         return None
+    if kind == 9 and not first < dist(position(units[player]), position(units[subject])) < second:
+        return None
 
-    hit = combat = damaged = False
+    if kind == 2:
+        values = units[subject]['values']['value']
+        initial = values['field_22']['value']
+        maximum = values['field_28']['value']
+        if maximum <= 0 or initial * 100 // maximum <= first:
+            return None
+
+    hit = combat = damaged = crossed = rooted = False
     for packet in trace['packets']:
         if packet['checkpoint'] != 'pull':
             continue
         opcode = packet['opcode']
+        if hit and opcode == 794 and field(packet, "guid") == subject:
+            rooted = True
+        if kind == 9 and opcode == 305 and combat and rooted:
+            target = (field(packet, 'targets') or {}).get('unit', {}).get('value')
+            if (field(packet, 'caster') == subject and field(packet, 'spell') == spell
+                    and target == player and field(packet, 'duration') > 0):
+                return rows[0][:3]
         if opcode == 306:
             hits = {h['value'] for h in field(packet, 'hits') or () if h['type'] == 'guid'}
             cast = field(packet, 'caster'), field(packet, 'spell')
             if cast == (player, pull) and hits == {subject}:
                 hit = True
-            if cast == (subject, spell) and hits == {subject} and combat and damaged:
+            if (kind != 9 and cast == (subject, spell) and hits == {subject}
+                    and combat and damaged and (kind != 2 or crossed)):
                 return rows[0][:3]
         if hit and opcode == 323:
             combat |= (field(packet, 'attacker'), field(packet, 'victim')) == (subject, player)
         if (hit and opcode == 592 and field(packet, 'caster') == player
                 and field(packet, 'target') == subject and field(packet, 'spell') == pull):
-            damage = field(packet, 'damage') or 0
-            damaged = damage > 0
-            if kind == 2:
-                # Non-party creature health is displayed as percentages on this wire.
-                # Reconstruct the actual hit points from the fixed-level normal spawn.
-                stats = connection.execute('''
-                    SELECT c.health FROM creature_template t
-                    JOIN creature_classlevelstats c ON c.class = t.unit_class AND c.level = t.level_min
-                    WHERE t.entry = ? AND t.level_min = t.level_max AND t.rank = 0
-                      AND t.health_multiplier = 1 AND t.patch <= 10 ORDER BY t.patch DESC LIMIT 1
-                ''', (entry,)).fetchone()
-                values = units[subject]['values']['value']
-                if not stats or values['field_22']['value'] != values['field_28']['value']:
-                    return None
-                maximum, = stats
-                damaged = (0 < damage < maximum and first < 100
-                           and second <= (maximum - damage) * 100 // maximum <= first)
+            damaged = (field(packet, 'damage') or 0) > 0
+        if kind == 2 and damaged and opcode == 169:
+            for obj in field(packet, 'objects') or ():
+                unit = obj['value']
+                if unit.get('guid', {}).get('value') != subject:
+                    continue
+                values = unit.get('values', {}).get('value', {})
+                if 'field_22' in values:
+                    health = values['field_22']['value']
+                    crossed = (0 < health < initial and second <= health * 100 // maximum <= first
+                               and values.get('field_28', {}).get('value', maximum) == maximum)
     return None
 
 
 def hp_evidence(connection, trace):
     return script_cast_evidence(connection, trace, 'eventai_hp_rejuvenation', 1993, 2, 6560, 774)
+
+
+def range_evidence(connection, trace):
+    return script_cast_evidence(connection, trace, 'eventai_range_corruption', 3183, 9, 13138, 172)
 
 
 def combat_timer_evidence(connection, trace):
@@ -262,7 +283,7 @@ def measure(connection, traces):
             covered[22] = min(example, covered.get(22, example))
 
         for kind, evidence in ((1, idle_talk_evidence), (4, aggro_talk_evidence),
-                               (2, hp_evidence), (0, combat_timer_evidence)):
+                               (2, hp_evidence), (0, combat_timer_evidence), (9, range_evidence)):
             match = evidence(connection, trace)
             if match:
                 example = (trace['header']['scenario'], match[0])

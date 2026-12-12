@@ -4,7 +4,7 @@ from collections import defaultdict
 from struct import pack, unpack
 
 from ai_breadth import (aggro_talk_evidence, combat_timer_evidence, field, golden,
-                        hp_evidence, idle_talk_evidence, wave_evidence)
+                        hp_evidence, idle_talk_evidence, range_evidence, wave_evidence)
 
 
 KEY = 'db_script_commands'
@@ -280,6 +280,7 @@ def trace_evidence(connection, trace):
         'eventai_ooc_talk': (0, idle_talk_evidence),
         'eventai_aggro_talk': (0, aggro_talk_evidence),
         'eventai_hp_rejuvenation': (15, hp_evidence),
+        'eventai_range_corruption': (15, range_evidence),
         'eventai_timer_cat': (15, combat_timer_evidence),
     }
     if scenario in scripts:
