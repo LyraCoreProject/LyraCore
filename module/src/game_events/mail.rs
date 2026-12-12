@@ -1,7 +1,5 @@
 // vmangos `GameEventMgr::SendEventMails`; read docs/schema.md#game-events first.
 
-use std::collections::BTreeMap;
-
 use lyracore_shared::mail::{MailSender, CHECK_MASK_RETURNED};
 use lyracore_shared::race_class::{mask_admits, ZeroMask};
 use spacetimedb::{log, table, ReducerContext, Table};
@@ -91,24 +89,22 @@ fn existed_at_start(mailing: &GameEventMailing, range: Option<(u64, u64)>, guid:
     }
 }
 
-/// Queues the mail of each event that started since this Shard last followed it, as vmangos
-/// `ApplyNewEvent` does; a stop lets the event's next start mail again but keeps what is queued.
-pub(super) fn follow(ctx: &ReducerContext, states: &BTreeMap<u32, GameEventState>) {
+/// Follow one event and return whether it was running before this pass. The marker survives
+/// an import that clears the spawn cursors. A stop leaves queued letters to go out.
+pub(super) fn follow(ctx: &ReducerContext, event_entry: u32, state: GameEventState) -> bool {
     let started = ctx.db.game_event_started();
-    for (&event_entry, &state) in states {
-        let Some(edge) = edge(state, started.event_entry().find(event_entry).is_some()) else {
-            continue;
-        };
-        match edge {
-            Edge::Start => {
-                started.insert(GameEventStarted { event_entry });
-                enqueue(ctx, event_entry);
-            }
-            Edge::Stop => {
-                started.event_entry().delete(event_entry);
-            }
+    let was_running = started.event_entry().find(event_entry).is_some();
+    match edge(state, was_running) {
+        Some(Edge::Start) => {
+            started.insert(GameEventStarted { event_entry });
+            enqueue(ctx, event_entry);
         }
+        Some(Edge::Stop) => {
+            started.event_entry().delete(event_entry);
+        }
+        None => {}
     }
+    was_running
 }
 
 /// The Characters this Shard holds, lowest guid first, as (guid, race). One still arriving by

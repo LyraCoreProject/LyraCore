@@ -1563,8 +1563,9 @@ comes back on its calendar date; see the deliberate deviations in
 seven days, in Elwynn in even months and Mulgore in odd ones, and its building event runs on the up
 to three days of the same month before that Monday. Every other scripted event stays stopped. A
 disabled or zero-length event, and one no row defines, is unscheduled: neither its spawns nor its
-absence spawns show, except a pool member tied to its absence. An Operator's `debug_event_start` or `debug_event_stop` holds on one Shard until
-`debug_event_clear` hands the event back to its calendar.
+absence spawns show, except a pool member tied to its absence. An Operator can only start or stop
+an event of positive length. An Operator's `debug_event_start` or `debug_event_stop` holds on one
+Shard until `debug_event_clear` hands the event back to its calendar.
 
 A spawn shows when, of its links, one plain link's event runs (if it has any) and every
 `while_inactive` link's event is stopped. A spawn without links always shows.
@@ -1581,8 +1582,10 @@ state, a chest or gather node unused. A pass makes at most 500 changes; each pen
 equal share first and the rest goes to them in entry order, so one large event holds no other
 back. The cursors keep the place for the next pass. The Operator verbs run the same pass at once.
 
-After its pools the pass walks the event's creature data rows, with a third cursor, and brings each
-living creature of the row's spawn and its copies to the data it wears now
+After its pools the pass walks the event's creature data rows with a third cursor. It does this
+for running events and for stops. An initially inactive event casts no end spells. The started
+marker survives an import and distinguishes a stop from an already inactive event. The pass
+brings each creature of the row's spawn and its copies to the data it wears now
 (`module/src/creatures/event_data.rs`). A creature wears the rows of its running events: the
 template and equipment of the first row, in source guid then event order, that names one, and the
 start spell of each. A changed template is taken in place, as vmangos `Creature::UpdateEntry` takes
@@ -1592,10 +1595,11 @@ event's equipment comes off for the creature's template equipment. Equipment som
 the creature stays, unless the event also changes its template: a template change takes the new
 template's equipment, as vmangos `Creature::UpdateEntry` does, so it replaces script or Package
 equipment too. As the event starts its row's start spell is cast
-on the creature, triggered; as it stops that spell's auras come off and the end spell is cast. A
-corpse waits for its respawn. `insert_creature_entity` gives every creature that enters the world
-the data its spawn wears, the template and equipment before it is inserted and the start spells
-after, so a respawn or an Instance copy comes in its event's data. See the
+on the creature, triggered. As it stops, that spell's auras come off unless another running event
+shares the start spell, and the end spell is cast. A corpse changes template and equipment in
+place, keeping zero health and its despawn time. `insert_creature_entity` gives each creature
+entering the world the data its spawn wears, the template and equipment before insertion and
+the start spells after, so a respawn or an Instance copy comes in its event's data. See the
 deliberate deviations in `conformance/features/world/game_events.toml`.
 
 A pooled member whose `while_inactive` event runs is out of every roll of its pool. Only a running
