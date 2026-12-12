@@ -1,4 +1,7 @@
 use crate::guild::game_guild_member;
+use crate::items::tables::{
+    game_item_client_info, ALL_PLAYABLE_CLASS_MASK, ALL_PLAYABLE_RACE_MASK,
+};
 use crate::{game_aura, game_item_instance, game_item_random_property, game_item_template};
 use crate::{Character, WorldEntity};
 use lyracore_protocol::codec;
@@ -281,10 +284,28 @@ pub(super) fn quest_slot(
     }
 }
 
-pub(super) fn item_template(t: crate::ItemTemplate, item_set: u32) -> codec::ItemTemplateView {
-    codec::ItemTemplateView {
+pub(super) fn item_template(
+    ctx: &ReducerContext,
+    t: crate::ItemTemplate,
+) -> codec::ItemTemplateView {
+    let info = ctx.db.game_item_client_info().entry().find(t.entry);
+    // The source's own mask holds only while the template still allows what it was imported as.
+    let mask = |source: Option<u32>, allowed: u32, playable: u32| match source {
+        Some(source) if source & playable == allowed => source,
+        _ if allowed == playable => u32::MAX,
+        _ => allowed,
+    };
+    let source_class = info.as_ref().map(|info| info.allowable_class);
+    let source_race = info.as_ref().map(|info| info.allowable_race);
+    // Without a row, a ranged weapon reaches its whole range and the fishing pole 3% of it.
+    let ranged_range = match (t.class, t.subclass, t.inventory_type) {
+        (2, 20, _) => 3.0,
+        (2, _, 15 | 25 | 26) => 100.0,
+        _ => 0.0,
+    };
+    let view = codec::ItemTemplateView {
         entry: t.entry,
-        item_set,
+        item_set: crate::items::item_set_of(ctx, t.entry),
         class: t.class,
         subclass: t.subclass,
         name: t.name,
@@ -349,9 +370,51 @@ pub(super) fn item_template(t: crate::ItemTemplate, item_set: u32) -> codec::Ite
         page_text: t.page_text,
         start_quest: t.start_quest,
         bag_family: t.bag_family,
-        allowed_class: t.allowed_class,
-        allowed_race: t.allowed_race,
+        allowed_class: mask(source_class, t.allowed_class, ALL_PLAYABLE_CLASS_MASK),
+        allowed_race: mask(source_race, t.allowed_race, ALL_PLAYABLE_RACE_MASK),
         random_property: t.random_property,
+        container_slots: t.container_slots,
+        required_spell: t.required_spell,
+        required_honor_rank: t.required_honor_rank,
+        lock_id: t.lock_id,
+        ranged_range,
+        ..Default::default()
+    };
+    let Some(info) = info else {
+        return view;
+    };
+    codec::ItemTemplateView {
+        description: info.description,
+        ammo_type: info.ammo_type,
+        ranged_range: info.range_mod,
+        required_city_rank: info.required_city_rank,
+        page_language: info.page_language,
+        page_material: info.page_material,
+        material: info.material,
+        area_bound: info.area_bound,
+        map_bound: info.map_bound,
+        spell_cooldowns: [
+            info.spell_cooldown_1,
+            info.spell_cooldown_2,
+            info.spell_cooldown_3,
+            info.spell_cooldown_4,
+            info.spell_cooldown_5,
+        ],
+        spell_categories: [
+            info.spell_category_1,
+            info.spell_category_2,
+            info.spell_category_3,
+            info.spell_category_4,
+            info.spell_category_5,
+        ],
+        spell_category_cooldowns: [
+            info.spell_category_cooldown_1,
+            info.spell_category_cooldown_2,
+            info.spell_category_cooldown_3,
+            info.spell_category_cooldown_4,
+            info.spell_category_cooldown_5,
+        ],
+        ..view
     }
 }
 

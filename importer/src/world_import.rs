@@ -1299,6 +1299,8 @@ fn build_items_and_loot_with_spells(
     let mut item_rows: Vec<Row> = Vec::new();
     let mut wrapper_rows: Vec<Row> = Vec::new();
     let mut set_item_rows: Vec<Row> = Vec::new();
+    let mut client_info_rows: Vec<Row> = Vec::new();
+    let spell_cooldowns = source_spell_cooldowns(dump)?;
     let mut emitted: HashSet<u64> = HashSet::new();
     let mut resist_nonzero_count: u64 = 0;
     let mut startquest_nonzero_count: u64 = 0;
@@ -1385,6 +1387,7 @@ fn build_items_and_loot_with_spells(
         let lock_id: u32 = row.number(it::LOCK_ID)?;
         let money_min: u32 = row.number(it::MIN_MONEY_LOOT)?;
         let money_max: u32 = row.number(it::MAX_MONEY_LOOT)?;
+        client_info_rows.push(item_client_info(row, entry, &spell_cooldowns)?);
         let number = |column: &str| Value::numeric(read(column)?);
         item_rows.push(
             Row::new()
@@ -1510,6 +1513,7 @@ fn build_items_and_loot_with_spells(
         templates: item_rows,
         wrappers: wrapper_rows,
         set_items: set_item_rows,
+        client_info: client_info_rows,
         loot: loot_rows,
         vendors: vendor_rows,
     })
@@ -1520,9 +1524,82 @@ struct ItemRows {
     templates: Vec<Row>,
     wrappers: Vec<Row>,
     set_items: Vec<Row>,
+    client_info: Vec<Row>,
     loot: Vec<Row>,
     vendors: Vec<Row>,
     replacement: ItemReplacement,
+}
+
+/// A spell's `(recovery, category, category recovery)` times from its `spell_template` header.
+fn source_spell_cooldowns(
+    dump: &(impl crate::dump::TableRows + ?Sized),
+) -> Result<HashMap<u32, (u32, u32, u32)>> {
+    let columns = ["entry", "recoveryTime", "category", "categoryRecoveryTime"];
+    dump.columns("spell_template", &columns)?
+        .iter()
+        .map(|row| {
+            Ok((
+                row.number("entry")?,
+                (
+                    row.number("recoveryTime")?,
+                    row.number("category")?,
+                    row.number("categoryRecoveryTime")?,
+                ),
+            ))
+        })
+        .collect()
+}
+
+/// The item query's client-only fields. vmangos `HandleItemQuerySingleOpcode` sends a spell slot's
+/// own cooldowns when the item sets either, and the spell's otherwise.
+fn item_client_info(
+    row: &crate::world_source::Row,
+    entry: u64,
+    spell_cooldowns: &HashMap<u32, (u32, u32, u32)>,
+) -> Result<Row> {
+    // -1 in the source is every bit of the client's mask.
+    let word = |column: &str| row.number::<i64>(column).map(|value| value as u32);
+    let mut info = Row::new()
+        .with("entry", entry)
+        .with("allowable_class", word(it::ALLOWED_CLASS)?)
+        .with("allowable_race", word(it::ALLOWED_RACE)?)
+        .with(
+            "description",
+            row.optional_text("description")?.unwrap_or_default(),
+        )
+        .with("ammo_type", row.number::<u32>("ammo_type")?)
+        .with("range_mod", row.number::<f32>("range_mod")?)
+        .with(
+            "required_city_rank",
+            row.number::<u32>("required_city_rank")?,
+        )
+        .with("page_language", row.number::<u32>("page_language")?)
+        .with("page_material", row.number::<u32>("page_material")?)
+        .with("material", word("material")?)
+        .with("area_bound", row.number::<u32>("area_bound")?)
+        .with("map_bound", row.number::<u32>("map_bound")?);
+    for slot in 1..=5 {
+        let own: i32 = row.number(&format!("spellcooldown_{slot}"))?;
+        let own_category_cooldown: i32 = row.number(&format!("spellcategorycooldown_{slot}"))?;
+        let spell: u32 = row.number(&format!("spellid_{slot}"))?;
+        let (cooldown, category, category_cooldown) = match spell_cooldowns.get(&spell) {
+            Some(&(recovery, category, category_recovery))
+                if own < 0 && own_category_cooldown < 0 =>
+            {
+                (recovery as i32, category, category_recovery as i32)
+            }
+            _ => (
+                own,
+                row.number(&format!("spellcategory_{slot}"))?,
+                own_category_cooldown,
+            ),
+        };
+        info = info
+            .with(format!("spell_cooldown_{slot}"), cooldown)
+            .with(format!("spell_category_{slot}"), category)
+            .with(format!("spell_category_cooldown_{slot}"), category_cooldown);
+    }
+    Ok(info)
 }
 
 /// `stock` is the offer's `(max_count, restock_seconds, stock_flags)`.
@@ -1750,6 +1827,7 @@ struct GoMeta {
     name: String,
     data0: u32,
     data1: u32,
+    client_data: Vec<u8>,
     trap_spell_id: u32,
     trap_cooldown_secs: u32,
     meeting_stone_area_id: u32,
@@ -1905,6 +1983,12 @@ fn collect_gameobject_spawns(
             let disp: u32 = row.number(got::DISPLAY_ID)?;
             let name = row.text(got::NAME)?.trim().to_string();
             let data0: u32 = row.number(got::DATA0)?;
+            // vmangos `HandleGameObjectQueryOpcode` sends every data word; -1 is all bits set.
+            let mut client_data = Vec::with_capacity(96);
+            for word in 0..24 {
+                let value = row.number::<i64>(&format!("data{word}"))?;
+                client_data.extend((value as u32).to_le_bytes());
+            }
             let data1 = if matches!(
                 stored_type,
                 GO_CHEST | GO_DOOR | GO_BUTTON | GO_MEETINGSTONE | 8
@@ -1968,6 +2052,7 @@ fn collect_gameobject_spawns(
                     name,
                     data0,
                     data1,
+                    client_data,
                     trap_spell_id,
                     trap_cooldown_secs,
                     meeting_stone_area_id,
@@ -2111,6 +2196,7 @@ fn gameobject_template_rows(
     let mut go_meeting_stone_rows: Vec<Row> = Vec::new();
     let mut go_ritual_rows: Vec<Row> = Vec::new();
     let mut go_script_start_rows: Vec<Row> = Vec::new();
+    let mut go_client_data_rows: Vec<Row> = Vec::new();
     let mut go_type_histogram: std::collections::BTreeMap<u8, u32> =
         std::collections::BTreeMap::new();
     for entry in required_entries {
@@ -2125,6 +2211,11 @@ fn gameobject_template_rows(
         *go_type_histogram.entry(meta.stored_type).or_insert(0) += 1;
         let chest_respawn_secs = respawn_secs.get(&entry).copied().unwrap_or(0);
         go_template_rows.push(go_template_row(entry, meta, chest_respawn_secs));
+        go_client_data_rows.push(
+            Row::new()
+                .with("entry", entry)
+                .with("data", meta.client_data.clone()),
+        );
         if meta.trap_spell_id != 0 {
             go_trap_rows.push(
                 Row::new()
@@ -2205,6 +2296,7 @@ fn gameobject_template_rows(
         meeting_stones: go_meeting_stone_rows,
         rituals: go_ritual_rows,
         script_starts: go_script_start_rows,
+        client_data: go_client_data_rows,
     })
 }
 
@@ -2330,6 +2422,7 @@ fn item_loads(items: ItemRows) -> Vec<TableLoad> {
         load("game_item_template", items.templates),
         load("game_item_wrapper", items.wrappers),
         load("game_item_set_item", items.set_items),
+        load("game_item_client_info", items.client_info),
         load("game_creature_loot", items.loot),
         load("game_npc_vendor", items.vendors),
     ]
@@ -2425,6 +2518,7 @@ fn gameobject_loads(templates: GameobjectTemplateRows) -> Vec<TableLoad> {
         load("game_meeting_stone", templates.meeting_stones),
         load("game_gameobject_ritual", templates.rituals),
         load("game_gameobject_script_start", templates.script_starts),
+        load("game_gameobject_client_data", templates.client_data),
     ]
 }
 
@@ -2600,6 +2694,7 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
     )?;
     let weights = item_property::pool_weights(dump, args.dbc.as_deref())?;
     let template_count = items.templates.len() as u64;
+    let info_count = items.client_info.len() as u64;
     let wrapper_count = items.wrappers.len() as u64;
     let set_item_count = items.set_items.len() as u64;
     let replacement = items.replacement.clone();
@@ -2613,7 +2708,12 @@ fn vmangos_items_plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<D
         loads,
         stamps: vec![(
             lyracore_package_delta::ITEM_FAMILY,
-            template_count + wrapper_count + set_item_count + weight_count + page_count,
+            template_count
+                + info_count
+                + wrapper_count
+                + set_item_count
+                + weight_count
+                + page_count,
         )],
         item_replacement: Some(replacement),
         world_source_manifest: Some(serde_json::to_string_pretty(&items_findings(
@@ -3524,6 +3624,7 @@ struct GameobjectTemplateRows {
     meeting_stones: Vec<Row>,
     rituals: Vec<Row>,
     script_starts: Vec<Row>,
+    client_data: Vec<Row>,
 }
 
 #[cfg(test)]

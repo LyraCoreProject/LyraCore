@@ -588,13 +588,16 @@ pub(super) fn receive(
             return Ok(());
         }
         ClientOpcodeMessage::CMSG_CREATURE_QUERY(request) => {
-            let Some(response) = super::query::creature(ctx, request.creature) else {
-                return Ok(());
-            };
-            response
+            super::query::creature(ctx, request.creature).unwrap_or_else(|| {
+                ServerOpcodeMessage::SMSG_CREATURE_QUERY_RESPONSE(Box::new(
+                    codec::build_unknown_creature_query_response(request.creature),
+                ))
+            })
         }
         ClientOpcodeMessage::CMSG_GAMEOBJECT_QUERY(request) => {
-            super::query::gameobject(ctx, request.entry_id)
+            let packet = super::query::gameobject(ctx, request.entry_id)?;
+            super::send_raw(ctx, id, packet.opcode, packet.body, false);
+            return Ok(());
         }
         ClientOpcodeMessage::CMSG_ITEM_QUERY_SINGLE(request) => {
             super::query::item(ctx, request.item)

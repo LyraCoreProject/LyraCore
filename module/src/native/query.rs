@@ -1,10 +1,12 @@
-use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage};
+use lyracore_protocol::{codec, messages::vanilla::opcodes::ServerOpcodeMessage, world::Packet};
 use spacetimedb::{ConnectionId, ReducerContext, Table};
 
 use super::game_native_world_connection;
 use crate::game_hunter_pet_protocol;
 use crate::game_item_template;
-use crate::gameobject::{game_gameobject_ritual, game_gameobject_template};
+use crate::gameobject::{
+    game_gameobject_client_data, game_gameobject_ritual, game_gameobject_template,
+};
 use crate::items::tables::game_page_text;
 use crate::transport::game_transport;
 use crate::{
@@ -31,7 +33,8 @@ pub(super) fn creature(ctx: &ReducerContext, entry: u32) -> Option<ServerOpcodeM
     )))
 }
 
-pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
+pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> Result<Packet, String> {
+    use lyracore_shared::constants::go_type;
     let transport =
         ctx.db
             .game_transport()
@@ -51,7 +54,6 @@ pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessag
             .entry()
             .find(entry)
             .map(|row| {
-                use lyracore_shared::constants::go_type;
                 let (data0, data1, data2) = match row.type_id {
                     go_type::MEETINGSTONE => ctx
                         .db
@@ -75,7 +77,11 @@ pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessag
                 }
                 .unwrap_or((row.data0, row.data1, 0));
                 codec::GameObjectTemplateView {
-                    type_id: row.type_id,
+                    type_id: if row.type_id == go_type::GATHER {
+                        go_type::CHEST
+                    } else {
+                        row.type_id
+                    },
                     display_id: row.display_id,
                     name: row.name,
                     data0,
@@ -84,9 +90,28 @@ pub(super) fn gameobject(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessag
                 }
             })
     });
-    ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(Box::new(
+    let response = ServerOpcodeMessage::SMSG_GAMEOBJECT_QUERY_RESPONSE(Box::new(
         codec::build_gameobject_query_response(entry, view.as_ref()),
-    ))
+    ));
+    let mut packet = lyracore_protocol::world::encode(&response)
+        .map_err(|reason| format!("gameobject {entry} query response: {reason}"))?;
+    // Import repurposes the first words for gameplay, including the Item and skill of a
+    // gathering node. Its query must still carry the World Source's chest data.
+    if let Some(template) = view {
+        if let Some(source) = ctx.db.game_gameobject_client_data().entry().find(entry) {
+            let skip = match template.type_id {
+                go_type::MEETINGSTONE | go_type::SUMMONING_RITUAL | go_type::MO_TRANSPORT => 3 * 4,
+                _ => 0,
+            };
+            let data = source
+                .data
+                .get(skip..24 * 4)
+                .ok_or_else(|| format!("incomplete gameobject {entry} data"))?;
+            let from = packet.body.len() - data.len();
+            packet.body[from..].copy_from_slice(data);
+        }
+    }
+    Ok(packet)
 }
 
 pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
@@ -95,9 +120,7 @@ pub(super) fn item(ctx: &ReducerContext, entry: u32) -> ServerOpcodeMessage {
         .game_item_template()
         .entry()
         .find(entry)
-        .map(|template| {
-            super::view::item_template(template, crate::items::item_set_of(ctx, entry))
-        });
+        .map(|template| super::view::item_template(ctx, template));
     ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(Box::new(
         codec::build_item_query_response(entry, view.as_ref()),
     ))
@@ -211,6 +234,25 @@ pub(super) fn pet_name(
     Some(ServerOpcodeMessage::SMSG_PET_NAME_QUERY_RESPONSE(Box::new(
         codec::build_pet_name_query_response(&view),
     )))
+}
+
+/// vmangos `GameObject::Use` opens the page a goober's `data7` names for the Character using it.
+pub(crate) fn goober_page(ctx: &ReducerContext, user_guid: u64, go_guid: u64, entry: u32) {
+    let page = ctx
+        .db
+        .game_gameobject_client_data()
+        .entry()
+        .find(entry)
+        .and_then(|row| row.data.get(28..32)?.try_into().ok())
+        .map_or(0, u32::from_le_bytes);
+    if page != 0 {
+        super::send_raw_to_character(
+            ctx,
+            user_guid,
+            codec::SMSG_GAMEOBJECT_PAGETEXT_OPCODE,
+            go_guid.to_le_bytes().to_vec(),
+        );
+    }
 }
 
 // vmangos `HandlePageTextQueryOpcode` words the answer for a page the World Source lacks.
