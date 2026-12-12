@@ -1728,7 +1728,7 @@ evidence = "vmangos d9173eca spell_eye_of_naxxramas_summon_rockwing_gargoyles sr
 description = "Awaken Vault Warder (10258) lacks the scripted selection of at most two living Vault Warders (10120)."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "affected_target_cap"
-evidence = "vmangos d9173eca spell_uldaman_awaken_vault_warder src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:231. Build 5875 spell_script_target specifies 10120. The imported target cap is zero and no two-target override is applied."
+evidence = "vmangos d9173eca spell_uldaman_awaken_vault_warder src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:231. Build 5875 spell_script_target specifies 10120. The two-target cap is applied, but the target entry and living-state filter remain unverified."
 
 [[known_gaps]]
 description = "Curse of the Bleakheart (6946) lacks the 5% chance every five seconds for the afflicted unit to cast 6945 on itself."
@@ -1747,12 +1747,6 @@ description = "Moam’s Summon Mana Fiends (25684) omits casts 25681, 25682 and 
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca spell_moam_summon_mana_fiends src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/boss_moam.cpp:227. Effect 77 has no handler for the three destination casts."
-
-[[known_gaps]]
-description = "Drain Mana still lacks the mana-user and minimum 1% mana checks in AQ20 (25676, 25754) and AQ40 (26457, 26559)."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "affected_target_cap"
-evidence = "vmangos d9173eca spell_aq20_drain_mana src/scripts/kalimdor/silithus/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp:1003, spell_aq40_drain_mana src/scripts/kalimdor/silithus/temple_of_ahnqiraj/instance_temple_of_ahnqiraj.cpp:901. Build 5875 gives all four a zero target cap. Area selection supplies no mana filter or encounter override."
 
 [[known_gaps]]
 description = "Rajaxx’s Thundercrash (25599) does not set its damage to half the target’s current health with a minimum of 200."

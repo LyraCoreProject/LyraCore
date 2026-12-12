@@ -293,7 +293,7 @@ rung = "unit"
 
 [[tests]]
 path = "module/src/spell/cast/targeting.rs"
-function = "only_a_chain_or_a_spell_with_max_affected_targets_has_a_target_cap"
+function = "chains_override_the_normal_spell_limit"
 rung = "unit"
 
 [[tests]]

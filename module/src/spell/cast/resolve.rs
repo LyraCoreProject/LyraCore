@@ -1013,7 +1013,24 @@ impl<'a> CastTargets<'a> {
         } else {
             target_guid
         };
-        self.capped.pick(hits, cap, kept, draw)
+        let mut picked = self.capped.pick(hits, cap, kept, draw);
+        // OnCheckTarget follows SetTargetMap. Rejected units leave their slots empty.
+        if matches!(e.spell_id, 25676 | 25754 | 26457 | 26559) {
+            picked.retain(|&guid| {
+                ctx.db
+                    .game_world_entity()
+                    .guid()
+                    .find(guid)
+                    .is_some_and(|unit| {
+                        super::targeting::drain_mana_eligible(
+                            unit.power_type(),
+                            unit.power,
+                            unit.max_power,
+                        )
+                    })
+            });
+        }
+        picked
     }
 
     /// Admits every target the effects select now, before any effect changes the world.

@@ -165,6 +165,12 @@ pub(super) fn affected_target_cap(
     (limit != 0).then_some(limit as usize)
 }
 
+pub(super) fn drain_mana_eligible(power_type: u8, power: u32, max: u32) -> bool {
+    power_type == lyracore_shared::packing::power_type::MANA
+        && max != 0
+        && u64::from(power) * 100 >= u64::from(max)
+}
+
 pub(super) fn nearest_targets(
     mut hits: Vec<u64>,
     cap: usize,
@@ -3267,6 +3273,16 @@ mod effect_handler_tests {
         assert!(!super::keeps_other_casters_rank(true, false, || true));
         assert!(!super::keeps_other_casters_rank(false, true, || true));
         assert!(!super::keeps_other_casters_rank(true, true, || false));
+    }
+
+    #[test]
+    fn aq_drain_requires_an_active_mana_pool_at_one_percent_or_more() {
+        use lyracore_shared::packing::power_type::{MANA, RAGE};
+        assert!(!super::drain_mana_eligible(RAGE, 100, 100));
+        assert!(!super::drain_mana_eligible(MANA, 0, 0));
+        assert!(!super::drain_mana_eligible(MANA, 10, 1001));
+        assert!(super::drain_mana_eligible(MANA, 10, 1000));
+        assert!(super::drain_mana_eligible(MANA, u32::MAX, u32::MAX));
     }
 
     #[test]
