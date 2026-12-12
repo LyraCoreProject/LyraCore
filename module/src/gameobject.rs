@@ -189,7 +189,7 @@ impl GameObject {
     /// Inserts the object with its grid address stamped from its position and registers its
     /// collider; `Err` on a guid already in use.
     pub(crate) fn try_insert(mut self, ctx: &ReducerContext) -> Result<Self, String> {
-        crate::instance::blackwing_lair::restore_door(ctx, &mut self);
+        crate::instance::blackwing_lair::restore_object(ctx, &mut self);
         crate::encounter::blackrock_depths::restore_exit(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
@@ -2011,6 +2011,10 @@ fn use_resolved_gameobject(
         go_type::GOOBER => {
             if locked_shut(ctx, go.guid, tmpl.lock_id) {
                 return Err("it is locked".to_string());
+            }
+            if crate::instance::blackwing_lair::use_egg(ctx, &mut go) {
+                go.update(ctx);
+                return Ok(());
             }
             if let Some(start) = ctx
                 .db
