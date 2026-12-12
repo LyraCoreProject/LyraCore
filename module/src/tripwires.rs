@@ -325,6 +325,7 @@ pub(crate) mod character_owned_tripwire {
             &[
                 "game_creature_spawn",
                 "game_creature_population_member",
+                "game_creature_spawn_link",
                 "game_creature_spline",
                 "game_encounter_spawn",
             ],

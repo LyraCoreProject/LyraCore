@@ -544,6 +544,13 @@ loot drops whether its event runs or not.
 `game_corpse` has a map, Instance and `cell` index, and its `cell` default 0 is a valid cell (see
 §1 item 2). `debug_backfill_cell_ids` restamps corpse positions with the other spatial tables.
 
+### Linked creature spawn migration
+
+Publish the Module before importing with the updated Importer. The new private
+`game_creature_spawn_link` table starts empty. Reimport the `creatures` family on every Shard
+to populate it from `creature_linking` and `creature_linking_template`. Until then followers
+spawn independently. Plan for downtime because the reimport despawns every live creature.
+
 ### Creature call for help migration
 
 `game_creature_template` gains `call_for_help_range`, END-appended with default 5.0, vmangos's

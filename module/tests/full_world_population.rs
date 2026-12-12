@@ -13,6 +13,52 @@ fn source_guid(map_id: u32) -> u64 {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_linked_spawn_waits_for_its_own_instances_master() {
+    let mut shard = Standalone::start("linked-creature-spawn");
+    shard.publish_module();
+    shard.assert_call("claim_operator", &[]);
+    shard.assert_call("install_guid_range", &["0"]);
+    shard.assert_call("debug_seed_scenario_fixtures", &[]);
+    let master = guid::creature(TEST_WOLF_ENTRY, 88100);
+    let follower = guid::creature(TEST_WOLF_ENTRY, 88079);
+    shard.insert_row(
+        "game_creature_spawn_link",
+        &[
+            ("source_guid", &follower),
+            ("master_guid", &master),
+            ("requires_ready", &false),
+        ],
+    );
+    let spawn = |guid| world_spawn(guid, TEST_WOLF_ENTRY, 533, [10.0, 20.0, 30.0], 0, 300);
+    load_spawns(&shard, "clear", &[spawn(follower), spawn(master)]);
+    let copy = |instance, source| {
+        shard.query_rows(&format!(
+            "SELECT guid FROM game_creature_spawn WHERE instance_id = {instance} AND source_guid = {source}"
+        ))[0]["guid"].clone()
+    };
+    let present = |guid: &str| {
+        !shard
+            .query_rows(&format!(
+                "SELECT guid FROM game_world_entity WHERE guid = {guid}"
+            ))
+            .is_empty()
+    };
+    for instance in [101, 102] {
+        shard.assert_call(
+            "ensure_instance",
+            &[&instance.to_string(), "533", "0", &actor("1")],
+        );
+        assert!(present(&copy(instance, master)));
+        assert!(!present(&copy(instance, follower)));
+    }
+    shard.assert_call("debug_kill_creature", &["1", &copy(101, master)]);
+    let waiting = copy(101, follower);
+    assert!(poll_until(Duration::from_secs(10), || present(&waiting)));
+    assert!(!present(&copy(102, follower)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn legacy_pools_choose_one_position_and_keep_instance_lives_independent() {
     let mut shard = Standalone::start("legacy-creature-pools");
     shard.publish_module();

@@ -134,8 +134,10 @@ pub(crate) fn pass_respawn(ctx: &ReducerContext) -> usize {
     let due: Vec<CreatureSpawn> = spawns
         .by_respawn_at()
         .filter(..=now_ts)
-        .take(MAX_RESPAWNS_PER_TICK)
         .inspect(|_| visited += 1)
+        // Leave blocked spawns due without letting them starve later rows.
+        .filter(|spawn| crate::creatures::linking::can_spawn(ctx, spawn))
+        .take(MAX_RESPAWNS_PER_TICK)
         .collect();
     let mut next_waypoint_id = None;
     for mut spawn in due {

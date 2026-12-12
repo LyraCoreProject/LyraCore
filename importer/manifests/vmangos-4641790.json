@@ -706,6 +706,28 @@
       },
       "locked_rows": 4069
     },
+    "creature_linking": {
+      "columns": {
+        "integer": [
+          "flag",
+          "guid",
+          "master_guid"
+        ]
+      },
+      "locked_rows": 407
+    },
+    "creature_linking_template": {
+      "columns": {
+        "integer": [
+          "entry",
+          "flag",
+          "map",
+          "master_entry",
+          "search_range"
+        ]
+      },
+      "locked_rows": 13
+    },
     "creature_loot_template": {
       "columns": {
         "integer": [
