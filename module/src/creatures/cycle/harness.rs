@@ -203,8 +203,8 @@ struct Scenario {
     rotations: RefCell<HashMap<u64, Vec<SpellOption>>>,
     lone_spells: RefCell<HashMap<u64, u32>>,
     auras: RefCell<HashSet<(u64, u32)>>,
-    casting: RefCell<HashSet<u64>>,
-    channeling: RefCell<HashSet<u64>>,
+    casting: RefCell<HashMap<u64, u32>>,
+    channeling: RefCell<HashMap<u64, u32>>,
     slowed: RefCell<HashSet<u64>>,
     sessile: RefCell<HashSet<u64>>,
     chase_distances: RefCell<HashMap<u64, f32>>,
@@ -742,12 +742,12 @@ impl Scenario {
     }
 
     fn mid_cast(self, guid: u64) -> Self {
-        self.casting.borrow_mut().insert(guid);
+        self.casting.borrow_mut().insert(guid, 1);
         self
     }
 
     fn channeling(self, guid: u64) -> Self {
-        self.channeling.borrow_mut().insert(guid);
+        self.channeling.borrow_mut().insert(guid, 1);
         self
     }
 
@@ -1769,7 +1769,7 @@ impl EventAiWorld for Scenario {
     }
 
     fn eventai_is_casting(&self, guid: u64) -> bool {
-        self.casting.borrow().contains(&guid) || self.channeling.borrow().contains(&guid)
+        self.casting.borrow().contains_key(&guid) || self.channeling.borrow().contains_key(&guid)
     }
 
     fn eventai_unforced_cast_refused(&self, _caster: u64, _target: u64, spell_id: u32) -> bool {
@@ -2367,6 +2367,15 @@ impl EventAiWorld for Scenario {
         }
         EngageSink::engage(self, creature_guid, target_guid, Pull::Noticed);
         true
+    }
+
+    fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32) {
+        for slot in [&self.casting, &self.channeling] {
+            let mut spells = slot.borrow_mut();
+            if spell_id == 0 || spells.get(&guid) == Some(&spell_id) {
+                spells.remove(&guid);
+            }
+        }
     }
 
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool {

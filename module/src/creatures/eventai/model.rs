@@ -682,6 +682,8 @@ pub enum CreatureInstruction {
     ZoneCombatRefresh,
     UpdateCreatureTemplate(u32),
     TargetedEmote(EmoteInstruction),
+    /// Command 5 interrupts the source's non-melee slots. Zero matches every spell.
+    InterruptCasts(u32),
 }
 
 impl CreatureInstruction {

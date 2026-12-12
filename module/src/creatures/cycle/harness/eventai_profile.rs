@@ -57,6 +57,38 @@ fn dispatch(scenario: &mut Scenario, creature_guid: u64) {
 }
 
 #[test]
+fn interrupt_casts_filters_each_source_slot_and_continues_even_without_a_match() {
+    for (spell, casting, channeling) in [
+        (0, false, false),
+        (20815, false, true),
+        (22313, true, false),
+        (42, true, true),
+    ] {
+        let rule = definition(
+            EventAiSubject::Entry(ENTRY),
+            1,
+            InstructionSelection::All,
+            vec![
+                CreatureInstruction::InterruptCasts(spell),
+                CreatureInstruction::SetPhase(SetPhaseInstruction { phase: 1 }),
+            ],
+        );
+        let mut scenario = world().eventai_native_definition(rule);
+        scenario.casting.borrow_mut().insert(CREATURE, 20815);
+        scenario.channeling.borrow_mut().insert(CREATURE, 22313);
+        scenario.casting.borrow_mut().insert(TARGET, 20815);
+        dispatch(&mut scenario, CREATURE);
+        assert_eq!(scenario.casting.borrow().contains_key(&CREATURE), casting);
+        assert_eq!(
+            scenario.channeling.borrow().contains_key(&CREATURE),
+            channeling
+        );
+        assert!(scenario.casting.borrow().contains_key(&TARGET));
+        assert_eq!(scenario.eventai_creature_state(CREATURE).phase, 1);
+    }
+}
+
+#[test]
 fn update_entry_keeps_the_original_ai_and_its_phase() {
     let original = definition(
         EventAiSubject::Entry(ENTRY),
@@ -652,7 +684,7 @@ fn script_event_waits_for_cast_to_finish_before_spending_the_opportunity() {
         predicate: EventPredicate::Always,
     });
     let mut scenario = world().eventai_native_definition(definition);
-    scenario.casting.borrow_mut().insert(CREATURE);
+    scenario.casting.borrow_mut().insert(CREATURE, 1);
     dispatch(&mut scenario, CREATURE);
     assert!(scenario.eventai_emotes().is_empty());
     scenario.casting.borrow_mut().remove(&CREATURE);

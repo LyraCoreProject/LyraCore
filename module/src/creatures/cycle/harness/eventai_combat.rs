@@ -1293,7 +1293,7 @@ fn triggered_cast_starts_during_a_pending_direct_cast() {
         [301, 0, 0],
     );
     let mut scenario = world().eventai_row(triggered).eventai_row(pending);
-    scenario.casting.borrow_mut().insert(CREATURE);
+    scenario.casting.borrow_mut().insert(CREATURE, 1);
 
     fire(&mut scenario);
 
@@ -1326,7 +1326,7 @@ fn direct_cast_refuses_without_interrupt_and_preserves_an_active_channel() {
     fire(&mut scenario);
 
     assert!(scenario.casts().is_empty());
-    assert!(scenario.channeling.borrow().contains(&CREATURE));
+    assert!(scenario.channeling.borrow().contains_key(&CREATURE));
 }
 
 #[test]
@@ -1347,7 +1347,7 @@ fn triggered_cast_starts_during_an_active_channel() {
     fire(&mut scenario);
 
     assert_eq!(scenario.casts(), vec![(CREATURE, 307, TARGET)]);
-    assert!(scenario.channeling.borrow().contains(&CREATURE));
+    assert!(scenario.channeling.borrow().contains_key(&CREATURE));
 }
 
 #[test]
@@ -1368,7 +1368,7 @@ fn interrupting_triggered_cast_breaks_an_active_channel() {
     fire(&mut scenario);
 
     assert_eq!(scenario.casts(), vec![(CREATURE, 309, TARGET)]);
-    assert!(!scenario.channeling.borrow().contains(&CREATURE));
+    assert!(!scenario.channeling.borrow().contains_key(&CREATURE));
 }
 
 #[test]
@@ -1562,12 +1562,12 @@ fn interrupt_previous_replaces_a_pending_cast() {
     );
     action.cast_options = CAST_INTERRUPT_PREVIOUS;
     let mut scenario = world().eventai_row(action);
-    scenario.casting.borrow_mut().insert(CREATURE);
+    scenario.casting.borrow_mut().insert(CREATURE, 1);
 
     fire(&mut scenario);
 
     assert_eq!(scenario.casts(), vec![(CREATURE, 304, TARGET)]);
-    assert!(!scenario.casting.borrow().contains(&CREATURE));
+    assert!(!scenario.casting.borrow().contains_key(&CREATURE));
 }
 
 #[test]
@@ -1591,7 +1591,7 @@ fn a_refused_interrupting_start_preserves_the_pending_cast() {
     fire(&mut scenario);
 
     assert!(scenario.casts().is_empty());
-    assert!(scenario.casting.borrow().contains(&CREATURE));
+    assert!(scenario.casting.borrow().contains_key(&CREATURE));
 }
 
 #[test]
