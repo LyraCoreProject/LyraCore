@@ -53,9 +53,8 @@ def check(host):
     answers = [one.read(), two.read()]
     assert sorted(answers) == [(0x3a, b'\x2e'), (0x3a, b'\x31')]
     winner = answers.index((0x3a, b'\x2e'))
-    winning_name = ('Sharedname', 'sHAREDNAME')[winner]
-    guid = host.rows(f"SELECT guid FROM game_character WHERE name = '{winning_name}'", worlds[winner])[0][0]
-    assert not host.rows(f"SELECT guid FROM game_character WHERE name = '{('sHAREDNAME', 'Sharedname')[winner]}'", worlds[1 - winner])
+    guid = host.rows("SELECT guid FROM game_character WHERE name = 'Sharedname'", worlds[winner])[0][0]
+    assert not host.rows("SELECT guid FROM game_character WHERE name = 'Sharedname'", worlds[1 - winner])
     winning_client = (one, two)[winner]
     winning_client.send(0x38, struct.pack('<Q', guid))
     assert winning_client.read() == (0x3c, b'\x39')
@@ -95,6 +94,7 @@ def check(host):
     two.send(0x37)
     opcode, body = two.read()
     assert opcode == 0x3b and b'Aftertimeout\0' in body
+    create(two, 'BaAa', 0x4e)
     create(two, 'Overcapacity', 0x34)
     assert len(host.rows(f'SELECT guid FROM game_character_directory WHERE account_id = {other.id}')) == 10
 
