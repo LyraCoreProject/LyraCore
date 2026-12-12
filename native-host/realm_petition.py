@@ -160,13 +160,14 @@ def check(host, worlds, character, received):
     for _, client, _ in signers:
         client.collect()
     send_emblem(owner, npc_west)
+    replies = owner.collect()
     settled(host, western, guid)
     assert money(western) == 49000
     for shard in (None, *worlds):
         host.wait_until(lambda shard=shard: host.rows(f'SELECT emblem_style, emblem_color FROM game_guild WHERE guild_id = {guild_id}', shard) == [[11, 12]],
             'emblem was not projected to every World')
     drain_deliveries()
-    replies = owner.collect()
+    replies.extend(owner.collect())
     result, query = [(op, body) for op, body in replies if op in (0x92, 0x55, 0x1f1)]
     assert result == (0x1f1, bytes(4))
     assert query[0] == 0x55 and query[1][:4] == struct.pack('<I', guild_id)
