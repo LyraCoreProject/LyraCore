@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_state"
 system = "battlegrounds"
-scope = "A battleground opens after a two-minute preparation. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, takes client control, refuses every cast and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
+scope = "A battleground opens after a two-minute preparation. When the gates open, distant participants return to their preparation graveyard. Arathi Basin allows each side to use its own exit during preparation. A short-handed match warns players as the countdown crosses minute boundaries and then 15-second boundaries in the final minute. In Warsong Gulch a side wins with three flag captures: a Character picks up the other side's flag, drops it when it dies or loses the flag's Aura, returns its own dropped flag and captures at its own base. In Arathi Basin a side wins at 2000 resources: a Character claims a neutral node, assaults an enemy node or defends its own; a claimed or assaulted node turns after a minute, and the nodes a side holds gather its resources, honor and reputation. Each change sends its world states, sound and chat line. Call to Arms holidays increase honor and reputation rewards. The end grants Marks of Honor, interrupts casts and channels, takes client control, refuses new cast requests and keeps the scoreboard as it stood. The scoreboard, the flag carrier positions, the buffs, the graveyards and the spirit guide's 30-second resurrection answer their requests. A ghost reclaims its corpse only while the battle is in progress, and rises at full health."
 requests = ["0x012E", "0x02E0", "0x02E2", "0x02E3", "0x02E9"]
 replies = ["0x0130", "0x0159", "0x02E0", "0x02E4", "0x02E9", "0x02C3", "0x02D2", "0x02EC", "0x02ED"]
 dependencies = ["battleground_entry"]
@@ -238,6 +238,26 @@ path = "importer/src/dbc_source.rs"
 function = "a_safe_location_takes_the_source_facing"
 rung = "unit"
 
+[[tests]]
+path = "module/src/battleground/battle.rs"
+function = "delayed_warnings_use_the_previous_countdown_and_the_new_interval"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "each_side_can_leave_only_through_its_own_exit_during_preparation"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "the_gates_return_only_distant_players_to_the_preparation_graveyard"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/arathi_basin.rs"
+function = "the_match_end_interrupts_a_banner_opening"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Feign Death always succeeds, so it always ends the Auras that name it, a carried flag included. vmangos rolls a resist for each hostile creature near enough to the Character, and a resisted Feign Death ends none. 6 spells carry SPELL_AURA_FEIGN_DEATH at build 5875."
 path = "module/src/spell/control.rs"
@@ -275,7 +295,7 @@ symbol = "character_killed"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Player.cpp Player::RemovedInsignia"
 
 [[known_gaps]]
-description = "After a battleground ends the Module takes client control and refuses a cast request, but an item use still casts, and nothing on the server refuses movement from a client that ignores the control update. During the preparation Blink is allowed and Characters far from their start are not sent back when the gates open."
+description = "After a battleground ends the Module takes client control and refuses a cast request, but an item use still casts, and nothing on the server refuses movement from a client that ignores the control update. During preparation Blink is allowed."
 path = "module/src/battleground/battle.rs"
 symbol = "casts_refused"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGround.cpp BattleGround::BlockMovement; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Spells/Spell.cpp Spell::CheckCast"
@@ -321,12 +341,6 @@ description = "The battleground fixture shows the returning orc warrior with fac
 path = "module/tests/conformance/tier1.rs"
 symbol = "seed_battleground_world"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), battleground_state back_h1, opcode 169 fields 35, 131, 132, 440 and missing fields 296, 332 and 344 against vmangos d9173eca."
-
-[[known_gaps]]
-description = "Arathi Basin ignores the side’s own exit during preparation. vmangos allows the Alliance to leave through 3948 and the Horde through 3949 before the battle starts."
-path = "module/src/battleground/arathi.rs"
-symbol = "area_trigger"
-evidence = "LyraCore 9b976670f arathi.rs:466-484 requires in_progress. vmangos d9173eca src/game/Handlers/MiscHandler.cpp:690-695 dispatches to Battlegrounds/BattleGroundAB.cpp:184-202 without a match phase check."
 
 [[known_gaps]]
 description = "Alterac Valley mine layers and explosives experts do not lay mines with 22498 in combat, throw bombs at their victim or target players in weaponless shapeshift forms or pets within 35 yards with Flash Bomb."
@@ -393,15 +407,3 @@ description = "A ghost far from a battleground kill misses the scoreboard honora
 path = "module/src/battleground/battle.rs"
 symbol = "character_killed"
 evidence = "LyraCore e5550d70a battle.rs:991-1007 checks only the teammate entity against the victim. vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:1772-1780 BattleGround::HandleKillPlayer calls Objects/Player.cpp:20033-20049 Player::IsAtGroupRewardDistance, which retries with the corpse."
-
-[[known_gaps]]
-description = "A living participant can finish a non-melee spell begun before the battleground ends. vmangos interrupts ongoing non-melee casts on the player and controlled pets, guardians and charms at match end."
-path = "module/src/battleground/battle.rs"
-symbol = "end"
-evidence = "LyraCore e5550d70a battle.rs:892-904 calls combat/engage.rs:279-281,301-389 without cancelling casts. native/cast.rs:148-156 gates new requests, while spell/scheduler.rs:15-27 sends a pending cast to spell/cast/resolve.rs:157-166. vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:691-713 BattleGround::EndBattleGround calls CombatStopWithPets(true), Objects/Unit.cpp:4663-4667,4627-4630 interrupts non-melee spells."
-
-[[known_gaps]]
-description = "A delayed battleground update can skip a warning that too few players remain. If the countdown goes from 61 to 58 seconds in one update, vmangos announces 61 seconds while LyraCore sends no warning."
-path = "module/src/battleground/battle.rs"
-symbol = "announce_short_handed"
-evidence = "vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:339-352 BattleGround::Update compares the previous timer with its value after subtracting diff, crossing a 15-second boundary here. LyraCore c16fa4b8f check_short_handed uses elapsed time but announce_short_handed reconstructs the previous value as left_ms plus one fixed tick (tables.rs:376), comparing 59 with 58."

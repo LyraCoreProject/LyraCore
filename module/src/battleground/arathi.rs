@@ -469,13 +469,10 @@ impl Rules for Arathi {
     fn area_trigger(
         &self,
         ctx: &ReducerContext,
-        battleground: &Battleground,
+        _: &Battleground,
         player: &BattlegroundPlayer,
         trigger_id: u32,
     ) -> bool {
-        if !in_progress(battleground) {
-            return false;
-        }
         let own_exit = match player_side(player) {
             Side::Alliance => ab::TRIGGER_ALLIANCE_EXIT,
             Side::Horde => ab::TRIGGER_HORDE_EXIT,

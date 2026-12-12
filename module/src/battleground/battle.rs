@@ -30,7 +30,6 @@ pub(super) mod progress {
     pub const GATES_GONE: u8 = 4;
 }
 
-const TICK_MS: u32 = (super::tables::TICK_MICROS / 1000) as u32;
 /// vmangos `BUFF_RESPAWN_TIME`, for a buff spawn that names no respawn time.
 const BUFF_RESPAWN_SECS: u32 = 180;
 const SPIRIT_OF_REDEMPTION_SPELL: u32 = 27827;
@@ -166,22 +165,22 @@ fn guide_gone(ctx: &ReducerContext, guide: &WorldEntity) {
         if !player.awaits_resurrection || !near {
             continue;
         }
-        let Some((graveyard, instance_id)) = super::release_graveyard(ctx, player.character_guid)
-        else {
-            continue;
-        };
-        if let Err(refusal) = crate::world::teleport(
-            ctx,
-            player.character_guid,
-            graveyard.map,
-            instance_id,
-            [graveyard.x, graveyard.y, graveyard.z, graveyard.o],
-        ) {
-            spacetimedb::log::warn!(
-                "{} stays at its lost graveyard: {refusal}",
-                player.character_guid
-            );
-        }
+        repop(ctx, player.character_guid);
+    }
+}
+
+fn repop(ctx: &ReducerContext, guid: u64) {
+    let Some((graveyard, instance_id)) = super::release_graveyard(ctx, guid) else {
+        return;
+    };
+    if let Err(refusal) = crate::world::teleport(
+        ctx,
+        guid,
+        graveyard.map,
+        instance_id,
+        [graveyard.x, graveyard.y, graveyard.z, graveyard.o],
+    ) {
+        spacetimedb::log::warn!("could not return {guid} to its battleground graveyard: {refusal}");
     }
 }
 
@@ -349,6 +348,7 @@ pub(super) fn create(
         winner: shared::WINNER_NONE,
         progress: 0,
         short_handed_micros: 0,
+        short_handed_left_ms: 0,
         next_resurrection_micros: 0,
         alliance_score: 0,
         horde_score: 0,
@@ -884,6 +884,15 @@ pub(super) fn end(ctx: &ReducerContext, battleground: &Battleground, winner: Opt
         if won || losers_marked {
             rewards::mark(ctx, &battleground, guid, won);
         }
+        let charm = crate::spell::charm::charm_of(ctx, guid);
+        crate::combat::stop_combat_with_pets(ctx, guid);
+        if let Some(charm) = charm {
+            crate::combat::stop_combat_with_pets(ctx, charm.charmed_guid);
+        }
+        ctx.db
+            .game_battleground_opening()
+            .caster_guid()
+            .delete(guid);
         notify::client_control(ctx, guid, false);
         notify::result(ctx, guid, won);
         notify::scoreboard(ctx, guid);
@@ -1281,9 +1290,11 @@ pub(crate) fn positions(ctx: &ReducerContext, character_guid: u64) -> Option<Vec
     )
 }
 
-fn announce_short_handed(ctx: &ReducerContext, instance_id: u64, left_ms: u32) {
-    let before = left_ms + TICK_MS;
-    let line = if left_ms > 60_000 {
+fn short_handed_warning(before: u32, left_ms: u32) -> Option<String> {
+    if before <= left_ms {
+        return None;
+    }
+    if left_ms > 60_000 {
         (left_ms / 60_000 != before / 60_000).then(|| {
             format!(
                 "Not enough players. This game will close in {} mins.",
@@ -1297,8 +1308,11 @@ fn announce_short_handed(ctx: &ReducerContext, instance_id: u64, left_ms: u32) {
                 before / 1000
             )
         })
-    };
-    let Some(line) = line else {
+    }
+}
+
+fn announce_short_handed(ctx: &ReducerContext, instance_id: u64, before: u32, left_ms: u32) {
+    let Some(line) = short_handed_warning(before, left_ms) else {
         return;
     };
     for player in entered(ctx, instance_id) {
@@ -1321,10 +1335,12 @@ fn check_short_handed(
     let holds = |side: Side| counts[usize::from(side.index())] >= template.min_players_per_team;
     if holds(Side::Alliance) && holds(Side::Horde) {
         battleground.short_handed_micros = 0;
+        battleground.short_handed_left_ms = 0;
         return false;
     }
     if battleground.short_handed_micros == 0 {
         battleground.short_handed_micros = now;
+        battleground.short_handed_left_ms = shared::PREMATURE_FINISH_MS;
         return false;
     }
     let waited = elapsed_ms(battleground.short_handed_micros, now);
@@ -1333,12 +1349,40 @@ fn check_short_handed(
         end(ctx, battleground, winner);
         return true;
     }
+    let left_ms = shared::PREMATURE_FINISH_MS - waited;
     announce_short_handed(
         ctx,
         battleground.instance_id,
-        shared::PREMATURE_FINISH_MS - waited,
+        battleground.short_handed_left_ms,
+        left_ms,
     );
+    battleground.short_handed_left_ms = left_ms;
     false
+}
+
+/// vmangos ReturnPlayersToHomeGY uses the preparation graveyard until the gates open.
+fn return_to_graveyard(ctx: &ReducerContext, battleground: &Battleground) {
+    let Some(template) = super::template(ctx, battleground.kind) else {
+        return;
+    };
+    for player in entered(ctx, battleground.instance_id) {
+        let guid = player.character_guid;
+        let Some(side) = Side::from_index(player.side) else {
+            continue;
+        };
+        let Some(start) = start_position(ctx, &template, side) else {
+            continue;
+        };
+        let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+            continue;
+        };
+        let at = crate::world::position(ctx, &unit);
+        let (dx, dy, dz) = (at.x - start.x, at.y - start.y, at.z - start.z);
+        let limit = 100.0 + crate::combat::reach::bounding_radius(ctx, &unit);
+        if dx * dx + dy * dy + dz * dz >= limit * limit && !crate::auth::is_game_master(ctx, guid) {
+            repop(ctx, guid);
+        }
+    }
 }
 
 /// The gates open: vmangos `BG_STARTING_EVENT_4`.
@@ -1347,6 +1391,7 @@ fn start(ctx: &ReducerContext, battleground: &mut Battleground, now: i64) {
         return;
     };
     rules.started(ctx, battleground);
+    return_to_graveyard(ctx, battleground);
     battleground.status = status::IN_PROGRESS as u8;
     battleground.started_micros = now;
     battleground.next_resurrection_micros =
@@ -1469,11 +1514,13 @@ pub(super) fn tick(ctx: &ReducerContext, mut battleground: Battleground, now: i6
         battleground.status,
         battleground.progress,
         battleground.short_handed_micros,
+        battleground.short_handed_left_ms,
         battleground.next_resurrection_micros,
     ) != (
         before.status,
         before.progress,
         before.short_handed_micros,
+        before.short_handed_left_ms,
         before.next_resurrection_micros,
     ) {
         ctx.db
@@ -1513,6 +1560,25 @@ pub(super) fn end_now(
 mod tests {
     use super::*;
 
+    #[test]
+    fn delayed_warnings_use_the_previous_countdown_and_the_new_interval() {
+        assert_eq!(
+            short_handed_warning(181_000, 118_000).as_deref(),
+            Some("Not enough players. This game will close in 3 mins.")
+        );
+        assert_eq!(short_handed_warning(61_000, 60_000), None);
+        assert_eq!(
+            short_handed_warning(61_000, 58_000).as_deref(),
+            Some("Not enough players. This game will close in 61 seconds.")
+        );
+        assert_eq!(short_handed_warning(58_000, 45_000), None);
+        assert_eq!(
+            short_handed_warning(45_000, 44_999).as_deref(),
+            Some("Not enough players. This game will close in 45 seconds.")
+        );
+        assert_eq!(short_handed_warning(44_999, 44_999), None);
+    }
+
     fn battleground(status: u32) -> Battleground {
         Battleground {
             instance_id: 7,
@@ -1528,6 +1594,7 @@ mod tests {
             winner: shared::WINNER_NONE,
             progress: 0,
             short_handed_micros: 0,
+            short_handed_left_ms: 0,
             next_resurrection_micros: 0,
             alliance_score: 0,
             horde_score: 0,
