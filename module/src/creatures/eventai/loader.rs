@@ -1714,6 +1714,8 @@ mod tests {
         assert!(parse_instruction("set-variable:0:-1").is_err());
         assert!(parse_instruction("set-variable:1").is_err());
     }
+
+    #[test]
     fn object_commands_require_an_object_selector_or_a_named_door() {
         use crate::creatures::eventai::{
             relay::{RelayNearby, RelayObjectTimer, RelaySubject},

@@ -18,6 +18,10 @@ pub(crate) mod character_owned_tripwire {
 
     const NOT_CHARACTER_OWNED: &[(&[&str], &str)] = &[
         (
+            &["game_script_object"],
+            "The guid identifies a temporary GameObject. WorldEntity::delete calls remove_owned when the summoning world entity leaves.",
+        ),
+        (
             &["game_event_mailing"],
             "A Game Event mailing's next_guid and last_guid are a queue cursor and bound over Character guids, not a Character's rows; a deleted Character is no longer held, so the mailing skips it",
         ),
