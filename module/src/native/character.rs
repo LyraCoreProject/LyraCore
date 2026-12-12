@@ -31,17 +31,21 @@ fn creation_name(raw: &str) -> Result<String, codec::CharCreateOutcome> {
     Ok(name)
 }
 
+pub(super) fn checked_name(raw: &str) -> Result<String, Rollback> {
+    creation_name(raw).map_err(|reason| {
+        Rollback::reply(
+            ServerOpcodeMessage::SMSG_CHAR_CREATE(codec::build_char_create_response(reason)),
+            "three consecutive letters in Character name",
+        )
+    })
+}
+
 pub(super) fn create(
     ctx: &ReducerContext,
     account_id: u64,
     request: CMSG_CHAR_CREATE,
 ) -> Result<ServerOpcodeMessage, Rollback> {
-    let name = creation_name(&request.name).map_err(|reason| {
-        Rollback::reply(
-            ServerOpcodeMessage::SMSG_CHAR_CREATE(codec::build_char_create_response(reason)),
-            "three consecutive letters in Character name",
-        )
-    })?;
+    let name = checked_name(&request.name)?;
     let appearance = crate::character::Appearance {
         gender: request.gender.as_int(),
         skin: request.skin_color,
