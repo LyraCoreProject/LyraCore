@@ -390,6 +390,17 @@ pub(crate) fn eventai_on_receive_emote(
     super::evaluate_context(ctx, EventAiRequest::Edge(context));
 }
 
+/// Unit::CombatStop calls the AI after AttackStop, while the old phase and combat flag
+/// are still visible. Merely expiring the combat flag does not call OnCombatStop.
+pub(crate) fn on_combat_stop(ctx: &ReducerContext, guid: u64) {
+    let Some(unit) = ctx.db.game_world_entity().guid().find(guid) else {
+        return;
+    };
+    if unit.in_combat() && runs_eventai(ctx, &unit) {
+        evaluate_edge(ctx, EventKind::OnLeaveCombat, guid, None, None, None, false);
+    }
+}
+
 /// Returns the arrival of a creature that evaded at home; the caller passes it to
 /// `eventai_arrived_home` once the creature is reset.
 pub(crate) fn eventai_on_evade(ctx: &ReducerContext, creature_guid: u64) -> Option<HomeArrival> {
@@ -608,6 +619,15 @@ pub(crate) fn eventai_on_summoned(
 }
 
 pub(crate) fn reset_engagement(ctx: &ReducerContext, creature_guid: u64) {
+    end_engagement(ctx, creature_guid, true);
+}
+
+/// Command 73 can follow a phase change in the same script, as in the Theramore guard.
+pub(crate) fn end_scripted_combat(ctx: &ReducerContext, creature_guid: u64) {
+    end_engagement(ctx, creature_guid, false);
+}
+
+fn end_engagement(ctx: &ReducerContext, creature_guid: u64, reset_phase: bool) {
     if ctx
         .db
         .game_creature_ai_reset_deferral()
@@ -648,7 +668,9 @@ pub(crate) fn reset_engagement(ctx: &ReducerContext, creature_guid: u64) {
     let states = ctx.db.game_creature_ai_state();
     let engagement_id = states.creature_guid().find(creature_guid).map(|mut state| {
         state.engagement_id = state.engagement_id.saturating_add(1);
-        state.phase = 0;
+        if reset_phase {
+            state.phase = 0;
+        }
         state.ranged_distance = 0.0;
         state.ranged_angle = 0.0;
         state.ranged_posture_active = false;

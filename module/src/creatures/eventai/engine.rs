@@ -133,6 +133,7 @@ pub(crate) trait EventAiWorld {
     );
     fn eventai_engage_summon(&mut self, summon_guid: u64, target_guid: u64);
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool;
+    fn eventai_combat_stop(&mut self, guid: u64);
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32);
     fn eventai_remove_aura(&mut self, target_guid: u64, spell_id: u32) -> bool;
     fn eventai_force_despawn(&mut self, creature_guid: u64, delay_ms: u32) -> bool;
@@ -703,6 +704,15 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         CreatureInstruction::SetAutoAttack(enabled) => {
             action_outcome(world.eventai_set_auto_attack(context.creature_guid, *enabled))
         }
+        CreatureInstruction::CombatStop(source) => {
+            let Some(guid) =
+                super::combat::unit_target(world, context, *source, None, linked_choice)
+            else {
+                return ActionResult::Refused;
+            };
+            world.eventai_combat_stop(guid);
+            ActionResult::Applied
+        }
         CreatureInstruction::ZoneCombat => {
             super::combat::zone_combat(world, context.creature_guid, true)
         }
@@ -1083,6 +1093,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::UpdateCreatureTemplate(_)
         | CreatureInstruction::SetSpellList(_)
         | CreatureInstruction::SetAutoAttack(_)
+        | CreatureInstruction::CombatStop(_)
         | CreatureInstruction::ZoneCombat
         | CreatureInstruction::ZoneCombatRefresh
         | CreatureInstruction::SetSheath(_)
@@ -1877,6 +1888,12 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool {
         crate::combat::apply_start_attack(self.ctx, creature_guid, target_guid).is_ok()
+    }
+
+    fn eventai_combat_stop(&mut self, guid: u64) {
+        if let Some(unit) = self.ctx.db.game_world_entity().guid().find(guid) {
+            crate::combat::engage::script_combat_stop(self.ctx, &unit);
+        }
     }
 
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32) {

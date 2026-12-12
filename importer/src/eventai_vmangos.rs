@@ -920,6 +920,14 @@ impl Source {
         if c.flags & !31 != 0 {
             return Err("command-flags".into());
         }
+        // The practicing guard stops itself, then the victim captured for the same action.
+        if c.kind == 73 && c.target == 0 && c.target_params == [0, 0] {
+            match c.flags & !8 {
+                0 | 4 => return Ok("combat-stop:self".into()),
+                1 => return Ok("combat-stop:provided".into()),
+                _ => {}
+            }
+        }
         if c.flags & 3 != 0 {
             return Err(format!("command:{}:source-target-swap", c.kind));
         }
@@ -1364,13 +1372,15 @@ impl Event {
             32 => format!("group-member-died:{a}:{}", u8::from(b != 0)),
             29 if a == 2 => format!("movement-inform:waypoint:{b}"),
             29 if a == 9 => format!("movement-inform:point:{b}"),
+            30 => "leave-combat".into(),
             33 => "target-rooted".into(),
             34 if a < lyracore_shared::eventai::TOTAL_AURAS => format!("hit-by-aura:{a}"),
             35 => "stealth-alert".into(),
             36 if b != 0 => format!("spell-hit-target:{a}:{b}"),
             _ => return Err(unsupported()),
         };
-        let recurrence = if self.flags & 1 == 0 {
+        // CreatureEventAIMgr strips EFLAG_REPEATABLE from leave-combat events.
+        let recurrence = if self.flags & 1 == 0 || self.kind == 30 {
             "once".into()
         } else {
             let window = match self.kind {
@@ -1568,6 +1578,31 @@ mod tests {
             death.compile().unwrap(),
             ("group-member-died:3927:1".into(), "once".into())
         );
+    }
+
+    #[test]
+    fn leaving_combat_is_once_and_the_guard_can_stop_both_sides() {
+        let mut leave = event([10, 0, 0]);
+        leave.kind = 30;
+        for flags in [0, 1] {
+            leave.flags = flags;
+            assert_eq!(
+                leave.compile().unwrap(),
+                ("leave-combat".into(), "once".into())
+            );
+        }
+        let mut stop = step(73, [0; 4]);
+        let source = source();
+        let compile = |command: &Command| {
+            source.compile_command(command, &mut Compiled::default(), &HashSet::new())
+        };
+        assert_eq!(compile(&stop).unwrap(), "combat-stop:self");
+        stop.flags = 1;
+        assert_eq!(compile(&stop).unwrap(), "combat-stop:provided");
+        stop.flags = 2;
+        stop.target = 24;
+        stop.target_params = [5944, 1840];
+        assert!(compile(&stop).is_err());
     }
 
     #[test]

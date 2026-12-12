@@ -441,6 +441,7 @@ pub enum RelayInstruction {
     BeginTombOfSeven,
     MapEvent(super::MapEventCommand),
     MoveInform(RelayMoveInform),
+    CombatStop,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1309,6 +1310,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["set-run", enabled] => Ok(RelayInstruction::SetRun(RelayEnabled {
             enabled: parse_bool(enabled)?,
         })),
+        ["combat-stop"] => Ok(RelayInstruction::CombatStop),
         ["attack-start"] => Ok(RelayInstruction::AttackStart),
         ["set-stand-state", state] => Ok(RelayInstruction::SetStandState(RelayStandState {
             stand_state: parse_u8(state)?,
@@ -2043,6 +2045,11 @@ fn apply_leaf_for_pair(
             crate::creatures::spell_list::set_list(ctx, guid, list)
                 .then_some(())
                 .ok_or_else(|| format!("cannot set spell list {list} for creature {guid}"))
+        }
+        RelayInstruction::CombatStop => {
+            let unit = live_unit_in_run(ctx, run, guid)?;
+            crate::combat::engage::script_combat_stop(ctx, &unit);
+            Ok(())
         }
         RelayInstruction::InterruptCasts(spell_id) => {
             live_unit_in_run(ctx, run, guid)?;

@@ -305,6 +305,7 @@ pub(crate) fn condition<W: EventAiWorld>(
         | EventCondition::OnStealthAlert
         | EventCondition::OnMovementInform(_)
         | EventCondition::OnEvade
+        | EventCondition::OnLeaveCombat
         | EventCondition::OnReachedHome
         | EventCondition::TargetNotReachable => Some(*context),
     }
