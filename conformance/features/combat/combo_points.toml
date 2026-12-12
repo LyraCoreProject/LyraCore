@@ -24,3 +24,9 @@ description = "Cheap Shot (1833) grants one combo point even with room for two. 
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectAddComboPoints. World Source spell_template at build 5875, effect 2. E_ADD_COMBO calls add_combo_point once."
+
+[[known_gaps]]
+description = "Ferocious Bite omits the bonus damage from remaining energy multiplied by the rank’s damage multiplier and does not drain that energy."
+path = "module/src/combo.rs"
+symbol = "effect_points"
+evidence = "vmangos d9173eca spell_druid_ferocious_bite src/scripts/spells/spell_druid.cpp:20. Build 5875 adds this separately from the 3% attack power per combo point already included by the Module."
