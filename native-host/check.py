@@ -2679,6 +2679,10 @@ def check_mail(host):
     assert host.rows(f'SELECT was_read FROM game_mail WHERE id = {letter}') == [[False]]
     request(second, 0x247, letter)
     assert host.rows(f'SELECT was_read FROM game_mail WHERE id = {letter}') == [[True]]
+    # The single Mail ends with the remaining days and the template ID.
+    assert 2.99 < struct.unpack_from('<f', inbox(second), -8)[0] <= 3.0
+    request(second, 0x247, letter)
+    assert 2.99 < struct.unpack_from('<f', inbox(second), -8)[0] <= 3.0
     second.send(0x284)
     assert struct.unpack('<f', [body for opcode, body in second.collect() if opcode == 0x284][0])[0] < 0
     result(request(second, 0x245, letter, box=0), letter, 1, 6)

@@ -175,7 +175,10 @@ pub fn unread_mail_signal(has_unread: bool) -> f32 {
     }
 }
 pub fn expiration_days(created_secs: i64, deliver_secs: i64, cod: u32, now_secs: i64) -> f32 {
-    let left_secs = expires_at_secs(created_secs, deliver_secs, cod).saturating_sub(now_secs);
+    days_until(expires_at_secs(created_secs, deliver_secs, cod), now_secs)
+}
+pub fn days_until(expires_secs: i64, now_secs: i64) -> f32 {
+    let left_secs = expires_secs.saturating_sub(now_secs);
     (left_secs as f32 / DAY_SECS as f32).max(0.0)
 }
 pub fn item_text_id_for(mail_id: u64, body: &str) -> u32 {
