@@ -144,21 +144,31 @@ pub(crate) fn do_resurrect_response(
         .target_guid()
         .find(target_guid)
         .ok_or_else(|| "no pending resurrect offer".to_string())?;
-    ResurrectRequest::delete(ctx, target_guid);
-    if accept {
-        if let Some(mut t) = ctx.db.game_world_entity().guid().find(target_guid) {
-            if t.dead {
-                let pct = req.points.clamp(1, 100) as u32;
-                t.health = revive_amount(t.max_health, req.points);
-                t.set_each_pool(|pool| request_resurrected_power(pool, pct));
-                t.update(ctx);
-                crate::ghost::finish_resurrection(ctx, target_guid);
-                // vmangos `ResurrectUsingRequestData` teleports to a player resurrector first.
-                if lyracore_shared::guid::high(req.caster_guid) == 0 {
-                    crate::pvp::landed(ctx, target_guid);
-                }
-            }
-        }
+    if !accept {
+        ResurrectRequest::delete(ctx, target_guid);
+        return Ok(());
+    }
+    let Some(mut target) = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(target_guid)
+        .filter(|t| t.dead)
+    else {
+        return Ok(());
+    };
+    let (health, mana) = if req.health == 0 {
+        resurrection_percent(&target, req.points)
+    } else {
+        (req.health, req.mana)
+    };
+    target.health = health.min(target.max_health).max(1);
+    target.set_each_pool(|pool| request_resurrected_power(pool, mana));
+    target.update(ctx);
+    crate::ghost::finish_resurrection(ctx, target_guid);
+    // vmangos `ResurrectUsingRequestData` teleports to a player resurrector first.
+    if lyracore_shared::guid::high(req.caster_guid) == 0 {
+        crate::pvp::landed(ctx, target_guid);
     }
     Ok(())
 }

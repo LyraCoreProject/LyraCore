@@ -49,7 +49,7 @@ pub(crate) use cast::{
     cast_unseen_on_self, charge_spell_cost, check_cast_start_gates, check_list_cast_gates,
     clear_dead_callback_cast_admission, complete_cast, faction_target_violation,
     global_cooldown_end, helps_units, queued_strike_chain, recipe_reagents, record_spell_cooldown,
-    refund_avoided_cost, resolve_cast, revive_amount, select_targets, start_creature_spell,
+    refund_avoided_cost, resolve_cast, resurrection_percent, select_targets, start_creature_spell,
     start_list_spell, start_spell_cooldown, CastRequest, CreatureSpellCasterAdmission,
     CreatureSpellStart, CreatureSpellStartMode, CreatureSpellTarget, ItemGrantOutcome, LoadedSpell,
     Selection,

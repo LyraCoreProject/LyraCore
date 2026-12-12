@@ -167,7 +167,8 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
         );
     }
 
-    crate::spell::clear_resurrect_request_and_option(ctx, player_guid);
+    // Release gives up self-resurrection, but another caster's offer survives.
+    crate::SelfResurrectOption::set(ctx, player_guid, None);
     crate::battleground::spirit_released(ctx, player_guid);
     Ok(())
 }

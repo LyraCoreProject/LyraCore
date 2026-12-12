@@ -1555,14 +1555,21 @@ pub struct ResurrectRequest {
     pub target_identity: Identity,
     pub caster_guid: u64,
     pub caster_name: String,
-    pub points: i32, // E_RESURRECT percent frozen when offered, rather than when accepted.
+    pub points: i32,
     pub created_at: Timestamp,
+    // Zero health identifies offers made before the amounts were stored.
+    #[default(0u32)]
+    pub health: u32,
+    #[default(0u32)]
+    pub mana: u32,
 }
 
 impl ResurrectRequest {
     pub(crate) fn insert(self, ctx: &ReducerContext) {
         let requests = ctx.db.game_resurrect_request();
-        requests.target_guid().delete(self.target_guid);
+        if requests.target_guid().find(self.target_guid).is_some() {
+            return;
+        }
         let row = requests.insert(self);
         crate::native::death::resurrect_offered(ctx, &row);
     }

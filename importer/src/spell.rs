@@ -1467,10 +1467,15 @@ fn resolve_effect_kind(
         if k == E_SCRIPTED && spell_overrides::friend_or_foe_cast(s.id).is_none() {
             *cov.unmapped_effect.entry(effect_id).or_default() += 1;
         }
-        (
-            k,
-            resolve_instant_params(k, s.effect_misc_value[i], s.effect_item_type[i] as i32),
-        )
+        if k == E_RESURRECT && effect_id == 113 {
+            // EffectResurrectNew carries flat mana even when the amount is zero.
+            (k, (s.effect_misc_value[i] as i32, P_FLAT_MANA))
+        } else {
+            (
+                k,
+                resolve_instant_params(k, s.effect_misc_value[i], s.effect_item_type[i] as i32),
+            )
+        }
     };
     let kind = correct_script_effect_kind(name, kind, aura);
     let friend_or_foe = spell_overrides::friend_or_foe_cast(s.id).filter(|_| kind == E_SCRIPTED);
@@ -4916,6 +4921,34 @@ pub(crate) mod tests {
         }
         let unknown = first_effect(&rows, 999_998);
         assert_eq!((unknown.kind, unknown.p0), (A_SELF_RESURRECT, 0));
+    }
+
+    #[test]
+    fn only_resurrect_new_keeps_flat_mana_even_when_zero() {
+        let mut dbc = fixture_tables();
+        dbc.spells = [(900001, 18, 60), (900002, 113, 60), (900003, 113, 0)]
+            .into_iter()
+            .map(|(id, effect, mana)| Spell {
+                id,
+                name: "Resurrection".into(),
+                effect: [effect, 0, 0],
+                effect_base_points: [39, 0, 0],
+                effect_misc_value: [mana, 0, 0],
+                ..Default::default()
+            })
+            .collect();
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        for (id, mana, tag) in [
+            (900001, 0, P_NONE),
+            (900002, 60, P_FLAT_MANA),
+            (900003, 0, P_FLAT_MANA),
+        ] {
+            let effect = first_effect(&rows, id);
+            assert_eq!(
+                (effect.kind, effect.base_points, effect.p0, effect.p0_kind),
+                (E_RESURRECT, 40, mana, tag)
+            );
+        }
     }
 
     #[test]

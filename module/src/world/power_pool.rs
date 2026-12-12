@@ -196,11 +196,11 @@ pub(crate) fn resurrected_power(pool: PowerPool, percent: u32) -> u32 {
     }
 }
 
-/// vmangos `Player::ResurrectUsingRequestData`: mana returns at `percent` of its max, energy full,
+/// vmangos `Player::ResurrectUsingRequestData`: mana returns at the offered amount, energy full,
 /// rage at zero, and any other pool keeps its value.
-pub(crate) fn request_resurrected_power(pool: PowerPool, percent: u32) -> u32 {
+pub(crate) fn request_resurrected_power(pool: PowerPool, mana: u32) -> u32 {
     match pool.power_type {
-        power_type::MANA => resurrected_power(pool, percent),
+        power_type::MANA => mana.min(pool.max),
         power_type::ENERGY => pool.max,
         _ => resurrected_power(pool, 0),
     }
@@ -409,13 +409,14 @@ mod tests {
     }
 
     #[test]
-    fn a_resurrect_request_restores_mana_by_percent_energy_full_and_rage_none() {
+    fn a_resurrect_request_caps_offered_mana_restores_full_energy_and_empties_rage() {
         let pool = |power_type| PowerPool {
             power_type,
             current: 40,
             max: 200,
         };
-        assert_eq!(request_resurrected_power(pool(MANA), 35), 70);
+        assert_eq!(request_resurrected_power(pool(MANA), 35), 35);
+        assert_eq!(request_resurrected_power(pool(MANA), 300), 200);
         assert_eq!(request_resurrected_power(pool(ENERGY), 35), 200);
         assert_eq!(request_resurrected_power(pool(RAGE), 35), 0);
         assert_eq!(request_resurrected_power(pool(FOCUS), 35), 40);

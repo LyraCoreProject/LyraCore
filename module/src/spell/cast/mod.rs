@@ -22,6 +22,6 @@ pub(crate) use targeting::blink_forward;
 pub(crate) use targeting::{
     apply_direct_heal, apply_effect, aura_apply, aura_has_visible_slot, aura_points,
     displaces_other_rank, faction_target_violation, frozen_eff_p1, helps_units, place_aura,
-    queued_strike_chain, recipe_reagents, revive_amount, select_targets, spell_misses,
+    queued_strike_chain, recipe_reagents, resurrection_percent, select_targets, spell_misses,
     AuraPlacement, ItemGrantOutcome, Selection,
 };

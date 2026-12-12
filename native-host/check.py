@@ -344,11 +344,16 @@ def check_death(host):
     assert struct.unpack_from('<Q', offer)[0] == peer_guid
     name_length = struct.unpack_from('<I', offer, 8)[0]
     assert offer[12 + name_length:] == bytes(2)
+    # The same caster cannot prompt again while the first offer is pending.
+    peer.send(0x12e, cast(51991, guid))
+    peer.collect()
+    assert not any(opcode == 0x15b for opcode, _ in client.collect())
+    # Only acceptance requires the matching caster.
     client.send(0x15c, struct.pack('<QB', guid, 1))
     client.collect()
     assert host.rows(f'SELECT target_guid FROM game_resurrect_request WHERE target_guid = {guid}')
     assert host.rows(f'SELECT dead FROM game_world_entity WHERE guid = {guid}') == [[True]]
-    client.send(0x15c, struct.pack('<QB', peer_guid, 0))
+    client.send(0x15c, struct.pack('<QB', guid, 0))
     client.collect()
     assert not host.rows(f'SELECT target_guid FROM game_resurrect_request WHERE target_guid = {guid}')
     assert host.rows(f'SELECT dead FROM game_world_entity WHERE guid = {guid}') == [[True]]
