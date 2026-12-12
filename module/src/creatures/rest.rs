@@ -188,7 +188,7 @@ pub(crate) fn play_emote(
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
     if unit.is_player() || (emote_id != 0 && !constants::emote::is_state(emote_id)) {
-        return crate::chat::apply_send_emote(ctx, unit, 0, emote_id, target_guid);
+        return crate::chat::emit_emote(ctx, unit, 0, emote_id, target_guid, None);
     }
     if unit.dead {
         return Err("a dead creature cannot emote".into());

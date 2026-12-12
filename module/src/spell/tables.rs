@@ -785,6 +785,7 @@ impl Aura {
         if aura.changes_sight() {
             crate::aoi::refresh_entity(ctx, aura.target_guid);
         }
+        aura.update_animation_flag(ctx, true);
         crate::hunter_trap::aura_changed(ctx, &aura);
         crate::skill::aura_changed(ctx, None, Some(&aura));
         crate::combat::disarm_changed(ctx, None, Some(&aura));
@@ -796,6 +797,32 @@ impl Aura {
             crate::native::loot::close_window(ctx, aura.target_guid);
         }
         aura
+    }
+
+    fn prevents_animation(&self, ctx: &ReducerContext) -> bool {
+        const SPELL_ATTR_EX_PREVENTS_ANIM: u32 = 0x0004_0000;
+        ctx.db
+            .game_spell()
+            .spell_id()
+            .find(self.spell_id)
+            .is_some_and(|spell| spell.attributes_ex & SPELL_ATTR_EX_PREVENTS_ANIM != 0)
+    }
+
+    // Each effect has its own row. Only the last blocking effect releases the unit.
+    fn update_animation_flag(&self, ctx: &ReducerContext, applied: bool) {
+        use crate::world::UNIT_FLAG_PREVENT_ANIM;
+        if !self.prevents_animation(ctx)
+            || (!applied && auras_on(ctx, self.target_guid).any(|a| a.prevents_animation(ctx)))
+        {
+            return;
+        }
+        let Ok(mut unit) = crate::helpers::live_entity(ctx, self.target_guid) else {
+            return;
+        };
+        if (unit.unit_flags & UNIT_FLAG_PREVENT_ANIM != 0) != applied {
+            unit.unit_flags ^= UNIT_FLAG_PREVENT_ANIM;
+            unit.update(ctx);
+        }
     }
 
     /// Stealth and the creature ghost Aura decide who sees the unit.
@@ -885,6 +912,7 @@ impl Aura {
             if aura.changes_sight() {
                 crate::aoi::refresh_entity(ctx, aura.target_guid);
             }
+            aura.update_animation_flag(ctx, false);
             crate::hunter_trap::aura_changed(ctx, aura);
             crate::skill::aura_changed(ctx, Some(aura), None);
             crate::combat::disarm_changed(ctx, Some(aura), None);

@@ -1111,7 +1111,7 @@ pub(crate) fn apply_set_sheathed(
 
 // The states a client may pick: stand, sit, sleep, kneel.
 const PLAYER_STAND_STATES: [u8; 4] = [0, 1, 3, 8];
-const UNIT_FLAG_PREVENT_ANIM: u32 = 0x2000_0000;
+pub(crate) const UNIT_FLAG_PREVENT_ANIM: u32 = 0x2000_0000;
 
 /// The stand state is the low byte of `unit_bytes_1`.
 const STAND_STATE_MASK: u32 = 0xFF;

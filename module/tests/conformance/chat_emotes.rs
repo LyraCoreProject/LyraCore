@@ -27,6 +27,109 @@ fn assert_animation(packet: &NativePacket, guid: u64, animation: u32) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_allowed_animations_interrupt_channels_and_auras() {
+    use lyracore_package_delta::packed_spell_effect_id;
+    use lyracore_shared::spell::taxonomy::{A_MOD_HEALTH_REGEN_PCT, CAST_FLAG_CHANNELED, T_SELF};
+
+    const BLOCK: u32 = 5_143_711;
+    const SECOND_BLOCK: u32 = 5_143_712;
+    const BUFF: u32 = 5_143_713;
+    const CHANNEL: u32 = 5_143_714;
+    const UNRELATED: u32 = 5_143_715;
+    let (shard, guid, _) = fixture("emote-interrupts");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let mut own = enter(&shard, guid);
+    let cast = |spell: u32| {
+        shard.assert_call("debug_force_cast", &[&guid.to_string(), &spell.to_string()]);
+    };
+    for (spell, attributes, aura, channel, flags) in [
+        (BLOCK, 0x40000u32, 0u16, 0u32, 0),
+        (SECOND_BLOCK, 0x40000, 0, 0, 0),
+        (UNRELATED, 0, 0x2000, 0, 0),
+        (BUFF, 0, 0x1000, 0, 0),
+        (CHANNEL, 0, 0, 0x20, CAST_FLAG_CHANNELED),
+    ] {
+        shard.insert_row(
+            "game_spell",
+            &[
+                ("spell_id", &spell),
+                ("name", &format!("Emote fixture {spell}")),
+                ("duration_ms", &60_000),
+                ("range_yd", &30),
+                ("gcd_ms", &0),
+                ("attributes_ex", &attributes),
+                ("aura_interrupt", &aura),
+                ("channel_interrupt_flags", &channel),
+                ("cast_flags", &flags),
+            ],
+        );
+        shard.insert_row(
+            "game_spell_effect",
+            &[
+                ("id", &packed_spell_effect_id(spell, 0)),
+                ("spell_id", &spell),
+                ("kind", &A_MOD_HEALTH_REGEN_PCT),
+                ("target", &T_SELF),
+                ("period_ms", &1_000),
+            ],
+        );
+        cast(spell);
+    }
+    let held = || {
+        let mut spells: Vec<u32> = shard
+            .query_rows(&format!(
+                "SELECT spell_id FROM game_aura WHERE target_guid = {guid}"
+            ))
+            .iter()
+            .map(|row| row["spell_id"].parse().unwrap())
+            .filter(|id| [BUFF, CHANNEL, UNRELATED].contains(id))
+            .collect();
+        spells.sort_unstable();
+        spells
+    };
+    let text = |id: u32| {
+        let mut body = id.to_le_bytes().to_vec();
+        body.extend(3_u32.to_le_bytes());
+        body.extend(0_u64.to_le_bytes());
+        body
+    };
+    for blocker in [BLOCK, SECOND_BLOCK] {
+        assert!(send(&mut own, 0x102, 3_u32.to_le_bytes().to_vec()).is_empty());
+        assert!(send(&mut own, 0x104, text(101)).is_empty());
+        assert!(send(&mut own, 0x104, text(1)).is_empty());
+        assert_eq!(held(), [BUFF, CHANNEL, UNRELATED]);
+        shard.assert_call(
+            "debug_shed_spell_auras",
+            &[&guid.to_string(), &blocker.to_string()],
+        );
+    }
+
+    assert!(send(&mut own, 0x102, 2_u32.to_le_bytes().to_vec()).is_empty());
+    for id in [1, 59, 61, 86, 87] {
+        assert_eq!(send(&mut own, 0x104, text(id)).len(), 1);
+    }
+    assert_eq!(held(), [BUFF, CHANNEL, UNRELATED]);
+    // Command zero interrupts even though its animation is OneshotNone.
+    assert!(!send(&mut own, 0x102, 0_u32.to_le_bytes().to_vec()).is_empty());
+    assert_eq!(held(), [UNRELATED]);
+
+    // Repeating the current dance still interrupts.
+    for (opcode, body) in [
+        (0x102, 3_u32.to_le_bytes().to_vec()),
+        (0x104, text(17)),
+        (0x104, text(34)),
+        (0x104, text(34)),
+    ] {
+        cast(BUFF);
+        cast(CHANNEL);
+        assert_eq!(held(), [BUFF, CHANNEL, UNRELATED]);
+        assert!(!send(&mut own, opcode, body).is_empty());
+        assert_eq!(held(), [UNRELATED]);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn only_wave_and_zero_are_direct_emote_commands() {
     let (shard, guid, _) = fixture("direct-emotes");
     let mut own = enter(&shard, guid);

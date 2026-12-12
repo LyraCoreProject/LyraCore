@@ -254,9 +254,7 @@ pub(super) fn receive(
             let Some((actor, _)) = admit(ctx, connection, guid, &message)? else {
                 return Ok(());
             };
-            if matches!(request.emote, Emote::OneshotNone | Emote::OneshotWave) {
-                crate::chat::apply_send_emote(ctx, actor, 0, request.emote.as_int(), 0)?;
-            }
+            crate::chat::apply_send_emote(ctx, actor, 0, request.emote.as_int(), 0)?;
         }
         _ => return Err(Unhandled::Declined(message)),
     }
@@ -271,7 +269,7 @@ fn admit(
     message: &ClientOpcodeMessage,
 ) -> Result<Option<(crate::WorldEntity, SpeakerFacts)>, Rollback> {
     let actor = super::available_entity(ctx, guid)?;
-    if actor.dead
+    if (actor.dead || actor.unit_flags & crate::world::UNIT_FLAG_PREVENT_ANIM != 0)
         && matches!(
             message,
             ClientOpcodeMessage::CMSG_TEXT_EMOTE(_) | ClientOpcodeMessage::CMSG_EMOTE(_)
@@ -619,9 +617,9 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
 }
 
 // Build 5875 EmotesText.dbc, column 2. The request's emoteNum only selects text.
-fn text_animation(text: TextEmote) -> Emote {
+pub(crate) fn text_animation(text: TextEmote) -> Option<Emote> {
     use TextEmote::*;
-    match text {
+    Some(match text {
         Talk | Thank | Welcome | Oom | Follow | Wait | HealMe | Joke => Emote::OneshotTalk,
         Bow | Curtsey => Emote::OneshotBow,
         Bye | Greet | Hail | Hello | Wave => Emote::OneshotWave,
@@ -633,8 +631,6 @@ fn text_animation(text: TextEmote) -> Emote {
         Drink | Eat => Emote::OneshotEat,
         Dance => Emote::StateDance,
         Cackle | Chuckle | Giggle | Gloat | Guffaw | Laugh | Rofl => Emote::OneshotLaugh,
-        Laydown | Sleep => Emote::StateSleep,
-        Sit => Emote::StateSit,
         Angry | Rude | Insult | Rasp => Emote::OneshotRude,
         Roar | Growl | AttackMyTarget => Emote::OneshotRoar,
         Pray => Emote::OneshotKneel,
@@ -649,12 +645,12 @@ fn text_animation(text: TextEmote) -> Emote {
         Point | Charge | OpenFire => Emote::OneshotPoint,
         Stand => Emote::StateStand,
         Salute => Emote::OneshotSalute,
-        Kneel => Emote::StateKneel,
         Nod => Emote::OneshotYes,
         No => Emote::OneshotNo,
         Train => Emote::OneshotTrain,
-        _ => Emote::OneshotNone,
-    }
+        // Sleep, sit and kneel are stand requests. Their text alone plays no animation.
+        _ => return None,
+    })
 }
 
 fn animate(ctx: &ReducerContext, guid: u64, animation: u32) {
@@ -669,7 +665,12 @@ fn hears_emote(distance_sq: f32, speaker_radius: f32, listener_radius: f32) -> b
     distance_sq < limit * limit
 }
 
-pub(crate) fn text_emote(ctx: &ReducerContext, mut speaker: WorldEntity, event: &EmoteEvent) {
+pub(crate) fn text_emote(
+    ctx: &ReducerContext,
+    mut speaker: WorldEntity,
+    event: &EmoteEvent,
+    animation: Option<Emote>,
+) {
     // Direct commands and scripted animations have no text, including command zero.
     if event.text_emote == 0 {
         return animate(ctx, speaker.guid, event.emote_anim);
@@ -700,15 +701,15 @@ pub(crate) fn text_emote(ctx: &ReducerContext, mut speaker: WorldEntity, event: 
     else {
         return;
     };
-    match text_animation(message.text_emote) {
-        Emote::OneshotNone | Emote::StateSleep | Emote::StateSit | Emote::StateKneel => {}
-        animation if lyracore_shared::constants::emote::is_state(animation.as_int()) => {
+    if let Some(animation) = animation {
+        if lyracore_shared::constants::emote::is_state(animation.as_int()) {
             if speaker.emote_state != animation.as_int() {
                 speaker.emote_state = animation.as_int();
                 speaker = speaker.update(ctx);
             }
+        } else {
+            animate(ctx, speaker.guid, animation.as_int());
         }
-        animation => animate(ctx, speaker.guid, animation.as_int()),
     }
 
     let text = packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(message)));
