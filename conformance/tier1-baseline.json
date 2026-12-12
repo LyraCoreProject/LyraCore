@@ -18,6 +18,14 @@
       "data": []
     },
     {
+      "scenario": "action_buttons",
+      "behavior": "action_buttons",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "7bad3b2df15c123de70f5a6f15b236a59718b447d1d5b9d547f8810c9ea687c3",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "ammunition",
       "behavior": "ammunition",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

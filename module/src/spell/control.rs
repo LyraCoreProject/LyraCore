@@ -517,7 +517,7 @@ pub(crate) fn reveal_on_spell_hit(
     shed_auras(ctx, revealed);
 }
 
-fn is_passive(ctx: &ReducerContext, spell_id: u32) -> bool {
+pub(crate) fn is_passive(ctx: &ReducerContext, spell_id: u32) -> bool {
     ctx.db
         .game_spell()
         .spell_id()
