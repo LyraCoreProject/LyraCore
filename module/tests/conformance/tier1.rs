@@ -918,6 +918,14 @@ fn seed_social_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
     Ok(())
 }
 
+fn seed_spell_learning_world(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    seed_transaction_world(shard, scenario)?;
+    seed_statements(shard, super::spell_learning_world::STATEMENTS)
+}
+
 #[test]
 #[ignore = "runs once on main with the merge commit seed"]
 fn white_melee_outcomes_merge_seed() -> Result<()> {
@@ -1037,6 +1045,8 @@ golden_trace_tests! {
         run_scenario("spell_cast_channel", seed_spell_cast_world, None);
     fn spell_cast_kinds_matches_its_golden_trace() =
         run_scenario("spell_cast_kinds", seed_spell_cast_world, None);
+    fn spell_learning_links_matches_its_golden_trace() =
+        run_scenario("spell_learning_links", seed_spell_learning_world, None);
     fn time_and_played_matches_its_golden_trace() =
         run_scenario("time_and_played", |_, _| Ok(()), None);
     fn time_controls_matches_its_golden_trace() =

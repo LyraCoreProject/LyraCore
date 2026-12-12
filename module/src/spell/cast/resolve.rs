@@ -316,7 +316,6 @@ pub(crate) enum CastOrigin {
     /// `raising_spell` the Spell whose hit raised a Proc Trigger, zero for none.
     AuraTriggered {
         source_spell: u32,
-        periodic: bool,
         raising_spell: u32,
         /// vmangos `m_triggeredByAuraBasePoints`: only its Judgement of Light heal script adds it.
         added_points: i32,
@@ -342,6 +341,11 @@ impl CastOrigin {
         )
     }
 
+    /// vmangos `Spell::m_IsTriggeredSpell`: a Triggered Cast or a Trigger Child Cast.
+    fn is_triggered_for_launch(self) -> bool {
+        self.is_triggered() || matches!(self, Self::Direct(CastPhase::Trigger))
+    }
+
     fn added_points(self, effect_index: u8) -> i32 {
         match self {
             Self::AuraTriggered { added_points, .. } if effect_index == 0 => added_points,
@@ -355,12 +359,11 @@ impl CastOrigin {
         self.is_triggered() && !(matches!(self, Self::Trap) && self.can_trigger(hdr))
     }
 
-    /// vmangos `Spell::IsNeedSendToClient`: a periodic trigger's cast sends SMSG_SPELL_START and
-    /// SMSG_SPELL_GO only when its spell has a visual, channels or travels.
+    // vmangos Spell::IsNeedSendToClient gates SMSG_SPELL_GO for triggered spells.
     fn sends_launch(self, hdr: &Spell) -> bool {
         match self {
             Self::Unseen => false,
-            Self::AuraTriggered { periodic: true, .. } => {
+            _ if self.is_triggered_for_launch() => {
                 hdr.visual_id != 0 || hdr.channelled() || hdr.speed_yps > 0.0
             }
             _ => true,
@@ -1166,7 +1169,8 @@ fn launch_cast<'a>(
     };
     // A queued strike sends its GO when its swing fires.
     if !queues_next_swing(&spell.effects) && origin.sends_launch(hdr) {
-        crate::native::spell::cast_launch(ctx, &row, request.dest, &targets.go_units());
+        let triggered = origin.is_triggered_for_launch();
+        crate::native::spell::cast_launch(ctx, &row, request.dest, &targets.go_units(), triggered);
     }
     Launched { targets, row }
 }
@@ -1783,7 +1787,6 @@ pub(crate) fn cast_aura_triggered(
         &CastRequest::new(caster_guid, spell_id, level, target_guid),
         CastOrigin::AuraTriggered {
             source_spell,
-            periodic: false,
             raising_spell,
             added_points: 0,
         },
@@ -1804,7 +1807,6 @@ pub(crate) fn cast_judgement_reward(
         &CastRequest::new(attacker_guid, reward, level, attacker_guid),
         CastOrigin::AuraTriggered {
             source_spell: judgement.spell_id,
-            periodic: false,
             raising_spell,
             added_points: judgement.amount,
         },
@@ -1825,7 +1827,6 @@ pub(crate) fn cast_periodic_trigger(
         &CastRequest::new(caster_guid, spell_id, level, target_guid),
         CastOrigin::AuraTriggered {
             source_spell,
-            periodic: true,
             raising_spell: 0,
             added_points: 0,
         },
@@ -4317,19 +4318,22 @@ mod hit_table_tests {
 mod launch_packet_tests {
     use super::*;
 
-    fn periodic() -> CastOrigin {
-        CastOrigin::AuraTriggered {
-            source_spell: 13810,
-            periodic: true,
-            raising_spell: 0,
-            added_points: 0,
-        }
-    }
-
     #[test]
-    fn a_periodic_trigger_with_no_visual_channel_or_speed_sends_no_launch() {
+    fn a_triggered_cast_with_no_visual_channel_or_speed_sends_no_launch() {
         let dummy = Spell::blank(18350, "Dummy Trigger");
-        assert!(!periodic().sends_launch(&dummy));
+        let triggered = [
+            CastOrigin::AuraTriggered {
+                source_spell: 13810,
+                raising_spell: 0,
+                added_points: 0,
+            },
+            CastOrigin::Triggered,
+            CastOrigin::DeadCreatureCallbackTriggered,
+            CastOrigin::ChanceOnHit,
+            CastOrigin::Trap,
+            CastOrigin::Direct(CastPhase::Trigger),
+        ];
+        assert!(triggered.iter().all(|origin| !origin.sends_launch(&dummy)));
         let shown = [
             Spell {
                 visual_id: 1,
@@ -4344,20 +4348,15 @@ mod launch_packet_tests {
                 ..dummy.clone()
             },
         ];
-        assert!(shown.iter().all(|hdr| periodic().sends_launch(hdr)));
+        assert!(triggered
+            .iter()
+            .all(|origin| shown.iter().all(|hdr| origin.sends_launch(hdr))));
+        assert!(!CastOrigin::Unseen.sends_launch(&shown[0]));
     }
 
     #[test]
-    fn a_proc_or_other_triggered_cast_still_sends_its_launch() {
+    fn a_cast_that_is_not_triggered_always_sends_its_launch() {
         let dummy = Spell::blank(18350, "Dummy Trigger");
-        let proc = CastOrigin::AuraTriggered {
-            source_spell: 13810,
-            periodic: false,
-            raising_spell: 0,
-            added_points: 0,
-        };
-        assert!(proc.sends_launch(&dummy));
-        assert!(CastOrigin::Triggered.sends_launch(&dummy));
-        assert!(!CastOrigin::Unseen.sends_launch(&dummy));
+        assert!(CastOrigin::Direct(CastPhase::Start).sends_launch(&dummy));
     }
 }
