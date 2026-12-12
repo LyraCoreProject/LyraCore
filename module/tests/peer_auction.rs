@@ -579,6 +579,9 @@ fn a_buyout_pays_its_seller_on_another_shard_once_while_the_buyers_answer_waits(
     let realm = Realm::start("auction-buyout");
     let listing = realm.list(&realm.second.clone(), SELLER, 500, false);
     realm.settled();
+    realm.bid(&listing, 150, false);
+    realm.settled();
+    assert_eq!(realm.money(&realm.first, BUYER), START - 150);
     realm.outage(&realm.first, true);
     realm.bid(&listing, 500, false);
     realm.eventually(
@@ -594,6 +597,7 @@ fn a_buyout_pays_its_seller_on_another_shard_once_while_the_buyers_answer_waits(
     realm.settled();
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(realm.money(&realm.first, BUYER), START - 500);
+    assert_eq!(realm.mail(&realm.first, BUYER, "money > 0"), 0);
     // Proceeds: the price less the 5% cut, with the deposit back.
     assert_eq!(
         realm.value(

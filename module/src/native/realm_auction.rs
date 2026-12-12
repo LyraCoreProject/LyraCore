@@ -619,21 +619,15 @@ pub(super) fn receive(
                         Rollback::reply(
                             wire::bid_refusal(
                                 request.auction_id,
-                                &auctions::native::BidRefusal::Auction(AuctionRefusal::Database),
+                                &auctions::native::BidRefusal::Auction(
+                                    AuctionRefusal::ItemNotFound,
+                                ),
                             ),
                             "auctioneer unavailable",
                         )
                     })?;
             let offer = request.price.as_int();
-            if offer == 0 || request.auction_id == 0 {
-                return Err(Rollback::reply(unavailable(), "invalid bid"));
-            }
-            debit(ctx, guid, offer).map_err(|error| {
-                Rollback::reply(
-                    wire::bid_refusal(request.auction_id, &error.into()),
-                    error.as_tag(),
-                )
-            })?;
+            debit(ctx, guid, offer).map_err(|error| Rollback::silent(error.as_tag()))?;
             start(
                 ctx,
                 operation,
@@ -754,18 +748,18 @@ fn request(
             list(ctx, operation, guid, listing, Some(dynflags))?
         }
         Request::Bid(BidRequest { house, id, offer }) => {
-            let spent =
+            let accepted =
                 auctions::realm::bid(ctx, operation, guid, house, id, offer).map_err(|error| {
                     Rollback::reply(wire::bid_refusal(id, &error), "bid refused")
                         .into_reducer_error()
                 })?;
             Answer::Complete(Completion {
-                spent,
+                spent: accepted.debit,
                 packets: packet(wire::command(
                     id,
                     Action::BidPlaced {
                         result: BidResult::Ok {
-                            auction_outbid1: bid_increment(spent),
+                            auction_outbid1: bid_increment(accepted.price),
                         },
                     },
                 )),

@@ -144,10 +144,10 @@ def check(host, worlds, character, received):
     assert money(west, buyer) == 10000
     host.sql(f'UPDATE game_world_entity SET faction_template = 12 WHERE guid = {remote_npc}', west)
     bid(seller, npc, identifier, 100)
-    result(seller, identifier, 2, 10)
+    result(seller, 0, 2, 10)
     assert money(east, owner) == 9950
     bid(bidder, remote_npc, identifier, 99)
-    result(bidder, identifier, 2, 7)
+    result(bidder, 0, 2, 7)
     bid(bidder, remote_npc, identifier, 100)
     result(bidder, identifier, 2, extra=struct.pack('<I', 5))
     assert money(west, buyer) == 9900
@@ -157,13 +157,20 @@ def check(host, worlds, character, received):
     result(rival, identifier, 2, extra=struct.pack('<I', 5))
     received(bidder, 0x25e)
     host.wait_until(lambda: host.rows(f'SELECT money FROM game_mail WHERE recipient_guid = {buyer}', west) == [[100]], 'displaced bid did not refund remotely')
+    bid(bidder, remote_npc, identifier, 99)
+    result(bidder, 0, 2, 7)
+    bid(bidder, remote_npc, identifier, 106)
+    result(bidder, identifier, 2, 7)
+    bid(rival, npc, identifier, 210)
+    result(rival, identifier, 2, extra=struct.pack('<I', 10))
+    assert money(east, competitor) == 9790
     bid(bidder, remote_npc, identifier, 700)
     result(bidder, identifier, 2, extra=struct.pack('<I', 25))
     assert money(west, buyer) == 9400
     assert not host.rows(f'SELECT id FROM game_auction WHERE id = {identifier}')
     host.wait_until(lambda: host.rows(f'SELECT money FROM game_mail WHERE recipient_guid = {owner}', east) == [[525]], 'seller proceeds did not arrive')
     host.wait_until(lambda: host.rows(f'SELECT item_entry,item_durability,item_enchant_id,random_property_id FROM game_mail WHERE recipient_guid = {buyer} AND item_entry != 0', west) == [[ITEM, 17, 7745, 1900]], 'won item changed in delivery')
-    host.wait_until(lambda: host.rows(f'SELECT money FROM game_mail WHERE recipient_guid = {competitor}', east) == [[105]], 'displaced buyout bid was lost')
+    host.wait_until(lambda: host.rows(f'SELECT money FROM game_mail WHERE recipient_guid = {competitor}', east) == [[210]], 'displaced buyout bid was lost')
     bid(bidder, remote_npc, identifier, 700)
     result(bidder, 0, 2, 4)
     assert money(west, buyer) == 9400

@@ -259,7 +259,10 @@ fn listing_deposit_uses_the_imported_rate_and_supported_duration_ladder() {
     assert_eq!(listing_deposit(100, 2, 480, 5), Some(40));
     assert_eq!(listing_deposit(100, 2, 1_440, 5), Some(120));
     assert_eq!(listing_deposit(100, 2, 120, 25), Some(50));
-    assert_eq!(listing_deposit(1, 1, 120, 5), Some(1));
+    assert_eq!(listing_deposit(13, 1, 120, 5), Some(0));
+    assert_eq!(listing_deposit(13, 2, 120, 5), Some(1));
+    assert_eq!(listing_deposit(13, 1, 480, 5), Some(2));
+    assert_eq!(listing_deposit(100, 1, 120, 0), Some(0));
     assert_eq!(
         listing_deposit(100, 1, 60, 5),
         None,
@@ -329,6 +332,7 @@ fn accepted_active(
 ) -> BidDecision {
     BidDecision::Accepted(BidAcceptance {
         price,
+        debit: price,
         effect: AuctionBidEffect::RemainActive { revision },
         displaced_bidder_guid,
         displaced_bid,
@@ -338,6 +342,7 @@ fn accepted_active(
 fn accepted_buyout(price: u32, displaced_bidder_guid: u64, displaced_bid: u32) -> BidDecision {
     BidDecision::Accepted(BidAcceptance {
         price,
+        debit: price,
         effect: AuctionBidEffect::SettleBuyout,
         displaced_bidder_guid,
         displaced_bid,
@@ -856,17 +861,19 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
         ),
         accepted_active(204, 4, 9, 199)
     );
-    assert_eq!(
-        decide_bid(
-            Some(active),
-            BidRequest {
-                offer: 99,
-                ..request
-            },
-            1_000
-        ),
-        BidDecision::BidIncrement
-    );
+    for listing in [active, bid] {
+        assert_eq!(
+            decide_bid(
+                Some(listing),
+                BidRequest {
+                    offer: 99,
+                    ..request
+                },
+                1_000
+            ),
+            BidDecision::BelowStart
+        );
+    }
     assert_eq!(
         decide_bid(
             Some(BidAuction {
@@ -922,8 +929,37 @@ fn bid_decision_enforces_the_vanilla_price_ladder_and_revision() {
             request,
             1_000,
         ),
-        BidDecision::Database
+        BidDecision::HigherBid {
+            current_bid: u32::MAX,
+            ..
+        }
     ));
+}
+
+#[test]
+fn the_leader_pays_only_the_increase_without_displacing_their_own_bid() {
+    let auction = BidAuction {
+        highest_bidder_guid: 8,
+        highest_bid: 199,
+        buyout: 500,
+        ..active_bid_auction()
+    };
+    for (offer, price, effect) in [
+        (204, 204, AuctionBidEffect::RemainActive { revision: 4 }),
+        (900, 500, AuctionBidEffect::SettleBuyout),
+    ] {
+        let request = bid_request(BidOperation::Bid, 900, 8, 41, 1, offer);
+        assert_eq!(
+            decide_bid(Some(auction), request, 1_000),
+            BidDecision::Accepted(BidAcceptance {
+                price,
+                debit: price - 199,
+                effect,
+                displaced_bidder_guid: 0,
+                displaced_bid: 0,
+            })
+        );
+    }
 }
 
 #[test]

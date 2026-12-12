@@ -123,7 +123,23 @@ pub(super) fn receive(
             ))
         }
         C::CMSG_AUCTION_SELL_ITEM(request) => {
-            if forwards(ctx, guid)? {
+            let forward = forwards(ctx, guid)?;
+            if request.starting_bid == 0 || request.auction_duration_in_minutes == 0 {
+                return Ok(());
+            }
+            if request.starting_bid > 2_000_000_000 || request.buyout > 2_000_000_000 {
+                return Err(Rollback::reply(
+                    command(
+                        0,
+                        Action::Started {
+                            result2: ResultTwo::ErrNotEnoughMoney,
+                        },
+                    ),
+                    "auction price exceeds client limit",
+                )
+                .into());
+            }
+            if forward {
                 return realm(ctx, connection, guid, C::CMSG_AUCTION_SELL_ITEM(request));
             }
             let auction_id = auctions::native::list(
@@ -156,7 +172,15 @@ pub(super) fn receive(
             )
         }
         C::CMSG_AUCTION_PLACE_BID(request) => {
-            if forwards(ctx, guid)? {
+            let forward = forwards(ctx, guid)?;
+            if request.auction_id == 0 || request.price.as_int() == 0 {
+                return Err(Rollback::reply(
+                    bid_refusal(0, &AuctionRefusal::ItemNotFound.into()),
+                    "invalid bid",
+                )
+                .into());
+            }
+            if forward {
                 return realm(ctx, connection, guid, C::CMSG_AUCTION_PLACE_BID(request));
             }
             let price = auctions::native::bid(
@@ -167,6 +191,9 @@ pub(super) fn receive(
                 request.price.as_int(),
             )
             .map_err(|refusal| {
+                if let BidRefusal::Auction(AuctionRefusal::NotEnoughMoney) = refusal {
+                    return Rollback::silent("auction bid exceeds balance");
+                }
                 Rollback::reply(
                     bid_refusal(request.auction_id, &refusal),
                     format!("auction bid: {refusal:?}"),
@@ -446,9 +473,9 @@ pub(crate) fn notice(ctx: &ReducerContext, row: &AuctionNotice) {
 pub(super) fn bid_refusal(id: u32, refusal: &BidRefusal) -> ServerOpcodeMessage {
     let (id, result) = match *refusal {
         BidRefusal::Auction(AuctionRefusal::ItemNotFound) => (0, BidResult::ErrItemNotFound),
-        BidRefusal::Auction(AuctionRefusal::NotEnoughMoney) => (id, BidResult::ErrNotEnoughMoney),
         BidRefusal::Auction(_) => (id, BidResult::ErrDatabase),
-        BidRefusal::Own => (id, BidResult::ErrBidOwn),
+        BidRefusal::Own => (0, BidResult::ErrBidOwn),
+        BidRefusal::BelowStart => (0, BidResult::ErrBidIncrement),
         BidRefusal::Increment => (id, BidResult::ErrBidIncrement),
         BidRefusal::HigherBid {
             bidder_guid,
