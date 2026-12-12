@@ -1,7 +1,7 @@
 schema_version = 1
 id = "quest_sharing"
 system = "quests"
-scope = "A Character can share a shareable quest with party members, who can accept only the quest shared with them, and the sharer hears each member's result and answer. Accepting a party-accept quest asks each Group member on the same map to confirm it."
+scope = "A Character can share a shareable quest with party members, who can accept only the quest shared with them, and the sharer hears each member's result and answer. A direct accept inherits the whole seconds left on the sharer’s timer. Accepting a party-accept quest asks each Group member on the same map to confirm it."
 requests = ["0x019D", "0x019B", "0x0276"]
 replies = ["0x019C", "0x0276", "0x0112", "0x017E", "0x018F", "0x0192", "0x0195"]
 dependencies = []
@@ -12,6 +12,8 @@ tests = [
     { path = "crates/lyracore-shared/src/quest.rs", function = "share_result_priority_order", rung = "unit" },
     { path = "crates/lyracore-shared/src/quest.rs", function = "only_the_sharable_flag_makes_a_quest_shareable", rung = "unit" },
     { path = "module/src/quest/share.rs", function = "a_quest_share_admits_only_its_sharer_and_quest", rung = "unit" },
+    { path = "module/src/quest/share.rs", function = "a_shared_timer_with_less_than_a_second_left_is_due_now", rung = "unit" },
+    { path = "module/tests/quest_share.rs", function = "a_direct_share_inherits_whole_seconds_left_at_acceptance", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_party_member_takes_only_the_quest_shared_with_them", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_refused_accept_ends_the_share", rung = "durable_module" },
     { path = "module/tests/quest_share.rs", function = "a_quest_without_the_shareable_flag_cannot_be_pushed", rung = "durable_module" },
@@ -91,12 +93,6 @@ description = "When a party forms, members in view do not get each other's healt
 path = "module/src/group.rs"
 symbol = "JoinPlan::apply"
 evidence = "quest_sharing step join: field_22, field_28, field_35 and field_190 on both members and the SMSG_GROUP_LIST order; vmangos d9173eca src/game/Group/Group.cpp AddMember, Player::ForceValuesUpdateAtIndex."
-
-[[known_gaps]]
-description = "Accepting a timed quest shared directly by a party member starts a fresh full timer. vmangos gives the recipient only the whole seconds left on the sharer’s timer."
-path = "module/src/quest.rs"
-symbol = "accept_offered_quest"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12851-12861 Player::AddQuest reads the player giver’s timer. quest.rs:1361,1391-1396 uses the template limit for every giver."
 
 [[known_gaps]]
 description = "A Character in taxi flight cannot push a shareable quest to a nearby eligible party member. vmangos sends the offer when the party member meets its distance and quest checks."
