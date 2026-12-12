@@ -1408,11 +1408,9 @@ pub(crate) fn arm_interval_schedules(ctx: &ReducerContext) -> u64 {
         scheduled_id: 0,
         scheduled_at: every(100_000),
     });
-    armed += arm(ctx.db.game_pet_care_schedule(), Ensure, || {
-        PetCareSchedule {
-            scheduled_id: 0,
-            scheduled_at: every(crate::creatures::CARE_INTERVAL_MICROS),
-        }
+    armed += arm(ctx.db.game_pet_care_schedule(), Rearm, || PetCareSchedule {
+        scheduled_id: 0,
+        scheduled_at: every(crate::creatures::CARE_INTERVAL_MICROS),
     });
     armed += arm(ctx.db.game_aura_schedule(), Ensure, || AuraSchedule {
         scheduled_id: 0,

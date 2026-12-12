@@ -9,7 +9,10 @@ use crate::{
 
 pub const HAPPINESS_BAND: u32 = 333_000;
 pub use lyracore_shared::constants::MAX_HUNTER_PET_HAPPINESS as MAX_HAPPINESS;
-pub const CARE_INTERVAL_MICROS: i64 = 7_500_000;
+// Poll at the common divisor so both periods land on a scheduler boundary.
+pub const CARE_INTERVAL_MICROS: i64 = 1_500_000;
+const HAPPINESS_INTERVAL: i64 = 7_500_000;
+const LOYALTY_INTERVAL: i64 = 12_000_000;
 
 #[table(accessor = game_pet_care_schedule, scheduled(tick_pet_care))]
 pub struct PetCareSchedule {
@@ -80,11 +83,11 @@ fn hunter_pet_happiness(ctx: &ReducerContext, attacker_guid: u64) -> Option<u32>
 }
 
 // Pet::RegenerateAll restarts the timer even when the update arrived several ticks late.
-fn take_care_tick(last: &mut Timestamp, now: Timestamp) -> bool {
+fn take_care_tick(last: &mut Timestamp, now: Timestamp, interval: i64) -> bool {
     let elapsed = now
         .to_micros_since_unix_epoch()
         .saturating_sub(last.to_micros_since_unix_epoch());
-    if elapsed < CARE_INTERVAL_MICROS {
+    if elapsed < interval {
         return false;
     }
     *last = now;
@@ -101,37 +104,27 @@ fn happiness_after_interval(happiness: u32, loyalty_level: u8, in_combat: bool) 
     happiness.saturating_sub(loss)
 }
 
-fn update_care(ctx: &ReducerContext, mut pet: HunterPet) {
-    if !take_care_tick(&mut pet.care_updated_at, crate::time::now(ctx)) {
+fn update_care(ctx: &ReducerContext, mut pet: HunterPet, guid: u64, now: Timestamp) {
+    let happiness = take_care_tick(&mut pet.care_updated_at, now, HAPPINESS_INTERVAL);
+    let loyalty = take_care_tick(&mut pet.loyalty_updated_at, now, LOYALTY_INTERVAL);
+    if !happiness && !loyalty {
         return;
     }
-    let Some(live) = super::pet_of(ctx, pet.owner_guid).filter(|live| {
-        ctx.db
-            .game_live_pet_kind()
-            .pet_guid()
-            .find(live.guid)
-            .is_some_and(|kind| kind.hunter_pet_id == pet.pet_id)
-    }) else {
+    let Some(live) =
+        super::pet_of(ctx, pet.owner_guid).filter(|unit| unit.guid == guid && !unit.dead)
+    else {
         return;
     };
-    let in_combat = live.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0;
-    pet.happiness = happiness_after_interval(pet.happiness, pet.loyalty_level, in_combat);
-    ctx.db.game_hunter_pet().pet_id().update(pet.clone());
-
-    let state = match happiness_state(pet.happiness) {
-        HappinessState::Happy => super::PetHappinessState::Happy,
-        HappinessState::Content => super::PetHappinessState::Content,
-        HappinessState::Unhappy => super::PetHappinessState::Unhappy,
-    };
-    if super::update_pet_loyalty_from_care(ctx, pet.pet_id, state) {
-        pet = ctx
-            .db
-            .game_hunter_pet()
-            .pet_id()
-            .find(pet.pet_id)
-            .expect("care pet remains present during its transaction");
+    // Pet::RegenerateAll applies happiness loss first when both timers expire.
+    if happiness {
+        let in_combat = live.unit_flags & lyracore_shared::constants::unit_flags::IN_COMBAT != 0;
+        pet.happiness = happiness_after_interval(pet.happiness, pet.loyalty_level, in_combat);
     }
-    super::publish_hunter_pet_protocol(ctx, &pet, live.guid);
+    if loyalty {
+        super::pet_progression::update_pet_loyalty_from_care(&mut pet);
+    }
+    let pet = ctx.db.game_hunter_pet().pet_id().update(pet);
+    super::publish_hunter_pet_protocol(ctx, &pet, guid);
 }
 
 #[reducer]
@@ -139,8 +132,12 @@ pub fn tick_pet_care(ctx: &ReducerContext, _schedule: PetCareSchedule) {
     if !crate::time::scheduler_authorized(ctx) {
         return;
     }
-    for pet in ctx.db.game_hunter_pet().iter().collect::<Vec<_>>() {
-        update_care(ctx, pet);
+    let now = crate::time::now(ctx);
+    let pets = ctx.db.game_hunter_pet();
+    for live in ctx.db.game_live_pet_kind().iter() {
+        if let Some(pet) = pets.pet_id().find(live.hunter_pet_id) {
+            update_care(ctx, pet, live.pet_guid, now);
+        }
     }
 }
 
@@ -511,13 +508,57 @@ mod tests {
     fn late_care_takes_one_tick_and_restarts_the_full_interval() {
         let at = Timestamp::from_micros_since_unix_epoch;
         let mut last = at(1_000_000);
-        assert!(!take_care_tick(&mut last, at(0)));
-        assert!(!take_care_tick(&mut last, at(8_499_999)));
-        assert!(take_care_tick(&mut last, at(8_500_000)));
-        assert!(take_care_tick(&mut last, at(69_000_000)));
-        assert!(!take_care_tick(&mut last, at(69_000_000)));
-        assert!(!take_care_tick(&mut last, at(76_499_999)));
-        assert!(take_care_tick(&mut last, at(76_500_000)));
+        assert!(!take_care_tick(&mut last, at(0), HAPPINESS_INTERVAL));
+        assert!(!take_care_tick(
+            &mut last,
+            at(8_499_999),
+            HAPPINESS_INTERVAL
+        ));
+        assert!(take_care_tick(&mut last, at(8_500_000), HAPPINESS_INTERVAL));
+        assert!(take_care_tick(
+            &mut last,
+            at(69_000_000),
+            HAPPINESS_INTERVAL
+        ));
+        assert!(!take_care_tick(
+            &mut last,
+            at(69_000_000),
+            HAPPINESS_INTERVAL
+        ));
+        assert!(!take_care_tick(
+            &mut last,
+            at(76_499_999),
+            HAPPINESS_INTERVAL
+        ));
+        assert!(take_care_tick(
+            &mut last,
+            at(76_500_000),
+            HAPPINESS_INTERVAL
+        ));
+    }
+
+    #[test]
+    fn loyalty_and_happiness_restart_independently() {
+        let at = Timestamp::from_micros_since_unix_epoch;
+        let mut happiness = at(0);
+        let mut loyalty = at(0);
+        for (time, expected) in [
+            (7_500_000, (true, false)),
+            (11_999_999, (false, false)),
+            (12_000_000, (false, true)),
+            (15_000_000, (true, false)),
+            (60_000_000, (true, true)),
+            (67_500_000, (true, false)),
+            (72_000_000, (false, true)),
+        ] {
+            assert_eq!(
+                (
+                    take_care_tick(&mut happiness, at(time), HAPPINESS_INTERVAL),
+                    take_care_tick(&mut loyalty, at(time), LOYALTY_INTERVAL)
+                ),
+                expected
+            );
+        }
     }
 
     #[test]
