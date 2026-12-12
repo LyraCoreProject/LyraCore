@@ -222,15 +222,7 @@ fn entity_projection(
             &stats,
             &damage_bonuses,
             &power_costs,
-            (&defence, ammo),
-            field_bytes.as_ref().map(|bytes| {
-                (
-                    bytes.logging_out,
-                    bytes.combo_points,
-                    bytes.action_bars,
-                    bytes.highest_honor_rank,
-                )
-            }),
+            (&defence, ammo, field_bytes),
             stats.as_ref().map(|stats| stats.crit_pct.to_bits()),
             resistances.as_ref().map(|values| {
                 (
@@ -328,7 +320,10 @@ pub fn debug_native_project(
             .find(connection_id)
             .map(|connection| connection.state)
         {
-            Some(native::NativeWorldState::CharacterSelection { .. }) => Ok(()),
+            Some(native::NativeWorldState::CharacterSelection { .. }) => {
+                close(ctx, connection_id);
+                Ok(())
+            }
             _ => Err("conformance Character is not in world".into()),
         };
     };

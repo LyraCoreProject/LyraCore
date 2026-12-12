@@ -125,11 +125,8 @@ pub fn build_logout_values(
     build_values_update_raw(guid, &mask)
 }
 
-/// PLAYER_FIELD_BYTES in the Character's own CREATE.
-pub fn set_create_player_field_bytes(
-    create: &mut super::entity::ObjectCreate,
-    bytes: PlayerFieldBytes,
-) {
+/// Only the Character's own CREATE may include PLAYER_FIELD_BYTES.
+pub fn set_create_player_field_bytes(create: &mut ObjectCreate, bytes: PlayerFieldBytes) {
     set_player_field_bytes(create.fields_mut(), bytes);
 }
 
@@ -150,6 +147,7 @@ pub fn build_player_field_bytes_values(guid: u64, bytes: PlayerFieldBytes) -> (u
     build_logout_values(guid, None, Some(bytes))
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct PlayerFieldBytes {
     pub logging_out: bool,
     pub combo_points: u8,
