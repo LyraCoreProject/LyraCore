@@ -547,3 +547,15 @@ rung = "unit"
 path = "importer/src/spell.rs"
 function = "a_learn_effect_teaches_its_target_and_a_grimoire_effect_is_aimed_at_the_caster_pet"
 rung = "unit"
+
+[[known_gaps]]
+description = "A mounted owner’s CMSG_PET_CAST_SPELL is dropped for a disabled pet. vmangos still checks the direct cast and can report a casting failure."
+path = "module/src/native/pet.rs"
+symbol = "cast_spell"
+evidence = "vmangos d9173eca src/game/Handlers/PetHandler.cpp WorldSession::HandlePetCastSpellOpcode calls Spell::CheckPetCast without the IsEnabled check used for action buttons. cast_spell returns early on disabled_by_mount."
+
+[[known_gaps]]
+description = "Teaching a new pet spell refreshes the pet bar once. vmangos sends SMSG_PET_SPELLS twice when a live pet learns a new spell through the Learn Pet Spell effect."
+path = "module/src/creatures/pet_training.rs"
+symbol = "teach"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectLearnPetSpell and src/game/Objects/Pet.cpp Pet::LearnSpell each call Player::PetSpellInitialize. pet_spell::learn_spell calls bar_changed once and teach then calls sheet_changed."

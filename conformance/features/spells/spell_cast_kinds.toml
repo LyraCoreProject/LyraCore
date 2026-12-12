@@ -1489,3 +1489,105 @@ description = "A harmful ability with damage class zero has no PROC_FLAG_TAKE_HA
 path = "module/src/spell/proc.rs"
 symbol = "hit_bits"
 evidence = "vmangos d9173eca Spell.cpp Spell::prepareDataForTriggerSystem gives the victim this bit in the harmful non-magic, non-periodic ability branch. The build-5875 masks for Lightning Shield carry it."
+
+[[known_gaps]]
+description = "A one-effect dispel clears every eligible Aura. vmangos limits attempts to the effect value or one for zero, choosing randomly unless a charm has priority."
+path = "module/src/spell/effects.rs"
+symbol = "dispel_target"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2512. The Module collects every match without receiving the effect value."
+
+[[known_gaps]]
+description = "Dispelling one stack removes the entire stacked Aura. vmangos subtracts only successful attempts from that caster’s stack."
+path = "module/src/spell/effects.rs"
+symbol = "dispel_target"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2586 and Objects/Unit.cpp:3636 RemoveAuraHolderDueToSpellByDispel. The Module sheds all matching rows."
+
+[[known_gaps]]
+description = "An Aura caster’s dispel resistance modifier cannot save the Aura. vmangos rolls SPELLMOD_RESIST_DISPEL_CHANCE for each attempt."
+path = "module/src/spell/effects.rs"
+symbol = "dispel_target"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2543. The Module goes from category and polarity checks directly to shed_auras."
+
+[[known_gaps]]
+description = "A dispel sends neither SMSG_SPELLDISPELLOG for successes nor SMSG_DISPEL_FAILED for resisted attempts. The Module logs only a local count."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_dispel"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDispel at 2575–2604 sends each nonempty result list to nearby clients."
+
+[[known_gaps]]
+description = "Adding a stack to a periodic Aura postpones the next tick by starting a fresh period. vmangos refreshes the duration while keeping the periodic timer."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "place_aura"
+evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:3153 AddSpellAuraHolder and Spells/SpellAuras.cpp:6965 SetStackAmount, :7382 RefreshHolder. The Module replaces next_tick_micros with now plus period."
+
+[[known_gaps]]
+description = "A second caster increasing a shared stack leaves the original per-stack amount frozen. vmangos recalculates it using the original caster when the stack count changes."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "place_aura"
+evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:6965 SpellAuraHolder::SetStackAmount calls CalculateSpellEffectValue. The Module skips updating amount when the caster differs."
+
+[[known_gaps]]
+description = "Helpful school immunity removes Auras flagged to break on invulnerability even on a charmed Character. vmangos exempts charmed players from this removal."
+path = "module/src/spell/control.rs"
+symbol = "break_auras_on_aura_landed"
+evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:4107 Aura::HandleAuraModSchoolImmunity checks !target->IsCharmed(). The Module checks only polarity and player type."
+
+[[known_gaps]]
+description = "An attacker’s Aura can proc on a swing from the wrong hand for its equipment requirement. vmangos checks the attacking slot, usability, durability and subclass unless the requirement is waived."
+path = "module/src/spell/proc.rs"
+symbol = "fire_holder"
+evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::IsTriggeredAtSpellProcEvent at 434–458. The Module uses attack time for the roll without testing the equipped item."
+
+[[known_gaps]]
+description = "A proc restricted to its caster can fire on another recipient. vmangos requires the holder and caster GUIDs to match for SPELL_ATTR_EX3_ONLY_PROC_ON_CASTER."
+path = "module/src/spell/proc.rs"
+symbol = "fire_holder"
+evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::IsTriggeredAtSpellProcEvent at 469. The Module admits holders by flags and time without that GUID comparison."
+
+[[known_gaps]]
+description = "An older Aura can proc from a later hit of its own spell. vmangos rejects equal spell IDs unless the Aura listens for taken harmful periodic events."
+path = "module/src/spell/proc.rs"
+symbol = "fire_holder"
+evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::IsTriggeredAtSpellProcEvent at 429. proc_holders skips newly applied rows, but decide has no holder spell ID to compare."
+
+[[known_gaps]]
+description = "Mana Drain Trigger (27522) lacks the paired mana gain and drain. vmangos casts 29471 on the living carrier and 27526 on the living victim independently."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1186. The Module dispatches only the configured trigger outside its Judgement overrides."
+
+[[known_gaps]]
+description = "Talisman of Ascendance (28200) lacks its exclusion for area spells and spells whose first effect is a script effect."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1205 rejects both before triggering. The Module passes the raising spell ID without checking those effects."
+
+[[known_gaps]]
+description = "Scarab Brooch’s Persistent Shield (26467) lacks its replacement of the dummy trigger with a shield worth 15 percent of the triggering amount on the recipient."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1214 sets spell 26470 and custom base points. The Module uses the configured trigger without a scaled amount."
+
+[[known_gaps]]
+description = "Rogue Setup can trigger spell 15250 against an attacker other than the Rogue’s current victim. vmangos rejects that proc."
+path = "module/src/spell/proc.rs"
+symbol = "fire_proc"
+evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp Unit::HandleProcTriggerSpellAuraProc at 1586 compares pVictim with GetVictim(). The Module forwards the counterparty without that check."
+
+[[known_gaps]]
+description = "Shield Slam attempts a dispel on every execution of its dispel effect. vmangos first rolls a separate 50 percent chance."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_dispel"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:2461 Spell::EffectDispel checks CF_WARRIOR_SHIELD_SLAM. The Module dispatches by dispel category alone."
+
+[[known_gaps]]
+description = "A Warlock using a Spellstone keeps beneficial magic Auras. vmangos disables the friend and enemy polarity filter for Spellstone so both positive and negative magic can be removed."
+path = "module/src/spell/effects.rs"
+symbol = "dispel_removes"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:2469 Spell::EffectDispel checks CF_WARLOCK_SPELLSTONE. The Module always applies polarity to magic."
+
+[[known_gaps]]
+description = "Proc chance ignores the spell modifier owner's SPELLMOD_CHANCE_OF_SUCCESS. vmangos applies it after selecting the base, custom or procs-per-minute chance."
+path = "module/src/spell/proc.rs"
+symbol = "proc_chance_bp"
+evidence = "vmangos d9173eca src/game/UnitAuraProcHandler.cpp:489 Unit::IsTriggeredAtSpellProcEvent. freeze_profile modifies charges only and decide rolls the unmodified chance."
