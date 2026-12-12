@@ -38,7 +38,7 @@ symbol = "plan"
 evidence = "Compatibility Manifest spellmeta.proc-mask; conformance/vmangos-port-census/spellmeta.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Not yet compared field by field with spell_learning_links; the implementer measures it with tier 1."
-path = "module/src/native/trainer.rs"
-symbol = "receive"
-evidence = "spell_learning_links steps linked_reward, higher_rank, already_known; vmangos d9173eca src/game/Handlers/NPCHandler.cpp:262 HandleTrainerBuySpellOpcode, src/game/Handlers/QuestHandler.cpp:239 HandleQuestgiverChooseRewardOpcode"
+description = "A Character shows its class's three specialization skills from creation, Beast Mastery among a Hunter's, at 1/1 in the first skill slots. vmangos adds such a skill only when the Character learns a spell of its line whose SkillRaceClassInfo flags are exactly always-maximum and mono-value, at the level's maximum in the next free slot. Here Feed Pet (6991) adds Beast Mastery (50) at 60/60 in slot 12, which the Module does not write."
+path = "crates/lyracore-protocol/src/codec/entity.rs"
+symbol = "class_static_skills"
+evidence = "spell_learning_links step linked_reward: expected PLAYER_SKILL_INFO field_754 50 and field_755 3932220 (60/60), none sent; vmangos d9173eca src/game/Objects/Player.cpp:5770 Player::UpdateSpellTrainedSkills. Ruling filed: the fix changes every class's skill layout and existing Characters' skills."

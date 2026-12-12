@@ -104,6 +104,7 @@ fn spell(shard: &Standalone, spell_id: u32, effects: &[(u8, u8, u32)]) {
             ("range_yd", &30),
             ("duration_ms", &60_000),
             ("spell_level", &1),
+            ("visual_id", &1),
         ],
     );
     for (index, &(kind, target, trigger_spell)) in effects.iter().enumerate() {

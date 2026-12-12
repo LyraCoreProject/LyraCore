@@ -1675,6 +1675,45 @@
       "data": []
     },
     {
+      "scenario": "spell_learning_links",
+      "behavior": "spell_learning_links",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "bb57677a588803d99102ab327b769e7fd6c5cdf2e9153a98959d32e330535247",
+      "rule": [
+        {
+          "rule": "missing_packet",
+          "checkpoint": "linked_reward",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_754"
+          ]
+        },
+        {
+          "rule": "missing_packet",
+          "checkpoint": "linked_reward",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_755"
+          ]
+        }
+      ],
+      "data": []
+    },
+    {
       "scenario": "stand_state",
       "behavior": "stand_state",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

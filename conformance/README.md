@@ -645,3 +645,26 @@ item templates, elixir spells 2367 and 3593, and the night elf hunter's start po
 spells, action buttons and level stats. Names are fixture-authored, except Linen Cloth, which the
 Auction House search names. Auctioneers 8670 and 8719 carry fixture health and combat values,
 because no scenario fights them.
+
+## Spell learning data
+
+Tier 1 seeds `spell_learning_links` from `support/spell_learning_world.rs` on top of
+`support/transaction_world.rs`. Values come from the same World Source snapshot and client DBCs as
+batch S1, converted as the importer converts them. The dwarf Hunter gets its start position, level
+and class stats for levels 1 and 12, its `playercreateinfo_spell` rows and its start outfit, in
+CharStartOutfit.dbc order with `playercreateinfo_item` counts; item templates come from
+`support/transaction_world.rs` where it has them. Spell headers and effects for the quest reward
+spell 5300, its display spell 23357, the spells it teaches (5149, 6991, 982), the learn links of
+5149 (1853, 14922), Serpent Sting ranks 1 and 2 and the trainer wrapper 13556 come from a spell
+import Base Snapshot. The trainer offer is the `npc_trainer_template` row of trainer 1231; the
+Serpent Sting ranks carry their `spell_chain`, SkillLineAbility and SkillRaceClassInfo rows.
+
+The seed is smaller than an import, and each omission is inert for the scenario:
+
+- Quest 6086 keeps no prerequisite: the scenario starts with it complete.
+- The two creatures carry their source faction, NPC flags, levels, display and trainer kind;
+  health and combat values are placeholders, and the scenario compares only the Character.
+- The trainer carries only the offer the scenario buys.
+
+Creature, item, quest and spell names and quest text are fixture-authored. These are approved
+tier 1 fixtures, not imported world data or gameplay changes.
