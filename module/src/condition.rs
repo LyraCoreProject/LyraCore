@@ -4,20 +4,20 @@
 use std::collections::BTreeMap;
 
 use lyracore_shared::condition::{
-    self, Condition, ConditionFacts, ConditionKind, ObjectKind, QuestState, Subject, SubjectFacts,
-    Unavailable, GENDER_NONE,
+    self, Condition, ConditionFacts, ConditionKind, Nearby, ObjectKind, QuestState, Subject,
+    SubjectFacts, Unavailable, GENDER_NONE,
 };
 use spacetimedb::ReducerContext;
 
 use crate::creatures::spawn::game_creature_spawn;
 use crate::exploration::game_character_explored;
-use crate::gameobject::GameObject;
+use crate::gameobject::{game_gameobject_template, GameObject};
 use crate::gossip::game_gossip_condition;
 use crate::quest::{game_character_quest, game_quest_template};
 use crate::spell::spellbook::game_player_spell;
 use crate::world::WorldEntity;
 use crate::{game_area, game_item_instance, game_player_skill, game_spell};
-use crate::{game_gameobject, game_world_entity};
+use crate::{game_creature_template, game_gameobject, game_world_entity};
 
 /// vmangos `CONDITION_AD_COMMISSION_AURA`: `SPELL_ATTR_IS_ABILITY` or `SPELL_ATTR_CASTABLE_WHILE_MOUNTED`.
 const COMMISSION_ATTRIBUTES: u32 = 0x10 | 0x0100_0000;
@@ -75,6 +75,7 @@ pub(crate) struct Check<'a> {
     skills: [Option<Vec<(u32, u16)>>; 2],
     pub(crate) quest_search: crate::quest::QuestSearch<'a>,
     availability: BTreeMap<(usize, u32), Result<bool, Unavailable>>,
+    nearby: BTreeMap<(usize, Nearby, u32), Option<bool>>,
     quests: BTreeMap<(usize, u32), QuestState>,
     reputation: BTreeMap<(usize, u32), Option<u8>>,
 }
@@ -99,6 +100,7 @@ impl<'a> Check<'a> {
             skills: [None, None],
             quest_search: Default::default(),
             availability: BTreeMap::new(),
+            nearby: BTreeMap::new(),
             quests: BTreeMap::new(),
             reputation: BTreeMap::new(),
         }
@@ -183,6 +185,109 @@ impl<'a> Check<'a> {
             Body::Object(object) => (object.map_id, [object.x, object.y, object.z]),
             Body::Gone => return None,
         })
+    }
+}
+
+impl Body {
+    /// WorldObject::FindNearest* only needs to find one match for Conditions.cpp.
+    fn nearby(&self, ctx: &ReducerContext, candidate: Nearby, radius: f32) -> Option<bool> {
+        use crate::combat::reach::bounding_radius;
+        // GameObject::GetObjectBoundingRadius always returns DEFAULT_WORLD_OBJECT_SIZE.
+        const OBJECT_RADIUS: f32 = 0.389;
+        let (map, instance, center, size, unit) = match self {
+            Self::Unit(u) => (
+                u.map_id,
+                u.instance_id,
+                crate::world::position(ctx, u).point(),
+                bounding_radius(ctx, u),
+                Some(u.as_ref()),
+            ),
+            Self::Object(o) => (
+                o.map_id,
+                o.instance_id,
+                (o.x, o.y, o.z),
+                OBJECT_RADIUS,
+                None,
+            ),
+            Self::Gone => return None,
+        };
+        let within = |(x, y, z): (f32, f32, f32), other_size: f32| {
+            let (dx, dy, dz) = (center.0 - x, center.1 - y, center.2 - z);
+            let limit = radius + (size + other_size);
+            dx * dx + dy * dy + dz * dz < limit * limit
+        };
+        let near_unit = |other: &WorldEntity| {
+            crate::helpers::in_same_partition(other, map, instance)
+                && within(
+                    crate::world::position(ctx, other).point(),
+                    bounding_radius(ctx, other),
+                )
+        };
+        let entities = ctx.db.game_world_entity();
+        let players = || {
+            entities.by_entry().filter(0u32).filter(|player| {
+                player.is_player()
+                    && unit.is_none_or(|u| u.guid != player.guid)
+                    && near_unit(player)
+            })
+        };
+        match candidate {
+            Nearby::GameObject(entry) => {
+                ctx.db.game_gameobject_template().entry().find(entry)?;
+                // The grid check tests entry and distance even while a placed object awaits respawn.
+                Some(
+                    ctx.db
+                        .game_gameobject()
+                        .by_template_scope()
+                        .filter((entry, map, instance))
+                        .any(|o| within((o.x, o.y, o.z), OBJECT_RADIUS)),
+                )
+            }
+            Nearby::Creature {
+                entry,
+                corpse,
+                exclude_self,
+            } => {
+                ctx.db.game_creature_template().entry().find(entry)?;
+                Some(entities.by_entry().filter(entry).any(|other| {
+                    !other.is_player()
+                        && !crate::creatures::pet_power::is_character_pet(&other)
+                        && (!exclude_self || unit.is_none_or(|u| u.guid != other.guid))
+                        && if corpse {
+                            other.dead
+                        } else {
+                            !other.dead && other.health > 0
+                        }
+                        && near_unit(&other)
+                }))
+            }
+            Nearby::AlivePlayer => Some(players().any(|player| {
+                !player.dead && player.health > 0 && !crate::auth::is_game_master(ctx, player.guid)
+            })),
+            // A GameObject has no stored faction with which to decide either reaction.
+            Nearby::FriendlyPlayer => {
+                let source = unit?;
+                Some(players().any(|player| crate::combat::area_may_help(ctx, source, &player)))
+            }
+            Nearby::HostilePlayer => {
+                let source = unit?;
+                Some(players().any(|player| {
+                    if player.dead
+                        || player.health == 0
+                        || crate::auth::is_game_master(ctx, player.guid)
+                        || !crate::combat::flags_allow_harm(ctx, source, &player)
+                    {
+                        return false;
+                    }
+                    if source.is_player() || source.has_character_owner() {
+                        crate::combat::is_hostile_target(ctx, source, &player)
+                    } else {
+                        crate::reputation::npc_is_hostile(ctx, source, &player)
+                            && !crate::combat::area_may_help(ctx, &player, source)
+                    }
+                }))
+            }
+        }
     }
 }
 
@@ -294,6 +399,17 @@ impl ConditionFacts for Check<'_> {
 
     fn position(&mut self, who: Subject) -> Option<[f32; 3]> {
         self.place(who).map(|(_, at)| at)
+    }
+
+    fn nearby(&mut self, who: Subject, candidate: Nearby, radius: u32) -> Option<bool> {
+        let key = (slot(who), candidate, radius);
+        if let Some(result) = self.nearby.get(&key) {
+            return *result;
+        }
+        let ctx = self.ctx;
+        let result = self.body(who)?.nearby(ctx, candidate, radius as f32);
+        self.nearby.insert(key, result);
+        result
     }
 
     fn zone_and_area(&mut self, who: Subject) -> Option<(u32, u32)> {

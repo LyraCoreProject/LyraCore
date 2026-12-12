@@ -481,3 +481,81 @@ fn a_chest_shows_each_opener_only_the_rows_its_team_condition_allows() {
     open(CHARACTER);
     take(CHARACTER, FIXTURE_JERKY).expect("a later Alliance opener takes the jerky");
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_quest_requires_a_nearby_creature_object_and_other_living_player() {
+    const ALL: u32 = 931_070;
+    const GIVER: u32 = 931_071;
+    const OBJECT: u32 = 931_072;
+    const PLAYER: u32 = 931_073;
+    const ENTRY: u32 = 931_074;
+    let shard = realm("condition-nearby");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
+    ));
+    let giver = spawn_beside(&shard, SCENARIO_QUESTGIVER_ENTRY);
+    insert_condition(&shard, ALL, ConditionKind::All, [GIVER, OBJECT]);
+    shard.assert_sql(&format!(
+        "UPDATE game_gossip_condition SET value_3 = {PLAYER} WHERE condition_id = {ALL}"
+    ));
+    insert_condition(
+        &shard,
+        GIVER,
+        ConditionKind::NearbyCreature,
+        [SCENARIO_QUESTGIVER_ENTRY, 5],
+    );
+    insert_condition(&shard, OBJECT, ConditionKind::NearbyGameObject, [ENTRY, 5]);
+    insert_condition(&shard, PLAYER, ConditionKind::NearbyPlayer, [0, 5]);
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET condition_id = {ALL} WHERE entry = {SCENARIO_QUEST}"
+    ));
+    shard.assert_call(
+        "debug_spawn_gameobject",
+        &[
+            &ENTRY.to_string(),
+            "3",
+            "0",
+            "0",
+            "0",
+            "100",
+            "100",
+            "110",
+            "0",
+            "0",
+            "0",
+            "0",
+        ],
+    );
+    let accept = || {
+        outcome(
+            &shard,
+            "debug_accept_quest",
+            &[
+                &CHARACTER.to_string(),
+                &giver.to_string(),
+                &SCENARIO_QUEST.to_string(),
+            ],
+        )
+    };
+    let other = provision_second(&shard, 1);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {other}"
+    ));
+    accept().expect_err("the object is too high");
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET z = 105 WHERE template_entry = {ENTRY}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET instance_id = 1 WHERE guid = {other}"
+    ));
+    accept().expect_err("the Character cannot count itself or a player in another instance");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET instance_id = 0, dead = true WHERE guid = {other}"
+    ));
+    accept().expect_err("the only other player is dead");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET dead = false WHERE guid = {other}"
+    ));
+    accept().expect("all three searches now match");
+}
