@@ -10,6 +10,7 @@ scenarios = ["bank_slot_purchase", "bank_slot_purchase__observer", "bank_slot_pu
 deliberate_deviations = []
 prerequisites = ["A friendly banker template 5099 with the banker NPC flag, within interaction range"]
 tests = [
+    { path = "module/tests/bag_families.rs", function = "fifth_and_sixth_bank_bag_slots_require_and_deduct_the_full_price", rung = "durable_module" },
     { path = "crates/lyracore-protocol/src/codec/values/tests.rs", function = "bank_purchase_values_combine_coinage_and_bank_slots_without_object_type", rung = "codec" },
 ]
 
@@ -50,12 +51,6 @@ description = "Buying a bank slot with the Character’s own GUID fails even for
 path = "module/src/items/economy.rs"
 symbol = "apply_buy_bank_slot"
 evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/ItemHandler.cpp:847-880 WorldSession::CheckBanker and WorldSession::HandleBuyBankSlotOpcode. The Module rejects a player as the banker in module/src/npc_interaction.rs:252."
-
-[[known_gaps]]
-description = "The fifth and sixth bank bag slots each cost 25 gold. vmangos charges 50 and 100 gold respectively, so a Character with only 25 gold can buy either slot in the Module when vmangos would refuse the purchase."
-path = "module/src/items/economy.rs"
-symbol = "apply_buy_bank_slot"
-evidence = "Static comparison at c16fa4b8f, BANK_SLOT_PRICES at line 18 and purchase at 54-74. vmangos d9173eca src/game/Database/DBCStores.cpp:199 and Handlers/ItemHandler.cpp:872-909 look up the next slot and deduct its price. BankBagSlotPrices.dbc rows 5 and 6 contain 500000 and 1000000 copper."
 
 [[known_gaps]]
 description = "After six bank bag slots the Module always returns the too-many-slots refusal. On a request for a seventh, vmangos finds a price of 999999999 copper and returns insufficient funds if the Character has less."
