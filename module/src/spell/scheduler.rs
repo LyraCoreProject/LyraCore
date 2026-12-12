@@ -1045,6 +1045,9 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
     if super::school_immunity::isolated(ctx, unit.guid) {
         return;
     }
+    if super::shaman::missing_trigger(ctx, aura.spell_id, trigger_spell, unit.guid) {
+        return;
+    }
     if aura.spell_id == FROST_TRAP_AURA {
         super::proc::run_trap_activation_proc_pass(ctx, aura.caster_guid, unit.guid, aura.spell_id);
     }
@@ -1060,6 +1063,9 @@ fn fire_self_trigger(ctx: &ReducerContext, aura: &Aura) {
         return;
     }
     let level = unit.level.min(u32::from(u8::MAX)) as u8;
+    if super::shaman::mana_tide(ctx, aura, &unit, level) {
+        return;
+    }
     if let Err(e) = cast_periodic_trigger(
         ctx,
         aura.spell_id,

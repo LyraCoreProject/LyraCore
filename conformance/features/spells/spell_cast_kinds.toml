@@ -81,6 +81,41 @@ path = "module/src/spell/cast/resolve.rs"
 function = "a_proc_or_other_triggered_cast_still_sends_its_launch"
 rung = "unit"
 
+[[tests]]
+path = "module/src/spell/shaman.rs"
+function = "weapon_procs_scale_before_rounding"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/shaman.rs"
+function = "earthshatterer_accepts_any_lightning_shield_rank_only_in_the_shaman_family"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "shaman_periodic_triggers_stay_on_the_aura_holder"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/shaman.rs"
+function = "ghost_wolf_displaces_water_walking_effect_zero_only"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/shaman.rs"
+function = "totemic_power_uses_the_healed_units_class"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/shaman.rs"
+function = "lightning_shield_uses_the_nonsequential_rank_triggers"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "shaman_dummy_procs_participate_without_charges_and_cool_down_only_on_success"
+rung = "unit"
+
 [[known_gaps]]
 description = "spells.custom-flags: SEND_CHANNEL_VISUAL is held on 17 spells."
 path = "importer/src/vmangos_spell.rs"
@@ -1999,12 +2034,6 @@ symbol = "resolve_effect_kind"
 evidence = "vmangos d9173eca src/scripts/spells/spell_rogue.cpp:49 RogueVanishScript (spell_rogue_vanish). OnEffectExecute replaces the second trigger with a purge including MOD_STALKED and CastHighestStealthRank. The ordinary trigger 18461 lists only mechanics 7 and 11. This is separate from the Sanctuary effect."
 
 [[known_gaps]]
-description = "Flametongue Weapon and Totem dummy procs do not cast fire damage spell 10444 scaled by the triggering weapon’s delay and the caster’s spell damage."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "vmangos d9173eca src/scripts/spells/spell_shaman.cpp:20 ShamanFlametongueProcDummyScript (spell_shaman_flametongue_proc_dummy). OnEffectExecute computes custom damage from the cast item. The ten proc spells use effect 3, which falls through to E_SCRIPTED without a Flametongue override."
-
-[[known_gaps]]
 description = "Meteor and Shard of the Fallen Star (24340, 26558, 28884, 26789) do not divide effect zero damage among its selected targets."
 path = "module/src/spell/cast/resolve.rs"
 symbol = "run_spell_effects"
@@ -2335,12 +2364,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 871 and Spell::EffectScriptEffect lines 3693. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Dummy Trigger (18350) from the Shaman eight-piece bonus (28820) does not remove 28820 from a player who no longer has a Lightning Shield family aura."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectDummy lines 902. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Lava Bomb (19411, 20474) does not make the hit unit cast 20494 or 20495 respectively on itself."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2575,12 +2598,6 @@ symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4407. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
 
 [[known_gaps]]
-description = "Rockbiter Weapon procs (20865–20868, 20870, 20871) do not add the effect amount times main-hand attack time in seconds to a target’s existing threat toward the caster."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectScriptEffect lines 4548, 4549, 4550, 4551, 4552, 4553. Core c16fa4b8f importer/src/spell_kind.rs instant_effect_to_kind leaves the scripted action unmapped and importer/src/spell.rs:1237 assigns script_id 0. The E_SCRIPTED branch at targeting.rs:2479 requires a bound script."
-
-[[known_gaps]]
 description = "Dimensional Portal (6700) does not hide the creature target or set instance data key 5 to 3. Hakkar Power Down (24693) omits setting key 0 to 0 on the caster’s instance."
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
@@ -2813,12 +2830,6 @@ description = "Draining the target to zero mana with Mark of Kazzak 21056 does n
 path = "module/src/spell/scheduler.rs"
 symbol = "tick_due"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:6189-6206. Core c16fa4b8f importer/src/spell_kind.rs:74 maps periodic mana leech to energize. scheduler.rs:751-790 has neither follow-up."
-
-[[known_gaps]]
-description = "Ghost Wolf 2645 omits removal of Water Walking 546 from the caster on application."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "place_aura"
-evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp:7141-7144. Core c16fa4b8f targeting.rs:1536 onward and form/mod.rs clear_snares do not remove this Aura."
 
 [[known_gaps]]
 description = "Bestial Wrath 19574 lacks four linked target self-casts 24395, 24396, 24397 and 26592 credited to the original caster, and their caster-specific removal."
