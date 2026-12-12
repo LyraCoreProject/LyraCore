@@ -28,3 +28,9 @@ evidence = "transport_movement steps aboard, offset_too_far, still_aboard. vmang
 path = "crates/lyracore-protocol/tests/benilla_movement.rs"
 function = "benilla_transport_movement_survives_decode_and_relay"
 rung = "codec"
+
+[[known_gaps]]
+description = "LyraCore refuses movement aboard a Transport when either horizontal offset exceeds 50 yards. vmangos allows up to 250 yards on each axis if the combined position is valid."
+path = "module/src/transport/mod.rs"
+symbol = "claim"
+evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp:1042 WorldSession::VerifyMovementInfo. At harness 6aca9e3, transport_movement offset_too_far uses 300 yards, which both reject."
