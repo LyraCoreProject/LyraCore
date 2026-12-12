@@ -5309,6 +5309,8 @@ def check_progression(host):
 def check_taxi(host):
     client, peer = native_and_peer(host, at=(0, 0, 0, 0))
     guid, peer_guid = client.guid, peer.guid
+    host.restore('game_faction', 'faction_id = 5090306')
+    host.sql('INSERT INTO game_faction (faction_id,reputation_index,base_standing) VALUES (5090306,61,0)')
     host.call('debug_set_money', [guid, 1000])
     flight_master = spawn(host, guid, 51004, 2)
     host.sql(f'UPDATE game_world_entity SET npc_flags = 9 WHERE guid = {flight_master}')
@@ -5353,7 +5355,9 @@ def check_taxi(host):
     assert (0x96, struct.pack('<BIQI', 6, 0, guid, len(flying_message)) + flying_message + b'\0') in peer.collect()
     client.send(0x95, struct.pack('<II', 0, 7) + b'Speech while flying\0')
     client.send(0x318, struct.pack('<i', 19))
+    client.send(0x125, struct.pack('<IB', 61, 1))
     flight_speech = client.collect()
+    assert host.rows(f'SELECT at_war FROM game_player_reputation WHERE character_guid = {guid} AND faction_id = 5090306') == [[True]]
     assert values(flight_speech, guid)[1261] == 19
     assert not any(opcode == 0x96 for opcode, _ in flight_speech)
     assert not any(opcode == 0x96 for opcode, _ in peer.collect())
