@@ -73,3 +73,9 @@ description = "Quest queries use the same text for every session. vmangos substi
 path = "module/src/native/quest.rs"
 symbol = "quest_detail_view"
 evidence = "vmangos d9173eca src/game/Handlers/QuestHandler.cpp:234 and src/game/Server/Packets/Quest.cpp:584-637 QuestQueryResponse::AppendBodyTo."
+
+[[known_gaps]]
+description = "Accepting another Beached quest requiring the same item does not grant a fresh copy when the player already owns one and has room."
+path = "module/src/quest.rs"
+symbol = "apply_accept_effects"
+evidence = "vmangos d9173eca src/scripts/kalimdor/darkshore/darkshore.cpp:944-968 go_beached_quest. vmangos Player.cpp:12884,12916 runs the callback before source-item top-up. LyraCore daa2fe6e9 request_missing_items only tops up to one for 12289, 12292 or 12242."

@@ -356,3 +356,15 @@ description = "Korrak the Bloodrager lacks the initial disappearance and two-hou
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
 evidence = "vmangos d9173eca npc_korrak_the_bloodrager, src/scripts/battlegrounds/battleground_alterac.cpp:1430-1456."
+
+[[known_gaps]]
+description = "Alterac Valley beacons do not summon a faction flyer after 60 seconds or let a completed channel cancel the summon."
+path = "module/src/battleground/rules.rs"
+symbol = "of"
+evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:3809-3868 (go_av_beacon). AV_BeaconInvocationObjectAI removes the beacon on use or after summoning 13161 or 13178. Event 7218 has no SQL actions and the Module has no Alterac Valley rules."
+
+[[known_gaps]]
+description = "Alterac Valley lacks the landmine trigger that ignores friendlies, damages a hostile player and despawns the mine."
+path = "module/src/battleground/rules.rs"
+symbol = "of"
+evidence = "vmangos d9173eca src/scripts/battlegrounds/battleground_alterac.cpp:3870-3917 (go_av_landmine). go_av_landmineAI::OnUse gates spell 22498 on hostility for 179324 and 179325. importer/src/world_import_battlegrounds.rs excludes landmines from buff traps and the Module has no mine trigger."
