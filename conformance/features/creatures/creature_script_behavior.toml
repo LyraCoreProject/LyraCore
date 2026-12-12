@@ -379,10 +379,10 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 22 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 71 (SCRIPT_COMMAND_RESPAWN_CREATURE) is refused by both the EventAI and delayed script compilers."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 29 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+description = "Both compilers translate command 71 for static creature spawns. The Module removes the old life and arms the ordinary respawn tick. It cannot recreate temporary summons or pets. Teardown cancels source-bound scripts and does not replay the JUST_DIED transition for living creatures."
+path = "module/src/creatures/eventai/mobility.rs"
+symbol = "respawn"
+evidence = "World Source 46417908, patch 10. Of 29 rows, 25 are generic, two start quests and two in creature_ai_scripts 496603 swap sentries 303721 and 303722 into the source slot. Generic 4341 sets both datalong and datalong2, but only datalong allows a living source. See vmangos d9173eca Map::ScriptCommand_RespawnCreature, ScriptInfo::respawnCreature and Creature::Respawn."
 
 [[known_gaps]]
 description = "Script command 72 (SCRIPT_COMMAND_ASSIST_UNIT) is refused by both the EventAI and delayed script compilers."

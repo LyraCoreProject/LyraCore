@@ -302,16 +302,8 @@ fn parties(
         }
         11 => {
             unused(second)?;
-            let entry = source
-                .world
-                .creature_spawns
-                .get(&first)
-                .ok_or_else(|| format!("target:11:spawn:{first}"))?;
             target = Party::Found {
-                subject: format!(
-                    "creature-guid:{}",
-                    crate::world_import::world_guid(u64::from(*entry), u64::from(first))
-                ),
+                subject: format!("creature-guid:{}", source.script_creature_guid(first)?),
                 kind: Kind::Creature,
             };
         }
@@ -648,6 +640,7 @@ impl Compiling<'_> {
                 script.dependencies.extend(callbacks);
                 Ok(instruction)
             }
+            71 => Ok(format!("respawn-creature:{}", u8::from(a != 0))),
             73 => Ok("combat-stop".into()),
             60 => c.start_waypoints(),
             84 => source.set_gossip_menu(a),
@@ -1553,6 +1546,32 @@ mod tests {
         source.world.gameobject_spawns.insert(700);
         source.world.gameobject_templates.insert(180);
         source
+    }
+
+    #[test]
+    fn respawn_uses_the_final_creature_and_only_datalong_controls_even_alive() {
+        let mut source = placed();
+        source.world.creature_spawns.insert(303721, 5184);
+        let sentry = crate::world_import::world_guid(5184, 303721);
+        let compile =
+            |c: &Command| source.compile_command(c, &mut Default::default(), &HashSet::new());
+        assert_eq!(
+            compile(&aimed(71, [0; 4], (11, [303721, 0]), 18)).unwrap(),
+            format!("respawn-creature:{sentry}:0")
+        );
+        assert!(compile(&aimed(71, [0; 4], (11, [303722, 0]), 18)).is_err());
+        assert!(compile(&aimed(71, [0; 4], (11, [303721, 0]), 0)).is_err());
+        let spybot = aimed(71, [1, 1, 0, 0], (11, [900, 0]), SWAP_FINAL);
+        let guid = crate::world_import::world_guid(100, 900);
+        assert_eq!(
+            compiled(&source, &[spybot]).unwrap(),
+            [format!("creature-guid:{guid}>source,respawn-creature:1")]
+        );
+        assert_eq!(
+            compiled(&source, &[step(71, [0; 4])]).unwrap(),
+            ["source>optional-selected,respawn-creature:0"]
+        );
+        assert!(compiled(&source, &[aimed(71, [0; 4], (0, [0, 0]), SWAP_FINAL)]).is_err());
     }
 
     #[test]

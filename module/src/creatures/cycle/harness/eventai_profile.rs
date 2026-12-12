@@ -172,6 +172,45 @@ fn combat_stop_uses_the_original_target_and_leaves_an_idle_source_alone() {
 }
 
 #[test]
+fn hendel_respawns_only_the_named_sentry_and_respects_even_alive() {
+    for (dead, even_alive) in [(true, false), (false, false), (false, true)] {
+        let rule = definition(
+            EventAiSubject::Entry(ENTRY),
+            496603,
+            InstructionSelection::All,
+            vec![CreatureInstruction::RespawnCreature(RespawnInstruction {
+                spawn_guid: ALLY,
+                even_alive,
+            })],
+        );
+        let mut scenario = world()
+            .creature(ALLY, point(1.0))
+            .hurt(ALLY, 1)
+            .hurt(CREATURE, 50)
+            .eventai_native_definition(rule);
+        if dead {
+            scenario.corpses.borrow_mut().insert(ALLY);
+        }
+        let actor = scenario.eventai_unit(CREATURE).unwrap();
+        dispatch(&mut scenario, CREATURE);
+        let sentry = scenario.eventai_unit(ALLY).unwrap();
+        assert!(!sentry.dead);
+        assert_eq!(
+            sentry.health,
+            if dead || even_alive {
+                sentry.max_health
+            } else {
+                1
+            }
+        );
+        assert_eq!(
+            scenario.eventai_unit(CREATURE).unwrap().health,
+            actor.health
+        );
+    }
+}
+
+#[test]
 fn interrupt_casts_filters_each_source_slot_and_continues_even_without_a_match() {
     for (spell, casting, channeling) in [
         (0, false, false),

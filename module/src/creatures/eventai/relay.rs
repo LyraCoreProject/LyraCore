@@ -443,6 +443,7 @@ pub enum RelayInstruction {
     MoveInform(RelayMoveInform),
     CombatStop,
     StartWaypoints(super::model::StartWaypoints),
+    RespawnCreature(bool),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1314,6 +1315,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["set-run", enabled] => Ok(RelayInstruction::SetRun(RelayEnabled {
             enabled: parse_bool(enabled)?,
         })),
+        ["respawn-creature", even_alive] => {
+            Ok(RelayInstruction::RespawnCreature(parse_bool(even_alive)?))
+        }
         ["combat-stop"] => Ok(RelayInstruction::CombatStop),
         ["attack-start"] => Ok(RelayInstruction::AttackStart),
         ["set-stand-state", state] => Ok(RelayInstruction::SetStandState(RelayStandState {
@@ -1905,6 +1909,13 @@ fn apply_leaf(
     participants: RelayParticipants,
     instruction: &RelayInstruction,
 ) -> Result<(), String> {
+    // A named spawn need not have a WorldEntity between decay and respawn.
+    // Command 71 ignores the final target. In 17951 that target has just respawned.
+    if let (RelayInstruction::RespawnCreature(even_alive), RelaySubject::CreatureGuid(guid)) =
+        (instruction, participants.source)
+    {
+        return super::mobility::respawn(ctx, run.map_id, run.instance_id, guid, *even_alive);
+    }
     let pairs = resolve_participants(ctx, run, participants)?;
     for (guid, target_guid) in pairs {
         apply_leaf_for_pair(ctx, run, guid, target_guid, instruction)?;
@@ -2161,6 +2172,9 @@ fn apply_leaf_for_pair(
                 },
             )
             .map(|_| ())
+        }
+        RelayInstruction::RespawnCreature(even_alive) => {
+            super::mobility::respawn(ctx, run.map_id, run.instance_id, guid, *even_alive)
         }
         RelayInstruction::DespawnSource(delay) => {
             super::mobility::force_despawn(ctx, guid, delay.delay_ms)
@@ -3231,6 +3245,16 @@ mod tests {
         assert!(
             parse_instruction("notify-encounter:blackrock-depths-tomb-of-seven:complete").is_err()
         );
+    }
+
+    #[test]
+    fn respawn_uses_the_step_source_and_requires_an_even_alive_flag() {
+        assert_eq!(
+            parse_instruction("respawn-creature:1").unwrap(),
+            RelayInstruction::RespawnCreature(true)
+        );
+        assert!(parse_instruction("respawn-creature:2").is_err());
+        assert!(parse_instruction("respawn-creature").is_err());
     }
 
     #[test]
