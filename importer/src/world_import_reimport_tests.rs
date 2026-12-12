@@ -531,6 +531,7 @@ fn operator_creature_fields(node: &Standalone) -> serde_json::Value {
                 "spawn_spell_id",
                 "traits",
                 "run_speed_rate",
+                "totem_spell_id",
             ]
             .contains(&column.as_str())
         })

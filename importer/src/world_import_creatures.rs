@@ -415,7 +415,6 @@ fn template_findings(row: &Row, entry: u64, restored: u32, findings: &mut Findin
         finding(findings, "creatures.static-behavior", entry);
     }
     if extra & !EXTRA_FLAGS_READ != 0
-        || row.number::<u32>("totem_spell_id")? != 0
         || row.number::<u32>("immunity_flags")? & !IMMUNITY_FLAGS_READ != 0
     {
         finding(findings, "creatures.template-behavior", entry);
@@ -493,7 +492,8 @@ fn with_template_behavior(
             } else {
                 1.14286f32
             },
-        ))
+        )
+        .with("totem_spell_id", row.number::<u32>("totem_spell_id")?))
 }
 
 // A script is what ends an unkillable creature, and the Module runs no ending script.
@@ -512,6 +512,16 @@ fn template_traits(
         .is_empty();
     // CreatureAISelector gives scripts priority over the named AI and guard fallback.
     let ai = row.optional_text("ai_name")?.unwrap_or_default();
+    if !scripted
+        && (ai == "TotemAI"
+            || (ai.is_empty()
+                && row.number::<u8>("type")? == lyracore_shared::spell::taxonomy::TOTEM_TYPE))
+    {
+        traits |= creature_traits::TOTEM_AI
+            | creature_traits::SESSILE
+            | creature_traits::NO_MELEE
+            | creature_traits::IGNORES_SIGHT;
+    }
     if !scripted
         && (matches!(ai, "GuardAI" | "GuardEventAI")
             || (traits & creature_traits::GUARD != 0 && matches!(ai, "" | "EventAI")))
@@ -1862,7 +1872,7 @@ pub(crate) mod tests {
             .fixture_connection()
             .execute(
                 "UPDATE creature_template SET auras = '11966 3616', mount_display_id = 2404, \
-                 damage_school = 2, immunity_flags = 115, spawn_spell_id = 12980, \
+                 damage_school = 2, immunity_flags = 115, spawn_spell_id = 12980, totem_spell_id = 8188, \
                  flags_extra = 20502, static_flags1 = 33554439",
                 [],
             )
@@ -1892,6 +1902,7 @@ pub(crate) mod tests {
             "the area bit stays on the defense row"
         );
         assert_eq!(named("spawn_spell_id"), Value::Int(12_980));
+        assert_eq!(named("totem_spell_id"), Value::Int(8188));
         assert_eq!(named("run_speed_rate"), Value::Float(f64::from(1.14286f32)));
         let traits = creature_traits::NO_KILL_XP
             | creature_traits::IGNORES_SIGHT
@@ -1936,8 +1947,15 @@ pub(crate) mod tests {
 
     #[test]
     fn guard_selection_and_death_alerts_are_independent() {
-        use creature_traits::{GUARD, GUARD_AI};
+        use creature_traits::{GUARD, GUARD_AI, IGNORES_SIGHT, NO_MELEE, SESSILE, TOTEM_AI};
         for (extra, ai, script, expected) in [
+            (
+                0,
+                "TotemAI",
+                "",
+                TOTEM_AI | SESSILE | NO_MELEE | IGNORES_SIGHT,
+            ),
+            (0, "TotemAI", "ward_zumrah", 0),
             (0, "GuardAI", "", GUARD_AI),
             (0, "GuardEventAI", "", GUARD_AI),
             (1024, "", "", GUARD | GUARD_AI),
@@ -2124,11 +2142,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_immunity_or_extra_flag_the_module_does_not_read_stays_a_finding() {
-        for unread in [
-            "immunity_flags = 128",
-            "flags_extra = 8192",
-            "totem_spell_id = 8187",
-        ] {
+        for unread in ["immunity_flags = 128", "flags_extra = 8192"] {
             let source = template_source();
             source
                 .fixture_connection()

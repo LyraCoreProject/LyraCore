@@ -2477,6 +2477,10 @@ mod creature_teardown_architecture_test {
     const CLEARED: &[(&str, &[(&str, &str)])] = &[
         ("game_creature_spline", &[]),
         (
+            "game_active_totem",
+            &[("module/src/creatures/totem.rs", "forget")],
+        ),
+        (
             "game_ground_area",
             &[("module/src/world.rs", "end_spells_before_leaving")],
         ),

@@ -48,6 +48,8 @@ fn fields(shard: &Standalone) -> Value {
                     "immunity_flags",
                     "spawn_spell_id",
                     "traits",
+                    "run_speed_rate",
+                    "totem_spell_id",
                 ]
                 .contains(&key.as_str())
             })

@@ -156,10 +156,10 @@ symbol = "template_findings"
 evidence = "Compatibility Manifest creatures.static-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template.static_flags1 and static_flags2 at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureStaticFlags and CreatureStaticFlags2."
 
 [[known_gaps]]
-description = "Remaining creatures.template-behavior flags_extra gaps by source bit include NO_LEASH_EVADE 2, NO_UNREACHABLE_EVADE 2, NO_MOVEMENT_PAUSE 6, ALWAYS_RUN 9, INVISIBLE 32 (the creature is shown to Characters), GIGANTIC_AOI 8, INFINITE_AOI 2, NO_THREAT_LIST 18, ALWAYS_CRUSH 3, CHASE_GEN_NO_BACKING 145, NO_ASSIST 8, NO_TARGET 19 (read in part), ONLY_VISIBLE_TO_FRIENDLY 2, CAN_ASSIST 58. totem_spell_id (97 templates), the spell a totem of the template casts."
+description = "Remaining creatures.template-behavior flags_extra gaps by source bit include NO_LEASH_EVADE 2, NO_UNREACHABLE_EVADE 2, NO_MOVEMENT_PAUSE 6, ALWAYS_RUN 9, INVISIBLE 32 (the creature is shown to Characters), GIGANTIC_AOI 8, INFINITE_AOI 2, NO_THREAT_LIST 18, ALWAYS_CRUSH 3, CHASE_GEN_NO_BACKING 145, NO_ASSIST 8, NO_TARGET 19 (read in part), ONLY_VISIBLE_TO_FRIENDLY 2, CAN_ASSIST 58."
 path = "importer/src/world_import_creatures.rs"
 symbol = "template_findings"
-evidence = "Compatibility Manifest creatures.template-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template flags_extra and totem_spell_id at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureFlagsExtra, Totem.cpp Totem::Update."
+evidence = "Compatibility Manifest creatures.template-behavior; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature_template flags_extra at each entry's highest patch up to 10, counted per bit by query; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 CreatureDefines.h CreatureFlagsExtra, Totem.cpp Totem::Update."
 
 [[known_gaps]]
 description = "A template the Reference Server makes passive, by extra flag NO_TARGET (19) or static flag IGNORE_COMBAT (16), 35 in all, attacks nothing that comes near but still fights back when something attacks it. The Reference Server's passive creature does neither."
@@ -1038,7 +1038,7 @@ symbol = "plan"
 evidence = "Bucket 1, generic_scripts the importer refuses: generic_scripts 5897 command 48, refused command:48:parameters. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 6066 Earthgrab Totem: missing casts, despawn or emote, movement or combat controls; vmangos C++ AI `TotemAI`. Bucket 2: C++ ai_name. Outside current starter and Deadmines checks."
+description = "Creature 6066 Earthgrab Totem now activates spell 8378 and pulses 8377. Its despawn and emote behavior remains unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ ai_name: src/game/AI/TotemAI.cpp `TotemAI`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."

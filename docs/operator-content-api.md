@@ -426,8 +426,8 @@ complete JSON payloads. Use a faction template, items and spells present in the 
 `CreatureFields` contains every `game_creature_template` column except `entry`,
 `mechanic_immune_mask`, `call_for_help_range`, `school_immune_mask`, `mana`, `max_level_mana`,
 `unit_class`, `civilian`, `racial_leader`, `mount_display_id`, `aura_1` to `aura_4`,
-`damage_school`, `immunity_flags`, `spawn_spell_id` and `traits`. A created template has no
-mechanic or school immunity, a call for help range of 5 yards, no mana and unit class 0, is neither
+`damage_school`, `immunity_flags`, `spawn_spell_id`, `traits`, `run_speed_rate` and `totem_spell_id`.
+A created template has no mechanic or school immunity, a call for help range of 5 yards, no mana and unit class 0, is neither
 a civilian nor a racial leader, deals physical melee damage, and has no mount, Auras, spawn spell,
 immunity flags or traits, and an update keeps the template's own. A template copied from an
 imported boss, such as Meld's new creature from a base, can therefore be stunned, feared and

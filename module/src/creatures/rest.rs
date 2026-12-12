@@ -87,6 +87,9 @@ pub(crate) fn settle_at_spawn(ctx: &ReducerContext, creature: &WorldEntity) {
         let spawn = ctx.db.game_creature_spawn().guid().find(creature.guid);
         hold_rest_auras(ctx, creature, rest_auras(spawn.as_ref(), &template));
     }
+    if template.totem_spell_id != 0 {
+        super::totem::activate(ctx, creature, &template);
+    }
     if template.spawn_spell_id == 0 {
         return;
     }

@@ -27,6 +27,7 @@ pub(crate) mod spell_list;
 pub(crate) mod stable;
 
 pub(crate) mod tick;
+mod totem;
 
 pub(crate) use ai::{
     combat_active_radius, flee_eligible, rout_window_open, should_flee, ROUT_SPENT_MS,

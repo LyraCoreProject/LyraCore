@@ -517,6 +517,10 @@ none, and a rest spell that holds no Aura is not cast. A creature that takes ano
 place takes that template's Auras only when its spawn names no rest state, and keeps the default
 mount of the template its spawn names.
 
+Reimport `creatures` to populate `game_creature_template.totem_spell_id` and select TotemAI.
+Existing rows default to zero. A totem takes its spell when it spawns. A timed attack keeps
+its victim in `game_active_totem` until despawn. Passive spells use the Aura schedule.
+
 Reimport `creatures` to populate `game_creature_template.run_speed_rate` from `speed_run`.
 Existing templates retain their 1.0 multiplier until reimport. The same import sets the
 no-threat-list trait used by taunts. Existing threat rows start with zero `temporary_threat`.
