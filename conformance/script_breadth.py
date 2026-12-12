@@ -580,6 +580,100 @@ def _phase_lasher(db, packets, subject, player):
             return
 
 
+def _combat_command(db, entry, event, params, command, value=0, percent=0):
+    rows = db.execute("""
+        SELECT s.id, s.rowid FROM creature_ai_events e
+        JOIN creature_ai_scripts s ON s.id=e.action1_script
+        WHERE e.creature_id=? AND e.event_type=? AND e.event_chance=100
+          AND e.event_param1=? AND e.event_param2=? AND e.event_param3=? AND e.event_param4=?
+          AND e.condition_id=0 AND e.event_inverse_phase_mask=0
+          AND e.action2_script=0 AND e.action3_script=0
+          AND s.command=? AND s.datalong=? AND s.datalong2=? AND s.x=0
+          AND s.condition_id=0 AND s.delay=0 AND s.target_type=0 AND s.data_flags=0
+    """, (entry, event, *params, command, value, percent)).fetchall()
+    if len(rows) == 1:
+        yield command, row_id('creature_ai_scripts', *rows[0])
+
+
+def _single_hit(packet, caster, spell, victim):
+    return cast_hit(packet, caster, spell, victim) and field(packet, 'misses') == []
+
+
+def combat_command_evidence(db, trace):
+    h = trace['header']
+    player = h.get('character_guid')
+    if not golden(trace) or h.get('behavior') != 'creature_script_behavior' or not player:
+        return
+    if h.get('scenario') not in ('eventai_bowman', 'eventai_allistarj_net'):
+        return
+    logins = [tuple(field(p, k) for k in ('map', 'x', 'y', 'z'))
+              for p in trace['packets'] if p['checkpoint'] == 'opening' and p['opcode'] == 566]
+    if logins != [(450, 16800, 14300, 500)]:
+        return
+    units = [g for g, unit in opening_units(trace) if _field(unit, 'object_type') == 3]
+    if h['scenario'] == 'eventai_bowman':
+        bow, values = _opening_creature(trace, 13358, (16855, 14300, 500))
+        if (not bow or units != [bow] or _field(values, 'field_16') != player
+                or not (_field(values, 'field_46', 0) & 0x80000)):
+            return
+        # Outside ordinary detection. The LOS event acquires the victim before
+        # the creature spell list fires Shoot at its current target.
+        if not db.execute("""
+            SELECT 1 FROM creature_template c JOIN creature_spells s ON s.entry=c.spell_list_id
+            WHERE c.entry=13358 AND c.ai_name='EventAI' AND c.detection_range=18
+              AND s.spellId_1=22121 AND s.castTarget_1=1 AND s.probability_1=100
+        """).fetchone():
+            return
+        shots = [p for p in trace['packets'] if p['checkpoint'] == 'opening'
+                 and p['opcode'] in (305, 306) and field(p, 'caster') == bow]
+        if (len(shots) == 2 and shots[0]['opcode'] == 305 and field(shots[0], 'spell') == 22121
+                and _field(field(shots[0], 'targets') or {}, 'unit') == player
+                and _single_hit(shots[1], bow, 22121, player)):
+            yield from _combat_command(db, 13358, 10, (1, 79, 1000, 1000), 26)
+    elif h['scenario'] == 'eventai_allistarj_net':
+        mage, values = _opening_creature(trace, 7666, (16829.5, 14300, 500))
+        if (not mage or units != [mage] or _field(values, 'field_22') != 100
+                or _field(values, 'field_28') != 100):
+            return
+        if not db.execute("""
+            SELECT 1 FROM spell_template s
+            JOIN creature_template c ON c.entry=7666 AND c.patch=0
+            JOIN creature_classlevelstats stats ON stats.class=c.unit_class AND stats.level=c.level_max
+            WHERE c.level_min=c.level_max AND stats.health*c.health_multiplier=13782
+              AND s.entry=26667 AND effect1=2
+              AND effectBasePoints1=99999 AND effectDieSides1=1
+        """).fetchone():
+            return
+        pull = [p for p in trace['packets'] if p['checkpoint'] == 'pull']
+        if not any(_single_hit(p, player, 13138, mage) for p in pull):
+            return
+        # The default elite health rate gives 13,782 HP. The wire reports
+        # percentages, so require a lethal hit before the 1% update.
+        cast = damage = floor = False
+        for p in trace['packets']:
+            if p['checkpoint'] != 'trigger':
+                continue
+            if _single_hit(p, player, 26667, mage):
+                cast = True
+            elif (cast and p['opcode'] == 592 and field(p, 'spell') == 26667
+                  and field(p, 'target') == mage and field(p, 'caster') == player
+                  and (field(p, 'damage') or 0) > 50000 and field(p, 'school') == 0
+                  and all(field(p, k) == 0 for k in ('absorbed', 'blocked', 'resisted'))):
+                damage = True
+            elif p['opcode'] == 169:
+                for obj in field(p, 'objects') or ():
+                    unit = obj['value']
+                    if _field(unit, 'guid') != mage:
+                        continue
+                    v = _field(unit, 'values', {})
+                    if 'field_22' in v:
+                        if not damage or (_field(v, 'field_22'), _field(v, 'field_28')) != (1, 100):
+                            return
+                        floor = True
+        if floor:
+            yield from _combat_command(db, 7666, 11, (0, 0, 0, 0), 52, value=1)
+
+
 def _opening_object(trace, entry, position):
     objects = []
     for guid, unit in opening_units(trace):
@@ -664,6 +758,7 @@ def hologram_evidence(db, trace):
 def trace_evidence(connection, trace):
     yield from hologram_evidence(connection, trace)
     yield from linked_script_evidence(connection, trace)
+    yield from combat_command_evidence(connection, trace)
     yield from quest_command_evidence(connection, trace)
     if not golden(trace):
         return
