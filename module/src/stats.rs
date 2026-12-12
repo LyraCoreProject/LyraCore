@@ -188,14 +188,19 @@ pub(crate) fn base_attributes_for(
     }
 }
 
-pub(crate) struct LevelStatsDelta {
-    pub base_max_health: u32,
-    pub old_max_power: u32,
-    pub old_strength: u32,
-    pub old_agility: u32,
-    pub old_stamina: u32,
-    pub old_intellect: u32,
-    pub old_spirit: u32,
+/// Creation values used by Player::GiveLevel, before gear and auras.
+pub(crate) struct LevelBase {
+    pub health: u32,
+    pub power: u32,
+    pub attributes: (u32, u32, u32, u32, u32),
+}
+
+pub(crate) fn level_base(ctx: &ReducerContext, race: u8, class: u8, level: u32) -> LevelBase {
+    LevelBase {
+        health: max_health_for(ctx, race, class, level),
+        power: max_power_for(ctx, race, class, level),
+        attributes: base_attributes_for(ctx, race, class, level),
+    }
 }
 
 pub(crate) fn apply_level_stats(
@@ -204,29 +209,14 @@ pub(crate) fn apply_level_stats(
     race: u8,
     class: u8,
     level: u32,
-) -> LevelStatsDelta {
-    let base_max_health = max_health_for(ctx, race, class, level);
-    let old = LevelStatsDelta {
-        base_max_health,
-        old_max_power: e.own_pool().max,
-        old_strength: e.strength,
-        old_agility: e.agility,
-        old_stamina: e.stamina,
-        old_intellect: e.intellect,
-        old_spirit: e.spirit,
-    };
-    let (strength, agility, stamina, intellect, spirit) =
-        base_attributes_for(ctx, race, class, level);
-    e.strength = strength;
-    e.agility = agility;
-    e.stamina = stamina;
-    e.intellect = intellect;
-    e.spirit = spirit;
+) -> LevelBase {
+    let base = level_base(ctx, race, class, level);
+    (e.strength, e.agility, e.stamina, e.intellect, e.spirit) = base.attributes;
     let effective_stamina =
         crate::modifiers::effective_stat(ctx, e, lyracore_shared::spell::taxonomy::STAT_STA);
-    e.max_health = effective_max_health(ctx, e, base_max_health, effective_stamina);
-    e.set_own_pool(e.own_pool().current, max_power_for(ctx, race, class, level));
-    old
+    e.max_health = effective_max_health(ctx, e, base.health, effective_stamina);
+    e.set_own_pool(e.own_pool().current, base.power);
+    base
 }
 
 pub(crate) fn set_character_level(

@@ -10,6 +10,11 @@ scenarios = ["level_sarkoth"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/xp.rs", function = "level_up_refills_energy_and_health_but_preserves_rage_up_to_max", rung = "unit" },
+    { path = "module/src/xp.rs", function = "level_up_reports_creation_gains_and_refills_both_cat_form_pools", rung = "unit" },
+    { path = "module/src/xp.rs", function = "xp_progression_keeps_the_remainder_when_the_award_reaches_the_cap", rung = "unit" },
+    { path = "module/src/xp.rs", function = "xp_progression_preserves_the_bank_and_ignores_awards_at_the_cap", rung = "unit" },
+    { path = "module/src/xp.rs", function = "xp_progression_keeps_the_exact_remainder_across_multiple_levels", rung = "unit" },
     { path = "module/src/stats.rs", function = "endurance_scales_stamina_and_gear_before_truncating", rung = "unit" },
 ]
 
@@ -22,31 +27,13 @@ symbol = "Player::GiveXP"
 status = "unverified"
 
 [[known_gaps]]
-description = "A Rogue who levels up from a quest keeps partial energy. vmangos fills energy on level-up."
-path = "module/src/xp.rs"
-symbol = "grant_xp"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GiveLevel. module/src/stats.rs apply_level_stats preserves current power and grant_xp refills only mana."
-
-[[known_gaps]]
-description = "When a quest grants more XP than needed to reach level 60, LyraCore clears the excess. vmangos stores the remaining XP in PLAYER_XP."
-path = "module/src/xp.rs"
-symbol = "progression_after_award"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GiveXP writes newXP after the level loop. progression_after_award returns zero XP as soon as the Character reaches the cap."
-
-[[known_gaps]]
-description = "A Character wearing gear that raises maximum mana can receive an understated or zero mana gain in SMSG_LEVELUP_INFO. vmangos compares the two levels without equipment bonuses."
-path = "module/src/xp.rs"
-symbol = "grant_xp_with_notice"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3162-3183 Player::GiveLevel uses class and creation stats at both levels. In module/src/spell/effects.rs write_vitals includes gear in maximum mana. In module/src/stats.rs apply_level_stats snapshots that maximum then writes base mana. grant_xp_with_notice subtracts the former from the latter with saturation and module/src/native/progression.rs levelup sends the result."
-
-[[known_gaps]]
 description = "A level 20 Character on an unverified ordinary account can still gain XP. With RestrictUnverifiedAccounts enabled, vmangos refuses XP awards starting at level 20."
 path = "module/src/xp.rs"
-symbol = "grant_xp"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3033 Player::GiveXP checks TRIAL_MAX_LEVEL (src/game/Database/DBCEnums.h:41) and src/game/Server/WorldSession.cpp:372 HasTrialRestrictions. Core c16fa4b8f grant_xp checks the common level cap and amount without an account restriction."
+symbol = "grant_xp_with_notice"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3033 Player::GiveXP checks TRIAL_MAX_LEVEL (src/game/Database/DBCEnums.h:41) and src/game/Server/WorldSession.cpp:372 HasTrialRestrictions. grant_xp_with_notice checks death, the common level cap and amount without an account restriction."
 
 [[known_gaps]]
 description = "Consecutive play time never reduces XP. With play time limits enabled, vmangos halves XP at three hours and stops awarding it at five hours."
 path = "module/src/xp.rs"
-symbol = "grant_xp"
-evidence = "vmangos d9173eca src/game/Server/WorldSession.cpp:377-418,516-518 CheckPlayedTimeLimit sets partial and no-play flags at the thresholds in WorldSession.h:139-142. src/game/Objects/Player.cpp:3008 Player::GiveXP applies them before personal rates. Core c16fa4b8f grant_xp applies the GM rate without a play time check."
+symbol = "grant_xp_with_notice"
+evidence = "vmangos d9173eca src/game/Server/WorldSession.cpp:377-418,516-518 CheckPlayedTimeLimit sets partial and no-play flags at the thresholds in WorldSession.h:139-142. src/game/Objects/Player.cpp:3008 Player::GiveXP applies them before personal rates. grant_xp_with_notice applies the GM rate without a play time check."
