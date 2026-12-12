@@ -17,6 +17,7 @@ pub(crate) enum PlayerInteractionDenied {
     ActorFlying,
     NoTarget,
     TargetNotPlayer,
+    TargetBusy,
     TargetDead,
     TargetFlying,
     TargetStunned,
@@ -32,6 +33,7 @@ fn player_interaction_gate(
     in_flight: impl Fn(&WorldEntity) -> bool,
     stunned: impl Fn(u64) -> bool,
     logging_out: impl Fn(u64) -> bool,
+    target_busy: bool,
 ) -> Result<(), PlayerInteractionDenied> {
     if actor.dead {
         return Err(PlayerInteractionDenied::ActorDead);
@@ -51,13 +53,17 @@ fn player_interaction_gate(
     if !target.is_player() {
         return Err(PlayerInteractionDenied::TargetNotPlayer);
     }
+    let same_partition = crate::helpers::in_same_partition(target, actor.map_id, actor.instance_id);
+    if same_partition && target_busy {
+        return Err(PlayerInteractionDenied::TargetBusy);
+    }
     if target.dead {
         return Err(PlayerInteractionDenied::TargetDead);
     }
     if in_flight(target) {
         return Err(PlayerInteractionDenied::TargetFlying);
     }
-    if !crate::helpers::in_same_partition(target, actor.map_id, actor.instance_id) {
+    if !same_partition {
         return Err(PlayerInteractionDenied::DifferentPartition);
     }
     if stunned(target.guid) {
@@ -201,6 +207,7 @@ pub(crate) fn gate_refusal_kind(denied: PlayerInteractionDenied) -> u8 {
         PlayerInteractionDenied::NoTarget | PlayerInteractionDenied::TargetNotPlayer => {
             event_kind::NO_TARGET
         }
+        PlayerInteractionDenied::TargetBusy => event_kind::BUSY,
         PlayerInteractionDenied::TargetDead => event_kind::TARGET_DEAD,
         PlayerInteractionDenied::ActorStunned => event_kind::YOU_STUNNED,
         PlayerInteractionDenied::ActorLogout => event_kind::YOU_LOGOUT,
@@ -218,7 +225,6 @@ pub(crate) fn initiate_verdict(
     target_ignores_initiator: bool,
     friendly: bool,
     initiator_busy: bool,
-    target_busy: bool,
 ) -> Result<(), u8> {
     if let Err(denied) = gate {
         return Err(gate_refusal_kind(denied));
@@ -229,7 +235,7 @@ pub(crate) fn initiate_verdict(
     if !friendly {
         return Err(event_kind::WRONG_FACTION);
     }
-    if initiator_busy || target_busy {
+    if initiator_busy {
         return Err(event_kind::BUSY);
     }
     Ok(())
@@ -261,11 +267,11 @@ pub(crate) fn apply_initiate_trade(
             // Gouge retains its stun aura under the Polymorph mechanic.
             |guid| crate::spell::is_stunned(ctx, guid) || crate::spell::holds_stun_aura(ctx, guid),
             |guid| crate::native::logout::is_logging_out(ctx, guid),
+            session_involving(ctx, target_guid).is_some(),
         ),
         target_ignores_initiator,
         friendly,
         session_involving(ctx, actor.guid).is_some(),
-        session_involving(ctx, target_guid).is_some(),
     );
     match verdict {
         Err(kind) => push_trade_event(ctx, actor.guid, kind, target_guid),
@@ -824,6 +830,7 @@ fn run_trade_commit(
         // Stun and logout only block invitations.
         |_| false,
         |_| false,
+        false,
     ) {
         push_trade_event(ctx, acceptor.guid, gate_refusal_kind(denied), partner_guid);
         let session = reset_accepts(ctx, session);
@@ -998,6 +1005,7 @@ mod tests {
             |_| false,
             |_| false,
             |_| false,
+            false,
         )
     }
 
@@ -1005,7 +1013,7 @@ mod tests {
     fn stun_and_logout_refusals_name_the_affected_trader_in_check_order() {
         let actor = player_at(1, 0.0);
         let partner = player_at(2, 3.0);
-        let refusal = |stunned, logging_out, flying| {
+        let refusal = |stunned, logging_out, flying, busy| {
             player_interaction_gate(
                 &actor,
                 Some(&partner),
@@ -1013,15 +1021,18 @@ mod tests {
                 |unit| unit.guid == flying,
                 |guid| guid == stunned,
                 |guid| guid == logging_out,
+                busy,
             )
             .map_err(gate_refusal_kind)
         };
-        assert_eq!(refusal(1, 1, 1), Err(event_kind::YOU_STUNNED));
-        assert_eq!(refusal(2, 1, 1), Err(event_kind::YOU_LOGOUT));
-        assert_eq!(refusal(2, 2, 2), Err(event_kind::TARGET_TO_FAR));
-        assert_eq!(refusal(2, 2, 0), Err(event_kind::TARGET_STUNNED));
-        assert_eq!(refusal(0, 2, 0), Err(event_kind::TARGET_LOGOUT));
-        assert_eq!(refusal(0, 0, 0), Ok(()));
+        assert_eq!(refusal(1, 1, 1, false), Err(event_kind::YOU_STUNNED));
+        assert_eq!(refusal(2, 1, 1, false), Err(event_kind::YOU_LOGOUT));
+        assert_eq!(refusal(2, 2, 2, false), Err(event_kind::TARGET_TO_FAR));
+        assert_eq!(refusal(2, 2, 0, false), Err(event_kind::TARGET_STUNNED));
+        assert_eq!(refusal(0, 2, 0, false), Err(event_kind::TARGET_LOGOUT));
+        assert_eq!(refusal(2, 0, 0, true), Err(event_kind::BUSY));
+        assert_eq!(refusal(0, 2, 0, true), Err(event_kind::BUSY));
+        assert_eq!(refusal(0, 0, 0, false), Ok(()));
     }
 
     #[test]
@@ -1035,6 +1046,7 @@ mod tests {
                 |unit| unit.guid == flyer,
                 |_| false,
                 |_| false,
+                false,
             )
         };
         assert_eq!(
@@ -1220,61 +1232,61 @@ mod tests {
         use PlayerInteractionDenied as D;
         let ok: Result<(), D> = Ok(());
 
-        assert_eq!(initiate_verdict(ok, false, true, false, false), Ok(()));
+        assert_eq!(initiate_verdict(ok, false, true, false), Ok(()));
 
         assert_eq!(
-            initiate_verdict(Err(D::ActorDead), false, true, false, false),
+            initiate_verdict(Err(D::ActorDead), false, true, false),
             Err(event_kind::YOU_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::NoTarget), false, true, false, false),
+            initiate_verdict(Err(D::NoTarget), false, true, false),
             Err(event_kind::NO_TARGET)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetNotPlayer), false, true, false, false),
+            initiate_verdict(Err(D::TargetNotPlayer), false, true, false),
             Err(event_kind::NO_TARGET)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetDead), false, true, false, false),
+            initiate_verdict(Err(D::TargetDead), false, true, false),
             Err(event_kind::TARGET_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::DifferentPartition), false, true, false, false),
+            initiate_verdict(Err(D::DifferentPartition), false, true, false),
             Err(event_kind::TARGET_TO_FAR)
         );
         assert_eq!(
-            initiate_verdict(Err(D::OutOfRange), false, true, false, false),
+            initiate_verdict(Err(D::OutOfRange), false, true, false),
             Err(event_kind::TARGET_TO_FAR)
         );
 
         assert_eq!(
-            initiate_verdict(ok, true, true, false, false),
+            initiate_verdict(ok, true, true, false),
             Err(event_kind::IGNORE_YOU)
         );
 
         assert_eq!(
-            initiate_verdict(ok, false, false, false, false),
+            initiate_verdict(ok, false, false, false),
             Err(event_kind::WRONG_FACTION)
         );
         assert_eq!(
-            initiate_verdict(ok, false, true, true, false),
+            initiate_verdict(ok, false, true, true),
             Err(event_kind::BUSY)
         );
         assert_eq!(
-            initiate_verdict(ok, false, true, false, true),
+            initiate_verdict(Err(D::TargetBusy), false, true, false),
             Err(event_kind::BUSY)
         );
 
         assert_eq!(
-            initiate_verdict(Err(D::ActorDead), true, false, true, true),
+            initiate_verdict(Err(D::ActorDead), true, false, true),
             Err(event_kind::YOU_DEAD)
         );
         assert_eq!(
-            initiate_verdict(ok, true, false, true, true),
+            initiate_verdict(ok, true, false, true),
             Err(event_kind::IGNORE_YOU)
         );
         assert_eq!(
-            initiate_verdict(ok, false, false, true, true),
+            initiate_verdict(ok, false, false, true),
             Err(event_kind::WRONG_FACTION)
         );
     }
