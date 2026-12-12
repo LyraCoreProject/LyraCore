@@ -3734,12 +3734,12 @@ def check_chat(host):
     send(peer, 20, 'Back soon')
     peer.collect()
     send(client, 6, 'away whisper', target='Peer')
-    assert chat(client.collect()) == [line(7, peer_guid, 'away whisper'), line(20, peer_guid, 'Back soon')]
+    assert chat(client.collect()) == [line(7, peer_guid, 'away whisper', tag=1), line(20, peer_guid, 'Back soon')]
     assert chat(peer.collect()) == [line(6, guid, 'away whisper')]
     host.restore('game_character_contact', 'id = 5090901')
     host.sql(f"INSERT INTO game_character_contact (id,owner_guid,owner_identity,target_guid,is_ignore) VALUES (5090901,{peer_guid},0x{'00' * 32},{guid},true)")
     send(client, 6, 'ignored whisper', target='Peer')
-    assert chat(client.collect()) == [line(7, peer_guid, 'ignored whisper'), line(20, peer_guid, 'Back soon'), line(22, peer_guid, 'Peer')]
+    assert chat(client.collect()) == [line(7, peer_guid, 'ignored whisper', tag=1), line(20, peer_guid, 'Back soon'), line(22, peer_guid, 'Peer')]
     assert not chat(peer.collect())
     send(client, 1, 'party ignores the ignore list')
     expected = line(1, guid, 'party ignores the ignore list', 7)
@@ -3753,7 +3753,7 @@ def check_chat(host):
     send(peer, 21, 'Busy')
     peer.collect()
     send(client, 6, 'dnd whisper', target='Peer')
-    assert chat(client.collect()) == [line(7, peer_guid, 'dnd whisper'), line(21, peer_guid, 'Busy')]
+    assert chat(client.collect()) == [line(7, peer_guid, 'dnd whisper', tag=2), line(21, peer_guid, 'Busy')]
     assert chat(peer.collect()) == [line(6, guid, 'dnd whisper')]
     send(peer, 6, 'dnd speaker', target='Native')
     peer.collect()
@@ -3810,7 +3810,7 @@ def check_chat(host):
     send(client, 20, 'Muted but away')
     client.collect()
     send(peer, 6, 'away during mute', target='Native')
-    assert chat(peer.collect()) == [line(7, guid, 'away during mute'), line(20, guid, 'Muted but away')]
+    assert chat(peer.collect()) == [line(7, guid, 'away during mute', tag=1), line(20, guid, 'Muted but away')]
     assert chat(client.collect()) == [line(6, peer_guid, 'away during mute')]
     send(client, 0, 'unknown while muted', 1)
     assert (0x1cb, b"You don't know that language\0") in client.collect()
