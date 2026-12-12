@@ -20,6 +20,25 @@ fn gameobject_source() -> WorldSource {
         ("script_name", "TEXT"),
         ("mingold", "INTEGER"),
         ("maxgold", "INTEGER"),
+        // The query's other data words, which no test sets.
+        ("data4", "INTEGER DEFAULT 0"),
+        ("data7", "INTEGER DEFAULT 0"),
+        ("data8", "INTEGER DEFAULT 0"),
+        ("data9", "INTEGER DEFAULT 0"),
+        ("data10", "INTEGER DEFAULT 0"),
+        ("data11", "INTEGER DEFAULT 0"),
+        ("data12", "INTEGER DEFAULT 0"),
+        ("data13", "INTEGER DEFAULT 0"),
+        ("data14", "INTEGER DEFAULT 0"),
+        ("data15", "INTEGER DEFAULT 0"),
+        ("data16", "INTEGER DEFAULT 0"),
+        ("data17", "INTEGER DEFAULT 0"),
+        ("data18", "INTEGER DEFAULT 0"),
+        ("data19", "INTEGER DEFAULT 0"),
+        ("data20", "INTEGER DEFAULT 0"),
+        ("data21", "INTEGER DEFAULT 0"),
+        ("data22", "INTEGER DEFAULT 0"),
+        ("data23", "INTEGER DEFAULT 0"),
     ];
     let template = |entry, patch, kind, name: &str| {
         let ritual = kind == 18;

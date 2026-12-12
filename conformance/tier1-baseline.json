@@ -3919,6 +3919,87 @@
       "data": []
     },
     {
+      "scenario": "world_queries",
+      "behavior": "world_queries",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "1e604091eb7493661095e9eed38e6b4129d43e205374808e4e9ba1d7e67b9e45",
+      "rule": [],
+      "data": [
+        {
+          "rule": "world_text_709_name",
+          "checkpoint": "item_name",
+          "stream": {
+            "kind": "reply",
+            "id": "item_name"
+          },
+          "opcode": 709,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_88_name",
+          "checkpoint": "item",
+          "stream": {
+            "kind": "reply",
+            "id": "item"
+          },
+          "opcode": 88,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_88_name",
+          "checkpoint": "item_with_spell",
+          "stream": {
+            "kind": "reply",
+            "id": "item_with_spell"
+          },
+          "opcode": 88,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_95_name",
+          "checkpoint": "gameobject",
+          "stream": {
+            "kind": "reply",
+            "id": "gameobject"
+          },
+          "opcode": 95,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_97_name",
+          "checkpoint": "creature",
+          "stream": {
+            "kind": "reply",
+            "id": "creature"
+          },
+          "opcode": 97,
+          "field_path": [
+            "name"
+          ]
+        },
+        {
+          "rule": "world_text_97_subname",
+          "checkpoint": "creature",
+          "stream": {
+            "kind": "reply",
+            "id": "creature"
+          },
+          "opcode": 97,
+          "field_path": [
+            "subname"
+          ]
+        }
+      ]
+    },
+    {
       "scenario": "world_state_controls",
       "behavior": "world_state_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

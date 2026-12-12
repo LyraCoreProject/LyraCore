@@ -490,6 +490,46 @@ pub struct ItemWrapper {
 
 crate::outside_table_catalog!(game_item_wrapper);
 
+/// The item query's fields that no rule reads, as the World Source holds them. An entry without a
+/// row answers from `game_item_template` alone.
+#[table(accessor = game_item_client_info)]
+pub struct ItemClientInfo {
+    #[primary_key]
+    pub entry: u32,
+    // vmangos AllowableClass and AllowableRace: -1 and masks wider than the playable ones reach
+    // the client.
+    pub allowable_class: u32,
+    pub allowable_race: u32,
+    pub description: String,
+    pub ammo_type: u32,
+    pub range_mod: f32,
+    pub required_city_rank: u32,
+    pub page_language: u32,
+    pub page_material: u32,
+    pub material: u32,
+    pub area_bound: u32,
+    pub map_bound: u32,
+    // Each spell slot as vmangos sends it: the item's own cooldowns and category when it sets
+    // either, otherwise the spell's.
+    pub spell_cooldown_1: i32,
+    pub spell_category_1: u32,
+    pub spell_category_cooldown_1: i32,
+    pub spell_cooldown_2: i32,
+    pub spell_category_2: u32,
+    pub spell_category_cooldown_2: i32,
+    pub spell_cooldown_3: i32,
+    pub spell_category_3: u32,
+    pub spell_category_cooldown_3: i32,
+    pub spell_cooldown_4: i32,
+    pub spell_category_4: u32,
+    pub spell_category_cooldown_4: i32,
+    pub spell_cooldown_5: i32,
+    pub spell_category_5: u32,
+    pub spell_category_cooldown_5: i32,
+}
+
+crate::outside_table_catalog!(game_item_client_info);
+
 /// An item that belongs to an item set, as vmangos `item_template.set_id`.
 #[table(accessor = game_item_set_item)]
 pub struct ItemSetItem {

@@ -1060,6 +1060,13 @@ holds at most 32 Items. Slot order is not bag order: walk a bag through `bag_con
 the page that follows it. A query follows `next_page` until it reaches 0 or a page it already sent,
 and a page the table lacks reads "Item page missing.".
 
+`game_item_client_info` holds the item query fields that no rule reads: the stored class and race
+masks, description, ammunition type, range modifier, material, page language and material, bound
+area and map, and each spell slot's cooldowns resolved against `spell_template`. The `items` import
+writes it. An item without a row, such as a Package item, answers from `game_item_template`.
+`game_gameobject_client_data` holds a GameObject template's 24 data words for its query, written by
+the `gameobjects` import.
+
 `game_item_wrapper` is `item_template.wrapped_gift`: the gift entry a wrapping paper makes. A paper
 also needs the template flag 0x200, which its gift entry carries too.
 

@@ -27,12 +27,6 @@ symbol = "WorldSession::HandlePageTextQueryOpcode"
 status = "unverified"
 
 [[known_gaps]]
-description = "Using a goober whose `data7` names a page does not open the page. vmangos GameObject::Use sends SMSG_GAMEOBJECT_PAGETEXT for it, and the Module has no builder for that packet. The source holds 2 goober templates with a non-zero `data7` (17188 and 17189)."
-path = "module/src/gameobject.rs"
-symbol = "apply_use_gameobject"
-evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/GameObject.cpp (case GAMEOBJECT_TYPE_GOOBER); census: SELECT entry FROM gameobject_template WHERE type = 10 AND data7 != 0 on the pinned World Source at patch 10, 2 rows."
-
-[[known_gaps]]
 description = "A page reads in English for every client. vmangos HandlePageTextQueryOpcode replaces the text with `locales_page_text` for a session whose locale index is above 0, and the Module imports no `locales_page_text` and keeps no session locale."
 path = "module/src/native/query.rs"
 symbol = "page_text"
