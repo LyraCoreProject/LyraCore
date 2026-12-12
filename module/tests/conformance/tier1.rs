@@ -971,6 +971,8 @@ golden_trace_tests! {
         run_scenario("guild_roster", seed_social_world, None);
     fn quest_reward_matches_its_golden_trace() =
         run_scenario("quest_reward", seed_quest_transaction_world, None);
+    fn guild_authority_matches_its_golden_trace() =
+        run_scenario("guild_authority", seed_social_world, None);
     fn bug_reports_matches_its_golden_trace() =
         run_scenario("bug_reports", |_, _| Ok(()), None);
     fn cast_and_interrupt_matches_its_golden_trace() =
