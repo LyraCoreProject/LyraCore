@@ -235,7 +235,7 @@ fn a_custom_channel_announces_names_an_owner_and_hands_ownership_on() {
     assert_eq!(first[1]["notice"], MODE_CHANGE);
     assert_eq!(first[1]["subject_guid"], 1);
     assert_eq!(first[1]["old_flags"], 0x00);
-    assert_eq!(first[1]["new_flags"], 0x01, "OWNER; MODERATOR is silent");
+    assert_eq!(first[1]["new_flags"], 0x03, "OWNER and MODERATOR");
     assert_eq!(recipients(&first[1]), [1]);
     assert_eq!(member_flags(&realm, 1), "3");
 

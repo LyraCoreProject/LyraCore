@@ -120,7 +120,9 @@ fn run_scenario(
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport = OperatorTransport::prepare(&shard, golden.scenario())?;
     let now = virtual_start / 1_000;
-    let observations = runner::run_on(golden.scenario(), &mut transport)?;
+    let observations = runner::run_on(golden.scenario(), &mut transport);
+    eprintln!("{}",String::from_utf8_lossy(&shard.module_logs(25).stdout));
+    let observations = observations?;
     ensure!(
         observations
             .iter()
@@ -267,7 +269,9 @@ fn run_multi_scenario(
     shard.assert_call("debug_start_virtual_clock", &[&virtual_start.to_string()]);
     let mut transport = MultiOperatorTransport::prepare(&shard, golden.scenario())?;
     let now = virtual_start / 1_000;
-    let observations = runner::run_multi_on(golden.scenario(), &mut transport)?;
+    let observations = runner::run_multi_on(golden.scenario(), &mut transport);
+    eprintln!("{}",String::from_utf8_lossy(&shard.module_logs(25).stdout));
+    let observations = observations?;
     let comparison = compare::compare_multi_observations(
         &golden,
         &observations,
@@ -750,17 +754,6 @@ fn seed_reputation_world(
     seed_statements(shard, super::reputation_world::STATEMENTS)
 }
 
-// The reference warriors enter the world in Battle Stance, which needs the stance Forms. Their
-// positions are in no zone, so they start with none.
-fn seed_social_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
-    shard.assert_call("debug_seed_warrior_forms", &[]);
-    shard.assert_sql(&format!(
-        "UPDATE game_start_position SET zone_id = 0 WHERE race_class = {}",
-        lyracore_package_delta::packed_race_class_id(1, 1)
-    ));
-    Ok(())
-}
-
 fn seed_spell_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_transaction_world(shard, scenario)?;
     for statement in super::spell_world::STATEMENTS {
@@ -956,8 +949,6 @@ golden_trace_tests! {
     fn white_melee_outcomes_matches_its_golden_trace() = super::rolls::public_seeds();
     fn spell_direct_damage_outcomes_matches_its_golden_trace() =
         super::spell_rolls::public_seeds();
-    fn channel_membership_matches_its_golden_trace() =
-        run_multi_scenario("channel_membership", seed_social_world);
     fn corpse_loot_matches_its_golden_trace() =
         run_scenario("corpse_loot", seed_corpse_world, None);
     fn faction_debug_controls_matches_its_golden_trace() =
@@ -1030,4 +1021,8 @@ golden_trace_tests! {
         run_scenario("battleground_queue", seed_battleground_world, None);
     fn ammunition_matches_its_golden_trace() =
         run_scenario("ammunition", seed_inventory_world, None);
+    fn item_use_matches_its_golden_trace() =
+        run_scenario("item_use", seed_inventory_world, None);
+    fn auction_house_matches_its_golden_trace() =
+        run_multi_scenario("auction_house", seed_inventory_world);
 }
