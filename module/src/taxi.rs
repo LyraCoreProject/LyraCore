@@ -546,18 +546,28 @@ pub(crate) fn discover(ctx: &ReducerContext, character_guid: u64, node_id: u32) 
     true
 }
 
-/// vmangos `SendLearnNewTaxiNode`: teaches the flight master's node; false when known or absent.
+/// Gossip suppresses a questless menu for both a new node and a missing node,
+/// but only a new node earns a discovery announcement.
+pub(crate) enum GossipTaxiNode {
+    Missing,
+    Learned,
+    Known,
+}
+
 pub(crate) fn learn_nearest_node(
     ctx: &ReducerContext,
     character_guid: u64,
     npc: &WorldEntity,
-) -> bool {
+) -> GossipTaxiNode {
     let Some(player) = crate::helpers::acting_entity_by_guid(ctx, character_guid) else {
-        return false;
+        return GossipTaxiNode::Missing;
     };
     let npc_at = crate::world::position(ctx, npc);
-    nearest_taxi_node(npc, npc_at, player.race(), ctx.db.game_taxi_node().iter())
-        .is_some_and(|node| discover(ctx, character_guid, node.id))
+    match nearest_taxi_node(npc, npc_at, player.race(), ctx.db.game_taxi_node().iter()) {
+        None => GossipTaxiNode::Missing,
+        Some(node) if discover(ctx, character_guid, node.id) => GossipTaxiNode::Learned,
+        Some(_) => GossipTaxiNode::Known,
+    }
 }
 
 /// Whether `points`, in node order, form one whole route: contiguous, without delays or flags.

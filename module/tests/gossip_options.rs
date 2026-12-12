@@ -165,6 +165,32 @@ fn first_label(packets: &[(u16, Vec<u8>)]) -> String {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn invalid_indexes_and_out_of_range_clicks_leave_the_displayed_menu_open() {
+    let (shard, mut wire, npc) = stage("gossip-option-refusal");
+    entry_option(&shard, "Directions", MENU);
+    menu_with_option(&shard, MENU, "The bank", 0);
+    assert_eq!(first_label(&hello(&mut wire, npc)), "Directions");
+
+    let mut body = npc.to_le_bytes().to_vec();
+    body.extend(1u32.to_le_bytes());
+    assert!(gossip_packets(&mut wire, GOSSIP_SELECT_OPTION, body).is_empty());
+
+    let x = shard.query_rows("SELECT x FROM game_world_entity WHERE guid = 1")[0]["x"]
+        .parse::<f32>()
+        .unwrap();
+    let move_to = |at: f32| {
+        shard.assert_sql(&format!(
+            "UPDATE game_world_entity SET x = {at} WHERE guid = 1"
+        ));
+    };
+    move_to(x + 30.0);
+    assert!(choose_first(&mut wire, npc).is_empty());
+    move_to(x);
+    assert_eq!(first_label(&choose_first(&mut wire, npc)), "The bank");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn choosing_a_direction_option_marks_its_point_of_interest_before_the_next_menu() {
     let (shard, mut wire, npc) = stage("gossip-option-poi");
     entry_option(&shard, "The bank", MENU);

@@ -137,10 +137,14 @@ fn send_menu(
     )
     .into_iter()
     .filter(|option| {
+        let Ok((actor, target)) = crate::gossip::interaction(ctx, guid, npc.guid, option.action)
+        else {
+            return false;
+        };
         crate::gossip::select_gate(
             ctx,
-            guid,
-            npc.guid,
+            &actor,
+            &target,
             &crate::gossip::Selection {
                 option_id: 0,
                 row_id: option.row_id,
@@ -153,20 +157,22 @@ fn send_menu(
     })
     .collect();
     use_female_labels(ctx, guid, source, &mut options);
-    let quests = if opening {
+    let quests = if opening && npc.npc_flags & npc_flags::QUESTGIVER != 0 {
         codec::quest_menu_items(&super::quest::evaluations(ctx, npc.guid, guid))
     } else {
         Vec::new()
     };
-    // vmangos teaches the node while it builds the menu and shows the menu only for a quest.
-    // vmangos also hides the menu when the map has no node for the Character's team; we show it.
+    // vmangos SendLearnNewTaxiNode returns true even when no node serves this team.
     if options
         .iter()
         .any(|option| option.action == gossip_option::TAXI)
-        && crate::taxi::learn_nearest_node(ctx, guid, npc)
     {
-        super::taxi::announce_new_path(ctx, connection, npc.guid)?;
-        if quests.is_empty() {
+        use crate::taxi::GossipTaxiNode;
+        let node = crate::taxi::learn_nearest_node(ctx, guid, npc);
+        if matches!(node, GossipTaxiNode::Learned) {
+            super::taxi::announce_new_path(ctx, connection, npc.guid)?;
+        }
+        if quests.is_empty() && !matches!(node, GossipTaxiNode::Known) {
             return Ok(());
         }
     }
@@ -272,11 +278,16 @@ fn select(
     let Some((row_id, action, source)) = clicked else {
         return Ok(());
     };
-    let actor = super::actor(ctx, guid)?;
-    let target_menu = crate::gossip::apply_gossip_select(
+    super::actor(ctx, guid)?;
+    // A failed interaction leaves the displayed menu alone. Keep the aura interruption
+    // above, which HandleGossipSelectOptionOpcode performs before checking the creature.
+    let Ok((actor, target)) = crate::gossip::interaction(ctx, guid, npc, action) else {
+        return Ok(());
+    };
+    let target_menu = crate::gossip::apply_selection(
         ctx,
-        guid,
-        npc,
+        &actor,
+        &target,
         crate::gossip::Selection {
             option_id: index,
             row_id,
