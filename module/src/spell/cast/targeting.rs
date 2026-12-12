@@ -1019,8 +1019,16 @@ fn enchant_item_temporarily(
     crate::items::enchant_item_temporarily(ctx, &item, e.spell_id, enchant_id, duration_ms);
 }
 
+// SpellAuraHolder starts these trinket buffs at the template's full stack count.
+fn initial_stacks(spell: u32, max_stacks: u8) -> u8 {
+    match spell {
+        24575 | 24659 | 24662 | 26464 => max_stacks.max(1),
+        _ => 1,
+    }
+}
+
 fn next_stacks(current: u8, max_stacks: u8) -> u8 {
-    (current.max(1) + 1).min(max_stacks.max(1))
+    current.max(1).saturating_add(1).min(max_stacks.max(1))
 }
 
 pub(crate) fn aura_has_visible_slot(
@@ -1549,7 +1557,7 @@ pub(crate) fn place_aura(
             eff_p1,
             period_ms,
             amount_remaining,
-            stacks: 1,
+            stacks: initial_stacks(hdr.spell_id, hdr.max_stacks),
             next_tick_micros,
             channel_target,
             enters_combat: e.enters_combat,
@@ -3161,6 +3169,15 @@ mod effect_handler_tests {
     }
 
     #[test]
+    fn trinket_auras_start_full_and_ordinary_auras_start_at_one() {
+        for (id, cap) in [(24575, 10), (24659, 12), (24662, 20), (26464, 10)] {
+            assert_eq!(super::initial_stacks(id, cap), cap);
+        }
+        assert_eq!(super::initial_stacks(1, 10), 1);
+        assert_eq!(super::initial_stacks(24575, 0), 1);
+    }
+
+    #[test]
     fn next_stacks_increments_and_caps_and_is_noop_for_non_stacking() {
         assert_eq!(super::next_stacks(1, 5), 2);
         assert_eq!(super::next_stacks(4, 5), 5);
@@ -3169,6 +3186,7 @@ mod effect_handler_tests {
         assert_eq!(super::next_stacks(1, 1), 1);
         assert_eq!(super::next_stacks(0, 5), 2);
         assert_eq!(super::next_stacks(0, 0), 1);
+        assert_eq!(super::next_stacks(u8::MAX, u8::MAX), u8::MAX);
     }
 
     #[test]
