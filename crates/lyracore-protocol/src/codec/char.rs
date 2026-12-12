@@ -80,6 +80,7 @@ pub struct Appearance {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CharCreateOutcome {
+    ThreeConsecutive,
     Success,
     NameInUse,
     ServerLimit,
@@ -89,6 +90,7 @@ pub enum CharCreateOutcome {
 pub fn build_char_create_response(outcome: CharCreateOutcome) -> SMSG_CHAR_CREATE {
     SMSG_CHAR_CREATE {
         result: match outcome {
+            CharCreateOutcome::ThreeConsecutive => WorldResult::CharNameThreeConsecutive,
             CharCreateOutcome::Success => WorldResult::CharCreateSuccess,
             CharCreateOutcome::NameInUse => WorldResult::CharCreateNameInUse,
             CharCreateOutcome::ServerLimit => WorldResult::CharCreateServerLimit,
