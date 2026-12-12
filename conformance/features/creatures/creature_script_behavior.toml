@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "object_removal_uses_the_final_source_and_rejects_a_player", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "script_event_delivery_keeps_swapped_receivers_and_zero_ids", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_threat_selector_and_signed_x_percentage", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "threat_steps_keep_the_selector_and_validate_the_percentage", rung = "unit" },
@@ -361,7 +362,7 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 41 (SCRIPT_COMMAND_REMOVE_OBJECT) is refused by both the EventAI and delayed script compilers."
+description = "Delayed script command 41 removes the final object or creature source. Scripts starting with a player source cannot delete the clicked object without a source swap. Pool replacement and deferred removal differ."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 57 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."

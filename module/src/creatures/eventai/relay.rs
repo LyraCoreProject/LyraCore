@@ -458,6 +458,7 @@ pub enum RelayInstruction {
     TerminateCondition(super::model::TerminateCondition),
     CreateItem(ScriptItem),
     SendScriptEvent(super::model::ScriptEventCondition),
+    RemoveObject,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -1558,6 +1559,7 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
         ["respawn-creature", even_alive] => {
             Ok(RelayInstruction::RespawnCreature(parse_bool(even_alive)?))
         }
+        ["remove-object"] => Ok(RelayInstruction::RemoveObject),
         ["send-script-event", id, data] => Ok(RelayInstruction::SendScriptEvent(
             super::model::ScriptEventCondition {
                 id: parse_u32(id)?,
@@ -2666,6 +2668,14 @@ fn apply_leaf_for_pair(
         }
         RelayInstruction::GameObject(command) => {
             command.apply(ctx, (run.map_id, run.instance_id), guid, target_guid)
+        }
+        RelayInstruction::RemoveObject => {
+            if let Ok(object) = live_gameobject_in_run(ctx, run, guid) {
+                crate::gameobject::remove_from_script(ctx, &object)
+            } else {
+                live_unit_in_run(ctx, run, guid)?;
+                super::mobility::force_despawn(ctx, guid, 0)
+            }
         }
         RelayInstruction::DespawnGameObject(_) => {
             crate::gameobject::despawn_from_relay(ctx, target_guid)
