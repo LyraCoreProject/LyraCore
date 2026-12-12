@@ -1,7 +1,7 @@
 schema_version = 1
 id = "quest_reward"
 system = "quests"
-scope = "Turning in a completed quest grants the selected reward together with its other rewards and completes the quest."
+scope = "Turning in a completed quest grants the selected reward together with its other rewards and completes the quest. Login recovers missing lessons from rewarded quest casts subject to rank and specialization checks."
 requests = ["0x0189", "0x018E"]
 replies = ["0x0112", "0x017E", "0x018D", "0x018F", "0x0166", "0x0124", "0x01D0", "0x0191", "0x0192"]
 dependencies = []
@@ -237,6 +237,16 @@ path = "module/tests/conformance/quest_turn_in.rs"
 function = "a_max_level_bonus_hits_the_money_cap_before_the_quest_cost"
 rung = "durable_module"
 
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "login_recasts_only_rewarded_teachers_with_a_missing_lesson"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/quest_reward_spell.rs"
+function = "login_requires_the_first_rank_and_only_upgrades_a_known_specialization"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "Turning in quest 553 at Helcular’s Grave does not summon Helcular’s Remains when the grave has no active summon."
 path = "module/src/quest.rs"
@@ -260,9 +270,3 @@ description = "Turning in A Broken Trap does not mark the repair complete and re
 path = "module/src/quest.rs"
 symbol = "start_giver_script"
 evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/instance_dire_maul.cpp:798-816 go_broken_trap. LyraCore daa2fe6e9 Quest 1193 has no completion script ID. Object rewards lack the exchange of 179485 for 179512."
-
-[[known_gaps]]
-description = "Login leaves an eligible missing quest reward spell unlearned. vmangos checks rewarded quests for a RewSpellCast that teaches a missing spell and casts it again subject to profession rank and specialization checks."
-path = "module/src/character.rs"
-symbol = "apply_player_login"
-evidence = "LyraCore c16fa4b8f character.rs:604-630 rebuilds starting spells, skills, talents and passives without replaying rewarded quests. quest.rs:1653,1896-1936 casts the reward at turn-in. vmangos d9173eca src/game/Objects/Player.cpp:15793-15797 Player::_LoadQuestStatus and :19292-19361 Player::LearnQuestRewardedSpells."

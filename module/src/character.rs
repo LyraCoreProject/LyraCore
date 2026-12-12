@@ -628,6 +628,9 @@ pub(crate) fn apply_player_login(
         crate::talent::apply_learned_talents(ctx, character.guid, character.level as u32);
 
         crate::spell::apply_known_passives(ctx, character.guid, character.level);
+        if entry == WorldEntry::Login {
+            crate::quest::recover_reward_spells(ctx, character_guid, character.level);
+        }
         crate::form::project_form(ctx, character.guid);
     });
     crate::world::restore_vitals(ctx, &character);
