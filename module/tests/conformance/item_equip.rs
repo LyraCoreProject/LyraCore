@@ -855,6 +855,14 @@ fn equip_review_9329_and_its_cast_keep_melee_and_ranged_attack_power_separate() 
     assert_eq!(sheet(), equipped);
 }
 
+fn ranged_ap_base(shard: &Standalone, guid: u64) -> u32 {
+    shard.query_rows(&format!(
+        "SELECT sheet_ranged_ap FROM game_world_entity WHERE guid = {guid}"
+    ))[0]["sheet_ranged_ap"]
+        .parse()
+        .unwrap()
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn equip_review_9329_sends_ranged_ap_as_a_modifier_without_changing_its_base() {
@@ -863,11 +871,7 @@ fn equip_review_9329_sends_ranged_ap_as_a_modifier_without_changing_its_base() {
     shard.assert_sql("UPDATE game_item_template SET class = 2, subclass = 2, inventory_type = 15, damage_min = 10.0, damage_max = 10.0, delay_ms = 14000, required_skill = 0 WHERE entry = 25");
     grant(&shard, guid, 25, 1, 17);
     shard.assert_call("debug_repair_after_publish", &[]);
-    let base = shard.query_rows(&format!(
-        "SELECT sheet_ranged_ap FROM game_world_entity WHERE guid = {guid}"
-    ))[0]["sheet_ranged_ap"]
-        .parse::<u32>()
-        .unwrap();
+    let base = ranged_ap_base(&shard, guid);
     let packets = review_equip(&shard, &mut connection, guid, 9329);
     let fields: std::collections::BTreeMap<_, _> = packets
         .iter()
@@ -876,7 +880,9 @@ fn equip_review_9329_sends_ranged_ap_as_a_modifier_without_changing_its_base() {
         .flat_map(|update| update.fields)
         .collect();
     assert_eq!(fields[&166], 16);
-    assert_eq!(fields[&168], base);
+    // vmangos only sends changed fields. The bonus belongs in the modifier alone.
+    assert_eq!(ranged_ap_base(&shard, guid), base);
+    assert!(!fields.contains_key(&168));
     assert_eq!(fields[&169], 16);
 }
 
@@ -1314,7 +1320,9 @@ fn equip_review_15327_and_9329_send_fractional_thrown_damage_for_real_rogue_agil
         .filter(|update| update.guid == guid)
         .flat_map(|update| update.fields)
         .collect();
-    assert_eq!(fields[&168], 180);
+    assert_eq!(ranged_ap_base(&shard, guid), 180);
+    assert!(!fields.contains_key(&168));
+    assert_eq!(fields[&169], 16);
     assert!((f32::from_bits(fields[&171]) - 48.2).abs() < 0.0001);
     assert!((f32::from_bits(fields[&172]) - 68.2).abs() < 0.0001);
 }
