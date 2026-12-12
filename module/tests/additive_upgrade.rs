@@ -254,6 +254,7 @@ fn populated_old_module_upgrades_without_clearing() {
         "speed_yps",
         "attributes_ex",
         "cost_per_second",
+        "min_range_yd",
     ] {
         assert!(
             !spell_before[0].contains_key(column),
@@ -332,6 +333,7 @@ fn populated_old_module_upgrades_without_clearing() {
         "speed_yps",
         "attributes_ex",
         "cost_per_second",
+        "min_range_yd",
     ] {
         assert_eq!(
             spell_after[0].remove(column).as_deref(),

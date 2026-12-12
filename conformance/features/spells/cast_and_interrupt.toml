@@ -1,7 +1,7 @@
 schema_version = 1
 id = "cast_and_interrupt"
 system = "spells"
-scope = "A Character can cast and interrupt spells and cancel active auras. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action."
+scope = "A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
 replies = ["0x0131", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
@@ -199,6 +199,16 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/channelled_ground_area.rs"
 function = "a_creatures_ground_area_spares_a_creature_neutral_to_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/cast_completion_refusal.rs"
+function = "a_target_inside_minimum_combat_distance_is_too_close_at_start_and_completion"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/channelled_ground_area.rs"
+function = "a_ground_point_inside_minimum_range_is_too_close"
 rung = "durable_module"
 
 [[tests]]
@@ -1666,10 +1676,10 @@ symbol = "build_unit_create_object"
 evidence = "vmangos d9173eca src/game/Objects/Unit.cpp:9702-9731 Unit::UpdateCastSpeed combines applied casting speed modifiers. Objects/UpdateFields_1_12_1.cpp:85 makes UNIT_MOD_CAST_SPEED public and Objects/Object.cpp:892-900 serializes the multiplier with a near-zero cutoff. Core c16fa4b8f codec/entity.rs:422 always inserts 1.0."
 
 [[known_gaps]]
-description = "The ordinary spell range check accepts a unit inside the minimum range. vmangos returns SPELL_FAILED_TOO_CLOSE for a different unit below the minimum combat distance and also checks the minimum for a destination-only cast with nonzero coordinates."
+description = "The maximum range of an ordinary Character spell still uses a fixed allowance for both units and ground points. A stationary cast can reach too far and a cast at a large unit can fall short."
 path = "module/src/spell/cast/resolve.rs"
-symbol = "check_cast_range"
-evidence = "At c16fa4b8f importer/src/spell.rs:864-868 keeps only range_max. resolve.rs:2432,2503-2510,3287-3300 checks the upper bound for points and units. vmangos d9173eca src/game/Spells/Spell.cpp:6910-6952 Spell::CheckRange uses both bounds. Ten static SpellRange.dbc rows have positive minima, including row 114 at 8 to 35 yards."
+symbol = "range_leeway_yd"
+evidence = "range_leeway_yd adds 2 + 8/3 yards at start and 5 more at completion. vmangos d9173eca Spells/Spell.cpp:6905-6952 adds 1.25 or 6.25 yards, checks unit combat distance and destination bounding radius, and adds movement leeway only when both units exceed the speed threshold (Objects/Object.cpp:1890-1909)."
 
 [[known_gaps]]
 description = "A mount cast checks active Forms but omits the transformed display check. With no blocking Form, vmangos still returns SPELL_FAILED_NOT_SHAPESHIFT for a changed display with no extended display record, or when both the model and race disallow mounting."

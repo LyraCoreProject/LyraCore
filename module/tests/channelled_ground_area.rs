@@ -405,6 +405,31 @@ fn a_creatures_ground_area_spares_a_creature_neutral_to_it() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_ground_point_inside_minimum_range_is_too_close() {
+    let (shard, _) = stage("ground-area-too-close");
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET min_range_yd = 8 WHERE spell_id = {BLIZZARD_LIKE_AREA}"
+    ));
+    let (x, y, z) = position(&shard, CHARACTER);
+    let nonzero = |axis: f32| if axis == 0.0 { 1.0 } else { axis };
+    refused(
+        &shard,
+        "debug_cast_spell_at",
+        &[
+            &CHARACTER.to_string(),
+            &BLIZZARD_LIKE_AREA.to_string(),
+            "0",
+            &nonzero(x + 4.0).to_string(),
+            &nonzero(y).to_string(),
+            &nonzero(z).to_string(),
+        ],
+        "too close",
+    );
+    assert!(areas(&shard).is_empty(), "a refused cast places no area");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_ground_point_out_of_range_is_refused() {
     let (shard, _) = stage("ground-area-out-of-range");
     let (x, y, z) = position(&shard, CHARACTER);
