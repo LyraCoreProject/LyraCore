@@ -45,6 +45,7 @@ prerequisites = []
 tests = [
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "instance_conditions_keep_unknown_fields_unavailable_under_negation", rung = "unit" },
     { path = "module/src/encounter/conditions.rs", function = "thekal_waits_past_both_ten_second_deadlines", rung = "unit" },
+    { path = "module/src/creatures/presentation.rs", function = "spectral_stalker_loses_attack_protection_in_one_step", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_saved_variable_zeroes_and_unsigned_values", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "saved_variable_operands_are_unsigned_and_allow_zero", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_instance_relay.rs", function = "windreaver_death_sets_the_saved_variable_without_an_invoker", rung = "unit" },
@@ -404,12 +405,6 @@ description = "Script command 74 (SCRIPT_COMMAND_ADD_AURA) is refused by both th
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
-
-[[known_gaps]]
-description = "The five Spectral Stalker scripts fail before Add Threat. Their earlier Modify Flags step removes unit flags 0x302, but the delayed compiler and Relay only accept bits in 0x300."
-path = "importer/src/eventai_vmangos_scripts.rs"
-symbol = "instruction"
-evidence = "World Source 46417908, patch 10. generic_scripts 1609301, 1609303, 1609304, 1609305 and 1609306 each use command 4 with (46, 770, 2) before the seven command 75 rows. See validate_step_capability in relay.rs and vmangos Map::ScriptCommand_ModifyFlags."
 
 [[known_gaps]]
 description = "Script command 76 creates a temporary GameObject and tracks its unit owner for removal. Its guid uses the Shard’s reserved range and omits the template entry bits checked by the Spectral Lockbox trace. It does not notify the summoner’s AI through JustSummoned(GameObject*) or inherit a world mask."

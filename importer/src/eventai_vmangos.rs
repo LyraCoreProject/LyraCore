@@ -11,6 +11,7 @@ const CARRIED_CAST_FLAGS: u32 = 1 | 2 | 4 | 32 | 256;
 
 #[path = "eventai_vmangos_scripts.rs"]
 mod delayed;
+const SCRIPT_UNIT_FLAGS: u32 = 0x0200_0302;
 
 #[derive(Clone)]
 struct Event {
@@ -1062,14 +1063,20 @@ impl Source {
                 "npc-flags:{b}:{}",
                 ["toggle", "add", "remove"][d as usize]
             )),
-            4 if actor && a == 46 && matches!(d, 1 | 2) => {
+            4 if actor && a == 46 && b != 0 && b & !SCRIPT_UNIT_FLAGS == 0 && d <= 2 => {
                 let flag = match b {
+                    _ if d == 0 => return Ok(format!("modify-unit-flags:{b}:toggle")),
                     2 => "not-attackable",
                     256 => "immune-to-players",
                     512 => "immune-to-creatures",
                     768 => "immune-to-players-and-creatures",
                     33554432 if d == 1 => "not-selectable",
-                    _ => return Err(unsupported()),
+                    _ => {
+                        return Ok(format!(
+                            "modify-unit-flags:{b}:{}",
+                            ["toggle", "add", "remove"][d as usize]
+                        ))
+                    }
                 };
                 Ok(format!(
                     "unit-flags:{}:{flag}",

@@ -21,6 +21,8 @@ const IMMUNE_TO_PLAYERS: u32 = 0x0000_0100;
 const IMMUNE_TO_CREATURES: u32 = 0x0000_0200;
 const RAJAXX_CLIENT_PROJECTION: u32 = 0x0000_0040;
 const NOT_SELECTABLE: u32 = 0x0200_0000;
+pub(crate) const SCRIPT_UNIT_FLAGS: u32 =
+    NOT_ATTACKABLE | IMMUNE_TO_PLAYERS | IMMUNE_TO_CREATURES | NOT_SELECTABLE;
 const PRESENTATION_UNIT_FLAGS: u32 = NOT_ATTACKABLE
     | IMMUNE_TO_PLAYERS
     | IMMUNE_TO_CREATURES
@@ -410,6 +412,17 @@ pub(crate) fn apply_eventai_instruction(
         CreaturePresentationInstruction::ClearVirtualMainHand => {
             state.virtual_main_hand_cleared = true;
             crate::EncounterEquip::clear_main_hand(ctx, creature_guid);
+        }
+        CreaturePresentationInstruction::ModifyUnitFlags(change) => {
+            if change.flags == 0 || change.flags & !SCRIPT_UNIT_FLAGS != 0 {
+                return false;
+            }
+            modify_unit_flags(
+                &mut state,
+                entity.unit_flags,
+                change.flags,
+                change.operation,
+            );
         }
         CreaturePresentationInstruction::SetNotAttackable => {
             state.not_attackable = FlagOverride::Set;
@@ -815,49 +828,46 @@ pub(crate) fn apply_relay_unit_flags(
     flags: u32,
     operation: RelayFlagOperation,
 ) -> Result<(), String> {
-    if flags == 0 || flags & !(IMMUNE_TO_PLAYERS | IMMUNE_TO_CREATURES) != 0 {
-        return Err(format!("relay unit flags {flags:#x} are not named"));
-    }
-    let entity = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(creature_guid)
-        .ok_or_else(|| format!("relay unit-flag subject {creature_guid} is unavailable"))?;
     let (lifecycle_id, revision) = relay_presentation_version(ctx, creature_guid);
-    for (bit, set, clear) in [
-        (
-            IMMUNE_TO_PLAYERS,
-            CreaturePresentationInstruction::SetImmuneToPlayers,
-            CreaturePresentationInstruction::ClearImmuneToPlayers,
-        ),
-        (
-            IMMUNE_TO_CREATURES,
-            CreaturePresentationInstruction::SetImmuneToCreatures,
-            CreaturePresentationInstruction::ClearImmuneToCreatures,
-        ),
-    ] {
-        if flags & bit == 0 {
-            continue;
-        }
-        let enabled = match operation {
-            RelayFlagOperation::Add => true,
-            RelayFlagOperation::Remove => false,
-            RelayFlagOperation::Toggle => entity.unit_flags & bit == 0,
-        };
-        if !apply_eventai_instruction(
-            ctx,
-            creature_guid,
-            lifecycle_id,
-            revision,
-            if enabled { set } else { clear },
-        ) {
-            return Err(format!(
-                "relay unit-flag subject {creature_guid} refused flag change"
-            ));
-        }
+    if !apply_eventai_instruction(
+        ctx,
+        creature_guid,
+        lifecycle_id,
+        revision,
+        CreaturePresentationInstruction::ModifyUnitFlags(super::eventai::RelayFlagChange {
+            flags,
+            operation,
+        }),
+    ) {
+        return Err(format!(
+            "relay unit-flag subject {creature_guid} refused flag change"
+        ));
     }
     Ok(())
+}
+
+// One script operation produces one projection, including mixed immunity masks.
+fn modify_unit_flags(
+    state: &mut CreaturePresentation,
+    current: u32,
+    flags: u32,
+    operation: RelayFlagOperation,
+) {
+    let next = apply_relay_flags(current, flags, operation);
+    for (bit, slot) in [
+        (NOT_ATTACKABLE, &mut state.not_attackable),
+        (IMMUNE_TO_PLAYERS, &mut state.immune_to_players),
+        (IMMUNE_TO_CREATURES, &mut state.immune_to_creatures),
+        (NOT_SELECTABLE, &mut state.not_selectable),
+    ] {
+        if flags & bit != 0 {
+            *slot = if next & bit != 0 {
+                FlagOverride::Set
+            } else {
+                FlagOverride::Clear
+            };
+        }
+    }
 }
 
 fn apply_relay_flags(current: u32, flags: u32, operation: RelayFlagOperation) -> u32 {
@@ -1094,6 +1104,24 @@ mod tests {
             0,
         );
         assert_eq!(state.default_mount_override, Some(0));
+    }
+
+    #[test]
+    fn spectral_stalker_loses_attack_protection_in_one_step() {
+        let mut state = presentation();
+        let base = 0x302 | NOT_SELECTABLE;
+        modify_unit_flags(&mut state, base, 0x302, RelayFlagOperation::Remove);
+        assert_eq!(project_unit_flags(base, base, &state), NOT_SELECTABLE);
+        modify_unit_flags(
+            &mut state,
+            NOT_SELECTABLE,
+            NOT_SELECTABLE | IMMUNE_TO_PLAYERS,
+            RelayFlagOperation::Toggle,
+        );
+        assert_eq!(
+            project_unit_flags(NOT_SELECTABLE, base, &state),
+            IMMUNE_TO_PLAYERS
+        );
     }
 
     #[test]
