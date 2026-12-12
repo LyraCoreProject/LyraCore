@@ -6,7 +6,7 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["map_and_trigger_rules"]
+scenarios = ["map_and_trigger_rules", "portal_rank_condition"]
 prerequisites = []
 
 [vmangos]

@@ -7,10 +7,16 @@ replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = [
+  "block_both_strikes",
   "cheetah_impact",
+  "cheetah_magic",
   "divine_shield_immunity",
   "dodge_both_strikes",
+  "duel_periodic_break",
   "inner_fire_strikes",
+  "parry_both_strikes",
+  "reflect_magic",
+  "soul_siphon_kill",
   "spell_area_empty",
   "spell_astral_recall",
   "spell_backstab",
