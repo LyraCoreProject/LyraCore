@@ -33,3 +33,9 @@ symbol = "WorldSession::HandleSetAmmoOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A custom ranged auto-repeat spell can bypass the exotic ammunition requirement. No affected auto-repeat spell is known in build 5875."
+path = "module/src/native/cast.rs"
+symbol = "route_for"
+evidence = "At b361ba1a1, Route::Ranged bypasses check_ranged_weapon. combat/engage.rs:1206 and combat/swing.rs:1261 check availability only. vmangos d9173eca Spell.cpp:5698,7395–7450 checks the selected template and Unit.cpp:2757 rechecks before repeating."
