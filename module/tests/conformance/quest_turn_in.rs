@@ -39,6 +39,7 @@ const SMSG_QUESTGIVER_REQUEST_ITEMS: u16 = 0x18B;
 const SMSG_QUESTGIVER_OFFER_REWARD: u16 = 0x18D;
 const SMSG_ITEM_PUSH_RESULT: u16 = 0x166;
 const SMSG_LOG_XPGAIN: u16 = 0x1D0;
+const SMSG_LEVELUP_INFO: u16 = 0x1D4;
 const SMSG_QUESTGIVER_QUEST_COMPLETE: u16 = 0x191;
 const SMSG_QUESTGIVER_QUEST_FAILED: u16 = 0x192;
 const SMSG_SET_FACTION_STANDING: u16 = 0x124;
@@ -1025,6 +1026,9 @@ fn the_turn_in_that_reaches_level_60_grants_xp_but_displays_the_money_bonus() {
 
     let replies = choose_reward(&mut connection, giver);
 
+    let mut progress = opcodes(&replies);
+    progress.retain(|opcode| [SMSG_LOG_XPGAIN, SMSG_LEVELUP_INFO].contains(opcode));
+    assert_eq!(progress, [SMSG_LOG_XPGAIN, SMSG_LEVELUP_INFO]);
     assert_eq!(logged_xp(&replies), QUEST_XP);
     assert_eq!(
         shard.query_rows(&format!(
