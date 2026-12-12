@@ -582,7 +582,12 @@ impl Compiling<'_> {
                 1 => format!("creature-control:phase-inc:{a}"),
                 _ => format!("creature-control:phase-inc:-{a}"),
             }),
+            49 if a <= 1 => Ok(format!("creature-control:zone-combat:{a}")),
+            50 => Ok(format!("creature-control:help:{}", c.help_radius()?)),
+            51 if a <= 2 => Ok(format!("creature-control:sheath:{a}")),
+            52 if b == 0 && a <= 1 => Ok(format!("creature-control:lethal-floor:{a}")),
             55 => source.creature_spells(c),
+            56 => Ok(format!("creature-control:remove-guardians:{a}")),
             59 if a <= 2 => Ok(format!(
                 "creature-control:react-state:{}",
                 ["passive", "defensive", "aggressive"][a as usize]
@@ -782,6 +787,49 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn both_compilers_keep_the_source_combat_switches_pulse_and_help_radius() {
+        let source = source();
+        let compile = |c: &Command| {
+            source.compile_command(c, &mut super::super::Compiled::default(), &HashSet::new())
+        };
+        for (kind, value, native, relay) in [
+            (42, 0, "auto-attack:0", "melee:0"),
+            (43, 1, "combat-movement:1", "combat-movement:1"),
+            (49, 0, "zone-combat-refresh", "zone-combat:0"),
+            (49, 1, "zone-combat", "zone-combat:1"),
+            (50, 99, "help:17", "help:17"),
+            (51, 2, "sheath:2", "sheath:2"),
+            (52, 1, "lethal-floor:on", "lethal-floor:1"),
+            (56, 0, "remove-guardians:0", "remove-guardians:0"),
+        ] {
+            let mut command = step(kind, [value, 0, 0, 0]);
+            command.position[0] = 17.0;
+            assert_eq!(
+                compiled(&source, std::slice::from_ref(&command)).unwrap(),
+                [format!("source>optional-selected,creature-control:{relay}")]
+            );
+            command.target = 1;
+            assert_eq!(compile(&command).unwrap(), native);
+            command.flags = SWAP_INITIAL;
+            assert!(compile(&command).is_err());
+        }
+        for invalid in [
+            step(51, [3, 0, 0, 0]),
+            step(52, [2, 0, 0, 0]),
+            step(52, [1, 1, 0, 0]),
+        ] {
+            assert!(compile(&invalid).is_err());
+            assert!(compiled(&source, &[invalid]).is_err());
+        }
+        let mut invalid = step(50, [0; 4]);
+        for radius in [-1.0, 1.5, f32::NAN, f32::INFINITY, u32::MAX as f32] {
+            invalid.position[0] = radius;
+            assert!(compile(&invalid).is_err());
+            assert!(compiled(&source, std::slice::from_ref(&invalid)).is_err());
+        }
     }
 
     #[test]

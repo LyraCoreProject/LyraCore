@@ -55,7 +55,7 @@ fn called_neighbours(
     kin: Kin,
 ) -> Vec<WorldEntity> {
     let caller_at = crate::world::position(ctx, caller);
-    crate::helpers::entities_near(
+    crate::helpers::area_candidates(
         ctx,
         caller.map_id,
         caller.instance_id,
@@ -124,12 +124,12 @@ pub(crate) fn call_assistance(ctx: &ReducerContext, caller_guid: u64, victim_gui
         });
 }
 
-/// vmangos `Creature::CallForHelp`; `moves_randomly` tells whether a creature is on random movement.
+/// vmangos `Creature::CallForHelp`. Script command 50 supplies its own range.
 pub(crate) fn call_for_help(
     ctx: &ReducerContext,
     caller_guid: u64,
     victim_guid: u64,
-    moves_randomly: impl Fn(u64) -> bool,
+    script_range: Option<f32>,
 ) {
     let entities = ctx.db.game_world_entity();
     let (Some(caller), Some(victim)) = (
@@ -138,7 +138,7 @@ pub(crate) fn call_for_help(
     ) else {
         return;
     };
-    let range = call_for_help_range(ctx, &caller);
+    let range = script_range.unwrap_or_else(|| call_for_help_range(ctx, &caller));
     if caller.is_player() || caller.owner_guid != 0 || range <= 0.0 {
         return;
     }
@@ -147,7 +147,12 @@ pub(crate) fn call_for_help(
     for neighbour in neighbours {
         if answers_against(ctx, &neighbour) {
             crate::combat::answer_creature_help(ctx, neighbour.guid, victim.guid);
-        } else if flees_from(ctx, &neighbour, &victim, moves_randomly(neighbour.guid)) {
+        } else if flees_from(
+            ctx,
+            &neighbour,
+            &victim,
+            super::cycle::home_of(ctx, neighbour.guid).is_some_and(|home| home.wanders),
+        ) {
             move_away_from(ctx, neighbour, &victim);
         }
     }

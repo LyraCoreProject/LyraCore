@@ -25,7 +25,7 @@ mod pet_autocast;
 mod spell_list;
 
 pub(crate) use ctx::{
-    character_arrived, leg_position, reselect_victim, run, stop_on_stored_leg,
+    character_arrived, home_of, leg_position, reselect_victim, run, stop_on_stored_leg,
     unforced_cast_refused,
 };
 pub(crate) use pet_autocast::PetAutocastSink;

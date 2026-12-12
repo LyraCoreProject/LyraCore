@@ -671,6 +671,7 @@ pub enum CreatureInstruction {
     ForcedCast(CastInstruction),
     /// Command 55, indexed by the percentile roll. Zero clears the list.
     SetSpellList(Vec<u32>),
+    ZoneCombatRefresh,
 }
 
 impl CreatureInstruction {

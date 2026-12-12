@@ -11,6 +11,11 @@ pub enum RelayCreatureControl {
     QuestEvent(u32),
     KillCredit(u32),
     ScriptQuestEvent(crate::quest::ScriptQuestEvent),
+    ZoneCombat(bool),
+    CallForHelp(u32),
+    Sheath(u8),
+    LethalFloor(bool),
+    RemoveGuardians(u32),
 }
 
 impl RelayCreatureControl {
@@ -48,6 +53,11 @@ impl RelayCreatureControl {
             "phase-inc" => Ok(Self::IncrementPhase(
                 value.parse().map_err(|_| "invalid phase increment")?,
             )),
+            "zone-combat" => Ok(Self::ZoneCombat(enabled()?)),
+            "help" => Ok(Self::CallForHelp(number()?)),
+            "sheath" if number()? <= 2 => Ok(Self::Sheath(number()? as u8)),
+            "lethal-floor" => Ok(Self::LethalFloor(enabled()?)),
+            "remove-guardians" => Ok(Self::RemoveGuardians(number()?)),
             "melee" => Ok(Self::Melee(enabled()?)),
             "combat-movement" => Ok(Self::CombatMovement(enabled()?)),
             "react-state" => Ok(Self::ReactState(match *value {
@@ -71,6 +81,22 @@ impl RelayCreatureControl {
             Self::Phase(phase) => CreatureInstruction::SetPhase(SetPhaseInstruction { phase }),
             Self::IncrementPhase(amount) => {
                 CreatureInstruction::CheckedIncrementPhase(IncrementPhaseInstruction { amount })
+            }
+            Self::ZoneCombat(true) => CreatureInstruction::ZoneCombat,
+            Self::ZoneCombat(false) => CreatureInstruction::ZoneCombatRefresh,
+            Self::CallForHelp(radius_yd) => {
+                CreatureInstruction::CallForHelp(super::CallForHelpInstruction { radius_yd })
+            }
+            Self::Sheath(state) => CreatureInstruction::SetSheath(state),
+            Self::LethalFloor(enabled) => {
+                CreatureInstruction::SetLethalDamageFloor(super::SetLethalDamageFloorInstruction {
+                    enabled,
+                })
+            }
+            Self::RemoveGuardians(creature_entry) => {
+                CreatureInstruction::RemoveGuardians(super::RemoveGuardiansInstruction {
+                    creature_entry,
+                })
             }
             Self::Melee(enabled) => CreatureInstruction::SetAutoAttack(enabled),
             Self::CombatMovement(enabled) => CreatureInstruction::Movement(

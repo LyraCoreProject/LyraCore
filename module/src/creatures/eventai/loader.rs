@@ -789,6 +789,7 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
         ["spell-list", ids] => Ok(CreatureInstruction::SetSpellList(parse_spell_lists(ids)?)),
         ["auto-attack", enabled] => Ok(CreatureInstruction::SetAutoAttack(parse_bool(enabled)?)),
         ["zone-combat"] => Ok(CreatureInstruction::ZoneCombat),
+        ["zone-combat-refresh"] => Ok(CreatureInstruction::ZoneCombatRefresh),
         ["sheath", state] => {
             let state = parse_u8(state)?;
             if state > 2 {
@@ -1549,6 +1550,29 @@ mod tests {
         assert!(parse_instruction("quest-event:8353:nearest-character").is_err());
         assert!(parse_instruction("cast-credit:12297:456:invoker-beneficiary").is_err());
         assert!(parse_instruction("quest-event:8353:threat-list-characters").is_err());
+    }
+
+    #[test]
+    fn relay_and_eventai_combat_controls_decode_to_the_same_instructions() {
+        use crate::creatures::eventai::relay_control::RelayCreatureControl;
+        for (native, relay) in [
+            ("auto-attack:0", ["melee", "0"]),
+            ("combat-movement:1", ["combat-movement", "1"]),
+            ("zone-combat", ["zone-combat", "1"]),
+            ("zone-combat-refresh", ["zone-combat", "0"]),
+            ("help:17", ["help", "17"]),
+            ("sheath:2", ["sheath", "2"]),
+            ("lethal-floor:on", ["lethal-floor", "1"]),
+            ("lethal-floor:off", ["lethal-floor", "0"]),
+            ("remove-guardians:12", ["remove-guardians", "12"]),
+        ] {
+            assert_eq!(
+                parse_instruction(native).unwrap(),
+                RelayCreatureControl::parse(&relay).unwrap().instruction()
+            );
+        }
+        assert!(RelayCreatureControl::parse(&["zone-combat", "2"]).is_err());
+        assert!(RelayCreatureControl::parse(&["help", "-1"]).is_err());
     }
 
     #[test]

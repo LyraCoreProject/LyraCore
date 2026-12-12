@@ -8,9 +8,8 @@ pub(super) fn execute<W: EventAiWorld>(
 ) -> ActionResult {
     match instruction {
         CreatureInstruction::SetLethalDamageFloor(floor) => {
-            let revision = world
-                .eventai_creature_state(context.creature_guid)
-                .definition_revision;
+            // A relay can set the floor before the first EventAI state row exists.
+            let revision = world.eventai_definition(context.creature_guid).revision;
             if world.eventai_set_lethal_damage_floor(context.creature_guid, revision, floor.enabled)
             {
                 ActionResult::Applied
