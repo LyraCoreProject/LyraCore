@@ -128,8 +128,8 @@ fn go_template_row(
             (item, req, skill, GATHER_RESPAWN_SECS, gray, 0)
         }
         GO_CHEST => (0, data1, 0, chest_respawn_secs, 0, data0),
-        GO_GOOBER => (0, 0, 0, 0, 0, data0),
-        GO_DOOR | GO_BUTTON => (0, 0, 0, 0, 0, data1),
+        GO_GOOBER => (meta.auto_close, meta.activation, 0, 0, 0, data0),
+        GO_DOOR | GO_BUTTON => (meta.auto_close, meta.activation, 0, 0, 0, data1),
         8 => (data0, data1, 0, 0, 0, 0),
         _ => (0, 0, 0, 0, 0, 0),
     };
@@ -1799,6 +1799,8 @@ struct GoMeta {
     name: String,
     data0: u32,
     data1: u32,
+    auto_close: u32,
+    activation: u32,
     trap_spell_id: u32,
     trap_cooldown_secs: u32,
     meeting_stone_area_id: u32,
@@ -1964,6 +1966,45 @@ fn collect_gameobject_spawns(
             } else {
                 0
             };
+            use lyracore_shared::constants::go_activation::{
+                CONSUMABLE, CUSTOM_ANIM, DESPAWN, START_OPEN,
+            };
+            let mut activation = 0;
+            let auto_close = match stored_type {
+                GO_DOOR | GO_BUTTON => {
+                    if data0 != 0 {
+                        activation |= START_OPEN;
+                    }
+                    let immune = if stored_type == GO_DOOR {
+                        got::DATA3
+                    } else {
+                        "data4"
+                    };
+                    if row.number::<u32>(immune)? != 0 {
+                        activation |= DESPAWN;
+                    }
+                    row.number(got::DATA2)?
+                }
+                GO_GOOBER => {
+                    let delay: u32 = row.number(got::DATA3)?;
+                    if row.number::<u32>(got::DATA5)? != 0 {
+                        activation |= CONSUMABLE | DESPAWN;
+                    }
+                    if row.number::<u32>("data11")? != 0 {
+                        activation |= DESPAWN;
+                    }
+                    // GameObject::HasCustomAnim and GameObject::Use.
+                    if matches!(
+                        disp,
+                        2570 | 3071..=3074 | 4392 | 4472 | 4491 | 6785 | 6747 | 6871
+                    ) || (delay >= 0x10000 && row.number::<u32>("data4")? != 0)
+                    {
+                        activation |= CUSTOM_ANIM;
+                    }
+                    delay
+                }
+                _ => 0,
+            };
             let trap_spell_id = if raw_type == 6 {
                 row.number(got::DATA3)?
             } else {
@@ -2020,6 +2061,8 @@ fn collect_gameobject_spawns(
                     name,
                     data0,
                     data1,
+                    auto_close,
+                    activation,
                     trap_spell_id,
                     trap_cooldown_secs,
                     meeting_stone_area_id,

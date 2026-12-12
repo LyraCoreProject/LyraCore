@@ -88,6 +88,15 @@ pub mod go_type {
     pub const FLAG_DROP: u8 = 26;
 }
 
+// Door, button and goober templates store raw 16.16 auto-close time in data0 and
+// these type-specific activation settings in data1.
+pub mod go_activation {
+    pub const DESPAWN: u32 = 1;
+    pub const CONSUMABLE: u32 = 2;
+    pub const CUSTOM_ANIM: u32 = 4;
+    pub const START_OPEN: u32 = 8;
+}
+
 // Build 5875 stores visibility flags in byte 3 of UNIT_FIELD_BYTES_1.
 pub mod unit_vis_flags {
     pub const GHOST: u32 = 0x0100_0000;

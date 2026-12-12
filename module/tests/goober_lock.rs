@@ -1,7 +1,8 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, SCENARIO_QUEST};
-use support::Standalone;
+use std::time::Duration;
+use support::{poll_until, Standalone};
 
 const CHARACTER_GUID: u64 = 1;
 const QUEST_OBJECTIVE_ID: u64 = 5_090_000;
@@ -42,7 +43,7 @@ fn spawn_goober(standalone: &Standalone, entry: u32) {
         entry.to_string(),
         "10".to_string(),
         "0".to_string(),
-        "0".to_string(),
+        (60_u32 << 16).to_string(),
         "0".to_string(),
         "100".to_string(),
         "100".to_string(),
@@ -211,7 +212,18 @@ fn locked_goober_use_is_atomic_until_an_opener_unlocks_it() {
     );
     assert_eq!(quest_count(&standalone), before_quest + 1);
     assert_eq!(xp(&standalone), before_xp + 7);
-    assert_eq!(goober_state(&standalone, LOCKED_GOOBER_ENTRY), before_state);
+    assert_eq!(goober_state(&standalone, LOCKED_GOOBER_ENTRY), 1);
+    let timers = standalone.query_rows(&format!(
+        "SELECT respawn_at_micros FROM game_gameobject WHERE template_entry = {LOCKED_GOOBER_ENTRY}"
+    ));
+    assert_ne!(timers[0]["respawn_at_micros"], "0");
+    standalone.assert_sql(&format!(
+        "UPDATE game_gameobject SET respawn_at_micros = 1 WHERE template_entry = {LOCKED_GOOBER_ENTRY}"
+    ));
+    assert!(poll_until(Duration::from_secs(10), || {
+        goober_state(&standalone, LOCKED_GOOBER_ENTRY) == before_state
+    }));
+    assert_eq!(unlocked_count(&standalone), 0);
 
     spawn_goober(&standalone, LOCKLESS_GOOBER_ENTRY);
     standalone.assert_sql(&format!(
@@ -226,5 +238,5 @@ fn locked_goober_use_is_atomic_until_an_opener_unlocks_it() {
     );
     assert_eq!(quest_count(&standalone), before_quest + 2);
     assert_eq!(xp(&standalone), before_xp + 14);
-    assert_eq!(goober_state(&standalone, LOCKLESS_GOOBER_ENTRY), 0);
+    assert_eq!(goober_state(&standalone, LOCKLESS_GOOBER_ENTRY), 1);
 }

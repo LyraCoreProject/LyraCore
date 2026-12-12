@@ -224,6 +224,50 @@ fn shown(shard: &Standalone, guid: u64) -> bool {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn another_pull_does_not_extend_a_buttons_auto_close_timer() {
+    let shard = publish("button-auto-close");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 0, x = 100, y = 100, z = 100 WHERE guid = {CHARACTER}"
+    ));
+    spawn_gameobject(&shard, BUTTON_ENTRY, BUTTON, 100.0);
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject_template SET data_0 = {} WHERE entry = {BUTTON_ENTRY}",
+        60_u32 << 16
+    ));
+    let pull = || {
+        shard.assert_call(
+            "debug_use_gameobject_entry",
+            &[&CHARACTER.to_string(), &BUTTON_ENTRY.to_string()],
+        )
+    };
+    let state = || {
+        let rows = shard.query_rows(&format!(
+            "SELECT state, respawn_at_micros FROM game_gameobject WHERE template_entry = {BUTTON_ENTRY}"
+        ));
+        (
+            number::<u8>(&rows[0], "state"),
+            number::<u64>(&rows[0], "respawn_at_micros"),
+        )
+    };
+    pull();
+    let (opened, deadline) = state();
+    assert_eq!(opened, 1);
+    assert_ne!(deadline, 0);
+    // Shorten the timer so a second pull that re-arms it is observable even in the same second.
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET respawn_at_micros = {} WHERE template_entry = {BUTTON_ENTRY}",
+        deadline - 10_000_000
+    ));
+    pull();
+    assert_eq!(state(), (1, deadline - 10_000_000));
+    shard.assert_sql(&format!(
+        "UPDATE game_gameobject SET respawn_at_micros = 1 WHERE template_entry = {BUTTON_ENTRY}"
+    ));
+    assert!(poll_until(Duration::from_secs(10), || state() == (0, 0)));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn using_a_button_starts_its_spawn_script_which_shows_a_summoned_spawn_for_its_time() {
     let shard = publish("world-scripts-button");
     shard.assert_sql(&format!(
