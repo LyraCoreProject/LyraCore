@@ -161,6 +161,12 @@ def offered_quests(packet):
 
 # Digest of each reviewed scenario fixes the event number and fixture state.
 EVENT_PAIRS = {
+    'game_event_amorous_8_start': '3c4d2653d6cc56c0bc727eb179f9866c7faddb50897c04d1d8ddf1e9513c425b',
+    'game_event_amorous_8_stop': 'c26fb446a0df7315fd7f98fe68e7345b9ce340614a46aff71854893b1e89eaec',
+    'game_event_gandling_2_start': '14a66f10ace70fdebbefaaeb52beb754808257f14a0b5937da8798ccbfc3e183',
+    'game_event_gandling_2_stop': 'e391417272bf5865eb8f03ae1e184d1008cd4788192406140f61aaf9ce324a59',
+    'game_event_guard_34_start': '8155b86b0d9ce8a2bf918dee5497c3509d4cf7f62c7bc8c3d5f3ea00e67b4e88',
+    'game_event_guard_34_stop': 'f29a7bd119e31de641e2eb15dc1f7f5f18aee5709dc732e5a81cae75e782fa11',
     'game_event_status_27_start': 'e00484615984c6e3a8a9ffd2c88e6e6e117e4f365519eb07533656759c0a3aaf',
     'game_event_status_27_stop': '996f1d674c352c9d6b8e353bd39e42c0a29565b04d306bcf8f3f31da3180b056',
     'game_event_status_8_start': '27a95654d07b232060d76b8b3907bcf1e966678d58ca0aec8bff9f021cb8a66f',
@@ -230,6 +236,99 @@ def spawn_observations(db, reviewed):
             yield kind, (present, abs(event))
 
 
+def creature_fields(trace, entry, low):
+    if not trace:
+        return
+    prefix = (0xF130 << 24) | entry
+    found = []
+    for packet in trace['packets']:
+        if packet['checkpoint'] != 'opening' or packet['opcode'] != 169:
+            continue
+        for obj in packet['fields'].get('objects', {}).get('value', ()):
+            fields = obj['value']
+            guid = fields.get('guid', {}).get('value', 0)
+            if fields.get('kind', {}).get('value') not in (2, 3) or guid >> 24 != prefix:
+                continue
+            if low is not None and guid & 0xffffff != low:
+                continue
+            found.append((guid, fields['values']['value']))
+    if len(found) != 1:
+        return
+    guid, values = found[0]
+    if low is not None:
+        replies = [p for p in trace['packets'] if p['checkpoint'] == 'check_spawn']
+        if (len(replies) != 1 or replies[0]['opcode'] != 387
+                or replies[0]['fields'].get('guid', {}).get('value') != guid
+                or replies[0].get('stream', {}).get('kind') != 'reply'):
+            return
+    return {k: v['value'] for k, v in values.items()}
+
+
+def has_aura(values, spell):
+    return any(values.get(f'field_{i}') == spell for i in range(47, 95))
+
+
+def effect_observations(db, reviewed):
+    for key, event, entry, low in (
+        ('guard', 34, 4624, 2167),
+        ('gandling', 2, 1853, None),
+        ('amorous', 8, 5595, 140),
+    ):
+        stem = f'game_event_{key}_{event}'
+        start = stem + '_start'
+        before, after = [creature_fields(reviewed.get(name), entry, low)
+                         for name in (stem + '_stop', start)]
+        if not before or not after or before.get('field_3') != entry:
+            continue
+        if event == 2:
+            rows = db.execute("""
+                SELECT s.datalong, base.display_id1, transformed.display_id1
+                FROM creature_ai_events e JOIN creature_ai_scripts s ON e.action1_script=s.id
+                JOIN conditions c ON c.condition_entry=s.condition_id
+                JOIN spell_template t ON t.entry=s.datalong AND t.build<=5875
+                JOIN creature_template base ON base.entry=e.creature_id AND base.patch<=10
+                JOIN creature_template transformed ON transformed.entry=t.effectMiscValue1
+                    AND transformed.patch<=10
+                WHERE e.id=185301 AND e.creature_id=1853 AND e.event_type=11
+                    AND e.condition_id=0 AND e.event_chance=100 AND s.command=15
+                    AND s.datalong=26200 AND s.datalong2=2 AND c.type=12 AND c.value1=2
+                    AND c.flags=0 AND t.effect1=6 AND t.effectApplyAuraName1=56
+            """).fetchall()
+            if len(rows) != 1:
+                continue
+            spell, base, transformed = rows[0]
+            if (after.get('field_3') == entry and base != transformed
+                    and before.get('field_131') == before.get('field_132') == base
+                    and after.get('field_132') == base and after.get('field_131') == transformed
+                    and not has_aura(before, spell) and has_aura(after, spell)):
+                yield 22, (start, event)
+            continue
+        row = db.execute("""
+            SELECT entry_id, spell_start
+            FROM game_event_creature_data d JOIN creature s USING(guid)
+            WHERE d.event=? AND d.guid=? AND s.id=? AND d.patch<=10
+                AND 10 BETWEEN s.patch_min AND s.patch_max AND s.spawn_flags & 2=0
+            ORDER BY d.patch DESC LIMIT 1
+        """, (event, low, entry)).fetchone()
+        if not row:
+            continue
+        template, spell = row
+        if event == 34:
+            if template == 15724 and after.get('field_3') == template:
+                yield 10, (start, event)
+        elif after.get('field_3') != entry:
+            continue
+        elif event == 8:
+            # SpellEffects.cpp case 26870 applies 26869 immediately to a non-player.
+            timer = db.execute("""
+                SELECT effect2 FROM spell_template WHERE entry=? AND build<=5875
+                ORDER BY build DESC LIMIT 1
+            """, (spell,)).fetchone()
+            if (template == entry and spell == 26870 and timer == (77,)
+                    and not has_aura(before, 26869) and has_aura(after, 26869)):
+                yield 13, (start, event)
+
+
 def event_observations(db, traces):
     reviewed = {}
     for trace in traces:
@@ -241,6 +340,7 @@ def event_observations(db, traces):
             reviewed[name] = trace
 
     yield from spawn_observations(db, reviewed)
+    yield from effect_observations(db, reviewed)
     for stem, event, npc in (('game_event_8', 8, 11118), ('game_event_39', 39, 15694),
                              ('game_event_ai_39', 39, 15694)):
         start = stem + '_start'

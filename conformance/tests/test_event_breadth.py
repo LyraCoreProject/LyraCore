@@ -78,3 +78,33 @@ class EventBreadthTests(unittest.TestCase):
                          {5: ('game_event_status_27_stop', 27)})
         db.execute('INSERT INTO pool_creature VALUES (86354, 0, 10)')
         self.assertEqual(dict(events.event_observations(db, [present, absent])), {})
+
+    def test_start_spell_requires_a_clean_stopped_control_at_the_same_spawn(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript('''
+            CREATE TABLE creature (guid, id, patch_min, patch_max, spawn_flags);
+            CREATE TABLE game_event_creature_data (guid, event, entry_id, spell_start, patch);
+            CREATE TABLE spell_template (entry, effect2, build);
+            INSERT INTO creature VALUES (140, 5595, 0, 10, 0);
+            INSERT INTO game_event_creature_data VALUES (140, 8, 5595, 26870, 10);
+            INSERT INTO spell_template VALUES (26870, 77, 5875);
+        ''')
+
+        def sample(state, aura, low=140):
+            name = 'game_event_amorous_8_' + state
+            guid = (0xF130 << 48) | (5595 << 24) | low
+            values = {'field_3': field(5595), 'field_47': field(aura)}
+            unit = {'kind': field(2), 'guid': field(guid), 'values': field(values)}
+            result = trace(name, {'checkpoint': 'opening', 'opcode': 169,
+                                  'fields': {'objects': field([field(unit)])}})
+            result['header'].update(behavior='game_events', scenario_sha256=events.EVENT_PAIRS[name])
+            result['packets'].append({'checkpoint': 'check_spawn', 'opcode': 387,
+                                      'stream': {'kind': 'reply'}, 'fields': {'guid': field(guid)}})
+            return result
+
+        active = sample('start', 26869)
+        for control in (sample('stop', 26869), sample('stop', 0, low=141)):
+            self.assertEqual(dict(events.event_observations(db, [control, active])), {})
+        self.assertEqual(dict(events.event_observations(db, [sample('stop', 0), active])),
+                         {13: ('game_event_amorous_8_start', 8)})
