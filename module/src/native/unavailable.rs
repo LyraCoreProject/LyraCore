@@ -7,8 +7,7 @@ use spacetimedb::{ConnectionId, ReducerContext};
 
 use super::bounded as message;
 
-/// Ignores an obsolete control or answers an unavailable service from the raw opcode, before any
-/// decode. Returns whether it did.
+/// Returns true if the request was answered or discarded before decoding.
 pub(super) fn intercept(
     ctx: &ReducerContext,
     connection_id: ConnectionId,
@@ -166,8 +165,7 @@ fn unavailable(service: &str) -> Packet {
 
 fn raw_responses(opcode: u32, body: &[u8]) -> Option<Vec<Packet>> {
     match opcode {
-        // vmangos runs it as `.goname NAME`, which an ordinary Account may not use, and drops a
-        // name longer than MAX_PLAYER_NAME.
+        // vmangos drops overlong names before checking permission for `.goname`.
         CMSG_TELEPORT_TO_UNIT_OPCODE => {
             let name = body.split(|byte| *byte == 0).next().unwrap_or_default();
             Some(if name.len() <= 12 {
