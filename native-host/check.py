@@ -4311,10 +4311,24 @@ def check_inventory(host):
     assert b'Make this inn your home.\0' in menu
     client.send(0x17c, struct.pack('<QI', vendor, 0))
     assert (0x2eb, struct.pack('<Q', vendor)) in client.collect()
+    distant = spawn(host, guid, 51004, 30)
+    host.sql(f'UPDATE game_world_entity SET npc_flags = 129 WHERE guid = {distant}')
+    home = f'SELECT home_map, home_x, home_y, home_z FROM game_character WHERE guid = {guid}'
+    previous = host.rows(home)
+    client.collect()
+    client.send(0x1b5, struct.pack('<Q', distant))
+    assert not any(opcode in (0x96, 0x155, 0x158, 0x17e) for opcode, _ in client.collect())
+    assert host.rows(home) == previous
+    terrain_chunk(host, 512, 512, 87)
     client.send(0x1b5, struct.pack('<Q', vendor))
     bound = client.collect()
-    assert any(opcode == 0x158 and body[:8] == struct.pack('<Q', vendor) for opcode, body in bound)
-    assert host.rows(f'SELECT home_map, home_x, home_y, home_z FROM game_character WHERE guid = {guid}') == host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}')
+    assert host.rows(home) == host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}')
+    map_id, x, y, z = host.rows(home)[0]
+    assert [(op, body) for op, body in bound if op in (0x155, 0x158, 0x17e)] == [
+        (0x155, struct.pack('<fffII', x, y, z, map_id, 87)),
+        (0x158, struct.pack('<QI', vendor, 87)),
+        (0x17e, b''),
+    ]
     host.sql(f'UPDATE game_world_entity SET npc_flags = 261 WHERE guid = {vendor}')
     host.sql(f'UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {vendor}')
     client.send(0x1b9, struct.pack('<Q', vendor))

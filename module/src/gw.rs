@@ -1114,7 +1114,7 @@ pub fn gw_bind_home(
         innkeeper_guid,
         crate::npc_interaction::NpcService::Innkeeper,
     )?;
-    crate::character::set_home(ctx, actor_guid);
+    crate::character::set_home(ctx, actor_guid)?;
     Ok(())
 }
 

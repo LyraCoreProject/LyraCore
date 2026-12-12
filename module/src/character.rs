@@ -407,20 +407,21 @@ pub(crate) fn apply_delete_character(
     crate::native::directory::changed(ctx, account_id, character_guid, false);
     Ok(())
 }
-pub(crate) fn set_home(ctx: &ReducerContext, guid: u64) {
-    let Some(e) = ctx.db.game_world_entity().guid().find(guid) else {
-        return;
-    };
-    let chars = ctx.db.game_character();
-    if let Some(mut c) = chars.guid().find(guid) {
-        let at = crate::world::position(ctx, &e);
-        c.home_map = e.map_id;
-        c.home_x = at.x;
-        c.home_y = at.y;
-        c.home_z = at.z;
-        c.home_zone = c.zone_id;
-        chars.guid().update(c);
+
+pub(crate) fn set_home(ctx: &ReducerContext, guid: u64) -> Result<Character, String> {
+    let entity = crate::helpers::live_entity(ctx, guid)?;
+    if crate::instance::is_instanceable(ctx, entity.map_id) {
+        return Err("cannot bind a home on an instanceable map".into());
     }
+    let chars = ctx.db.game_character();
+    let mut character = chars.guid().find(guid).ok_or("Character is unavailable")?;
+    let at = crate::world::position(ctx, &entity);
+    character.home_map = entity.map_id;
+    character.home_x = at.x;
+    character.home_y = at.y;
+    character.home_z = at.z;
+    character.home_zone = character.zone_id;
+    Ok(chars.guid().update(character))
 }
 
 /// Returns a Character to its home, in world or offline.
