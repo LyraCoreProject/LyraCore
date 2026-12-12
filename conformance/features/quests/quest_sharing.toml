@@ -91,7 +91,7 @@ symbol = "finish_logout"
 evidence = "vmangos d9173eca HandleQuestConfirmAccept finds the starter with ObjectAccessor::FindPlayer. Count: quest_template at patch 10 of World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70, QuestFlags & 2."
 
 [[known_gaps]]
-description = "When a party forms, members in view do not get each other's health, faction and unit flags resent, and the health percent comes before the group list. vmangos Group::AddMember resends those fields."
+description = "When the party forms, both members receive different health and maximum health updates from the reference trace. The sharer also lacks the expected group list at this checkpoint."
 path = "module/src/group.rs"
 symbol = "JoinPlan::apply"
-evidence = "quest_sharing step join: field_22, field_28, field_35 and field_190 on both members and the SMSG_GROUP_LIST order; vmangos d9173eca src/game/Group/Group.cpp AddMember, Player::ForceValuesUpdateAtIndex."
+evidence = "At the quest_sharing join checkpoint, both members have exact_field and extra_packet differences for field_22 and field_28. The sharer has a missing_packet difference for SMSG_GROUP_LIST."
