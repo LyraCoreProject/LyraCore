@@ -36,6 +36,8 @@ pub enum ConditionKind {
     Gender,
     IsPlayer,
     SkillBelow,
+    CantPathToVictim,
+    LastWaypoint,
     HasFlag,
     Reaction,
     ReputationRankMax,
@@ -87,6 +89,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (10, ConditionKind::ArgentDawnCommission),
     (11, ConditionKind::SavedVariable),
     (12, ConditionKind::ActiveGameEvent),
+    (13, ConditionKind::CantPathToVictim),
     (14, ConditionKind::RaceClass),
     (15, ConditionKind::Level),
     (16, ConditionKind::SourceEntry),
@@ -104,6 +107,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (29, ConditionKind::SkillBelow),
     (30, ConditionKind::ReputationRankMax),
     (31, ConditionKind::HasFlag),
+    (32, ConditionKind::LastWaypoint),
     (33, ConditionKind::MapId),
     (34, ConditionKind::InstanceData),
     (35, ConditionKind::MapEventData),
@@ -209,7 +213,8 @@ impl ConditionKind {
             | Self::IsMoving
             | Self::DistanceToPosition => Needs::Target(Object),
             Self::SourceEntry | Self::SpawnGuid | Self::HasFlag => Needs::Source(Object),
-            Self::CreatureGroupMember | Self::CreatureGroupDead => {
+            Self::CantPathToVictim => Needs::Source(Unit),
+            Self::CreatureGroupMember | Self::CreatureGroupDead | Self::LastWaypoint => {
                 Needs::Source(ObjectClass::Creature)
             }
             Self::LineOfSight | Self::DistanceToTarget | Self::Reaction => Needs::Both,
@@ -425,6 +430,12 @@ pub trait ConditionFacts {
         Err(Unavailable::Fact(ConditionKind::QuestAvailable.code()))
     }
     fn same_map_instance(&mut self) -> Option<bool> {
+        None
+    }
+    fn cant_path_to_victim(&mut self, _source: Subject) -> Option<bool> {
+        None
+    }
+    fn last_waypoint(&mut self, _source: Subject) -> Option<u32> {
         None
     }
     fn flag_field(&mut self, _source: Subject, _field: u32) -> Option<u32> {
@@ -837,6 +848,13 @@ fn leaf<F: ConditionFacts + ?Sized>(
             signed_b,
             c,
         ),
+        K::CantPathToVictim => fact(kind, facts.facts.cant_path_to_victim(source))?,
+        // Unlike the rank and level predicates, the authored value is the left operand.
+        K::LastWaypoint => compare(
+            i64::from(a),
+            i64::from(fact(kind, facts.facts.last_waypoint(source))?),
+            b,
+        ),
         K::HasFlag => fact(kind, facts.facts.flag_field(source, a))? & b != 0,
         K::Reaction => compare(
             i64::from(fact(kind, facts.facts.reaction_to(target, source))?),
@@ -1009,6 +1027,7 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         | K::HasPet
         | K::InCombat
         | K::InGroup
+        | K::CantPathToVictim
         | K::CreatureGroupMember
         | K::CreatureGroupDead
         | K::Alive
@@ -1049,7 +1068,7 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         K::Reaction => a <= 7 && b <= 2,
         K::PvpRank => a <= 14 && b <= 2,
         K::LocalTime => a <= 23 && b <= 59 && c <= 23 && d <= 59,
-        K::DistanceToTarget => b <= 2,
+        K::DistanceToTarget | K::LastWaypoint => b <= 2,
         K::DistanceToPosition => (d as i32) > 0,
     };
     if valid {

@@ -161,6 +161,12 @@ impl ConditionFacts for Facts {
     fn same_map_instance(&mut self) -> Option<bool> {
         Some(true)
     }
+    fn cant_path_to_victim(&mut self, who: Subject) -> Option<bool> {
+        Some(who == Subject::Source)
+    }
+    fn last_waypoint(&mut self, who: Subject) -> Option<u32> {
+        (who == Subject::Source).then_some(7)
+    }
     fn flag_field(&mut self, who: Subject, field: u32) -> Option<u32> {
         (field == 147).then_some(if who == Subject::Source { 2 } else { 0 })
     }
@@ -388,6 +394,7 @@ fn a_game_event_condition_follows_its_event_alone_and_reversed_or_combined() {
 #[test]
 fn unsupported_missing_cyclic_and_invalid_conditions_stay_unavailable_under_negation() {
     for bad in [
+        row(ConditionKind::LastWaypoint, 7, 3),
         row(ConditionKind::Reaction, 8, 0),
         row(ConditionKind::Reaction, 4, 3),
         row(ConditionKind::HasFlag, 999, 2),
@@ -788,5 +795,31 @@ fn source_flags_match_any_bit_and_reactions_follow_the_viewer() {
             eval(1, &mut facts, &HashMap::from([(1, condition)])),
             Ok(swapped)
         );
+    }
+}
+
+#[test]
+fn movement_conditions_read_the_source_and_compare_the_authored_point_first() {
+    let mut facts = Facts::default();
+    let mut blocked = row(ConditionKind::from_code(13), 0, 0);
+    assert_eq!(
+        eval(1, &mut facts, &HashMap::from([(1, blocked)])),
+        Ok(true)
+    );
+    blocked.flags = flag::SWAP_TARGETS;
+    assert_eq!(
+        eval(1, &mut facts, &HashMap::from([(1, blocked)])),
+        Ok(false)
+    );
+    for (point, op, pass) in [
+        (7, 0, true),
+        (6, 0, false),
+        (8, 1, true),
+        (6, 1, false),
+        (6, 2, true),
+        (8, 2, false),
+    ] {
+        let rows = HashMap::from([(1, row(ConditionKind::from_code(32), point, op))]);
+        assert_eq!(eval(1, &mut facts, &rows), Ok(pass));
     }
 }

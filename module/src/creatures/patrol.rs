@@ -273,7 +273,7 @@ pub(crate) fn take_step(ctx: &ReducerContext, creature_guid: u64, step: PatrolSt
 
 /// Where a patroller goes back to after combat: the waypoint it last arrived at, as vmangos
 /// `WaypointMovementGenerator::GetResetPosition`. `None` sends it to its spawn point.
-fn home(ctx: &ReducerContext, creature_guid: u64) -> Option<Point> {
+pub(crate) fn last_waypoint(ctx: &ReducerContext, creature_guid: u64) -> Option<(u32, Point)> {
     let reached = ctx
         .db
         .game_creature_patrol()
@@ -289,10 +289,15 @@ fn home(ctx: &ReducerContext, creature_guid: u64) -> Option<Point> {
             .id()
             .find(reached)
             .filter(|row| row.origin == intent.script_origin && row.owner == intent.path_id)
-            .map(|row| Point {
-                x: row.x,
-                y: row.y,
-                z: row.z,
+            .map(|row| {
+                (
+                    row.point,
+                    Point {
+                        x: row.x,
+                        y: row.y,
+                        z: row.z,
+                    },
+                )
             });
     }
     ctx.db
@@ -300,21 +305,26 @@ fn home(ctx: &ReducerContext, creature_guid: u64) -> Option<Point> {
         .id()
         .find(reached)
         .filter(|waypoint| waypoint.creature_guid == creature_guid)
-        .map(|waypoint| Point {
-            x: waypoint.x,
-            y: waypoint.y,
-            z: waypoint.z,
+        .map(|waypoint| {
+            (
+                waypoint.source_point,
+                Point {
+                    x: waypoint.x,
+                    y: waypoint.y,
+                    z: waypoint.z,
+                },
+            )
         })
 }
 
 /// Whether the creature patrols and arrived at a waypoint before its fight.
 pub(crate) fn left_its_path(ctx: &ReducerContext, creature_guid: u64) -> bool {
-    home(ctx, creature_guid).is_some()
+    last_waypoint(ctx, creature_guid).is_some()
 }
 
 /// A reached waypoint takes precedence over the creature's home after combat.
 pub(crate) fn return_point(ctx: &ReducerContext, creature_guid: u64) -> Option<Home> {
-    if let Some(at) = home(ctx, creature_guid) {
+    if let Some((_, at)) = last_waypoint(ctx, creature_guid) {
         return Some(Home {
             at,
             wanders: false,

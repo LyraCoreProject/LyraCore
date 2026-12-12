@@ -16,6 +16,7 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "escort_failure_checks_requested_deaths_and_distance", rung = "unit" },
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "movement_conditions_read_the_source_and_compare_the_authored_point_first", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "source_flags_match_any_bit_and_reactions_follow_the_viewer", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "active_holiday_matches_the_event_holiday_id", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "saved_variables_compare_unsigned_values_to_signed_operands_without_subjects", rung = "unit" },
@@ -69,7 +70,7 @@ symbol = "get"
 evidence = "World Source 46417908 has no variables rows. Its seven command 54 rows write keys 0, 1 and 30008 through 30011. Its seven type 11 conditions read 30050 or 30056. See vmangos d9173eca HardcodedEvents.cpp and scripts/world/npcs_special.cpp."
 
 [[known_gaps]]
-description = "Condition type 13 (Cannot path to victim) is unsupported by the shared evaluator."
+description = "Condition 13 reads a recent failed chase path for a fighting creature with spell list state. Creatures without that state cannot record the failure. The timestamp approximates movement generator reachability."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
@@ -205,12 +206,6 @@ description = "Gossip option labels do not follow the session locale. vmangos us
 path = "module/src/native/gossip.rs"
 symbol = "send_menu"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp:12090-12110 Player::PrepareGossipMenu reads GetSessionDbLocaleIndex. At e5550d70a native/gossip.rs:85-155,202-220 uses the stored option text with a gender substitution only."
-
-[[known_gaps]]
-description = "Gossip options cannot depend on the source creature's last reached waypoint (32). vmangos compares value1 with that waypoint using equality, greater than or equal, or less than or equal according to value2."
-path = "crates/lyracore-shared/src/condition.rs"
-symbol = "ConditionKind::from_code"
-evidence = "vmangos d9173eca src/game/Conditions.cpp:379-391,1087-1095 ConditionEntry::Evaluate and IsValid. At c16fa4b8f importer/src/conditions.rs:28-44 forwards type 32 to condition.rs:50-107,497 where it is unsupported. No type 32 rows in the supplied snapshot. This is a rule difference for configured content."
 
 [[known_gaps]]
 description = "Greeting a War Effort collector does not send the player the current resource count while the goal is unmet or switch to a cleared menu and a bow when complete. The greeting text depends on the resource, player faction and completion, with text 2 as fallback."
