@@ -804,12 +804,6 @@ symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/swamp_of_sorrows/sunken_temple/sunken_temple.h:46 `NPC_SHADE_OF_ERANIKUS`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 5710 Jammal'an the Prophet: missing flee or help; Refused translation: `eventai.command:16:parameters`, `eventai.encounter-binding:5710:6`, `eventai.target:4:parameters`. Bucket 1: creature_groups. Instance population 109, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_groups: creature_groups leader 39737 flags 0xe. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "Creature 5715 Hukku: missing movement or combat controls; Refused translation: `eventai.encounter-binding:5715:5`. Bucket 2: C++ names the entry. Instance population 109, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
@@ -1050,10 +1044,10 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/world/npcs_special.cpp:2311 `npc_gnomish_battle_chicken` (GetAI_npc_gnomish_battle_chicken). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 8901 Anvilrage Reservist: missing flee or help, movement or combat controls; No vmangos EventAI. Bucket 1: creature_groups; creature_linking. Instance population 230, encounter support unverified."
+description = "Creature 8901 Anvilrage Reservist: missing flee or help; No vmangos EventAI. Bucket 1: creature_linking. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
-evidence = "Bucket 1, creature_groups, creature_linking: creature_groups leader 53301 flags 0x2; creature_groups leader 53311 flags 0x2; creature_groups leader 53321 flags 0x2; creature_groups leader 53331 flags 0x2; creature_groups leader 53341 flags 0x2; creature_groups leader 53351 flags 0x2; 22 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+evidence = "Bucket 1, creature_linking: creature_linking 45955 flag 0x407; creature_linking 45956 flag 0x407; creature_linking 45958 flag 0x407; creature_linking 45959 flag 0x407. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 8901 Anvilrage Reservist: missing phase or HP rules, speech; No vmangos EventAI. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
@@ -1234,12 +1228,6 @@ description = "Creature 9680 Crest Killer: missing casts; No vmangos EventAI. Bu
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:93 `NPC_CREST`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9716 Bloodaxe Warmonger: missing flee or help; No vmangos EventAI for the missing behavior categories. Bucket 1: creature_groups. Instance population 229, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, creature_groups: creature_groups leader 45492 flags 0x2; creature_groups leader 45734 flags 0x2; creature_groups leader 45753 flags 0x2; creature_groups leader 45777 flags 0x2; creature_groups leader 45781 flags 0x2; creature_groups leader 45799 flags 0x2; 1 more. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
 description = "Creature 9819 Blackhand Veteran: missing casts, flee or help, phase or HP rules, speech; vmangos C++ AI `npc_blackhand_veteran`. Bucket 2: C++ script_name. Instance population 229, encounter support unverified."

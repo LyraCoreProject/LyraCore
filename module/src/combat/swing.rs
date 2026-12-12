@@ -104,11 +104,11 @@ pub(crate) fn evade(ctx: &ReducerContext, creature: u64) {
 }
 
 pub(crate) fn evade_group_peers(ctx: &ReducerContext, member: &WorldEntity) {
-    use crate::creatures::patrol::{evade_peers, living_peer};
+    use crate::creatures::patrol::{group_peers, living_peer, EVADE_TOGETHER};
 
     // Like CreatureGroup::OnLeaveCombat, enter each peer's evade mode
     // directly. It must not broadcast the same group event again.
-    for source in evade_peers(ctx, member) {
+    for source in group_peers(ctx, member.guid, EVADE_TOGETHER) {
         if let Some(guid) = living_peer(ctx, member, source) {
             evade_one(ctx, guid);
         }

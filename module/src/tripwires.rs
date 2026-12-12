@@ -2629,6 +2629,13 @@ mod creature_teardown_architecture_test {
                 "drop_summon_expiry",
             )],
         ),
+        (
+            "game_creature_group_pursuit",
+            &[
+                ("module/src/combat/engage.rs", "disengage"),
+                ("module/src/combat/engage.rs", "disengage_with_combat_check"),
+            ],
+        ),
         ("game_creature_corpse_timer", &[]),
         (
             "game_creature_gossip_menu_override",

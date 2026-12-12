@@ -132,6 +132,7 @@ pub(crate) fn resume_creature_engagement(
     if !start_creature_attack(ctx, creature_guid, target_guid) {
         return false;
     }
+    assist_group(ctx, creature_guid, target_guid);
     crate::creatures::call_assistance(ctx, creature_guid, target_guid);
     true
 }
@@ -143,7 +144,44 @@ pub(crate) fn answer_creature_assistance(
     target_guid: u64,
 ) {
     if start_creature_attack(ctx, creature_guid, target_guid) {
+        assist_group(ctx, creature_guid, target_guid);
         join_fight(ctx, creature_guid, target_guid);
+    }
+}
+
+/// CreatureGroup::MemberAssist runs immediately, with no local call radius.
+/// A helper takes a victim directly so it cannot call neighbours or re-enter the group.
+fn assist_group(ctx: &ReducerContext, caller: u64, target: u64) {
+    use crate::creatures::patrol::{group_peers, living_peer, AGGRO_TOGETHER};
+
+    let sources = group_peers(ctx, caller, AGGRO_TOGETHER);
+    if sources.is_empty() {
+        return;
+    }
+    let Some(member) = crate::pass::unit(ctx, caller) else {
+        return;
+    };
+    for source in sources {
+        let Some(helper) = living_peer(ctx, &member, source) else {
+            continue;
+        };
+        // An earlier helper's aggro script can change the fight.
+        if !crate::pass::unit(ctx, caller).is_some_and(|unit| !unit.dead && unit.health > 0)
+            || !crate::pass::unit(ctx, target).is_some_and(|victim| {
+                !victim.dead
+                    && victim.health > 0
+                    && victim.map_id == member.map_id
+                    && victim.instance_id == member.instance_id
+            })
+            || returning_home(ctx, target)
+        {
+            break;
+        }
+        if helper != target && start_creature_attack(ctx, helper, target) {
+            crate::threat::add_threat(ctx, helper, target, 0);
+            share_pursuit(ctx, caller, helper);
+            join_fight(ctx, helper, target);
+        }
     }
 }
 
@@ -244,6 +282,7 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
     enter_combat(ctx, creature_guid);
     enter_combat(ctx, source_guid);
     if entering {
+        assist_group(ctx, creature_guid, source_guid);
         crate::hooks::fire_on_aggro(
             ctx,
             &crate::hooks::AggroPayload {
@@ -253,6 +292,36 @@ pub(crate) fn engage_passive_creature(ctx: &ReducerContext, creature_guid: u64, 
             },
         );
     }
+}
+
+// CreatureGroup::MemberAssist shares the leash timer only with members
+// that actually took the victim. Each keeps its own spatial anchor.
+#[table(
+    accessor = game_creature_group_pursuit,
+    index(accessor = by_pursuit, btree(columns = [pursuit_id]))
+)]
+pub struct CreatureGroupPursuit {
+    #[primary_key]
+    pub creature_guid: u64,
+    #[auto_inc]
+    pub pursuit_id: u64,
+}
+
+crate::outside_table_catalog!(game_creature_group_pursuit);
+
+fn share_pursuit(ctx: &ReducerContext, caller: u64, helper: u64) {
+    let pursuits = ctx.db.game_creature_group_pursuit();
+    let group = pursuits.creature_guid().find(caller).unwrap_or_else(|| {
+        pursuits.insert(CreatureGroupPursuit {
+            creature_guid: caller,
+            pursuit_id: 0,
+        })
+    });
+    pursuits.creature_guid().delete(helper);
+    pursuits.insert(CreatureGroupPursuit {
+        creature_guid: helper,
+        pursuit_id: group.pursuit_id,
+    });
 }
 
 pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
@@ -269,10 +338,34 @@ pub(crate) fn refresh_leash(ctx: &ReducerContext, guid_a: u64, guid_b: u64) {
             continue;
         }
         let at = crate::world::position(ctx, &e);
-        row.pursuit_ends_ms = crate::combat::pursuit_deadline_ms(now_ms);
+        let deadline = crate::combat::pursuit_deadline_ms(now_ms);
+        row.pursuit_ends_ms = deadline;
         row.leash_x = at.x;
         row.leash_y = at.y;
         crate::MeleeAttack::update(ctx, row);
+
+        let pursuits = ctx.db.game_creature_group_pursuit();
+        let Some(group) = pursuits.creature_guid().find(guid) else {
+            continue;
+        };
+        for member in pursuits.by_pursuit().filter(group.pursuit_id) {
+            if member.creature_guid == guid {
+                continue;
+            }
+            let Some(mut peer) = melee.attacker_guid().find(member.creature_guid) else {
+                continue;
+            };
+            if peer.pursuit_ends_ms == 0 {
+                let Some(unit) = crate::pass::unit(ctx, member.creature_guid) else {
+                    continue;
+                };
+                let start = crate::world::position(ctx, &unit);
+                peer.leash_x = start.x;
+                peer.leash_y = start.y;
+            }
+            peer.pursuit_ends_ms = deadline;
+            crate::MeleeAttack::update(ctx, peer);
+        }
     }
 }
 
@@ -352,6 +445,10 @@ fn disengage_with_combat_check(
         if !keeps_tag && !entities.guid().find(g).is_some_and(|entity| entity.dead) {
             crate::loot::tag::clear(ctx, g);
         }
+        ctx.db
+            .game_creature_group_pursuit()
+            .creature_guid()
+            .delete(g);
         crate::creatures::spell_list::end_engagement(ctx, g);
         crate::creatures::eventai::edges::on_combat_stop(ctx, g);
         crate::creatures::reset_engagement(ctx, g);

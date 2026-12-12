@@ -87,16 +87,17 @@ pub struct CreatureFormation {
 crate::outside_table_catalog!(game_creature_formation);
 
 const FORMATION_MOVE: u32 = 1;
-const EVADE_TOGETHER: u32 = 4;
+pub(crate) const AGGRO_TOGETHER: u32 = 2;
+pub(crate) const EVADE_TOGETHER: u32 = 4;
 
 impl CreatureFormation {
     pub(crate) fn moves_in_formation(&self) -> bool {
         self.options & FORMATION_MOVE != 0
     }
 
-    // CreatureGroup::OnLeaveCombat visits members in guid order, then the original leader.
-    fn evade_recipients(&self, members: impl Iterator<Item = u64>) -> Vec<u64> {
-        if self.options & EVADE_TOGETHER == 0 {
+    // OnMemberAttackStart and OnLeaveCombat visit members in guid order, then the original leader.
+    fn recipients(&self, option: u32, members: impl Iterator<Item = u64>) -> Vec<u64> {
+        if self.options & option == 0 {
             return Vec::new();
         }
         let mut recipients: Vec<_> = members
@@ -111,7 +112,7 @@ impl CreatureFormation {
 }
 
 #[test]
-fn shared_evade_includes_the_original_leader_last_and_never_the_caller() {
+fn group_aggro_and_evade_are_independent_and_send_to_the_original_leader_last() {
     let mut slot = CreatureFormation {
         source_guid: 2,
         leader_guid: 1,
@@ -119,20 +120,26 @@ fn shared_evade_includes_the_original_leader_last_and_never_the_caller() {
         angle: 0.0,
         options: 1,
     };
-    let peers = |slot: &CreatureFormation| slot.evade_recipients([4, 2, 1, 3].into_iter());
+    let peers =
+        |slot: &CreatureFormation, option| slot.recipients(option, [4, 2, 1, 3].into_iter());
     assert!(slot.moves_in_formation());
-    assert!(peers(&slot).is_empty());
+    assert!(peers(&slot, EVADE_TOGETHER).is_empty());
+    slot.options = 2;
+    assert_eq!(peers(&slot, AGGRO_TOGETHER), [3, 4, 1]);
+    assert!(peers(&slot, EVADE_TOGETHER).is_empty());
     slot.options = 4;
+    assert!(peers(&slot, AGGRO_TOGETHER).is_empty());
     assert!(!slot.moves_in_formation());
-    assert_eq!(peers(&slot), [3, 4, 1]);
+    assert_eq!(peers(&slot, EVADE_TOGETHER), [3, 4, 1]);
     slot.source_guid = 1;
-    slot.options = 5;
+    slot.options = 7;
+    assert_eq!(peers(&slot, AGGRO_TOGETHER), [2, 3, 4]);
     assert!(slot.moves_in_formation());
-    assert_eq!(peers(&slot), [2, 3, 4]);
+    assert_eq!(peers(&slot, EVADE_TOGETHER), [2, 3, 4]);
 }
 
-pub(crate) fn evade_peers(ctx: &ReducerContext, member: &crate::WorldEntity) -> Vec<u64> {
-    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(member.guid) else {
+pub(crate) fn group_peers(ctx: &ReducerContext, guid: u64, option: u32) -> Vec<u64> {
+    let Some(spawn) = ctx.db.game_creature_spawn().guid().find(guid) else {
         return Vec::new();
     };
     let groups = ctx.db.game_creature_formation();
@@ -143,7 +150,7 @@ pub(crate) fn evade_peers(ctx: &ReducerContext, member: &crate::WorldEntity) -> 
         .by_leader()
         .filter(slot.leader_guid)
         .map(|row| row.source_guid);
-    slot.evade_recipients(members)
+    slot.recipients(option, members)
 }
 
 /// An absent or stationary leader leaves the member waiting in its formation.

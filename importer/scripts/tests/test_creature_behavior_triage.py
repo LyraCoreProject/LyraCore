@@ -161,7 +161,10 @@ class EventAiRules(unittest.TestCase):
         for flags in (1, 4, 15):
             self.world.groups = {3: [(5, flags, True)]}
             self.assertEqual(triage.references_for(self.world, 3, 'movement or combat controls')[0], 0)
-        self.assertEqual(triage.references_for(self.world, 3, 'flee or help')[0], 1)
+            self.assertEqual(triage.references_for(self.world, 3, 'flee or help')[0], 0 if flags & 2 else 3)
+        self.world.groups = {3: [(5, 2, True)]}
+        self.world.linking = {3: [('creature_linking', 7, 1031)]}
+        self.assertEqual(triage.references_for(self.world, 3, 'flee or help')[:2], (1, ['creature_linking']))
         self.world.groups = {3: [(5, 4, False)]}
         self.assertEqual(triage.references_for(self.world, 3, 'movement or combat controls')[0], 1)
 
