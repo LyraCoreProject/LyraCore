@@ -6,7 +6,14 @@ requests = ["0x010A", "0x010B", "0x010C", "0x010D", "0x010E", "0x010F", "0x0111"
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["bag_management"]
+scenarios = [
+  "bag_management",
+  "equipment_accessories",
+  "equipment_armor",
+  "equipment_hands",
+  "equipment_ranged",
+  "equipment_two_hand",
+]
 prerequisites = []
 
 [[tests]]

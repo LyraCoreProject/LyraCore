@@ -6,7 +6,16 @@ requests = ["0x01B0", "0x01B2"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["trainer_purchases"]
+scenarios = [
+  "profession_alchemy",
+  "profession_blacksmithing",
+  "profession_cooking",
+  "profession_enchanting",
+  "profession_engineering",
+  "profession_leatherworking",
+  "profession_tailoring",
+  "trainer_purchases",
+]
 deliberate_deviations = []
 prerequisites = []
 tests = [

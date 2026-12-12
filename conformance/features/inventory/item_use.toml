@@ -6,7 +6,12 @@ requests = ["0x00AB", "0x00AC", "0x01D3"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["item_use"]
+scenarios = [
+  "item_enchant_bracer",
+  "item_hearthstone",
+  "item_sharpening_stone",
+  "item_use",
+]
 prerequisites = []
 tests = [
     { path = "module/tests/conformance/item_loot.rs", function = "opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam", rung = "durable_module" },

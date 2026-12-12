@@ -6,7 +6,7 @@ requests = ["0x012E", "0x0175", "0x0176"]
 replies = ["0x0173", "0x0179"]
 dependencies = []
 required_rungs = ["durable_module", "tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["hunter_pet_lifecycle"]
 prerequisites = ["A tameable creature, its template and the Hunter's spells are present.", "Tame Beast's periodic trigger casts 13481 only after a `spell` reimport; an older import holds trigger 13535, a dummy that does nothing, so the channel ends with no pet.", "The tame check reads the creature family through a `dbc` import that takes its skill lines from the 1.12 columns.", "Revive Pet (982) is imported by an importer that maps SPELL_EFFECT_SUMMON_DEAD_PET to E_REVIVE_PET, and Dismiss Pet (2641) by one that maps SPELL_EFFECT_DISMISS_PET to E_DISMISS_PET and its SPELL_EFFECT_POWER_DRAIN of happiness to E_DRAIN_HAPPINESS; older imports hold them as E_SCRIPTED until the spell family is reimported.", "Spells aimed at the caster's pet are imported by an importer that maps implicit target 5 to T_CASTER_PET; older imports hold their effects as T_SCRIPTED until the spell family is reimported."]
 
 [vmangos]
@@ -46,12 +46,6 @@ description = "Tame Beast, Dismiss Pet and Call Pet send no SMSG_SPELLLOGEXECUTE
 path = "module/src/native/spell.rs"
 symbol = "item_creation_log"
 evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:3180 Spell::EffectSummonPet and :5148 Spell::EffectDismissPet call AddExecuteLogInfo."
-
-[[known_gaps]]
-description = "The hunter_pet_lifecycle scenario awaits a harness pin update and a Ledger link. The harness now includes a checked tame and dismiss recording."
-path = "module/src/creatures/hunter_pet.rs"
-symbol = "dismiss_hunter_pet"
-evidence = "wire-harness v0.2.0-conformance.35 (af307b87), scenarios/hunter_pet_lifecycle.toml and traces/hunter_pet_lifecycle.json. The current pin 050b2854 predates the recording."
 
 [[tests]]
 path = "module/tests/hunter_pet.rs"

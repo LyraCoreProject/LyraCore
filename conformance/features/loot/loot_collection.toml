@@ -6,7 +6,7 @@ requests = ["0x015F", "0x02A3", "0x02A0", "0x0109"]
 replies = ["0x0162", "0x02A4"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = []
+scenarios = ["loot_collection"]
 deliberate_deviations = [
   { id = "open_rolls_resolve_when_loot_is_removed", result = "Instance teardown resolves a Loot Source's open Loot Rolls, with missing votes as Pass, before it removes the loot. The roll result is sent even when the winner cannot take the item. vmangos resolves rolls this way on a despawn (Creature::RemoveCorpse) but drops them without a result when a map unloads (Group::CountTheRoll).", reason = "A group's item under roll goes to its winner instead of disappearing with no roll result.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp" },
   { id = "a_roll_winner_out_of_the_world_keeps_the_item", result = "A Loot Roll won by a Character who is not in the world leaves the item reserved for that Character. vmangos Group::CountTheRoll leaves it blocked, so no looter, not even the returning winner, can take it.", reason = "The winner can still take the item it won while the corpse lasts; every other looter is refused either way.", source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp" },
@@ -103,9 +103,3 @@ description = "On a split Realm, a dead Group member whose ghost has moved to an
 path = "module/src/loot/tag.rs"
 symbol = "death_entitlement"
 evidence = "At d9173eca, LootMgr.cpp Loot::FillPlayerDependentLoot admits each in-world member that Player.cpp Player::IsAtGroupRewardDistance accepts, which reads the Corpse of a dead Character. Creature.cpp Creature::GetOriginalLootRecipient finds the tagger with ObjectAccessor::FindPlayer, and Group::RewardGroupAtKill pays when it is at that distance. death_entitlement takes each candidate from this Shard's game_world_entity, a Transfer moves no game_corpse row, and DeathEntitlement::pays needs the tagger in DeathEntitlement::fallen when no member is alive in reach. vmangos World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 creature (by id, patch_min and patch_max), creature_template loot_id and gold_max, and map_template map_type 1 or 2, each at patch 10."
-
-[[known_gaps]]
-description = "The loot_collection scenario awaits a harness pin update and a Ledger link. The party fixture now forms the group before the corpse is created."
-path = "module/src/loot/tag.rs"
-symbol = "in_kill_group"
-evidence = "wire-harness v0.2.0-conformance.34 (c7d6eeb2), scenarios/loot_collection.toml and traces/loot_collection.json. The current pin 050b2854 predates the recording."

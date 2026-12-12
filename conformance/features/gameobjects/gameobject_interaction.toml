@@ -6,7 +6,15 @@ requests = ["0x00B1", "0x00B2"]
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["gameobject_interaction"]
+scenarios = [
+  "gameobject_chair",
+  "gameobject_chest",
+  "gameobject_cleanup",
+  "gameobject_goober",
+  "gameobject_interaction",
+  "gameobject_questgiver",
+  "gameobject_spell_focus",
+]
 deliberate_deviations = []
 prerequisites = []
 tests = []
