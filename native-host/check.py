@@ -2480,7 +2480,7 @@ def check_auctions(host):
     assert page(bidder)[1] == 1
     host.sql(f'UPDATE game_world_entity SET faction_template = 120 WHERE guid = {npc}')
     assert page(bidder) == ([], 0)
-    result(bid(bidder, auction_id, 100), auction_id, 2, 4)
+    result(bid(bidder, auction_id, 100), 0, 2, 4)
     result(cancel(seller, auction_id), 0, 1, 2)
     host.sql(f'UPDATE game_world_entity SET faction_template = 12 WHERE guid = {npc}')
     result(bid(seller, auction_id, 100), auction_id, 2, 10)
@@ -2509,7 +2509,7 @@ def check_auctions(host):
     assert host.rows(f'SELECT money FROM game_mail WHERE recipient_guid = {winner_guid}') == [[105]]
     assert (0x25f, struct.pack('<IIIQII', auction_id, 500, 25, 0, 5090620, 1900)) in seller.collect()
     winner.collect()
-    result(bid(bidder, auction_id, 700), auction_id, 2, 4)
+    result(bid(bidder, auction_id, 700), 0, 2, 4)
     assert purse(bidder_guid) == 9400
 
     cancelled = listing(grant())
