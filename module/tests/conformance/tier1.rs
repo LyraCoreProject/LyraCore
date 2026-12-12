@@ -710,6 +710,11 @@ fn seed_cinematic_world(shard: &Standalone, _: &wire_client::scenario::Scenario)
 /// The Stockade with its entrance and exit triggers. The destinations are the Reference Server's;
 /// the trigger shapes are fixture values around the recorded positions.
 fn seed_instance_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    #[expect(
+        clippy::approx_constant,
+        reason = "preserve the recorded Stockade entrance orientation"
+    )]
+    const STOCKADE_ORIENTATION: f64 = 6.28319;
     for (id, map_type, name) in [(0, 0, "Eastern Kingdoms"), (34, 1, "Stormwind Stockade")] {
         shard.insert_row(
             "game_map",
@@ -723,7 +728,7 @@ fn seed_instance_world(shard: &Standalone, _: &wire_client::scenario::Scenario) 
             (-8761.85, 848.557, 87.8052),
             34,
             (48.9849, 0.483882, -16.3942),
-            6.28319,
+            STOCKADE_ORIENTATION,
         ),
         (
             503,
