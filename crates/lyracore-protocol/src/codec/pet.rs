@@ -53,6 +53,12 @@ pub fn build_hunter_pet_identity_values(pet: &HunterPetProtocolView) -> (u16, Ve
     build_values_update_raw(pet.live_pet_guid, &fields)
 }
 
+pub fn build_pet_name_timestamp(guid: u64, timestamp: u32) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    fields.set_u32(idx::UNIT_PET_NAME_TIMESTAMP, timestamp);
+    build_values_update_raw(guid, &fields)
+}
+
 fn set_pet_identity(fields: &mut UpdateMaskValues, pet: &HunterPetProtocolView) {
     fields
         .set_u32(idx::UNIT_PETNUMBER, pet.pet_id as u32)
@@ -418,6 +424,15 @@ mod tests {
             build_pet_cast_failed(0x4365, 0x38),
             vec![0x65, 0x43, 0, 0, 0x02, 0x38]
         );
+    }
+
+    #[test]
+    fn a_rename_updates_only_the_name_timestamp_in_the_identity_block() {
+        let (_, bytes) = build_pet_name_timestamp(42, 123);
+        let updates = crate::codec::values_mask::parse_values_updates(&bytes);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].guid, 42);
+        assert_eq!(updates[0].fields, [(140, 123)]);
     }
 
     #[test]

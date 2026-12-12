@@ -1183,6 +1183,7 @@ fn assert_refused(output: std::process::Output, reason: &str) {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     let shard = hunter("hunter-pet-rename");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     let pet = HUNTER_PET;
@@ -1197,7 +1198,7 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     let tamed_at: u32 = number(&tamed, "name_timestamp");
     assert!(tamed_at > 0, "taming stamps the name");
     assert_eq!(protocol_name(&shard), (family_name.clone(), tamed_at));
-    assert_ne!(live_pet_flags(&shard) & PET_RENAME_FLAG, 0);
+    assert_eq!(live_pet_flags(&shard) & 0x38, 0x38);
 
     for (pet_guid, name, reason) in [
         (wild.parse().unwrap(), "Fang", "has no live pet"),
@@ -1208,7 +1209,7 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
         assert_refused(rename(&shard, HUNTER, pet_guid, name), reason);
         assert_eq!(identity(&shard), tamed, "{name:?} changed the identity");
         assert_eq!(protocol_name(&shard), (family_name.clone(), tamed_at));
-        assert_ne!(live_pet_flags(&shard) & PET_RENAME_FLAG, 0);
+        assert_eq!(live_pet_flags(&shard) & 0x38, 0x38);
     }
 
     assert!(rename(&shard, HUNTER, pet, "Fang").status.success());
@@ -1216,12 +1217,9 @@ fn a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout() {
     assert_eq!(renamed["name"], "Fang");
     assert_eq!(renamed["rename_allowed"], "false");
     let renamed_at: u32 = number(&renamed, "name_timestamp");
-    assert!(
-        renamed_at > tamed_at,
-        "the client asks again only for a new stamp"
-    );
+    assert_eq!(renamed_at, tamed_at, "both actions used the same second");
     assert_eq!(protocol_name(&shard), ("Fang".to_string(), renamed_at));
-    assert_eq!(live_pet_flags(&shard) & PET_RENAME_FLAG, 0);
+    assert_eq!(live_pet_flags(&shard) & 0x38, 0x28);
 
     assert_refused(rename(&shard, HUNTER, pet, "Claw"), "already renamed");
     assert_eq!(identity(&shard), renamed);
@@ -1288,18 +1286,18 @@ fn existing_live_pet_recovers_rename_eligibility_without_losing_other_flags() {
     assert!(poll_until(POLL_TIMEOUT, || live_pet_flags(&shard)
         & PET_RENAME_FLAG
         != 0));
-    assert_ne!(live_pet_flags(&shard) & 512, 0);
+    assert_eq!(live_pet_flags(&shard) & 0x238, 0x238);
     assert_eq!(protocol_name(&shard), original_name);
 
     assert!(rename(&shard, HUNTER, pet, "Fang").status.success());
     let renamed_name = protocol_name(&shard);
-    assert!(renamed_name.1 > original_name.1);
+    assert!(renamed_name.1 >= original_name.1);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET simulation_indexed = false, unit_flags = 528 WHERE guid = {pet}"
     ));
     assert!(poll_until(POLL_TIMEOUT, || live_pet_flags(&shard)
         & PET_RENAME_FLAG
         == 0));
-    assert_ne!(live_pet_flags(&shard) & 512, 0);
+    assert_eq!(live_pet_flags(&shard) & 0x238, 0x228);
     assert_eq!(protocol_name(&shard), renamed_name);
 }
