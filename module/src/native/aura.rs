@@ -633,6 +633,17 @@ mod tests {
     }
 
     #[test]
+    fn refreshing_an_unchanged_visible_aura_sends_no_field_update() {
+        let aura = row(1, 1, 0);
+        let mut refreshed = aura.clone();
+        refreshed.expires_at = Timestamp::from_micros_since_unix_epoch(30_000_000);
+        let mut change = UnitChange::default();
+        change.record(Some(&aura), Some(&refreshed));
+        assert_eq!(change.timed, [refreshed.id]);
+        assert!(sync(42, &[aura], &[refreshed]).is_none());
+    }
+
+    #[test]
     fn the_effect_rows_of_one_aura_share_one_slot_with_the_largest_counts() {
         let slots = client_slots(&[row(1, 2, 0), row(2, 1, 3)]);
         let slots: Vec<_> = slots

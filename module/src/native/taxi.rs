@@ -107,7 +107,7 @@ pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
     let Some(entity) = ctx.db.game_world_entity().guid().find(character_guid) else {
         return;
     };
-    let Some(counter) = super::teleport::begin(ctx, character_guid, false) else {
+    let Some(counter) = super::teleport::begin_landing(ctx, character_guid) else {
         return;
     };
     // The taxi flight keeps the flyer's stored position.
