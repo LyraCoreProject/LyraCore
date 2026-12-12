@@ -239,6 +239,11 @@ pub(crate) fn whisper_lines(
             message.clone(),
         ));
     }
+    let target_tag = match target.away_kind {
+        chat_kind::AFK => chat_tag::AFK,
+        chat_kind::DND => chat_tag::DND,
+        _ => chat_tag::NONE,
+    };
     lines.push(to(
         speaker_guid,
         chat_kind::WHISPER_INFORM,
