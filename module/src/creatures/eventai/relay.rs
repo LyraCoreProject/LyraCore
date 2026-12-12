@@ -852,6 +852,18 @@ fn validate_definition_dependencies(
 ) -> Result<(), String> {
     for definition in definitions {
         for step in &definition.steps {
+            let require_broadcast = |id: u32| {
+                if ctx
+                    .db
+                    .game_creature_ai_broadcast_text()
+                    .id()
+                    .find(id)
+                    .is_none()
+                {
+                    return Err(missing_dependency(definition, step, "broadcast_text", id));
+                }
+                Ok(())
+            };
             match &step.instruction {
                 RelayInstruction::SummonObject(summon)
                     if ctx
@@ -873,23 +885,13 @@ fn validate_definition_dependencies(
                 }
                 RelayInstruction::Talk(talk)
                 | RelayInstruction::TalkAs(RelayTalkOverride { talk, .. }) => {
-                    for broadcast_id in &talk.broadcast_ids {
-                        if ctx
-                            .db
-                            .game_creature_ai_broadcast_text()
-                            .id()
-                            .find(broadcast_id)
-                            .is_none()
-                        {
-                            return Err(missing_dependency(
-                                definition,
-                                step,
-                                "broadcast_text",
-                                *broadcast_id,
-                            ));
-                        }
+                    for &id in &talk.broadcast_ids {
+                        require_broadcast(id)?;
                     }
                 }
+                RelayInstruction::CreatureControl(
+                    super::relay_control::RelayCreatureControl::FleeWithText(id),
+                ) => require_broadcast(*id)?,
                 RelayInstruction::AddAura(aura) if !aura.available(ctx) => {
                     return Err(missing_dependency(
                         definition,
@@ -4353,6 +4355,20 @@ mod tests {
         assert_eq!(destination.1, 0.0);
         assert_eq!(destination.2, 2.0);
         assert_ne!(random_state, 12);
+    }
+
+    #[test]
+    fn delayed_flee_uses_the_same_instruction_as_eventai() {
+        let step =
+            parse_step("2000,0,1,source>optional-selected,creature-control:flee:1150").unwrap();
+        let RelayInstruction::CreatureControl(control) = step.instruction else {
+            panic!("expected creature control");
+        };
+        assert_eq!(
+            control.instruction(),
+            crate::creatures::eventai::CreatureInstruction::FleeWithText(1150)
+        );
+        assert!(parse_instruction("creature-control:flee:0").is_err());
     }
 
     #[test]

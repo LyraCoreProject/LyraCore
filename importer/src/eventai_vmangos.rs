@@ -52,7 +52,6 @@ struct Compiled {
     summons: BTreeMap<u32, crate::load::Row>,
     templates: BTreeSet<u64>,
     quests: BTreeSet<u32>,
-    limitations: BTreeSet<String>,
     relays: BTreeSet<u32>,
 }
 
@@ -545,7 +544,6 @@ impl Source {
         let mut findings = Findings::new();
         let mut used_texts = BTreeSet::new();
         let mut summons = BTreeMap::new();
-        let mut limitations = Findings::new();
         let mut emitted = 0;
         let mut excluded = 0;
         let scripts = delayed::Scripts::compile(self, entries);
@@ -585,12 +583,6 @@ impl Source {
                     plan.forced_template_entries.extend(compiled.templates);
                     plan.quest_event_entries.extend(compiled.quests);
                     used_relays.extend(compiled.relays);
-                    for limitation in compiled.limitations {
-                        limitations
-                            .entry(limitation)
-                            .or_default()
-                            .insert(format!("event:{}:creature:{}", event.id, event.entry));
-                    }
                     emitted += 1;
                 }
                 Err(reason) => {
@@ -645,7 +637,7 @@ impl Source {
             "summon_commands": summon_commands,
             "scripts": scripts.manifest(&self.delayed, &used_relays),
             "source_census": { "events": census(self.events.iter().map(|e| e.kind)), "event_flags": census(self.events.iter().map(|e| e.flags)), "commands": census(self.scripts.values().flatten().map(|c| c.kind)), "targets": census(self.scripts.values().flatten().map(|c| c.target)), "command_flags": census(self.scripts.values().flatten().map(|c| c.flags)) },
-            "limitations": limitations.into_iter().map(|(code, source_ids)| serde_json::json!({"code":format!("eventai.{code}"),"classification":"unsupported","occurrences":source_ids.len(),"source_ids":source_ids})).collect::<Vec<_>>(),
+            "limitations": [],
             "findings": findings.into_iter().map(|(code, source_ids)| serde_json::json!({"code":format!("eventai.{code}"),"classification":"unsupported","occurrences":source_ids.len(),"source_ids":source_ids})).collect::<Vec<_>>()
         });
         (plan, manifest)
@@ -977,6 +969,18 @@ impl Source {
         Ok(format!("terminate-condition:{condition}:{quest}:{flags}"))
     }
 
+    fn flee(&self, texts: &mut BTreeSet<u32>) -> Result<String, String> {
+        if !self
+            .broadcasts
+            .get(&1150)
+            .is_some_and(|text| text.supported)
+        {
+            return Err("broadcast-dependency".into());
+        }
+        texts.insert(1150);
+        Ok("flee:1150".into())
+    }
+
     fn compile_command(
         &self,
         command: &Command,
@@ -1251,18 +1255,7 @@ impl Source {
             } else {
                 format!("phase-range:{a}:{b}")
             }),
-            47 if actor && a == 0 => {
-                compiled.limitations.insert("flee-fixed-duration".into());
-                if !self
-                    .broadcasts
-                    .get(&1150)
-                    .is_some_and(|text| text.supported)
-                {
-                    return Err("broadcast-dependency".into());
-                }
-                compiled.texts.insert(1150);
-                Ok("flee:1150".into())
-            }
+            47 if actor && a == 0 => self.flee(&mut compiled.texts),
             49 if c.target <= 1 && a == 1 => Ok("zone-combat".into()),
             49 if c.target <= 1 && a == 0 => Ok("zone-combat-refresh".into()),
             50 if c.target <= 1 => Ok(format!("help:{}", c.help_radius()?)),
@@ -2367,9 +2360,10 @@ mod tests {
         );
         source.scripts.insert(10, vec![step(47, [0; 4])]);
         source.events.push(event([10, 0, 0]));
-        let (plan, _) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
+        let (plan, manifest) = source.assemble(&HashSet::from([100]), &HashSet::from([100]));
         assert!(plan.definition_rows[0].contains("lists:0:1:"));
         assert!(plan.definition_rows[0].ends_with("flee:1150"));
+        assert_eq!(manifest["limitations"], serde_json::json!([]));
         assert_eq!(plan.broadcast_rows.len(), 1);
     }
 

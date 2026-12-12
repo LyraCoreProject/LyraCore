@@ -1290,14 +1290,8 @@ impl Scenario {
     }
 
     fn is_routing(&self, guid: u64) -> bool {
-        let entitled = self
-            .creatures
-            .borrow()
-            .get(&guid)
-            .is_some_and(|c| c.would_rout)
-            || self.authored_combat(guid).flee;
         let now_ms = (self.now_micros.get() / 1000) as u32;
-        entitled && rout_window_open(now_ms, self.rout_ends_ms(guid)) && !self.cc(guid).2
+        rout_window_open(now_ms, self.rout_ends_ms(guid)) && !self.cc(guid).2
     }
 
     // As production `eventai_on_evade`: select the reset point at the start of the return.
@@ -2191,6 +2185,9 @@ impl EventAiWorld for Scenario {
     }
 
     fn stamp_eventai_rout(&mut self, creature_guid: u64, ends_ms: u32) {
+        if self.has_leg(creature_guid) && !self.cc(creature_guid).2 {
+            self.teleport(creature_guid, self.drawn(creature_guid));
+        }
         self.rout_clock.borrow_mut().insert(creature_guid, ends_ms);
     }
 
@@ -7157,6 +7154,30 @@ fn a_creature_that_fights_to_the_death_never_enters_the_rout_path() {
         w.effects().is_empty() && w.rout_ends_ms(WOLF) == 0,
         "only flee-eligible creatures rout"
     );
+}
+
+#[test]
+fn a_script_flee_without_an_eventai_rule_cuts_the_last_leg_short_then_chases() {
+    let mut w = wolf_mid_flight(HALF_WAY)
+        .player(HUNTER, p(15.0, 0.0, 10.0))
+        .attacking(WOLF, HUNTER);
+    let start_ms = (HALF_WAY / 1000) as u32;
+    w.stamp_eventai_rout(WOLF, start_ms + 7_000);
+    run_once(&mut w);
+    let first = *w.effects().last().unwrap();
+    assert_eq!(first.start, p(5.0, 0.0, 10.0));
+    assert!(first.dest.x < first.start.x);
+    assert!(first.dur_ms < 6_000);
+    w.advance_clock(6_000_000);
+    run_once(&mut w);
+    let last = *w.effects().last().unwrap();
+    assert_eq!(last.dur_ms, 1_000);
+    assert!((last.start.x - last.dest.x - lyracore_shared::constants::speeds::RUN).abs() < 0.01);
+    w.advance_clock(1_000_000);
+    run_once(&mut w);
+    let chase = *w.effects().last().unwrap();
+    assert_eq!(chase.start, last.dest);
+    assert!(chase.dest.x > chase.start.x);
 }
 
 #[test]

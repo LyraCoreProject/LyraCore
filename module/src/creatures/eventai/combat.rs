@@ -12,7 +12,7 @@ use super::{
     EventKind, FriendlyAuraSelection, InstructionTarget, PostureAdmission, SpawnCondition,
     SpellCastTarget, SpellCasterAdmission, SpellCasterRole, SpellStartMode, SpellTargetRole,
 };
-use crate::creatures::ai::{rout_close_ms, rout_window_open};
+use crate::creatures::ai::{rout_close_ms, rout_window_open, SCRIPT_FLEE_MS};
 use crate::creatures::TickScope;
 use crate::{game_creature_ai_definition, game_creature_ai_state, game_creature_spawn};
 
@@ -513,13 +513,19 @@ pub(super) fn execute<W: EventAiWorld>(
             }
         }
         CreatureInstruction::FleeForAssist => {
+            if world
+                .eventai_unit(context.creature_guid)
+                .is_none_or(|actor| actor.dead || actor.is_player)
+            {
+                return ActionResult::Refused;
+            }
             let Some(rout_ends_ms) = world.eventai_rout_ends_ms(context.creature_guid) else {
                 return ActionResult::Refused;
             };
             if !rout_window_open(context.now_ms as u32, rout_ends_ms) {
                 world.stamp_eventai_rout(
                     context.creature_guid,
-                    rout_close_ms(context.now_ms as u32),
+                    rout_close_ms(context.now_ms as u32, SCRIPT_FLEE_MS),
                 );
             }
             ActionResult::Applied

@@ -572,6 +572,8 @@ fn flee_with_text<W: EventAiWorld>(
         linked_choice,
     );
     if result == ActionResult::Applied {
+        // A delayed script's selected target need not be the creature's victim.
+        let victim = world.eventai_victim(context.creature_guid);
         speak(
             world,
             context,
@@ -581,7 +583,7 @@ fn flee_with_text<W: EventAiWorld>(
                 legacy_text: String::new(),
                 target: super::InstructionTarget::CurrentOpponent,
             },
-            context.current_target_guid.unwrap_or(0),
+            victim.unwrap_or(0),
             linked_choice,
         );
     }
@@ -1893,6 +1895,14 @@ impl EventAiWorld for DatabaseWorld<'_> {
     fn stamp_eventai_rout(&mut self, creature_guid: u64, ends_ms: u32) {
         let melee = self.ctx.db.game_melee_attack();
         if let Some(mut fight) = melee.attacker_guid().find(creature_guid) {
+            // A chase already in flight must not consume the timed flee.
+            if !crate::spell::is_self_movement_suppressed(self.ctx, creature_guid) {
+                if let Some(mut actor) = self.ctx.db.game_world_entity().guid().find(creature_guid)
+                {
+                    crate::creatures::leg::stop(self.ctx, &mut actor);
+                    actor.update(self.ctx);
+                }
+            }
             fight.rout_ends_ms = ends_ms;
             crate::MeleeAttack::update(self.ctx, fight);
         }

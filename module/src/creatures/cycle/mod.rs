@@ -2110,9 +2110,13 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
         let Some(victim_at) = c.victim_at else {
             continue;
         };
-        if starting {
-            w.start_rout(c.guid, rout_close_ms(tick.now_ms));
-        }
+        let ends_ms = if starting {
+            let ends_ms = rout_close_ms(tick.now_ms, super::ai::ROUT_DURATION_MS);
+            w.start_rout(c.guid, ends_ms);
+            ends_ms
+        } else {
+            c.rout_ends_ms
+        };
         // Refresh both combat deadlines mid-leg so a long rout cannot end the engagement.
         w.enter_combat(c.guid);
         w.enter_combat(c.victim);
@@ -2125,10 +2129,21 @@ fn rout<W: RoutSink + MotionSink + IdleSink + EngageSink>(w: &mut W, tick: &Tick
         let Some((x, y, dur_ms)) = leg_toward((c.at.x, c.at.y), step, run) else {
             continue;
         };
+        // End the last spline at the deadline without accelerating the creature.
+        let remaining = ends_ms.wrapping_sub(tick.now_ms);
+        let to = if dur_ms > remaining {
+            let fraction = remaining as f32 / dur_ms as f32;
+            (
+                c.at.x + (x - c.at.x) * fraction,
+                c.at.y + (y - c.at.y) * fraction,
+            )
+        } else {
+            (x, y)
+        };
         let leg = Leg {
-            to: (x, y),
+            to,
             z_fallback: c.at.z,
-            dur_ms,
+            dur_ms: dur_ms.min(remaining),
             gait: Gait::Run,
             hold_until_landed: false,
         };
