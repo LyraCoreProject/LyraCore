@@ -1182,6 +1182,8 @@ golden_trace_tests! {
         run_scenario("gossip_conditions", seed_gossip_world, None);
     fn gossip_menu_matches_its_golden_trace() =
         run_scenario("gossip_menu", seed_gossip_world, None);
+    fn friends_and_ignores_matches_its_golden_trace() =
+        run_multi_scenario("friends_and_ignores", seed_social_world);
     fn legacy_macro_request_matches_its_golden_trace() =
         run_scenario("legacy_macro_request", |_, _| Ok(()), None);
     fn legacy_spell_controls_matches_its_golden_trace() =

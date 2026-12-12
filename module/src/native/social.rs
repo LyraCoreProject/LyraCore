@@ -48,7 +48,10 @@ pub(super) fn receive(
             who(ctx, id, race, &request)?;
             Ok(())
         }
-        ClientOpcodeMessage::CMSG_FRIEND_LIST => lists(ctx, id, &actor()?),
+        ClientOpcodeMessage::CMSG_FRIEND_LIST => {
+            let actor = actor()?;
+            Ok(friend_list(ctx, id, actor.guid, actor.race())?)
+        }
         ClientOpcodeMessage::CMSG_ADD_FRIEND(request) => {
             add(ctx, id, actor()?, &request.name, false)
         }
@@ -218,12 +221,12 @@ fn lists(
     prune_deleted(ctx, actor.guid);
     let viewer = crate::auth::gm_level(ctx, actor.account_id);
     let mut friends = Vec::new();
-    let mut ignored = Vec::new();
     for contact in ctx
         .db
         .game_character_contact()
         .by_owner()
-        .filter(actor.guid)
+        .filter(owner)
+        .filter(|contact| !contact.is_ignore)
     {
         if contact.is_ignore {
             ignored.push(contact.target_guid);
@@ -251,15 +254,26 @@ fn lists(
             &friends,
         ))),
         false,
-    )?;
-    Ok(super::send(
+    )
+}
+
+fn ignore_list(ctx: &ReducerContext, connection: ConnectionId, owner: u64) -> Result<(), String> {
+    let ignored: Vec<u64> = ctx
+        .db
+        .game_character_contact()
+        .by_owner()
+        .filter(owner)
+        .filter(|contact| contact.is_ignore)
+        .map(|contact| contact.target_guid)
+        .collect();
+    super::send(
         ctx,
         connection,
         ServerOpcodeMessage::SMSG_IGNORE_LIST(Box::new(codec::build_ignore_list_response(
             &ignored,
         ))),
         false,
-    )?)
+    )
 }
 
 fn result(
@@ -301,6 +315,7 @@ fn add(
     name: &str,
     is_ignore: bool,
 ) -> Result<(), Rollback> {
+    // vmangos answers nothing for a name no Character has.
     let Some((target_guid, race)) = named(ctx, name) else {
         return Ok(());
     };
@@ -352,15 +367,22 @@ fn remove(
 
 pub(super) fn enter(
     ctx: &ReducerContext,
+    connection: ConnectionId,
     account_id: u64,
     guid: u64,
     entry: crate::character::WorldEntry,
-) {
+) -> Result<(), String> {
     prune_deleted(ctx, guid);
     super::directory::changed(ctx, account_id, guid, true);
     if entry == crate::character::WorldEntry::Login {
+        // vmangos sends both lists at login; the client keeps them across a map change.
+        if let Some(character) = crate::helpers::character_by_guid(ctx, guid) {
+            friend_list(ctx, connection, guid, character.race)?;
+            ignore_list(ctx, connection, guid)?;
+        }
         presence(ctx, guid, true);
     }
+    Ok(())
 }
 
 pub(super) fn presence(ctx: &ReducerContext, guid: u64, present: bool) {
