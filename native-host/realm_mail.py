@@ -127,6 +127,7 @@ def check(host, worlds, character, received):
     host.call('debug_deliver_mail_fixture', [sender, 'delivery: copied letter'], database=east)
     request(first, 0x246, attached, 2, 0, struct.pack('<II', 8383, 1))
     received_copy, received_text = host.rows(f'SELECT guid, item_text_id FROM game_item_instance WHERE owner_guid = {sender} AND entry = 8383', east)[0]
+    assert host.rows(f'SELECT creator_guid, letters FROM game_item_text WHERE id = {received_text}', east) == [[sender, 1]]
     assert text(first, received_text, received_copy) == struct.pack('<I', received_text) + b'private across Shards\0'
     _, witness, witness_guid = character('Mailwitness', 1)
     assert text(witness, received_text, received_copy) == struct.pack('<I', received_text) + b'\0'
