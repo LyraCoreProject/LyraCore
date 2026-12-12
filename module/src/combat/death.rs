@@ -314,7 +314,8 @@ fn roll_corpse_loot(
     }
     let dropped = crate::loot::roll_creature_loot(ctx, target);
     crate::loot::apply_group_loot_rules(ctx, target_guid, entitlement);
-    if loot > 0 || dropped {
+    // A sole roller may already have taken the last item.
+    if loot > 0 || (dropped && !crate::loot::corpse_is_looted(ctx, target_guid, loot)) {
         target.dynamic_flags |= lyracore_shared::constants::unit_dynamic_flags::LOOTABLE;
     }
 }

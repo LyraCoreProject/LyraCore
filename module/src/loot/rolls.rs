@@ -80,14 +80,13 @@ pub(crate) fn group_loot_decision_for_row(
                 GroupLootDecision::Ffa
             }
         }
-        GROUP => {
+        GROUP | NEED_BEFORE_GREED => {
             if quality >= threshold {
                 GroupLootDecision::Roll
             } else {
                 GroupLootDecision::Designate
             }
         }
-        NEED_BEFORE_GREED => GroupLootDecision::Roll,
         _ => GroupLootDecision::Ffa,
     }
 }
@@ -126,21 +125,44 @@ pub(crate) fn contending_tier(votes: &[u8]) -> Vec<usize> {
 }
 
 pub(crate) fn pick_roll_winner(rolls: &[u8]) -> Option<usize> {
-    if rolls.is_empty() {
-        return None;
+    let highest = rolls.iter().max()?;
+    rolls.iter().position(|roll| roll == highest)
+}
+
+// Group::StartLootRoll uses the prototype overload of Player::CanUseItem. It checks
+// neither life nor reputation. The ammo check has the same requirements apart from
+// life and proficiency, so ignore death on this local snapshot only.
+fn can_roll_need_before_greed(ctx: &ReducerContext, guid: u64, item: &crate::ItemTemplate) -> bool {
+    use lyracore_shared::constants::armor_proficiency::{
+        MAIL_PASSIVE_SPELL_ID, PLATE_PASSIVE_SPELL_ID,
+    };
+    use lyracore_shared::item::{item_class, weapon_subclass, Proficiency};
+    let Some(mut user) = ctx.db.game_world_entity().guid().find(guid) else {
+        return false;
+    };
+    user.dead = false;
+    if crate::items::check_can_use_ammo(ctx, &user, item).is_err() {
+        return false;
     }
-    let max = *rolls.iter().max().unwrap();
-    let mut winners = rolls
-        .iter()
-        .enumerate()
-        .filter(|(_, &r)| r == max)
-        .map(|(i, _)| i);
-    let first = winners.next()?;
-    if winners.next().is_some() {
-        None
-    } else {
-        Some(first)
-    }
+    // ItemPrototype::GetProficiencySkill. Armor proficiency here is carried by
+    // class and learned passives, while weapons have actual skill lines.
+    let skill = match (item.class, item.subclass) {
+        (item_class::ARMOR, 1..=4 | 6) => {
+            return Proficiency::derive(
+                user.class(),
+                crate::spell::knows_spell(ctx, guid, PLATE_PASSIVE_SPELL_ID),
+                crate::spell::knows_spell(ctx, guid, MAIL_PASSIVE_SPELL_ID),
+            )
+            .can_equip(item.class, item.subclass);
+        }
+        (item_class::WEAPON, weapon_subclass::FISHING_POLE) => crate::skill::skill_line::FISHING,
+        (item_class::WEAPON, 17) => 253, // Assassination
+        (item_class::WEAPON, 0..=8 | 10 | 13 | 15 | 16 | 18 | 19) => {
+            crate::skill::weapon_subclass_to_skill_line(item.subclass)
+        }
+        _ => return true,
+    };
+    crate::skill::skill_value(ctx, guid, skill, false) > 0
 }
 
 pub(crate) fn apply_group_loot_rules(
@@ -156,9 +178,6 @@ pub(crate) fn apply_group_loot_rules(
         .into_iter()
         .filter(|guid| entitlement.takes_turns(*guid))
         .collect();
-    if members.len() < 2 {
-        return;
-    }
     let Some(mut group) = ctx.db.game_group().group_id().find(group_id) else {
         return;
     };
@@ -206,12 +225,10 @@ pub(crate) fn apply_group_loot_rules(
         let condition_id = row.condition_id;
         let allowed =
             move |guid: &u64| super::conditions::holds_for(ctx, corpse_guid, *guid, condition_id);
-        let quality = templates
-            .entry()
-            .find(row.item_entry)
-            .map(|t| t.quality)
-            .unwrap_or(0);
-        match group_loot_decision_for_row(group.loot_method, quality, group.loot_threshold) {
+        let Some(item) = templates.entry().find(row.item_entry) else {
+            continue;
+        };
+        match group_loot_decision_for_row(group.loot_method, item.quality, group.loot_threshold) {
             GroupLootDecision::Ffa => continue,
             GroupLootDecision::Designate => {
                 if let Some(guid) = designee.filter(allowed) {
@@ -224,27 +241,68 @@ pub(crate) fn apply_group_loot_rules(
                 ctx.db.game_corpse_loot().id().update(row);
             }
             GroupLootDecision::Roll => {
-                let rollers: Vec<u64> = members.iter().copied().filter(allowed).collect();
-                if rollers.is_empty() {
-                    continue;
+                let rollers: Vec<u64> = members
+                    .iter()
+                    .copied()
+                    .filter(allowed)
+                    .filter(|&guid| {
+                        group.loot_method != loot_method::NEED_BEFORE_GREED
+                            || can_roll_need_before_greed(ctx, guid, &item)
+                    })
+                    .collect();
+                match rollers.as_slice() {
+                    [] => continue,
+                    [winner] => award_single_roller(ctx, row, *winner),
+                    _ => {
+                        start_roll(
+                            ctx,
+                            corpse_guid,
+                            row.slot,
+                            row.item_entry,
+                            &rollers,
+                            now,
+                            row.random_property_id,
+                        );
+                        row.withheld = true;
+                        ctx.db.game_corpse_loot().id().update(row);
+                    }
                 }
-                start_roll(
-                    ctx,
-                    corpse_guid,
-                    row.slot,
-                    row.item_entry,
-                    &rollers,
-                    now,
-                    row.random_property_id,
-                );
-                row.withheld = true;
-                ctx.db.game_corpse_loot().id().update(row);
             }
         }
     }
     if rr_cursor_dirty {
         ctx.db.game_group().group_id().update(group);
     }
+}
+
+// Group::CountSingleLooterRoll awards the item before anyone can open a window.
+fn award_single_roller(ctx: &ReducerContext, mut row: CorpseLoot, winner: u64) {
+    let payload = lyracore_shared::loot_roll::encode_won(
+        row.corpse_guid,
+        row.slot,
+        row.item_entry,
+        100,
+        vote_kind::NEED,
+        row.random_property_id,
+    );
+    crate::group::push_event(ctx, winner, roll_event_kind::ROLL_WON, winner, payload);
+    let loot = ctx.db.game_corpse_loot();
+    if grant_row(ctx, winner, &row).is_ok() {
+        loot.id().delete(row.id);
+    } else {
+        row.reserved_for = winner;
+        loot.id().update(row);
+    }
+}
+
+fn grant_row(ctx: &ReducerContext, winner: u64, row: &CorpseLoot) -> Result<(), String> {
+    crate::items::grant_item_property(
+        ctx,
+        winner,
+        row.item_entry,
+        row.count.max(1),
+        Some(row.random_property_id),
+    )
 }
 
 fn insert_roll_rows(
@@ -434,16 +492,7 @@ pub(crate) fn settle_roll_grant(
         .guid()
         .find(winner_guid)
         .is_some();
-    let granted = in_world
-        && crate::items::grant_item_property(
-            ctx,
-            winner_guid,
-            row.item_entry,
-            row.count.max(1),
-            Some(row.random_property_id),
-        )
-        .is_ok();
-    if granted {
+    if in_world && grant_row(ctx, winner_guid, &row).is_ok() {
         loot.id().delete(row.id);
         super::refresh_lootable(ctx, corpse_guid);
         crate::native::loot::remove_from_windows(ctx, corpse_guid, slot);
@@ -490,22 +539,8 @@ fn resolve_roll(ctx: &ReducerContext, roll: &LootRoll, votes: &[LootRollVote], r
         cleanup_roll(ctx, roll.id);
         return;
     }
-    let mut rolls: Vec<u8> = tier.iter().map(|&i| votes[i].rolled).collect();
-    const MAX_TIE_REROLLS: u32 = 20;
-    let mut winner_in_tier = pick_roll_winner(&rolls);
-    let mut attempts = 0;
-    while winner_in_tier.is_none() && attempts < MAX_TIE_REROLLS {
-        for r in rolls.iter_mut() {
-            *r = (ctx.random::<u32>() % 100 + 1) as u8;
-        }
-        winner_in_tier = pick_roll_winner(&rolls);
-        attempts += 1;
-    }
-    let Some(w) = winner_in_tier else {
-        unlock_row_ffa(ctx, roll.corpse_guid, roll.slot);
-        cleanup_roll(ctx, roll.id);
-        return;
-    };
+    let rolls: Vec<u8> = tier.iter().map(|&i| votes[i].rolled).collect();
+    let w = pick_roll_winner(&rolls).expect("the contending tier is nonempty");
     let winning_roll = rolls[w];
     let winner_guid = votes[tier[w]].voter_guid;
     let winning_vote = votes[tier[w]].vote;
@@ -787,25 +822,15 @@ pub(crate) fn apply_master_give(
     let in_group = crate::group::group_of(ctx, target_guid)
         .is_some_and(|member| member.group_id == group.group_id);
     let same_map = (target.map_id, target.instance_id) == (master.map_id, master.instance_id);
-    if !in_group
-        || !same_map
-        || !recipients.contains(&target_guid)
-        || !super::conditions::holds_for(ctx, corpse_guid, target_guid, row.condition_id)
-    {
+    // HandleLootMasterGiveOpcode checks the original looters, not the row's viewer condition.
+    if !in_group || !same_map || !recipients.contains(&target_guid) {
         return Err(refused(
             LootRefusal::LootTagIneligible,
             &format!("master-give target {target_guid} is not eligible"),
         )
         .into());
     }
-    crate::items::grant_item_property(
-        ctx,
-        target_guid,
-        row.item_entry,
-        row.count.max(1),
-        Some(row.random_property_id),
-    )
-    .map_err(master_delivery_error)?;
+    grant_row(ctx, target_guid, &row).map_err(master_delivery_error)?;
     loot.id().delete(row.id);
     super::refresh_lootable(ctx, corpse_guid);
     crate::native::loot::remove_from_windows(ctx, corpse_guid, loot_slot);
@@ -904,7 +929,10 @@ mod tests {
             "well above the threshold rolls"
         );
 
-        assert_eq!(group_loot_decision_for_row(NEED_BEFORE_GREED, 0, 2), Roll);
+        assert_eq!(
+            group_loot_decision_for_row(NEED_BEFORE_GREED, 0, 2),
+            Designate
+        );
         assert_eq!(group_loot_decision_for_row(NEED_BEFORE_GREED, 6, 6), Roll);
 
         assert_eq!(
@@ -952,19 +980,11 @@ mod tests {
     }
 
     #[test]
-    fn pick_roll_winner_picks_the_unique_max_or_none_on_a_tie() {
+    fn the_first_highest_roll_wins_without_rerolling_lower_votes() {
         assert_eq!(pick_roll_winner(&[50, 99, 12]), Some(1));
         assert_eq!(pick_roll_winner(&[1]), Some(0));
-        assert_eq!(
-            pick_roll_winner(&[100, 100]),
-            None,
-            "a tie for the max must re-roll, never pick arbitrarily"
-        );
-        assert_eq!(
-            pick_roll_winner(&[50, 90, 90, 10]),
-            None,
-            "a tie among a subset still blocks a decision"
-        );
+        assert_eq!(pick_roll_winner(&[100, 100]), Some(0));
+        assert_eq!(pick_roll_winner(&[50, 90, 90, 10]), Some(1));
         assert!(pick_roll_winner(&[]).is_none());
     }
 }

@@ -438,6 +438,50 @@ fn the_master_sees_its_give_list_and_gives_a_master_row_to_a_member() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_master_give_checks_corpse_eligibility_even_when_the_row_is_hidden_from_the_target() {
+    let mut stage = stage("group-loot-master-condition");
+    let (second, mut second_connection) = stage.second_looter();
+    master_loot_by(&mut stage, &[second]);
+    const LEVEL_60: u32 = 931_102;
+    stage.shard.insert_row(
+        "game_gossip_condition",
+        &[
+            ("condition_id", &LEVEL_60),
+            (
+                "kind",
+                &lyracore_shared::condition::ConditionKind::Level.code(),
+            ),
+            ("value_1", &60u32),
+            ("value_2", &1u32),
+            ("value_3", &0u32),
+            ("value_4", &0u32),
+            ("flags", &0u8),
+        ],
+    );
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 60 WHERE guid = {}",
+        stage.character
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 1 WHERE guid = {second}"
+    ));
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_corpse_loot SET condition_id = {LEVEL_60} WHERE id = {JERKY_ROW}"
+    ));
+    assert!(open_corpse_on(&mut second_connection, stage.corpse).is_empty());
+    assert_eq!(
+        open_window(&mut stage.connection, stage.corpse).rows,
+        [(0, MASTER)]
+    );
+
+    master_give(&mut stage.connection, stage.corpse, second);
+
+    assert_eq!(carried_by(&stage.shard, second, FIXTURE_JERKY), 1);
+    assert_eq!(stage.loot_rows(), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_member_under_master_loot_sees_the_master_row_and_takes_only_the_free_row() {
     let mut stage = stage("group-loot-master-member-window");
     let (second, mut second_connection) = stage.second_looter();
