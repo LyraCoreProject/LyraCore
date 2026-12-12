@@ -1013,6 +1013,59 @@ fn quest_xp_falls_with_the_level_above_the_quest_and_the_popup_shows_it() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_turn_in_that_reaches_level_60_grants_xp_but_displays_the_money_bonus() {
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-reach-cap");
+    shard.assert_sql(&format!(
+        "UPDATE game_quest_template SET quest_level = 59, reward_money = 30, reward_money_max_level = 870 WHERE entry = {QUEST}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 59, xp = 209799, next_level_xp = 209800, money = 5 WHERE guid = {guid}"
+    ));
+    grant_quest(&shard, guid, QUEST);
+
+    let replies = choose_reward(&mut connection, giver);
+
+    assert_eq!(logged_xp(&replies), QUEST_XP);
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT level FROM game_world_entity WHERE guid = {guid}"
+        ))[0]["level"],
+        "60"
+    );
+    assert_eq!(money(&shard, guid), 5 + 30, "the bonus is only displayed");
+    let popup = completion_popup(&replies);
+    assert_eq!(word(popup, 8), 0);
+    assert_eq!(word(popup, 12), 30 + 870);
+}
+
+fn logged_xp(replies: &[(u16, Vec<u8>)]) -> u32 {
+    let (_, body) = replies
+        .iter()
+        .find(|(opcode, _)| *opcode == SMSG_LOG_XPGAIN)
+        .expect("the XP gain");
+    word(body, 8)
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_gm_xp_rate_changes_the_grant_and_log_but_not_the_quest_popup() {
+    let (shard, mut connection, guid, giver) = stage("quest-turn-in-gm-rate");
+    shard.insert_row(
+        "game_world_config",
+        &[("key", &"xprate"), ("value", &20_000u32)],
+    );
+    grant_quest(&shard, guid, QUEST);
+    let before = xp(&shard, guid);
+
+    let replies = choose_reward(&mut connection, giver);
+
+    assert_eq!(xp(&shard, guid), before + 2 * QUEST_XP);
+    assert_eq!(logged_xp(&replies), 2 * QUEST_XP);
+    assert_eq!(word(completion_popup(&replies), 8), QUEST_XP);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_level_60_turn_in_pays_the_max_level_money_instead_of_xp() {
     let (shard, mut connection, guid, giver) = stage("quest-turn-in-max-level");
     shard.assert_sql(&format!(
