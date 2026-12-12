@@ -4176,7 +4176,8 @@ def check_visibility(host):
 
 
 def check_inventory(host):
-    client, peer = native_and_peer(host, at=(0, 0, 0, 0))
+    # Stand with Peer so both are within GetMaxLootDistance of the corpse three yards away.
+    client, peer = native_and_peer(host, at=(0, 10, 0, 0))
     guid = client.guid
     old_size = host.rows('SELECT size FROM game_guid_range WHERE id = 0')[0][0]
     host.call('debug_grant_item', [guid, 5090052, 6])
@@ -4319,7 +4320,7 @@ def check_inventory(host):
     client.send(0x1b5, struct.pack('<Q', distant))
     assert not any(opcode in (0x96, 0x155, 0x158, 0x17e) for opcode, _ in client.collect())
     assert host.rows(home) == previous
-    terrain_chunk(host, 512, 512, 87)
+    terrain_chunk(host, 511, 512, 87)
     client.send(0x1b5, struct.pack('<Q', vendor))
     bound = client.collect()
     assert host.rows(home) == host.rows(f'SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {guid}')
