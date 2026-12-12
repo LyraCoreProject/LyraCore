@@ -625,6 +625,33 @@ fn item_query_preserves_the_five_spell_category_overrides() {
 }
 
 #[test]
+fn item_query_sends_use_requirements_capacity_and_lock() {
+    let template = ItemTemplateView {
+        entry: 804,
+        required_spell: 9787,
+        required_honor_rank: 16,
+        required_reputation_rank: 3,
+        container_slots: 10,
+        lock_id: 5,
+        ..Default::default()
+    };
+    let response = build_item_query_response(template.entry, Some(&template));
+    let mut buf = Vec::new();
+    response.write_unencrypted_server(&mut buf).unwrap();
+    let ServerOpcodeMessage::SMSG_ITEM_QUERY_SINGLE_RESPONSE(message) =
+        ServerOpcodeMessage::read_unencrypted(&mut buf.as_slice()).unwrap()
+    else {
+        panic!("expected an item query response");
+    };
+    let found = message.found.unwrap();
+    assert_eq!(found.required_spell, 9787);
+    assert_eq!(found.required_honor_rank, 16);
+    assert_eq!(found.required_faction_rank, 0, "no faction requirement");
+    assert_eq!(found.container_slots, 10);
+    assert_eq!(found.lock_id, 5);
+}
+
+#[test]
 fn item_query_response_carries_resistances_extra_spells_and_requirements() {
     let t = ring_of_fire_resistance();
     let msg = build_item_query_response(t.entry, Some(&t));

@@ -73,6 +73,10 @@ pub struct ItemTemplateView {
     pub spell_charges: [i32; 5],
     pub required_skill: u32,
     pub required_skill_rank: u32,
+    pub required_spell: u32,
+    pub required_honor_rank: u32,
+    pub container_slots: u8,
+    pub lock_id: u32,
     pub required_reputation_faction: u32,
     pub required_reputation_rank: u32,
     pub max_count: u32,
@@ -298,8 +302,15 @@ pub fn build_item_query_response(
             allowed_race: AllowedRace::new(t.allowed_race),
             required_skill: Skill::try_from(t.required_skill).unwrap_or_default(),
             required_skill_rank: t.required_skill_rank,
+            required_spell: t.required_spell,
+            required_honor_rank: t.required_honor_rank,
             required_faction: Faction::try_from(t.required_reputation_faction).unwrap_or_default(),
-            required_faction_rank: t.required_reputation_rank,
+            required_faction_rank: if t.required_reputation_faction == 0 {
+                0
+            } else {
+                t.required_reputation_rank
+            },
+            container_slots: u32::from(t.container_slots),
             stackable: t.max_stack.max(1),
             max_count: t.max_count,
             stats,
@@ -326,6 +337,7 @@ pub fn build_item_query_response(
             bonding: Bonding::try_from(u32::from(t.bonding)).unwrap_or_default(),
             page_text: t.page_text,
             start_quest: t.start_quest,
+            lock_id: t.lock_id,
             max_durability: t.max_durability,
             bag_family: BagFamily::try_from(t.bag_family).unwrap_or_default(),
             // RangedModRange is percent of base range; zero makes every ranged target out of range.

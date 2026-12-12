@@ -472,6 +472,25 @@ fn operator_connection_enters_world_and_receives_pong() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn query_time_stops_at_character_selection() {
+    let (shard, guid, _) = fixture("native-query-time");
+    let mut connection = enter(&shard, guid);
+    let mut request = |opcode: u32| {
+        connection
+            .call("native_world_receive", json!([opcode, []]))
+            .unwrap()
+    };
+    assert_eq!(count_opcode(request(0x01ce).packets(), 0x01cf), 1);
+    // Resting allows immediate logout to Character selection.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET player_flags = 32 WHERE guid = {guid}"
+    ));
+    assert_eq!(count_opcode(request(0x004b).packets(), 0x004d), 1);
+    assert_eq!(count_opcode(request(0x01ce).packets(), 0x01cf), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn missing_template_queries_reply_with_only_the_flagged_entry() {
     let (shard, guid, _) = fixture("native-missing-templates");
     let mut connection = enter(&shard, guid);
