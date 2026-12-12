@@ -24,3 +24,9 @@ description = "Not yet compared field by field with mailbox; the implementer mea
 path = "module/src/native/mail.rs"
 symbol = "receive"
 evidence = "mailbox step list_letter; vmangos d9173eca src/game/Handlers/MailHandler.cpp:720 HandleGetMailList (Opcodes.cpp:662)"
+
+[[known_gaps]]
+description = "After a Character reads a new letter, the mailbox still shows about 30 days left. vmangos caps the remaining lifetime at three days."
+path = "module/src/mail.rs"
+symbol = "apply_mark_read"
+evidence = "mailbox steps mark_read and list_read, packet 571, mails[0].days_left (tier 1 survey f9bc8ef00). vmangos d9173eca src/game/Handlers/MailHandler.cpp:435-460 HandleMailMarkAsRead."
