@@ -17,7 +17,7 @@ pub struct ScriptObject {
 
 crate::outside_table_catalog!(game_script_object);
 
-pub(super) fn is_summon(guid: u64) -> bool {
+pub(crate) fn is_summon(guid: u64) -> bool {
     banded_local_id(SCRIPT_BAND, guid).is_some()
 }
 
