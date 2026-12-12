@@ -190,6 +190,7 @@ impl GameObject {
     /// collider; `Err` on a guid already in use.
     pub(crate) fn try_insert(mut self, ctx: &ReducerContext) -> Result<Self, String> {
         crate::instance::blackwing_lair::restore_door(ctx, &mut self);
+        crate::encounter::blackrock_depths::restore_exit(ctx, &mut self);
         self.stamp_cell();
         let object = ctx.db.game_gameobject().try_insert(self)?;
         #[cfg(feature = "conformance_test_fixture")]

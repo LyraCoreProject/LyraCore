@@ -1,3 +1,5 @@
+pub(crate) mod blackrock_depths;
+
 use spacetimedb::{table, ReducerContext, Table};
 
 use lyracore_package_delta::packed_creature_spawn_guid;
@@ -24,13 +26,14 @@ pub enum EncounterBinding {
     WailingCavernsMutanus,
     ZulGurubOhgan,
     RuinsOfAhnQirajRajaxx,
+    BlackrockDepthsLyceum,
 }
 
 pub(crate) type EncounterPackageHandler =
     fn(&ReducerContext, u64, EncounterSignal) -> Result<(), String>;
 
 impl EncounterBinding {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::BlackfathomDeepsKelris,
         Self::BlackrockDepthsTombOfSeven,
         Self::DireMaulAlzzin,
@@ -46,12 +49,13 @@ impl EncounterBinding {
         Self::WailingCavernsMutanus,
         Self::ZulGurubOhgan,
         Self::RuinsOfAhnQirajRajaxx,
+        Self::BlackrockDepthsLyceum,
     ];
 
     pub(crate) fn map_id(self) -> u32 {
         match self {
             Self::BlackfathomDeepsKelris => 48,
-            Self::BlackrockDepthsTombOfSeven => 230,
+            Self::BlackrockDepthsTombOfSeven | Self::BlackrockDepthsLyceum => 230,
             Self::DireMaulAlzzin => 429,
             Self::RazorfenKraulWardKeepers => 47,
             Self::ShadowfangKeepRethilgore
@@ -92,6 +96,15 @@ pub(crate) fn notify_from_eventai(
         .guid()
         .find(source_guid)
         .ok_or_else(|| format!("encounter notification source {source_guid} is missing"))?;
+    notify(ctx, &source, binding, signal)
+}
+
+fn notify(
+    ctx: &ReducerContext,
+    source: &crate::WorldEntity,
+    binding: EncounterBinding,
+    signal: EncounterSignal,
+) -> Result<(), String> {
     if source.map_id != binding.map_id() {
         return Err(format!(
             "encounter binding {binding:?} belongs to map {}, not source map {}",
@@ -121,13 +134,23 @@ pub(crate) fn notify_from_eventai(
             source.map_id, source.instance_id, instance.map_id
         ));
     }
-    let Some(handler) = package_handler_for(binding, crate::GAME_ENCOUNTER_PACKAGES)? else {
-        spacetimedb::log::warn!(
-            "encounter binding {binding:?} has no installed package authority — {signal:?} not consumed"
-        );
-        return Ok(());
-    };
-    handler(ctx, source.instance_id, signal)
+    if let Some(handler) = package_handler_for(binding, crate::GAME_ENCOUNTER_PACKAGES)? {
+        return handler(ctx, source.instance_id, signal);
+    }
+    if matches!(
+        binding,
+        EncounterBinding::BlackrockDepthsTombOfSeven | EncounterBinding::BlackrockDepthsLyceum
+    ) {
+        if instance.reset_requested {
+            return Err("Blackrock Depths instance is resetting".into());
+        }
+        return blackrock_depths::apply(ctx, source, binding, signal);
+    }
+
+    spacetimedb::log::warn!(
+        "encounter binding {binding:?} has no installed package authority — {signal:?} not consumed"
+    );
+    Ok(())
 }
 
 fn package_handler_for(

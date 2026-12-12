@@ -1362,79 +1362,43 @@ symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_anubshiah.cpp:116 `boss_anubshiah` (GetAI_boss_anubshiah). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9034 Hate'rel: missing encounter or AI notification; Refused translation: `eventai.encounter-binding:9034:4`. Bucket 1: EventAI rule LyraCore refuses. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 903401 command 37, rule 903401, refused eventai.encounter-binding:9034:4. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9034 Hate'rel: missing presentation or state; Refused translation: `eventai.encounter-binding:9034:4`. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
+description = "Creature 9034 Hate'rel: missing presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:74 `NPC_HATEREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9035 Anger'rel: missing encounter or AI notification; Refused translation: `eventai.encounter-binding:9035:4`. Bucket 1: EventAI rule LyraCore refuses. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 903508 command 37, rule 903508, refused eventai.encounter-binding:9035:4. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9035 Anger'rel: missing presentation or state; Refused translation: `eventai.encounter-binding:9035:4`. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
+description = "Creature 9035 Anger'rel: missing presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:75 `NPC_ANGERREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9036 Vile'rel: missing encounter or AI notification; Refused translation: `eventai.encounter-binding:9036:4`. Bucket 1: EventAI rule LyraCore refuses. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 903601 command 37, rule 903601, refused eventai.encounter-binding:9036:4. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9036 Vile'rel: missing phase or HP rules, presentation or state; Refused translation: `eventai.encounter-binding:9036:4`. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
+description = "Creature 9036 Vile'rel: missing phase or HP rules, presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:76 `NPC_VILEREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9037 Gloom'rel: missing encounter or AI notification; Refused translation: `eventai.encounter-binding:9037:4`. Bucket 1: EventAI rule LyraCore refuses. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 903705 command 37, rule 903705, refused eventai.encounter-binding:9037:4. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9037 Gloom'rel: missing presentation or state; Refused translation: `eventai.encounter-binding:9037:4`. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
+description = "Creature 9037 Gloom'rel: missing presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:77 `NPC_GLOOMREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9038 Seeth'rel: missing encounter or AI notification; Refused translation: `eventai.encounter-binding:9038:4`. Bucket 1: EventAI rule LyraCore refuses. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 903803 command 37, rule 903803, refused eventai.encounter-binding:9038:4. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9038 Seeth'rel: missing presentation or state; Refused translation: `eventai.encounter-binding:9038:4`. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
+description = "Creature 9038 Seeth'rel: Tomb challenge presentation and timed activation remain incomplete. Instance population 230."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:78 `NPC_SEETHREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9039 Doom'rel: missing casts, encounter or AI notification, presentation or state, summons; vmangos C++ AI `boss_doomrel`. Bucket 2: C++ script_name. Instance population 230, encounter support unverified."
+description = "Creature 9039 Doom'rel: missing timed dwarf activation, wipe checks, combat spells and voidwalker summons from vmangos C++ AI `boss_doomrel`. Bucket 2: C++ script_name. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ script_name: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/boss_tomb_of_seven.cpp:250 `boss_doomrel` (GetAI_boss_doomrel). importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Creature 9040 Dope'rel: missing encounter or AI notification; Refused translation: `eventai.encounter-binding:9040:4`. Bucket 1: EventAI rule LyraCore refuses. Instance population 230, encounter support unverified."
-path = "importer/src/world_import_creatures.rs"
-symbol = "plan"
-evidence = "Bucket 1, EventAI rule LyraCore refuses: creature_ai_scripts 904008 command 37, rule 904008, refused eventai.encounter-binding:9040:4. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
-description = "Creature 9040 Dope'rel: missing presentation or state; Refused translation: `eventai.encounter-binding:9040:4`. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
+description = "Creature 9040 Dope'rel: missing presentation or state. Bucket 2: C++ names the entry. Instance population 230, encounter support unverified."
 path = "importer/src/world_import_creatures.rs"
 symbol = "plan"
 evidence = "Bucket 2, C++ names the entry: src/scripts/eastern_kingdoms/burning_steppes/blackrock_depths/blackrock_depths.h:80 `NPC_DOPEREL`. importer/scripts/creature-behavior-triage.py; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77; World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70."
@@ -3322,6 +3286,16 @@ description = "A virtual item's material byte in UNIT_VIRTUAL_ITEM_INFO is sent 
 path = "module/src/native/creature.rs"
 symbol = "shown_items"
 evidence = "vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 Creature::SetVirtualItem."
+
+[[tests]]
+path = "importer/src/eventai_vmangos.rs"
+function = "the_six_dwarves_report_home_to_the_lyceum"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/eventai/loader.rs"
+function = "dwarf_home_and_tomb_failure_are_distinct_on_map_230"
+rung = "unit"
 
 [[tests]]
 path = "module/src/creatures/tick/lifecycle.rs"

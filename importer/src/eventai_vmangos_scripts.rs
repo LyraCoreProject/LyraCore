@@ -384,7 +384,16 @@ fn compile_script(
             actor: &actor,
             target: &target,
         };
-        let instruction = compiling.instruction(&mut script)?;
+        let instruction = if table == ScriptTable::Gossip
+            && id == 1947
+            && command.kind == 37
+            && command.longs == [3, 1, 0, 0]
+            && command.flags == 0
+        {
+            source.encounter_command(9039, command)?
+        } else {
+            compiling.instruction(&mut script)?
+        };
         if command.kind == 18 && matches!(actor, Party::Source(_)) {
             source_stays_for(command, &commands[order + 1..])?;
         }
@@ -1118,6 +1127,39 @@ mod tests {
         command.longs[0] = 99;
         assert!(compile(&command).is_err());
         assert!(compiled(&source, &[command]).is_err());
+    }
+
+    #[test]
+    fn doomrel_challenge_keeps_the_speech_and_tomb_start_together() {
+        let mut source = source();
+        spoken(&mut source, 4894);
+        let mut say = step(0, [0; 4]);
+        say.ints[0] = 4894;
+        let begin = step(37, [3, 1, 0, 0]);
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::Gossip,
+            1947,
+            &[say, begin],
+        )
+        .unwrap();
+        assert!(script.steps[1].ends_with(",talk:4894"));
+        assert!(script.steps[2].ends_with(",notify-encounter:blackrock-depths-tomb-of-seven:begin"));
+        for (table, id, field) in [
+            (ScriptTable::QuestStart, 1947, 3),
+            (ScriptTable::Gossip, 1948, 3),
+            (ScriptTable::Gossip, 1947, 4),
+        ] {
+            assert!(compile_script(
+                &source,
+                &HashSet::new(),
+                table,
+                id,
+                &[step(37, [field, 1, 0, 0])],
+            )
+            .is_err());
+        }
     }
 
     #[test]

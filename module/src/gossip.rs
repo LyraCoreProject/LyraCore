@@ -384,6 +384,32 @@ fn condition_gate(
     npc: &crate::WorldEntity,
     option: (u32, u32, u32),
 ) -> Result<(), String> {
+    // Only Doom'rel's challenge has a reader here for CONDITION_INSTANCE_DATA.
+    // Check the imported operands as well as the id before using the instance script.
+    if npc.entry == crate::encounter::blackrock_depths::DOOMREL
+        && option
+            == (
+                lyracore_shared::constants::gossip_condition::REFERENCE,
+                1947,
+                0,
+            )
+        && matches!(
+            ctx.db.game_gossip_condition().condition_id().find(1947),
+            Some(GossipCondition {
+                kind: 34,
+                value1: 3,
+                value2: 0,
+                value3: 0,
+                value4: 0,
+                flags: 0,
+                ..
+            })
+        )
+    {
+        return crate::encounter::blackrock_depths::challenge_available(ctx, npc)
+            .then_some(())
+            .ok_or_else(|| "Doom'rel is unavailable for a challenge".into());
+    }
     match condition_check(ctx, actor, npc).evaluate_option(option) {
         Ok(true) => Ok(()),
         Ok(false) => Err("gossip option is no longer available".into()),

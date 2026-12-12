@@ -1235,6 +1235,7 @@ fn parse_encounter_binding(value: &str) -> Result<crate::encounter::EncounterBin
     use crate::encounter::EncounterBinding::*;
     match value {
         "blackfathom-deeps-kelris" => Ok(BlackfathomDeepsKelris),
+        "blackrock-depths-lyceum" => Ok(BlackrockDepthsLyceum),
         "blackrock-depths-tomb-of-seven" => Ok(BlackrockDepthsTombOfSeven),
         "dire-maul-alzzin" => Ok(DireMaulAlzzin),
         "razorfen-kraul-ward-keepers" => Ok(RazorfenKraulWardKeepers),
@@ -1494,6 +1495,29 @@ pub fn debug_verify_eventai_revision_fixture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dwarf_home_and_tomb_failure_are_distinct_on_map_230() {
+        use crate::encounter::{EncounterBinding, EncounterSignal};
+        for (name, binding) in [
+            ("lyceum", EncounterBinding::BlackrockDepthsLyceum),
+            (
+                "tomb-of-seven",
+                EncounterBinding::BlackrockDepthsTombOfSeven,
+            ),
+        ] {
+            assert_eq!(binding.map_id(), 230);
+            assert_eq!(
+                parse_instruction(&format!("notify-encounter:blackrock-depths-{name}:fail")),
+                Ok(CreatureInstruction::NotifyEncounter(
+                    NotifyEncounterInstruction {
+                        binding,
+                        signal: EncounterSignal::Fail,
+                    }
+                ))
+            );
+        }
+    }
 
     #[test]
     fn sight_accepts_any_reaction_without_changing_the_old_boolean_encoding() {
