@@ -170,7 +170,7 @@ symbol = "follow_one"
 evidence = "vmangos Creature::ApplyGameEventSpells at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "Scripted events (vmangos hardcoded: Elemental Invasions, Scourge Invasion, AQ War Effort, Fireworks, Post Firework Toasting Goblets, Lunar Festival Minions of Omen, Dragons of Nightmare) have no script, so they stay stopped: their spawns stay hidden, their quests are not offered and their absence spawns show until an Operator starts them."
+description = "Scripted events such as Elemental Invasions, Scourge Invasion, the AQ War Effort, Fireworks and Dragons of Nightmare have no Module script. They stay stopped until an Operator starts them. Sixteen enabled patch-10 events use hardcoded schedules other than the Darkmoon Faire."
 path = "module/src/game_events.rs"
 symbol = "event_state"
 evidence = "Compatibility Manifest events.scripted; vmangos HardcodedEvents.cpp at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
@@ -194,7 +194,7 @@ symbol = "debug_event_start"
 evidence = "vmangos GameEventMgr::StartEvent runs for the whole world server at d9173eca3ea08dd985c52dabbcc826898d1d0b77."
 
 [[known_gaps]]
-description = "A script command's Game Event condition is not evaluated. The pinned World Source uses it in 4 creature_ai_scripts commands (Darkmaster Gandling, the Midsummer Bonfire, Bloodmage Thalnos), whose rules the import leaves out because a command keeps only a condition that is always true, and in 6 quest_end_scripts rows, which are not imported."
+description = "A script command's Game Event condition is not evaluated. Two enabled patch-10 events use this mechanism. The pinned World Source uses it in 4 creature_ai_scripts commands (Darkmaster Gandling, the Midsummer Bonfire, Bloodmage Thalnos), whose rules the import leaves out because a command keeps only a condition that is always true, and in 6 quest_end_scripts rows, which are not imported."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"
 evidence = "conditions type 12 counted per condition_id user in the pinned World Source; vmangos d9173eca3ea08dd985c52dabbcc826898d1d0b77 ConditionEntry::Meets CONDITION_ACTIVE_GAME_EVENT."
