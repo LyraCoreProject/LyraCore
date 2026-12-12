@@ -1474,12 +1474,13 @@ fn apply_accept_effects(
     deadline_micros: i64,
 ) -> Result<(), ActionRefusal> {
     if tmpl.src_item != 0 {
-        // vmangos reads a source item count of 0 as 1.
+        // vmangos reads a source item count of 0 as 1, and pushes it as received from the NPC.
         crate::items::request_missing_items(
             ctx,
             character_guid,
             tmpl.src_item,
             tmpl.src_item_count.max(1),
+            crate::items::ItemPush::FROM_NPC,
         )?;
     }
     let num_objectives = ctx

@@ -1171,6 +1171,91 @@
       ]
     },
     {
+      "scenario": "quest_progress",
+      "behavior": "quest_progress",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "6f66e88e351cf39997db5e32eaf6e9b1263588fd61306b1c9dfc5158f0359457",
+      "rule": [
+        {
+          "rule": "exact_field",
+          "checkpoint": "turn_in",
+          "stream": {
+            "kind": "broadcast",
+            "id": "values"
+          },
+          "opcode": 169,
+          "field_path": [
+            "objects",
+            "0",
+            "values",
+            "field_716"
+          ]
+        }
+      ],
+      "data": [
+        {
+          "rule": "world_text_392_details",
+          "checkpoint": "turn_in",
+          "stream": {
+            "kind": "reply",
+            "id": "turn_in"
+          },
+          "opcode": 392,
+          "field_path": [
+            "details"
+          ]
+        },
+        {
+          "rule": "world_text_392_objectives",
+          "checkpoint": "turn_in",
+          "stream": {
+            "kind": "reply",
+            "id": "turn_in"
+          },
+          "opcode": 392,
+          "field_path": [
+            "objectives"
+          ]
+        },
+        {
+          "rule": "world_text_392_title",
+          "checkpoint": "turn_in",
+          "stream": {
+            "kind": "reply",
+            "id": "turn_in"
+          },
+          "opcode": 392,
+          "field_path": [
+            "title"
+          ]
+        },
+        {
+          "rule": "world_text_395_text",
+          "checkpoint": "unexplored",
+          "stream": {
+            "kind": "reply",
+            "id": "unexplored"
+          },
+          "opcode": 395,
+          "field_path": [
+            "text"
+          ]
+        },
+        {
+          "rule": "world_text_395_title",
+          "checkpoint": "unexplored",
+          "stream": {
+            "kind": "reply",
+            "id": "unexplored"
+          },
+          "opcode": 395,
+          "field_path": [
+            "title"
+          ]
+        }
+      ]
+    },
+    {
       "scenario": "quest_reward",
       "behavior": "quest_reward",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",

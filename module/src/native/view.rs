@@ -259,17 +259,25 @@ pub(super) fn quest_slot(
     use crate::quest::{game_quest_objective, objective_kind};
     let state = u8::from(crate::quest::quest_is_complete(ctx, quest));
     let mut counts = quest.counts.clone();
-    // Carried items fill their objective counter so the client redraws its quest tracker.
     for objective in ctx
         .db
         .game_quest_objective()
         .by_quest()
         .filter(quest.quest_entry)
-        .filter(|objective| objective.kind == objective_kind::COLLECT_ITEM)
     {
-        if let Some(count) = counts.get_mut(usize::from(objective.obj_index)) {
-            *count = crate::items::item_count(ctx, quest.character_guid, objective.target_entry)
-                .min(objective.required_count);
+        let Some(count) = counts.get_mut(usize::from(objective.obj_index)) else {
+            continue;
+        };
+        match objective.kind {
+            // Carried items fill their objective counter so the client redraws its quest tracker.
+            objective_kind::COLLECT_ITEM => {
+                *count =
+                    crate::items::item_count(ctx, quest.character_guid, objective.target_entry)
+                        .min(objective.required_count);
+            }
+            // vmangos `AreaExploredOrEventHappens` sets the quest state and no slot counter.
+            objective_kind::EXPLORE_AREATRIGGER => *count = 0,
+            _ => {}
         }
     }
     codec::update_mask::QuestLogSlot {
