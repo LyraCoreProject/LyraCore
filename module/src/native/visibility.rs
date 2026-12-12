@@ -784,12 +784,11 @@ fn updates(old: &WorldEntity, new: &WorldEntity) -> Vec<Update> {
         let m = codec::build_sheath_values(new.guid, new.unit_bytes_2);
         out.push(values(m));
     }
-    if !is_player && (old.unit_bytes_1 != new.unit_bytes_1 || old.emote_state != new.emote_state) {
-        let m = codec::build_creature_pose_values(
-            new.guid,
-            (old.unit_bytes_1 != new.unit_bytes_1).then_some(new.unit_bytes_1),
-            (old.emote_state != new.emote_state).then_some(new.emote_state),
-        );
+    // A Character's bytes_1 travels with its player flags below.
+    let pose = (!is_player && old.unit_bytes_1 != new.unit_bytes_1).then_some(new.unit_bytes_1);
+    let held = (old.emote_state != new.emote_state).then_some(new.emote_state);
+    if pose.is_some() || held.is_some() {
+        let m = codec::build_creature_pose_values(new.guid, pose, held);
         out.push(values(m));
     }
     if is_player && (old.player_flags != new.player_flags || old.unit_bytes_1 != new.unit_bytes_1) {
