@@ -661,6 +661,16 @@ impl ConditionFacts for Check<'_> {
         result
     }
 
+    fn same_map_instance(&mut self) -> Option<bool> {
+        let (map, instance, _) = self.place(Subject::Source)?;
+        let (other_map, other_instance, _) = self.place(Subject::Target)?;
+        Some((map, instance) == (other_map, other_instance))
+    }
+
+    fn holiday_running(&mut self, holiday: u32) -> Option<bool> {
+        Some(crate::game_events::holiday_running(self.ctx, holiday))
+    }
+
     fn game_event_running(&mut self, event: u32) -> Option<bool> {
         Some(crate::game_events::running(self.ctx, event))
     }

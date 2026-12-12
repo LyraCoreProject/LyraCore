@@ -22,6 +22,8 @@ pub enum ConditionKind {
     ArgentDawnCommission,
     SavedVariable,
     ActiveGameEvent,
+    Escort,
+    ActiveHoliday,
     RaceClass,
     Level,
     SourceEntry,
@@ -93,6 +95,8 @@ const CODES: &[(i32, ConditionKind)] = &[
     (21, ConditionKind::NearbyGameObject),
     (22, ConditionKind::QuestAbsent),
     (23, ConditionKind::ItemWithBank),
+    (25, ConditionKind::Escort),
+    (26, ConditionKind::ActiveHoliday),
     (27, ConditionKind::Gender),
     (28, ConditionKind::IsPlayer),
     (29, ConditionKind::SkillBelow),
@@ -164,6 +168,8 @@ impl ConditionKind {
             | Self::Always
             | Self::SavedVariable
             | Self::ActiveGameEvent
+            | Self::Escort
+            | Self::ActiveHoliday
             | Self::LocalTime
             | Self::Unsupported(_) => Needs::Nothing,
             Self::Aura
@@ -413,6 +419,12 @@ pub trait ConditionFacts {
     /// requirements through negation and disjunction.
     fn quest_available(&mut self, _who: Subject, _quest: u32) -> Result<bool, Unavailable> {
         Err(Unavailable::Fact(ConditionKind::QuestAvailable.code()))
+    }
+    fn same_map_instance(&mut self) -> Option<bool> {
+        None
+    }
+    fn holiday_running(&mut self, _holiday: u32) -> Option<bool> {
+        None
     }
     fn game_event_running(&mut self, _event: u32) -> Option<bool> {
         None
@@ -815,6 +827,36 @@ fn leaf<F: ConditionFacts + ?Sized>(
             signed_b,
             c,
         ),
+        K::ActiveHoliday => fact(kind, facts.facts.holiday_running(a))?,
+        // Escort is a failure predicate. Missing participants count only for requested checks.
+        K::Escort => {
+            let creature = facts
+                .subject(Subject::Source)
+                .filter(|u| u.kind == ObjectKind::Creature);
+            let player = facts
+                .subject(Subject::Target)
+                .filter(|u| u.kind == ObjectKind::Character);
+            if (a & 1 != 0 && creature.is_none_or(|u| !u.alive))
+                || (a & 2 != 0 && player.is_none_or(|u| !u.alive))
+            {
+                true
+            } else if b == 0 {
+                false
+            } else if creature.is_none()
+                || player.is_none()
+                || !fact(kind, facts.facts.same_map_instance())?
+            {
+                true
+            } else {
+                let [x, y, z] = fact(kind, facts.facts.position(target))?;
+                let [sx, sy, sz] = fact(kind, facts.facts.position(source))?;
+                let radii = fact(kind, facts.facts.bounding_radius(source))?
+                    + fact(kind, facts.facts.bounding_radius(target))?;
+                let limit = signed_b as f32 + radii;
+                let (dx, dy, dz) = (x - sx, y - sy, z - sz);
+                dx * dx + dy * dy + dz * dz >= limit * limit
+            }
+        }
         K::ActiveGameEvent => fact(kind, facts.facts.game_event_running(a))?,
         K::RaceClass => {
             let character = target_facts(facts)?;
@@ -954,6 +996,8 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         | K::CreatureGroupMember
         | K::CreatureGroupDead
         | K::Alive
+        | K::Escort
+        | K::ActiveHoliday
         | K::Unsupported(_) => true,
         K::Aura => a != 0 && signed_b <= 2,
         K::Item | K::ItemWithBank => a != 0 && signed_b >= 1,
