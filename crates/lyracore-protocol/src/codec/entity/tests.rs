@@ -414,9 +414,9 @@ fn creature_create_carries_its_stand_state_emote_state_and_model_extents() {
 }
 
 #[test]
-fn a_character_create_carries_its_model_extents_but_no_emote_state() {
+fn a_character_create_carries_its_model_extents_and_dance() {
     let character = EntityView {
-        emote_state: 233,
+        emote_state: 10,
         model_extents: Some(ModelExtents {
             bounding_radius: 0.306,
             combat_reach: 1.5,
@@ -426,7 +426,7 @@ fn a_character_create_carries_its_model_extents_but_no_emote_state() {
     let create = peer_sent(&character, &[]);
     assert_eq!(create.field(129), Some(0.306_f32.to_bits()));
     assert_eq!(create.field(130), Some(1.5_f32.to_bits()));
-    assert_eq!(create.field(148), None);
+    assert_eq!(create.field(148), Some(10));
 }
 
 // Build 5875: UNIT_FIELD_POWER1 23, UNIT_FIELD_MAXPOWER1 29.

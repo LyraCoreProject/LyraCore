@@ -100,7 +100,7 @@ pub struct EntityView {
     pub auras: Vec<update_mask::AuraSlot>,
     /// A creature's main hand, off hand and ranged virtual items; a Character's stay unwritten.
     pub virtual_items: [VirtualItemView; 3],
-    /// UNIT_NPC_EMOTESTATE; a Character's stays unwritten.
+    /// UNIT_NPC_EMOTESTATE for a held emote such as dance.
     pub emote_state: u32,
     /// The bounding radius and combat reach.
     pub model_extents: Option<ModelExtents>,
@@ -437,6 +437,9 @@ fn build_unit_create_object(
     if entity.mount_display_id != 0 {
         fields.set_u32(idx::UNIT_MOUNTDISPLAYID, entity.mount_display_id);
     }
+    if entity.emote_state != 0 {
+        fields.set_u32(idx::UNIT_NPC_EMOTESTATE, entity.emote_state);
+    }
     let object_kind = if is_player {
         set_character_fields(&mut fields, entity, is_self, inventory, learned_skills);
         ObjectKind::Player
@@ -448,9 +451,6 @@ fn build_unit_create_object(
             .set_u32(idx::UNIT_NPC_FLAGS, entity.npc_flags);
         if entity.unit_bytes_1 != 0 {
             fields.set_u32(idx::UNIT_BYTES_1, entity.unit_bytes_1);
-        }
-        if entity.emote_state != 0 {
-            fields.set_u32(idx::UNIT_NPC_EMOTESTATE, entity.emote_state);
         }
         if entity.owner_guid != 0 {
             fields

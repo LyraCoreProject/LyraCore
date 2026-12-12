@@ -2,8 +2,8 @@ use lyracore_protocol::{
     codec,
     messages::vanilla::{
         opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-        CMSG_MESSAGECHAT_ChatType, PartyOperation, PartyResult, SMSG_CHAT_PLAYER_NOT_FOUND,
-        SMSG_NOTIFICATION,
+        CMSG_MESSAGECHAT_ChatType, Emote, PartyOperation, PartyResult, TextEmote,
+        SMSG_CHAT_PLAYER_NOT_FOUND, SMSG_NOTIFICATION,
     },
 };
 use lyracore_shared::chat::{broadcast_chat, chat_kind, chat_tag_for, language, ChatRefusal};
@@ -152,15 +152,13 @@ pub(super) fn receive(
             let Some((actor, _)) = admit(ctx, connection, guid, &message)? else {
                 return Ok(());
             };
-            if !actor.dead {
-                crate::chat::apply_send_emote(
-                    ctx,
-                    actor,
-                    emote.text_emote.as_int(),
-                    emote.emote,
-                    emote.target.guid(),
-                )?;
-            }
+            crate::chat::apply_send_emote(
+                ctx,
+                actor,
+                emote.text_emote.as_int(),
+                emote.emote,
+                emote.target.guid(),
+            )?;
         }
         ClientOpcodeMessage::CMSG_CHAT_IGNORED(ignored) => {
             let Some((_, speaker)) = admit(ctx, connection, guid, &message)? else {
@@ -181,8 +179,13 @@ pub(super) fn receive(
                 );
             }
         }
-        ClientOpcodeMessage::CMSG_EMOTE(_) => {
-            admit(ctx, connection, guid, &message)?;
+        ClientOpcodeMessage::CMSG_EMOTE(request) => {
+            let Some((actor, _)) = admit(ctx, connection, guid, &message)? else {
+                return Ok(());
+            };
+            if matches!(request.emote, Emote::OneshotNone | Emote::OneshotWave) {
+                crate::chat::apply_send_emote(ctx, actor, 0, request.emote.as_int(), 0)?;
+            }
         }
         _ => return Err(Unhandled::Declined(message)),
     }
@@ -197,6 +200,14 @@ fn admit(
     message: &ClientOpcodeMessage,
 ) -> Result<Option<(crate::WorldEntity, SpeakerFacts)>, Rollback> {
     let actor = super::available_entity(ctx, guid)?;
+    if actor.dead
+        && matches!(
+            message,
+            ClientOpcodeMessage::CMSG_TEXT_EMOTE(_) | ClientOpcodeMessage::CMSG_EMOTE(_)
+        )
+    {
+        return Ok(None);
+    }
     let id = connection.connection_id;
     if let Some(notice) = super::chat_flood::judge(ctx, connection.clone(), &actor, message) {
         super::send(ctx, id, notice, false)?;
@@ -214,7 +225,6 @@ fn admit(
                 | CMSG_MESSAGECHAT_ChatType::Yell
                 | CMSG_MESSAGECHAT_ChatType::Emote
         ),
-        ClientOpcodeMessage::CMSG_TEXT_EMOTE(_) => true,
         _ => false,
     };
     if needs_ground_actor && crate::taxi::reject_action_while_in_flight(ctx, guid).is_err() {
@@ -408,7 +418,12 @@ pub(crate) fn system_message(ctx: &ReducerContext, event: &SystemMessageEvent) {
     super::send_raw_to_character(ctx, event.recipient_guid, packet.opcode, packet.body);
 }
 
-fn nearby(ctx: &ReducerContext, speaker: &WorldEntity, radius: f32) -> Vec<WorldEntity> {
+fn nearby(
+    ctx: &ReducerContext,
+    speaker: &WorldEntity,
+    radius: f32,
+    hears: impl Fn(&WorldEntity, crate::world::Position, crate::world::Position) -> bool,
+) -> Vec<WorldEntity> {
     // A viewer's cell can lag its position by the AOI hysteresis margin.
     let speaker_at = crate::world::position(ctx, speaker);
     let (gx0, gx1, gy0, gy1) = lyracore_shared::spatial::covering_cell_box(
@@ -426,7 +441,15 @@ fn nearby(ctx: &ReducerContext, speaker: &WorldEntity, radius: f32) -> Vec<World
                 cell,
             )) {
                 if let Some(listener) = ctx.db.game_world_entity().guid().find(viewer.guid) {
-                    if in_range(ctx, speaker, speaker_at, &listener, radius) {
+                    if crate::helpers::in_same_partition(
+                        &listener,
+                        speaker.map_id,
+                        speaker.instance_id,
+                    ) && hears(
+                        &listener,
+                        speaker_at,
+                        crate::world::position(ctx, &listener),
+                    ) {
                         listeners.push(listener);
                     }
                 }
@@ -434,17 +457,6 @@ fn nearby(ctx: &ReducerContext, speaker: &WorldEntity, radius: f32) -> Vec<World
         }
     }
     listeners
-}
-
-fn in_range(
-    ctx: &ReducerContext,
-    speaker: &WorldEntity,
-    speaker_at: crate::world::Position,
-    listener: &WorldEntity,
-    radius: f32,
-) -> bool {
-    crate::helpers::in_same_partition(listener, speaker.map_id, speaker.instance_id)
-        && crate::world::position(ctx, listener).dist_2d_sq(&speaker_at) <= radius * radius
 }
 
 pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEvent) {
@@ -524,7 +536,9 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
         } else {
             25.0
         };
-        for listener in nearby(ctx, speaker, radius) {
+        for listener in nearby(ctx, speaker, radius, |_, from, to| {
+            to.dist_2d_sq(&from) <= radius * radius
+        }) {
             if event.chat_type != broadcast_chat::EMOTE
                 || lyracore_shared::faction::same_team(speaker.race(), listener.race())
             {
@@ -539,38 +553,123 @@ pub(crate) fn speech(ctx: &ReducerContext, speaker: &WorldEntity, event: &ChatEv
     }
 }
 
-pub(crate) fn text_emote(ctx: &ReducerContext, speaker: &WorldEntity, event: &EmoteEvent) {
-    let target_name = crate::helpers::character_by_guid(ctx, event.target_guid)
-        .map(|c| c.name)
-        .or_else(|| {
-            ctx.db
-                .game_world_entity()
-                .guid()
-                .find(event.target_guid)
-                .and_then(|e| ctx.db.game_creature_template().entry().find(e.entry))
-                .map(|c| c.name)
+// Build 5875 EmotesText.dbc, column 2. The request's emoteNum only selects text.
+fn text_animation(text: TextEmote) -> Emote {
+    use TextEmote::*;
+    match text {
+        Talk | Thank | Welcome | Oom | Follow | Wait | HealMe | Joke => Emote::OneshotTalk,
+        Bow | Curtsey => Emote::OneshotBow,
+        Bye | Greet | Hail | Hello | Wave => Emote::OneshotWave,
+        Cheer | Victory => Emote::OneshotCheer,
+        Congratulate | Gasp | TalkEx => Emote::OneshotExclamation,
+        Confused | Curious | Shrug | TalkQ | Boggle | Lost | Ponder | Puzzle => {
+            Emote::OneshotQuestion
+        }
+        Drink | Eat => Emote::OneshotEat,
+        Dance => Emote::StateDance,
+        Cackle | Chuckle | Giggle | Gloat | Guffaw | Laugh | Rofl => Emote::OneshotLaugh,
+        Laydown | Sleep => Emote::StateSleep,
+        Sit => Emote::StateSit,
+        Angry | Rude | Insult | Rasp => Emote::OneshotRude,
+        Roar | Growl | AttackMyTarget => Emote::OneshotRoar,
+        Pray => Emote::OneshotKneel,
+        Kiss => Emote::OneshotKiss,
+        Cry | Mourn | Violin => Emote::OneshotCry,
+        Chicken | Taunt => Emote::OneshotChicken,
+        Beg | Grovel | Plead | Surrender => Emote::OneshotBeg,
+        Applaud | Clap | Commend | GolfClap => Emote::OneshotApplaud,
+        Shout | Helpme | Incoming | Flee => Emote::OneshotShout,
+        Flex => Emote::OneshotFlex,
+        Bashful | Blush | Shy | Flirt => Emote::OneshotShy,
+        Point | Charge | OpenFire => Emote::OneshotPoint,
+        Stand => Emote::StateStand,
+        Salute => Emote::OneshotSalute,
+        Kneel => Emote::StateKneel,
+        Nod => Emote::OneshotYes,
+        No => Emote::OneshotNo,
+        Train => Emote::OneshotTrain,
+        _ => Emote::OneshotNone,
+    }
+}
+
+fn animate(ctx: &ReducerContext, guid: u64, animation: u32) {
+    if let Some(message) = codec::build_emote_anim(guid, animation) {
+        let animation = packet(ServerOpcodeMessage::SMSG_EMOTE(Box::new(message)));
+        super::visibility::broadcast(ctx, guid, animation.opcode, animation.body, false);
+    }
+}
+
+fn hears_emote(distance_sq: f32, speaker_radius: f32, listener_radius: f32) -> bool {
+    let limit = broadcast_chat::TEXT_EMOTE_RANGE_YD + (speaker_radius + listener_radius);
+    distance_sq < limit * limit
+}
+
+pub(crate) fn text_emote(ctx: &ReducerContext, mut speaker: WorldEntity, event: &EmoteEvent) {
+    // Direct commands and scripted animations have no text, including command zero.
+    if event.text_emote == 0 {
+        return animate(ctx, speaker.guid, event.emote_anim);
+    }
+    let target = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(event.target_guid)
+        .filter(|unit| {
+            crate::helpers::in_same_partition(unit, speaker.map_id, speaker.instance_id)
         });
-    let text = codec::build_text_emote(
-        speaker.guid,
-        event.text_emote,
-        event.emote_anim,
-        target_name,
-    )
-    .map(|message| packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(message))));
-    let animation = codec::build_emote_anim(speaker.guid, event.emote_anim)
-        .map(|message| packet(ServerOpcodeMessage::SMSG_EMOTE(Box::new(message))));
-    for listener in nearby(ctx, speaker, broadcast_chat::TEXT_EMOTE_RANGE_YD) {
-        if let Some(text) = &text {
-            super::send_raw_to_character(ctx, listener.guid, text.opcode, text.body.clone());
+    let name = target.as_ref().and_then(|unit| {
+        if unit.is_player() {
+            crate::helpers::character_by_guid(ctx, unit.guid)
+                .filter(|character| character.online)
+                .map(|character| character.name)
+        } else {
+            ctx.db
+                .game_creature_template()
+                .entry()
+                .find(unit.entry)
+                .map(|c| c.name)
         }
-        if let Some(animation) = &animation {
-            super::send_raw_to_character(
-                ctx,
-                listener.guid,
-                animation.opcode,
-                animation.body.clone(),
-            );
+    });
+    let Some(message) =
+        codec::build_text_emote(speaker.guid, event.text_emote, event.emote_anim, name)
+    else {
+        return;
+    };
+    match text_animation(message.text_emote) {
+        Emote::OneshotNone | Emote::StateSleep | Emote::StateSit | Emote::StateKneel => {}
+        animation if lyracore_shared::constants::emote::is_state(animation.as_int()) => {
+            if speaker.emote_state != animation.as_int() {
+                speaker.emote_state = animation.as_int();
+                speaker = speaker.update(ctx);
+            }
         }
+        animation => animate(ctx, speaker.guid, animation.as_int()),
+    }
+
+    let text = packet(ServerOpcodeMessage::SMSG_TEXT_EMOTE(Box::new(message)));
+    let radius = crate::combat::reach::bounding_radius(ctx, &speaker);
+    let listeners = nearby(
+        ctx,
+        &speaker,
+        lyracore_shared::spatial::DEFAULT_VISIBILITY_RADIUS,
+        |unit, from, to| {
+            hears_emote(
+                from.dist_sq(&to),
+                radius,
+                crate::combat::reach::bounding_radius(ctx, unit),
+            )
+        },
+    );
+    for listener in listeners {
+        super::send_raw_to_character(ctx, listener.guid, text.opcode, text.body.clone());
+    }
+    if speaker.is_player() && target.is_some_and(|unit| !unit.is_player()) {
+        crate::creatures::eventai_on_receive_emote(
+            ctx,
+            event.target_guid,
+            speaker.guid,
+            event.text_emote,
+        );
     }
 }
 
@@ -618,5 +717,16 @@ pub(crate) fn creature_sound(ctx: &ReducerContext, source_guid: u64, sound_id: u
                 packet.body.clone(),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_emote_range_includes_both_radii_and_excludes_the_boundary() {
+        assert!(hears_emote(40.75_f32.powi(2), 0.5, 0.5));
+        assert!(!hears_emote(41.0_f32.powi(2), 0.5, 0.5));
     }
 }

@@ -287,7 +287,7 @@ pub struct WorldEntity {
     /// The off-hand twin; a creature's off hand swings with its main hand.
     #[default(0u32)]
     pub off_hand_swing_time_ms: u32,
-    /// UNIT_NPC_EMOTESTATE: the emote a creature holds until another replaces it.
+    /// UNIT_NPC_EMOTESTATE: the emote a unit holds until another replaces it.
     #[default(0u32)]
     pub emote_state: u32,
     /// SpellSchool index 0..=6 of a creature's melee damage; 0 is Physical.
@@ -979,7 +979,7 @@ fn apply_movement(
     let (grid_x, grid_y) = (mover.grid_x, mover.grid_y);
     mover.orientation = o;
     mover.movement_flags = movement.flags();
-    let rose = !mover.is_player() && mover.rise_on_move(mover.movement_flags);
+    let rose = mover.rise_on_move(mover.movement_flags);
     let boarding = crate::transport::passenger_moved(
         ctx,
         &mover,

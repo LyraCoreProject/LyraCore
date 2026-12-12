@@ -217,10 +217,7 @@ pub(crate) fn apply_send_emote(
         grid_x,
         grid_y,
     });
-    crate::native::chat::text_emote(ctx, &sender, &event);
-    if sender.is_player() && target_guid != 0 {
-        crate::creatures::eventai_on_receive_emote(ctx, target_guid, sender.guid, text_emote);
-    }
+    crate::native::chat::text_emote(ctx, sender, &event);
     Ok(())
 }
 
