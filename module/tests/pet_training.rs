@@ -57,11 +57,16 @@ const STAMINA_PASSIVE: u32 = 5_160_093;
 /// A one-minute Aura the owner casts on its pet: 50 percent more attack power.
 const ATTACK_POWER_BUFF: u32 = 5_160_094;
 
+const CMSG_PET_SET_ACTION: u32 = 0x0174;
+const CMSG_PET_CAST_SPELL: u32 = 0x01F0;
+const CMSG_REQUEST_PET_INFO: u32 = 0x0279;
 const CMSG_PET_ACTION: u32 = 0x0175;
 const CMSG_GOSSIP_HELLO: u32 = 0x017B;
 const CMSG_GOSSIP_SELECT_OPTION: u32 = 0x017C;
 const CMSG_PET_UNLEARN: u32 = 0x02F0;
 const SMSG_UPDATE_OBJECT: u16 = 0x00A9;
+const SMSG_AI_REACTION: u16 = 0x013C;
+const SMSG_PET_SPELLS: u16 = 0x0179;
 const SMSG_PET_MODE: u16 = 0x017A;
 const SMSG_BUY_FAILED: u16 = 0x01A5;
 const SMSG_PET_UNLEARN_CONFIRM: u16 = 0x02F1;
@@ -1111,6 +1116,13 @@ fn beast_training_spends_training_points_replaces_a_lower_rank_and_refuses_what_
 
     let pet = hunter.pet();
     let learned = hunter.cast(claw_1);
+    let bars = bodies(&learned, SMSG_PET_SPELLS);
+    assert_eq!(
+        bars.len(),
+        2,
+        "LearnSpell and EffectLearnPetSpell each send the bar"
+    );
+    assert_eq!(bars[0], bars[1]);
     assert_eq!(
         sheet_fields(&learned, pet).get(&idx::UNIT_TRAINING_POINTS),
         Some(&shown_points(6)),
@@ -1241,6 +1253,8 @@ fn untraining_costs_10_silver_then_50_empties_the_spell_buttons_and_returns_the_
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_mounted_owners_pet_bar_is_disabled_and_its_orders_are_dropped_until_the_owner_dismounts() {
     let mut hunter = hunter("pet-training-mounted");
+    seed_pet_spell(&hunter.shard, HOWL, "Howl fixture", 0);
+    seed_create_spells(&hunter.shard, &BOAR, [HOWL, 0, 0, 0]);
     hunter.tame();
     let owner = hunter.guid.to_string();
     hunter.shard.assert_call(
@@ -1263,11 +1277,35 @@ fn a_mounted_owners_pet_bar_is_disabled_and_its_orders_are_dropped_until_the_own
         !hunter.attacking(),
         "vmangos HandlePetAction drops a request while the bar is disabled"
     );
+    let mut remove = pet.to_le_bytes().to_vec();
+    remove.extend_from_slice(&3_u32.to_le_bytes());
+    remove.extend_from_slice(&EMPTY.to_le_bytes());
+    let before = hunter.bar();
+    hunter.send(CMSG_PET_SET_ACTION, remove.clone());
     assert_eq!(
-        bodies(&hunter.replay(), SMSG_PET_MODE),
-        [pet_mode(pet, REACT_DEFENSIVE, COMMAND_FOLLOW, false)],
-        "a replay of the pet says again that its bar is disabled"
+        hunter.bar(),
+        before,
+        "the mounted owner cannot edit the bar"
     );
+    let replay = hunter.replay();
+    let info = hunter.send(CMSG_REQUEST_PET_INFO, Vec::new());
+    for packets in [&replay, &info] {
+        assert!(bodies(packets, SMSG_PET_MODE).is_empty());
+        let bars = bodies(packets, SMSG_PET_SPELLS);
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0][15], 8, "the bar itself is disabled");
+    }
+
+    hunter.press(button(HOWL, ACT_DISABLED), 0);
+    assert!(!hunter.holds(pet, HOWL));
+    let mut direct = pet.to_le_bytes().to_vec();
+    direct.extend_from_slice(&HOWL.to_le_bytes());
+    direct.extend_from_slice(&0_u16.to_le_bytes());
+    let cast = hunter.send(CMSG_PET_CAST_SPELL, direct);
+    assert!(hunter.holds(pet, HOWL));
+    let mut reaction = pet.to_le_bytes().to_vec();
+    reaction.extend_from_slice(&2_u32.to_le_bytes());
+    assert_eq!(bodies(&cast, SMSG_AI_REACTION), [reaction]);
 
     let dismounted = hunter.step(
         "debug_shed_spell_auras",
@@ -1276,6 +1314,12 @@ fn a_mounted_owners_pet_bar_is_disabled_and_its_orders_are_dropped_until_the_own
     assert_eq!(
         bodies(&dismounted, SMSG_PET_MODE),
         [pet_mode(pet, REACT_DEFENSIVE, COMMAND_FOLLOW, true)]
+    );
+    hunter.send(CMSG_PET_SET_ACTION, remove);
+    assert_ne!(
+        hunter.bar(),
+        before,
+        "the same edit succeeds after dismount"
     );
     hunter.press(button(COMMAND_ATTACK, ACT_COMMAND), boar);
     let attacks = (0..5).any(|_| {
