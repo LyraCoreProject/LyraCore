@@ -564,6 +564,9 @@ impl Compiling<'_> {
                     }
                 ))
             }
+            23 | 24 => c
+                .display_change(self.imported)
+                .map(|(instruction, _)| instruction),
             25 if a <= 1 => Ok(format!("set-run:{a}")),
             26 => {
                 self.unit_target()?;
@@ -823,6 +826,43 @@ mod tests {
                 compiled(&source, &[command]).unwrap(),
                 [format!("source>optional-selected,play-sound:5780:{flags}")]
             );
+        }
+    }
+
+    #[test]
+    fn both_compilers_distinguish_models_templates_resets_and_default_mounts() {
+        let source = source();
+        for (kind, args, expected) in [
+            (23, [15736, 1, 0, 0], "morph:model:15736"),
+            (23, [101, 0, 0, 0], "morph:template:101"),
+            (23, [0, 0, 0, 0], "morph:model:0"),
+            (24, [101, 0, 0, 0], "mount:template:101"),
+            (24, [239, 1, 1, 0], "default-mount:model:239"),
+            (24, [0, 1, 0, 0], "mount:model:0"),
+            (24, [0, 0, 1, 0], "default-mount:model:0"),
+        ] {
+            let command = step(kind, args);
+            let mut rule = super::super::Compiled::default();
+            let instruction = source
+                .compile_command(&command, &mut rule, &HashSet::from([101]))
+                .unwrap();
+            assert_eq!(instruction, format!("script-display:{expected}"));
+            assert_eq!(rule.templates.contains(&101), args[0] == 101);
+            assert_eq!(
+                compiled(&source, &[command]).unwrap(),
+                [format!("source>optional-selected,{instruction}")]
+            );
+        }
+        for kind in [23, 24] {
+            let command = step(kind, [999, 0, 0, 0]);
+            assert!(source
+                .compile_command(
+                    &command,
+                    &mut super::super::Compiled::default(),
+                    &HashSet::new()
+                )
+                .is_err());
+            assert!(compiled(&source, &[command]).is_err());
         }
     }
 

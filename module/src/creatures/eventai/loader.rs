@@ -115,7 +115,19 @@ fn validate_definition_dependencies(
             let rule_id = rule.source_rule_id;
             for instruction in &rule.instructions {
                 let start = match instruction {
-                    CreatureInstruction::UpdateCreatureTemplate(entry) => {
+                    CreatureInstruction::UpdateCreatureTemplate(entry)
+                    | CreatureInstruction::Presentation(
+                        CreaturePresentationInstruction::ShowTemplateDisplay {
+                            template_entry: entry,
+                        },
+                    )
+                    | CreatureInstruction::Presentation(
+                        CreaturePresentationInstruction::ScriptDisplay(super::ScriptDisplay {
+                            id: entry,
+                            from_template: true,
+                            ..
+                        }),
+                    ) => {
                         if ctx
                             .db
                             .game_creature_template()
@@ -602,6 +614,31 @@ pub(super) fn parse_spell_lists(ids: &str) -> Result<Vec<u32>, String> {
     Ok(choices)
 }
 
+pub(super) fn parse_script_display(
+    action: &str,
+    mode: &str,
+    id: &str,
+) -> Result<super::ScriptDisplay, String> {
+    use super::ScriptDisplayAction;
+    let action = match action {
+        "morph" => ScriptDisplayAction::Morph,
+        "mount" => ScriptDisplayAction::Mount,
+        "default-mount" => ScriptDisplayAction::DefaultMount,
+        _ => return Err(format!("unknown display action: {action}")),
+    };
+    let id = parse_u32(id)?;
+    let from_template = match mode {
+        "model" => false,
+        "template" if id != 0 => true,
+        _ => return Err(format!("invalid display source: {mode}:{id}")),
+    };
+    Ok(super::ScriptDisplay {
+        action,
+        id,
+        from_template,
+    })
+}
+
 #[allow(clippy::too_many_lines)]
 fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
     let fields: Vec<&str> = encoded.split(':').collect();
@@ -894,6 +931,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
         }
         ["update-creature-template", entry] => Ok(CreatureInstruction::UpdateCreatureTemplate(
             nonzero_u32(entry, "creature template")?,
+        )),
+        ["script-display", action, mode, id] => Ok(CreatureInstruction::Presentation(
+            CreaturePresentationInstruction::ScriptDisplay(parse_script_display(action, mode, id)?),
         )),
         ["display-template", template_entry] => {
             let template_entry = parse_u32(template_entry)?;
@@ -1613,6 +1653,21 @@ mod tests {
         );
         assert!(parse_instruction("start-relay:9989:self").is_err());
         assert!(parse_instruction("start-relay:9989:self:0").is_err());
+    }
+
+    #[test]
+    fn display_instructions_keep_model_zero_as_a_reset() {
+        assert!(matches!(
+            parse_instruction("script-display:morph:model:0").unwrap(),
+            CreatureInstruction::Presentation(CreaturePresentationInstruction::ScriptDisplay(
+                crate::creatures::eventai::ScriptDisplay {
+                    action: crate::creatures::eventai::ScriptDisplayAction::Morph,
+                    id: 0,
+                    from_template: false,
+                }
+            ))
+        ));
+        assert!(parse_instruction("script-display:morph:template:0").is_err());
     }
 
     #[test]

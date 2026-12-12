@@ -235,6 +235,33 @@ pub(crate) fn include_required_templates(
     source: &impl TableRows,
     entries: &mut HashSet<u64>,
 ) -> Result<()> {
+    // Delayed scripts can run for any scoped actor. Include their display templates
+    // before walking EventAI dependencies, just as for an explicitly requested entry.
+    let mut requested = HashSet::new();
+    for table in ScriptTable::ALL {
+        for row in source
+            .columns(table.source_table(), &["command", "datalong", "datalong2"])?
+            .iter()
+        {
+            if matches!(row.number::<u32>("command")?, 23 | 24)
+                && row.number::<u32>("datalong2")? == 0
+            {
+                let entry = row.number::<u32>("datalong")?;
+                if entry != 0 && !super::fixture_id(entry) {
+                    requested.insert(u64::from(entry));
+                }
+            }
+        }
+    }
+    // The delayed compiler checks membership in entries, so never invent a missing template.
+    if !requested.is_empty() {
+        for row in source.columns("creature_template", &["entry"])?.iter() {
+            let entry = row.number::<u64>("entry")?;
+            if requested.contains(&entry) {
+                entries.insert(entry);
+            }
+        }
+    }
     let events = source.columns(
         "creature_ai_events",
         &[
@@ -274,7 +301,7 @@ pub(crate) fn include_required_templates(
         let value = row.number::<u32>("datalong")?;
         let entry = match kind {
             10 | 27 => Some(value),
-            23 if row.number::<u32>("datalong2")? == 0 => Some(value),
+            23 | 24 if row.number::<u32>("datalong2")? == 0 => Some(value),
             15 if value == 5200 => guardian,
             _ => None,
         };
@@ -964,20 +991,19 @@ impl Source {
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
             20 if actor => Ok(format!("idle:{}", c.idle_movement()?)),
             22 if actor && a != 0 && b == 0 && no_extra => Ok(format!("faction:{a}")),
-            23 | 27
-                if actor
-                    && a != 0
-                    && b == 0
-                    && !super::fixture_id(a)
-                    && templates.contains(&u64::from(a)) =>
+            23 | 24 if actor => {
+                let (instruction, entry) = c.display_change(templates)?;
+                compiled.templates.extend(entry);
+                Ok(instruction)
+            }
+            27 if actor
+                && a != 0
+                && b == 0
+                && !super::fixture_id(a)
+                && templates.contains(&u64::from(a)) =>
             {
                 compiled.templates.insert(u64::from(a));
-                let instruction = if c.kind == 27 {
-                    "update-creature-template"
-                } else {
-                    "display-template"
-                };
-                Ok(format!("{instruction}:{a}"))
+                Ok(format!("update-creature-template:{a}"))
             }
             25 if actor && a <= 1 => Ok(format!(
                 "walking:{}",
@@ -1090,6 +1116,30 @@ fn compile_summon(
 }
 
 impl Command {
+    // ScriptCommand_Morph and ScriptCommand_Mount treat zero as a reset in either mode.
+    fn display_change(
+        &self,
+        templates: &HashSet<u64>,
+    ) -> std::result::Result<(String, Option<u64>), String> {
+        let [id, is_display, permanent, _] = self.longs;
+        let action = match (self.kind, permanent) {
+            (23, _) => "morph",
+            (_, 0) => "mount",
+            _ => "default-mount",
+        };
+        let entry = (id != 0 && is_display == 0).then_some(id);
+        if entry
+            .is_some_and(|entry| super::fixture_id(entry) || !templates.contains(&u64::from(entry)))
+        {
+            return Err(format!("command:{}:template", self.kind));
+        }
+        let mode = if entry.is_some() { "template" } else { "model" };
+        Ok((
+            format!("script-display:{action}:{mode}:{id}"),
+            entry.map(u64::from),
+        ))
+    }
+
     /// Map::ScriptCommand_SetMovementType and RandomMovementGenerator. Both clear modes
     /// replace the active idle motion. Zero uses the spawn's wander distance around home
     /// or the generator's initial five yards around the current position.
@@ -1484,13 +1534,24 @@ mod tests {
     fn scoped_templates_follow_display_summon_and_guardian_dependencies_to_closure() {
         let source = crate::vmangos_spell::guardian_fixture();
         let connection = source.fixture_connection();
-        connection.execute_batch("CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
+        for table in ScriptTable::ALL {
+            connection
+                .execute_batch(&format!(
+                    "CREATE TABLE {} (command INTEGER,datalong INTEGER,datalong2 INTEGER);",
+                    table.source_table()
+                ))
+                .unwrap();
+        }
+        connection.execute_batch("INSERT INTO generic_scripts VALUES (24,106,0),(23,107,1),(23,0,0),(23,999,0);
+            CREATE TABLE creature_template (entry INTEGER, patch INTEGER);
+            INSERT INTO creature_template VALUES (106,10),(107,10);
+            CREATE TABLE creature_ai_events (creature_id INTEGER,action1_script INTEGER,action2_script INTEGER,action3_script INTEGER);
             CREATE TABLE creature_ai_scripts (id INTEGER,command INTEGER,datalong INTEGER,datalong2 INTEGER);
             INSERT INTO creature_ai_events VALUES (100,10,0,0),(101,11,0,0),(636,12,0,0),(999,13,0,0);
-            INSERT INTO creature_ai_scripts VALUES (10,23,101,0),(11,15,5200,4),(12,23,5099001,0),(12,10,103,0),(12,27,104,0),(13,23,102,0);").unwrap();
+            INSERT INTO creature_ai_scripts VALUES (10,23,101,0),(11,15,5200,4),(12,23,5099001,0),(12,10,103,0),(12,27,104,0),(12,24,105,0),(12,24,108,1),(13,23,102,0);").unwrap();
         let mut entries = HashSet::from([100]);
         include_required_templates(&source, &mut entries).unwrap();
-        assert_eq!(entries, HashSet::from([100, 101, 103, 104, 636]));
+        assert_eq!(entries, HashSet::from([100, 101, 103, 104, 105, 106, 636]));
     }
 
     #[test]

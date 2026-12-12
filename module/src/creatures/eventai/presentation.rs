@@ -34,6 +34,20 @@ impl CreaturePresentationMount {
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScriptDisplayAction {
+    Morph,
+    Mount,
+    DefaultMount,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScriptDisplay {
+    pub action: ScriptDisplayAction,
+    pub id: u32,
+    pub from_template: bool,
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CreaturePresentationInstruction {
     SetFaction { faction_template: u32 },
     ShowTemplateDisplay { template_entry: u32 },
@@ -53,4 +67,5 @@ pub enum CreaturePresentationInstruction {
     // Persisted variant order and payload must survive publication over classic-db Realms.
     SetRajaxxSpawnProtection(ImportVerifiedRajaxxProjection),
     ModifyNpcFlags(super::RelayFlagChange),
+    ScriptDisplay(ScriptDisplay),
 }

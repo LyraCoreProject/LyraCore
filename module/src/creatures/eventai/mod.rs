@@ -76,7 +76,8 @@ pub(crate) use model::{
 };
 pub(crate) use model::{PlaySoundInstruction, ScriptSound, SoundPlayback};
 pub(crate) use presentation::{
-    CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride,
+    CreaturePresentationInstruction, CreaturePresentationMount, FlagOverride, ScriptDisplay,
+    ScriptDisplayAction,
 };
 
 pub(crate) use relay::{

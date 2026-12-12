@@ -1646,6 +1646,14 @@ pub(crate) mod tests {
     fn vmangos_spawn_choices_and_dependencies_stop_at_the_first_zero() {
         let source = template_source();
         let connection = source.fixture_connection();
+        for table in ScriptTable::ALL {
+            connection
+                .execute_batch(&format!(
+                    "CREATE TABLE {} (command INTEGER,datalong INTEGER,datalong2 INTEGER);",
+                    table.source_table()
+                ))
+                .unwrap();
+        }
         connection.execute_batch("CREATE TABLE creature (guid INTEGER, id INTEGER, id2 INTEGER, id3 INTEGER, id4 INTEGER, id5 INTEGER, spawn_flags INTEGER, map INTEGER, position_x REAL, position_y REAL, position_z REAL, patch_min INTEGER, patch_max INTEGER);
             INSERT INTO creature VALUES (1,5090042,0,5090043,0,0,0,0,1,2,3,0,10),(2,0,5090044,0,0,0,0,0,1,2,3,0,10);").unwrap();
         let args = crate::cli::world_import_args([

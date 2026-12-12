@@ -410,6 +410,7 @@ pub enum RelayInstruction {
     TargetedEmote(u32),
     InterruptCasts(u32),
     PlaySound(super::ScriptSound),
+    ScriptDisplay(super::ScriptDisplay),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -750,19 +751,23 @@ fn validate_definition_dependencies(
                         }
                     }
                 }
-                RelayInstruction::UpdateCreatureTemplate(update)
-                    if ctx
-                        .db
-                        .game_creature_template()
-                        .entry()
-                        .find(update.entry)
-                        .is_none() =>
+                RelayInstruction::UpdateCreatureTemplate(RelayTemplateUpdate { entry })
+                | RelayInstruction::ScriptDisplay(super::ScriptDisplay {
+                    id: entry,
+                    from_template: true,
+                    ..
+                }) if ctx
+                    .db
+                    .game_creature_template()
+                    .entry()
+                    .find(*entry)
+                    .is_none() =>
                 {
                     return Err(missing_dependency(
                         definition,
                         step,
                         "creature_template",
-                        update.entry,
+                        *entry,
                     ));
                 }
                 RelayInstruction::SetGossipMenu(menu)
@@ -1326,6 +1331,9 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
                 ranged: parse_i32(ranged)?,
             }))
         }
+        ["script-display", action, mode, id] => Ok(RelayInstruction::ScriptDisplay(
+            super::loader::parse_script_display(action, mode, id)?,
+        )),
         ["update-creature-template", entry] => Ok(RelayInstruction::UpdateCreatureTemplate(
             RelayTemplateUpdate {
                 entry: entry
@@ -2251,6 +2259,9 @@ fn apply_leaf_for_pair(
         RelayInstruction::SetActive(active) => {
             super::mobility::set_active_object(ctx, guid, active.enabled)
         }
+        RelayInstruction::ScriptDisplay(display) => {
+            crate::creatures::presentation::apply_relay_display(ctx, guid, *display)
+        }
         RelayInstruction::UpdateCreatureTemplate(update) => {
             crate::creatures::presentation::update_entry(ctx, guid, update.entry)
         }
@@ -3114,6 +3125,19 @@ mod tests {
                 (flags & 1 == 0).then_some(expected)
             );
         }
+    }
+
+    #[test]
+    fn scripted_default_mount_keeps_the_template_reference() {
+        assert_eq!(
+            parse_instruction("script-display:default-mount:template:101").unwrap(),
+            RelayInstruction::ScriptDisplay(crate::creatures::eventai::ScriptDisplay {
+                action: crate::creatures::eventai::ScriptDisplayAction::DefaultMount,
+                id: 101,
+                from_template: true,
+            })
+        );
+        assert!(parse_instruction("script-display:mount:template:0").is_err());
     }
 
     #[test]
