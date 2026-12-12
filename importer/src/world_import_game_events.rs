@@ -113,8 +113,8 @@ fn definitions(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Row>> {
         let row = definition(
             entry,
             (start, end),
-            occurrence,
-            length,
+            (occurrence, length),
+            row.number("holiday")?,
             scripted,
             disabled,
             description.trim(),
@@ -130,8 +130,8 @@ fn definitions(dump: &(impl TableRows + ?Sized)) -> Result<BTreeMap<u32, Row>> {
 fn definition(
     entry: u32,
     (start, end): (i64, i64),
-    occurrence: u32,
-    length: u32,
+    (occurrence, length): (u32, u32),
+    holiday_id: u32,
     scripted: bool,
     disabled: bool,
     description: &str,
@@ -145,6 +145,7 @@ fn definition(
         .with("scripted", scripted)
         .with("disabled", disabled)
         .with("description", description)
+        .with("holiday_id", holiday_id)
 }
 
 fn signed_links(dump: &(impl TableRows + ?Sized), table: &str) -> Result<Vec<(u32, i32)>> {
@@ -494,7 +495,7 @@ fn event_loads(
     for event in linked {
         definitions
             .entry(event)
-            .or_insert_with(|| definition(event, (0, 0), 0, 0, false, true, ""));
+            .or_insert_with(|| definition(event, (0, 0), (0, 0), 0, false, true, ""));
     }
 
     let link_rows: Vec<Row> = links
@@ -763,16 +764,23 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn a_game_event_keeps_its_holiday_and_a_missing_event_has_none() {
+        let events = crate::load::loaded_text(&sample_loads(), "game_event");
+        assert!(events[0].ends_with("holiday_id=301"));
+        assert!(events[1].ends_with("holiday_id=0"));
+    }
+
     /// One load of every table the `events` family builds, each with rows but the cleared
     /// statuses. Quest 101 links event 8, which the World Source leaves out, so `game_event` also
     /// holds its disabled row.
     pub(crate) fn sample_loads() -> Vec<TableLoad> {
         let source = crate::world_source::fixture_sql(
             "CREATE TABLE game_event (entry INTEGER, start_time TEXT, end_time TEXT,
-                occurence INTEGER, length INTEGER, hardcoded INTEGER, disabled INTEGER,
+                occurence INTEGER, length INTEGER, holiday INTEGER, hardcoded INTEGER, disabled INTEGER,
                 description TEXT, patch_min INTEGER, patch_max INTEGER);
              INSERT INTO game_event VALUES
-                (7,'2006-01-01 06:00:00','2030-12-31 06:00:00',10080,240,0,0,'Fishing Extravaganza',0,10);",
+                (7,'2006-01-01 06:00:00','2030-12-31 06:00:00',10080,240,301,0,0,'Fishing Extravaganza',0,10);",
         );
         let mut links = resolved(&[(5, 7), (6, 7)], |guid| match guid {
             5 => Placement::Static,

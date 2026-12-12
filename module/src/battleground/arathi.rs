@@ -216,12 +216,14 @@ fn use_banner(
 fn gathering(basin: &ArathiBasin, battleground: &Battleground, side: Side) -> Gathering {
     match side {
         Side::Alliance => Gathering {
+            holiday: battleground.holiday_at_creation,
             resources: battleground.alliance_score,
             elapsed_ms: basin.alliance_elapsed_ms,
             honor_resources: basin.alliance_honor_resources,
             reputation_resources: basin.alliance_reputation_resources,
         },
         Side::Horde => Gathering {
+            holiday: battleground.holiday_at_creation,
             resources: battleground.horde_score,
             elapsed_ms: basin.horde_elapsed_ms,
             honor_resources: basin.horde_honor_resources,
@@ -593,9 +595,9 @@ impl Rules for Arathi {
 
     fn bonus_honor(&self, reward: Reward, bracket: u8) -> u32 {
         let by_bracket = match reward {
-            Reward::MatchEnded { won: true } => ab::WIN_HONOR,
+            Reward::MatchWon | Reward::HolidayWon => ab::WIN_HONOR,
             Reward::ResourcesGathered => ab::TICK_HONOR,
-            Reward::MatchEnded { won: false } | Reward::FlagCaptured => return 0,
+            Reward::HolidayCompleted | Reward::FlagCaptured => return 0,
         };
         by_bracket.get(usize::from(bracket)).copied().unwrap_or(0)
     }

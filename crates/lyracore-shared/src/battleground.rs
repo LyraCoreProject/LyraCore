@@ -296,6 +296,9 @@ pub mod warsong {
     pub const WIN_HONOR: [u32; 6] = [24, 41, 68, 113, 189, 198];
     /// Patch 1.10: each Character of a side that captures a flag gains this reputation.
     pub const FLAG_CAPTURED_REPUTATION: i32 = 35;
+    pub const HOLIDAY_FLAG_CAPTURED_REPUTATION: i32 = 45;
+    pub const HOLIDAY_WIN_HONOR: [u32; 6] = [48, 82, 136, 226, 378, 396];
+    pub const HOLIDAY_COMPLETION_HONOR: [u32; 6] = [72, 123, 204, 339, 567, 594];
     pub const SILVERWING_SENTINELS: u32 = 890;
     pub const WARSONG_OUTRIDERS: u32 = 889;
 
@@ -608,6 +611,7 @@ pub mod arathi {
     /// One side's resource gathering, kept between battleground ticks.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Gathering {
+        pub holiday: bool,
         pub resources: u32,
         /// Time still available toward future resource ticks, in milliseconds.
         pub elapsed_ms: u32,
@@ -636,15 +640,20 @@ pub mod arathi {
             self.resources = (self.resources + points).min(MAX_RESOURCES);
             self.reputation_resources += points;
             self.honor_resources += points;
+            let (honor, reputation) = if self.holiday {
+                (200, 150)
+            } else {
+                (HONOR_TICK_RESOURCES, REPUTATION_TICK_RESOURCES)
+            };
             let earned = Earned {
-                reputation: self.reputation_resources >= REPUTATION_TICK_RESOURCES,
-                honor: self.honor_resources >= HONOR_TICK_RESOURCES,
+                reputation: self.reputation_resources >= reputation,
+                honor: self.honor_resources >= honor,
             };
             if earned.reputation {
-                self.reputation_resources -= REPUTATION_TICK_RESOURCES;
+                self.reputation_resources -= reputation;
             }
             if earned.honor {
-                self.honor_resources -= HONOR_TICK_RESOURCES;
+                self.honor_resources -= honor;
             }
             Some(earned)
         }
@@ -808,6 +817,19 @@ mod tests {
         }
         let offsets: Vec<u32> = states.iter().map(|state| state.state_offset()).collect();
         assert_eq!(offsets, [0, 2, 3, 0, 1], "vmangos plusArray");
+    }
+
+    #[test]
+    fn arathi_holiday_pays_reputation_every_150_and_honor_every_200_resources() {
+        let mut gathering = arathi::Gathering {
+            holiday: true,
+            ..Default::default()
+        };
+        for resources in (10..=600).step_by(10) {
+            let earned = gathering.advance(1, 12_001).unwrap();
+            assert_eq!(earned.reputation, resources % 150 == 0);
+            assert_eq!(earned.honor, resources % 200 == 0);
+        }
     }
 
     #[test]

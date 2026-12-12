@@ -12,13 +12,23 @@ use crate::{game_item_template, game_spell_effect};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reward {
-    MatchEnded {
-        won: bool,
-    },
+    MatchWon,
+    HolidayCompleted,
+    HolidayWon,
     /// The Character's side captured a flag.
     FlagCaptured,
     /// The Character's side gathered another round of resources toward bonus honor.
     ResourcesGathered,
+}
+
+/// vmangos `BattleGroundMgr::IsBgWeekend` uses Call to Arms holiday IDs.
+pub(super) fn holiday(ctx: &ReducerContext, kind: u8) -> bool {
+    let id = match kind {
+        shared::WARSONG_GULCH => 284,
+        shared::ARATHI_BASIN => 285,
+        _ => return false,
+    };
+    crate::game_events::holiday_running(ctx, id)
 }
 
 /// vmangos `UpdatePlayerScore(SCORE_BONUS_HONOR)`: the scoreboard counts only honor that was added.
