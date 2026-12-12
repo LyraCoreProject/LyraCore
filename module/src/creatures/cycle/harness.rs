@@ -7287,12 +7287,17 @@ fn a_script_flee_without_an_eventai_rule_cuts_the_last_leg_short_then_chases() {
         .attacking(WOLF, HUNTER);
     let start_ms = (HALF_WAY / 1000) as u32;
     w.stamp_eventai_rout(WOLF, start_ms + 7_000);
+    let stop = *w.effects().last().unwrap();
+    assert_eq!(stop.dest, p(5.0, 0.0, 10.0));
+    assert_eq!(stop.dur_ms, 0);
+    // The script stopped the previous leg. The next movement tick starts the escape.
+    w.advance_clock(100_000);
     run_once(&mut w);
     let first = *w.effects().last().unwrap();
     assert_eq!(first.start, p(5.0, 0.0, 10.0));
     assert!(first.dest.x < first.start.x);
-    assert!(first.dur_ms < 6_000);
-    w.advance_clock(6_000_000);
+    assert!(first.dur_ms < 5_900);
+    w.advance_clock(5_900_000);
     run_once(&mut w);
     let last = *w.effects().last().unwrap();
     assert_eq!(last.dur_ms, 1_000);

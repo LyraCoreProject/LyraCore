@@ -52,7 +52,8 @@ fn named_encounter_notification_crosses_the_world_seam_only_on_its_bound_map() {
         .entry(CREATURE, ENTRY)
         .in_instance(CREATURE, 9)
         .tweak(CREATURE, |creature| creature.map_id = 48)
-        .eventai_native_definition(definition(instruction.clone()));
+            .eventai_native_definition(definition(instruction.clone()))
+            .rolls([4]);
 
     fire(&mut world);
 
@@ -277,7 +278,8 @@ fn object_commands_run_from_the_creature_without_an_invoker() {
                 },
             )
             .entry(CREATURE, ENTRY)
-            .eventai_native_definition(definition(instruction.clone()));
+            .eventai_native_definition(definition(instruction.clone()))
+            .rolls([4]);
         fire(&mut world);
         assert_eq!(world.eventai_objects, [(CREATURE, instruction)]);
     }
@@ -324,7 +326,8 @@ fn a_reveler_starts_the_relay_from_another_living_reveler_in_its_instance() {
             .creature(8704, point(1.0))
             .entry(8704, ENTRY)
             .in_instance(8704, 5)
-            .eventai_native_definition(definition(instruction.clone()));
+            .eventai_native_definition(definition(instruction.clone()))
+            .rolls([4]);
         if include_partner {
             world = world.creature(8705, point(10.0)).entry(8705, ENTRY);
         }
