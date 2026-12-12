@@ -668,3 +668,12 @@ mod tests {
         }
     }
 }
+
+pub(crate) fn broken(ctx: &ReducerContext, owner: u64) {
+    super::send_to_character(
+        ctx,
+        owner,
+        ServerOpcodeMessage::SMSG_PET_BROKEN,
+        super::EncodeFailure::Log,
+    );
+}

@@ -121,7 +121,13 @@ fn update_care(ctx: &ReducerContext, mut pet: HunterPet, guid: u64, now: Timesta
         pet.happiness = happiness_after_interval(pet.happiness, pet.loyalty_level, in_combat);
     }
     if loyalty {
-        super::pet_progression::update_pet_loyalty_from_care(&mut pet);
+        let Some((level, progress)) = super::pet_progression::care_loyalty(ctx, &pet) else {
+            crate::native::pet::broken(ctx, pet.owner_guid);
+            super::hunter_pet::delete_live_hunter_pet(ctx, pet.owner_guid);
+            return;
+        };
+        pet.loyalty_level = level;
+        pet.loyalty_progress = progress;
     }
     let pet = ctx.db.game_hunter_pet().pet_id().update(pet);
     super::publish_hunter_pet_protocol(ctx, &pet, guid);

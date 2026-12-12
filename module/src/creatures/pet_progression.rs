@@ -1,3 +1,4 @@
+use crate::package_config::game_package_config;
 use spacetimedb::ReducerContext;
 
 use crate::{
@@ -51,7 +52,7 @@ fn advance_pet(mut pet: PetProgress, owner_level: u32, award: u32) -> PetProgres
     pet
 }
 
-fn loyalty_after_delta(level: u8, progress: u32, delta: i32) -> (u8, u32) {
+fn loyalty_after_delta(level: u8, progress: u32, delta: i32) -> Option<(u8, u32)> {
     let mut level = level.clamp(1, MAX_LOYALTY_LEVEL);
     let mut progress = progress.min(LOYALTY_LEVEL_UP[(level - 1) as usize]);
 
@@ -59,18 +60,18 @@ fn loyalty_after_delta(level: u8, progress: u32, delta: i32) -> (u8, u32) {
         let loss = delta.unsigned_abs();
         if loss > progress {
             if level == 1 {
-                return (1, 0);
+                return None;
             }
             level -= 1;
-            return (level, LOYALTY_LEVEL_START[(level - 1) as usize]);
+            return Some((level, LOYALTY_LEVEL_START[(level - 1) as usize]));
         }
-        return (level, progress - loss);
+        return Some((level, progress - loss));
     }
 
     if level == MAX_LOYALTY_LEVEL
         && delta as u32 > LOYALTY_LEVEL_UP[(level - 1) as usize] - progress
     {
-        return (level, progress);
+        return Some((level, progress));
     }
     progress = progress.saturating_add(delta as u32);
     while level < MAX_LOYALTY_LEVEL && progress > LOYALTY_LEVEL_UP[(level - 1) as usize] {
@@ -78,7 +79,7 @@ fn loyalty_after_delta(level: u8, progress: u32, delta: i32) -> (u8, u32) {
         progress = LOYALTY_LEVEL_START[(level - 1) as usize];
     }
     let ceiling = LOYALTY_LEVEL_UP[(level - 1) as usize];
-    (level, progress.min(ceiling))
+    Some((level, progress.min(ceiling)))
 }
 
 fn care_loyalty_delta(state: PetHappinessState) -> i32 {
@@ -96,12 +97,33 @@ fn kill_loyalty_bonus(pet_level: u32, loyalty_level: u8) -> u32 {
     ((100 - pet_level) / 10) + u32::from(MAX_LOYALTY_LEVEL - loyalty_level.min(6))
 }
 
-pub(super) fn update_pet_loyalty_from_care(pet: &mut HunterPet) {
-    (pet.loyalty_level, pet.loyalty_progress) = loyalty_after_delta(
+fn scaled_gain(points: i32, rate: f32) -> i32 {
+    if points > 0 && rate.is_finite() && rate >= 0.0 {
+        (points as f32 * rate) as i32
+    } else {
+        points
+    }
+}
+
+fn loyalty_rate(ctx: &ReducerContext) -> f32 {
+    ctx.db
+        .game_package_config()
+        .by_package_key()
+        .filter(("pets", "Rate.Loyalty"))
+        .next()
+        .and_then(|row| row.value.parse().ok())
+        .unwrap_or(1.0)
+}
+
+pub(super) fn care_loyalty(ctx: &ReducerContext, pet: &HunterPet) -> Option<(u8, u32)> {
+    loyalty_after_delta(
         pet.loyalty_level,
         pet.loyalty_progress,
-        care_loyalty_delta(happiness_state(pet.happiness)),
-    );
+        scaled_gain(
+            care_loyalty_delta(happiness_state(pet.happiness)),
+            loyalty_rate(ctx),
+        ),
+    )
 }
 
 fn earns_kill_progress(level: u32, owner_level: u32, award: u32) -> bool {
@@ -219,8 +241,12 @@ pub(crate) fn award_hunter_pet_kill_progression(
     let loyalty = loyalty_after_delta(
         pet.loyalty_level,
         pet.loyalty_progress,
-        kill_loyalty_bonus(next.level, pet.loyalty_level) as i32,
-    );
+        scaled_gain(
+            kill_loyalty_bonus(next.level, pet.loyalty_level) as i32,
+            loyalty_rate(ctx),
+        ),
+    )
+    .expect("a nonnegative kill bonus cannot break loyalty");
     let level_changed = next.level != pet.level;
     pet.level = next.level;
     pet.pet_xp = next.xp;
@@ -284,16 +310,26 @@ mod tests {
         assert_eq!(care_loyalty_delta(PetHappinessState::Happy), 20);
         assert_eq!(care_loyalty_delta(PetHappinessState::Content), 10);
         assert_eq!(care_loyalty_delta(PetHappinessState::Unhappy), -20);
-        assert_eq!(loyalty_after_delta(1, 5_500, 10), (2, 4_500));
-        assert_eq!(loyalty_after_delta(2, 10, -20), (1, 2_000));
+        assert_eq!(loyalty_after_delta(1, 5_500, 10), Some((2, 4_500)));
+        assert_eq!(loyalty_after_delta(2, 10, -20), Some((1, 2_000)));
     }
 
     #[test]
     fn loyalty_exact_threshold_waits_and_excess_best_friend_gains_are_discarded() {
-        assert_eq!(loyalty_after_delta(1, 5_490, 10), (1, 5_500));
-        assert_eq!(loyalty_after_delta(1, 0, -20), (1, 0));
-        assert_eq!(loyalty_after_delta(6, 39_490, 10), (6, 39_500));
-        assert_eq!(loyalty_after_delta(6, 39_490, 20), (6, 39_490));
+        assert_eq!(loyalty_after_delta(1, 5_490, 10), Some((1, 5_500)));
+
+        assert_eq!(loyalty_after_delta(6, 39_490, 10), Some((6, 39_500)));
+        assert_eq!(loyalty_after_delta(6, 39_490, 20), Some((6, 39_490)));
+    }
+
+    #[test]
+    fn rebellious_pet_leaves_only_below_zero_and_rates_scale_only_gains() {
+        assert_eq!(loyalty_after_delta(1, 19, -20), None);
+        assert_eq!(loyalty_after_delta(1, 20, -20), Some((1, 0)));
+        assert_eq!(loyalty_after_delta(2, 0, -20), Some((1, 2_000)));
+        assert_eq!(scaled_gain(-20, 0.5), -20);
+        assert_eq!(scaled_gain(9, 1.5), 13);
+        assert_eq!(scaled_gain(20, 0.0), 0);
     }
 
     #[test]
