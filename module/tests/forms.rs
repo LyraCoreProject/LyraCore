@@ -2034,8 +2034,9 @@ fn rogue_with_stealth(name: &str) -> (Standalone, ReducerConnection) {
             (A_MOD_SPEED, -50, i32::from(SPEED_MOVE), P_SPEED_KIND),
         ],
     );
+    // Stealth 1784 breaks on damage, action and attacking (bits 0, 8 and 10).
     shard.assert_sql(&format!(
-        "UPDATE game_spell SET aura_interrupt = 1 WHERE spell_id = {STEALTH}"
+        "UPDATE game_spell SET aura_interrupt = 1281, dispel_type = 5 WHERE spell_id = {STEALTH}"
     ));
     (shard, wire)
 }
@@ -2070,6 +2071,32 @@ fn stealth_is_a_form_that_keeps_energy_and_a_break_ends_all_of_it() {
 
     cast(&shard, UNSAFE_IN_STEALTH);
     assert_eq!(stealth_auras(&shard), 0, "the break ends every effect");
+    assert_eq!(client_form(&shard), 0);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn sap_without_the_talent_breaks_stealth_unless_the_attribute_spares_it() {
+    let (shard, _wire) = rogue_with_stealth("forms-sap-stealth");
+    insert_spell(
+        &shard,
+        STEALTH_OPENER,
+        "Sap icon",
+        (0, 0, CAST_FLAG_SAP_ICON | CAST_FLAG_AIMS_AT_ENEMIES),
+        &[(A_MOD_STAT, 1, i32::from(STAT_STR), P_STAT_ID)],
+    );
+    enter(&shard, STEALTH);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes_ex = 32 WHERE spell_id = {STEALTH_OPENER}"
+    ));
+    cast(&shard, STEALTH_OPENER);
+    assert_eq!(stealth_auras(&shard), 3);
+
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET attributes_ex = 0 WHERE spell_id = {STEALTH_OPENER}"
+    ));
+    cast(&shard, STEALTH_OPENER);
+    assert_eq!(stealth_auras(&shard), 0);
     assert_eq!(client_form(&shard), 0);
 }
 

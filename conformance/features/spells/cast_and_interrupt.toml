@@ -1,7 +1,7 @@
 schema_version = 1
 id = "cast_and_interrupt"
 system = "spells"
-scope = "A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action."
+scope = "A Character can cast and interrupt spells and cancel active auras. At cast start and completion a different unit below the spell's minimum combat distance is too close. A destination alone with three nonzero coordinates checks the minimum from the caster's bounding radius. A periodic Aura deals each tick on the first 100 ms map update at or after it falls due, the last one on the map update of the Aura's end, as vmangos Aura::Update does. A passive spell a Character learns, from a trainer, a quest, an item or a talent's granted spell, gives its Aura at once and again at every world entry while it is the rank the spellbook shows; a later rank that retires it ends its Aura, and forgetting it ends its Aura. A spell that lands on a unit its caster is not friendly to, a Hunter Trap's spell as its owner's, ends the unit's stealth and non-passive invisibility unless the spell is allowed while stealthed, allowed while invisible or not an action. A cast spares stealth by attribute or icon. At cast start and completion, a Character casting a spell with the Sap icon rolls separately for Improved Sap at 30, 60 or 90 percent by rank."
 requests = ["0x012E", "0x012F", "0x0136", "0x013B", "0x026D", "0x029B"]
 replies = ["0x0131", "0x02A6", "0x0130", "0x0132", "0x0166", "0x024C", "0x0250"]
 dependencies = []
@@ -84,6 +84,36 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/forms.rs"
 function = "resistance_auras_show_as_each_schools_buff_and_malus_in_the_client_fields"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "stealth_exceptions_follow_the_icon_even_when_the_name_disagrees"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/control.rs"
+function = "improved_sap_rolls_once_per_phase_for_the_first_active_rank"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/proc.rs"
+function = "improved_sap_never_fires_its_trigger_spell_on_a_hit"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/forms.rs"
+function = "sap_without_the_talent_breaks_stealth_unless_the_attribute_spares_it"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/distract.rs"
+function = "distract_turns_only_the_idle_creatures_near_the_point_and_keeps_the_rogue_hidden"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trigger_child_cast.rs"
+function = "a_cast_ends_the_casters_auras_that_an_action_cancels_unless_it_is_stealth_safe"
 rung = "durable_module"
 
 [[tests]]
@@ -1586,12 +1616,6 @@ description = "A travelling spell launched at a unit that is immune to it leaves
 path = "module/src/spell/cast/resolve.rs"
 symbol = "resolve_in_pass"
 evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::HandleDelayedSpellLaunch (1896) calls RemoveAurasWithInterruptFlags(AURA_INTERRUPT_HOSTILE_ACTION_RECEIVED_CANCELS) for every target of a delayed spell before it reads the miss, and Spell::DoSpellHitOnUnit (1624-1625) does it with no exception. resolve_in_pass reaches break_auras_on_hostile_action only for a unit that targets.admit admits, which refuses an immune unit, and break_flagged_auras spares an Aura applied in the same Durable Request."
-
-[[known_gaps]]
-description = "A spell is stealth safe, so its cast spares the caster's stealth Auras, only by a named override. vmangos counts a spell stealth safe by SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED or by the icons of Camouflage, Shadowmeld and Vanish, and gives Improved Sap its chance to keep stealth."
-path = "module/src/spell/control.rs"
-symbol = "break_auras_on_cast"
-evidence = "Source reading, not measured. At d9173eca, Spell.cpp Spell::ShouldRemoveStealthAuras (8301-8331) reads the attribute, SpellIconID 250, 103 and 252, and auras 14076, 14094 and 14095 for Sap. break_auras_on_cast spares stealth only for CAST_FLAG_STEALTH_SAFE, which importer/src/spell_overrides.rs sets for Sap, Pick Pocket and Distract; the Module stores no SpellIconID."
 
 [[known_gaps]]
 description = "Every Hunter Trap reaches 2.5 yd and finds units within 10 yd of its centre. vmangos gives 2.5 yd only to the 12 Hunter Trap templates and the template's radius to any other: of the 15 spells with SPELL_EFFECT_SUMMON_OBJECT_SLOT1 (104), only zzOLDFreezing Trap (TEST) (21750) places another, 178744 with radius 5. A unit whose bounding radius is above 7.1 yd stays out of reach; 15 of 10,534 creature displays are. Every placed trap hides from units hostile to its owner, where 178744 does not set stealthed (data9 0) and vmangos shows it to them."

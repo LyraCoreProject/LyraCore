@@ -761,6 +761,10 @@ impl From<&Spell> for HolderSpell {
 }
 
 fn holder_allows(row: &Aura, attributes_ex_3: u32, hit: &ProcHit) -> bool {
+    // UnitAuraProcHandler rejects Improved Sap. Its chance is handled at cast time.
+    if super::control::improved_sap_chance(row.spell_id).is_some() {
+        return false;
+    }
     if attributes_ex_3 & ONLY_PROC_ON_CASTER != 0 && row.target_guid != row.caster_guid {
         return false;
     }
@@ -1971,6 +1975,17 @@ mod tests {
         assert!(!trigger_target_allows(15250, 7, || Some(8)));
         assert!(!trigger_target_allows(15250, 7, || None));
         assert!(trigger_target_allows(123, 7, || None));
+    }
+
+    #[test]
+    fn improved_sap_never_fires_its_trigger_spell_on_a_hit() {
+        for rank in [14076, 14094, 14095] {
+            assert!(!holder_allows(
+                &aura(rank, A_PROC_TRIGGER, 0),
+                0,
+                &melee_hit()
+            ));
+        }
     }
 
     #[test]

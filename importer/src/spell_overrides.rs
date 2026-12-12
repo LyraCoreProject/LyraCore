@@ -76,18 +76,12 @@ pub const NAMED_SPELLS: &[NamedSpell] = &[
     },
     NamedSpell {
         name: "Sap",
-        cast_flags: CAST_FLAG_REQ_STEALTH | CAST_FLAG_INCAP_OPENER | CAST_FLAG_STEALTH_SAFE,
+        cast_flags: CAST_FLAG_REQ_STEALTH | CAST_FLAG_INCAP_OPENER,
         ..NAMED
     },
     NamedSpell {
         name: "Pick Pocket",
-        cast_flags: CAST_FLAG_STEALTH_SAFE,
         script_kind: Some(E_PICKPOCKET),
-        ..NAMED
-    },
-    NamedSpell {
-        name: "Distract",
-        cast_flags: CAST_FLAG_STEALTH_SAFE,
         ..NAMED
     },
     NamedSpell {

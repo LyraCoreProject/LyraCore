@@ -18,20 +18,20 @@ use crate::{game_creature_template, game_world_entity, WorldEntity};
 use crate::{game_item_instance, game_item_template, game_spell_reagent};
 
 use crate::spell::{
-    apply_effect, aura_apply, break_channel, break_stealth, cost_gate_blocks, cost_refusal_reason,
-    effect_amount, faction_target_violation, ground_area, is_stealthed, level_gate_blocks,
-    recipe_reagents, select_targets, CastGateRefusal, CastHandle, CastRefusalKind,
-    CastRefusalReason, CastStart, FormRefusal, ItemGrantOutcome, Selection, SpellCastEventKind,
-    A_FLAG, A_MOUNTED, CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_INCAP_OPENER,
-    CAST_FLAG_REQ_BEHIND, CAST_FLAG_REQ_DAGGER, CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE,
-    CAST_FLAG_REQ_STEALTH, CAST_FLAG_STEALTH_SAFE, CAST_FLAG_WEAPON_PROCS, E_BLINK, E_CREATE_ITEM,
-    E_DAMAGE, E_DISTRACT, E_DUEL, E_ENCHANT_ITEM_TEMPORARY, E_FINISHER_DAMAGE, E_INTERRUPT,
-    E_NEXT_SWING, E_SCRIPTED, E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_TAME_CREATURE,
-    E_WEAPON_STRIKE, HUMANOID_TYPE, KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME, SPELL_ATTR_PASSIVE,
-    SPELL_ATTR_USES_RANGED_SLOT, T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET,
-    T_CHAIN_ALLY, T_CHAIN_ENEMY, T_GROUND_AREA, T_GROUND_AREA_AT_CASTER,
-    T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA, T_RAID_AREA, T_TARGET_ALLY, T_TARGET_ANY,
-    T_TARGET_ENEMY, T_TARGET_GROUP_CLASS, T_TARGET_SUBGROUP,
+    apply_effect, aura_apply, break_channel, cost_gate_blocks, cost_refusal_reason, effect_amount,
+    faction_target_violation, ground_area, is_stealthed, level_gate_blocks, recipe_reagents,
+    select_targets, CastGateRefusal, CastHandle, CastRefusalKind, CastRefusalReason, CastStart,
+    FormRefusal, ItemGrantOutcome, Selection, SpellCastEventKind, A_FLAG, A_MOUNTED,
+    CAST_FLAG_CHANNELED, CAST_FLAG_COMBO_FINISHER, CAST_FLAG_INCAP_OPENER, CAST_FLAG_REQ_BEHIND,
+    CAST_FLAG_REQ_DAGGER, CAST_FLAG_REQ_OVERPOWER, CAST_FLAG_REQ_REVENGE, CAST_FLAG_REQ_STEALTH,
+    CAST_FLAG_WEAPON_PROCS, E_BLINK, E_CREATE_ITEM, E_DAMAGE, E_DISTRACT, E_DUEL,
+    E_ENCHANT_ITEM_TEMPORARY, E_FINISHER_DAMAGE, E_INTERRUPT, E_NEXT_SWING, E_SCRIPTED,
+    E_SUMMON_GUARDIANS, E_SUMMON_HOSTILE, E_TAME_CREATURE, E_WEAPON_STRIKE, HUMANOID_TYPE,
+    KIND_AURA_BIT, SPELLMOD_OP_CASTING_TIME, SPELL_ATTR_PASSIVE, SPELL_ATTR_USES_RANGED_SLOT,
+    T_AREA_ALLY, T_AREA_ENEMY, T_AREA_NOT_HOSTILE, T_CASTER_PET, T_CHAIN_ALLY, T_CHAIN_ENEMY,
+    T_GROUND_AREA, T_GROUND_AREA_AT_CASTER, T_GROUND_AREA_AT_TARGET_POSITION, T_PARTY_AREA,
+    T_RAID_AREA, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY, T_TARGET_GROUP_CLASS,
+    T_TARGET_SUBGROUP,
 };
 use crate::{
     game_aura, game_global_cooldown, game_pending_cast, game_school_lockout, game_spell,
@@ -246,10 +246,6 @@ fn resolve_in_pass(
         crate::mount::dismount(ctx, caster_guid);
     }
 
-    // Break stealth before effects so recasting Stealth can reapply its aura.
-    if untriggered && hdr.cast_flags & CAST_FLAG_STEALTH_SAFE == 0 {
-        break_stealth(ctx, caster_guid);
-    }
     // A cast with a cast time ended them at its start.
     if phase == CastPhase::Start {
         crate::spell::control::break_auras_on_action(ctx, caster_guid, hdr);

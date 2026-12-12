@@ -1,8 +1,6 @@
 mod support;
 
-use lyracore_shared::spell::taxonomy::{
-    A_STEALTH, CAST_FLAG_STEALTH_SAFE, E_DISTRACT, T_AREA_ENEMY, T_SELF,
-};
+use lyracore_shared::spell::taxonomy::{A_STEALTH, E_DISTRACT, T_AREA_ENEMY, T_SELF};
 
 use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_4, TAU};
@@ -80,7 +78,7 @@ fn shard(name: &str) -> (Standalone, Line) {
         30_000,
         30,
         0,
-        CAST_FLAG_STEALTH_SAFE,
+        0x20, // SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED
     );
     insert_effect(
         &shard,
@@ -112,7 +110,7 @@ fn insert_spell(
     cooldown_ms: u32,
     range_yd: u32,
     duration_ms: u32,
-    cast_flags: u32,
+    attributes_ex: u32,
 ) {
     shard.insert_row(
         "game_spell",
@@ -126,7 +124,7 @@ fn insert_spell(
             ("duration_ms", &duration_ms),
             ("school_mask", &1),
             ("spell_level", &22),
-            ("cast_flags", &cast_flags),
+            ("attributes_ex", &attributes_ex),
             ("family_name", &8),
         ],
     );
@@ -307,6 +305,9 @@ fn distract_turns_only_the_idle_creatures_near_the_point_and_keeps_the_rogue_hid
         600_000,
         0,
     );
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET aura_interrupt = 256, dispel_type = 5 WHERE spell_id = {FIXTURE_STEALTH}"
+    ));
     insert_effect(
         &shard,
         FIXTURE_STEALTH,

@@ -384,11 +384,24 @@ fn break_flagged_auras(
     except_spell: u32,
     breaks: impl Fn(&crate::Spell) -> bool,
 ) {
+    break_matching_auras(
+        ctx,
+        auras_on(ctx, target_guid).filter(|aura| aura.applied_at != crate::time::now(ctx)),
+        except_spell,
+        breaks,
+    );
+}
+
+fn break_matching_auras(
+    ctx: &ReducerContext,
+    auras: impl Iterator<Item = Aura>,
+    except_spell: u32,
+    breaks: impl Fn(&crate::Spell) -> bool,
+) {
     let spells = ctx.db.game_spell();
-    let to_break: Vec<_> = auras_on(ctx, target_guid)
+    let to_break: Vec<_> = auras
         .filter(|a| {
             a.spell_id != except_spell
-                && a.applied_at != crate::time::now(ctx)
                 && spells
                     .spell_id()
                     .find(a.spell_id)
@@ -467,11 +480,45 @@ pub(crate) fn break_auras_on_cast_completion(
     break_auras_on_cast(ctx, caster_guid, spell, bits);
 }
 
+pub(super) fn improved_sap_chance(spell_id: u32) -> Option<u32> {
+    match spell_id {
+        14076 => Some(30),
+        14094 => Some(60),
+        14095 => Some(90),
+        _ => None,
+    }
+}
+
+// Spell::ShouldRemoveStealthAuras checks ranks lowest first and rolls independently
+// at preparation and completion. Each roll covers all stealth holders in that phase.
+fn improved_sap_keeps_stealth(
+    auras: impl Iterator<Item = u32>,
+    roll: impl FnOnce() -> u32,
+) -> bool {
+    auras
+        .filter_map(improved_sap_chance)
+        .min()
+        .is_some_and(|chance| roll() < chance)
+}
+
 fn break_auras_on_cast(ctx: &ReducerContext, caster_guid: u64, spell: &crate::Spell, bits: u16) {
-    let keeps_stealth =
-        spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_STEALTH_SAFE != 0;
+    let keeps_stealth = spell.attributes_ex & SPELL_ATTR_EX_ALLOW_WHILE_STEALTHED != 0
+        || spell.cast_flags & CAST_FLAG_STEALTH_SAFE != 0
+        || (spell.cast_flags & lyracore_shared::spell::taxonomy::CAST_FLAG_SAP_ICON != 0
+            && ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(caster_guid)
+                .is_some_and(|unit| unit.is_player())
+            && improved_sap_keeps_stealth(
+                auras_on(ctx, caster_guid).map(|aura| aura.spell_id),
+                || ctx.random::<u32>() % 100,
+            ));
     let keeps_invisibility = spell.attributes_ex_2 & SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE != 0;
-    break_flagged_auras(ctx, caster_guid, spell.spell_id, |held| {
+    // Both cast checks precede the effects, so an existing Aura can break even
+    // when it landed at the same timestamp as this cast.
+    break_matching_auras(ctx, auras_on(ctx, caster_guid), spell.spell_id, |held| {
         held.aura_interrupt & bits != 0
             && !(keeps_stealth && held.dispel_type == DISPEL_STEALTH)
             && !(keeps_invisibility && held.dispel_type == DISPEL_INVISIBILITY)
@@ -1763,6 +1810,18 @@ mod tests {
         immunity_flag_of_dispel_type, immunity_names_mechanic, realigned_next_tick,
         SPELL_ATTR_PASSIVE,
     };
+
+    #[test]
+    fn improved_sap_rolls_once_per_phase_for_the_first_active_rank() {
+        use super::improved_sap_keeps_stealth;
+        let no_talent = [1784].into_iter();
+        assert!(!improved_sap_keeps_stealth(no_talent, || unreachable!()));
+        for (rank, chance) in [(14076, 30), (14094, 60), (14095, 90)] {
+            let held = [1784, rank, 14095].into_iter().rev();
+            assert!(improved_sap_keeps_stealth(held.clone(), || chance - 1));
+            assert!(!improved_sap_keeps_stealth(held, || chance));
+        }
+    }
 
     // Spell.dbc DispelType: 1 magic, 2 curse, 3 disease, 4 poison.
     #[test]
