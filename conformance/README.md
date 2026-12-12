@@ -495,6 +495,10 @@ captures remain unverified.
 
 ## Source and Behavior coverage
 
+The [source-first review](reports/2026-12-12-source-review.md) starts from the pinned vmangos
+tree. It records the review scope, remaining uncertainties and the difference between a
+source finding and a measured result.
+
 The [source inventory](reports/source-coverage.md) checks the request list against the pinned
 vmangos dispatcher and indexes literal script registrations, World Source bindings and C++
 file references. The optional TSV lists individual rows for follow-up. A missing name can
