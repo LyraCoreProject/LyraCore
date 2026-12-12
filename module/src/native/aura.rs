@@ -396,6 +396,14 @@ struct RelayScopes {
 }
 
 impl RelayScopes {
+    fn queue_duration(&mut self, aura: &Aura) -> bool {
+        if self.depth == 0 {
+            return false;
+        }
+        self.unit(aura.target_guid).timed.push(aura.id);
+        true
+    }
+
     fn unit(&mut self, unit_guid: u64) -> &mut UnitChange {
         let at = match self.units.iter().position(|(guid, _)| *guid == unit_guid) {
             Some(at) => at,
@@ -432,6 +440,19 @@ pub(crate) fn relay_scope<T>(ctx: &ReducerContext, body: impl FnOnce() -> T) -> 
         relay(ctx, unit_guid, &change);
     }
     out
+}
+
+/// A second application within one clock tick has the same expiry. The normal
+/// row comparison cannot distinguish this from an internal timer write.
+pub(crate) fn recast_duration(ctx: &ReducerContext, aura: &Aura) {
+    if !is_visible(aura) || aura.expires_at.to_micros_since_unix_epoch() == i64::MAX {
+        return;
+    }
+    if !RELAY_SCOPES.with(|scopes| scopes.borrow_mut().queue_duration(aura))
+        && !super::is_world_porting(ctx, aura.target_guid)
+    {
+        super::send_packets_to_character(ctx, aura.target_guid, duration(ctx, aura));
+    }
 }
 
 /// Takes one `game_aura` write: the Relay sends at once outside an Aura Relay Scope.
@@ -630,6 +651,20 @@ mod tests {
             proc_ready_micros: 0,
             modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn a_same_tick_recast_queues_duration_without_changing_fields() {
+        let aura = row(1, 1, 0);
+        let mut scopes = RelayScopes::default();
+        assert!(!scopes.queue_duration(&aura));
+        scopes.depth = 1;
+        scopes
+            .unit(aura.target_guid)
+            .record(Some(&aura), Some(&aura));
+        assert!(scopes.unit(aura.target_guid).timed.is_empty());
+        assert!(scopes.queue_duration(&aura));
+        assert_eq!(scopes.unit(aura.target_guid).timed, [aura.id]);
     }
 
     #[test]
