@@ -151,6 +151,9 @@ pub const STATEMENTS: &[&str] = &[
     "INSERT INTO game_trainer_spell (id,trainer_entry,spell_id,cost,required_level,learn_skill_line,learn_skill_cap,required_skill,required_skill_value) VALUES (900103,914,23928,3100,60,0,75,0,0)",
     "DELETE FROM game_trainer_spell WHERE trainer_entry = 925",
     "DELETE FROM game_trainer_spell WHERE trainer_entry = 198",
+    // Wrong-class trainers need a real offer to reach the refusal dialogue.
+    "INSERT INTO game_trainer_spell (id,trainer_entry,spell_id,cost,required_level,learn_skill_line,learn_skill_cap,required_skill,required_skill_value) VALUES (900104,925,1875,10,1,0,75,0,0)",
+    "INSERT INTO game_trainer_spell (id,trainer_entry,spell_id,cost,required_level,learn_skill_line,learn_skill_cap,required_skill,required_skill_value) VALUES (900105,198,1472,10,1,0,75,0,0)",
     "DELETE FROM game_spell_effect WHERE spell_id = 797",
     "INSERT INTO game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p0,p0_kind,p1,script_id,enters_combat,points_per_combo,bonus_coefficient) VALUES (3188,797,0,45,1,0,0.0,0,2,0.0,0,845,0,0,0,0,0,false,0.0,0.0)",
     "DELETE FROM game_spell_effect WHERE spell_id = 798",
