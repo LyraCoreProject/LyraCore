@@ -6,7 +6,6 @@ use lyracore_protocol::{
         SpellCastTargets_SpellCastTargetFlags_Item as ItemTarget, CMSG_WRAP_ITEM,
         SMSG_OPEN_CONTAINER,
     },
-    messages::Guid,
     world::Packet,
 };
 use lyracore_shared::item::ItemRefusal;

@@ -878,7 +878,6 @@ fn materialize(
     revive_percent: Option<u32>,
 ) {
     live.level = pet.level;
-    live.unit_flags = inherit_control(live.unit_flags, owner.unit_flags);
     live.unit_flags = hunter_pet_flags(live.unit_flags, pet.rename_allowed);
     let kind = PetKind::Hunter { pet_id: pet.pet_id };
     // A Shard that has not imported the Hunter pet level rows scales the template's health.
