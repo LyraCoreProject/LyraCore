@@ -431,6 +431,7 @@ pub enum RelayInstruction {
     InterruptCasts(u32),
     PlaySound(super::ScriptSound),
     ScriptDisplay(super::ScriptDisplay),
+    BeginTombOfSeven,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1403,6 +1404,9 @@ fn parse_world_instruction(fields: &[&str]) -> Option<Result<RelayInstruction, S
         ["respawn-gameobject", guid, secs] => {
             timer(guid, secs).map(RelayInstruction::RespawnGameObject)
         }
+        ["notify-encounter", "blackrock-depths-tomb-of-seven", "begin"] => {
+            Ok(RelayInstruction::BeginTombOfSeven)
+        }
         ["open-door", guid, secs] => timer(guid, secs).map(RelayInstruction::OpenDoor),
         ["skip-unless", condition] => parse_u32(condition)
             .map(|condition_id| RelayInstruction::SkipUnless(RelayCondition { condition_id })),
@@ -2209,6 +2213,9 @@ fn apply_leaf_for_pair(
             timer.gameobject_guid,
             timer.secs,
         ),
+        RelayInstruction::BeginTombOfSeven => {
+            crate::encounter::blackrock_depths::challenge(ctx, guid)
+        }
         RelayInstruction::OpenDoor(timer) => crate::gameobject::open_door_from_relay(
             ctx,
             (run.map_id, run.instance_id),
@@ -3130,6 +3137,17 @@ mod tests {
         assert!(validate_definition_graph(&graph(steps))
             .unwrap_err()
             .contains("scheduled-work budget"));
+    }
+
+    #[test]
+    fn tomb_gossip_can_begin_but_cannot_award_completion() {
+        assert_eq!(
+            parse_instruction("notify-encounter:blackrock-depths-tomb-of-seven:begin"),
+            Ok(RelayInstruction::BeginTombOfSeven)
+        );
+        assert!(
+            parse_instruction("notify-encounter:blackrock-depths-tomb-of-seven:complete").is_err()
+        );
     }
 
     #[test]

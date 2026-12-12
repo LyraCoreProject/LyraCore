@@ -5,6 +5,7 @@ use spacetimedb::{table, Table};
 
 use super::mobility::game_creature_ai_summon_origin;
 use super::{EventAiRequest, EventCondition, EventContext, EventKind};
+use crate::encounter::{blackrock_depths, EncounterSignal};
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_creature_spawn, game_melee_attack,
     game_world_entity, WorldEntity,
@@ -102,6 +103,9 @@ crate::game_hook!(on_creature_spawn, fn creature_ai_on_creature_spawn(ctx, paylo
 });
 
 crate::game_hook!(on_creature_death, fn creature_ai_on_creature_death(ctx, payload) {
+    if payload.entry == blackrock_depths::DOOMREL {
+        blackrock_depths::boss_event(ctx, payload.creature_guid, EncounterSignal::Complete);
+    }
     evaluate_edge(
         ctx,
         EventKind::OnDeath,
@@ -298,6 +302,7 @@ pub(crate) fn eventai_arrived_home(ctx: &ReducerContext, creature_guid: u64, arr
     if arrival.rests {
         crate::creatures::rest::take_back(ctx, creature_guid);
     }
+    blackrock_depths::boss_event(ctx, creature_guid, EncounterSignal::Fail);
     fire_reached_home(ctx, creature_guid);
 }
 

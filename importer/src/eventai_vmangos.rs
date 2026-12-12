@@ -806,6 +806,8 @@ impl Source {
         }
         let (map, binding) = match (entry, field) {
             (4832, 10) => (48, "blackfathom-deeps-kelris"),
+            // The six ReachedHome scripts write TYPE_LYCEUM, not TYPE_TOMB_OF_SEVEN.
+            (9034..=9038 | 9040, 4) if state == 2 => (230, "blackrock-depths-lyceum"),
             (9034..=9040, 3) => (230, "blackrock-depths-tomb-of-seven"),
             (11492, 11) => (429, "dire-maul-alzzin"),
             (4625, 1) if state == 3 => (47, "razorfen-kraul-ward-keepers"),
@@ -2110,6 +2112,26 @@ mod tests {
     }
 
     #[test]
+    fn the_six_dwarves_report_home_to_the_lyceum() {
+        let mut source = source();
+        for entry in [9034, 9035, 9036, 9037, 9038, 9040] {
+            assert_eq!(
+                source
+                    .encounter_command(entry, &step(37, [4, 2, 0, 0]))
+                    .unwrap(),
+                "notify-encounter:blackrock-depths-lyceum:fail"
+            );
+        }
+        source.source_maps.insert(9034, BTreeSet::from([33]));
+        assert_eq!(
+            source
+                .encounter_command(9034, &step(37, [4, 2, 0, 0]))
+                .unwrap_err(),
+            "encounter-cross-map:9034:4"
+        );
+    }
+
+    #[test]
     fn encounter_fields_and_states_follow_vmangos_instance_scripts() {
         let mut source = source();
         for (entry, field, binding) in [
@@ -2153,7 +2175,8 @@ mod tests {
         );
         for (entry, field, state, expected) in [
             (4832, 1, 3, "encounter-binding:4832:1"),
-            (9034, 4, 2, "encounter-binding:9034:4"),
+            (9034, 4, 3, "encounter-binding:9034:4"),
+            (9039, 4, 2, "encounter-binding:9039:4"),
             (11391, 5, 4, "encounter-state:11391:5:4"),
             (8440, 8, 4, "encounter-state:8440:8:4"),
             (3671, 0, 4, "encounter-state:3671:0:4"),
