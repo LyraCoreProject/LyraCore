@@ -95,3 +95,33 @@ symbol = "WorldSession::HandleDuelAcceptedOpcode"
 
 [real_client]
 status = "unverified"
+
+[[known_gaps]]
+description = "A duelist goes out of bounds beyond 50 yards and returns at the same boundary. vmangos uses 75 yards to leave and 70 yards to return."
+path = "module/src/duel.rs"
+symbol = "outside_duel_boundary_at"
+evidence = "LyraCore 867dc2487 duel.rs:32,490-500 compares both transitions with DUEL_BOUNDARY_YARDS. vmangos d9173eca Player.cpp:6672-6715 selects the distance from the previous out-of-bounds state."
+
+[[known_gaps]]
+description = "LyraCore ignores accept and cancel requests whose GUID differs from the Duel flag. vmangos acts on the sender's current Duel without reading the packet GUID."
+path = "module/src/duel.rs"
+symbol = "accept_allowed"
+evidence = "LyraCore 867dc2487 duel.rs:434-453,732-745 checks the flag for both requests. vmangos d9173eca DuelHandler.cpp:30-71 ignores both packet bodies."
+
+[[known_gaps]]
+description = "A second acceptance by the challenged Character during the countdown is ignored. vmangos restarts the countdown and sends both duelists another three-second timer."
+path = "module/src/duel.rs"
+symbol = "accept_duel"
+evidence = "LyraCore 867dc2487 duel.rs:434-453 requires REQUESTED and changes it to COUNTDOWN. vmangos d9173eca DuelHandler.cpp:30-47 checks startTime and resets startTimer. Player.cpp:17248-17263 sets startTime only when the countdown ends."
+
+[[known_gaps]]
+description = "The Duel flag's GUID high word and the high word of PLAYER_DUEL_ARBITER are 0xF1102000 in the duel fixture. vmangos sends 0xF1100054 for flag entry 21680."
+path = "module/src/duel.rs"
+symbol = "duel_flag_guid"
+evidence = "LyraCore 867dc2487 duel.rs:339-342 uses DUEL_FLAG_BAND. Observed on the modified branch at 20676413a1. vmangos d9173eca SpellEffects.cpp::EffectDuel creates the flag from its entry and a map-local GUID. Compare fields 1 and 189 at challenge and challenge_two in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/duel_response.toml"
+
+[[known_gaps]]
+description = "On forfeit, both duelists receive an extra SMSG_SPELL_START for Beg (7267). Its SMSG_SPELL_GO omits the loser as the explicit unit target."
+path = "module/src/native/spell.rs"
+symbol = "launch_messages"
+evidence = "Observed on the modified branch at 20676413a1. LyraCore 867dc2487 duel.rs:604-615 triggers Beg on the loser. native/spell.rs:421-455 sends START and codec/combat.rs:293-317 omits self targets. vmangos d9173eca DuelHandler.cpp:50-68 and Spell.cpp:3481-3489. See forfeit in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/duel_response.toml"

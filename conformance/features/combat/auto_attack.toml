@@ -104,3 +104,21 @@ description = "Aura type 127 (SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS) imp
 path = "importer/src/spell_kind.rs"
 symbol = "aura_mod_to_kind"
 evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellAuras.cpp:192 (Aura::HandleNoImmediateEffect); src/game/Objects/SpellCaster.cpp SpellCaster::MeleeDamageBonusDone reads it."
+
+[[known_gaps]]
+description = "Starting a melee attack against a valid target dismounts a mounted Character and starts the attack. vmangos leaves the Character mounted and refuses the attack."
+path = "module/src/combat/engage.rs"
+symbol = "start_attack"
+evidence = "Source comparison at LyraCore 867dc2487, start_attack calls mount::dismount after the target checks. vmangos d9173eca CombatHandler.cpp:32-62 calls Unit.cpp:4473-4488, which returns false for a mounted player."
+
+[[known_gaps]]
+description = "A valid sheath request leaves channels and Auras that should end on sheathing active, including when the Character requests the same sheath state again."
+path = "module/src/world.rs"
+symbol = "apply_set_sheathed"
+evidence = "LyraCore 867dc2487 world.rs:1100-1115 only updates unit_bytes_2. vmangos d9173eca CombatHandler.cpp:80-88 interrupts channels and removes Auras with AURA_INTERRUPT_SHEATHING_CANCELS before SetSheath."
+
+[[known_gaps]]
+description = "An attack request naming a GameObject GUID gets SMSG_ATTACKSTOP with no victim. vmangos ignores a non-unit GUID."
+path = "module/src/native/combat.rs"
+symbol = "attack"
+evidence = "LyraCore 867dc2487 native/world.rs:621 passes the GUID to attack. combat/engage.rs:920-927 reports a missing unit and attack_rollback sends a stop. vmangos d9173eca CombatHandler.cpp:32-43 checks IsUnit before lookup."
