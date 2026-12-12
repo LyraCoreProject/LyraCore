@@ -1404,6 +1404,14 @@ pub(super) fn apply_group(
     for (guid, previous) in before {
         let current = super::party::roster_state(ctx, guid);
         if current != previous {
+            match (&previous, &current) {
+                (Some(old), Some(new)) if old.same_members(new) => {
+                    if old.leads(guid) != new.leads(guid) {
+                        super::visibility::refresh_player_flags(ctx, guid);
+                    }
+                }
+                _ => super::health::group_changed(ctx, [guid]),
+            }
             if current.is_some() {
                 super::party::roster(ctx, guid, false);
             } else {

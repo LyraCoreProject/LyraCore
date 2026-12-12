@@ -1433,6 +1433,8 @@ fn set_leader_on(
     crate::instance::hand_runs_to_leader(ctx, member.group_id, Some(actor_guid));
     announce_leader(ctx, member.group_id, target_guid);
     push_list_to_all(ctx, member.group_id);
+    crate::native::visibility::refresh_player_flags(ctx, actor_guid);
+    crate::native::visibility::refresh_player_flags(ctx, target_guid);
     Ok(RosterChange::Changed)
 }
 
