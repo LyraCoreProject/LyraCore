@@ -17,6 +17,7 @@ const FORMATS: &[(&str, &str)] = &[
     ("game_mail_escrow", "game_mail_escrow@letter-text-1"),
     ("game_auction_hold", "game_auction_hold@letter-text-1"),
     ("game_hunter_pet", "game_hunter_pet@stable-slot-1"),
+    ("game_aura", "game_aura@modifier-mask-1"),
 ];
 const RANDOM_PROPERTY_ITEM_INSTANCE: &str = "game_item_instance@random-property-1";
 const RANDOM_PROPERTY_MAIL: &str = "game_mail@random-property-1";
@@ -65,6 +66,9 @@ pub(super) fn prepare(payload: &[TableRows]) -> Result<Vec<TableRows>, String> {
                 "game_mail" => upgrade::<LegacyMail, Mail>(&entry.rows),
                 "game_mail_escrow" => upgrade::<RewardHeaderMailEscrow, MailEscrow>(&entry.rows),
                 "game_hunter_pet" => upgrade::<LegacyHunterPet, HunterPet>(&entry.rows),
+                "game_aura" => {
+                    upgrade::<crate::spell::tables::LegacyAura, crate::Aura>(&entry.rows)
+                }
                 _ => Ok(entry.rows),
             }
             .map_err(|error| format!("table {}: {error}", entry.table))?;

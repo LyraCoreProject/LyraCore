@@ -322,6 +322,7 @@ fn blank_effect(spell_id: u32, effect_index: u8) -> GameSpellEffect {
         points_per_combo: 0.0,
         bonus_coefficient: -1.0,
         equip_supported: false,
+        modifier_mask_high: 0,
     }
 }
 
@@ -1202,6 +1203,7 @@ fn push_spell_effect_rows(
         } else {
             p0
         };
+        let mut modifier_mask_high = 0;
         let p1 = if skill_effect {
             effect_id
         } else if kind == A_FLAG || kind == A_CONTROL {
@@ -1240,9 +1242,10 @@ fn push_spell_effect_rows(
                 || s.effect_aura[i] == AuraMod::ObsModMana as u32)
         {
             PERIODIC_PERCENT_OF_MAX
-        } else if kind == A_SPELLMOD_FLAT || kind == A_SPELLMOD_PCT {
-            // The Module's p1 mask holds 32 bits; wider source masks have a manifest finding.
-            spell_overrides::modifier_mask(spell_id, i).unwrap_or(s.effect_item_type[i]) as i32
+        } else if matches!(kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT) {
+            let mask = spell_overrides::modifier_mask(spell_id, i).unwrap_or(s.effect_item_type[i]);
+            modifier_mask_high = (mask >> 32) as u32;
+            mask as i32
         } else if let Some(row) = strike_row {
             i32::from(row.normalized)
         } else {
@@ -1271,6 +1274,7 @@ fn push_spell_effect_rows(
             enters_combat,
             points_per_combo: s.effect_points_per_combo[i],
             bonus_coefficient: spell_bonus_coefficient(s, dbc, i, kind),
+            modifier_mask_high,
             equip_supported: effect_id == 6
                 && s.implicit_target_a[i] == 1
                 && s.implicit_target_b[i] == 0
@@ -2186,6 +2190,26 @@ pub(crate) mod tests {
         (row.id, row.spell_id, row.item_entry, row.count)
     }
 
+    fn load_effects(loads: &[TableLoad]) -> rusqlite::Connection {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE game_spell_effect (
+                id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,
+                radius_yd,chain_targets,trigger_spell,effect_mechanic,p_0,p_0_kind,p_1,script_id,
+                enters_combat,points_per_combo,bonus_coefficient,equip_supported,modifier_mask_high
+            )",
+        )
+        .unwrap();
+        for sql in loads
+            .iter()
+            .filter(|load| load.table == "game_spell_effect")
+            .flat_map(TableLoad::insert_sql)
+        {
+            db.execute_batch(&sql).unwrap();
+        }
+        db
+    }
+
     fn fixture_tables() -> SpellTables {
         SpellTables {
             spells: read_spells(&source_spell_fixture()).unwrap(),
@@ -2205,16 +2229,7 @@ pub(crate) mod tests {
         ))
         .unwrap();
         let plan = world_plan(&source, &std::env::var("LYRACORE_TEST_DBC").unwrap()).unwrap();
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p_0,p_0_kind,p_1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
-        for sql in plan
-            .loads
-            .iter()
-            .filter(|load| load.table == "game_spell_effect")
-            .flat_map(TableLoad::insert_sql)
-        {
-            db.execute_batch(&sql).unwrap();
-        }
+        let db = load_effects(&plan.loads);
         for (spell, index, points, line, permanent) in [
             (7515, 0, 3, 95, 0),
             (20597, 0, 5, 43, 1),
@@ -2323,17 +2338,7 @@ pub(crate) mod tests {
         ];
         std::fs::remove_dir_all(path).unwrap();
         for plan in plans {
-            let db = rusqlite::Connection::open_in_memory().unwrap();
-            db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p_0,p_0_kind,p_1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
-            for sql in plan
-                .unwrap()
-                .loads
-                .iter()
-                .filter(|load| load.table == "game_spell_effect")
-                .flat_map(TableLoad::insert_sql)
-            {
-                db.execute_batch(&sql).unwrap();
-            }
+            let db = load_effects(&plan.unwrap().loads);
             let supported: bool = db
                 .query_row(
                     "SELECT equip_supported FROM game_spell_effect WHERE spell_id = 7598",
@@ -2982,16 +2987,7 @@ pub(crate) mod tests {
         let client = std::env::var("LYRACORE_TEST_DBC").unwrap();
         let source = crate::world_source::WorldSource::open(Path::new(&path)).unwrap();
         let plan = selected_world_plan(&source, &client, &[18378, 12956, 430], &[]).unwrap();
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p_0,p_0_kind,p_1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
-        for sql in plan
-            .loads
-            .iter()
-            .filter(|load| load.table == "game_spell_effect")
-            .flat_map(TableLoad::insert_sql)
-        {
-            db.execute_batch(&sql).unwrap();
-        }
+        let db = load_effects(&plan.loads);
         let effect = |spell, index| {
             db.query_row("SELECT kind,base_points,period_ms,equip_supported FROM game_spell_effect WHERE spell_id=?1 AND effect_index=?2", [spell,index], |row| Ok((row.get::<_,u8>(0)?,row.get::<_,i32>(1)?,row.get::<_,u32>(2)?,row.get::<_,bool>(3)?))).unwrap()
         };
@@ -3026,16 +3022,7 @@ pub(crate) mod tests {
             .flat_map(|&(rod, credit, _)| [rod, credit])
             .collect();
         let plan = selected_world_plan(&source, &client, &ids, &[]).unwrap();
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE game_spell_effect (id,spell_id,effect_index,kind,base_points,die_sides,per_level,period_ms,target,radius_yd,chain_targets,trigger_spell,effect_mechanic,p_0,p_0_kind,p_1,script_id,enters_combat,points_per_combo,bonus_coefficient,equip_supported)").unwrap();
-        for sql in plan
-            .loads
-            .iter()
-            .filter(|load| load.table == "game_spell_effect")
-            .flat_map(TableLoad::insert_sql)
-        {
-            db.execute_batch(&sql).unwrap();
-        }
+        let db = load_effects(&plan.loads);
         let effect = |spell: u32, index: u32| {
             let sql = "SELECT kind, target, period_ms, trigger_spell, p_0, p_1 \
                 FROM game_spell_effect WHERE spell_id = ?1 AND effect_index = ?2";
@@ -3859,6 +3846,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn flat_and_percent_modifiers_keep_both_words_of_their_own_mask() {
+        let mut dbc = fixture_tables();
+        dbc.spells = vec![Spell {
+            id: 18271,
+            name: "Modifier fixture".into(),
+            effect: [6, 6, 6],
+            effect_aura: [107, 108, 107],
+            effect_item_type: [0x8000_0000_8000_0000, 4_295_492_618, 0xffff_ffff],
+            implicit_target_a: [1; 3],
+            ..Default::default()
+        }];
+        let (rows, _, _) = derive_spell_rows(&dbc, &[], &[]).unwrap();
+        let db = load_effects(&spell_loads(&rows, &[], false));
+        let sql = "SELECT kind,modifier_mask_high,p_1 FROM game_spell_effect
+                   WHERE spell_id = 18271 ORDER BY effect_index";
+        let masks = db
+            .prepare(sql)
+            .unwrap()
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, u8>(0)?,
+                    row.get::<_, u32>(1)?,
+                    row.get::<_, i32>(2)? as u32,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            masks,
+            [
+                (A_SPELLMOD_FLAT, 0x8000_0000, 0x8000_0000),
+                (A_SPELLMOD_PCT, 1, 525_322),
+                (A_SPELLMOD_FLAT, 0, u32::MAX),
+            ]
+        );
+    }
+
+    #[test]
     fn divine_favor_and_improved_flash_of_light_cover_the_paladin_heals_vmangos_casts() {
         let paladin = |id, name: &str, family_flags, effect, effect_aura, misc, mask| Spell {
             id,
@@ -3877,7 +3903,7 @@ pub(crate) mod tests {
             paladin(635, "Holy Light", 0x8000_0000, 77, 0, 0, 0),
             paladin(19750, "Flash of Light", 0x4000_0000, 77, 0, 0, 0),
             paladin(19993, "Flash of Light", 0x2000, 10, 0, 0, 0),
-            paladin(20216, "Divine Favor", 0, 6, 107, 7, 0x20_6000),
+            paladin(20216, "Divine Favor", 0, 6, 107, 7, 0x1_0020_6000),
             paladin(20249, "Improved Flash of Light", 0, 6, 107, 7, 0x2000),
         ];
 
@@ -3893,6 +3919,7 @@ pub(crate) mod tests {
         assert_eq!(family_flags(635), 0x8000_0000);
         assert_eq!(family_flags(19750), 0x4000_2000);
         assert_eq!(mask(20216), 0x8020_2000);
+        assert_eq!(first_effect(&rows, 20216).modifier_mask_high, 0);
         assert_eq!(mask(20249), 0x2000);
         for (modifier, heal) in [(20216, 635), (20216, 19750), (20249, 19750)] {
             assert_ne!(u64::from(mask(modifier)) & family_flags(heal), 0);

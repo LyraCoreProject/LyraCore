@@ -74,7 +74,8 @@
         {"column":"script_id","type":"u32"},
         {"column":"enters_combat","defaultValue":false,"type":"bool"},
         {"column":"bonus_coefficient","defaultValue":-1.0,"type":"f32"},
-        {"column":"equip_supported","defaultValue":false,"type":"bool"}
+        {"column":"equip_supported","defaultValue":false,"type":"bool"},
+        {"column":"modifier_mask_high","defaultValue":0,"type":"u32"}
       ]
     },
     "game_item_template": {

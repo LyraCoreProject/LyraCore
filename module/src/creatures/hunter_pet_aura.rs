@@ -75,6 +75,17 @@ pub(super) fn save(ctx: &ReducerContext, pet_id: u64, live: &crate::WorldEntity)
     }
 }
 
+// Saved blobs have no table defaults or version tag. Only accept a complete row.
+fn decode_saved_aura(bytes: &[u8]) -> Option<Aura> {
+    let mut rest = bytes;
+    if let Ok(aura) = bsatn::from_reader::<Aura>(&mut rest) {
+        return rest.is_empty().then_some(aura);
+    }
+    let mut rest = bytes;
+    let legacy = bsatn::from_reader::<crate::spell::tables::LegacyAura>(&mut rest).ok()?;
+    rest.is_empty().then(|| legacy.into())
+}
+
 /// vmangos `Pet::_LoadAuras`: gives the built pet `pet_guid` the Auras `pet_id` was saved with.
 pub(super) fn restore(ctx: &ReducerContext, pet_id: u64, pet_guid: u64) {
     let saved: Vec<HunterPetAura> = ctx
@@ -87,15 +98,12 @@ pub(super) fn restore(ctx: &ReducerContext, pet_id: u64, pet_guid: u64) {
     let now = crate::time::now(ctx).to_micros_since_unix_epoch();
     crate::native::aura::relay_scope(ctx, || {
         for row in saved {
-            let aura = match bsatn::from_slice::<Aura>(&row.aura) {
-                Ok(aura) => aura,
-                Err(error) => {
-                    spacetimedb::log::warn!(
-                        "Hunter pet {pet_id}: saved Aura {} no longer decodes and is dropped: {error}",
-                        row.id
-                    );
-                    continue;
-                }
+            let Some(aura) = decode_saved_aura(&row.aura) else {
+                spacetimedb::log::warn!(
+                    "Hunter pet {pet_id}: saved Aura {} no longer decodes and is dropped",
+                    row.id
+                );
+                continue;
             };
             let Some(spell) = ctx.db.game_spell().spell_id().find(aura.spell_id) else {
                 continue;
@@ -264,6 +272,7 @@ mod tests {
             proc_charges: 0,
             proc_icd_ms: 0,
             proc_ready_micros: 0,
+            modifier_mask_high: 0,
         }
     }
 
@@ -302,6 +311,7 @@ mod tests {
             proc_charges,
             proc_icd_ms,
             proc_ready_micros,
+            modifier_mask_high,
         } = aura(PRIEST, 60_000_000, 2_000_000, 3_000);
         let saved = bsatn::to_vec(&Aura {
             id,
@@ -335,14 +345,15 @@ mod tests {
             proc_charges,
             proc_icd_ms,
             proc_ready_micros,
+            modifier_mask_high,
         })
         .expect("an Aura encodes");
-        let back = bsatn::from_slice::<Aura>(&saved).expect("a saved Aura decodes");
+        let legacy = &saved[..saved.len() - std::mem::size_of::<u32>()];
+        let back = decode_saved_aura(legacy).expect("a pre-mask Aura gets the table default");
+        assert_eq!(bsatn::to_vec(&back).unwrap(), saved);
+        let back = decode_saved_aura(&saved).expect("a saved Aura decodes");
         assert_eq!(bsatn::to_vec(&back).expect("an Aura encodes"), saved);
-        assert!(
-            bsatn::from_slice::<Aura>(&saved[..saved.len() - std::mem::size_of::<i64>()]).is_err(),
-            "a row saved before a new END column must fail to decode, not decode as garbage"
-        );
+        assert!(decode_saved_aura(&legacy[..legacy.len() - 1]).is_none());
     }
 
     #[test]

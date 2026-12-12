@@ -1993,6 +1993,7 @@ mod tests {
             proc_charges: 0,
             proc_icd_ms: 0,
             proc_ready_micros: 0,
+            modifier_mask_high: 0,
         }
     }
 

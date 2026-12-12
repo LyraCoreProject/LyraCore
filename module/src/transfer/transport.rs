@@ -43,7 +43,7 @@ pub struct ManifestEntry {
     pub hot: bool,
 }
 
-// Item row-format suffixes make older Shards refuse fields they cannot preserve.
+// Row-format suffixes make older Shards refuse fields they cannot preserve.
 #[derive(SpacetimeType, Clone, Debug, PartialEq, Eq)]
 pub struct TableRows {
     pub table: String,

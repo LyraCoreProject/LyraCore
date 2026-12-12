@@ -48,7 +48,7 @@ Removed (0): none.
 ## Differences
 
 - The complete spell catalogue uses the selected vmangos spell_template rows in both profiles. The same derived rows supply the Base Snapshot. SpellCastTimes, SpellDuration, SpellRadius and SpellRange remain separate client tables.
-- The detailed field comparison is in dbc-diff.md. Existing effect translation and synthetic fishing markers remain. Source scripts and the high 32 bits of spell modifier masks remain unsupported.
+- The detailed field comparison is in dbc-diff.md. Existing effect translation and synthetic fishing markers remain. Some source scripts remain unsupported. The 34 wide modifier masks reported below now use both words of `EffectItemType` on import and during play.
 
 ## Consumed floors
 
@@ -58,7 +58,7 @@ Removed (0): none.
 
 ## Compatibility Manifest
 
-Production findings, with source keys omitted here. The import prints the full findings. The approved-value Source Profile gate is due in S6c.
+Historical production findings, with source keys omitted here. The import prints the full findings. The approved-value Source Profile gate is due in S6c.
 
 ```json
 {

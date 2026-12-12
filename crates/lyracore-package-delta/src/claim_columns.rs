@@ -123,6 +123,7 @@ const GAME_SPELL_EFFECT: &[Column] = &[
     Column { name: "enters_combat", ty: FieldType::Bool, has_default: true },
     Column { name: "bonus_coefficient", ty: FieldType::F32, has_default: true },
     Column { name: "equip_supported", ty: FieldType::Bool, has_default: true },
+    Column { name: "modifier_mask_high", ty: FieldType::U32, has_default: true },
 ];
 
 const GAME_ITEM_TEMPLATE: &[Column] = &[
