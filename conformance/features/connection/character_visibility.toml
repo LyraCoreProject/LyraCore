@@ -461,3 +461,9 @@ description = "A reserved rage or energy pool neither decays nor regenerates; on
 path = "module/src/combat/regeneration.rs"
 symbol = "regenerate_characters"
 evidence = "Source reading, not measured. At d9173eca, Player.cpp Player::RegenerateAll regenerates rage, energy and mana whatever the shown power type."
+
+[[known_gaps]]
+description = "The Module's spatial visibility check hides a stealthed Character from every other viewer. vmangos lets eligible non-hostile Group members see the Character and allows other viewers to detect Stealth by distance, skill and facing."
+path = "module/src/aoi.rs"
+symbol = "AoiViewer::sees_entity"
+evidence = "Source comparison with vmangos d9173eca Objects/Unit.cpp:6415–6455 IsVisibleForOrDetect and 6582–6617 CanDetectStealthOf. Creature aggro uses a separate check."

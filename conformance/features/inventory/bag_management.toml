@@ -401,3 +401,9 @@ description = "The Module keeps conjured items after logout. When a Character ha
 path = "module/src/items/rules.rs"
 symbol = "is_conjured"
 evidence = "vmangos d9173eca Player.cpp Player::_LoadInventory line 15534. World Source 46417908 item_template flag 0x2. LyraCore f6f0e48f0 checks this flag for auctions and mail."
+
+[[known_gaps]]
+description = "Crafted items omit the creator GUID. vmangos records the crafter on eligible nonstackable items."
+path = "module/src/items/exchange.rs"
+symbol = "new_stack"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp:1960 Spell::DoCreateItem and Objects/ItemPrototype.h:535 HasSignature. Build-5875 profession CREATE_ITEM spells reference 766 distinct signature-eligible products in patch 10 (World Source 46417908)."

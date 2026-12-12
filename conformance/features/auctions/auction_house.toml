@@ -75,3 +75,33 @@ description = "A Character can bid on an offline seller's Auction when both belo
 path = "module/src/auction.rs"
 symbol = "decide_bid"
 evidence = "vmangos d9173eca src/game/Handlers/AuctionHouseHandler.cpp:456-472 HandleAuctionPlaceBid."
+
+[[known_gaps]]
+description = "The Auction quality filter matches only the requested quality. vmangos also includes higher qualities."
+path = "module/src/native/auction.rs"
+symbol = "page_for"
+evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems line 764."
+
+[[known_gaps]]
+description = "Searching Auctions for the chest slot excludes robes. vmangos includes robes in chest searches."
+path = "module/src/native/auction.rs"
+symbol = "page_for"
+evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 760–762."
+
+[[known_gaps]]
+description = "An Auction search with only a maximum level filters out higher-level items. vmangos ignores the maximum when the minimum is zero."
+path = "module/src/native/auction.rs"
+symbol = "page_for"
+evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems line 767."
+
+[[known_gaps]]
+description = "The usable-only Auction filter checks level and proficiency. vmangos also checks CanUseItem and hides recipes the Character already knows."
+path = "module/src/native/auction.rs"
+symbol = "page_for"
+evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 770–775."
+
+[[known_gaps]]
+description = "Auction text search uses the base item name. vmangos searches the localized name including the random property suffix."
+path = "module/src/native/auction.rs"
+symbol = "page_for"
+evidence = "vmangos d9173eca src/game/AuctionHouse/AuctionHouseMgr.cpp AuctionHouseObject::BuildListAuctionItems lines 781–796."
