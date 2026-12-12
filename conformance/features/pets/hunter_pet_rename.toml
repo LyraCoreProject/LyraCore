@@ -24,6 +24,42 @@ path = "module/src/native/world.rs"
 symbol = "receive"
 evidence = "Scenario hunter_pet_rename step rename. vmangos d9173eca src/game/Handlers/PetHandler.cpp:302 WorldSession::HandlePetRename."
 
+[[known_gaps]]
+description = "A Hunter can give its pet a reserved or profane name that passes the length and script checks. vmangos refuses the name and leaves the rename available."
+path = "module/src/creatures/hunter_pet.rs"
+symbol = "rename_hunter_pet"
+evidence = "Source comparison at 867dc2487. is_valid_pet_name checks length and script only. vmangos d9173eca src/game/Objects/ObjectMgr.cpp:9624 ObjectMgr::CheckPetName and src/game/Handlers/PetHandler.cpp:318-329 also check the name lists. The scenario tries X1 only as an invalid name."
+
+[[known_gaps]]
+description = "After a rename the Young Wolf lacks the player-controlled and abandon flags. vmangos clears the rename flag and keeps both other flags."
+path = "module/src/creatures/hunter_pet.rs"
+symbol = "materialize"
+evidence = "hunter_pet_rename step rename, SMSG_UPDATE_OBJECT field_46 is 40 in the Golden Trace and 0 on modified branch cf110af06. At 867dc2487 publish_hunter_pet_protocol toggles only the rename bit. vmangos d9173eca src/game/Objects/Pet.cpp:1303,1475 and src/game/Handlers/PetHandler.cpp:302-345."
+
+[[known_gaps]]
+description = "Renaming a pet sends unchanged pet fields to its owner again. vmangos sends the changed flags and name timestamp."
+path = "module/src/native/pet.rs"
+symbol = "changed"
+evidence = "hunter_pet_rename step rename, SMSG_UPDATE_OBJECT. Modified branch c17f8c543 sent extra values including field_138. At 867dc2487 changed sends the full owner block. vmangos d9173eca src/game/Handlers/PetHandler.cpp:302-345 WorldSession::HandlePetRename."
+
+[[known_gaps]]
+description = "A rename in the same second as the previous name stamp advances the stamp by one second. vmangos uses the current second even when the stamp stays the same."
+path = "module/src/creatures/hunter_pet.rs"
+symbol = "next_name_timestamp"
+evidence = "Source comparison at 867dc2487. next_name_timestamp takes at least the previous stamp plus one. vmangos d9173eca src/game/Handlers/PetHandler.cpp:344 writes time(nullptr). The rename_stamp rule in hunter_pet_rename allows 2000 ms."
+
+[[known_gaps]]
+description = "A pet name query for an owned creature without a Hunter pet record returns its template name with the requested pet number. vmangos stays silent if the creature lacks CharmInfo or the number does not match."
+path = "module/src/native/query.rs"
+symbol = "pet_name"
+evidence = "Source comparison at 867dc2487, the template fallback in pet_name. vmangos d9173eca src/game/Handlers/PetHandler.cpp:188-200 WorldSession::SendPetNameQuery. hunter_pet_rename queries only the Hunter pet with its own number."
+
+[[known_gaps]]
+description = "The fresh Tier 1 projection omits the owner's summon link and pet fields sent after CREATE. The client view can fail the consistency check even when the rename packets match."
+path = "module/src/native/debug/projection.rs"
+symbol = "entity_projection"
+evidence = "Tier 1 only. Run https://github.com/LyraCoreProject/LyraCore/actions/runs/48756775722 on modified branch 8e9efe5be had zero hunter_pet_rename differences and 20 client_view_consistency violations, including owner fields 8 and 9 and pet field 140. At 867dc2487 entity_projection omits the PetReplay::send updates. The count is specific to that run."
+
 [[tests]]
 path = "module/tests/hunter_pet.rs"
 function = "a_hunter_renames_its_own_pet_once_and_the_name_outlives_logout"

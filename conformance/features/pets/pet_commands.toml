@@ -108,6 +108,36 @@ path = "crates/lyracore-protocol/src/codec/movement.rs"
 symbol = "build_spline_speed"
 evidence = "Scenario pet_commands step attack (broadcasts 0x02FE, 0x0300, 0x0301). vmangos d9173eca src/game/Handlers/PetHandler.cpp:35 WorldSession::HandlePetAction."
 
+[[known_gaps]]
+description = "Attack and Follow do not send the pet's run and swim speed changes. vmangos raises both speeds on Attack and restores the owner's speeds on Follow."
+path = "module/src/creatures/pet.rs"
+symbol = "apply_pet_command"
+evidence = "pet_commands Golden Trace, 0x02FE and 0x0300 carry 8.00002 and 5.39684 at attack, then 7 and 4.72222 at follow. Both packets were missing at both steps on modified branch 739a053a9 in https://github.com/LyraCoreProject/LyraCore/actions/runs/48772646658. At 867dc2487 neither order updates speed. vmangos d9173eca src/game/Objects/Unit.cpp:6959 Unit::UpdateSpeed."
+
+[[known_gaps]]
+description = "Ordering the wolf to attack the totem sets its victim without sending the initial chase. vmangos sends SMSG_MONSTER_MOVE at the attack order."
+path = "module/src/creatures/pet.rs"
+symbol = "take_victim"
+evidence = "pet_commands step attack. The Golden Trace has a 3224 ms chase, opcode 0x00DD. It was missing on modified branch 739a053a9 in https://github.com/LyraCoreProject/LyraCore/actions/runs/48772646658. At 867dc2487 take_victim sets the attack and target only. vmangos d9173eca src/game/Objects/Unit.cpp:8643 Unit::HandlePetCommand calls AttackStart."
+
+[[known_gaps]]
+description = "A refused attack order replaces the pet's previous order. For example, ordering a pet on Stay to attack its owner loses Stay. vmangos rejects the target before changing the order."
+path = "module/src/creatures/pet.rs"
+symbol = "apply_pet_command"
+evidence = "Source comparison at 867dc2487. CMD_ATTACK stores the order before may_attack and cycle::pet_victim cancels an invalid order to Follow. vmangos d9173eca src/game/Objects/Unit.cpp:8695-8737. The pet_commands step attack_owner checks feedback only."
+
+[[known_gaps]]
+description = "A Character's pet refuses an attack order against any player, including a valid hostile PvP target. vmangos permits the order against a player the owner can attack."
+path = "module/src/creatures/pet.rs"
+symbol = "is_valid_pet_target"
+evidence = "Source comparison at 867dc2487. The non-guardian branch requires !t.is_player(). vmangos d9173eca src/game/Objects/Unit.cpp:8702 Unit::HandlePetCommand and src/game/AI/PetAI.cpp:700 PetAI::CanAttack allow an explicit attack order. The scenario attacks a totem."
+
+[[known_gaps]]
+description = "An attack order replaces Stay with Attack. Asking for the pet bar while it attacks then shows Follow. vmangos keeps Stay as the command while the pet attacks."
+path = "module/src/native/pet.rs"
+symbol = "pet_spells"
+evidence = "Source comparison at 867dc2487. apply_pet_command stores CMD_ATTACK and pet_spells reports Follow for every command except Stay. vmangos d9173eca src/game/Objects/Unit.cpp:8643 Unit::HandlePetCommand keeps the attack flag separate from command state and src/game/Objects/Player.cpp:17354 sends that state."
+
 [[tests]]
 path = "module/tests/pet_spells.rs"
 function = "a_tamed_pet_shows_a_full_focus_pool_and_its_create_spells_on_a_new_bar"
