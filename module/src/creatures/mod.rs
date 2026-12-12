@@ -87,10 +87,7 @@ pub(crate) use pet_stats::{
     refold_pools as refold_pet_pools,
 };
 
-pub use pet_progression::PetHappinessState;
-pub(crate) use pet_progression::{
-    award_hunter_pet_kill_progression, pet_xp_to_next_level, update_pet_loyalty_from_care,
-};
+pub(crate) use pet_progression::{award_hunter_pet_kill_progression, pet_xp_to_next_level};
 
 pub(crate) use rest::keeps_positive_auras_on_evade;
 pub use spawn::{MOVEMENT_IDLE, MOVEMENT_RANDOM, MOVEMENT_WAYPOINT};

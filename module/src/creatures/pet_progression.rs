@@ -8,12 +8,7 @@ const MAX_LOYALTY_LEVEL: u8 = 6;
 const LOYALTY_LEVEL_UP: [u32; 6] = [5_500, 11_500, 17_000, 23_500, 31_000, 39_500];
 const LOYALTY_LEVEL_START: [u32; 6] = [2_000, 4_500, 7_000, 10_000, 13_500, 17_500];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PetHappinessState {
-    Happy,
-    Content,
-    Unhappy,
-}
+use super::pet_care::{happiness_state, HappinessState as PetHappinessState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PetProgress {
@@ -72,6 +67,11 @@ fn loyalty_after_delta(level: u8, progress: u32, delta: i32) -> (u8, u32) {
         return (level, progress - loss);
     }
 
+    if level == MAX_LOYALTY_LEVEL
+        && delta as u32 > LOYALTY_LEVEL_UP[(level - 1) as usize] - progress
+    {
+        return (level, progress);
+    }
     progress = progress.saturating_add(delta as u32);
     while level < MAX_LOYALTY_LEVEL && progress > LOYALTY_LEVEL_UP[(level - 1) as usize] {
         level += 1;
@@ -96,28 +96,16 @@ fn kill_loyalty_bonus(pet_level: u32, loyalty_level: u8) -> u32 {
     ((100 - pet_level) / 10) + u32::from(MAX_LOYALTY_LEVEL - loyalty_level.min(6))
 }
 
-pub(crate) fn update_pet_loyalty_from_care(
-    ctx: &ReducerContext,
-    pet_id: u64,
-    state: PetHappinessState,
-) -> bool {
-    let pets = ctx.db.game_hunter_pet();
-    let Some(mut pet) = pets.pet_id().find(pet_id) else {
-        return false;
-    };
-    let next = loyalty_after_delta(
+pub(super) fn update_pet_loyalty_from_care(pet: &mut HunterPet) {
+    (pet.loyalty_level, pet.loyalty_progress) = loyalty_after_delta(
         pet.loyalty_level,
         pet.loyalty_progress,
-        care_loyalty_delta(state),
+        care_loyalty_delta(happiness_state(pet.happiness)),
     );
-    if next == (pet.loyalty_level, pet.loyalty_progress) {
-        return false;
-    }
-    pet.loyalty_level = next.0;
-    pet.loyalty_progress = next.1;
-    pet.loyalty_updated_at = crate::time::now(ctx);
-    pets.pet_id().update(pet);
-    true
+}
+
+fn earns_kill_progress(level: u32, owner_level: u32, award: u32) -> bool {
+    award > 0 && level < owner_level.min(60)
 }
 
 fn scaled_max_health(base_level: u32, base_health: u32, level: u32) -> Option<u32> {
@@ -216,7 +204,7 @@ pub(crate) fn award_hunter_pet_kill_progression(
         } if pet.level <= non_grey_top_level => xp,
         crate::xp::PetKillXp::Party { .. } => 0,
     };
-    if award == 0 {
+    if !earns_kill_progress(pet.level, owner.level, award) {
         return;
     }
 
@@ -238,7 +226,6 @@ pub(crate) fn award_hunter_pet_kill_progression(
     pet.pet_xp = next.xp;
     pet.loyalty_level = loyalty.0;
     pet.loyalty_progress = loyalty.1;
-    pet.loyalty_updated_at = crate::time::now(ctx);
     if level_changed {
         refresh_live_level(ctx, &pet, next.level);
     }
@@ -302,10 +289,19 @@ mod tests {
     }
 
     #[test]
-    fn loyalty_exact_threshold_waits_and_both_bounds_saturate() {
+    fn loyalty_exact_threshold_waits_and_excess_best_friend_gains_are_discarded() {
         assert_eq!(loyalty_after_delta(1, 5_490, 10), (1, 5_500));
         assert_eq!(loyalty_after_delta(1, 0, -20), (1, 0));
-        assert_eq!(loyalty_after_delta(6, 39_490, 20), (6, 39_500));
+        assert_eq!(loyalty_after_delta(6, 39_490, 10), (6, 39_500));
+        assert_eq!(loyalty_after_delta(6, 39_490, 20), (6, 39_490));
+    }
+
+    #[test]
+    fn kill_loyalty_uses_the_level_before_the_award() {
+        assert!(earns_kill_progress(59, 60, 1));
+        assert!(!earns_kill_progress(59, 59, 1));
+        assert!(!earns_kill_progress(60, 61, 1));
+        assert!(!earns_kill_progress(10, 11, 0));
     }
 
     #[test]

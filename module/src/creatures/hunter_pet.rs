@@ -872,6 +872,7 @@ fn materialize(
 
     // Care pauses while the pet is away; vmangos saves no happiness loss for a dismissed pet.
     pet.care_updated_at = crate::time::now(ctx);
+    pet.loyalty_updated_at = pet.care_updated_at;
     pet.presence = PetPresence::Out.code();
     pet.saved_health = 0;
     let pet = ctx.db.game_hunter_pet().pet_id().update(pet);
