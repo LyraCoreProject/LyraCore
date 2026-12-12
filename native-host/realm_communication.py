@@ -114,7 +114,7 @@ def check(host):
     send(peer, 6, 'return whisper', target='Eastern')
     assert received(peer, 0x96) == [line(7, guid, 'return whisper')]
     assert received(client, 0x96) == [line(6, peer_guid, 'return whisper')]
-    send(client, 6, 'missing Character', target='Missing')
+    send(client, 6, 'missing Character', target='mIsSiNg')
     assert received(client, 0x2a9) == [(0x2a9, b'Missing\0')]
     send(client, 6, 'Universal whisper', language=1, target='Western')
     assert received(client, 0x96) == [line(7, peer_guid, 'Universal whisper')]

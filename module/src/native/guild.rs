@@ -11,7 +11,7 @@ use lyracore_shared::{
 };
 use spacetimedb::{ConnectionId, ReducerContext};
 
-use super::{NativeWorldConnection, Rollback, Unhandled};
+use super::{character::player_name, NativeWorldConnection, Rollback, Unhandled};
 use crate::{
     chat::game_character_contact,
     game_world_entity,
@@ -482,28 +482,6 @@ fn refused(
         _ => return None,
     };
     Some(command(cmd, name, result))
-}
-
-fn player_name(name: &str) -> Option<String> {
-    if name.is_empty() || name.chars().count() > 15 {
-        return None;
-    }
-    let mut normalized = String::with_capacity(name.len());
-    for (index, letter) in name.chars().enumerate() {
-        // Player names use a limited Latin and Cyrillic case table.
-        let cased = matches!(letter, 'A'..='Z' | 'a'..='z' | 'À'..='Ö' | 'Ø'..='ö' | 'ø'..='þ'
-            | 'Ā'..='į' | 'А'..='я' | 'Ё' | 'ё' | 'ẞ');
-        if !cased {
-            normalized.push(letter);
-        } else if index != 0 {
-            normalized.extend(letter.to_lowercase());
-        } else if letter == 'ß' {
-            normalized.push('ẞ');
-        } else {
-            normalized.extend(letter.to_uppercase());
-        }
-    }
-    Some(normalized)
 }
 
 fn named_member(ctx: &ReducerContext, actor: u64, name: &str) -> u64 {

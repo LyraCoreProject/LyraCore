@@ -6,34 +6,42 @@ use spacetimedb::ReducerContext;
 use super::Rollback;
 use crate::character::{Appearance, CreateCharacterRefusal};
 
+// ObjectMgr.cpp normalizePlayerName, before lookup or reporting a missing player.
+pub(super) fn player_name(name: &str) -> Option<String> {
+    if name.is_empty() || name.chars().count() > 15 {
+        return None;
+    }
+    let mut normalized = String::with_capacity(name.len());
+    for (index, letter) in name.chars().enumerate() {
+        if !Script::Latin.holds(letter) && !Script::Cyrillic.holds(letter) {
+            normalized.push(letter);
+        } else if index != 0 {
+            normalized.extend(letter.to_lowercase());
+        } else if letter == 'ß' {
+            normalized.push('ẞ');
+        } else {
+            normalized.extend(letter.to_uppercase());
+        }
+    }
+    Some(normalized)
+}
+
 // vmangos normalizes the game alphabet before comparing consecutive letters.
 fn creation_name(raw: &str) -> Result<String, codec::CharCreateOutcome> {
-    // normalizePlayerName has a separate internal limit before CheckPlayerName.
-    match raw.chars().count() {
-        0 | 16.. => return Err(codec::CharCreateOutcome::NoName),
+    let name = player_name(raw).ok_or(codec::CharCreateOutcome::NoName)?;
+    match name.chars().count() {
         1 => return Err(codec::CharCreateOutcome::TooShort),
-        13..=15 => return Err(codec::CharCreateOutcome::TooLong),
+        13.. => return Err(codec::CharCreateOutcome::TooLong),
         _ => {}
     }
-    let mut name = String::with_capacity(raw.len());
     let mut previous = None;
     let mut run = 0;
-    for (index, c) in raw.chars().enumerate() {
-        let letter = if !Script::Latin.holds(c) && !Script::Cyrillic.holds(c) {
-            c
-        } else if index != 0 {
-            c.to_lowercase().next().unwrap_or(c)
-        } else if c == 'ß' {
-            'ẞ'
-        } else {
-            c.to_uppercase().next().unwrap_or(c)
-        };
+    for letter in name.chars() {
         run = if previous == Some(letter) { run + 1 } else { 1 };
         if run == 3 {
             return Err(codec::CharCreateOutcome::ThreeConsecutive);
         }
         previous = Some(letter);
-        name.push(letter);
     }
     if !Script::ALL
         .iter()

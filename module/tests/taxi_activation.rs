@@ -1850,3 +1850,32 @@ fn taking_off_cancels_a_trade_and_neither_side_opens_one_during_the_flight() {
     assert_eq!(events(&trader, event_kind::TARGET_TO_FAR), 1);
     assert_eq!(sessions(), 0);
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_rider_can_say_yell_and_emote_in_a_learned_language() {
+    let (shard, mut wire, master) = stage("taxi-speech", 1000);
+    assert_eq!(replies(&activate(&mut wire, &master)), [status(0)]);
+    for kind in [0_u32, 5, 8] {
+        for language in [0_u32, 7] {
+            let mut body = kind.to_le_bytes().to_vec();
+            body.extend(language.to_le_bytes());
+            body.extend(b"hello\0");
+            let result = wire
+                .call("native_world_receive", json!([0x95, body]))
+                .unwrap();
+            let lines: Vec<_> = result
+                .packets()
+                .iter()
+                .filter(|p| matches!(p.opcode, Some(0x96 | 0x1cb)))
+                .map(|p| (p.opcode, p.body[0]))
+                .collect();
+            if language == 0 {
+                assert!(lines.is_empty(), "{lines:?}");
+            } else {
+                assert_eq!(lines, [(Some(0x96), kind as u8)]);
+            }
+        }
+    }
+    assert_eq!(flights(&shard), 1);
+}

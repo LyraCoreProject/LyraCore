@@ -78,16 +78,26 @@ pub(super) fn receive(
     let id = connection.connection_id;
     match &message {
         ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) => {
+            use CMSG_MESSAGECHAT_ChatType as Chat;
+            // HandleChatMessageOpcode allows client-supplied Universal only for away status.
+            if chat.language.as_int() == language::UNIVERSAL
+                && !matches!(chat.chat_type, Chat::Afk | Chat::Dnd)
+            {
+                return Ok(());
+            }
             let Some((actor, speaker)) = admit(ctx, connection, guid, &message)? else {
                 return Ok(());
             };
             if let Some(route) =
                 command_route(&chat.chat_type, chat.language.as_int(), &chat.message)
             {
-                // Commands are local even when the Realm Shard owns the chat audience.
-                if chat.language.as_int() == language::UNIVERSAL {
+                // Riders can speak without gaining access to commands during flight.
+                if matches!(chat.chat_type, Chat::Say | Chat::Yell | Chat::Emote)
+                    && crate::taxi::is_in_flight(ctx, guid)
+                {
                     return Ok(());
                 }
+                // Commands are local even when the Realm Shard owns the chat audience.
                 if let Err(refusal) = lyracore_shared::chat::speakable_language(
                     chat_kind::SAY,
                     speaker.race,
@@ -274,18 +284,6 @@ fn admit(
         super::send(ctx, id, notice, false)?;
         return Ok(None);
     }
-    let needs_ground_actor = match message {
-        ClientOpcodeMessage::CMSG_MESSAGECHAT(chat) => matches!(
-            chat.chat_type,
-            CMSG_MESSAGECHAT_ChatType::Say
-                | CMSG_MESSAGECHAT_ChatType::Yell
-                | CMSG_MESSAGECHAT_ChatType::Emote
-        ),
-        _ => false,
-    };
-    if needs_ground_actor && crate::taxi::reject_action_while_in_flight(ctx, guid).is_err() {
-        return Ok(None);
-    }
     let speaker = SpeakerFacts {
         race: actor.race(),
         chat_tag: chat_tag_for(actor.player_flags),
@@ -351,6 +349,21 @@ pub(super) fn ignores(ctx: &ReducerContext, listener: u64, speaker: u64) -> bool
         .any(|contact| contact.is_ignore && contact.target_guid == speaker)
 }
 
+fn player_not_found(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    name: String,
+) -> Result<(), Rollback> {
+    Ok(super::send(
+        ctx,
+        connection,
+        ServerOpcodeMessage::SMSG_CHAT_PLAYER_NOT_FOUND(Box::new(SMSG_CHAT_PLAYER_NOT_FOUND {
+            name,
+        })),
+        false,
+    )?)
+}
+
 fn whisper(
     ctx: &ReducerContext,
     connection: ConnectionId,
@@ -371,6 +384,9 @@ fn whisper(
             refusal,
         );
     }
+    let Some(target_name) = super::character::player_name(&target_name) else {
+        return player_not_found(ctx, connection, target_name);
+    };
     if super::realm_communication::whisper(
         ctx,
         connection,
@@ -386,14 +402,7 @@ fn whisper(
     let target = crate::helpers::character_by_name(ctx, &target_name)
         .filter(|target| super::has_world_session(ctx, target.guid));
     let Some(target) = target else {
-        return Ok(super::send(
-            ctx,
-            connection,
-            ServerOpcodeMessage::SMSG_CHAT_PLAYER_NOT_FOUND(Box::new(SMSG_CHAT_PLAYER_NOT_FOUND {
-                name: target_name,
-            })),
-            false,
-        )?);
+        return player_not_found(ctx, connection, target_name);
     };
     let away = ctx
         .db
