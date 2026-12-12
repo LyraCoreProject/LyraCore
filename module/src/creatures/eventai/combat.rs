@@ -381,6 +381,59 @@ pub(super) fn posture_matches<W: EventAiWorld>(
     }
 }
 
+/// Map::ScriptCommand_AssistUnit and AddThreat. Only missing participants abort a step.
+pub(super) fn script_combat<W: EventAiWorld>(
+    world: &mut W,
+    source: u64,
+    selected: Option<u64>,
+    assist: bool,
+) -> ActionResult {
+    let Some(actor) = world.eventai_unit(source).filter(|unit| !unit.is_player) else {
+        return ActionResult::Refused;
+    };
+    if !assist && (actor.dead || !world.eventai_is_engaged(source)) {
+        return ActionResult::Applied;
+    }
+    let Some(unit) = selected.and_then(|guid| world.eventai_unit(guid)) else {
+        return ActionResult::Refused;
+    };
+    let enemy = if assist {
+        // Unit::GetAttackerForHelper prefers the assisted unit's own victim.
+        let Some(enemy) = world
+            .eventai_victim(unit.guid)
+            .or_else(|| world.eventai_first_attacker(unit.guid))
+            .and_then(|guid| world.eventai_unit(guid))
+        else {
+            return ActionResult::Applied;
+        };
+        enemy
+    } else {
+        unit
+    };
+    if actor.dead
+        || enemy.dead
+        || source == enemy.guid
+        || actor.map_id != enemy.map_id
+        || actor.instance_id != enemy.instance_id
+        || !world.eventai_valid_attack(&actor, &enemy, assist.then_some(40.0))
+    {
+        return ActionResult::Applied;
+    }
+    if assist {
+        // Creature::EnterCombatWithTarget never replaces an existing victim.
+        let join = match world.eventai_victim(source) {
+            Some(current) => current != enemy.guid,
+            None => world.eventai_start_attack(source, enemy.guid),
+        };
+        if join {
+            world.eventai_engage_without_threat(source, enemy.guid);
+        }
+    } else {
+        world.eventai_add_zero_threat(source, enemy.guid);
+    }
+    ActionResult::Applied
+}
+
 pub(super) fn execute<W: EventAiWorld>(
     world: &mut W,
     context: &EventContext,
@@ -388,6 +441,15 @@ pub(super) fn execute<W: EventAiWorld>(
     choice: u64,
 ) -> ActionResult {
     match instruction {
+        CreatureInstruction::AssistUnit(target) | CreatureInstruction::AddThreat(target) => {
+            let selected = unit_target(world, context, *target, None, choice);
+            script_combat(
+                world,
+                context.creature_guid,
+                selected,
+                matches!(instruction, CreatureInstruction::AssistUnit(_)),
+            )
+        }
         CreatureInstruction::AttackStart(target) => {
             let Some(selected) = unit_target(world, context, *target, None, choice) else {
                 return ActionResult::Refused;
@@ -488,6 +550,7 @@ pub(super) fn target<W: EventAiWorld>(
         return Some(SpellCastTarget::CasterArea);
     }
     let target_guid = match target_policy {
+        InstructionTarget::MapEventTarget(event) => world.eventai_map_target(&creature, event),
         InstructionTarget::CurrentOpponent => context.current_target_guid,
         InstructionTarget::SelfActor => Some(context.creature_guid),
         InstructionTarget::Invoker => context.invoker_guid,
@@ -1172,7 +1235,7 @@ fn distance_yd(first: &EventAiUnit, second: &EventAiUnit) -> f32 {
     distance_sq(first, second).sqrt()
 }
 
-fn distance_sq(first: &EventAiUnit, second: &EventAiUnit) -> f32 {
+pub(super) fn distance_sq(first: &EventAiUnit, second: &EventAiUnit) -> f32 {
     let (dx, dy, dz) = (second.x - first.x, second.y - first.y, second.z - first.z);
     dx * dx + dy * dy + dz * dz
 }

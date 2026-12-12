@@ -132,6 +132,15 @@ pub(crate) trait EventAiWorld {
         summoner: &EventAiUnit,
     );
     fn eventai_engage_summon(&mut self, summon_guid: u64, target_guid: u64);
+    fn eventai_map_target(&self, actor: &EventAiUnit, event: u32) -> Option<u64>;
+    fn eventai_first_attacker(&self, guid: u64) -> Option<u64>;
+    fn eventai_valid_attack(
+        &self,
+        actor: &EventAiUnit,
+        target: &EventAiUnit,
+        range: Option<f32>,
+    ) -> bool;
+    fn eventai_add_zero_threat(&mut self, creature: u64, target: u64);
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool;
     fn eventai_combat_stop(&mut self, guid: u64);
     fn eventai_interrupt_casts(&mut self, guid: u64, spell_id: u32);
@@ -608,7 +617,9 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
         | CreatureInstruction::RandomPhaseRange(_) => {
             execute_phase(world, context, instruction, linked_choice)
         }
-        CreatureInstruction::AttackStart(_)
+        CreatureInstruction::AssistUnit(_)
+        | CreatureInstruction::AddThreat(_)
+        | CreatureInstruction::AttackStart(_)
         | CreatureInstruction::PlaySound(_)
         | CreatureInstruction::Emote(_)
         | CreatureInstruction::TargetedEmote(_)
@@ -1075,7 +1086,9 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         CreatureInstruction::Cast(cast) | CreatureInstruction::ForcedCast(cast) => {
             random_target(cast.target)
         }
-        CreatureInstruction::AttackStart(target) => random_target(*target),
+        CreatureInstruction::AssistUnit(target)
+        | CreatureInstruction::AddThreat(target)
+        | CreatureInstruction::AttackStart(target) => random_target(*target),
         CreatureInstruction::Emote(emote) | CreatureInstruction::TargetedEmote(emote) => {
             random_target(emote.target)
         }
@@ -1903,6 +1916,46 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_engage_summon(&mut self, summon_guid: u64, target_guid: u64) {
         super::mobility::engage_summon(self.ctx, summon_guid, target_guid)
+    }
+
+    fn eventai_map_target(&self, actor: &EventAiUnit, event: u32) -> Option<u64> {
+        crate::map_event::main_target(self.ctx, actor.map_id, actor.instance_id, event)
+    }
+
+    fn eventai_first_attacker(&self, guid: u64) -> Option<u64> {
+        self.ctx
+            .db
+            .game_melee_attack()
+            .by_target()
+            .filter(&guid)
+            .map(|row| row.attacker_guid)
+            .min()
+    }
+
+    fn eventai_valid_attack(
+        &self,
+        actor: &EventAiUnit,
+        target: &EventAiUnit,
+        range: Option<f32>,
+    ) -> bool {
+        let units = self.ctx.db.game_world_entity();
+        let (Some(source), Some(enemy)) = (
+            units.guid().find(actor.guid),
+            units.guid().find(target.guid),
+        ) else {
+            return false;
+        };
+        crate::combat::valid_attack_target(self.ctx, &source, &enemy)
+            && range.is_none_or(|yards| {
+                let limit = yards
+                    + crate::combat::reach::bounding_radius(self.ctx, &source)
+                    + crate::combat::reach::bounding_radius(self.ctx, &enemy);
+                super::combat::distance_sq(actor, target) < limit * limit
+            })
+    }
+
+    fn eventai_add_zero_threat(&mut self, creature: u64, target: u64) {
+        crate::threat::add_threat(self.ctx, creature, target, 0);
     }
 
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool {

@@ -378,6 +378,7 @@ pub enum InstructionTarget {
     EligibleCasterArea,
     FarthestHostile,
     ProvidedTarget,
+    MapEventTarget(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -838,6 +839,8 @@ pub enum CreatureInstruction {
     SetCommandState(crate::creatures::pet::ScriptPetCommand),
     MapEvent(MapEventInstruction),
     CombatStop(InstructionTarget),
+    AssistUnit(InstructionTarget),
+    AddThreat(InstructionTarget),
     SetVariable(crate::saved_variable::SavedVariable),
     /// Zero names the actor. A nonzero GUID names the authored spawn in its instance.
     RespawnCreature(RespawnInstruction),

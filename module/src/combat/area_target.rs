@@ -30,13 +30,21 @@ pub(crate) fn area_may_harm(
     caster: &WorldEntity,
     target: &WorldEntity,
 ) -> bool {
+    valid_attack_target(ctx, caster, target) && !immune_to_area(ctx, target)
+}
+
+/// vmangos IsValidAttackTarget without the area spell immunity check.
+pub(crate) fn valid_attack_target(
+    ctx: &ReducerContext,
+    caster: &WorldEntity,
+    target: &WorldEntity,
+) -> bool {
     let by = crate::pvp::affecting_character(ctx, caster);
     let of = crate::pvp::affecting_character(ctx, target);
     if !targetable_by(
         (caster.unit_flags, by.is_some()),
         (target.unit_flags, of.is_some()),
-    ) || immune_to_area(ctx, target)
-        || (target.is_player() && target.godmode)
+    ) || (target.is_player() && target.godmode)
     {
         return false;
     }

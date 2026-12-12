@@ -2502,6 +2502,49 @@ impl EventAiWorld for Scenario {
         EngageSink::engage(self, summon_guid, target_guid, Pull::Assisted);
     }
 
+    fn eventai_map_target(&self, actor: &EventAiUnit, event: u32) -> Option<u64> {
+        self.eventai_map_events
+            .iter()
+            .rev()
+            .find_map(|&(source, target, command)| {
+                (command.command == 61
+                    && command.event_id == event
+                    && self.eventai_unit(source).is_some_and(|u| {
+                        u.map_id == actor.map_id && u.instance_id == actor.instance_id
+                    }))
+                .then_some(target)
+            })
+    }
+
+    fn eventai_first_attacker(&self, guid: u64) -> Option<u64> {
+        self.fights
+            .borrow()
+            .iter()
+            .filter(|fight| fight.victim == guid)
+            .map(|fight| fight.attacker)
+            .min()
+    }
+
+    fn eventai_valid_attack(
+        &self,
+        actor: &EventAiUnit,
+        target: &EventAiUnit,
+        range: Option<f32>,
+    ) -> bool {
+        self.eventai_factions_hostile(actor.faction_template, target.faction_template)
+            && range.is_none_or(|yards| {
+                let (x, y, z) = (actor.x - target.x, actor.y - target.y, actor.z - target.z);
+                x * x + y * y + z * z < yards * yards
+            })
+    }
+
+    fn eventai_add_zero_threat(&mut self, creature: u64, target: u64) {
+        self.threat
+            .borrow_mut()
+            .entry((creature, target))
+            .or_insert(0);
+    }
+
     fn eventai_start_attack(&mut self, creature_guid: u64, target_guid: u64) -> bool {
         self.eventai_returning_home
             .borrow_mut()

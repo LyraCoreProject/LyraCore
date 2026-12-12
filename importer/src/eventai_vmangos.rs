@@ -952,6 +952,20 @@ impl Source {
         if c.flags & 3 != 0 {
             return Err(format!("command:{}:source-target-swap", c.kind));
         }
+        if matches!(c.kind, 72 | 75) {
+            let operation = if c.kind == 72 {
+                "assist-unit"
+            } else {
+                "add-threat"
+            };
+            if let (23, [event, 0], 0) = (c.target, c.target_params, c.flags & 4) {
+                if event == 0 {
+                    return Err(unsupported());
+                }
+                return Ok(format!("{operation}:map-event:{event}"));
+            }
+            return Ok(format!("{operation}:{}", c.target()?));
+        }
         if c.kind == 35 && c.flags & 4 == 0 {
             return match (c.longs, c.target, c.target_params) {
                 ([0, 0, 0, 0], 0, [0, 0]) => Ok("turn-to-target".into()),
@@ -1618,6 +1632,21 @@ mod tests {
             death.compile().unwrap(),
             ("group-member-died:3927:1".into(), "once".into())
         );
+    }
+
+    #[test]
+    fn escort_assistance_keeps_the_scripted_event_target() {
+        let source = source();
+        let compile = |command: &Command| {
+            source.compile_command(command, &mut Compiled::default(), &HashSet::new())
+        };
+        let mut assist = step(72, [0; 4]);
+        assist.target = 23;
+        assist.target_params = [5944, 0];
+        assert_eq!(compile(&assist).unwrap(), "assist-unit:map-event:5944");
+        assist.target_params = [0, 0];
+        assert!(compile(&assist).is_err());
+        assert_eq!(compile(&step(75, [0; 4])).unwrap(), "add-threat:provided");
     }
 
     #[test]

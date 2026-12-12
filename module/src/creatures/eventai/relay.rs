@@ -35,6 +35,7 @@ pub enum RelaySubject {
     OptionalSelected,
     NearestPlayer(u32),
     SourceOwner,
+    MapEventTarget(u32),
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -445,6 +446,8 @@ pub enum RelayInstruction {
     StartWaypoints(super::model::StartWaypoints),
     RespawnCreature(bool),
     SetVariable(crate::saved_variable::SavedVariable),
+    AssistUnit,
+    AddThreat,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Debug, PartialEq)]
@@ -1163,6 +1166,13 @@ fn parse_subject(encoded: &str) -> Result<RelaySubject, String> {
     let fields = encoded.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
         ["source"] => Ok(RelaySubject::Source),
+        ["map-event-target", id] => {
+            let event = parse_u32(id)?;
+            if event == 0 {
+                return Err("map event target needs a nonzero event".into());
+            }
+            Ok(RelaySubject::MapEventTarget(event))
+        }
         ["source-owner"] => Ok(RelaySubject::SourceOwner),
         ["selected"] => Ok(RelaySubject::Selected),
         ["optional-selected"] => Ok(RelaySubject::OptionalSelected),
@@ -1326,6 +1336,8 @@ fn parse_instruction(encoded: &str) -> Result<RelayInstruction, String> {
             Ok(RelayInstruction::RespawnCreature(parse_bool(even_alive)?))
         }
         ["combat-stop"] => Ok(RelayInstruction::CombatStop),
+        ["assist-unit"] => Ok(RelayInstruction::AssistUnit),
+        ["add-threat"] => Ok(RelayInstruction::AddThreat),
         ["attack-start"] => Ok(RelayInstruction::AttackStart),
         ["set-stand-state", state] => Ok(RelayInstruction::SetStandState(RelayStandState {
             stand_state: parse_u8(state)?,
@@ -2221,6 +2233,18 @@ fn apply_leaf_for_pair(
                 RelayForcedMovement::Walk
             },
         ),
+        RelayInstruction::AssistUnit | RelayInstruction::AddThreat => {
+            let result = super::combat::script_combat(
+                &mut super::engine::DatabaseWorld::new(ctx),
+                guid,
+                Some(target_guid),
+                matches!(instruction, RelayInstruction::AssistUnit),
+            );
+            if result == super::ActionResult::Refused {
+                return Err("relay combat command needs a creature and a unit".into());
+            }
+            Ok(())
+        }
         RelayInstruction::AttackStart => crate::combat::apply_start_attack(ctx, guid, target_guid),
         RelayInstruction::SetStandState(stand) => {
             crate::creatures::presentation::apply_relay_stand_state(ctx, guid, stand.stand_state)
@@ -2672,6 +2696,11 @@ fn resolve_subject(
                     0
                 },
             ])
+        }
+        RelaySubject::MapEventTarget(event) => {
+            crate::map_event::main_target(ctx, run.map_id, run.instance_id, event)
+                .map(|guid| vec![guid])
+                .ok_or_else(|| format!("relay map event {event} has no target"))
         }
         RelaySubject::SourceOwner => {
             let source = live_unit_in_run(ctx, run, run.source_guid)?;
@@ -3841,6 +3870,19 @@ mod tests {
         assert_eq!(destination.1, 0.0);
         assert_eq!(destination.2, 2.0);
         assert_ne!(random_state, 12);
+    }
+
+    #[test]
+    fn combat_steps_keep_the_assisted_unit_and_reversed_threat_source() {
+        let assist = parse_step("0,0,1,source>map-event-target:5944,assist-unit").unwrap();
+        assert_eq!(
+            assist.participants.target,
+            RelaySubject::MapEventTarget(5944)
+        );
+        assert_eq!(assist.instruction, RelayInstruction::AssistUnit);
+        let threat = parse_step("7000,0,2,nearby-creature:16013:30>source,add-threat").unwrap();
+        assert_eq!(threat.participants.target, RelaySubject::Source);
+        assert_eq!(threat.instruction, RelayInstruction::AddThreat);
     }
 
     #[test]

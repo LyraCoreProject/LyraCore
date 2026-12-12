@@ -48,6 +48,7 @@ pub(crate) use tables::PURSUIT_WINDOW_MS;
 
 pub(crate) use area_target::{
     area_may_harm, area_may_help, flags_allow_harm, immune_to_area, is_totem, targetable_by,
+    valid_attack_target,
 };
 pub use engage::AttackStart;
 pub(crate) use engage::{

@@ -829,6 +829,90 @@ fn failed_command_aborts_its_list_and_retry_leaves_the_other_list_effects() {
 }
 
 #[test]
+fn assisting_prefers_the_units_victim_then_its_attacker_within_forty_yards() {
+    let ai = definition(
+        EventAiSubject::Entry(ENTRY),
+        72,
+        InstructionSelection::All,
+        vec![CreatureInstruction::AssistUnit(
+            InstructionTarget::MapEventTarget(5944),
+        )],
+    );
+    let other = CREATURE + 10;
+    for (distance, attacking, busy, expected) in [
+        (3.0, true, false, Some(TARGET)),
+        (41.0, true, false, None),
+        (3.0, false, false, Some(TARGET)),
+        (3.0, true, true, Some(other)),
+    ] {
+        let mut scenario = Scenario::new(1_000_000)
+            .creature(CREATURE, point(0.0))
+            .entry(CREATURE, ENTRY)
+            .creature(ALLY, point(1.0))
+            .player(TARGET, point(distance))
+            .player(other, point(2.0))
+            .at_war(BEASTS, ALLIANCE)
+            .eventai_native_definition(ai.clone());
+        scenario = if attacking {
+            scenario.attacking(ALLY, TARGET).attacking(other, ALLY)
+        } else {
+            scenario.attacking(TARGET, ALLY)
+        };
+        if busy {
+            scenario = scenario.attacking(CREATURE, other);
+        }
+        scenario.eventai_map_event(
+            CREATURE,
+            ALLY,
+            MapEventCommand {
+                command: 61,
+                event_id: 5944,
+                datalong2: 60,
+                datalong3: 0,
+                datalong4: 0,
+                success_condition: 0,
+                success_script: 0,
+                failure_condition: 0,
+                failure_script: 0,
+            },
+        );
+        dispatch(&mut scenario, CREATURE);
+        assert_eq!(scenario.eventai_victim(CREATURE), expected);
+        assert_eq!(scenario.threat_value(CREATURE, TARGET), expected.map(|_| 0));
+    }
+}
+
+#[test]
+fn add_threat_only_lists_an_enemy_in_combat_and_preserves_existing_threat() {
+    let ai = definition(
+        EventAiSubject::Entry(ENTRY),
+        75,
+        InstructionSelection::All,
+        vec![CreatureInstruction::AddThreat(
+            InstructionTarget::ProvidedTarget,
+        )],
+    );
+    for (engaged, initial, expected) in [
+        (false, None, None),
+        (true, None, Some(0)),
+        (true, Some(17), Some(17)),
+    ] {
+        let mut scenario = world()
+            .player(ALLY, point(4.0))
+            .eventai_native_definition(ai.clone());
+        if engaged {
+            scenario = scenario.attacking(CREATURE, ALLY);
+        }
+        if let Some(amount) = initial {
+            scenario = scenario.threat(CREATURE, TARGET, amount);
+        }
+        dispatch(&mut scenario, CREATURE);
+        assert_eq!(scenario.eventai_victim(CREATURE), engaged.then_some(ALLY));
+        assert_eq!(scenario.threat_value(CREATURE, TARGET), expected);
+    }
+}
+
+#[test]
 fn a_scripted_attack_start_ends_the_return_home() {
     let definition = definition(
         EventAiSubject::Entry(ENTRY),
