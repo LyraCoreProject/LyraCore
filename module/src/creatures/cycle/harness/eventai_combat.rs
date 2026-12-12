@@ -2249,3 +2249,58 @@ fn a_failed_command_condition_skips_only_its_step_unless_marked_to_abort() {
         assert_eq!(command_list_emotes(rule, held), expected);
     }
 }
+
+#[test]
+fn a_charge_condition_checks_the_selected_enemy_instead_of_the_current_victim() {
+    for eligible in [TARGET, SECOND_TARGET] {
+        let mut rule = condition_rule(
+            1597601,
+            EventCondition::CreatureHealth(CreatureHealthCondition {
+                min_pct: 0,
+                max_pct: 100,
+                allow_out_of_combat: false,
+            }),
+        );
+        rule.selection = InstructionSelection::GuardedLists(GuardedLists {
+            lists: CommandLists {
+                ends: vec![1],
+                abort_on_failure: vec![],
+                random: false,
+            },
+            conditions: vec![500],
+        });
+        rule.instructions
+            .push(CreatureInstruction::Cast(CastInstruction {
+                spell_id: 28431,
+                target: InstructionTarget::FarthestHostile,
+                interrupt_previous: false,
+                start_mode: SpellStartMode::Direct,
+                caster_role: SpellCasterRole::Actor,
+                target_role: SpellTargetRole::Selected,
+                aura_absent: false,
+                character_only: false,
+                target_must_be_casting: false,
+                main_spell: false,
+                distance_after_start: false,
+            }));
+        let subject = EventAiSubject::Entry(ENTRY);
+        let definition = EventAiDefinition {
+            subject,
+            revision: normalized_revision(subject, std::slice::from_ref(&rule)),
+            rules: vec![rule],
+        };
+        let mut scenario = world()
+            .player(SECOND_TARGET, point(15.0))
+            .threat(CREATURE, TARGET, 100)
+            .threat(CREATURE, SECOND_TARGET, 10)
+            .spell_range(28431, 30)
+            .eventai_condition_held(500, Some(eligible))
+            .eventai_native_definition(definition);
+        fire(&mut scenario);
+        if eligible == SECOND_TARGET {
+            assert_eq!(scenario.casts(), vec![(CREATURE, 28431, SECOND_TARGET)]);
+        } else {
+            assert!(scenario.casts().is_empty());
+        }
+    }
+}

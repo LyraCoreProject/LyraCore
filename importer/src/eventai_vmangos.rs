@@ -729,10 +729,9 @@ impl Source {
                         .and_then(Option::as_deref)
                         != Some("always")
                 {
-                    // ScriptCommandStartDirect resolves script targets before evaluating
-                    // conditions. Only the unchanged actor and invoker pair is available here.
-                    if command.target != 0
-                        || command.flags & !8 != 0
+                    // Casts test their resolved unit. Other actions still use the provided pair.
+                    let selects_unit = command.kind == 15 && command.flags & !(4 | 8) == 0;
+                    if (!selects_unit && (command.target != 0 || command.flags & !8 != 0))
                         || !self.evaluable.contains(&command.condition)
                     {
                         return Err(format!("command-condition:{}", command.condition));
@@ -1073,7 +1072,17 @@ impl Source {
                 _ => Err(unsupported()),
             };
         }
-        let target = c.target()?;
+        // SELECT_FLAG_IN_LOS is already part of direct spell candidate selection.
+        let target = if c.kind == 15
+            && c.target == 7
+            && c.target_params == [1, 0]
+            && c.flags & 7 == 0
+            && b & 2 == 0
+        {
+            "farthest-hostile"
+        } else {
+            c.target()?
+        };
         let actor = c.target == 0 && c.flags & 3 == 0;
         let no_extra = d == 0 && e == 0;
         match c.kind {
@@ -1932,6 +1941,33 @@ mod tests {
         let mut swapped = step(32, [3982, 0, 0, 0]);
         swapped.flags = 2;
         assert!(compile(&source, swapped).is_err());
+    }
+
+    #[test]
+    fn direct_cast_guards_keep_their_selected_unit_and_abort_bit() {
+        let mut source = source();
+        source.evaluable.extend([500, 12398]);
+        let mut charge = step(15, [42, 0, 0, 0]);
+        charge.target = 7;
+        charge.target_params = [1, 0];
+        charge.condition = 500;
+        let mut strike = step(15, [42, 6, 0, 0]);
+        strike.flags = 8;
+        strike.condition = 12398;
+        source.scripts.insert(10, vec![charge, strike]);
+        let templates = HashSet::from([100]);
+        let compile = |source: &Source| {
+            source.compile_event(
+                &event([10, 0, 0]),
+                &templates,
+                &delayed::Scripts::compile(source, &templates),
+            )
+        };
+        let (rule, _) = compile(&source).unwrap();
+        assert!(rule.contains("lists:0:2:1:500.12398"));
+        assert!(rule.contains("cast:42:farthest-hostile:0:direct"));
+        source.scripts.get_mut(&10).unwrap()[0].target_params = [2, 0];
+        assert!(compile(&source).is_err());
     }
 
     #[test]
