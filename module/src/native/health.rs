@@ -93,9 +93,29 @@ pub(crate) fn group_changed(ctx: &ReducerContext, characters: impl IntoIterator<
             if unit.is_player() {
                 fields.set_u32(idx::PLAYER_FLAGS, super::view::player_flags(ctx, &unit));
             }
-            let (opcode, body) = codec::build_values_update_raw(unit.guid, &fields);
-            super::visibility::broadcast(ctx, unit.guid, opcode, body, false);
-            send(ctx, &unit);
+            // ForceValuesUpdateAtIndex coalesces the changed fields. Each viewer
+            // receives just one version, including on the transition out of a party.
+            let visible = VisibleHealth::of(ctx, &unit);
+            let mut packets = [None, None];
+            for grant in ctx
+                .db
+                .game_aoi_grant()
+                .by_subject()
+                .filter((WORLD_ENTITY, unit.guid))
+            {
+                let viewer = grant.viewer_guid;
+                if super::is_world_porting(ctx, viewer) {
+                    continue;
+                }
+                let (health, maximum) = visible.to(viewer);
+                let raw = (health, maximum) == (unit.health, unit.max_health);
+                let (opcode, body) = packets[usize::from(raw)].get_or_insert_with(|| {
+                    fields.set_u32(idx::UNIT_HEALTH, health);
+                    fields.set_u32(idx::UNIT_MAXHEALTH, maximum);
+                    codec::build_values_update_raw(unit.guid, &fields)
+                });
+                super::send_raw_to_character(ctx, viewer, *opcode, body.clone());
+            }
         }
     }
 }
