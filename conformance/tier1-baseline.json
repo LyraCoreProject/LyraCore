@@ -886,18 +886,7 @@
       "behavior": "legacy_macro_request",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
       "scenario_sha256": "c403784ef9ace17af7ceaf17e48c33b8939745728382a5007415a176e7c51d30",
-      "rule": [
-        {
-          "rule": "missing_packet",
-          "checkpoint": "macro",
-          "stream": {
-            "kind": "reply",
-            "id": "macro"
-          },
-          "opcode": 81,
-          "field_path": []
-        }
-      ],
+      "rule": [],
       "data": []
     },
     {
