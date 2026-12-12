@@ -590,9 +590,12 @@ pub(crate) fn hand_ownership(
     }
     channel.owner_guid = new_owner;
     let channel = ctx.db.game_chat_channel().channel_id().update(channel);
-    change_member_flags(ctx, &channel, new_owner, |flags| {
-        flags | member_flag::OWNER | member_flag::MODERATOR
-    });
+    change_member_flags(ctx, &channel, new_owner, |flags| flags | member_flag::OWNER);
+    // vmangos Channel::Join makes the owner moderator without a notice.
+    if let Some(mut member) = member_of(ctx, channel.channel_id, new_owner) {
+        member.member_flags |= member_flag::MODERATOR;
+        ctx.db.game_chat_channel_member().id().update(member);
+    }
     if exclaim {
         notify(
             ctx,
