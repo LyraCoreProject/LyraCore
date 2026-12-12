@@ -2,6 +2,7 @@ use spacetimedb::{log, reducer, ReducerContext, Table, TimeDuration, Timestamp};
 
 use crate::world::power_pool::request_resurrected_power;
 use crate::{game_world_entity, WorldEntity};
+use lyracore_shared::spell::taxonomy::PERIODIC_PERCENT_OF_MAX;
 
 use super::*;
 use crate::{
@@ -339,6 +340,15 @@ fn channel_aims_an_aura_away(ctx: &ReducerContext, spell_id: u32) -> bool {
             effect.kind & lyracore_shared::spell::taxonomy::KIND_AURA_BIT != 0
                 && effect.target != lyracore_shared::spell::taxonomy::T_SELF
         })
+}
+
+/// The log kind of a heal or energize tick, by whether it restores a percent of the maximum.
+fn periodic_log_kind(aura: &Aura) -> SpellCastEventKind {
+    if aura.eff_p1 == PERIODIC_PERCENT_OF_MAX {
+        SpellCastEventKind::PercentPeriodicLog
+    } else {
+        SpellCastEventKind::PeriodicLog
+    }
 }
 
 pub(crate) fn is_due_for_expiry(eff_kind: u8, expires_at: Timestamp, now: Timestamp) -> bool {
@@ -684,13 +694,20 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                     .copied()
                     .unwrap_or(target.health);
                 let healing = crate::modifiers::stacked_amount(a.amount, a.stacks);
+                // vmangos `Aura::PeriodicTick`: SPELL_AURA_OBS_MOD_HEALTH heals a percent of the
+                // unit's maximum health.
+                let healing = if a.eff_p1 == PERIODIC_PERCENT_OF_MAX {
+                    target.max_health as f32 * healing.max(0) as f32 / 100.0
+                } else {
+                    healing as f32
+                };
                 let healing = ctx
                     .db
                     .game_spell()
                     .spell_id()
                     .find(a.spell_id)
                     .zip(ctx.db.game_spell_effect().id().find(a.effect_id))
-                    .map_or(healing, |(hdr, effect)| {
+                    .map_or(healing as i32, |(hdr, effect)| {
                         bonuses::round_damage(
                             ctx,
                             a.target_guid,
@@ -699,7 +716,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                                 &hdr,
                                 &effect,
                                 a.target_guid,
-                                healing as f32,
+                                healing,
                                 a.stacks,
                             ),
                         )
@@ -716,7 +733,7 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                                 a.caster_guid,
                                 a.spell_id,
                                 &target,
-                                SpellCastEventKind::PeriodicLog,
+                                periodic_log_kind(a),
                             )
                         },
                     );
@@ -740,19 +757,30 @@ pub(super) fn tick_due(ctx: &ReducerContext, mut due: Vec<Aura>) -> TickBreaks {
                 } else {
                     &mut pending_reserve_power
                 };
+                // vmangos `Aura::PeriodicTick`: SPELL_AURA_OBS_MOD_MANA restores a percent of the
+                // unit's maximum mana.
+                let amount = if a.eff_p1 == PERIODIC_PERCENT_OF_MAX {
+                    bonuses::round_damage(
+                        ctx,
+                        a.target_guid,
+                        pool.max as f32 * a.amount.max(0) as f32 / 100.0,
+                    )
+                } else {
+                    a.amount
+                };
                 let cur = batch.get(&a.target_guid).copied().unwrap_or(pool.current);
-                batch.insert(a.target_guid, energized_value(cur, pool.max, a.amount));
+                batch.insert(a.target_guid, energized_value(cur, pool.max, amount));
                 crate::SpellCastEvent::insert(
                     ctx,
                     SpellCastEvent {
-                        energized: a.amount.max(0) as u32,
+                        energized: amount.max(0) as u32,
                         power_type: pool.power_type,
                         ..SpellCastEvent::tick_log(
                             ctx,
                             a.caster_guid,
                             a.spell_id,
                             &target,
-                            SpellCastEventKind::PeriodicLog,
+                            periodic_log_kind(a),
                         )
                     },
                 );

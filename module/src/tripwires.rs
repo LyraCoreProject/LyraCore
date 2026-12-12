@@ -220,6 +220,7 @@ pub(crate) mod character_owned_tripwire {
                 "game_dynamic_object",
                 "game_global_cooldown",
                 "game_ground_area",
+                "game_ground_area_visit",
                 "game_pending_cast",
                 "game_pending_spell_impact",
                 "game_ranged_impact_schedule",

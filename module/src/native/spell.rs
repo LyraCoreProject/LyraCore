@@ -317,6 +317,7 @@ fn cast_event_messages(
         6 => SpellCastEventKind::PeriodicLog,
         7 => SpellCastEventKind::LeechLog,
         8 => SpellCastEventKind::LeechHealLog,
+        9 => SpellCastEventKind::PercentPeriodicLog,
         _ => return out,
     };
     if kind == SpellCastEventKind::Interrupt {
@@ -355,8 +356,14 @@ fn cast_event_messages(
         out.extend(heal_log(row).map(|packet| (EventAudience::Everyone, packet)));
         return out;
     }
-    if kind == SpellCastEventKind::PeriodicLog {
-        out.extend(periodic_log_outbound(row).map(|out| (EventAudience::Everyone, out)));
+    if matches!(
+        kind,
+        SpellCastEventKind::PeriodicLog | SpellCastEventKind::PercentPeriodicLog
+    ) {
+        let percent_of_max = kind == SpellCastEventKind::PercentPeriodicLog;
+        out.extend(
+            periodic_log_outbound(row, percent_of_max).map(|out| (EventAudience::Everyone, out)),
+        );
         return out;
     }
     if kind == SpellCastEventKind::LeechLog {
@@ -505,13 +512,17 @@ fn cast_miss_info(code: u8) -> Option<wow_world_messages::vanilla::SpellMissInfo
     }
 }
 
-fn periodic_log_outbound(row: &SpellCastEvent) -> Option<Packet> {
+fn periodic_log_outbound(row: &SpellCastEvent, percent_of_max: bool) -> Option<Packet> {
     let tick = if row.healed > 0 {
-        codec::PeriodicTick::Heal { amount: row.healed }
+        codec::PeriodicTick::Heal {
+            amount: row.healed,
+            percent_of_max,
+        }
     } else if row.energized > 0 {
         codec::PeriodicTick::Energize {
             power_type: row.power_type,
             amount: row.energized,
+            percent_of_max,
         }
     } else if row.damage > 0 || row.absorbed > 0 || row.resisted > 0 {
         codec::PeriodicTick::Damage {

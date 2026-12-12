@@ -1235,7 +1235,9 @@ place of their `spell_cone` rows. It is private. The `spellmeta` dump family loa
 
 `game_spell_target_position` (`module/src/spell/tables.rs`) carries the vmangos
 `spell_target_position` row: the map and point of a spell aimed at TARGET_LOCATION_DATABASE (17).
-Only a [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` reads it. It is private.
+A [Ground Area](#ground-areas) with `T_GROUND_AREA_AT_TARGET_POSITION` is placed there, and an
+`E_TELEPORT_UNITS` effect (Spell.dbc effect 5 with target B 17, such as a Mage Teleport) sends a
+Character target there. That Character keeps its facing, because the row has no orientation. It is private.
 The `spellmeta` dump family loads it, and packages cannot claim it.
 
 `game_spell_threat` (`module/src/spell/tables.rs`) carries the vmangos `spell_threat` row: a spell's flat
@@ -1297,7 +1299,10 @@ current. Each Aura pass, once a second, follows vmangos `AreaAura::Update`:
 - A party Aura reaches the living members of the owner's Subgroup within the effect radius, and
   their pets. It skips a dead member, a member in a Duel with someone else, an unfriendly one, and
   a PvP-flagged one when the caster is not flagged; a skipped member's pet is skipped too. With no
-  Group it reaches the owner and the caster's pet.
+  Group it reaches the owner and the caster's pet. The party Aura of a caster that no Character
+  owns reaches the living units of the caster's faction template within the radius, its owner and
+  its pet, as vmangos `AREA_AURA_CREATURE_GROUP` does for a creature without a creature group, and
+  its copies skip the Subgroup check.
 - A pet Aura reaches only its caster's owner.
 - A party Aura member gets the highest rank at most ten levels above their own
   (`SelectAuraRankForLevel`). The caster's rank passes on the caster's amount; a lower rank takes
@@ -1349,11 +1354,14 @@ inside the vmap query cache and the nav cell cache, as the melee pass does:
 
 - The area gives its Aura to each living unit inside its radius that the target rules admit and
   that holds no Aura of this effect from this caster. Two areas of one caster and effect share
-  that Aura, and it goes with the area that gave it. The radius is measured between the area's
-  centre and the unit's centre. A harmful area never reaches its own caster.
-- A pass applies the target rules to a unit that lacks the Aura. It visits a unit that holds the
-  Aura again only on the 2 s refresh, the first pass after each 2 s boundary of the Realm Clock,
-  as vmangos `DynamicObject::NeedsRefresh` does for each unit.
+  that Aura, and it goes with the area that gave it. A visit of an area that did not give it, of a
+  spell that is not channelled, raises its end to that area's when that is later. The radius is
+  measured between the area's centre and the unit's centre. A harmful area never reaches its own
+  caster.
+- `game_ground_area_visit` records when each area last visited each unit that it did not find
+  immune. An area visits a unit again only more than 2 s after that, as vmangos
+  `DynamicObject::NeedsRefresh` does, and forgets the unit when the unit loses the Aura the area
+  gave.
 - Target rules: a harmful area, one whose spell is negative, reaches the units `area_may_harm`
   admits. A helpful area reaches the units `area_may_help` admits, which include its caster. No
   area reaches a creature that is immune to area spells (a totem, or
@@ -1736,6 +1744,10 @@ applied in the same Durable Request survives.
 | 5 | `STEALTH_INVIS_CANCELS` 0x100000 | a stealth, invisibility or Feign Death Aura lands on the unit |
 | 6 | `INVULNERABILITY_BUFF_CANCELS` 0x200000 | a helpful school immunity Aura lands on a Character, or an unattackable Aura on any unit |
 | 7 | `INTERACTING_CANCELS` 0x400 | the Character uses an NPC |
+| 8 | `ACTION_CANCELS` 0x4 | the unit begins a cast that is not triggered, of another spell; a stealth-safe spell spares Auras of dispel type stealth, and one with `SPELL_ATTR_EX2_ALLOW_WHILE_INVISIBLE` those of dispel type invisibility |
+| 9 | `HOSTILE_ACTION_RECEIVED_CANCELS` 0x1 | a unit not friendly to it launches a travelling spell at it, hit or miss, or lands a spell on it that deals damage |
+| 10 | `ATTACKING_CANCELS` 0x1000 | the unit completes a cast that is not triggered, of another spell whose first effect aims at enemies (`CAST_FLAG_AIMS_AT_ENEMIES`), with the stealth and invisibility exceptions of bit 8 |
+| 11 | `ACTION_CANCELS_LATE` 0x10000 | the unit completes a cast that is not triggered, of another spell, with the same exceptions |
 
 Using an NPC also ends a channel whose `channel_interrupt_flags` holds 0x400. It happens on the
 requests whose vmangos handler does it: gossip hello and option, quest giver hello, vendor list,
@@ -2619,8 +2631,8 @@ it for all three, in this order:
 
 ### Health leech Auras
 
-A `SPELL_AURA_PERIODIC_LEECH` (53) effect imports as `A_PERIODIC_DAMAGE` with its `EffectMultipleValue`
-in `p1`, in hundredths (a value of zero or less imports as 100); every other periodic damage row has
+A `SPELL_AURA_PERIODIC_LEECH` (53) or `SPELL_AURA_PERIODIC_HEALTH_FUNNEL` (62) effect imports as
+`A_PERIODIC_DAMAGE` with its `EffectMultipleValue` in `p1`, in hundredths (a value of zero or less imports as 100); every other periodic damage row has
 `p1` 0, and its Aura copies `p1` to `eff_p1`. A tick of such an Aura damages the target as any periodic
 tick does, logs it as a `SpellCastEventKind::LeechLog` event (an `SMSG_SPELLNONMELEEDAMAGELOG` with the
 periodic flag), heals the caster for the damage dealt times the multiple and adds half the amount gained
@@ -2628,6 +2640,15 @@ as heal threat. A player caster also gets a `LeechHealLog` event, an `SMSG_SPELL
 caster as healer and victim, even for a heal of 0. A tick that kills the target heals only the health the
 target had left. A dead caster does not tick, and a persistent-area leech still imports as a ground
 area.
+
+### Percent-of-maximum ticks
+
+Food and drink Auras of type `SPELL_AURA_OBS_MOD_HEALTH` (20) and `SPELL_AURA_OBS_MOD_MANA` (21)
+import as `A_PERIODIC_HEAL` and `A_PERIODIC_ENERGIZE` (mana) with `p1` `PERIODIC_PERCENT_OF_MAX` (1).
+Each tick restores the Aura's amount as a percent of the unit's maximum health or mana; a percent
+heal takes no healing bonus at apply. A drink with no amplitude ticks each second, as vmangos
+`Aura::HandleAuraModTotalManaPercentRegen` sets. Their ticks log as
+`SpellCastEventKind::PercentPeriodicLog`, an `SMSG_PERIODICAURALOG` that names aura 20 or 21.
 
 ### Resistance auras
 
