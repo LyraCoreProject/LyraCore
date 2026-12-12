@@ -95,3 +95,33 @@ fn animation_precedes_text_and_has_its_own_audience() {
         assert_eq!(text_only[0].opcode, Some(0x105));
     }
 }
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn whisper_language_precedes_lookup_and_unknown_names_use_player_case() {
+    let (shard, guid, _) = fixture("whisper-language");
+    let mut own = enter(&shard, guid);
+    let mut whisper = |language: u32, target: &str| {
+        let mut body = 6_u32.to_le_bytes().to_vec();
+        body.extend(language.to_le_bytes());
+        body.extend(target.as_bytes());
+        body.extend(b"\0psst\0");
+        own.call("native_world_receive", json!([0x95, body]))
+            .unwrap()
+            .packets()
+            .iter()
+            .filter(|p| matches!(p.opcode, Some(0x96 | 0x1cb | 0x2a9)))
+            .map(|p| (p.opcode.unwrap(), p.body.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert!(whisper(0, "nOBODY").is_empty());
+    assert_eq!(
+        whisper(1, "nOBODY"),
+        [(0x1cb, b"You don't know that language\0".to_vec())]
+    );
+    assert_eq!(whisper(7, "nOBODY"), [(0x2a9, b"Nobody\0".to_vec())]);
+    assert_eq!(
+        whisper(7, "aBCDEFGHIJKLMNOP"),
+        [(0x2a9, b"aBCDEFGHIJKLMNOP\0".to_vec())]
+    );
+}

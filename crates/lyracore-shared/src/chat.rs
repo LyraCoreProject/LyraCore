@@ -83,18 +83,20 @@ pub fn speakable_language(kind: u8, race: u8, language: u32) -> Result<u32, Chat
             _ => Err(ChatRefusal::UnsupportedKind),
         };
     }
-    if matches!(
-        kind,
-        WHISPER | WHISPER_INFORM | GUILD | OFFICER | AFK | DND | IGNORED
-    ) || language == language::UNIVERSAL
+    if matches!(kind, WHISPER_INFORM | GUILD | OFFICER | AFK | DND | IGNORED)
+        || language == language::UNIVERSAL
     {
         return Ok(language::UNIVERSAL);
     }
-    if racial_languages(race).contains(&language) {
-        Ok(language)
-    } else {
-        Err(ChatRefusal::UnknownLanguage)
+    if !racial_languages(race).contains(&language) {
+        return Err(ChatRefusal::UnknownLanguage);
     }
+    // MasterPlayer::Whisper makes a learned language readable by the recipient.
+    Ok(if kind == WHISPER {
+        language::UNIVERSAL
+    } else {
+        language
+    })
 }
 
 // Racial languages derive from SkillRaceClassInfo.dbc language skill rows.
@@ -257,7 +259,7 @@ mod tests {
 
     #[test]
     fn forced_universal_kinds_ignore_the_requested_language() {
-        for kind in [6, 7, 3, 4, 20, 21, 22] {
+        for kind in [7, 3, 4, 20, 21, 22] {
             assert_eq!(speakable_language(kind, 1, 1), Ok(0), "kind {kind} Orcish");
             assert_eq!(speakable_language(kind, 2, 7), Ok(0), "kind {kind} Common");
         }

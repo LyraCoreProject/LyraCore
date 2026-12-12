@@ -3827,7 +3827,7 @@ def check_chat(host):
     host.rest_for_logout(peer_guid)
     peer.send(0x4b)
     peer.collect()
-    send(client, 6, 'offline whisper', target='Peer')
+    send(client, 6, 'offline whisper', target='pEeR')
     assert (0x2a9, b'Peer\0') in client.collect()
     host.sql(f'UPDATE game_character SET race = 2 WHERE guid = {peer_guid}')
     peer.send(0x3d, struct.pack('<Q', peer_guid))
@@ -5591,12 +5591,15 @@ def check_taxi(host):
     flight_chat = client.collect()
     assert (0x96, struct.pack('<BIQI', 7, 0, peer_guid, len(flying_message)) + flying_message + b'\0') in flight_chat
     assert (0x96, struct.pack('<BIQI', 6, 0, guid, len(flying_message)) + flying_message + b'\0') in peer.collect()
-    client.send(0x95, struct.pack('<II', 0, 7) + b'Speech while flying\0')
+    # A yell reaches the peer throughout the 64-yard flight.
+    yell = b'Speech while flying\0'
+    client.send(0x95, struct.pack('<II', 5, 7) + yell)
     client.send(0x318, struct.pack('<i', 19))
     flight_speech = client.collect()
     assert values(flight_speech, guid)[1261] == 19
-    assert not any(opcode == 0x96 for opcode, _ in flight_speech)
-    assert not any(opcode == 0x96 for opcode, _ in peer.collect())
+    expected = (0x96, struct.pack('<BIQQI', 5, 7, guid, guid, len(yell)) + yell + b'\0')
+    assert expected in flight_speech
+    assert expected in peer.collect()
     client.send(0x1ad, struct.pack('<QII', flight_master + 1_000_000, 253, 254))
     ignored = client.collect()
     assert not any(opcode == 0x1ae for opcode, _ in ignored), ignored

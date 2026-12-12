@@ -203,11 +203,9 @@ pub(crate) fn whisper_text(
     race: u8,
     language: u32,
 ) -> Result<(String, u32), ChatRefusal> {
+    let language = speakable_language(chat_kind::WHISPER, race, language)?;
     let message = crate::chat::normalized_message(message).ok_or(ChatRefusal::EmptyMessage)?;
-    Ok((
-        message,
-        speakable_language(chat_kind::WHISPER, race, language)?,
-    ))
+    Ok((message, language))
 }
 
 pub(crate) fn whisper_lines(
@@ -317,6 +315,10 @@ mod tests {
         );
         assert_eq!(
             whisper_text(" hi ", 1, language::ORCISH),
+            Err(ChatRefusal::UnknownLanguage)
+        );
+        assert_eq!(
+            whisper_text(" hi ", 3, language::DWARVISH),
             Ok(("hi".to_string(), language::UNIVERSAL))
         );
     }

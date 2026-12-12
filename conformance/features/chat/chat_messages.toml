@@ -10,6 +10,9 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/conformance/chat_emotes.rs", function = "whisper_language_precedes_lookup_and_unknown_names_use_player_case", rung = "durable_module" },
+    { path = "module/tests/taxi_activation.rs", function = "a_rider_can_say_yell_and_emote_in_a_learned_language", rung = "durable_module" },
+    { path = "module/src/realm_chat.rs", function = "a_whisper_is_refused_empty_or_in_the_addon_language_and_reaches_its_target_in_universal", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "commands_are_private_across_chat_routes_without_extending_tool_access", rung = "unit" },
     { path = "module/src/native/chat.rs", function = "literal_prefixes_away_text_and_addon_payloads_are_not_commands", rung = "unit" },
 ]
@@ -36,22 +39,10 @@ symbol = "fan_out"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Group/Group.cpp"
 
 [[known_gaps]]
-description = "A whisper to a name nobody has answers SMSG_CHAT_PLAYER_NOT_FOUND with the name as typed. vmangos normalizes the name's capitals first and echoes the normalized name."
-path = "module/src/native/chat.rs"
-symbol = "whisper"
-evidence = "Scenario chat_messages, step whisper_unknown. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:400-413 (normalizePlayerName, then SendPlayerNotFoundNotice)."
-
-[[known_gaps]]
 description = "Say and text emotes reach 25 yards. The Reference Realm's configuration sets ListenRange.Say to 40; the vmangos code default is 25. Needs a decision on which one LyraCore follows."
 path = "module/src/native/chat.rs"
 symbol = "speech"
 evidence = "Not exercised: the two Characters of chat_messages stand 5 yards apart. vmangos d9173eca src/game/World.cpp:556."
-
-[[known_gaps]]
-description = "The Module drops say, yell and free-form emote messages during taxi flights. vmangos allows living riders to speak when they meet the usual chat requirements."
-path = "module/src/native/chat.rs"
-symbol = "admit"
-evidence = "vmangos d9173eca src/game/Handlers/ChatHandler.cpp:330-389 HandleChatMessageOpcode checks level and life state without a taxi restriction."
 
 [[known_gaps]]
 description = "A same-faction whisper to online staff goes through without checking whether the recipient accepts whispers. vmangos answers an ordinary sender with player-not-found when the staff recipient declines whispers from that sender."
@@ -100,18 +91,6 @@ description = "The Module lets a low-level member speak in General without check
 path = "module/src/channel.rs"
 symbol = "chat_audience"
 evidence = "Static comparison at e5550d70a module/src/channel.rs:644 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:261-269, src/game/Chat/Channel.cpp:29-42."
-
-[[known_gaps]]
-description = "The Module accepts a say or yell request in Universal. vmangos silently discards client-supplied Universal except for AFK and DND."
-path = "crates/lyracore-shared/src/chat.rs"
-symbol = "speakable_language"
-evidence = "Static comparison at e5550d70a crates/lyracore-shared/src/chat.rs:78 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:105-114, src/game/Handlers/ChatHandler.cpp:159-163."
-
-[[known_gaps]]
-description = "The Module converts a whisper in an unlearned racial language to Universal. vmangos sends the language-not-learned notification before looking up the recipient."
-path = "crates/lyracore-shared/src/chat.rs"
-symbol = "speakable_language"
-evidence = "Static comparison at e5550d70a crates/lyracore-shared/src/chat.rs:78 with vmangos d9173eca src/game/Handlers/ChatHandler.cpp:174-179, src/game/Handlers/ChatHandler.cpp:398-405."
 
 [[known_gaps]]
 description = "Ordinary players cannot list available commands, request help, see visible in-game GMs and their whisper status, or request server information and the current MOTD through chat."
