@@ -515,6 +515,7 @@ pub fn debug_use_item_on_item(
         ctx,
         character_guid,
         slot,
+        None,
         crate::items::ItemUseTarget::Item(target.guid),
     )
     .map_err(crate::items::refused)

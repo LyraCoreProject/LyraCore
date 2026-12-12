@@ -14,6 +14,9 @@ scenarios = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/src/items/ops.rs", function = "the_requested_slot_must_be_usable_but_template_order_decides_the_first_spell", rung = "unit" },
+    { path = "module/tests/conformance/item_equip.rs", function = "item_use_checks_equipment_and_spell_slot_before_reporting_the_required_level", rung = "durable_module" },
+    { path = "module/tests/inventory_protocol.rs", function = "inventory_changes_preserve_accepted_trade_items", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "opening_a_clam_gives_its_item_and_money_and_destroys_the_emptied_clam", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_character_that_dies_with_an_emptied_opened_item_open_releases_it", rung = "durable_module" },
     { path = "module/tests/conformance/item_loot.rs", function = "a_fear_on_a_character_with_an_emptied_opened_item_open_releases_it", rung = "durable_module" },
@@ -122,12 +125,6 @@ symbol = "item_fields"
 evidence = "operator_content/items.rs keeps the spellcharges, required_spell and required_honor_rank columns and a create sets them to zero; the Package Delta item schema in crates/lyracore-package-delta/src/schema.rs has none of them."
 
 [[known_gaps]]
-description = "LyraCore refuses an item above the Character's level as ItemNotUsable, where vmangos sends SMSG_INVENTORY_CHANGE_FAILURE reason 1 with the required level. Seen by reading, not yet run."
-path = "module/src/items/ops.rs"
-symbol = "apply_item_use_on"
-evidence = "item_use step too_low; vmangos d9173eca src/game/Objects/Player.cpp:11533 Player::SendEquipError"
-
-[[known_gaps]]
 description = "Not yet compared field by field with item_use; the implementer measures it with tier 1."
 path = "module/src/native/inventory.rs"
 symbol = "receive"
@@ -146,12 +143,6 @@ symbol = "gate"
 evidence = "item_use drink, item 2454. Diagnostic run on modified 61d0a64b2 logged item:not_right_now for spell level 7. CasterLevel also checks item casts at 867dc2487. vmangos d9173eca SpellHandler.cpp 36 and Spell.cpp 5492."
 
 [[known_gaps]]
-description = "An invalid spell slot can activate an item's first on-use spell. vmangos refuses an out-of-range, empty or non-use slot with EQUIP_ERR_ITEM_NOT_FOUND."
-path = "module/src/native/inventory.rs"
-symbol = "receive"
-evidence = "Source comparison at 867dc2487, CMSG_USE_ITEM passes no spell index to apply_item_use_on. vmangos d9173eca SpellHandler.cpp 36-66."
-
-[[known_gaps]]
 description = "An item with several on-use spells casts only the first. vmangos triggers the remaining on-use spells too."
 path = "module/src/items/ops.rs"
 symbol = "use_spell_for"
@@ -168,12 +159,6 @@ description = "Imported permanent enchant spells do not apply their enchantment.
 path = "importer/src/spell_kind.rs"
 symbol = "instant_effect_to_kind"
 evidence = "vmangos d9173eca Spell::EffectEnchantItemPerm writes PERM_ENCHANTMENT_SLOT for effect 53. The importer maps 54 to E_ENCHANT_ITEM_TEMPORARY and leaves 53 on the scripted fallback, so the native permanent enchant route does not receive it."
-
-[[known_gaps]]
-description = "An equippable item can start its on-use spell from the backpack. vmangos requires the item to be equipped when its inventory type is nonzero and otherwise returns EQUIP_ERR_ITEM_NOT_FOUND."
-path = "module/src/items/ops.rs"
-symbol = "apply_item_use_on"
-evidence = "Static comparison at e5550d70a with vmangos d9173eca src/game/Handlers/SpellHandler.cpp:66-72 WorldSession::HandleUseItemOpcode. The later check_cast_item in module/src/spell/cast/resolve.rs:3387 checks carriage, trade and charges."
 
 [[known_gaps]]
 description = "A bind-on-use item that survives use stays unbound. vmangos binds the item before checking the spell target, even when that check then fails."
