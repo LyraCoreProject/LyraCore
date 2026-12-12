@@ -201,7 +201,6 @@ pub const SENDER_IS_TRADING: &str = "mail: a Character in a trade cannot send ma
 pub const INVENTORY_FULL: &str = "inventory full";
 pub const NOT_YOUR_MAIL: &str = "mail: not addressed to you";
 pub const NO_SENDER_TO_RETURN_TO: &str = "mail: only a character's mail can be returned";
-pub const ALREADY_RETURNED: &str = "mail: a returned mail cannot be returned again";
 pub const COD_MAIL_UNDELETABLE: &str =
     "mail: a mail with a cash on delivery price cannot be deleted";
 
