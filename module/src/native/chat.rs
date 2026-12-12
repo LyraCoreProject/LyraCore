@@ -69,6 +69,27 @@ fn command_route(chat: &CMSG_MESSAGECHAT_ChatType, lang: u32, text: &str) -> Opt
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum PlayerCommand {
+    Account,
+    Save,
+    Dismount,
+}
+
+// Match full player command names only. Account subcommands have separate handlers in vmangos.
+fn player_command(body: &str) -> Option<PlayerCommand> {
+    let (name, args) = body.split_once(' ').unwrap_or((body, ""));
+    if name.eq_ignore_ascii_case("account") && args.trim_matches(' ').is_empty() {
+        Some(PlayerCommand::Account)
+    } else if name.eq_ignore_ascii_case("save") {
+        Some(PlayerCommand::Save)
+    } else if name.eq_ignore_ascii_case("dismount") {
+        Some(PlayerCommand::Dismount)
+    } else {
+        None
+    }
+}
+
 pub(super) fn receive(
     ctx: &ReducerContext,
     connection: &NativeWorldConnection,
@@ -91,8 +112,10 @@ pub(super) fn receive(
             if let Some(route) =
                 command_route(&chat.chat_type, chat.language.as_int(), &chat.message)
             {
-                // Riders can speak without gaining access to commands during flight.
-                if matches!(chat.chat_type, Chat::Say | Chat::Yell | Chat::Emote)
+                let command = player_command(&chat.message[1..]);
+                // Keep the flight gate on tools. Player commands can answer a rider privately.
+                if command.is_none()
+                    && matches!(chat.chat_type, Chat::Say | Chat::Yell | Chat::Emote)
                     && crate::taxi::is_in_flight(ctx, guid)
                 {
                     return Ok(());
@@ -112,12 +135,35 @@ pub(super) fn receive(
                         refusal,
                     )?);
                 }
-                if route == CommandRoute::Player {
+                let reply = match command {
+                    Some(PlayerCommand::Account) => {
+                        let Some(account_id) = connection.state.account_id() else {
+                            return Ok(());
+                        };
+                        let level = crate::auth::gm_level(ctx, account_id);
+                        Some(format!("Your account level is: {level}"))
+                    }
+                    // Live state is already durable. persist_entity closes the played-time span.
+                    Some(PlayerCommand::Save) => Some("Player saved.".into()),
+                    Some(PlayerCommand::Dismount) => {
+                        if crate::taxi::is_in_flight(ctx, guid) {
+                            Some("Cannot do that while flying.".into())
+                        } else if crate::mount::active_mount_spell(ctx, guid).is_none() {
+                            Some("You are not mounted so you can't dismount.".into())
+                        } else {
+                            crate::mount::dismount(ctx, guid);
+                            return Ok(());
+                        }
+                    }
+                    None if route == CommandRoute::Player => Some("Unknown command.".into()),
+                    None => None,
+                };
+                if let Some(reply) = reply {
                     return Ok(super::send(
                         ctx,
                         id,
                         ServerOpcodeMessage::SMSG_MESSAGECHAT(Box::new(
-                            codec::build_gm_system_message("Unknown command.".into()),
+                            codec::build_gm_system_message(reply),
                         )),
                         false,
                     )?);
@@ -936,6 +982,22 @@ mod tests {
             command_route(&Chat::Say, language::COMMON, ".god on"),
             Some(CommandRoute::DotSay)
         );
+    }
+
+    #[test]
+    fn player_commands_do_not_claim_account_subcommands_or_tool_names() {
+        assert_eq!(player_command("ACCOUNT  "), Some(PlayerCommand::Account));
+        assert_eq!(player_command("save now"), Some(PlayerCommand::Save));
+        assert_eq!(player_command("DisMount"), Some(PlayerCommand::Dismount));
+        for body in [
+            "account cleardata",
+            "account set",
+            "saveall",
+            "speed 2",
+            "god on",
+        ] {
+            assert_eq!(player_command(body), None);
+        }
     }
 
     #[test]

@@ -10,6 +10,9 @@ scenarios = ["chat_messages"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/native/chat.rs", function = "player_commands_do_not_claim_account_subcommands_or_tool_names", rung = "unit" },
+    { path = "module/tests/conformance/chat_emotes.rs", function = "player_commands_answer_privately_and_dismount_removes_the_mount_spell", rung = "durable_module" },
+    { path = "module/tests/taxi_activation.rs", function = "dismount_reports_flight_without_interrupting_the_taxi", rung = "durable_module" },
     { path = "module/tests/conformance/chat_emotes.rs", function = "whisper_language_precedes_lookup_and_unknown_names_use_player_case", rung = "durable_module" },
     { path = "module/tests/taxi_activation.rs", function = "a_rider_can_say_yell_and_emote_in_a_learned_language", rung = "durable_module" },
     { path = "module/src/realm_chat.rs", function = "a_whisper_is_refused_empty_or_in_the_addon_language_and_reaches_its_target_in_universal", rung = "unit" },
@@ -99,22 +102,22 @@ symbol = "apply_gm_command"
 evidence = "Core module/src/native/chat.rs receive keeps commands private. It sends an unknown-command reply on the player route and passes dot commands in SAY to apply_gm_command, which denies ordinary accounts before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:388,991-993,1241,1252 registers player handlers in src/game/Commands/MiscCommands.cpp:37,53,228 and ServerCommands.cpp:302,318."
 
 [[known_gaps]]
-description = "An ordinary player cannot use .account to display their account level or .account cleardata to clear saved client settings for the account and its characters."
-path = "module/src/gm.rs"
-symbol = "apply_gm_command"
-evidence = "Core gm.rs:135-143,236-255 denies ordinary accounts before parsing. vmangos d9173eca src/game/Chat/Chat.cpp:148-155 registers player handlers in src/game/Commands/AccountCommands.cpp:33 HandleAccountCommand and :230 HandleAccountClearDataCommand, which deletes account_data and character_account_data for the caller."
+description = "An ordinary player can display their account level with .account but cannot use .account cleardata to clear saved client settings for the account and its characters."
+path = "module/src/native/chat.rs"
+symbol = "player_command"
+evidence = "The account handler accepts no subcommands. vmangos d9173eca src/game/Chat/Chat.cpp:148 registers src/game/Commands/AccountCommands.cpp:230 HandleAccountClearDataCommand, which deletes account_data and character_account_data for the caller."
 
 [[known_gaps]]
-description = "An ordinary player's .dismount command cannot remove the mount and mounted auras or report that the character is unmounted or on a taxi."
-path = "module/src/gm.rs"
-symbol = "apply_gm_command"
-evidence = "Core gm.rs:135-143,236-255 rejects ordinary callers. vmangos d9173eca src/game/Chat/Chat.cpp:1249 registers src/game/Commands/CharacterCommands.cpp:1217 HandleDismountCommand for players."
+description = "Player commands .account, .save and .dismount require full names. vmangos also accepts abbreviations according to command table order and availability."
+path = "module/src/native/chat.rs"
+symbol = "player_command"
+evidence = "Core matches whole names case-insensitively. vmangos d9173eca src/game/Chat/Chat.cpp:1566,1791 uses hasStringAbbr in FindCommand."
 
 [[known_gaps]]
-description = "An ordinary player's .save command gets no save acknowledgement. vmangos acknowledges every invocation and saves immediately only when the save interval is zero or exceeds 20 seconds and at least 20 seconds of it have elapsed."
-path = "module/src/gm.rs"
-symbol = "apply_gm_command"
-evidence = "Core gm.rs:135-143,236-255 rejects ordinary callers. vmangos d9173eca src/game/Chat/Chat.cpp:1260 registers src/game/Commands/CharacterCommands.cpp:1241 HandleSaveCommand for players."
+description = "The .save command acknowledges each invocation against durable live state. It does not checkpoint the Character row on the vmangos save interval."
+path = "module/src/native/chat.rs"
+symbol = "receive"
+evidence = "vmangos d9173eca src/game/Commands/CharacterCommands.cpp:1241 HandleSaveCommand conditionally calls SaveToDB. Core module/src/character.rs persist_entity closes the played-time span on departure."
 
 [[known_gaps]]
 description = "Players cannot set their own XP multiplier with .modify xprate within configured personal bounds. Core's GM .xprate sets a world value. Both personal bounds default to 1 in vmangos."
