@@ -3,6 +3,7 @@ mod skinning;
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_JERKY, TEST_WOLF_ENTRY};
+use lyracore_shared::loot_roll::{decode_won, event_kind, vote_kind};
 use support::{number, Standalone};
 
 const KILL_QUEST: u32 = 5_093_870;
@@ -223,6 +224,7 @@ fn a_lone_looter_beside_a_member_reached_only_by_its_corpse_loots_without_a_roll
     group(&shard, &[tagger, wanderer]);
     group_loot(&shard);
 
+    let before = jerky_held(&shard, tagger);
     kill_wolf(&shard, tagger);
 
     assert_eq!(
@@ -243,6 +245,105 @@ fn a_lone_looter_beside_a_member_reached_only_by_its_corpse_loots_without_a_roll
         )
         .is_empty(),
         "vmangos Group::StartLootRoll gives a single roller the item at once"
+    );
+    assert_eq!(jerky_held(&shard, tagger), before + 1);
+    let wins = shard.query_rows(&format!(
+        "SELECT recipient_guid, other_guid, payload FROM game_group_event WHERE kind = {}",
+        event_kind::ROLL_WON
+    ));
+    assert_eq!(wins.len(), 1);
+    assert_eq!(number::<u64>(&wins[0], "recipient_guid"), tagger);
+    assert_eq!(number::<u64>(&wins[0], "other_guid"), tagger);
+    assert_eq!(
+        decode_won(wins[0]["payload"].trim_matches('"')),
+        Some((wolf, 0, FIXTURE_JERKY, 100, vote_kind::NEED, 0))
+    );
+}
+
+fn jerky_held(shard: &Standalone, guid: u64) -> u32 {
+    shard
+        .query_rows(&format!(
+            "SELECT stack_count FROM game_item_instance WHERE owner_guid = {guid} AND entry = {FIXTURE_JERKY}"
+        ))
+        .iter()
+        .map(|row| number::<u32>(row, "stack_count"))
+        .sum()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn need_before_greed_awards_only_the_member_who_meets_the_level_requirement() {
+    let (shard, account) = realm("loot-tag-need-before-greed");
+    let tagger = character(&shard, &account, "Tagger");
+    let veteran = character(&shard, &account, "Veteran");
+    spawn(&shard, tagger);
+    spawn_beside(&shard, veteran, tagger, 3.0);
+    jerky_drop(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_creature_template SET money_min = 0, money_max = 0 WHERE entry = {TEST_WOLF_ENTRY}"
+    ));
+    let wolf = tagged_wolf(&shard, tagger);
+    group(&shard, &[tagger, veteran]);
+    shard.assert_sql(&format!(
+        "UPDATE game_group SET loot_method = 4, loot_threshold = 2 WHERE group_id = {GROUP}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET level = 60 WHERE guid = {veteran}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_item_template SET quality = 2, required_level = 60, allowed_class = 1, allowed_race = 1 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    let before = jerky_held(&shard, veteran);
+
+    kill_wolf(&shard, tagger);
+
+    assert_eq!(jerky_held(&shard, veteran), before + 1);
+    assert!(shard
+        .query_rows(&format!(
+            "SELECT id FROM game_corpse_loot WHERE corpse_guid = {wolf}"
+        ))
+        .is_empty());
+    assert!(shard.query_rows("SELECT id FROM game_loot_roll").is_empty());
+    let corpse = shard.query_rows(&format!(
+        "SELECT dynamic_flags FROM game_world_entity WHERE guid = {wolf}"
+    ));
+    let flags: u32 = number(&corpse[0], "dynamic_flags");
+    assert_eq!(
+        flags & lyracore_shared::constants::unit_dynamic_flags::LOOTABLE,
+        0
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn master_loot_holds_the_item_even_with_one_eligible_member() {
+    let (shard, account) = realm("loot-tag-sole-master");
+    let tagger = character(&shard, &account, "Tagger");
+    let master = character(&shard, &account, "Master");
+    spawn(&shard, tagger);
+    spawn_beside(&shard, master, tagger, OUT_OF_REWARD_RANGE);
+    jerky_drop(&shard);
+    let wolf = tagged_wolf(&shard, tagger);
+    group(&shard, &[tagger, master]);
+    shard.assert_sql(&format!(
+        "UPDATE game_group SET loot_method = 2, loot_threshold = 0, master_looter_guid = {master} WHERE group_id = {GROUP}"
+    ));
+
+    kill_wolf(&shard, tagger);
+
+    assert_eq!(
+        guids(
+            &shard,
+            &format!("SELECT looter_guid FROM game_corpse_kill_group WHERE corpse_guid = {wolf}"),
+            "looter_guid"
+        ),
+        [master]
+    );
+    assert_eq!(
+        shard.query_rows(&format!(
+            "SELECT master_only FROM game_corpse_loot WHERE corpse_guid = {wolf}"
+        ))[0]["master_only"],
+        "true"
     );
 }
 
