@@ -161,6 +161,18 @@ impl ConditionFacts for Facts {
     fn same_map_instance(&mut self) -> Option<bool> {
         Some(true)
     }
+    fn flag_field(&mut self, who: Subject, field: u32) -> Option<u32> {
+        (field == 147).then_some(if who == Subject::Source { 2 } else { 0 })
+    }
+
+    fn reaction_to(&mut self, from: Subject, to: Subject) -> Option<u8> {
+        match (from, to) {
+            (Subject::Target, Subject::Source) => Some(4),
+            (Subject::Source, Subject::Target) => Some(3),
+            _ => None,
+        }
+    }
+
     fn holiday_running(&mut self, id: u32) -> Option<bool> {
         Some(id == 283 && self.event_running)
     }
@@ -376,6 +388,9 @@ fn a_game_event_condition_follows_its_event_alone_and_reversed_or_combined() {
 #[test]
 fn unsupported_missing_cyclic_and_invalid_conditions_stay_unavailable_under_negation() {
     for bad in [
+        row(ConditionKind::Reaction, 8, 0),
+        row(ConditionKind::Reaction, 4, 3),
+        row(ConditionKind::HasFlag, 999, 2),
         row(ConditionKind::Unsupported(99), 0, 0),
         row(ConditionKind::Not, 99, 0),
         row(ConditionKind::Not, 2, 0),
@@ -750,4 +765,28 @@ fn active_holiday_matches_the_event_holiday_id() {
     facts.event_running = true;
     assert_eq!(eval(1, &mut facts, &rows), Ok(true));
     assert_eq!(eval(2, &mut facts, &rows), Ok(false));
+}
+
+#[test]
+fn source_flags_match_any_bit_and_reactions_follow_the_viewer() {
+    let mut facts = Facts::default();
+    for (code, a, b, normal, swapped) in [
+        (31, 147, 2, true, false),
+        (31, 147, 3, true, false),
+        (31, 147, 1, false, false),
+        (44, 4, 1, true, false),
+        (44, 4, 0, true, false),
+        (44, 3, 2, false, true),
+    ] {
+        let mut condition = row(ConditionKind::from_code(code), a, b);
+        assert_eq!(
+            eval(1, &mut facts, &HashMap::from([(1, condition)])),
+            Ok(normal)
+        );
+        condition.flags = flag::SWAP_TARGETS;
+        assert_eq!(
+            eval(1, &mut facts, &HashMap::from([(1, condition)])),
+            Ok(swapped)
+        );
+    }
 }

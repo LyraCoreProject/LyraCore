@@ -16,6 +16,7 @@ deliberate_deviations = []
 prerequisites = []
 tests = [
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "escort_failure_checks_requested_deaths_and_distance", rung = "unit" },
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "source_flags_match_any_bit_and_reactions_follow_the_viewer", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "active_holiday_matches_the_event_holiday_id", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "saved_variables_compare_unsigned_values_to_signed_operands_without_subjects", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "creature_groups_require_a_creature_source_after_swapping", rung = "unit" },
@@ -74,13 +75,13 @@ symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
-description = "Condition type 31 (Has flag) is unsupported by the shared evaluator."
+description = "Condition 31 reads unit and NPC flags, including the quest giver bit in condition 14871 for menu 6227. Other source update fields and GameObject flags are unavailable."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."
 
 [[known_gaps]]
-description = "Condition type 44 (Reaction) is unsupported by the shared evaluator."
+description = "Condition 44 compares unit reaction ranks, including condition 72. Reactions involving GameObjects lack faction information."
 path = "crates/lyracore-shared/src/condition.rs"
 symbol = "ConditionKind::from_code"
 evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca Conditions.cpp, conditions.type. Compatibility Manifest gossip.condition-kind."

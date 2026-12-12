@@ -78,9 +78,7 @@ pub(crate) fn area_may_help(
     caster: &WorldEntity,
     target: &WorldEntity,
 ) -> bool {
-    let by = crate::pvp::affecting_character(ctx, caster);
-    let of = crate::pvp::affecting_character(ctx, target);
-    let to_target = reaction(ctx, (caster, by), (target, of), rivals(ctx, by, of));
+    let to_target = reaction_to(ctx, caster, target);
     help_allowed(
         same_master(
             (caster.guid, caster.owner_guid),
@@ -88,6 +86,13 @@ pub(crate) fn area_may_help(
         ),
         to_target,
     )
+}
+
+/// Directional unit reaction shared by assistance checks and condition 44.
+pub(crate) fn reaction_to(ctx: &ReducerContext, from: &WorldEntity, to: &WorldEntity) -> u8 {
+    let by = crate::pvp::affecting_character(ctx, from);
+    let of = crate::pvp::affecting_character(ctx, to);
+    reaction(ctx, (from, by), (to, of), rivals(ctx, by, of))
 }
 
 /// Two Characters a started Duel or an arena area makes hostile.

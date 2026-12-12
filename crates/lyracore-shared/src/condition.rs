@@ -36,6 +36,8 @@ pub enum ConditionKind {
     Gender,
     IsPlayer,
     SkillBelow,
+    HasFlag,
+    Reaction,
     ReputationRankMax,
     MapId,
     LineOfSight,
@@ -101,6 +103,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (28, ConditionKind::IsPlayer),
     (29, ConditionKind::SkillBelow),
     (30, ConditionKind::ReputationRankMax),
+    (31, ConditionKind::HasFlag),
     (33, ConditionKind::MapId),
     (34, ConditionKind::InstanceData),
     (35, ConditionKind::MapEventData),
@@ -112,6 +115,7 @@ const CODES: &[(i32, ConditionKind)] = &[
     (41, ConditionKind::HealthPercent),
     (42, ConditionKind::ManaPercent),
     (43, ConditionKind::InCombat),
+    (44, ConditionKind::Reaction),
     (45, ConditionKind::InGroup),
     (46, ConditionKind::Alive),
     (47, ConditionKind::MapEventTargets),
@@ -204,11 +208,11 @@ impl ConditionKind {
             | Self::IsPlayer
             | Self::IsMoving
             | Self::DistanceToPosition => Needs::Target(Object),
-            Self::SourceEntry | Self::SpawnGuid => Needs::Source(Object),
+            Self::SourceEntry | Self::SpawnGuid | Self::HasFlag => Needs::Source(Object),
             Self::CreatureGroupMember | Self::CreatureGroupDead => {
                 Needs::Source(ObjectClass::Creature)
             }
-            Self::LineOfSight | Self::DistanceToTarget => Needs::Both,
+            Self::LineOfSight | Self::DistanceToTarget | Self::Reaction => Needs::Both,
             Self::AreaId => Needs::Either,
             Self::MapId
             | Self::ObjectFits
@@ -421,6 +425,12 @@ pub trait ConditionFacts {
         Err(Unavailable::Fact(ConditionKind::QuestAvailable.code()))
     }
     fn same_map_instance(&mut self) -> Option<bool> {
+        None
+    }
+    fn flag_field(&mut self, _source: Subject, _field: u32) -> Option<u32> {
+        None
+    }
+    fn reaction_to(&mut self, _from: Subject, _to: Subject) -> Option<u8> {
         None
     }
     fn holiday_running(&mut self, _holiday: u32) -> Option<bool> {
@@ -827,6 +837,12 @@ fn leaf<F: ConditionFacts + ?Sized>(
             signed_b,
             c,
         ),
+        K::HasFlag => fact(kind, facts.facts.flag_field(source, a))? & b != 0,
+        K::Reaction => compare(
+            i64::from(fact(kind, facts.facts.reaction_to(target, source))?),
+            i64::from(a),
+            b,
+        ),
         K::ActiveHoliday => fact(kind, facts.facts.holiday_running(a))?,
         // Escort is a failure predicate. Missing participants count only for requested checks.
         K::Escort => {
@@ -1028,6 +1044,9 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         K::NearbyPlayer => a <= 2 && signed_b > 0,
         K::Gender => a <= 1,
         K::HealthPercent | K::ManaPercent => (1..=100).contains(&a) && b <= 2,
+        // The unit flags and NPC flags update fields in build 5875.
+        K::HasFlag => matches!(a, 46 | 147),
+        K::Reaction => a <= 7 && b <= 2,
         K::PvpRank => a <= 14 && b <= 2,
         K::LocalTime => a <= 23 && b <= 59 && c <= 23 && d <= 59,
         K::DistanceToTarget => b <= 2,

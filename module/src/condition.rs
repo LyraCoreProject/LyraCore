@@ -667,6 +667,30 @@ impl ConditionFacts for Check<'_> {
         Some((map, instance) == (other_map, other_instance))
     }
 
+    fn flag_field(&mut self, source: Subject, field: u32) -> Option<u32> {
+        use lyracore_protocol::codec::update_mask::idx;
+        let unit = self.unit(source)?;
+        match u16::try_from(field).ok()? {
+            idx::UNIT_FLAGS => Some(unit.unit_flags),
+            idx::UNIT_NPC_FLAGS => Some(unit.npc_flags),
+            _ => None,
+        }
+    }
+
+    fn reaction_to(&mut self, from: Subject, to: Subject) -> Option<u8> {
+        self.body(from)?;
+        self.body(to)?;
+        match (
+            self.bodies[slot(from)].as_ref()?,
+            self.bodies[slot(to)].as_ref()?,
+        ) {
+            (Body::Unit(viewer), Body::Unit(other)) => {
+                Some(crate::combat::reaction_to(self.ctx, viewer, other))
+            }
+            _ => None,
+        }
+    }
+
     fn holiday_running(&mut self, holiday: u32) -> Option<bool> {
         Some(crate::game_events::holiday_running(self.ctx, holiday))
     }
