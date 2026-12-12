@@ -3,8 +3,11 @@ use spacetimedb::ReducerContext;
 
 use super::{game_gameobject, game_gameobject_template, game_gameobject_trap, GameObject};
 use crate::creatures::{eventai::mobility::SummonDespawn, place_temporary_summon, SummonLocation};
+use crate::encounter::{
+    get_encounter_state, set_encounter_state, ENCOUNTER_DONE, ENCOUNTER_IN_PROGRESS,
+};
 use crate::skill::{game_player_skill, skill_line::ENGINEERING};
-use crate::{quest, spell, WorldEntity};
+use crate::{game_spell, game_world_entity, quest, spell, WorldEntity};
 
 fn eligible_engineer(current: u16, permanent: i16, knows_recipe: bool) -> bool {
     !knows_recipe && i32::from(current) + i32::from(permanent) >= 300
@@ -132,7 +135,16 @@ pub(super) fn herod_lever(ctx: &ReducerContext, lever: &GameObject) {
     let Some(door) = super::nearest_object(doors, [lever.x, lever.y, lever.z], 40.0) else {
         return;
     };
-    let Some(template) = ctx.db.game_gameobject_template().entry().find(ARMORY_DOOR) else {
+    toggle_door(ctx, door);
+}
+
+fn toggle_door(ctx: &ReducerContext, door: GameObject) {
+    let Some(template) = ctx
+        .db
+        .game_gameobject_template()
+        .entry()
+        .find(door.template_entry)
+    else {
         return;
     };
     if super::door_or_button_active(ctx, door.guid) {
@@ -265,9 +277,181 @@ pub(super) fn landmark(ctx: &ReducerContext, user: &WorldEntity) -> Result<(), S
     Ok(())
 }
 
+pub(super) fn panther_cage(
+    ctx: &ReducerContext,
+    user: &WorldEntity,
+    cage: &GameObject,
+) -> Result<(), String> {
+    if !quest::quest_is_incomplete(ctx, user.guid, 5151) {
+        return Ok(());
+    }
+    let center = crate::world::Position {
+        x: cage.x,
+        y: cage.y,
+        z: cage.z,
+        orientation: cage.orientation,
+    };
+    let nearest = ctx
+        .db
+        .game_world_entity()
+        .by_entry()
+        .filter(10992u32)
+        .filter(|unit| {
+            !unit.is_player()
+                && !unit.dead
+                && unit.health > 0
+                && unit.map_id == cage.map_id
+                && unit.instance_id == cage.instance_id
+        })
+        .filter_map(|unit| {
+            let distance = center.dist_sq(&crate::world::position(ctx, &unit));
+            let range = 5.0 + 0.389 + crate::combat::reach::bounding_radius(ctx, &unit);
+            (distance < range * range).then_some((distance, unit.guid))
+        })
+        .min_by(|(a, left), (b, right)| a.total_cmp(b).then_with(|| left.cmp(right)));
+    if let Some((_, guid)) = nearest {
+        const SPAWNING: u32 = 0x2;
+        const IMMUNE_TO_PLAYER: u32 = 0x100;
+        crate::creatures::presentation::apply_relay_unit_flags(
+            ctx,
+            guid,
+            SPAWNING | IMMUNE_TO_PLAYER,
+            crate::creatures::eventai::RelayFlagOperation::Remove,
+        )?;
+        crate::combat::arm_creature_engagement(ctx, guid, user.guid, true);
+    }
+    Ok(())
+}
+
+pub(super) fn scarlet_cannon(ctx: &ReducerContext, user: &WorldEntity) -> Result<(), String> {
+    const CANNONBALL: u32 = 176211;
+    let Some(template) = ctx.db.game_gameobject_template().entry().find(CANNONBALL) else {
+        return Ok(());
+    };
+    let ball = super::script::ObjectSummon {
+        entry: CANNONBALL,
+        seconds: 1,
+        x_bits: 3534.3f32.to_bits(),
+        y_bits: (-2966.74f32).to_bits(),
+        z_bits: 125.001f32.to_bits(),
+        orientation_bits: 0.279252f32.to_bits(),
+    }
+    .place_rotated(ctx, user.guid, [0.0, 0.0, 0.139173, 0.990268])?;
+    // Activate the newly created ball, even when another cannon fired at the same point.
+    let trap = ctx.db.game_gameobject_trap().entry().find(CANNONBALL);
+    let spell = trap
+        .as_ref()
+        .and_then(|t| ctx.db.game_spell().spell_id().find(t.spell_id));
+    super::trigger_trap(ctx, user, ball, &template, trap, spell);
+    Ok(())
+}
+
+const SCHOLOMANCE: u32 = 289;
+const VIEWING_ROOM_DOOR: u32 = 175167;
+const BRAZIER: u32 = 175564;
+const GONG: u32 = 180526;
+
+pub(super) fn viewing_room_open(ctx: &ReducerContext, object: &GameObject) -> bool {
+    object.template_entry == VIEWING_ROOM_DOOR
+        && object.map_id == SCHOLOMANCE
+        && object.instance_id != 0
+        && get_encounter_state(ctx, object.instance_id, VIEWING_ROOM_DOOR) == ENCOUNTER_DONE
+}
+
+fn can_begin(state: u8) -> bool {
+    !matches!(state, ENCOUNTER_IN_PROGRESS | ENCOUNTER_DONE)
+}
+
+/// As for the Stratholme gauntlet gate, use the object's entry as the encounter key.
+pub(super) fn begin_encounter(ctx: &ReducerContext, go: &GameObject) -> Result<bool, String> {
+    if go.instance_id == 0 {
+        return Ok(true);
+    }
+    if !can_begin(get_encounter_state(ctx, go.instance_id, go.template_entry)) {
+        return Ok(false);
+    }
+    set_encounter_state(
+        ctx,
+        go.instance_id,
+        go.template_entry,
+        ENCOUNTER_IN_PROGRESS,
+    )?;
+    Ok(true)
+}
+
+fn kirtonos_gate(ctx: &ReducerContext, instance: u64, open: bool) {
+    const GATE: u32 = 175570;
+    let Some(gate) = ctx
+        .db
+        .game_gameobject()
+        .by_template_scope()
+        .filter((GATE, SCHOLOMANCE, instance))
+        .find(|door| !door.despawned && (door.state == 0) == open)
+    else {
+        return;
+    };
+    toggle_door(ctx, gate);
+}
+
+pub(super) fn brazier(
+    ctx: &ReducerContext,
+    user: &WorldEntity,
+    object: &GameObject,
+) -> Result<(), String> {
+    if object.instance_id == 0 || !begin_encounter(ctx, object)? {
+        return Ok(());
+    }
+    kirtonos_gate(ctx, object.instance_id, false);
+    crate::native::chat::script_sound(
+        ctx,
+        object.guid,
+        557,
+        crate::creatures::eventai::SoundPlayback::Direct(None),
+    );
+    place_temporary_summon(
+        ctx,
+        user,
+        10506,
+        SummonLocation {
+            x: 315.028,
+            y: 70.53845,
+            z: 102.1496,
+            orientation: 0.3859715,
+            lifetime_ms: 900_000,
+            despawn: SummonDespawn::WithCorpse,
+        },
+    )?;
+    Ok(())
+}
+
+pub(super) fn finish_encounter(ctx: &ReducerContext, instance: u64, entry: u32) {
+    let key = match entry {
+        10506 => BRAZIER,
+        14515 => GONG,
+        _ => return,
+    };
+    if instance == 0 || get_encounter_state(ctx, instance, key) != ENCOUNTER_IN_PROGRESS {
+        return;
+    }
+    set_encounter_state(ctx, instance, key, ENCOUNTER_DONE)
+        .expect("object entries are outside reserved IDs");
+    if key == BRAZIER {
+        kirtonos_gate(ctx, instance, true);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encounter_objects_allow_first_use_and_retry_after_failure_only() {
+        use crate::encounter::{ENCOUNTER_FAILED, ENCOUNTER_NOT_STARTED};
+        assert!(can_begin(ENCOUNTER_NOT_STARTED));
+        assert!(can_begin(ENCOUNTER_FAILED));
+        assert!(!can_begin(ENCOUNTER_IN_PROGRESS));
+        assert!(!can_begin(ENCOUNTER_DONE));
+    }
 
     #[test]
     fn a_grave_roll_includes_one_hundred_and_can_summon_nothing() {

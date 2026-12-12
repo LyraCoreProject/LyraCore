@@ -18,6 +18,10 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/gameobject/named_use.rs", function = "encounter_objects_allow_first_use_and_retry_after_failure_only", rung = "unit" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_linked_trap_deactivates_only_after_its_last_charge", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_scarlet_cannon_activates_its_own_temporary_ball_on_unlock", rung = "durable_module" },
+    { path = "module/tests/conformance/item_loot.rs", function = "a_sandworm_base_animates_once_and_is_removed_after_its_second_use", rung = "durable_module" },
     { path = "importer/src/world_import_gameobjects_tests.rs", function = "implemented_object_scripts_leave_only_unknown_names_in_the_manifest", rung = "unit" },
     { path = "module/src/gameobject/named_use.rs", function = "the_landmark_has_three_fixed_pirates_and_two_independent_rolls", rung = "unit" },
     { path = "module/src/gameobject/named_use.rs", function = "a_grave_roll_includes_one_hundred_and_can_summon_nothing", rung = "unit" },
@@ -85,10 +89,10 @@ symbol = "use_resolved_gameobject"
 evidence = "LyraCore 867dc2487 gameobject.rs:1803-1809 handles the lock and quest credit for type 10. vmangos d9173eca GameObject.cpp:1541-1562 sends SMSG_GAMEOBJECT_PAGETEXT or prepares gossip before the quest check."
 
 [[known_gaps]]
-description = "Linked world traps cast through the user, so effects that depend on the original trap or its owner can differ. Single-use traps deactivate, but traps with several charges do not count down to deactivation."
+description = "Linked world traps cast through the user, so effects that depend on the original trap or its owner can differ."
 path = "module/src/gameobject.rs"
 symbol = "trigger_linked_trap"
-evidence = "vmangos d9173eca GameObject.cpp:1284-1319,1487-1514 selects the nearest trap and casts through the owner or object, counting uses against GetCharges(). trigger_linked_trap sets the trap destination and uses the interacting unit as caster."
+evidence = "vmangos d9173eca GameObject.cpp:1284-1319,1487-1514 selects the nearest trap and casts through the owner or object, counting uses against GetCharges(). trigger_trap sets the trap destination and uses the interacting unit as caster."
 
 [[known_gaps]]
 description = "A successful GameObject use leaves Auras that should end on looting active."
@@ -127,12 +131,6 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:937-971 GOHello_go_orb_of_domination. LyraCore 9b976670f dispatches object types and a generic use hook at lines 1791-1870 without a bundled orb handler."
 
 [[known_gaps]]
-description = "Opening the Brazier of the Herald in Scholomance does not play the screech and summon Kirtonos. vmangos blocks another summon while the encounter is in progress or complete."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/instance_scholomance.cpp:258-275 GOOpen_brazier_herald. LyraCore 9b976670f has no named open callback or Kirtonos state check in the object use path."
-
-[[known_gaps]]
 description = "Camera events start their database scripts without first offering the event to a named handler."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
@@ -163,28 +161,10 @@ symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_anubrekhan.cpp:552-585 (go_anub_door). Door 181126 toggles without the one-time intro or GO_FLAG_NO_INTERACT change."
 
 [[known_gaps]]
-description = "Using either Scarlet Cannon does not summon and immediately activate the Cannonball trap during Willey’s encounter."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/eastern_plaguelands/stratholme/boss_cannon_master_willey.cpp:288-296 (go_scarlet_cannon). Goobers 176216 and 176217 have no configured spell. The script creates 176211 with trap spell 17278, which the Module never activates from these cannons."
-
-[[known_gaps]]
-description = "The Gong of Bethekk does not mark Arlokk in progress or suppress repeat event starts while the encounter is active or complete."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/stranglethorn_vale/zulgurub/boss_arlokk.cpp:28-39 go_gong_of_bethekk. LyraCore daa2fe6e9 use_script selects event 9066 for 180526 without an encounter check. The database summon of 14515 does not provide that guard."
-
-[[known_gaps]]
 description = "Using the Uldaman Keystone does not record the player as Ironaya's first target and start the seal door sequence."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/uldaman/uldaman.cpp:35-52 go_keystone_chamber. LyraCore daa2fe6e9 The door branch toggles 124371 without setting the instance state consumed by instance_uldaman.cpp:271-277."
-
-[[known_gaps]]
-description = "Opening the Scholomance Viewing Room Door does not record completion so the door reopens when the instance recreates it."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/instance_scholomance.cpp:278-289 go_viewing_room_door. LyraCore daa2fe6e9 The door branch updates the object without the encounter record read by instance_scholomance.cpp:108-111."
 
 [[known_gaps]]
 description = "Using the Defias Cannon does not start the one-time breach of the Iron Clad Door and its three-second follow-up timer."
@@ -253,12 +233,6 @@ symbol = "start_giver_script"
 evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/silithus.cpp:2213-2233 go_scarab_gong. LyraCore daa2fe6e9 skips GameObject givers and has no 8743 reward hook. The quest has no CompleteScript."
 
 [[known_gaps]]
-description = "The Sandworm Base does not play its custom animation on first use and delete itself without respawning on second use."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_ouro.cpp:591-615 go_sandworm_base. LyraCore daa2fe6e9 has no two-use state for goober 180795."
-
-[[known_gaps]]
 description = "Opening a Troll Cage does not advance the pyramid event to cages open, change the faction of Bly and his crew and move them to the stairs."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
@@ -269,12 +243,6 @@ description = "Ringing the Razorfen Downs Gong does not advance the instance wav
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca src/scripts/kalimdor/the_barrens/razorfen_downs/razorfen_downs.cpp:305-315 go_gong. LyraCore daa2fe6e9 can select event 3130 for 148917 but event_scripts has no such rows. See instance_razorfen_downs.cpp:98-143 for DATA_GONG_WAVES."
-
-[[known_gaps]]
-description = "Opening the Panther Cage with quest 5151 incomplete does not clear the spawning and player immunity flags on a living Enraged Panther within five yards and make it attack the user."
-path = "module/src/gameobject.rs"
-symbol = "use_resolved_gameobject"
-evidence = "vmangos d9173eca src/scripts/kalimdor/thousand_needles/thousand_needles.cpp:344-359 go_panther_cage. LyraCore daa2fe6e9 toggles door 176195 without targeting creature 10992."
 
 [[known_gaps]]
 description = "Using Harpy Foodstuffs (20447) for Test of Endurance does not start the harpy waves. vmangos summons Grenka Bloodscreech (4490) to direct the attacks at the player unless Grenka is already within 100 yards."
@@ -299,3 +267,15 @@ description = "Resonite Cask, Shallow Grave and Inconspicuous Landmark summons u
 path = "module/src/gameobject/named_use.rs"
 symbol = "resonite_cask"
 evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:52-64, kalimdor/tanaris/tanaris.cpp:246-296 and kalimdor/tanaris/zulfarrak/zulfarrak.cpp:495-508 summon through the object. src/game/Objects/Object.cpp:2569-2574 uses a contact offset for zero coordinates."
+
+[[known_gaps]]
+description = "Arlokk and Kirtonos starts and deaths update instance state, but a wipe does not reset the Gong of Bethekk or the Brazier of the Herald. Kirtonos’s gate remains closed on failure."
+path = "module/src/gameobject/named_use.rs"
+symbol = "finish_encounter"
+evidence = "vmangos d9173eca boss_arlokk.cpp JustReachedHome resets TYPE_ARLOKK and respawns the gong. instance_scholomance.cpp SetData(TYPE_KIRTONOS, FAIL) reopens the gate and resets the brazier. The object handler observes creature death only."
+
+[[known_gaps]]
+description = "The Scarlet Cannon creates and activates a temporary Cannonball. Its damage and targets with the imported Cannon Fire spell remain unverified."
+path = "module/src/gameobject/named_use.rs"
+symbol = "scarlet_cannon"
+evidence = "vmangos d9173eca boss_cannon_master_willey.cpp:288-296 uses the summoned ball directly. The durable fixture substitutes a self aura for spell 17278."

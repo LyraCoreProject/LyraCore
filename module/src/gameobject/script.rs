@@ -114,6 +114,15 @@ impl ObjectSummon {
     }
 
     pub(crate) fn place(self, ctx: &ReducerContext, source: u64) -> Result<(), String> {
+        self.place_rotated(ctx, source, [0.0; 4]).map(drop)
+    }
+
+    pub(super) fn place_rotated(
+        self,
+        ctx: &ReducerContext,
+        source: u64,
+        rotation: [f32; 4],
+    ) -> Result<GameObject, String> {
         let (map_id, instance_id, position, owner_guid) =
             if let Some(unit) = ctx.db.game_world_entity().guid().find(source) {
                 (
@@ -169,10 +178,10 @@ impl ObjectSummon {
             grid_x: 0,
             grid_y: 0,
             cell: 0,
-            rotation_0: 0.0,
-            rotation_1: 0.0,
-            rotation_2: 0.0,
-            rotation_3: 0.0,
+            rotation_0: rotation[0],
+            rotation_1: rotation[1],
+            rotation_2: rotation[2],
+            rotation_3: rotation[3],
             animation_progress: 100,
             respawn_min_secs: 0,
             respawn_max_secs: 0,
@@ -181,11 +190,9 @@ impl ObjectSummon {
         // Insertion publishes the create to nearby viewers, including GAMEOBJECT_CREATED_BY.
         row.guid = guid;
         objects.id().update(row);
-        if let Err(error) = object.try_insert(ctx) {
+        object.try_insert(ctx).inspect_err(|_| {
             objects.guid().delete(guid);
-            return Err(error);
-        }
-        Ok(())
+        })
     }
 }
 
