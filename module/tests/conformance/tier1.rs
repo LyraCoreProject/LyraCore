@@ -1246,6 +1246,8 @@ golden_trace_tests! {
             shard.assert_call("debug_seed_warrior_forms", &[]);
             Ok(())
         });
+    fn who_search_matches_its_golden_trace() =
+        run_multi_scenario("who_search", seed_social_world);
     fn pvp_debug_controls_matches_its_golden_trace() =
         run_scenario("pvp_debug_controls", |_, _| Ok(()), None);
     fn battleground_queue_matches_its_golden_trace() =
