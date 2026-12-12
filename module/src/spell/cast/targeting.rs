@@ -4,7 +4,7 @@ use lyracore_shared::constants::tracer_spell;
 use lyracore_shared::spell::taxonomy::{
     E_CAST_FRIEND_OR_FOE, E_DISMISS_PET, E_DRAIN_HAPPINESS, E_KNOCK_BACK, E_PLACE_TRAP,
     E_QUEST_COMPLETE, E_REPUTATION, E_REVIVE_PET, E_SEND_EVENT, E_TELEPORT_UNITS, E_THREAT,
-    SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
+    P_FLAT_MANA, SPELL_FAMILY_POTION, T_AREA_ENEMY_AT_CASTER, T_CONE_ENEMY,
 };
 use lyracore_shared::spell_custom as custom;
 
@@ -2582,7 +2582,14 @@ fn apply_character_effect(
                         .find(caster_guid)
                         .map(|c| c.name)
                         .unwrap_or_default();
+                    let (health, mana) = if e.p0_kind == P_FLAT_MANA {
+                        (points.max(1) as u32, e.p0.max(0) as u32)
+                    } else {
+                        resurrection_percent(&t, points)
+                    };
                     ResurrectRequest {
+                        health,
+                        mana,
                         target_guid,
                         target_identity: crate::tables::RETIRED_OWNER_IDENTITY,
                         caster_guid,
@@ -2870,9 +2877,14 @@ fn charge_clamp(
     (sx, sy)
 }
 
-pub(crate) fn revive_amount(max: u32, pct: i32) -> u32 {
-    let pct = pct.clamp(1, 100) as u32;
-    (max.saturating_mul(pct) / 100).max(1)
+pub(crate) fn resurrection_percent(target: &WorldEntity, points: i32) -> (u32, u32) {
+    let amount =
+        |max: u32| (u64::from(max) * points.max(0) as u64 / 100).min(u64::from(u32::MAX)) as u32;
+    let mana = target.pool(lyracore_shared::packing::power_type::MANA);
+    (
+        amount(target.max_health).max(1),
+        mana.map_or(0, |pool| amount(pool.max)),
+    )
 }
 
 fn pickpocket_copper(level: u32) -> u32 {
@@ -2900,11 +2912,11 @@ mod effect_handler_tests {
     }
 
     #[test]
-    fn revive_amount_is_pct_of_max_floored_at_one() {
-        assert_eq!(super::revive_amount(1000, 70), 700);
-        assert_eq!(super::revive_amount(0, 70), 1);
-        assert_eq!(super::revive_amount(1000, 0), 10);
-        assert_eq!(super::revive_amount(1000, 100), 1000);
+    fn resurrection_percent_floors_health_only_and_uses_wide_multiplication() {
+        let mut target = crate::helpers::tests::entity(7, 0, 0, 0, 0);
+        target.max_health = u32::MAX;
+        assert_eq!(super::resurrection_percent(&target, 70).0, 3_006_477_106);
+        assert_eq!(super::resurrection_percent(&target, 0), (1, 0));
     }
 
     #[test]

@@ -45,17 +45,17 @@ pub(super) fn receive(
             crate::corpse::apply_reclaim_corpse(ctx, super::actor(ctx, guid)?)
         }
         ClientOpcodeMessage::CMSG_RESURRECT_RESPONSE(request) => {
-            super::actor(ctx, guid)?;
-            if ctx
-                .db
-                .game_resurrect_request()
-                .target_guid()
-                .find(guid)
-                .is_none_or(|offer| offer.caster_guid != request.guid.guid())
-            {
+            if !super::actor(ctx, guid)?.dead {
                 return Ok(());
             }
-            crate::spell::do_resurrect_response(ctx, guid, request.status != 0)
+            let Some(offer) = ctx.db.game_resurrect_request().target_guid().find(guid) else {
+                return Ok(());
+            };
+            let accept = request.status != 0;
+            if accept && offer.caster_guid != request.guid.guid() {
+                return Ok(());
+            }
+            crate::spell::do_resurrect_response(ctx, guid, accept)
         }
         ClientOpcodeMessage::CMSG_SELF_RES => {
             super::actor(ctx, guid)?;

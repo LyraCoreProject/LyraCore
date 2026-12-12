@@ -241,6 +241,12 @@ table before the upgrade it tests.
 
 The navigation fixtures follow the rules [legacy terrain](#legacy-terrain) states for fixtures.
 
+### Resurrection offers
+
+`game_resurrect_request` appends `health` and `mana` with zero defaults. Pending offers with zero
+health use the old percentage on acceptance. Reimport the `spell` family after publication so
+effect 113 carries flat mana and restores flat health. Older spell rows treat it as a percentage.
+
 ### Vendor stock migration
 
 `game_npc_vendor` end-appends `restock_seconds` and `stock_flags` with typed zero defaults, and the

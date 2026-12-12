@@ -13,6 +13,8 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "module/tests/ghost.rs", function = "the_first_resurrection_offer_survives_release_and_keeps_its_amounts", rung = "durable_module" },
+    { path = "module/tests/ghost.rs", function = "accepting_resurrection_restores_native_form", rung = "durable_module" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_ghost_revives_at_the_entrance_of_the_map_holding_its_corpse", rung = "durable_module" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_ghost_whose_dungeon_run_was_reaped_keeps_its_corpse_and_revives_at_the_entrance", rung = "durable_module" },
     { path = "module/tests/ghost_instance_entry.rs", function = "a_ghost_whose_corpse_is_outside_is_refused_the_dungeon_with_a_message", rung = "durable_module" },
@@ -64,6 +66,12 @@ symbol = "do_spirit_healer_res"
 evidence = "At d9173eca, NPCHandler.cpp WorldSession::SendSpiritResurrect calls Player::TeleportTo with the corpse's closest graveyard when it differs from the ghost's. do_spirit_healer_res writes no position. The pinned World Source places 78 Spirit Healers, 39 on each of maps 0 and 1."
 
 [[known_gaps]]
+description = "Releasing spirit to a graveyard on another Shard discards a pending resurrection offer. vmangos lets the ghost accept the offer after release."
+path = "module/src/transfer/mod.rs"
+symbol = "freeze_live_entity"
+evidence = "The source Shard clears the request when it freezes the Character for Transfer. At d9173eca, Player.cpp BuildPlayerRepop preserves the request and MiscHandler.cpp HandleResurrectResponseOpcode accepts a matching offer while dead."
+
+[[known_gaps]]
 description = "Accepting a Character's resurrection revives where the dead Character lies or its ghost stands. vmangos teleports it to where the resurrector cast from, so Honorless Target and anything else the place decides can differ."
 path = "module/src/spell/scheduler.rs"
 symbol = "do_resurrect_response"
@@ -100,12 +108,6 @@ symbol = "player_field_bytes"
 evidence = "LyraCore 867dc2487 native/logout.rs:175-201 and codec/values.rs::PlayerFieldBytes omit PLAYER_FIELD_BYTE_RELEASE_TIMER. vmangos d9173eca Player.cpp:4705,15434 sets it in PLAYER_FIELD_BYTES (field 1222). See fall_land in https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/death_and_resurrection.toml"
 
 [[known_gaps]]
-description = "Declining a resurrection with a different resurrector GUID leaves the pending offer open. vmangos clears the offer on decline and checks the GUID only on acceptance."
-path = "module/src/native/death.rs"
-symbol = "receive"
-evidence = "LyraCore 867dc2487 native/death.rs:47-59 checks caster_guid before request.status. vmangos d9173eca MiscHandler.cpp:605-621 clears the request before checking IsRessurectRequestedBy."
-
-[[known_gaps]]
 description = "The reclaim delay escalates from the time the Character releases. vmangos updates the death streak at death and checks the remaining streak at reclaim, so waiting to release can change the delay."
 path = "module/src/ghost.rs"
 symbol = "do_repop"
@@ -128,24 +130,6 @@ description = "An unequipped Character or one wearing only broken gear receives 
 path = "module/src/combat/death.rs"
 symbol = "kill_character"
 evidence = "LyraCore 9b976670f combat/death.rs:410-423 gates the event on items/ops.rs:827-834,845-867 returning any_lost. native/death.rs:128-136 sends the packet from that event. vmangos d9173eca Unit.cpp:1194-1202 sends it unconditionally after DurabilityLossAll on an eligible death."
-
-[[known_gaps]]
-description = "Releasing spirit discards a resurrection offer already received. In vmangos a dead Character can still accept that offer as a ghost."
-path = "module/src/ghost.rs"
-symbol = "do_repop"
-evidence = "LyraCore 9b976670f ghost.rs:170 and spell/self_resurrect.rs:136-138 delete the request, so native/death.rs:47-58 ignores acceptance. vmangos d9173eca Player.cpp:1522 clears requests on death, BuildPlayerRepop at 4585-4636 leaves an existing offer intact and MiscHandler.cpp:605-619 accepts a matching request while dead."
-
-[[known_gaps]]
-description = "A second resurrection offer replaces the first and changes whose offer the Character can accept. vmangos keeps the first pending offer."
-path = "module/src/spell/tables.rs"
-symbol = "ResurrectRequest::insert"
-evidence = "LyraCore 9b976670f spell/cast/targeting.rs:2519-2539 inserts for a dead Character and spell/tables.rs:1557-1563 deletes the old request first. vmangos d9173eca SpellEffects.cpp:5241-5242 returns from EffectResurrect when IsRessurectRequested is true."
-
-[[known_gaps]]
-description = "If maximum health or mana changes while a percentage resurrection offer is pending, accepting it uses the new maximum. vmangos saves the amounts when the spell lands and caps them at the current maxima on revival."
-path = "module/src/spell/scheduler.rs"
-symbol = "do_resurrect_response"
-evidence = "LyraCore 9b976670f spell/tables.rs:1546-1555 stores only points and spell/scheduler.rs:149-154 applies that percentage on acceptance. vmangos d9173eca SpellEffects.cpp:5244-5247 stores health and mana in SetResurrectRequestData and Player.cpp:20103-20114 caps each saved amount."
 
 [[known_gaps]]
 description = "Twisting Nether gives no chance to self-resurrect. vmangos rolls a 10% chance for passive 23701 to grant self-resurrection spell 23700."
@@ -176,12 +160,6 @@ description = "On a single Shard, a ghost outside a dungeon querying its corpse 
 path = "module/src/native/death.rs"
 symbol = "receive"
 evidence = "LyraCore 9b976670f native/death.rs:26-41 passes only the corpse location and crates/lyracore-protocol/src/codec/corpse.rs:31-43 writes the same map twice. vmangos d9173eca QueryHandler.cpp:155-200 substitutes entrance map, x, y and terrain height for the marker when the maps differ."
-
-[[known_gaps]]
-description = "Resurrection effect 113 treats its health amount as a percentage of both maximum health and maximum mana. vmangos restores flat health and a separate flat mana amount, each capped at the corresponding maximum."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_character_effect"
-evidence = "LyraCore 9b976670f importer/src/spell_kind.rs:28 maps effects 18 and 113 to E_RESURRECT. spell/cast/targeting.rs:2519-2539 stores only points and spell/scheduler.rs:151-153 applies a percentage to both pools. vmangos d9173eca SpellEffects.cpp:255-264 stores damage and EffectMiscValue separately for a Character and Player.cpp:20103-20114 caps the amounts."
 
 [[known_gaps]]
 description = "A ghost just beyond 39 yards from its corpse cannot reclaim it even when inside the extra reach of the two bounding radii. vmangos adds both radii to the 39-yard limit."

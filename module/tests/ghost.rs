@@ -1,7 +1,8 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::{FIXTURE_BLADE, SCENARIO_VENDOR_ENTRY, TEST_WOLF_ENTRY};
-use lyracore_shared::constants::{player_flags, unit_vis_flags};
+use lyracore_shared::constants::{player_flags, unit_flags, unit_vis_flags};
+use lyracore_shared::packing::{power_type, unit_bytes_0};
 use lyracore_shared::spell::taxonomy::*;
 use lyracore_test_support::{NativeAudience, NativePacket};
 use serde_json::json;
@@ -734,36 +735,97 @@ fn a_living_transform_survives_logout_and_world_entry() {
     assert_eq!(entity(&shard)["display_id"], row["native_display_id"]);
 }
 
+fn set_resurrection_vitals(shard: &Standalone, max_health: u32, max_mana: u32) {
+    // Keep regeneration from changing the restored amounts before the assertions.
+    let flags = number::<u32>(&entity(shard), "unit_flags") | unit_flags::IN_COMBAT;
+    let priest = unit_bytes_0(4, 5, 0, power_type::MANA);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = false, unit_flags = {flags}, \
+         combat_until_ms = {0}, mana_regen_paused_until_ms = {0}, unit_bytes_0 = {priest}, \
+         max_health = {max_health}, max_power = {max_mana} WHERE guid = 1",
+        u64::MAX,
+    ));
+}
+
+fn offer_resurrection(
+    shard: &Standalone,
+    name: &str,
+    spell: u32,
+    effect: (u8, i32, i32, u8),
+) -> String {
+    shard.assert_call(
+        "debug_create_package_character",
+        &[r#""ghost-test""#, &format!(r#""{name}""#), "1", "5"],
+    );
+    let healer = shard
+        .query_rows(&format!(
+            "SELECT guid FROM game_character WHERE name = '{name}'"
+        ))
+        .remove(0)["guid"]
+        .clone();
+    shard.assert_call("debug_spawn_player_entity", &[&healer]);
+    let target = entity(shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = {}, y = {}, z = {} WHERE guid = {healer}",
+        target["x"], target["y"], target["z"]
+    ));
+    insert_spell(shard, spell, "Resurrection", &[effect]);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET range_yd = 40.0 WHERE spell_id = {spell}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_spell_effect SET target = {T_TARGET_ALLY} WHERE spell_id = {spell}"
+    ));
+    shard.assert_call("debug_cast_at", &[&healer, &spell.to_string(), "1"]);
+    healer
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_first_resurrection_offer_survives_release_and_keeps_its_amounts() {
+    let shard = fixture("ghost-offer", 4);
+    shard.assert_call("debug_set_health", &["1", "0"]);
+    set_resurrection_vitals(&shard, 100, 80);
+    let first = offer_resurrection(&shard, "Healer", 5090002, (E_RESURRECT, 50, 0, P_NONE));
+    shard.assert_call("debug_repop", &["1"]);
+    assert_ghost(&shard, true);
+    offer_resurrection(&shard, "Second", 5090003, (E_RESURRECT, 90, 0, P_NONE));
+    let offer = shard
+        .query_rows(
+            "SELECT caster_guid, health, mana FROM game_resurrect_request WHERE target_guid = 1",
+        )
+        .remove(0);
+    assert_eq!(offer["caster_guid"], first);
+    assert_eq!(offer["health"], "50");
+    assert_eq!(offer["mana"], "40");
+    set_resurrection_vitals(&shard, 200, 30);
+    shard.assert_call("debug_resurrect_response", &["1", "true"]);
+    assert_alive(&shard);
+    let revived = entity(&shard);
+    assert_eq!(revived["health"], "50");
+    assert_eq!(revived["power"], "30");
+    assert!(shard
+        .query_rows("SELECT target_guid FROM game_resurrect_request WHERE target_guid = 1")
+        .is_empty());
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn accepting_resurrection_restores_native_form() {
     let shard = fixture("ghost-accept-res", 4);
     release(&shard);
-    shard.assert_call(
-        "debug_create_package_character",
-        &[r#""ghost-test""#, r#""Healer""#, "1", "5"],
-    );
-    let healer = shard
-        .query_rows("SELECT guid FROM game_character WHERE name = 'Healer'")
-        .remove(0)["guid"]
-        .clone();
-    shard.assert_call("debug_spawn_player_entity", &[&healer]);
-    let ghost = entity(&shard);
-    shard.assert_sql(&format!(
-        "UPDATE game_world_entity SET x = {}, y = {}, z = {} WHERE guid = {healer}",
-        ghost["x"], ghost["y"], ghost["z"]
-    ));
-    insert_spell(
+    set_resurrection_vitals(&shard, 30, 100);
+    offer_resurrection(
         &shard,
+        "Healer",
         5090002,
-        "Resurrection",
-        &[(E_RESURRECT, 50, 0, P_NONE)],
+        (E_RESURRECT, 75, 23, P_FLAT_MANA),
     );
-    shard.assert_sql("UPDATE game_spell SET range_yd = 40.0 WHERE spell_id = 5090002");
-    shard.assert_sql("UPDATE game_spell_effect SET target = 2 WHERE spell_id = 5090002");
-    shard.assert_call("debug_cast_at", &[&healer, "5090002", "1"]);
     shard.assert_call("debug_resurrect_response", &["1", "true"]);
     assert_alive(&shard);
+    let revived = entity(&shard);
+    assert_eq!(revived["health"], "30");
+    assert_eq!(revived["power"], "23");
     assert!(shard
         .query_rows("SELECT guid FROM game_corpse WHERE owner_guid = 1 AND is_bones = false")
         .is_empty());
