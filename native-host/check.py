@@ -2446,7 +2446,7 @@ def check_auctions(host):
     assert len(host.rows(f'SELECT auction_id FROM game_auction_operation_receipt WHERE actor_guid = {seller_guid}')) == 1
     entries, total = page(bidder, name='tEsT sWoRd', minimum=1, maximum=1, inventory=13, item_class=2, subclass=7, quality=2)
     assert total == 1 and entries[0][:8] == (auction_id, 5090620, 823, 1900, 0, 1, 0, seller_guid)
-    assert entries[0][8:11] == (100, 100, 500) and entries[0][12:] == (0, 0)
+    assert entries[0][8:11] == (100, 0, 500) and entries[0][12:] == (0, 0)
     for args in [dict(name='missing'), dict(minimum=2), dict(quality=3), dict(inventory=4), dict(item_class=4), dict(subclass=0), dict(usable=True)]:
         assert page(bidder, **args) == ([], 0)
     assert page(bidder, offset=1) == ([], 1)
@@ -2466,10 +2466,12 @@ def check_auctions(host):
     assert purse(bidder_guid) == 9900
     assert (0x25f, struct.pack('<IIIQII', auction_id, 100, 5, bidder_guid, 5090620, 1900)) in seller.collect()
     assert not auction_packets(winner.collect())
-    assert page(bidder, 0x264)[1] == 1 and page(winner, 0x264) == ([], 0)
+    entries, total = page(bidder, 0x264)
+    assert total == 1 and entries[0][8:11] == (100, 5, 500)
+    assert page(winner, 0x264) == ([], 0)
     result(bid(winner, auction_id, 100), auction_id, 2, 5, struct.pack('<QII', bidder_guid, 100, 5))
     result(bid(winner, auction_id, 104), auction_id, 2, 7)
-    result(bid(winner, auction_id, 105), auction_id, 2, 0, struct.pack('<I', 6))
+    result(bid(winner, auction_id, 105), auction_id, 2, 0, struct.pack('<I', 5))
     assert purse(winner_guid) == 9895
     assert (0x25e, struct.pack('<IIQIIII', 1, auction_id, bidder_guid, 100, 5, 5090620, 1900)) in bidder.collect()
     assert host.rows(f'SELECT money FROM game_mail WHERE recipient_guid = {bidder_guid}') == [[100]]

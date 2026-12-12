@@ -154,7 +154,7 @@ def check(host, worlds, character, received):
     assert page(bidder, remote_npc, 0x264) == ([identifier], 1)
     assert any(struct.unpack_from('<I', body)[0] == identifier for _, body in received(seller, 0x25f))
     bid(rival, npc, identifier, 105)
-    result(rival, identifier, 2, extra=struct.pack('<I', 6))
+    result(rival, identifier, 2, extra=struct.pack('<I', 5))
     received(bidder, 0x25e)
     host.wait_until(lambda: host.rows(f'SELECT money FROM game_mail WHERE recipient_guid = {buyer}', west) == [[100]], 'displaced bid did not refund remotely')
     bid(bidder, remote_npc, identifier, 700)
