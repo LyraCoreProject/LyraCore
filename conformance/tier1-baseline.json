@@ -167,6 +167,14 @@
       "data": []
     },
     {
+      "scenario": "equipment_display",
+      "behavior": "equipment_display",
+      "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
+      "scenario_sha256": "981affa4a2e8daeea0be0f736a7aafbfe275dfa35138257a7c1477c005172ca9",
+      "rule": [],
+      "data": []
+    },
+    {
       "scenario": "faction_debug_controls",
       "behavior": "faction_debug_controls",
       "harness_revision": "050b28547d8f70590630baa047302d8331efe938",
