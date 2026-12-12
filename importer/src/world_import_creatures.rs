@@ -1533,14 +1533,42 @@ fn formations(
     ))
 }
 
+/// A totem can be summoned on any map, even when it has no world spawn in the slice.
+fn include_elemental_totems(dump: &impl TableRows, entries: &mut HashSet<u64>) -> Result<()> {
+    let columns = [
+        "effect1",
+        "effect2",
+        "effect3",
+        "effectMiscValue1",
+        "effectMiscValue2",
+        "effectMiscValue3",
+    ];
+    for row in dump.columns("spell_template", &columns)?.iter() {
+        for (effect, misc) in columns[..3].iter().zip(&columns[3..]) {
+            if matches!(row.number::<u32>(effect)?, 87..=90) {
+                if let Ok(entry @ 1..) = u32::try_from(row.number::<i64>(misc)?) {
+                    entries.insert(u64::from(entry));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn plan(dump: &impl TableRows, args: &WorldImportArgs) -> Result<DumpPlan> {
     let mut findings = Findings::new();
-    let entries = vmangos_creature_entries(dump, args)?;
+    let mut entries = vmangos_creature_entries(dump, args)?;
     let mut plan = DumpPlan::default();
     let mut immunities = BTreeMap::new();
     if args.family.as_deref() == Some("casts") {
         casts(dump, &entries, &mut plan, &mut findings)?;
     } else {
+        if !args
+            .world_profile
+            .is_some_and(WorldImportProfile::imports_all_templates)
+        {
+            include_elemental_totems(dump, &mut entries)?;
+        }
         let population = creature_population::collect(dump, &args.scope)?;
         for pool in &population.unsupported_pools {
             finding(&mut findings, "creatures.nested-pool", pool);
@@ -1650,6 +1678,20 @@ pub(crate) mod tests {
             CREATE TABLE creature_equip_template (entry INTEGER, probability INTEGER DEFAULT 1, item1 INTEGER DEFAULT 0, item2 INTEGER DEFAULT 0, item3 INTEGER DEFAULT 0, patch_min INTEGER DEFAULT 0, patch_max INTEGER DEFAULT 10, PRIMARY KEY (entry,item1,item2,item3));
             CREATE TABLE item_template (entry INTEGER, patch INTEGER DEFAULT 0, inventory_type INTEGER, PRIMARY KEY (entry,patch));")).unwrap();
         WorldSource::fixture(connection)
+    }
+
+    #[test]
+    fn scoped_creatures_include_totems_from_all_three_spell_effects() {
+        let source = crate::world_source::fixture_sql(
+            "CREATE TABLE spell_template (entry INTEGER, build INTEGER, effect1 INTEGER,
+             effect2 INTEGER, effect3 INTEGER, effectMiscValue1 INTEGER, effectMiscValue2 INTEGER,
+             effectMiscValue3 INTEGER, PRIMARY KEY(entry, build));
+             INSERT INTO spell_template VALUES (1,5875,87,88,89,2523,3579,3527),
+             (2,5875,90,74,0,6112,22,33);",
+        );
+        let mut entries = HashSet::from([416]);
+        include_elemental_totems(&source, &mut entries).unwrap();
+        assert_eq!(entries, HashSet::from([416, 2523, 3579, 3527, 6112]));
     }
 
     #[test]

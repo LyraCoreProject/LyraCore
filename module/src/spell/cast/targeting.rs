@@ -1029,7 +1029,7 @@ pub(crate) fn aura_has_visible_slot(
     caster_guid: u64,
     target_guid: u64,
 ) -> bool {
-    use lyracore_shared::spell::taxonomy::{CAST_FLAG_AREA_AURA, TOTEM_TYPE};
+    use lyracore_shared::spell::taxonomy::CAST_FLAG_AREA_AURA;
 
     if !header.equip_passive() {
         return true;
@@ -1045,9 +1045,7 @@ pub(crate) fn aura_has_visible_slot(
         .game_world_entity()
         .guid()
         .find(caster_guid)
-        .filter(|caster| !caster.is_player() && caster.owner_guid != 0)
-        .and_then(|caster| ctx.db.game_creature_template().entry().find(caster.entry))
-        .is_some_and(|template| template.creature_type == TOTEM_TYPE)
+        .is_some_and(|caster| caster.owner_guid != 0 && crate::combat::is_totem(ctx, &caster))
 }
 
 /// vmangos `SpellAuraHolder::SetAuraFlag`: the bit of this row's effect index, and cancelable on a
@@ -1650,6 +1648,14 @@ pub(crate) fn apply_effect(
         }
     };
     match kind {
+        EffectKind::SummonTotem => {
+            if let Err(error) =
+                crate::creatures::eventai::mobility::summon_totem(ctx, caster_guid, hdr, e, points)
+            {
+                spacetimedb::log::warn!("totem summon refused: {error}");
+            }
+            EffectHit::none()
+        }
         EffectKind::SummonGuardians => {
             if let Err(error) = crate::creatures::guardian::summon(ctx, caster_guid, hdr, e, points)
             {

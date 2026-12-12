@@ -1486,29 +1486,37 @@ path = "module/src/native/aura.rs"
 symbol = "movement"
 evidence = "https://github.com/LyraCoreProject/wire-harness/blob/0a1119e1c59563e56a82f200ba03a2089d9fa46f/scenarios/spell_cast_channel.toml"
 
-[[known_gaps]]
-description = "Spell effect 87 (SPELL_EFFECT_SUMMON_TOTEM_SLOT1) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Searing Totem, summons no totem."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:147 maps it to Spell::EffectSummonTotem (:4923)."
+[[tests]]
+path = "importer/src/spell.rs"
+function = "elemental_totems_keep_the_entry_slot_and_health_on_the_caster"
+rung = "unit"
+
+[[tests]]
+path = "importer/src/world_import_creatures.rs"
+function = "scoped_creatures_include_totems_from_all_three_spell_effects"
+rung = "unit"
+
+[[tests]]
+path = "module/src/creatures/eventai/mobility.rs"
+function = "totem_slots_run_clockwise_from_the_casters_front_left"
+rung = "unit"
+
+[[tests]]
+path = "module/tests/totem_summon.rs"
+function = "a_totem_replaces_only_its_owners_element_and_expires_independently"
+rung = "durable_module"
 
 [[known_gaps]]
-description = "Spell effect 88 (SPELL_EFFECT_SUMMON_TOTEM_SLOT2) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Stoneclaw Totem, summons no totem."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:148 maps it to Spell::EffectSummonTotem (:4923)."
+description = "Effects 87 through 90 summon and replace elemental totems. The creature importer still reports totem_spell_id as unsupported, so passive totems cast no party spell and active totems such as Searing Totem fire no attacks."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/game/Objects/Totem.cpp Totem::SetTypeBySummonSpell and Totem::Summon, src/game/AI/TotemAI.cpp TotemAI::UpdateAI."
 
 [[known_gaps]]
-description = "Spell effect 89 (SPELL_EFFECT_SUMMON_TOTEM_SLOT3) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Healing Stream Totem, summons no totem."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:149 maps it to Spell::EffectSummonTotem (:4923)."
-
-[[known_gaps]]
-description = "Spell effect 90 (SPELL_EFFECT_SUMMON_TOTEM_SLOT4) has no Module kind: the importer keeps it E_SCRIPTED, so a totem spell of that slot, such as Windfury Totem, summons no totem."
-path = "importer/src/spell_kind.rs"
-symbol = "instant_effect_to_kind"
-evidence = "Breadth gap, from conformance/breadth.md. vmangos d9173eca src/game/Spells/SpellEffects.cpp:150 maps it to Spell::EffectSummonTotem (:4923)."
+description = "Elemental totems use the ordinary creature floor adjustment and the default visibility radius. Placement omits collision alternatives and the five-yard height correction. Owner loss is checked at most every 500 ms of scheduled summon time. Summons omit the created-by-spell field and spawn and despawn animations."
+path = "module/src/creatures/eventai/mobility.rs"
+symbol = "summon_totem"
+evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectSummonTotem and src/game/Objects/Totem.cpp Totem::Create, Totem::Update, Totem::Summon and Totem::UnSummon."
 
 [[known_gaps]]
 description = "Spell effect 9 (SPELL_EFFECT_HEALTH_LEECH) has no Module kind: the importer keeps it E_SCRIPTED, so Death Coil neither damages nor heals its caster."

@@ -1698,6 +1698,13 @@ client. It holds each quest's auto-complete mark, start spell and breadcrumb tar
 `quests` family straight after the publish; until then no quest is auto-complete, casts a start
 spell or is a breadcrumb. No `debug_repair_after_publish` is needed.
 
+### Elemental totem migration
+
+`game_creature_ai_summon_expiry` gains `totem_slot` at the end with default `None`. Existing
+summons keep their expiry rules. The new column disconnects clients during publish. For a scoped
+world, reimport `--family creatures` to include totem templates without world spawns. On every
+world, reimport `--family spell` to replace the scripted rows for effects 87 through 90.
+
 ### Quest and gossip script migration
 
 The private `game_quest_script` and `game_gossip_script` tables start empty.

@@ -1914,6 +1914,8 @@ impl PetSink for CtxWorld<'_> {
             .iter()
             .filter_map(|guid| entities.guid().find(guid))
             .filter(|p| scope.owns(p.guid, p.instance_id))
+            // Totem::Update keeps an elemental totem idle even while its owner moves.
+            .filter(|p| crate::creatures::eventai::mobility::totem_slot(self.ctx, p.guid).is_none())
             .filter(|p| !p.dead || !crate::creatures::guardian::is_guardian(self.ctx, p.guid))
             // An owner between maps has no entity, so its pet waits rather than being dismissed.
             .filter(|p| {
