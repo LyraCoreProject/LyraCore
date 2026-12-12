@@ -1,3 +1,4 @@
+use lyracore_shared::constants::unit_flags::PLAYER_CONTROLLED;
 use lyracore_shared::spell::taxonomy::{E_REVIVE_PET, E_SUMMON_PET, E_TAME_CREATURE};
 use spacetimedb::{reducer, table, ReducerContext, Table, TimeDuration, Timestamp};
 
@@ -13,6 +14,16 @@ const INITIAL_HAPPINESS: u32 = 166_500;
 const REVIVE_PET_SPELL: u32 = 982;
 // In 1.12, Rename Pet eligibility uses UNIT_FIELD_FLAGS rather than UNIT_FIELD_BYTES_2.
 const UNIT_FLAG_PET_RENAME: u32 = 0x0000_0010;
+const UNIT_FLAG_PET_ABANDON: u32 = 0x0000_0020;
+
+fn hunter_pet_flags(flags: u32, rename_allowed: bool) -> u32 {
+    let flags = flags | PLAYER_CONTROLLED | UNIT_FLAG_PET_ABANDON;
+    if rename_allowed {
+        flags | UNIT_FLAG_PET_RENAME
+    } else {
+        flags & !UNIT_FLAG_PET_RENAME
+    }
+}
 
 // Unicode scalar limits: CMaNGOS defaults to 2; the 1.12 client caps names at 12.
 const MIN_PET_NAME: usize = 2;
@@ -199,11 +210,7 @@ pub(crate) fn publish_hunter_pet_protocol(
                 && live_pet_kind(ctx, live.guid) == (PetKind::Hunter { pet_id: pet.pet_id })
         })
     {
-        let flags = if pet.rename_allowed {
-            live.unit_flags | UNIT_FLAG_PET_RENAME
-        } else {
-            live.unit_flags & !UNIT_FLAG_PET_RENAME
-        };
+        let flags = hunter_pet_flags(live.unit_flags, pet.rename_allowed);
         if flags != live.unit_flags {
             live.unit_flags = flags;
             live.update(ctx);
@@ -828,6 +835,7 @@ fn materialize(
 ) {
     let mut live = super::pet::build_pet_entity(ctx, owner, template, at);
     live.level = pet.level;
+    live.unit_flags = hunter_pet_flags(live.unit_flags, pet.rename_allowed);
     let kind = PetKind::Hunter { pet_id: pet.pet_id };
     // A Shard that has not imported the Hunter pet level rows scales the template's health.
     if !super::pet_stats::take_level(ctx, &mut live, kind, pet.level) {
@@ -896,11 +904,6 @@ fn effective_name_timestamp(pet: &HunterPet) -> u32 {
     }
 }
 
-/// Advance the name-cache timestamp even for a same-second rename, up to the protocol limit.
-fn next_name_timestamp(previous: u32, now: u32) -> u32 {
-    now.max(previous.saturating_add(1))
-}
-
 pub(crate) enum PetRenameRefusal {
     InvalidName,
     Refused(crate::Refusal),
@@ -949,10 +952,7 @@ pub(crate) fn rename_hunter_pet(
 
     pet.name = name.to_string();
     pet.rename_allowed = false;
-    pet.name_timestamp = next_name_timestamp(
-        effective_name_timestamp(&pet),
-        unix_seconds(crate::time::now(ctx)),
-    );
+    pet.name_timestamp = unix_seconds(crate::time::now(ctx));
     let pet = ctx.db.game_hunter_pet().pet_id().update(pet);
     publish_hunter_pet_protocol(ctx, &pet, pet_guid);
     Ok(())
@@ -996,11 +996,16 @@ mod tests {
     }
 
     #[test]
-    fn a_new_name_timestamp_advances_until_the_protocol_limit() {
-        assert_eq!(next_name_timestamp(100, 250), 250);
-        assert_eq!(next_name_timestamp(250, 250), 251);
-        assert_eq!(next_name_timestamp(300, 250), 301);
-        assert_eq!(next_name_timestamp(u32::MAX, 250), u32::MAX);
+    fn renaming_preserves_control_abandon_and_other_flags() {
+        let mut pet = crate::helpers::tests::entity(7, 0, 0, 0, 0);
+        pet.owner_guid = 1;
+        pet.guid = crate::creatures::pet_guid_for(pet.owner_guid);
+        pet.unit_flags = hunter_pet_flags(0x200, true);
+        assert_eq!(pet.unit_flags, 0x238);
+        assert!(!crate::spell::charm::is_character_charm(&pet));
+        pet.unit_flags = hunter_pet_flags(pet.unit_flags, false);
+        assert_eq!(pet.unit_flags, 0x228);
+        assert!(!crate::spell::charm::is_character_charm(&pet));
     }
 
     fn eligible() -> TameEligibility {
