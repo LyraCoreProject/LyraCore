@@ -267,10 +267,9 @@ def _opening_creature(trace, entry, position):
 
 
 def _jarad_salute(db, trace):
-    from hashlib import sha256
-
     criton, _ = _opening_creature(trace, 4924, (-3649, -4515, 9.5))
-    jarad, _ = _opening_creature(trace, 4923, (-3653, -4515, 9.5))
+    spawn = (-3653, -4515, 9.5)
+    jarad, _ = _opening_creature(trace, 4923, spawn)
     if not criton or not jarad:
         return
     participants = [g for g, _ in opening_units(trace)
@@ -345,6 +344,57 @@ def _jarad_salute(db, trace):
             and 1500 <= second - end <= 4500):
         yield 61, row_id('generic_scripts', script, start)
         yield 63, row_id('generic_scripts', script, add)
+        yield from _jarad_home(db, trace, jarad, spawn)
+
+
+def _jarad_home(db, trace, jarad, spawn):
+    rows = db.execute("""
+        SELECT h.id, h.rowid, e.id, e.rowid, h.x, h.y, h.z, h.o, m.o
+        FROM generic_scripts h
+        JOIN generic_scripts m ON m.id = h.id AND m.delay = h.delay
+             AND m.x = h.x AND m.y = h.y AND m.z = h.z AND m.o != h.o
+        JOIN generic_scripts a ON a.id = h.id AND a.command = 63 AND a.datalong = 4400
+        JOIN generic_scripts e ON e.id = a.dataint4 AND e.id = a.dataint2
+        WHERE h.id = 492402 AND h.command = 34 AND h.datalong = 0 AND h.delay = 2
+          AND h.target_type = 10 AND h.target_param1 = 4923 AND h.target_param2 = 30
+          AND h.data_flags = 2 AND h.condition_id = 0
+          AND m.command = 3 AND m.datalong = 0 AND m.target_type = 10
+          AND m.target_param1 = 4923 AND m.target_param2 = 30
+          AND m.data_flags = 2 AND m.condition_id = 0
+          AND a.target_type = 10 AND a.target_param1 = 4923 AND a.target_param2 = 30
+          AND a.delay = 1 AND a.data_flags = 2 AND a.condition_id = 0
+          AND e.command = 33 AND e.delay = 0 AND e.target_type = 0
+          AND e.data_flags = 0 AND e.condition_id = 0
+    """).fetchall()
+    if len(rows) != 1:
+        return
+    script, home, callback, evade, x, y, z, angle, initial_angle = rows[0]
+    point = tuple(map(_wire_float, (x, y, z)))
+    if point == spawn:
+        return
+    moves = [p for p in trace['packets'] if p['checkpoint'] == 'spar'
+             and p['opcode'] == 221 and field(p, 'guid') == jarad]
+    events = [p for p in trace['packets'] if p['checkpoint'] == 'timeout'
+              and (p['opcode'] == 150 or (field(p, 'guid') == jarad
+                   and p['opcode'] in (781, 221, 782, 259)))]
+    if len(moves) != 2 or [p['opcode'] for p in events] != [150, 781, 221, 782, 259, 221]:
+        return
+    back = events[2]
+    first = moves[0]
+    # The earlier walk and turn alone do not prove a home change. Evade
+    # reads GetRespawnCoord and launches a separate running spline.
+    for packet, origin, facing, flags in (
+            (first, spawn, initial_angle, 0), (moves[1], point, angle, 0), (back, point, angle, 256)):
+        if (field(packet, 'kind') != 4 or field(packet, 'flags') != flags
+                or _point(field(packet, 'position') or {}) != origin
+                or _point(field(packet, 'destination') or {}) != point
+                or field(packet, 'facing_angle') != _wire_float(facing)):
+            return
+    times = [p.get('received_after_ms') for p in events]
+    if (all(isinstance(t, int) for t in times) and times == sorted(times)
+            and times[3] - times[0] <= 1000 and 4500 <= times[-1] - times[0] <= 7500):
+        yield 34, row_id('generic_scripts', script, home)
+        yield 33, row_id('generic_scripts', callback, evade)
 
 
 def _waypoint(db, trace, checkpoint, guid, entry):
