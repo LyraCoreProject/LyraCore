@@ -1087,6 +1087,10 @@ holds at most 32 Items. Slot order is not bag order: walk a bag through `bag_con
 the page that follows it. A query follows `next_page` until it reaches 0 or a page it already sent,
 and a page the table lacks reads "Item page missing.".
 
+The `game_item_template.by_start_quest` index maps a Quest to the Items that start it.
+When abandonment replaces a consumed starter, the Module chooses the lowest entry if
+the catalogue has duplicate starters. This gives a stable result across Shards.
+
 `game_item_template.duration_secs` holds the initial lifetime from `item_template.duration`.
 Mail refuses an attachment with a nonzero lifetime, including a wrapped item whose original
 template has a lifetime. Existing templates default to zero until the next items import.
@@ -1488,6 +1492,12 @@ The `gameobjects` import stores per-template use settings in `game_gameobject_sc
 Existing rows default to chest level zero, mounted use disabled, no named callback and no
 linked trap. Reimport `gameobjects` to populate these fields. Refresh creature templates,
 quest requirements and EventAI scripts alongside them for summons, event credit and callbacks.
+
+Linked traps use `game_gameobject.by_template_scope` to search the same map and Instance.
+The nearest spent trap blocks activation of a farther one. The private `game_gameobject_uses`
+table tracks partial use counts by placement GUID for multi-charge traps and the Sandworm
+Base. A missing row means zero uses. Reimport `gameobjects` for trap charges and named
+interactions. Existing placements start with no recorded uses.
 
 ### GameObject pools
 
