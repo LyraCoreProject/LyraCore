@@ -1,12 +1,15 @@
 use std::time::{Duration, Instant};
 
 include!("native_motion_opcodes.rs");
-// MovementInfo flag for a Passenger; the Module handles boarding.
-const ON_TRANSPORT: u32 = 0x0200_0000;
+#[allow(dead_code)] // The Module uses the rest of the shared flags.
+#[path = "native_movement_flags.rs"]
+mod flags;
+pub(super) use flags::correct_body;
+use flags::{JUMPING, ON_TRANSPORT, SPLINE_ELEVATION, SWIMMING};
 // MovementInfo: flags u32, time u32, x, y, z and orientation f32, then fall time u32.
 const MOVEMENT_INFO_BYTES: usize = 28;
 // Optional MovementInfo tails: swim pitch, jump velocity and spline elevation, in bytes.
-const MOVEMENT_TAILS: [(u32, usize); 3] = [(0x0020_0000, 4), (0x2000, 16), (0x0400_0000, 4)];
+const MOVEMENT_TAILS: [(u32, usize); 3] = [(SWIMMING, 4), (JUMPING, 16), (SPLINE_ELEVATION, 4)];
 pub(super) const HEARTBEAT: u16 = 0x00ee;
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 // The Module's persist drift; the melee leeway assumes its position trails by no more.

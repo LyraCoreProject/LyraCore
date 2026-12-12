@@ -97,8 +97,10 @@ def main():
         'motion_opcodes': 'crates/standalone/src/native_motion_opcodes.rs',
         'delivery_rows': 'crates/standalone/src/native_delivery_rows.rs',
     }
-    for name, destination in sources.items():
-        source, target = ROOT / f'src/{name}.rs', checkout / destination
+    files = {ROOT / f'src/{name}.rs': destination for name, destination in sources.items()}
+    files[ROOT.parent / 'crates/lyracore-shared/src/movement_flags.rs'] = 'crates/standalone/src/native_movement_flags.rs'
+    for source, destination in files.items():
+        target = checkout / destination
         if not target.is_file() or source.read_bytes() != target.read_bytes():
             shutil.copyfile(source, target)
     if args.build:

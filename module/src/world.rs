@@ -959,8 +959,6 @@ fn apply_movement(
         return Ok(());
     }
 
-    let breaks_on_move = movement.carries(movement_flags::MOVING);
-
     if !movement_is_accepted(mover.last_move_ms, move_time_ms, x, y, z, o) {
         return Ok(());
     }
@@ -981,7 +979,7 @@ fn apply_movement(
     let crossing = mover.place(x, y, z, clock);
     let (grid_x, grid_y) = (mover.grid_x, mover.grid_y);
     mover.orientation = o;
-    mover.movement_flags = movement.flags();
+    mover.movement_flags = movement_flags::corrected(movement.flags());
     let rose = mover.rise_on_move(mover.movement_flags);
     let boarding = crate::transport::passenger_moved(
         ctx,
@@ -1052,6 +1050,10 @@ fn apply_movement(
     } else {
         mover
     };
+    // Releasing corpse loot clears UNIT_FLAG_LOOTING on the stored entity.
+    if mover.is_player() && mover.movement_flags & movement_flags::MASK_MOVING != 0 {
+        crate::native::loot::close_on_move(ctx, mover_guid);
+    }
     // After the entity write, which the damage and its reactions would otherwise overwrite.
     // A fall that deals 0 damage is no damage event in vmangos and keeps stealth.
     if fall_dmg > 0
@@ -1074,7 +1076,7 @@ fn apply_movement(
         crate::spell::break_channel(ctx, mover_guid);
     }
     // Use client flags: a late stop can change stored position without breaking Shadowmeld.
-    if breaks_on_move {
+    if mover.movement_flags & movement_flags::MOVING != 0 {
         crate::spell::break_auras_on_move(ctx, mover_guid);
     }
 

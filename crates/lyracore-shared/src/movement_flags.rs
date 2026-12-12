@@ -34,3 +34,55 @@ pub const MASK_MOVING: u32 = MOVING | PITCH_UP | PITCH_DOWN | SPLINE_ELEVATION;
 pub const MASK_MOVING_OR_TURN: u32 = MASK_MOVING | TURN_LEFT | TURN_RIGHT;
 /// Jumping or falling far: the client is in the air under gravity.
 pub const AIRBORNE: u32 = JUMPING | FALLING_FAR;
+
+/// vmangos MovementInfo::CorrectData checks ROOT before cancelling opposing directions.
+/// None of the flags removed here carry optional MovementInfo fields.
+pub fn corrected(mut flags: u32) -> u32 {
+    if flags & MASK_MOVING != 0 {
+        flags &= !ROOT;
+    }
+    for pair in [
+        FORWARD | BACKWARD,
+        STRAFE_LEFT | STRAFE_RIGHT,
+        TURN_LEFT | TURN_RIGHT,
+        PITCH_UP | PITCH_DOWN,
+    ] {
+        if flags & pair == pair {
+            flags &= !pair;
+        }
+    }
+    flags
+}
+
+/// Correct the flag word in a relay without re-encoding the pose or its optional tails.
+pub fn correct_body(body: &mut [u8]) {
+    if let Some(word) = body.first_chunk_mut::<4>() {
+        *word = corrected(u32::from_le_bytes(*word)).to_le_bytes();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opposing_directions_cancel_after_movement_clears_root() {
+        assert_eq!(corrected(ROOT | FORWARD | BACKWARD), 0);
+        assert_eq!(corrected(ROOT | TURN_LEFT | TURN_RIGHT), ROOT);
+        assert_eq!(
+            corrected(ROOT | SWIMMING | TURN_LEFT),
+            ROOT | SWIMMING | TURN_LEFT
+        );
+        for flag in [
+            FORWARD,
+            STRAFE_RIGHT,
+            PITCH_UP,
+            JUMPING,
+            FALLING_FAR,
+            SPLINE_ELEVATION,
+        ] {
+            assert_eq!(corrected(ROOT | TURN_RIGHT | flag), TURN_RIGHT | flag);
+        }
+        assert_eq!(corrected(0xff | WALK_MODE | HOVER), WALK_MODE | HOVER);
+    }
+}

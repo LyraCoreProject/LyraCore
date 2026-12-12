@@ -671,6 +671,63 @@ fn a_take_without_an_open_window_is_silent() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_corrected_movement_releases_corpse_loot() {
+    use lyracore_shared::movement_flags::{BACKWARD, FORWARD, ROOT, TURN_LEFT};
+    let mut stage = stage("loot-movement");
+    stage.open_corpse();
+    let flags = ROOT | FORWARD | BACKWARD | TURN_LEFT;
+    let packets = movement(
+        &stage.shard,
+        &mut stage.connection,
+        stage.character,
+        flags,
+        1,
+    );
+    assert!(!packets.contains(&release_response(stage.corpse)));
+    assert_eq!(stage.open_loot(), stage.corpse.to_string());
+    let rows = stage.shard.query_rows(&format!(
+        "SELECT movement_flags FROM game_world_entity WHERE guid = {}",
+        stage.character
+    ));
+    assert_eq!(rows[0]["movement_flags"], TURN_LEFT.to_string());
+
+    let packets = movement(
+        &stage.shard,
+        &mut stage.connection,
+        stage.character,
+        FORWARD,
+        2,
+    );
+    assert!(packets.contains(&release_response(stage.corpse)));
+    assert_eq!(stage.open_loot(), "0");
+    assert_eq!(stage.loot_rows(), 1);
+}
+
+pub(super) fn movement(
+    shard: &Standalone,
+    connection: &mut ReducerConnection,
+    character: u64,
+    flags: u32,
+    time: u32,
+) -> Vec<(u16, Vec<u8>)> {
+    let rows = shard.query_rows(&format!(
+        "SELECT x, y, z, orientation FROM game_world_entity WHERE guid = {character}"
+    ));
+    let mut body = flags.to_le_bytes().to_vec();
+    body.extend(time.to_le_bytes());
+    for field in ["x", "y", "z", "orientation"] {
+        body.extend(rows[0][field].parse::<f32>().unwrap().to_le_bytes());
+    }
+    body.extend(0u32.to_le_bytes());
+    request(
+        connection,
+        lyracore_shared::opcodes::movement::MSG_MOVE_HEARTBEAT,
+        body,
+    )
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_release_closes_the_stored_window_whatever_guid_the_client_names() {
     let mut stage = stage("loot-release-stored-window");
     stage.open_corpse();

@@ -1393,6 +1393,23 @@ fn a_character_that_dies_with_an_emptied_chest_open_releases_it() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn walking_keeps_an_opened_item_window() {
+    let mut stage = stage("item-loot-movement");
+    let clam = stage.clam_opened_and_emptied();
+    let packets = super::loot_refusals::movement(
+        &stage.shard,
+        &mut stage.connection,
+        stage.character,
+        lyracore_shared::movement_flags::FORWARD,
+        1,
+    );
+    assert!(!packets.contains(&release_response(clam)));
+    assert_eq!(stage.open_loot(), clam.to_string());
+    assert_eq!(stage.held(CLAM), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_character_that_dies_with_an_emptied_opened_item_open_releases_it() {
     let mut stage = stage("item-loot-clam-death");
     let clam = stage.clam_opened_and_emptied();
