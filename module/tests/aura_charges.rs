@@ -546,7 +546,7 @@ fn inner_fire_spends_a_charge_on_each_hit_taken_and_goes_after_twenty() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn stormstrike_spends_a_charge_on_each_nature_hit_and_not_on_a_swing() {
+fn stormstrike_with_a_magic_proc_mask_spends_charges_only_on_nature_spells() {
     let mut standalone = Standalone::start("aura-charges-stormstrike");
     let wolf = stage(&mut standalone);
     aura_spell(
@@ -579,6 +579,22 @@ fn stormstrike_spends_a_charge_on_each_nature_hit_and_not_on_a_swing() {
         charges(&standalone, wolf, STORMSTRIKE),
         Some(2),
         "a physical hit spends no Stormstrike charge"
+    );
+    set_spell(
+        &standalone,
+        NATURE_BOLT,
+        &format!("damage_class = {DAMAGE_CLASS_NONE}"),
+    );
+    cast(&standalone, NATURE_BOLT, wolf);
+    assert_eq!(
+        charges(&standalone, wolf, STORMSTRIKE),
+        Some(2),
+        "a nature ability does not match the fixture's harmful magic spell flag"
+    );
+    set_spell(
+        &standalone,
+        NATURE_BOLT,
+        &format!("damage_class = {DAMAGE_CLASS_MAGIC}"),
     );
     cast(&standalone, NATURE_BOLT, wolf);
     assert_eq!(charges(&standalone, wolf, STORMSTRIKE), Some(1));
@@ -2893,6 +2909,7 @@ fn bolt(standalone: &Standalone, spell_id: u32, school_mask: u8, cast_flags: u32
         &[
             ("spell_id", &spell_id),
             ("name", &format!("Bolt fixture {spell_id}")),
+            ("damage_class", &DAMAGE_CLASS_MAGIC),
             ("school_mask", &school_mask),
             ("range_yd", &30),
             ("is_negative", &true),

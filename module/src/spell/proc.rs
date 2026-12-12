@@ -34,6 +34,10 @@ pub(crate) const PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT: u32 = 0x0000_0010;
 pub(crate) const PROC_FLAG_TAKEN_MELEE_SPELL_HIT: u32 = 0x0000_0020;
 pub(crate) const PROC_FLAG_SUCCESSFUL_RANGED_HIT: u32 = 0x0000_0040;
 pub(crate) const PROC_FLAG_TAKEN_RANGED_HIT: u32 = 0x0000_0080;
+const PROC_FLAG_DEAL_RANGED_ABILITY: u32 = 0x0000_0100;
+const PROC_FLAG_TAKE_RANGED_ABILITY: u32 = 0x0000_0200;
+const PROC_FLAG_DEAL_HARMFUL_ABILITY: u32 = 0x0000_1000;
+const PROC_FLAG_TAKE_HARMFUL_ABILITY: u32 = 0x0000_2000;
 pub(crate) const PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT: u32 = 0x0001_0000;
 pub(crate) const PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT: u32 = 0x0002_0000;
 pub(crate) const PROC_FLAG_DEAL_HARMFUL_PERIODIC: u32 = 0x0004_0000;
@@ -222,6 +226,60 @@ pub(crate) fn hit_bits(hit: &Hit) -> (u32, u32) {
     }
 }
 
+// Weapon rolls, instant damage and projectiles can report the same ability through
+// different HitSources. Spell::prepareDataForTriggerSystem uses the spell's class.
+fn spell_hit_bits(hit: &Hit, spell: &Spell) -> (u32, u32) {
+    const AUTO_REPEAT: u32 = 0x20;
+    const TREAT_AS_PERIODIC: u32 = 0x0200_0000;
+    if hit.periodic
+        || !matches!(
+            hit.source,
+            HitSource::Ranged | HitSource::Spell | HitSource::MeleeSpell
+        )
+    {
+        return hit_bits(hit);
+    }
+    if spell.damage_class == DAMAGE_CLASS_MELEE {
+        return (
+            PROC_FLAG_SUCCESSFUL_MELEE_SPELL_HIT,
+            PROC_FLAG_TAKEN_MELEE_SPELL_HIT,
+        );
+    }
+    if spell.attributes_ex_2 & AUTO_REPEAT != 0 {
+        return (PROC_FLAG_SUCCESSFUL_RANGED_HIT, PROC_FLAG_TAKEN_RANGED_HIT);
+    }
+    if spell.damage_class == DAMAGE_CLASS_RANGED {
+        return match spell.spell_id {
+            2094 | 23577 => (0, 0), // Blind and Expose Weakness
+            _ => (PROC_FLAG_DEAL_RANGED_ABILITY, PROC_FLAG_TAKE_RANGED_ABILITY),
+        };
+    }
+    // Some melee abilities such as Judgement of Righteousness override their class.
+    if hit.source == HitSource::MeleeSpell {
+        return hit_bits(hit);
+    }
+    let (dealer, victim) = if spell.attributes_ex_3 & TREAT_AS_PERIODIC != 0 {
+        (
+            PROC_FLAG_DEAL_HARMFUL_PERIODIC,
+            PROC_FLAG_TAKE_HARMFUL_PERIODIC,
+        )
+    } else if spell.damage_class == DAMAGE_CLASS_MAGIC {
+        (
+            PROC_FLAG_SUCCESSFUL_NEGATIVE_SPELL_HIT,
+            PROC_FLAG_TAKEN_NEGATIVE_SPELL_HIT,
+        )
+    } else {
+        (
+            PROC_FLAG_DEAL_HARMFUL_ABILITY,
+            PROC_FLAG_TAKE_HARMFUL_ABILITY,
+        )
+    };
+    (
+        dealer | trap_activation_bits(&TriggeringSpell::of(spell)),
+        victim,
+    )
+}
+
 /// vmangos `Spell::DoAllEffectOnTarget`: past the first unit, a melee ability hit gives its
 /// attacker a harmful spell hit instead; the victim keeps its bits.
 fn secondary_target_dealer_bits(hit: &Hit, dealer_bits: u32) -> u32 {
@@ -269,9 +327,17 @@ pub(crate) fn trap_cast_can_trigger(spell: &crate::Spell) -> bool {
         && spell.family_flags & (HUNTER_FIRE_TRAP_EFFECTS | HUNTER_FROST_TRAP_AURA) != 0
 }
 
-/// vmangos `Aura::PeriodicTick` adds PROC_FLAG_TAKEN_ANY_DAMAGE when damage passes the absorb.
-fn taken_damage_bits(hit: &Hit, victim_bits: u32, dealt_damage: bool) -> u32 {
-    if hit.periodic && dealt_damage {
+// Unit::CalculateMeleeDamage checks damage before absorbs, Aura::PeriodicTick after.
+// A direct spell also counts a landed hit whose block or resist removed all damage.
+fn taken_damage_bits(hit: &Hit, victim_bits: u32, (result, amount): (u32, u32)) -> u32 {
+    let landed = result & (PROC_EX_NORMAL_HIT | PROC_EX_CRITICAL_HIT) != 0;
+    let damage = amount > 0
+        || (!hit.periodic
+            && landed
+            && (result & PROC_EX_ABSORB != 0
+                || hit.spell_id != 0
+                || hit.source == HitSource::Ranged));
+    if victim_bits != 0 && damage {
         victim_bits | PROC_FLAG_TAKEN_ANY_DAMAGE
     } else {
         victim_bits
@@ -415,7 +481,10 @@ pub(crate) fn frozen_profile(hdr: &Spell, overlay: Option<&SpellProcEvent>) -> P
     let base = ProcProfile {
         flags: hdr.proc_flags,
         chance: hdr.proc_chance,
-        charges: if ONE_CHARGE_MODIFIERS.contains(&hdr.spell_id) {
+        charges: if hdr.spell_id == 28200 {
+            // Aura::HandleAuraProcTriggerSpell initializes Talisman of Ascendance on apply.
+            6
+        } else if ONE_CHARGE_MODIFIERS.contains(&hdr.spell_id) {
             1
         } else {
             hdr.proc_charges
@@ -455,6 +524,9 @@ pub(crate) fn freeze_profile(ctx: &ReducerContext, hdr: &Spell, caster_guid: u64
         .find(hdr.spell_id)
         .or_else(|| events.spell_id().find(super::first_rank(ctx, hdr.spell_id)));
     let profile = frozen_profile(hdr, overlay.as_ref());
+    if hdr.spell_id == 28200 {
+        return profile;
+    }
     let (flat, pct) = super::spell_mod(ctx, caster_guid, SPELLMOD_OP_CHARGES, hdr);
     ProcProfile {
         charges: super::apply_spell_mod(u32::from(profile.charges), flat, pct)
@@ -506,18 +578,7 @@ pub(crate) fn run_immune_proc_pass(
     spell_id: u32,
     secondary_target: bool,
 ) {
-    let damage_class = ctx
-        .db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .map_or(0, |spell| spell.damage_class);
-    let source = match damage_class {
-        DAMAGE_CLASS_MELEE => HitSource::MeleeSpell,
-        DAMAGE_CLASS_RANGED => HitSource::Ranged,
-        _ => HitSource::Spell,
-    };
-    let hit = Hit::spell(source, spell_id, false);
+    let hit = Hit::spell(HitSource::Spell, spell_id, false);
     let hit = if secondary_target {
         hit.as_secondary_target()
     } else {
@@ -546,6 +607,9 @@ pub(crate) fn run_trap_activation_proc_pass(
         ctx,
         (caster_guid, unit_guid),
         &Hit::spell(HitSource::Spell, spell_id, false),
+        triggering_spell(ctx, spell_id)
+            .as_ref()
+            .map(TriggeringSpell::of),
         (PROC_FLAG_ON_TRAP_ACTIVATION, 0),
         (PROC_EX_NORMAL_HIT, 1),
         true,
@@ -595,7 +659,8 @@ impl PeriodicHits {
         };
         for tick in self.0 {
             let (dealer_bits, victim_bits) = hit_bits(&tick.hit);
-            let victim_bits = taken_damage_bits(&tick.hit, victim_bits, tick.dealt_damage);
+            let outcome = (PROC_EX_NORMAL_HIT, u32::from(tick.dealt_damage));
+            let victim_bits = taken_damage_bits(&tick.hit, victim_bits, outcome);
             if proc_flags_on(tick.caster_guid) & dealer_bits == 0
                 && proc_flags_on(tick.target_guid) & victim_bits == 0
             {
@@ -606,7 +671,7 @@ impl PeriodicHits {
                 tick.caster_guid,
                 tick.target_guid,
                 &tick.hit,
-                (PROC_EX_NORMAL_HIT, u32::from(tick.dealt_damage)),
+                outcome,
                 !killed(tick.target_guid),
             );
         }
@@ -636,13 +701,19 @@ fn fire_aura_procs(
     outcome: (u32, u32),
     target_survived: bool,
 ) {
-    let (dealer_bits, victim_bits) = hit_bits(hit);
+    let base = hit_bits(hit);
+    if base == (0, 0) {
+        return;
+    }
+    let spell = triggering_spell(ctx, hit.spell_id);
+    let (dealer_bits, victim_bits) = spell.as_ref().map_or(base, |s| spell_hit_bits(hit, s));
     let dealer_bits = secondary_target_dealer_bits(hit, dealer_bits);
-    let victim_bits = taken_damage_bits(hit, victim_bits, outcome.1 > 0);
+    let victim_bits = taken_damage_bits(hit, victim_bits, outcome);
     fire_procs_for_bits(
         ctx,
         (attacker_guid, target_guid),
         hit,
+        spell.as_ref().map(TriggeringSpell::of),
         (dealer_bits, victim_bits),
         outcome,
         target_survived,
@@ -653,24 +724,16 @@ fn fire_procs_for_bits(
     ctx: &ReducerContext,
     (attacker_guid, target_guid): (u64, u64),
     hit: &Hit,
+    spell: Option<TriggeringSpell>,
     (dealer_bits, victim_bits): (u32, u32),
     (result, amount): (u32, u32),
     target_survived: bool,
 ) {
-    // Whether the hit's Spell is a trap effect is known only once its row is read.
-    let maybe_trap = if hit.source == HitSource::Spell && !hit.periodic {
-        PROC_FLAG_ON_TRAP_ACTIVATION
-    } else {
-        0
-    };
-    if dealer_bits | maybe_trap == 0 && victim_bits == 0 {
-        return;
-    }
     // Triggered Casts can change aura rows, so snapshot all candidates before firing any.
     let mut candidates: Vec<(Vec<Aura>, ProcSide, u64)> = Vec::new();
     // Guid zero targets the Carrier, so a missing Counterparty must not trigger a cast.
     if in_world(ctx, target_guid) {
-        for holder in proc_holders(ctx, attacker_guid, dealer_bits | maybe_trap) {
+        for holder in proc_holders(ctx, attacker_guid, dealer_bits) {
             candidates.push((holder, ProcSide::Dealer, target_guid));
         }
     }
@@ -682,12 +745,6 @@ fn fire_procs_for_bits(
     if candidates.is_empty() {
         return;
     }
-    let spell = triggering_spell(ctx, hit.spell_id);
-    let dealer_bits =
-        dealer_bits | spell.map_or(0, |spell| trap_activation_bits(&spell) & maybe_trap);
-    candidates.retain(|(holder, side, _)| {
-        *side == ProcSide::Victim || holder[0].proc_flags & dealer_bits != 0
-    });
     let attack = proc_attack(hit.source, spell.map(|spell| spell.damage_class));
     let proc_hit = ProcHit {
         dealer_bits,
@@ -1329,15 +1386,11 @@ pub(super) fn shaman_heal(
     }
 }
 
-fn triggering_spell(ctx: &ReducerContext, spell_id: u32) -> Option<TriggeringSpell> {
+fn triggering_spell(ctx: &ReducerContext, spell_id: u32) -> Option<Spell> {
     if spell_id == 0 {
         return None;
     }
-    ctx.db
-        .game_spell()
-        .spell_id()
-        .find(spell_id)
-        .map(|s| TriggeringSpell::of(&s))
+    ctx.db.game_spell().spell_id().find(spell_id)
 }
 
 impl TriggeringSpell {
@@ -1703,19 +1756,75 @@ mod tests {
     }
 
     #[test]
-    fn only_a_periodic_tick_that_leaves_damage_after_the_absorb_raises_taken_any_damage() {
+    fn direct_hits_count_damage_before_absorbs_and_periodic_ticks_after() {
+        let any = PROC_FLAG_TAKEN_ANY_DAMAGE;
+        let swing = swing(HitSource::MainHand);
+        let absorbed = (PROC_EX_NORMAL_HIT | PROC_EX_ABSORB, 0);
         assert_eq!(
-            taken_damage_bits(&periodic_tick(), 0x8_0000, true),
-            0x18_0000
+            taken_damage_bits(&swing, 8, (PROC_EX_NORMAL_HIT, 1)),
+            8 | any
+        );
+        assert_eq!(taken_damage_bits(&swing, 8, absorbed), 8 | any);
+        assert_eq!(taken_damage_bits(&swing, 8, (PROC_EX_BLOCK, 0)), 8);
+        let spell = Hit::spell(HitSource::Spell, 686, false);
+        assert_eq!(
+            taken_damage_bits(&spell, 0x2_0000, absorbed),
+            0x2_0000 | any
         );
         assert_eq!(
-            taken_damage_bits(&periodic_tick(), 0x8_0000, false),
-            0x8_0000
-        );
-        assert_eq!(
-            taken_damage_bits(&Hit::spell(HitSource::Spell, 686, false), 0x2_0000, true),
+            taken_damage_bits(&spell, 0x2_0000, (PROC_EX_IMMUNE, 0)),
             0x2_0000
         );
+        for amount in [0, 1] {
+            assert_eq!(
+                taken_damage_bits(&periodic_tick(), 0x8_0000, (PROC_EX_NORMAL_HIT, amount)),
+                if amount == 0 { 0x8_0000 } else { 0x18_0000 }
+            );
+        }
+    }
+
+    #[test]
+    fn ranged_abilities_and_auto_attacks_raise_distinct_events_on_both_sides() {
+        let mut spell = Spell::blank(3044, "Arcane Shot");
+        spell.damage_class = DAMAGE_CLASS_RANGED;
+        let bits = |source, spell: &Spell| {
+            spell_hit_bits(&Hit::spell(source, spell.spell_id, false), spell)
+        };
+        for source in [HitSource::Spell, HitSource::Ranged, HitSource::MeleeSpell] {
+            assert_eq!(bits(source, &spell), (0x100, 0x200));
+        }
+        for id in [2094, 23577] {
+            spell.spell_id = id;
+            assert_eq!(bits(HitSource::Ranged, &spell), (0, 0));
+        }
+        spell.spell_id = 75;
+        spell.attributes_ex_2 = 0x20;
+        assert_eq!(bits(HitSource::Ranged, &spell), (0x40, 0x80));
+        spell.damage_class = DAMAGE_CLASS_MAGIC;
+        assert_eq!(bits(HitSource::Spell, &spell), (0x40, 0x80));
+    }
+
+    #[test]
+    fn class_zero_damage_uses_ability_events_unless_periodic() {
+        let mut spell = Spell::blank(1, "Damage");
+        let hit = Hit::spell(HitSource::Spell, 1, false);
+        spell.damage_class = 0;
+        assert_eq!(spell_hit_bits(&hit, &spell), (0x1000, 0x2000));
+        assert_eq!(
+            spell_hit_bits(&periodic_tick(), &spell),
+            (0x4_0000, 0x8_0000)
+        );
+        spell.damage_class = DAMAGE_CLASS_MAGIC;
+        assert_eq!(spell_hit_bits(&hit, &spell), (0x1_0000, 0x2_0000));
+        spell.attributes_ex_3 = 0x0200_0000;
+        assert_eq!(spell_hit_bits(&hit, &spell), (0x4_0000, 0x8_0000));
+    }
+
+    #[test]
+    fn ascendance_starts_with_six_charges_even_with_a_proc_overlay() {
+        let spell = Spell::blank(28200, "Ascendance");
+        assert_eq!(frozen_profile(&spell, None).charges, 6);
+        assert_eq!(frozen_profile(&spell, Some(&overlay())).charges, 6);
     }
 
     #[test]
