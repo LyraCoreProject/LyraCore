@@ -541,9 +541,13 @@ pub(super) fn leave(ctx: &ReducerContext, character_guid: u64, kind: u8, tell: b
 }
 
 /// CMSG_BATTLEFIELD_PORT with action 1, as vmangos `HandleBattleFieldPortOpcode`.
-pub(super) fn accept(ctx: &ReducerContext, character_guid: u64, kind: u8) {
+pub(super) fn accept(
+    ctx: &ReducerContext,
+    character_guid: u64,
+    kind: u8,
+) -> Result<(), crate::actor::ActionRefusal> {
     let Some(row) = row_of(ctx, character_guid, kind) else {
-        return;
+        return Ok(());
     };
     let Some(group) = ctx
         .db
@@ -551,15 +555,26 @@ pub(super) fn accept(ctx: &ReducerContext, character_guid: u64, kind: u8) {
         .id()
         .find(row.group_id)
     else {
-        return;
+        return Ok(());
     };
+    if group.invited_instance == 0 || row.offline_since_micros != 0 {
+        return Ok(());
+    }
+    // The answer can arrive between the deadline and the next queue tick.
+    if now_micros(ctx) >= group.invite_expires_micros {
+        leave(ctx, character_guid, kind, true);
+        return Ok(());
+    }
     let (Some(battleground), Some(template)) =
         (battleground_of(ctx, &group), super::template(ctx, kind))
     else {
-        return;
+        return Ok(());
     };
+    if battleground.kind != kind || battleground.bracket != group.bracket {
+        return Ok(());
+    }
     let Some(character) = crate::helpers::character_by_guid(ctx, character_guid) else {
-        return;
+        return Ok(());
     };
     let deserts = deserter(ctx, character_guid);
     if deserts {
@@ -570,11 +585,12 @@ pub(super) fn accept(ctx: &ReducerContext, character_guid: u64, kind: u8) {
     if deserts || character.level > highest || u32::from(battleground.status) == status::WAIT_LEAVE
     {
         leave(ctx, character_guid, kind, true);
-        return;
+        return Ok(());
     }
-    if battle::admit(ctx, &battleground, &template, &group, &row) {
+    if battle::admit(ctx, &battleground, &template, &group, &row)? {
         unseat(ctx, &row);
     }
+    Ok(())
 }
 
 fn waiting(ctx: &ReducerContext, kind: u8, bracket: u8) -> [Vec<QueuedGroup>; 2] {
@@ -789,12 +805,13 @@ pub(super) fn forget_character(ctx: &ReducerContext, character_guid: u64) {
 }
 
 #[cfg_attr(not(feature = "debug_reducers"), allow(dead_code))]
-pub(super) fn accept_sessionless(ctx: &ReducerContext) {
+pub(super) fn accept_sessionless(ctx: &ReducerContext) -> Result<(), crate::actor::ActionRefusal> {
     let seats: Vec<BattlegroundQueuePlayer> =
         ctx.db.game_battleground_queue_player().iter().collect();
     for row in seats {
         if !crate::native::has_world_session(ctx, row.character_guid) {
-            accept(ctx, row.character_guid, row.kind);
+            accept(ctx, row.character_guid, row.kind)?;
         }
     }
+    Ok(())
 }

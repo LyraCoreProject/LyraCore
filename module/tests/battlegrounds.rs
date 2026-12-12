@@ -3,6 +3,7 @@ mod support;
 use std::io::Cursor;
 
 use lyracore_package_delta::{packed_gameobject_spawn_guid, packed_spell_effect_id};
+use lyracore_shared::battleground::ARATHI_BASIN_MAP;
 use lyracore_shared::constants::{player_flags, unit_flags};
 use lyracore_shared::guid;
 use lyracore_shared::spell::taxonomy::{
@@ -80,17 +81,17 @@ const SMSG_CLIENT_CONTROL_UPDATE: u16 = 0x0159;
 // One debug_advance_roll_batch tick is 50 ms of the virtual clock.
 const TICKS_PER_SECOND: u32 = 20;
 
-fn graveyard(shard: &Standalone, id: u32, at: [f32; 3]) {
+fn graveyard(shard: &Standalone, map: u32, id: u32, at: [f32; 3]) {
     shard.insert_row(
         "game_graveyard",
         &[
             ("id", &id),
-            ("map_id", &WARSONG_GULCH),
+            ("map_id", &map),
             ("x", &at[0]),
             ("y", &at[1]),
             ("z", &at[2]),
             ("o", &0.0),
-            ("name", &"Warsong Gulch fixture"),
+            ("name", &"Battleground fixture"),
         ],
     );
 }
@@ -133,6 +134,28 @@ fn flag(shard: &Standalone, entry: u32, event: u8, at: [f32; 3]) {
     bind_event(shard, entry, event);
 }
 
+fn template(shard: &Standalone, kind: u8, map: u32, min_per_team: u32, starts: [u32; 2]) {
+    shard.insert_row(
+        "game_battleground_template",
+        &[
+            ("kind", &kind),
+            ("map_id", &map),
+            ("min_players_per_team", &min_per_team),
+            ("max_players_per_team", &10),
+            ("min_level", &1),
+            ("max_level", &60),
+            ("alliance_win_spell", &0),
+            ("alliance_lose_spell", &0),
+            ("horde_win_spell", &0),
+            ("horde_lose_spell", &0),
+            ("alliance_start_loc", &starts[0]),
+            ("horde_start_loc", &starts[1]),
+            ("alliance_start_o", &0.0),
+            ("horde_start_o", &0.0),
+        ],
+    );
+}
+
 /// A Shard that can run Warsong Gulch with `min_per_team` Characters a side, on the virtual clock.
 fn warsong(name: &str, min_per_team: u32) -> Standalone {
     warsong_at(name, min_per_team, HORDE_START)
@@ -143,29 +166,11 @@ fn warsong_at(name: &str, min_per_team: u32, horde_start: [f32; 3]) -> Standalon
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
-    shard.insert_row(
-        "game_battleground_template",
-        &[
-            ("kind", &2),
-            ("map_id", &WARSONG_GULCH),
-            ("min_players_per_team", &min_per_team),
-            ("max_players_per_team", &10),
-            ("min_level", &1),
-            ("max_level", &60),
-            ("alliance_win_spell", &0),
-            ("alliance_lose_spell", &0),
-            ("horde_win_spell", &0),
-            ("horde_lose_spell", &0),
-            ("alliance_start_loc", &769),
-            ("horde_start_loc", &770),
-            ("alliance_start_o", &0.0),
-            ("horde_start_o", &0.0),
-        ],
-    );
-    graveyard(&shard, 769, ALLIANCE_START);
-    graveyard(&shard, 770, horde_start);
-    graveyard(&shard, 771, ALLIANCE_START);
-    graveyard(&shard, 772, horde_start);
+    template(&shard, 2, WARSONG_GULCH, min_per_team, [769, 770]);
+    graveyard(&shard, WARSONG_GULCH, 769, ALLIANCE_START);
+    graveyard(&shard, WARSONG_GULCH, 770, horde_start);
+    graveyard(&shard, WARSONG_GULCH, 771, ALLIANCE_START);
+    graveyard(&shard, WARSONG_GULCH, 772, horde_start);
     flag(&shard, SILVERWING_FLAG, 0, horde_start);
     flag(&shard, WARSONG_FLAG, 1, ALLIANCE_START);
     shard.insert_row(
@@ -1685,6 +1690,111 @@ fn a_battleground_ghost_reclaims_its_corpse_only_in_a_running_battle_and_rises_a
     );
 }
 
+// A synthetic lockout naming a missing run forces teleport to refuse after admission begins.
+fn refuse_port(
+    shard: &Standalone,
+    connection: &mut ReducerConnection,
+    guid: u64,
+    map: u32,
+    port: &[u8],
+) {
+    shard.insert_row(
+        "game_raid_lockout",
+        &[
+            ("character_guid", &guid),
+            ("map_id", &map),
+            ("instance_id", &999_999),
+            ("reset_at_micros", &1_900_000_000_000_000i64),
+        ],
+    );
+    let error = connection
+        .call("native_world_receive", json!([CMSG_BATTLEFIELD_PORT, port]))
+        .expect_err("the teleport must roll back");
+    assert!(error.contains("native_reply:[]"), "{error}");
+    shard.assert_sql(&format!(
+        "DELETE FROM game_raid_lockout WHERE map_id = {map}"
+    ));
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn accepting_a_second_invitation_switches_battlegrounds_without_deserter() {
+    let shard = warsong("battleground-switch", 1);
+    deserter_spell(&shard);
+    let (mut connection, guid) = invited_session(&shard);
+    let home = place(&shard, guid);
+    let start = [1285.0, 1281.0, -15.0];
+    template(&shard, 3, ARATHI_BASIN_MAP, 1, [890, 891]);
+    graveyard(&shard, ARATHI_BASIN_MAP, 890, start);
+    graveyard(&shard, ARATHI_BASIN_MAP, 891, [708.0, 708.0, -17.0]);
+    shard.assert_call("debug_fill_battleground_queue", &["529", "0", "1", "1"]);
+    assert_eq!(
+        statuses(
+            &mut connection,
+            "debug_queue_for_battleground",
+            json!([guid, ARATHI_BASIN_MAP, false])
+        ),
+        [WAIT_QUEUE, WAIT_JOIN]
+    );
+    receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    assert_eq!(map_of(&shard, guid), WARSONG_GULCH);
+
+    let mut port = ARATHI_BASIN_MAP.to_le_bytes().to_vec();
+    port.push(1);
+    let warsong = place(&shard, guid);
+    refuse_port(&shard, &mut connection, guid, ARATHI_BASIN_MAP, &port);
+    assert_eq!(place(&shard, guid), warsong);
+    assert_eq!(player(&shard, guid).unwrap()["entered"], "true");
+    assert_eq!(auras(&shard, guid, DESERTER), 0);
+    assert_eq!(
+        statuses(
+            &mut connection,
+            "native_world_receive",
+            json!([CMSG_BATTLEFIELD_PORT, port])
+        ),
+        [IN_PROGRESS, 0],
+        "the new match starts before the old slot clears"
+    );
+    assert_eq!(player(&shard, guid).unwrap()["entered"], "false");
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    assert_eq!(player(&shard, guid).unwrap()["entered"], "true");
+    let (map, _, at) = place(&shard, guid);
+    assert_eq!((map, at), (ARATHI_BASIN_MAP, start));
+    assert_eq!(auras(&shard, guid, DESERTER), 0);
+
+    receive(
+        &mut connection,
+        CMSG_LEAVE_BATTLEFIELD,
+        &ARATHI_BASIN_MAP.to_le_bytes(),
+    );
+    receive(&mut connection, MSG_MOVE_WORLDPORT_ACK, &[]);
+    assert_eq!(place(&shard, guid), home);
+    assert_eq!(auras(&shard, guid, DESERTER), 1);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_answer_at_the_invitation_deadline_clears_the_slot_before_the_next_tick() {
+    let shard = warsong("battleground-late-answer", 1);
+    let (mut connection, guid) = invited_session(&shard);
+    let home = place(&shard, guid);
+    shard.assert_sql(
+        "UPDATE game_battleground_queue_group SET invite_expires_micros = 1800000000000000 WHERE side = 0",
+    );
+    assert_eq!(
+        statuses(
+            &mut connection,
+            "native_world_receive",
+            json!([CMSG_BATTLEFIELD_PORT, enter_request()])
+        ),
+        [0]
+    );
+    assert_eq!(place(&shard, guid), home);
+    assert!(player(&shard, guid).is_none());
+    assert_eq!(invitations(&shard), [instance(&shard)]);
+}
+
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn accepting_on_a_taxi_flight_ends_the_flight_and_enters() {
@@ -1698,6 +1808,22 @@ fn accepting_on_a_taxi_flight_ends_the_flight_and_enters() {
             ("source_node_id", &1),
             ("destination_node_id", &2),
         ],
+    );
+
+    refuse_port(
+        &shard,
+        &mut connection,
+        guid,
+        WARSONG_GULCH,
+        &enter_request(),
+    );
+    assert!(player(&shard, guid).is_none());
+    assert_eq!(invitations(&shard).len(), 2);
+    assert_eq!(
+        shard
+            .query_rows("SELECT character_guid FROM game_active_taxi_flight")
+            .len(),
+        1
     );
 
     receive(&mut connection, CMSG_BATTLEFIELD_PORT, &enter_request());

@@ -77,8 +77,7 @@ pub fn debug_queue_for_battleground(
 #[reducer]
 pub fn debug_accept_battleground_invitations(ctx: &ReducerContext) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    super::queue::accept_sessionless(ctx);
-    Ok(())
+    super::queue::accept_sessionless(ctx).map_err(String::from)
 }
 
 #[reducer]

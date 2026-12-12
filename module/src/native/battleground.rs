@@ -221,7 +221,7 @@ pub(super) fn receive(
                 send_all(ctx, connection, unoffered);
             } else {
                 let enters = request.action.as_int() == 1;
-                crate::battleground::answer_invitation(ctx, guid, map_id, enters);
+                crate::battleground::answer_invitation(ctx, guid, map_id, enters)?;
             }
         }
         ClientOpcodeMessage::CMSG_LEAVE_BATTLEFIELD(request) => {

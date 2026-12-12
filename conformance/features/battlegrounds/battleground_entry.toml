@@ -1,7 +1,7 @@
 schema_version = 1
 id = "battleground_entry"
 system = "battlegrounds"
-scope = "A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Character that leaves a battleground in play is a Deserter, also one whose client disconnects while it loads in, and every Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused."
+scope = "A Character opens a battleground's list at its battlemaster or entrance, joins the queue alone or with its Group in its level bracket, answers the invitation within 80 seconds, which ends its taxi flight and its AFK status, enters Warsong Gulch or Arathi Basin at its side's start, and leaves by request, by going AFK out of combat, by its side's tunnel or when the battleground ends. A Character invited to both battlegrounds can switch directly to the other without Deserter. A refused teleport keeps the invitation, any current match and any taxi flight. A Character that otherwise leaves a battleground in play is a Deserter, also one whose client disconnects while it loads in, and every Character returns to where it queued. Inside, a request to leave its own Group or to make it a Raid does nothing, and an uninvite is refused."
 requests = ["0x023C", "0x023E", "0x02D5", "0x02D7", "0x02EE", "0x02E1", "0x0032"]
 replies = ["0x023D", "0x02D4", "0x02E8"]
 dependencies = ["battleground_queue"]
@@ -98,6 +98,16 @@ path = "crates/lyracore-protocol/src/codec/social.rs"
 function = "the_battleground_uninvite_refusal_is_leave_result_ten_with_no_name"
 rung = "codec"
 
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "an_answer_at_the_invitation_deadline_clears_the_slot_before_the_next_tick"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/battlegrounds.rs"
+function = "accepting_a_second_invitation_switches_battlegrounds_without_deserter"
+rung = "durable_module"
+
 [[known_gaps]]
 description = "On a Realm with a Realm Shard every battleground request answers as before battlegrounds existed: an empty list, empty queue slots and the 'Battlegrounds are not available on this realm.' line, and a battleground entrance does nothing. The Battleground Queue and the battleground live on one Shard, and nothing shares them between World Shards."
 path = "module/src/battleground/mod.rs"
@@ -105,7 +115,7 @@ symbol = "offered"
 evidence = "module/src/native/battleground.rs unoffered; docs/instance-lifecycle.md#battlegrounds"
 
 [[known_gaps]]
-description = "Alterac Valley has no rules. Its battlemasters and join requests answer 'Battlegrounds are not available on this realm.', its list is empty and its entrance does nothing. Its rules module needs mine capture and reclaim, graveyard capture, tower destruction, reinforcement scoring, general kills that end the match, and quest turn-ins that unlock reinforcements; the pinned World Source binds 1362 creatures and 656 gameobjects on map 30 to 219 Battleground Events. Beyond its rules module, the scoreboard has two battleground columns where Alterac Valley has seven; a battleground whose side stays below the minimum ends after five minutes, which vmangos does not do in Alterac Valley; a Character inside a battleground cannot accept an invitation to another one, where vmangos lets it change battleground without Deserter; and vmangos refuses a Group join for Alterac Valley."
+description = "Alterac Valley has no rules. Its battlemasters and join requests answer 'Battlegrounds are not available on this realm.', its list is empty and its entrance does nothing. Its rules module needs mine capture and reclaim, graveyard capture, tower destruction, reinforcement scoring, general kills that end the match, and quest turn-ins that unlock reinforcements. The pinned World Source binds 1362 creatures and 656 gameobjects on map 30 to 219 Battleground Events. The scoreboard has two battleground columns where Alterac Valley has seven. A battleground whose side stays below the minimum ends after five minutes, which vmangos does not do in Alterac Valley. vmangos also refuses a Group join for Alterac Valley."
 path = "module/src/battleground/rules.rs"
 symbol = "of"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Battlegrounds/BattleGroundAV.cpp"
@@ -165,12 +175,6 @@ description = "A Character whose client disconnects while it loads into a battle
 path = "module/src/battleground/battle.rs"
 symbol = "depart"
 evidence = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Server/WorldSession.cpp WorldSession::LogoutPlayer"
-
-[[known_gaps]]
-description = "Accepting an invitation ends a taxi flight before the teleport Gate runs. When the Gate then refuses the entry, the Character is left off its flight where the route had brought it, with its invitation kept."
-path = "module/src/battleground/battle.rs"
-symbol = "admit"
-evidence = "module/src/world.rs teleport_gate; https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/BattleGroundHandler.cpp WorldSession::HandleBattleFieldPortOpcode"
 
 [[known_gaps]]
 description = "LyraCore never sends SMSG_UPDATE_INSTANCE_OWNERSHIP, which vmangos sends with the world port into and out of a battleground."
@@ -243,9 +247,3 @@ description = "The client_view_consistency Property reports visible objects with
 path = "conformance/support/properties/mod.rs"
 symbol = "run"
 evidence = "Tier 1 run 48764855231 (b8da4a44e, dirty), properties in battleground_entry.json (10 for recipient 10) and battleground_state.json (8 each for recipients 2 and 34). This is a Core projection check independent of the vmangos d9173eca packet comparison."
-
-[[known_gaps]]
-description = "A Character queued for both battlegrounds cannot accept the second invitation while playing the first. vmangos removes the Character from the first match without a return trip or Deserter and ports it directly to the second."
-path = "module/src/battleground/battle.rs"
-symbol = "admit"
-evidence = "LyraCore e5550d70a battleground/queue.rs:562-577 calls battle.rs:451-460, which rejects an existing participant. vmangos d9173eca src/game/Handlers/BattleGroundHandler.cpp:446-481 WorldSession::HandleBattleFieldPortOpcode calls RemovePlayerAtLeave(false, true) before setting the new battleground."
