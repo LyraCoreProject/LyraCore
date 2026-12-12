@@ -25,7 +25,7 @@ A single import gap can cover a family without naming its members. Examples incl
 | Source | Names | With registration | Mentioned |
 |---|---:|---:|---:|
 | `areatrigger_template` | 24 | 24 | 21 |
-| `creature_template` | 440 | 440 | 433 |
+| `creature_template` | 440 | 440 | 434 |
 | `gameobject_template` | 81 | 81 | 73 |
 | `map_template` | 24 | 24 | 24 |
 | `scripted_event_id` | 7 | 7 | 6 |
@@ -41,26 +41,26 @@ repository path in a Behavior TOML. This includes optional code and server inter
 
 | Directory | Files | Mentioned |
 |---|---:|---:|
-| `game` | 31 | 12 |
-| `game/AI` | 19 | 9 |
+| `game` | 31 | 18 |
+| `game/AI` | 19 | 11 |
 | `game/Anticheat` | 1 | 0 |
 | `game/Anticheat/MovementAnticheat` | 1 | 0 |
 | `game/Anticheat/WardenAnticheat` | 7 | 0 |
 | `game/AuctionHouse` | 2 | 1 |
 | `game/Battlegrounds` | 5 | 5 |
 | `game/Chat` | 7 | 5 |
-| `game/Commands` | 11 | 1 |
-| `game/Database` | 4 | 0 |
-| `game/Group` | 3 | 1 |
+| `game/Commands` | 11 | 5 |
+| `game/Database` | 4 | 1 |
+| `game/Group` | 3 | 2 |
 | `game/Guild` | 2 | 1 |
 | `game/Handlers` | 25 | 24 |
-| `game/LFG` | 3 | 2 |
+| `game/LFG` | 3 | 3 |
 | `game/Mail` | 2 | 2 |
-| `game/Maps` | 14 | 4 |
+| `game/Maps` | 14 | 7 |
 | `game/Maps/Pool` | 1 | 1 |
-| `game/Movement` | 15 | 4 |
+| `game/Movement` | 15 | 8 |
 | `game/Movement/spline` | 5 | 0 |
-| `game/Objects` | 29 | 9 |
+| `game/Objects` | 29 | 11 |
 | `game/OutdoorPvP` | 3 | 3 |
 | `game/PacketBroadcast` | 3 | 0 |
 | `game/PlayerBots` | 6 | 0 |
@@ -68,14 +68,14 @@ repository path in a Behavior TOML. This includes optional code and server inter
 | `game/Server/Packets` | 28 | 3 |
 | `game/Server/Protocol` | 1 | 1 |
 | `game/Spells` | 8 | 6 |
-| `game/Threat` | 2 | 1 |
-| `game/Transports` | 2 | 1 |
-| `game/vmap` | 9 | 0 |
-| `realmd` | 5 | 0 |
+| `game/Threat` | 2 | 2 |
+| `game/Transports` | 2 | 2 |
+| `game/vmap` | 9 | 2 |
+| `realmd` | 5 | 3 |
 | `scripts` | 2 | 0 |
 | `scripts/PrecompiledHeaders` | 1 | 0 |
 | `scripts/battlegrounds` | 2 | 2 |
-| `scripts/custom` | 2 | 0 |
+| `scripts/custom` | 2 | 1 |
 | `scripts/eastern_kingdoms/alterac_mountains` | 1 | 0 |
 | `scripts/eastern_kingdoms/arathi_highlands` | 1 | 1 |
 | `scripts/eastern_kingdoms/blasted_lands` | 1 | 1 |
@@ -139,4 +139,4 @@ repository path in a Behavior TOML. This includes optional code and server inter
 | `scripts/kalimdor/winterspring` | 1 | 1 |
 | `scripts/spells` | 11 | 11 |
 | `scripts/world` | 9 | 9 |
-| `scripts/world/dragons_of_nightmare` | 5 | 2 |
+| `scripts/world/dragons_of_nightmare` | 5 | 5 |
