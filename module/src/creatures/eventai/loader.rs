@@ -1045,6 +1045,18 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 target: parse_target(target)?,
             }))
         }
+        ["send-nearby-event", entry, radius, id, data] => {
+            Ok(CreatureInstruction::SendNearbyEvent(super::NearbyEvent {
+                search: super::relay::RelayNearby {
+                    entry: nonzero_u32(entry, "entry")?,
+                    radius_yd: nonzero_u32(radius, "radius")?,
+                },
+                event: super::model::ScriptEventCondition {
+                    id: parse_u32(id)?,
+                    data: parse_u32(data)?,
+                },
+            }))
+        }
         ["respawn-creature", guid, even_alive] => Ok(CreatureInstruction::RespawnCreature(
             super::model::RespawnInstruction {
                 spawn_guid: parse_u64(guid)?,

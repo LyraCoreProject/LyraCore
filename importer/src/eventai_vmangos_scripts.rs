@@ -759,6 +759,7 @@ impl Compiling<'_> {
                 }
                 .into())
             }
+            85 => Ok(format!("send-script-event:{a}:{b}")),
             73 => Ok("combat-stop".into()),
             74 => source.add_aura(c),
             76 => source.summon_object(c),
@@ -1017,6 +1018,27 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn script_event_delivery_keeps_swapped_receivers_and_zero_ids() {
+        let source = source();
+        let mut command = step(85, [7157, 7157, 0, 0]);
+        command.target = 10;
+        command.target_params = [7157, 10];
+        command.flags = 18;
+        assert_eq!(
+            source
+                .compile_command(&command, &mut Default::default(), &HashSet::from([7157]))
+                .unwrap(),
+            "send-nearby-event:7157:10:7157:7157"
+        );
+        assert!(source
+            .compile_command(&command, &mut Default::default(), &HashSet::new())
+            .is_err());
+        assert!(compiled_for(&source, ScriptTable::Gossip, step(85, [0; 4]))
+            .unwrap()
+            .ends_with("send-script-event:0:0"));
     }
 
     #[test]

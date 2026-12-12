@@ -73,7 +73,7 @@ pub(crate) use model::{
     TurnTo, WalkingMode,
 };
 pub(crate) use model::{
-    CreateItemInstruction, MapEventCommand, MapEventInstruction, ObjectCommand,
+    CreateItemInstruction, MapEventCommand, MapEventInstruction, NearbyEvent, ObjectCommand,
     PlaySoundInstruction, ScriptSound, SoundPlayback,
 };
 pub(crate) use model::{DefaultMovement, HomePose, HomePosition, MovementInform};

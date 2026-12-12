@@ -2631,6 +2631,11 @@ impl EventAiWorld for Scenario {
         true
     }
 
+    fn eventai_send_nearby(&mut self, source: u64, send: eventai::NearbyEvent) -> bool {
+        self.eventai_objects
+            .push((source, CreatureInstruction::SendNearbyEvent(send)));
+        true
+    }
     fn eventai_respawn(&mut self, source: u64, spawn: u64, even_alive: bool) -> bool {
         let guid = if spawn == 0 { source } else { spawn };
         let Some(actor) = self.eventai_unit(source) else {

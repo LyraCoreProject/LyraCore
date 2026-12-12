@@ -989,6 +989,13 @@ impl Source {
         if c.flags & !31 != 0 {
             return Err("command-flags".into());
         }
+        if c.kind == 85 && c.target == 10 && c.flags & 7 == 2 {
+            let [entry, radius] = c.target_params;
+            if radius == 0 || !templates.contains(&u64::from(entry)) {
+                return Err(unsupported());
+            }
+            return Ok(format!("send-nearby-event:{entry}:{radius}:{a}:{b}"));
+        }
         if c.kind == 71 {
             let guid = match (c.target, c.target_params, c.flags & 3) {
                 (0, [0, 0], 0) => 0,

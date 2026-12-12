@@ -345,24 +345,46 @@ pub(crate) fn eventai_on_script_event(
     event: u32,
     data: u32,
 ) {
+    send_script_event(ctx, creature_guid, event, data, None);
+}
+
+pub(super) fn send_script_event(
+    ctx: &ReducerContext,
+    creature_guid: u64,
+    event: u32,
+    data: u32,
+    invoker: Option<u64>,
+) {
     let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return;
     };
     if !runs_eventai(ctx, &creature) {
         return;
     }
-    // ScriptedEvent sends no invoker, including for additional targets.
+    // Map events have no invoker. Command 85 supplies its final target.
     let mut context = edge_context(
         ctx,
         EventKind::OnScriptEvent,
         creature_guid,
-        None,
+        invoker,
         None,
         (creature.target_guid != 0).then_some(creature.target_guid),
         false,
     );
     context.script_event = Some((event, data));
-    super::evaluate_context(ctx, EventAiRequest::Edge(context));
+    // A script can send the same event straight back before its cooldown is written.
+    thread_local! {
+        static ACTIVE:std::cell::RefCell<Vec<(u64,u32,u32)>>=const{std::cell::RefCell::new(Vec::new())};
+    }
+    ACTIVE.with(|stack| {
+        let key = (creature_guid, event, data);
+        if stack.borrow().len() >= 16 || stack.borrow().contains(&key) {
+            return;
+        }
+        stack.borrow_mut().push(key);
+        super::evaluate_context(ctx, EventAiRequest::Edge(context));
+        stack.borrow_mut().pop();
+    });
 }
 
 pub(crate) fn eventai_on_receive_emote(

@@ -43,6 +43,7 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "script_event_delivery_keeps_swapped_receivers_and_zero_ids", rung = "unit" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_the_threat_selector_and_signed_x_percentage", rung = "unit" },
     { path = "module/src/creatures/eventai/relay.rs", function = "threat_steps_keep_the_selector_and_validate_the_percentage", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_combat.rs", function = "threat_scaling_distinguishes_the_supplied_unit_from_the_live_victim", rung = "unit" },
@@ -468,7 +469,7 @@ symbol = "set_gossip_menu"
 evidence = "World Source 46417908, patch 10. Six creature_ai_scripts, two creature_movement_scripts and five gossip_scripts rows all name nonzero gossip_menu entries. Other commands can still block a script. vmangos d9173eca Map::ScriptCommand_SetGossipMenu and ScriptMgr.cpp accept zero. See module/src/creatures/spawn.rs set_creature_gossip_menu and importer/src/world_import_gossip.rs creature_menus."
 
 [[known_gaps]]
-description = "Script command 85 (SCRIPT_COMMAND_SEND_SCRIPT_EVENT) is refused by both the EventAI and delayed script compilers."
+description = "Command 85 dispatches the six EventAI death sends to the nearest living receiver and passes the gossip target as invoker. Named escort and boss callbacks still require their own handlers."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 12 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
