@@ -223,13 +223,13 @@ pub(crate) fn event_state(
     running: Option<bool>,
     now_secs: i64,
 ) -> GameEventState {
-    let Some(event) = event else {
+    let Some(event) = event.filter(|event| event.length_mins > 0) else {
         return GameEventState::Unscheduled;
     };
     match running {
         Some(true) => GameEventState::Active,
         Some(false) => GameEventState::Inactive,
-        None if event.disabled || event.length_mins == 0 => GameEventState::Unscheduled,
+        None if event.disabled => GameEventState::Unscheduled,
         None if event.scripted => {
             darkmoon_faire::state(event.event_entry, now_secs).unwrap_or(GameEventState::Inactive)
         }
@@ -256,22 +256,27 @@ pub(crate) fn shows_for(links: impl IntoIterator<Item = (bool, GameEventState)>)
     !needs_running || running
 }
 
-/// The work toward `state`: a status already heading there keeps its progress, any other starts
-/// again from the first link, pool and creature data row.
+/// A new state restarts links and pools. Creature data follows starts and stops only:
+/// vmangos initializes an inactive event by spawning its negative links. Switching between
+/// inactive and unscheduled must also keep the cursor of any unfinished stop.
 fn retarget(
     status: Option<GameEventStatus>,
     event_entry: u32,
     state: GameEventState,
+    started: bool,
 ) -> GameEventStatus {
-    match status {
-        Some(status) if status.state == state => status,
-        _ => GameEventStatus {
-            event_entry,
-            state,
-            next_link_id: 0,
-            next_pool_id: 0,
-            next_creature_data_id: 0,
-        },
+    let next_creature_data_id = match status {
+        Some(status) if status.state == state => return status,
+        _ if state == GameEventState::Active || started => 0,
+        Some(status) => status.next_creature_data_id,
+        None => u64::MAX,
+    };
+    GameEventStatus {
+        event_entry,
+        state,
+        next_link_id: 0,
+        next_pool_id: 0,
+        next_creature_data_id,
     }
 }
 
@@ -458,17 +463,21 @@ pub(crate) fn reconcile(ctx: &ReducerContext) {
 
 fn reconcile_within(ctx: &ReducerContext, mut budget: usize) {
     let calendar = Calendar::load(ctx);
-    mail::follow(ctx, &calendar.states);
-    mail::deliver(ctx, budget);
     let statuses = ctx.db.game_event_status();
-    let mut pending: Vec<GameEventStatus> = calendar
-        .states
-        .iter()
-        .map(|(&event_entry, &state)| {
-            retarget(statuses.event_entry().find(event_entry), event_entry, state)
-        })
-        .filter(|status| !status.settled())
-        .collect();
+    let mut pending = Vec::new();
+    for (&event_entry, &state) in &calendar.states {
+        let was_running = mail::follow(ctx, event_entry, state);
+        let status = retarget(
+            statuses.event_entry().find(event_entry),
+            event_entry,
+            state,
+            was_running,
+        );
+        if !status.settled() {
+            pending.push(status);
+        }
+    }
+    mail::deliver(ctx, budget);
     let share = fair_share(budget, pending.len());
     for round_share in [Some(share), None] {
         for status in &mut pending {
@@ -603,14 +612,11 @@ pub(crate) fn rearm_schedule(ctx: &ReducerContext) {
 
 fn hold(ctx: &ReducerContext, event_entry: u32, running: bool) -> Result<(), String> {
     crate::helpers::require_operator(ctx)?;
-    if ctx
-        .db
-        .game_event()
-        .event_entry()
-        .find(event_entry)
-        .is_none()
-    {
+    let Some(event) = ctx.db.game_event().event_entry().find(event_entry) else {
         return Err(format!("game event {event_entry} does not exist"));
+    };
+    if event.length_mins == 0 {
+        return Err(format!("game event {event_entry} has zero length"));
     }
     let overrides = ctx.db.game_event_override();
     overrides.event_entry().delete(event_entry);
@@ -809,6 +815,12 @@ mod tests {
                 ..night()
             },
         );
+        for running in [Some(true), Some(false)] {
+            assert_eq!(
+                event_state(Some(&empty), running, inside),
+                GameEventState::Unscheduled
+            );
+        }
         for definition in [Some(&disabled), Some(&empty), None] {
             assert_eq!(
                 event_state(definition, None, inside),
@@ -844,7 +856,7 @@ mod tests {
     fn a_state_change_part_way_through_starts_again_from_the_first_link() {
         let halfway = status(GameEventState::Active, 501);
         assert_eq!(
-            retarget(Some(halfway), 7, GameEventState::Inactive),
+            retarget(Some(halfway), 7, GameEventState::Inactive, true),
             status(GameEventState::Inactive, 0)
         );
     }
@@ -853,13 +865,36 @@ mod tests {
     fn work_toward_an_unchanged_state_keeps_its_progress() {
         let halfway = status(GameEventState::Active, 501);
         assert_eq!(
-            retarget(Some(halfway.clone()), 7, GameEventState::Active),
+            retarget(Some(halfway.clone()), 7, GameEventState::Active, true),
             halfway
         );
         assert_eq!(
-            retarget(None, 7, GameEventState::Active),
+            retarget(None, 7, GameEventState::Active, false),
             status(GameEventState::Active, 0)
         );
+    }
+
+    #[test]
+    fn only_a_real_stop_applies_creature_data_after_an_import() {
+        use GameEventState::*;
+        for state in [Inactive, Unscheduled] {
+            let initial = retarget(None, 7, state, false);
+            assert_eq!(initial.next_link_id, 0);
+            assert_eq!(initial.next_creature_data_id, u64::MAX);
+            assert_eq!(retarget(None, 7, state, true).next_creature_data_id, 0);
+        }
+    }
+
+    #[test]
+    fn disabling_a_stopped_event_does_not_repeat_its_end_spells() {
+        use GameEventState::*;
+        for cursor in [501, u64::MAX] {
+            let mut stop = status(Inactive, u64::MAX);
+            stop.next_creature_data_id = cursor;
+            let disabled = retarget(Some(stop), 7, Unscheduled, false);
+            assert_eq!(disabled.next_link_id, 0);
+            assert_eq!(disabled.next_creature_data_id, cursor);
+        }
     }
 
     #[test]

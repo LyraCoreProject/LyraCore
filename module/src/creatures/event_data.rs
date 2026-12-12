@@ -1,4 +1,4 @@
-// vmangos `game_event_creature_data` on live creatures; read docs/schema.md#game-events first.
+// vmangos `game_event_creature_data` on creatures; read docs/schema.md#game-events first.
 
 use spacetimedb::{log, ReducerContext};
 
@@ -100,19 +100,20 @@ fn follow_one(
     let Some(entity) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return false;
     };
-    if entity.dead {
-        return false;
-    }
     let mut changed = false;
     let entry = worn_template(ctx, worn, own_entry).map_or(own_entry, |template| template.entry);
     if entity.entry != entry {
-        if let Err(reason) = super::presentation::update_entry(ctx, creature_guid, entry) {
-            log::warn!(
-                "game events: creature {creature_guid} keeps entry {}: {reason}",
-                entity.entry
-            );
+        let result = if entity.dead {
+            update_corpse(ctx, entity, entry)
+        } else {
+            super::presentation::update_entry(ctx, creature_guid, entry)
+        };
+        match result {
+            Ok(()) => changed = true,
+            Err(reason) => {
+                log::warn!("game events: creature {creature_guid} keeps its entry: {reason}")
+            }
         }
-        changed = true;
     }
     changed |= match worn_equipment(worn) {
         Some(items) => wear_equipment(ctx, creature_guid, items),
@@ -120,15 +121,38 @@ fn follow_one(
             .equipment()
             .is_some_and(|items| take_off_equipment(ctx, creature_guid, items)),
     };
+    // An overlapping event can still own the same aura.
+    let remove = if running {
+        data.end_spell
+    } else {
+        data.start_spell
+    };
+    if !worn.iter().any(|row| row.start_spell == remove) {
+        changed |= take_off_spell(ctx, creature_guid, remove);
+    }
     if running {
-        changed |= take_off_spell(ctx, creature_guid, data.end_spell);
         changed |= !has_aura(ctx, creature_guid, data.start_spell)
             && cast_on_itself(ctx, creature_guid, data.start_spell);
     } else {
-        changed |= take_off_spell(ctx, creature_guid, data.start_spell);
         changed |= cast_on_itself(ctx, creature_guid, data.end_spell);
     }
     changed
+}
+
+/// The map worker also visits corpses. Change their appearance without restarting AI,
+/// restoring health, or touching the death roll and its despawn deadline.
+fn update_corpse(ctx: &ReducerContext, mut corpse: WorldEntity, entry: u32) -> Result<(), String> {
+    let template = ctx
+        .db
+        .game_creature_template()
+        .entry()
+        .find(entry)
+        .ok_or_else(|| format!("creature template {entry} is missing"))?;
+    super::presentation::take_template(ctx, &mut corpse, &template);
+    corpse.health = 0;
+    let corpse = corpse.update(ctx);
+    super::presentation::wear_default_equipment(ctx, &corpse, None);
+    Ok(())
 }
 
 fn shown_equipment(ctx: &ReducerContext, creature_guid: u64) -> Option<[u32; 3]> {
@@ -136,18 +160,11 @@ fn shown_equipment(ctx: &ReducerContext, creature_guid: u64) -> Option<[u32; 3]>
         .game_encounter_equip()
         .creature_guid()
         .find(creature_guid)
-        .map(|row| [row.main_hand, row.off_hand, row.ranged])
+        .map(|row| [row.main_hand_item, row.off_hand_item, row.ranged_item])
 }
 
 fn wear_equipment(ctx: &ReducerContext, creature_guid: u64, items: [u32; 3]) -> bool {
-    let displays = match super::presentation::equipment_displays(ctx, items) {
-        Ok(displays) => displays,
-        Err(reason) => {
-            log::warn!("game events: creature {creature_guid} keeps its equipment: {reason}");
-            return false;
-        }
-    };
-    if shown_equipment(ctx, creature_guid) == Some(displays) {
+    if shown_equipment(ctx, creature_guid) == Some(items) {
         return false;
     }
     let [main_hand, off_hand, ranged] = items;
@@ -163,15 +180,10 @@ fn wear_equipment(ctx: &ReducerContext, creature_guid: u64, items: [u32; 3]) -> 
 /// Takes off the event's equipment `items` for the creature's own; equipment something else gave
 /// the creature stays.
 fn take_off_equipment(ctx: &ReducerContext, creature_guid: u64, items: [u32; 3]) -> bool {
-    let worn = super::presentation::equipment_displays(ctx, items)
-        .is_ok_and(|displays| shown_equipment(ctx, creature_guid) == Some(displays));
-    let Some(creature) = ctx
-        .db
-        .game_world_entity()
-        .guid()
-        .find(creature_guid)
-        .filter(|_| worn)
-    else {
+    if shown_equipment(ctx, creature_guid) != Some(items) {
+        return false;
+    }
+    let Some(creature) = ctx.db.game_world_entity().guid().find(creature_guid) else {
         return false;
     };
     super::presentation::wear_default_equipment(ctx, &creature, None);

@@ -344,6 +344,22 @@ fn a_disabled_event_shows_neither_its_spawns_nor_its_absence_spawns() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_operator_cannot_start_or_stop_a_zero_length_event() {
+    let (shard, _) = realm("game-event-zero-length");
+    festival(&shard, VIRTUAL_START_SECS, 0, Kind::Calendar);
+    for reducer in ["debug_event_start", "debug_event_stop"] {
+        refused(&shard, reducer, &[&FESTIVAL.to_string()], "zero length");
+    }
+    refused(
+        &shard,
+        "debug_event_clear",
+        &[&FESTIVAL.to_string()],
+        "no Operator hold",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_stop_part_way_through_a_start_takes_every_shown_spawn_down() {
     let (shard, at) = realm("game-event-partial-start");
     festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
@@ -831,6 +847,102 @@ fn festival_wear(shard: &Standalone) -> Wear {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_end_spell_waits_for_a_real_stop() {
+    let (shard, at) = realm("game-event-end-spell");
+    let wolf = wolf_guid(DRESSED_WOLF);
+    import_wolves(&shard, &at, &[DRESSED_WOLF]);
+    settle(&shard);
+    festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
+    shard.insert_row(
+        "game_event_creature_data",
+        &[
+            ("data_id", &1u64),
+            ("spawn_guid", &wolf),
+            ("event_entry", &FESTIVAL),
+            ("end_spell", &WELL_FED_SPELL),
+        ],
+    );
+    shard.assert_call("debug_run_game_event_pass", &["500"]);
+    assert!(!wear(&shard, wolf).well_fed);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert!(wear(&shard, wolf).well_fed);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert!(!wear(&shard, wolf).well_fed);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_shared_start_aura_lasts_until_both_events_stop() {
+    let (shard, at) = realm("game-event-shared-aura");
+    let wolf = wolf_guid(DRESSED_WOLF);
+    for event in [FESTIVAL, FESTIVAL + 1] {
+        shard.insert_row(
+            "game_event",
+            &[("event_entry", &event), ("length_mins", &1u32)],
+        );
+        shard.insert_row(
+            "game_event_creature_data",
+            &[
+                ("data_id", &u64::from(event)),
+                ("spawn_guid", &wolf),
+                ("event_entry", &event),
+                ("start_spell", &WELL_FED_SPELL),
+            ],
+        );
+    }
+    import_wolves(&shard, &at, &[DRESSED_WOLF]);
+    settle(&shard);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    shard.assert_call("debug_event_start", &[&(FESTIVAL + 1).to_string()]);
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert!(wear(&shard, wolf).well_fed);
+    shard.assert_call("debug_event_stop", &[&(FESTIVAL + 1).to_string()]);
+    assert!(!wear(&shard, wolf).well_fed);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_corpse_changes_template_and_equipment_without_returning_to_life() {
+    let (shard, at) = realm("game-event-corpse");
+    festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
+    let wolf = wolf_guid(DRESSED_WOLF);
+    dress_for_festival(&shard, wolf);
+    import_wolves(&shard, &at, &[DRESSED_WOLF]);
+    settle(&shard);
+    shard.assert_call(
+        "debug_kill_creature",
+        &[&CHARACTER.to_string(), &wolf.to_string()],
+    );
+    let assert_dead = || {
+        let rows = shard.query_rows(&format!(
+            "SELECT dead, health FROM game_world_entity WHERE guid = {wolf}"
+        ));
+        assert_eq!(rows[0]["dead"], "true");
+        assert_eq!(rows[0]["health"], "0");
+    };
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert_dead();
+    assert_eq!(
+        wear(&shard, wolf),
+        Wear {
+            well_fed: false,
+            ..festival_wear(&shard)
+        }
+    );
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert_dead();
+    assert_eq!(wear(&shard, wolf), own_wear());
+    shard.assert_call("debug_advance_roll_batch", &["2400"]);
+    assert_eq!(wear(&shard, wolf), own_wear());
+    let spawn = shard.query_rows(&format!(
+        "SELECT life_seq FROM game_creature_spawn WHERE guid = {wolf}"
+    ));
+    assert_eq!(spawn[0]["life_seq"], "2");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_live_creature_takes_its_event_data_as_the_event_starts_and_its_own_as_it_stops() {
     let (shard, at) = realm("game-event-creature-data-live");
     festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
@@ -1100,6 +1212,46 @@ fn a_creature_takes_its_template_equipment_back_when_its_event_equipment_comes_o
         armed_wear(),
         "the blade comes off for its axe"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_event_distinguishes_items_with_the_same_display() {
+    let (shard, at) = realm("game-event-lookalike");
+    arm_wolves(&shard);
+    let other = WOLF_AXE + 1;
+    shard.insert_row(
+        "game_item_template",
+        &[
+            ("entry", &other),
+            ("name", &"Another axe"),
+            ("display_id", &WOLF_AXE_DISPLAY),
+        ],
+    );
+    festival(&shard, VIRTUAL_START_SECS + 86_400, 1, Kind::Calendar);
+    let wolf = wolf_guid(DRESSED_WOLF);
+    shard.insert_row(
+        "game_event_creature_data",
+        &[
+            ("data_id", &1u64),
+            ("spawn_guid", &wolf),
+            ("event_entry", &FESTIVAL),
+            ("main_hand", &other),
+        ],
+    );
+    import_wolves(&shard, &at, &[DRESSED_WOLF]);
+    settle(&shard);
+    let item = || {
+        let rows = shard.query_rows(&format!(
+            "SELECT main_hand_item FROM game_encounter_equip WHERE creature_guid = {wolf}"
+        ));
+        number::<u32>(&rows[0], "main_hand_item")
+    };
+    assert_eq!(item(), WOLF_AXE);
+    shard.assert_call("debug_event_start", &[&FESTIVAL.to_string()]);
+    assert_eq!(item(), other);
+    shard.assert_call("debug_event_stop", &[&FESTIVAL.to_string()]);
+    assert_eq!(item(), WOLF_AXE);
 }
 
 /// An offline Character of `race` on the seeded Character's Account.
