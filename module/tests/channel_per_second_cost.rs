@@ -268,6 +268,21 @@ fn channelling(shard: &Standalone) -> bool {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_channel_with_only_a_per_level_cost_uses_the_live_caster_level() {
+    let shard = stage("channel-level-cost", 1_000, 0, Holders::Caster);
+    shard.assert_sql(&format!(
+        "UPDATE game_spell SET cost_per_second = 0, cost_per_second_per_level = 3 WHERE spell_id = {CHANNEL}"
+    ));
+    shard.assert_sql("UPDATE game_world_entity SET level = 7 WHERE guid = 1");
+    advance_ms(&shard, 1_000);
+    assert_eq!(health(&shard), 979);
+    shard.assert_sql("UPDATE game_world_entity SET level = 8 WHERE guid = 1");
+    advance_ms(&shard, 1_000);
+    assert_eq!(health(&shard), 955);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_channel_takes_its_per_second_cost_at_each_whole_second() {
     let shard = stage("channel-per-second-cost", 1_000, 0, Holders::Caster);
 

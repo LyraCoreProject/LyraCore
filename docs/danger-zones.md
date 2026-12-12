@@ -364,6 +364,12 @@ both Shards before moving active World Sessions. The older Item row codecs remai
 `game_creature_assistance_call` schedule starts empty. Reimport the `dbc` family straight after the
 publish. Until then no creature answers a Call for Assistance.
 
+### Spell cost migration
+
+`game_spell` appends `base_level`, `cost_per_level`, `cost_percentage` and
+`cost_per_second_per_level` with zero defaults. Reimport `spell` after publishing to activate
+these costs. Regenerate spell inserts from a fresh Base Snapshot.
+
 ### Spell minimum range migration
 
 `game_spell.min_range_yd` is appended with default 0. Reimport `spell` after publishing to

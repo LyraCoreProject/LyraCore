@@ -25,7 +25,10 @@ pub(super) fn charge_per_second_costs(ctx: &ReducerContext, due: &mut Vec<Aura>,
             .game_spell()
             .spell_id()
             .find(spell_id)
-            .filter(|spell| spell.channelled() && spell.cost_per_second > 0)
+            .filter(|spell| {
+                spell.channelled()
+                    && (spell.cost_per_second > 0 || spell.cost_per_second_per_level > 0)
+            })
         else {
             continue;
         };
@@ -85,13 +88,16 @@ fn charge_channel(ctx: &ReducerContext, caster_guid: u64, spell: &Spell, now_mic
         .map(|aura| aura.target_guid)
         .filter(|&guid| entities.guid().find(guid).is_some_and(|unit| !unit.dead))
         .collect();
+    let cost = spell
+        .cost_per_second
+        .wrapping_add(spell.cost_per_second_per_level.wrapping_mul(caster.level));
     for _ in &holders {
-        if caster.spendable_power(spell.power_type) < spell.cost_per_second {
+        if caster.spendable_power(spell.power_type) < cost {
             caster.update(ctx);
             fizzle(ctx, caster_guid, spell.spell_id);
             return false;
         }
-        caster.spend_power(spell.power_type, spell.cost_per_second);
+        caster.spend_power(spell.power_type, cost);
     }
     if !holders.is_empty() {
         caster.update(ctx);

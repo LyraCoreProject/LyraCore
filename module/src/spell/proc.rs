@@ -109,7 +109,7 @@ pub(crate) struct TriggeringSpell {
     pub family_flags: u64,
     pub mechanic: u8,
     pub cast_time_ms: u32,
-    pub cost: u32,
+    pub has_cost: bool,
     pub damage_class: u8,
 }
 
@@ -984,7 +984,7 @@ fn effect_proc(row: &Aura, spell: &HolderSpell, charges: u8, hit: &ProcHit) -> A
         // HandleModPowerCostSchoolAuraProc: only a spell of the Aura's schools that costs power.
         A_MOD_POWER_COST_FLAT | A_MOD_POWER_COST_PCT => hit
             .spell
-            .is_some_and(|spell| spell.cost > 0 && i32::from(spell.school_mask) & row.eff_p0 != 0),
+            .is_some_and(|spell| spell.has_cost && i32::from(spell.school_mask) & row.eff_p0 != 0),
         _ => true,
     };
     if admitted {
@@ -1144,16 +1144,22 @@ fn triggering_spell(ctx: &ReducerContext, spell_id: u32) -> Option<TriggeringSpe
         .game_spell()
         .spell_id()
         .find(spell_id)
-        .map(|s| TriggeringSpell {
+        .map(|s| TriggeringSpell::of(&s))
+}
+
+impl TriggeringSpell {
+    fn of(s: &Spell) -> Self {
+        Self {
             spell_id: s.spell_id,
             school_mask: s.school_mask,
             family_name: s.family_name,
             family_flags: s.family_flags,
             mechanic: s.mechanic,
             cast_time_ms: s.cast_time_ms,
-            cost: s.cost,
+            has_cost: s.cost != 0 || s.cost_percentage != 0,
             damage_class: s.damage_class,
-        })
+        }
+    }
 }
 
 // Rogue Setup awards its combo point only against the current victim.
@@ -1413,7 +1419,7 @@ mod tests {
             family_flags: 0,
             mechanic: 0,
             cast_time_ms: 0,
-            cost: 0,
+            has_cost: false,
             damage_class: DAMAGE_CLASS_MAGIC,
         }
     }
@@ -2166,6 +2172,12 @@ mod tests {
 
     #[test]
     fn a_school_power_cost_charge_is_spent_only_by_a_costly_spell_of_its_schools() {
+        let mut header = Spell::blank(1, "Cost fixture");
+        header.cost_per_level = 1;
+        assert!(!TriggeringSpell::of(&header).has_cost);
+        header.cost_percentage = 1;
+        assert!(TriggeringSpell::of(&header).has_cost);
+
         // Insight 18820: aura 73 with every school but physical.
         let mut insight = aura(18820, A_MOD_POWER_COST_FLAT, 1);
         insight.eff_p0 = 0x7E;
@@ -2176,7 +2188,7 @@ mod tests {
             spell_hit(
                 TriggeringSpell {
                     school_mask,
-                    cost: 50,
+                    has_cost: true,
                     ..spell_facts()
                 },
                 PROC_EX_NORMAL_HIT,

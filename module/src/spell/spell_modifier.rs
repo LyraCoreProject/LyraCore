@@ -8,7 +8,9 @@ use super::proc::{DAMAGE_CLASS_MAGIC, DAMAGE_CLASS_MELEE, DAMAGE_CLASS_RANGED};
 use super::tables::SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS;
 use super::{apply_signed_spell_mod, auras_on, can_crit, shed_auras};
 use crate::modifiers::AuraAmount;
-use crate::{game_spell, Aura, Spell, SpellEffect, WorldEntity};
+use crate::{
+    game_class_level_stats, game_skill_ability, game_spell, Aura, Spell, SpellEffect, WorldEntity,
+};
 use lyracore_protocol::codec::PowerCostValues;
 
 // vmangos Player::ApplySpellMod leaves an instant cast-time modifier off a cast this long or longer.
@@ -165,6 +167,74 @@ fn power_cost(cost: i64, school_pct: i32) -> u32 {
 const SPELL_ATTR_EX_USE_ALL_MANA: u32 = 0x2;
 const SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL: u32 = 0x0008_0000;
 
+// Player::GetSpellRank takes the first SkillLineAbility. Unit::GetSpellRank returns level.
+fn cost_rank(ctx: &ReducerContext, caster: &WorldEntity, hdr: &Spell) -> u32 {
+    if !caster.is_player() {
+        return caster.level;
+    }
+    ctx.db
+        .game_skill_ability()
+        .by_spell()
+        .filter(hdr.spell_id)
+        .min_by_key(|ability| ability.id)
+        .map_or(0, |ability| {
+            crate::skill::skill_value(ctx, caster.guid, ability.skill_line, false)
+        })
+}
+
+fn percentage_pool(ctx: &ReducerContext, caster: &WorldEntity, power: u8) -> u32 {
+    use lyracore_shared::packing::power_type::{HEALTH, MANA};
+
+    if caster.is_player() && matches!(power, HEALTH | MANA) {
+        if let Some(stats) = ctx
+            .db
+            .game_class_level_stats()
+            .class_level()
+            .find(crate::stats::class_level_key(caster.class(), caster.level))
+        {
+            return if power == HEALTH {
+                stats.base_health
+            } else {
+                stats.base_mana
+            };
+        }
+    }
+    // Creatures and worlds without class curves only expose the pool maximum.
+    if power == HEALTH {
+        caster.max_health
+    } else {
+        caster.pool(power).map_or(0, |pool| pool.max)
+    }
+}
+
+fn base_cost(hdr: &Spell, rank: u32, pool: u32) -> i64 {
+    let mut level = rank / 5;
+    if hdr.max_level != 0 {
+        level = level.min(u32::from(hdr.max_level));
+    }
+    // CalculatePowerCost accumulates unsigned fields in an int32. Keep a negative
+    // rank adjustment signed through the school and spell modifiers.
+    let adjustment = hdr
+        .cost_per_level
+        .wrapping_mul(level.wrapping_sub(hdr.base_level));
+    let percentage = hdr.cost_percentage.wrapping_mul(pool) / 100;
+    i64::from(hdr.cost.wrapping_add(adjustment).wrapping_add(percentage) as i32)
+}
+
+fn unmodified_cost(ctx: &ReducerContext, caster: &WorldEntity, hdr: &Spell) -> i64 {
+    let rank = if hdr.cost_per_level == 0 {
+        0
+    } else {
+        cost_rank(ctx, caster, hdr)
+    };
+    let pool = if hdr.cost_percentage == 0 {
+        0
+    } else {
+        percentage_pool(ctx, caster, hdr.power_type)
+    };
+    base_cost(hdr, rank, pool)
+}
+
 /// vmangos Spell::CalculatePowerCost drains the named pool before consulting any modifiers.
 pub(crate) fn spell_cost(ctx: &ReducerContext, caster: &WorldEntity, hdr: &Spell) -> u32 {
     if hdr.attributes_ex & SPELL_ATTR_EX_USE_ALL_MANA != 0 {
@@ -175,7 +245,7 @@ pub(crate) fn spell_cost(ctx: &ReducerContext, caster: &WorldEntity, hdr: &Spell
         };
     }
     let (school_flat, school_pct) = school_cost_modifiers(ctx, caster.guid, hdr.school_mask);
-    let base = i64::from(hdr.cost) + i64::from(school_flat);
+    let base = unmodified_cost(ctx, caster, hdr) + i64::from(school_flat);
     let modified = signed_modified_value(ctx, caster.guid, SPELLMOD_OP_COST, hdr, base);
     // Truncate the level adjustment before the school multiplier.
     let scaled = if hdr.attributes & SPELL_ATTR_SCALES_WITH_CREATURE_LEVEL != 0 {
@@ -235,10 +305,11 @@ pub(crate) struct ModifierCharges {
 impl ModifierCharges {
     pub(crate) fn used_by(
         ctx: &ReducerContext,
-        caster_guid: u64,
+        caster: &WorldEntity,
         hdr: &Spell,
         cast: ModifiedCast,
     ) -> Self {
+        let caster_guid = caster.guid;
         let spells = ctx.db.game_spell();
         // vmangos Aura::HandleAddModifier gives a stacking spell's modifier no charges.
         let chargeable: Vec<Aura> = affecting(ctx, caster_guid, hdr)
@@ -250,8 +321,14 @@ impl ModifierCharges {
                     .is_some_and(|source| source.max_stacks <= 1)
             })
             .collect();
+        if chargeable.is_empty() {
+            return Self {
+                carrier_guid: caster_guid,
+                used: chargeable,
+            };
+        }
         let (school_flat, _) = school_cost_modifiers(ctx, caster_guid, hdr.school_mask);
-        let cost_base = i64::from(hdr.cost) + i64::from(school_flat);
+        let cost_base = unmodified_cost(ctx, caster, hdr) + i64::from(school_flat);
         Self {
             carrier_guid: caster_guid,
             used: used_rows(chargeable, hdr, cast, cost_base),
@@ -504,6 +581,21 @@ mod tests {
         ];
         let used = used_rows(rows, &spell(0, 2000), cast(), 0);
         assert_eq!(used.iter().map(|row| row.spell_id).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn spell_cost_caps_rank_and_keeps_the_signed_level_difference() {
+        let mut hdr = spell(10, 0);
+        hdr.base_level = 8;
+        hdr.cost_per_level = 3;
+        hdr.cost_percentage = 12;
+        hdr.max_level = 10;
+        // 12% of 109 truncates to 13. Rank 49 counts as level 9.
+        assert_eq!(base_cost(&hdr, 49, 109), 26);
+        assert_eq!(base_cost(&hdr, 80, 109), 29);
+        assert_eq!(base_cost(&hdr, 0, 109), -1);
+        hdr.max_level = 0;
+        assert_eq!(base_cost(&hdr, 80, 109), 47);
     }
 
     #[test]

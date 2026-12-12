@@ -137,6 +137,14 @@ pub struct Spell {
     // SpellRange.dbc RangeMin. Existing rows have no minimum until spell reimport.
     #[default(0.0f32)]
     pub min_range_yd: f32,
+    #[default(0u32)]
+    pub base_level: u32,
+    #[default(0u32)]
+    pub cost_per_level: u32,
+    #[default(0u32)]
+    pub cost_percentage: u32,
+    #[default(0u32)]
+    pub cost_per_second_per_level: u32,
 }
 
 impl Spell {
