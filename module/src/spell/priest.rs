@@ -93,7 +93,6 @@ mod tests {
     fn touch_uses_the_triggering_aura_and_skips_unknown_ranks() {
         let proc = |source_spell| CastOrigin::AuraTriggered {
             source_spell,
-            periodic: false,
             raising_spell: 2652,
             added_points: 0,
         };

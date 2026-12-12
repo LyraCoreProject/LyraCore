@@ -1159,7 +1159,6 @@ fn sweeping_strikes(
     let request = CastRequest::new(warrior.guid, strike, row.level, second.guid);
     let origin = CastOrigin::AuraTriggered {
         source_spell: row.spell_id,
-        periodic: false,
         raising_spell,
         added_points: 0,
     };

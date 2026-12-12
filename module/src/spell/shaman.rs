@@ -124,7 +124,6 @@ pub(super) fn mana_tide(ctx: &ReducerContext, aura: &Aura, unit: &WorldEntity, l
     let request = CastRequest::new(unit.guid, aura.eff_p1 as u32, level, unit.guid);
     let origin = CastOrigin::AuraTriggered {
         source_spell: aura.spell_id,
-        periodic: true,
         raising_spell: 0,
         added_points: 0,
     };
@@ -256,7 +255,6 @@ pub(super) fn proc_cast(
                 let request = CastRequest::new(owner, 23571, row.level, owner);
                 let origin = CastOrigin::AuraTriggered {
                     source_spell: row.spell_id,
-                    periodic: false,
                     raising_spell: raising,
                     added_points: 0,
                 };
