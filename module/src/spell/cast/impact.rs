@@ -243,6 +243,7 @@ pub(crate) fn land_spell_impact(ctx: &ReducerContext, impact: &PendingSpellImpac
                     impact.triggered,
                     None,
                     None,
+                    None,
                     false,
                 );
                 logs.add(target_guid, &hit);

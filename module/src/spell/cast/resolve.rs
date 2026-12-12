@@ -1345,6 +1345,7 @@ fn run_spell_effects(
                             triggered,
                             targets.weapon_crit(t),
                             request.item_target,
+                            request.cast_item,
                             targets.is_secondary(t),
                         )
                     }
@@ -1945,6 +1946,12 @@ pub(crate) fn cast_chance_on_hit(
         CastOrigin::ChanceOnHit,
     )
     .map_err(String::from)
+}
+
+/// Preserve an item's identity on a triggered spell without taking another charge.
+pub(super) fn cast_item_trigger(ctx: &ReducerContext, request: &CastRequest) -> Result<(), String> {
+    let spell = LoadedSpell::load(ctx, request.spell_id)?;
+    cast_triggered_with_origin(ctx, request, &spell, CastOrigin::Triggered).map_err(String::from)
 }
 
 fn cast_triggered_with_origin(
