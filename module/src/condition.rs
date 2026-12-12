@@ -175,14 +175,18 @@ impl<'a> Check<'a> {
     }
 
     /// The map and point of a subject.
-    fn place(&mut self, who: Subject) -> Option<(u32, [f32; 3])> {
+    fn place(&mut self, who: Subject) -> Option<(u32, u64, [f32; 3])> {
         let ctx = self.ctx;
         Some(match self.body(who)? {
             Body::Unit(unit) => {
                 let at = crate::world::position(ctx, unit);
-                (unit.map_id, [at.x, at.y, at.z])
+                (unit.map_id, unit.instance_id, [at.x, at.y, at.z])
             }
-            Body::Object(object) => (object.map_id, [object.x, object.y, object.z]),
+            Body::Object(object) => (
+                object.map_id,
+                object.instance_id,
+                [object.x, object.y, object.z],
+            ),
             Body::Gone => return None,
         })
     }
@@ -382,7 +386,7 @@ impl ConditionFacts for Check<'_> {
         if self.map_id.is_none() {
             let map_id = [Subject::Source, Subject::Target]
                 .into_iter()
-                .find_map(|who| self.place(who).map(|(map_id, _)| map_id));
+                .find_map(|who| self.place(who).map(|(map_id, _, _)| map_id));
             self.map_id = map_id;
         }
         self.map_id
@@ -397,8 +401,43 @@ impl ConditionFacts for Check<'_> {
         }
     }
 
+    fn moving(&mut self, who: Subject) -> Option<bool> {
+        use crate::creatures::tick::game_creature_spline;
+        let ctx = self.ctx;
+        match self.body(who)? {
+            Body::Gone => None,
+            Body::Object(_) => Some(false),
+            Body::Unit(unit) => Some(
+                unit.movement_flags & lyracore_shared::movement_flags::MASK_MOVING != 0
+                    || crate::world::leg_in_flight(
+                        unit,
+                        ctx.db
+                            .game_creature_spline()
+                            .guid()
+                            .find(unit.guid)
+                            .as_ref(),
+                        crate::time::now_micros(ctx),
+                    ),
+            ),
+        }
+    }
+
+    fn line_of_sight(&mut self, source: Subject, target: Subject) -> Option<bool> {
+        let (map, instance, [x, y, z]) = self.place(source)?;
+        let (other_map, other_instance, [tx, ty, tz]) = self.place(target)?;
+        if (map, instance) != (other_map, other_instance) {
+            return Some(false);
+        }
+        let radii = self.bounding_radius(source)? + self.bounding_radius(target)?;
+        let distance_sq = (x - tx).powi(2) + (y - ty).powi(2) + (z - tz).powi(2);
+        Some(
+            distance_sq < radii * radii
+                || crate::nav::has_los(self.ctx, map, instance, (x, y, z), (tx, ty, tz)),
+        )
+    }
+
     fn position(&mut self, who: Subject) -> Option<[f32; 3]> {
-        self.place(who).map(|(_, at)| at)
+        self.place(who).map(|(_, _, at)| at)
     }
 
     fn nearby(&mut self, who: Subject, candidate: Nearby, radius: u32) -> Option<bool> {
@@ -413,7 +452,7 @@ impl ConditionFacts for Check<'_> {
     }
 
     fn zone_and_area(&mut self, who: Subject) -> Option<(u32, u32)> {
-        let (map_id, [x, y, _]) = self.place(who)?;
+        let (map_id, _, [x, y, _]) = self.place(who)?;
         let area = crate::terrain::area_at(self.ctx, map_id, x, y)?;
         Some((crate::terrain::zone_of(&area), area.id))
     }

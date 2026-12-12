@@ -47,6 +47,14 @@ impl ConditionFacts for Facts {
         }
     }
 
+    fn line_of_sight(&mut self, source: Subject, target: Subject) -> Option<bool> {
+        Some(source != target)
+    }
+
+    fn moving(&mut self, who: Subject) -> Option<bool> {
+        Some(who == Subject::Target)
+    }
+
     fn position(&mut self, who: Subject) -> Option<[f32; 3]> {
         Some(match who {
             Subject::Target => [0.0, 0.0, 9.75],
@@ -482,4 +490,21 @@ fn nearby_searches_follow_the_swapped_target_and_reverse_only_known_results() {
         condition.flags |= flag::REVERSE_RESULT;
         assert_eq!(evaluate(1, &mut facts, |_| Some(condition)), Ok(false));
     }
+}
+
+#[test]
+fn sight_requires_both_objects_and_movement_follows_the_swapped_target() {
+    let mut facts = Facts::default();
+    let mut sight = row(ConditionKind::from_code(37), 0, 0);
+    sight.flags = flag::REVERSE_RESULT;
+    let moving = row(ConditionKind::from_code(39), 0, 0);
+    let mut idle_source = moving;
+    idle_source.flags = flag::REVERSE_RESULT | flag::SWAP_TARGETS;
+    let rows = HashMap::from([(2319, sight), (981, moving), (268, idle_source)]);
+    assert_eq!(eval(2319, &mut facts, &rows), Ok(false));
+    assert_eq!(eval(981, &mut facts, &rows), Ok(true));
+    assert_eq!(eval(268, &mut facts, &rows), Ok(true));
+    facts.source = None;
+    assert_eq!(eval(2319, &mut facts, &rows), Ok(false));
+    assert_eq!(eval(268, &mut facts, &rows), Ok(false));
 }

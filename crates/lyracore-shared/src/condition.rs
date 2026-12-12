@@ -35,7 +35,9 @@ pub enum ConditionKind {
     SkillBelow,
     ReputationRankMax,
     MapId,
+    LineOfSight,
     DistanceToTarget,
+    IsMoving,
     HasPet,
     HealthPercent,
     ManaPercent,
@@ -82,7 +84,9 @@ const CODES: &[(i32, ConditionKind)] = &[
     (29, ConditionKind::SkillBelow),
     (30, ConditionKind::ReputationRankMax),
     (33, ConditionKind::MapId),
+    (37, ConditionKind::LineOfSight),
     (38, ConditionKind::DistanceToTarget),
+    (39, ConditionKind::IsMoving),
     (40, ConditionKind::HasPet),
     (41, ConditionKind::HealthPercent),
     (42, ConditionKind::ManaPercent),
@@ -167,9 +171,10 @@ impl ConditionKind {
             | Self::NearbyPlayer
             | Self::Gender
             | Self::IsPlayer
+            | Self::IsMoving
             | Self::DistanceToPosition => Needs::Target(Object),
             Self::SourceEntry | Self::SpawnGuid => Needs::Source(Object),
-            Self::DistanceToTarget => Needs::Both,
+            Self::LineOfSight | Self::DistanceToTarget => Needs::Both,
             Self::AreaId => Needs::Either,
             Self::MapId => Needs::Map,
         }
@@ -291,6 +296,12 @@ pub trait ConditionFacts {
     /// The map the check runs on, else the source's, else the target's.
     fn map_id(&mut self) -> Option<u32>;
     fn bounding_radius(&mut self, _who: Subject) -> Option<f32> {
+        None
+    }
+    fn line_of_sight(&mut self, _source: Subject, _target: Subject) -> Option<bool> {
+        None
+    }
+    fn moving(&mut self, _who: Subject) -> Option<bool> {
         None
     }
     fn position(&mut self, _who: Subject) -> Option<[f32; 3]> {
@@ -724,6 +735,8 @@ fn leaf<F: ConditionFacts + ?Sized>(
             let (hour, minute) = fact(kind, facts.facts.clock())?;
             hour >= a && (hour > a || minute >= b) && hour <= c && (hour < c || minute <= d)
         }
+        K::LineOfSight => fact(kind, facts.facts.line_of_sight(source, target))?,
+        K::IsMoving => fact(kind, facts.facts.moving(target))?,
         K::DistanceToTarget => {
             let [x, y, z] = fact(kind, facts.facts.position(target))?;
             let [sx, sy, sz] = fact(kind, facts.facts.position(source))?;
@@ -759,6 +772,8 @@ fn operands(row: Condition) -> Result<(), Unavailable> {
         | K::ArgentDawnCommission
         | K::IsPlayer
         | K::MapId
+        | K::IsMoving
+        | K::LineOfSight
         | K::HasPet
         | K::InCombat
         | K::InGroup
