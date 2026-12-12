@@ -61,7 +61,7 @@ pub(crate) fn charge(
             rolls_crit: true,
         },
     );
-    let cost = crate::spell::spell_cost(ctx, payer.guid, strike);
+    let cost = crate::spell::spell_cost(ctx, &payer, strike);
     if payer.refuses_short_cost_in(strike.power_type)
         && payer.spendable_power(strike.power_type) < cost
     {
@@ -80,10 +80,10 @@ pub(crate) fn charge(
         );
         return None;
     }
-    let paid_cost = crate::spell::charge_spell_cost(ctx, &mut payer, strike);
+    crate::spell::charge_spell_cost(ctx, &mut payer, strike, cost);
     payer.update(ctx);
     modifier_charges.spend(ctx);
-    Some(paid_cost)
+    Some(cost)
 }
 
 const SPELL_ATTR_ON_NEXT_SWING_NO_DAMAGE: u32 = 0x4;

@@ -231,9 +231,13 @@ fn resolve_in_pass(
     }
 
     // Flush the cost before effects so self-heals read the charged caster row.
-    if pays_cost && hdr.cost > 0 {
-        launched.targets.paid_cost = charge_spell_cost(ctx, &mut caster, hdr);
-        caster.update(ctx);
+    if pays_cost {
+        let cost = crate::spell::spell_cost(ctx, &caster, hdr);
+        if cost > 0 {
+            charge_spell_cost(ctx, &mut caster, hdr, cost);
+            launched.targets.paid_cost = cost;
+            caster.update(ctx);
+        }
     }
 
     let untriggered = phase != CastPhase::Trigger;
@@ -419,19 +423,23 @@ impl CastOrigin {
     }
 }
 
-/// Takes the spell's modified cost from the caster row and returns it.
+const SPELL_ATTR_EX2_DONT_BLOCK_MANA_REGEN: u32 = 0x0200_0000;
+
+/// vmangos Spell::TakePower starts the five-second rule only for qualifying mana payments.
 pub(crate) fn charge_spell_cost(
     ctx: &ReducerContext,
     caster: &mut WorldEntity,
     hdr: &Spell,
-) -> u32 {
-    let cost = crate::spell::spell_cost(ctx, caster.guid, hdr);
+    cost: u32,
+) {
     caster.spend_power(hdr.power_type, cost);
-    if cost > 0 && hdr.power_type == lyracore_shared::packing::power_type::MANA {
+    if cost > 0
+        && hdr.power_type == lyracore_shared::packing::power_type::MANA
+        && hdr.attributes_ex_2 & SPELL_ATTR_EX2_DONT_BLOCK_MANA_REGEN == 0
+    {
         let now_ms = crate::time::now_ms(ctx);
         caster.mana_regen_paused_until_ms = now_ms + 5000;
     }
-    cost
 }
 
 /// vmangos `Spell::DoAllEffectOnTarget`: the paid cost a SPELL_ATTR_EX_DISCOUNT_POWER_ON_MISS
@@ -3020,7 +3028,7 @@ fn check_power(
 
     // vmangos `Spell::CheckPower` passes a cast an item starts.
     let power = caster.spendable_power(hdr.power_type);
-    let cost = crate::spell::spell_cost(ctx, caster_guid, hdr);
+    let cost = crate::spell::spell_cost(ctx, caster, hdr);
     let refuses = !request.is_item_cast() && caster.refuses_short_cost_in(hdr.power_type);
     if cost_gate_blocks(refuses, power, cost) {
         return Err(CastGateRefusal::new(

@@ -1489,6 +1489,26 @@ fn school_power_cost_auras_change_the_cost_of_a_spell_by_its_first_school() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_flat_modifier_charges_a_spell_with_zero_base_cost() {
+    let mut standalone = Standalone::start("aura-charges-zero-base");
+    let wolf = stage(&mut standalone);
+    mage_modifier_of_kind(
+        &standalone,
+        CLEARCASTING,
+        (A_SPELLMOD_FLAT, 5, SPELLMOD_OP_COST),
+    );
+    mage_bolt(&standalone, MAGE_BOLT, MAGE_BOLT_FAMILY_FLAG, "cost = 0");
+    use_mana(&standalone);
+    standalone.assert_call("debug_force_cast", &["1", &CLEARCASTING.to_string()]);
+    advance(&standalone);
+
+    cast(&standalone, MAGE_BOLT, wolf);
+    assert_eq!(mana(&standalone), MANA - 5);
+    assert_eq!(charges(&standalone, PLAYER, CLEARCASTING), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn clearcasting_makes_one_spell_free_and_that_spell_spends_it() {
     let mut standalone = Standalone::start("aura-charges-clearcasting");
     let wolf = stage(&mut standalone);
