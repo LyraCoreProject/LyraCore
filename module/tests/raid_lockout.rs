@@ -544,29 +544,47 @@ fn a_full_run_refuses_entry_with_instance_is_full_except_to_a_gm() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn lashlayers_door_stays_open_across_restart_until_raid_reset() {
+fn blackwing_progress_survives_restart_until_raid_reset() {
     let mut shard = setup(Standalone::start_persistent("blackwing-progress"));
     let raider = create_character(&shard, "1", "Raider");
     join(&shard, 1, raider);
     group_op(&shard, RAID_CONVERT, 1, 0, 0);
-    shard.assert_sql(&format!(
-        "UPDATE game_creature_template SET entry = 12017 WHERE entry = {TEST_WOLF_ENTRY}"
-    ));
-    shard.assert_call(
-        "debug_spawn_gameobject",
-        &[
-            "179365", "0", "0", "0", "469", "10", "21", "30", "0", "0", "0", "0",
-        ],
-    );
+    let doors = [176965, 179364, 179365, 179116, 179117, 176966];
+    for entry in doors {
+        shard.assert_call(
+            "debug_spawn_gameobject",
+            &[
+                &entry.to_string(),
+                "0",
+                "0",
+                "0",
+                "469",
+                "10",
+                "21",
+                "30",
+                "0",
+                "0",
+                "0",
+                "0",
+            ],
+        );
+    }
     shard.assert_call(
         "debug_start_virtual_clock",
         &[&(RESET - 61 * SECOND).to_string()],
     );
 
-    let door = |shard: &Standalone, run: u64| -> u8 {
-        number(&shard.query_rows(&format!(
-            "SELECT state FROM game_gameobject WHERE template_entry = 179365 AND instance_id = {run}"
-        ))[0], "state")
+    let states = |shard: &Standalone, run: u64| -> [u8; 6] {
+        let rows = shard.query_rows(&format!(
+            "SELECT template_entry, state FROM game_gameobject WHERE map_id = 469 AND instance_id = {run}"
+        ));
+        doors.map(|entry| {
+            let row = rows
+                .iter()
+                .find(|row| number::<u32>(row, "template_entry") == entry)
+                .unwrap();
+            number(row, "state")
+        })
     };
     let done = |shard: &Standalone, run: u64| -> u8 {
         number(
@@ -579,7 +597,7 @@ fn lashlayers_door_stays_open_across_restart_until_raid_reset() {
     enter(&shard, 1, TO_BLACKWING_LAIR);
     let (map, run) = standing(&shard, 1);
     assert_eq!(map, BLACKWING_LAIR);
-    assert_eq!(door(&shard, run), 0);
+    assert_eq!(states(&shard, run), [0; 6]);
     let leader = create_character(&shard, "1", "Leader");
     let ally = create_character(&shard, "1", "Ally");
     join(&shard, leader, ally);
@@ -588,20 +606,36 @@ fn lashlayers_door_stays_open_across_restart_until_raid_reset() {
     let (_, other) = standing(&shard, leader);
     assert_ne!(other, run);
 
-    shard.assert_call("debug_spawn_corpse_at_feet", &["1", "12017", "2"]);
-    assert_eq!(door(&shard, run), 1);
-    assert_eq!(door(&shard, 0), 0);
-    assert_eq!(door(&shard, other), 0);
+    let mut template = TEST_WOLF_ENTRY;
+    for (entry, mask, expected) in [
+        (12435, 0, [0; 6]), // A death alone does not prove the eggs were destroyed.
+        (13020, 2, [1, 1, 0, 0, 0, 0]),
+        (12017, 6, [1, 1, 1, 0, 0, 0]),
+        (14020, 70, [1, 1, 1, 0, 1, 0]),
+        (11583, 198, [1, 1, 1, 0, 1, 1]),
+    ] {
+        shard.assert_sql(&format!(
+            "UPDATE game_creature_template SET entry = {entry} WHERE entry = {template}"
+        ));
+        template = entry;
+        shard.assert_call(
+            "debug_spawn_corpse_at_feet",
+            &["1", &entry.to_string(), "2"],
+        );
+        assert_eq!(done(&shard, run), mask);
+        assert_eq!(states(&shard, run), expected);
+    }
+    assert_eq!(states(&shard, 0), [0; 6]);
+    assert_eq!(states(&shard, other), [0; 6]);
     assert_eq!(done(&shard, other), 0);
-    assert_eq!(done(&shard, run), 4);
     walk_out(&shard, 1);
 
     shard.restart_persistent();
     shard.assert_call("debug_spawn_player_entity", &["1"]);
     enter(&shard, 1, TO_BLACKWING_LAIR);
     assert_eq!(standing(&shard, 1), (BLACKWING_LAIR, run));
-    assert_eq!(done(&shard, run), 4);
-    assert_eq!(door(&shard, run), 1);
+    assert_eq!(done(&shard, run), 198);
+    assert_eq!(states(&shard, run), [1, 1, 1, 0, 1, 1]);
 
     shard.assert_call("debug_advance_roll_batch", &["20"]);
     assert!(shard
@@ -613,5 +647,5 @@ fn lashlayers_door_stays_open_across_restart_until_raid_reset() {
     assert_eq!(map, BLACKWING_LAIR);
     assert_ne!(fresh, run);
     assert_eq!(done(&shard, fresh), 0);
-    assert_eq!(door(&shard, fresh), 0);
+    assert_eq!(states(&shard, fresh), [0; 6]);
 }
