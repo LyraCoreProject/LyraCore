@@ -728,6 +728,10 @@ impl Compiling<'_> {
                 1 => format!("creature-control:phase-inc:{a}"),
                 _ => format!("creature-control:phase-inc:-{a}"),
             }),
+            47 if a == 0 => Ok(format!(
+                "creature-control:{}",
+                source.flee(&mut script.texts)?
+            )),
             49 if a <= 1 => Ok(format!("creature-control:zone-combat:{a}")),
             50 => Ok(format!("creature-control:help:{}", c.help_radius()?)),
             51 if a <= 2 => Ok(format!("creature-control:sheath:{a}")),
@@ -1020,6 +1024,29 @@ mod tests {
                 .map(|step| step.splitn(4, ',').nth(3).unwrap().to_owned())
                 .collect()
         })
+    }
+
+    #[test]
+    fn delayed_flee_requires_a_creature_and_the_flee_emote() {
+        let mut source = source();
+        let mut flee = step(47, [0; 4]);
+        flee.delay = 2;
+        assert!(compiled(&source, std::slice::from_ref(&flee)).is_err());
+        spoken(&mut source, 1150);
+        let script = compile_script(
+            &source,
+            &HashSet::new(),
+            ScriptTable::QuestEnd,
+            5,
+            std::slice::from_ref(&flee),
+        )
+        .unwrap();
+        assert!(script.steps[1].starts_with("2000,"));
+        assert!(script.steps[1].ends_with(",creature-control:flee:1150"));
+        assert_eq!(script.texts, BTreeSet::from([1150]));
+        assert!(compiled_for(&source, ScriptTable::GameObject, flee.clone()).is_err());
+        flee.longs[0] = 1;
+        assert!(compiled(&source, &[flee]).is_err());
     }
 
     #[test]

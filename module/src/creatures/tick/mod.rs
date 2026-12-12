@@ -412,6 +412,8 @@ fn wounded_to_flee(ctx: &ReducerContext, c: &WorldEntity) -> bool {
             .is_some_and(|t| flee_eligible(t.creature_type))
 }
 
+// A delayed script can open a flee window on a healthy creature with no EventAI rule.
+// Eligibility is checked when the window opens.
 pub(crate) fn creature_is_routing(ctx: &ReducerContext, c: &WorldEntity) -> bool {
     let now_ms = crate::time::now_ms_u32(ctx);
     ctx.db
@@ -419,7 +421,6 @@ pub(crate) fn creature_is_routing(ctx: &ReducerContext, c: &WorldEntity) -> bool
         .attacker_guid()
         .find(c.guid)
         .is_some_and(|row| rout_window_open(now_ms, row.rout_ends_ms))
-        && (wounded_to_flee(ctx, c) || crate::creatures::eventai::authored_combat(ctx, c.guid).flee)
         && !crate::spell::is_self_movement_suppressed(ctx, c.guid)
         && !crate::spell::prevents_fleeing(ctx, c.guid)
 }

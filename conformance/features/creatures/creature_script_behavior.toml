@@ -194,12 +194,6 @@ symbol = "Event::compile"
 evidence = "World Source 46417908 has 19 point rules and two waypoint rules. Deathstalker Vincent needs creature_ai_scripts 444402 command 3 to reach point 1. The Mindless Undead chain uses random destinations in 1103003 and 1103004. vmangos d9173eca CreatureEventAI::MovementInform matches motion type and point exactly. Map::ScriptCommand_MoveTo calls MovePoint only with SF_MOVETO_POINT_MOVEGEN. See module/src/creatures/cycle/harness/eventai_movement.rs."
 
 [[known_gaps]]
-description = "eventai.flee-fixed-duration: source fixed flee duration is absent"
-path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.flee-fixed-duration; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "eventai.script full-world at most 38, alliance-single at most 25: an EventAI rule is dropped when a generic script it starts is refused. Of the 159 generic scripts EventAI starts the compiler keeps 78."
 path = "importer/src/eventai_vmangos.rs"
 symbol = "compile_event"

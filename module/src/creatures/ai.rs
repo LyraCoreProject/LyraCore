@@ -16,21 +16,24 @@ pub(crate) fn flee_eligible(creature_type: u8) -> bool {
 }
 
 pub(crate) const ROUT_DURATION_MS: u32 = 10_000;
+// vmangos World.cpp CreatureFamilyFleeDelay, used by Creature::DoFlee.
+pub(crate) const SCRIPT_FLEE_MS: u32 = 7_000;
 
 // A rout window that is closed at once and still marks the fight's one low-health rout as used.
 pub(crate) const ROUT_SPENT_MS: u32 = 1;
 
 pub(crate) fn rout_window_open(now_ms: u32, rout_ends_ms: u32) -> bool {
-    rout_ends_ms != 0 && now_ms < rout_ends_ms
+    rout_ends_ms > ROUT_SPENT_MS
+        && (1..=ROUT_DURATION_MS + 2).contains(&rout_ends_ms.wrapping_sub(now_ms))
 }
 
 pub(crate) fn may_start_rout(eligible: bool, rout_ends_ms: u32) -> bool {
     eligible && rout_ends_ms == 0
 }
 
-// Zero means never started; wrapping onto it would allow a second rout.
-pub(crate) fn rout_close_ms(now_ms: u32) -> u32 {
-    now_ms.wrapping_add(ROUT_DURATION_MS).max(1)
+// Reserve both never-started and spent when the millisecond clock wraps.
+pub(crate) fn rout_close_ms(now_ms: u32, duration_ms: u32) -> u32 {
+    now_ms.wrapping_add(duration_ms).max(ROUT_SPENT_MS + 1)
 }
 
 pub(crate) fn wounded_slow_factor(health: u32, max_health: u32) -> f32 {
@@ -487,8 +490,15 @@ mod tests {
 
     #[test]
     fn a_rout_window_never_stamps_the_never_started_sentinel() {
-        assert_eq!(rout_close_ms(50_000), 50_000 + ROUT_DURATION_MS);
-        assert_eq!(rout_close_ms(u32::MAX - ROUT_DURATION_MS + 1), 1);
+        assert_eq!(
+            rout_close_ms(50_000, ROUT_DURATION_MS),
+            50_000 + ROUT_DURATION_MS
+        );
+        let start = u32::MAX - ROUT_DURATION_MS + 1;
+        let end = rout_close_ms(start, ROUT_DURATION_MS);
+        assert!(rout_window_open(start, end));
+        assert!(!rout_window_open(start, ROUT_SPENT_MS));
+        assert!(!rout_window_open(end, end));
     }
 
     #[test]

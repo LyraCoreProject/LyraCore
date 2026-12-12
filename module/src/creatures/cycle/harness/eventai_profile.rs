@@ -1057,7 +1057,8 @@ fn provided_speech_without_a_target_still_reaches_nearby_players() {
 #[test]
 fn a_fleeing_creature_delivers_its_emote_to_the_player() {
     let mut scenario = world()
-        .attacking(CREATURE, TARGET)
+        .player(ALLY, point(3.0))
+        .attacking(CREATURE, ALLY)
         .eventai_broadcast(1150, "%s attempts to run away in fear!", 2)
         .eventai_native_definition(definition(
             EventAiSubject::Entry(ENTRY),
@@ -1067,8 +1068,11 @@ fn a_fleeing_creature_delivers_its_emote_to_the_player() {
         ));
     dispatch(&mut scenario, CREATURE);
     assert_eq!(scenario.eventai_speech().len(), 1);
-    assert_eq!(scenario.eventai_speech_targets(), [(CREATURE, TARGET)]);
-    assert!(rout_window_open(1_000, scenario.rout_ends_ms(CREATURE)));
+    assert_eq!(scenario.eventai_speech_targets(), [(CREATURE, ALLY)]);
+    let deadline = scenario.rout_ends_ms(CREATURE);
+    assert_eq!(deadline, 8_000);
+    assert!(rout_window_open(7_999, deadline));
+    assert!(!rout_window_open(8_000, deadline));
 }
 
 #[test]
