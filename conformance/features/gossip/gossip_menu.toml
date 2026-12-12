@@ -15,6 +15,8 @@ scenarios = [
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "escort_failure_checks_requested_deaths_and_distance", rung = "unit" },
+    { path = "crates/lyracore-shared/src/condition/tests.rs", function = "active_holiday_matches_the_event_holiday_id", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "saved_variables_compare_unsigned_values_to_signed_operands_without_subjects", rung = "unit" },
     { path = "crates/lyracore-shared/src/condition/tests.rs", function = "creature_groups_require_a_creature_source_after_swapping", rung = "unit" },
     { path = "importer/src/world_import_creatures.rs", function = "formation_options_apply_to_retained_members_on_the_leaders_map", rung = "unit" },
@@ -238,13 +240,3 @@ description = "Condition 50 cannot look up a copied GameObject by original spawn
 path = "module/src/condition.rs"
 symbol = "with_object"
 evidence = "vmangos d9173eca Conditions.cpp:554-568. All seven condition 50 rows in World Source 46417908 reference placed objects on map 0 or 1."
-
-[[tests]]
-path = "crates/lyracore-shared/src/condition/tests.rs"
-function = "escort_failure_checks_requested_deaths_and_distance"
-rung = "unit"
-
-[[tests]]
-path = "crates/lyracore-shared/src/condition/tests.rs"
-function = "active_holiday_matches_the_event_holiday_id"
-rung = "unit"
