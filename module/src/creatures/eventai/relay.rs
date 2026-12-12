@@ -2077,7 +2077,10 @@ fn apply_leaf_for_pair(
             if source.is_player()
                 && !matches!(
                     control,
-                    RelayCreatureControl::KillCredit(_) | RelayCreatureControl::GroupKillCredit(_)
+                    RelayCreatureControl::KillCredit(_)
+                        | RelayCreatureControl::GroupKillCredit(_)
+                        | RelayCreatureControl::FailQuest(_)
+                        | RelayCreatureControl::TalkCredit
                 )
             {
                 return Err("script control source must be a creature".into());

@@ -1113,6 +1113,12 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
             }
             value => return Err(format!("unknown clear unit flag: {value}")),
         })),
+        ["fail-quest", quest] => Ok(CreatureInstruction::QuestCredit(
+            crate::quest::EventAiQuestCredit::FailQuest(nonzero_u32(quest, "quest")?),
+        )),
+        ["talk-credit"] => Ok(CreatureInstruction::QuestCredit(
+            crate::quest::EventAiQuestCredit::TalkCredit,
+        )),
         ["script-quest-event", quest, distance, group] => Ok(CreatureInstruction::QuestCredit(
             crate::quest::EventAiQuestCredit::ScriptEvent(crate::quest::ScriptQuestEvent {
                 quest_entry: nonzero_u32(quest, "quest")?,
@@ -2100,6 +2106,26 @@ mod tests {
                 CreatureInstruction::Movement(MovementOperation::ReplaceIdle(idle))
             );
         }
+    }
+
+    #[test]
+    fn relay_and_eventai_decode_quest_failure_and_talk_credit() {
+        use crate::creatures::eventai::relay_control::RelayCreatureControl;
+        use crate::quest::EventAiQuestCredit;
+        for (encoded, request) in [
+            ("fail-quest:590", EventAiQuestCredit::FailQuest(590)),
+            ("talk-credit", EventAiQuestCredit::TalkCredit),
+        ] {
+            let expected = CreatureInstruction::QuestCredit(request);
+            assert_eq!(parse_instruction(encoded).unwrap(), expected);
+            let fields = encoded.split(':').collect::<Vec<_>>();
+            assert_eq!(
+                RelayCreatureControl::parse(&fields).unwrap().instruction(),
+                expected
+            );
+        }
+        assert!(parse_instruction("fail-quest:0").is_err());
+        assert!(RelayCreatureControl::parse(&["fail-quest", "0"]).is_err());
     }
 
     #[test]

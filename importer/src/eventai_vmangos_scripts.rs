@@ -641,6 +641,11 @@ impl Compiling<'_> {
                 Ok(instruction)
             }
             71 => Ok(format!("respawn-creature:{}", u8::from(a != 0))),
+            70 if source.quests.contains(&a) => Ok(format!("creature-control:fail-quest:{a}")),
+            83 => {
+                self.unit_target()?;
+                Ok("creature-control:talk-credit".into())
+            }
             73 => Ok("combat-stop".into()),
             60 => c.start_waypoints(),
             84 => source.set_gossip_menu(a),
@@ -662,8 +667,8 @@ impl Compiling<'_> {
             // TERMINATE_SCRIPT only searches; Respawn GameObject and Open Door name their object.
             9 | 11 | 16 | 31 | 61..=66 | 69 => {}
             // A creature or a Character can interrupt spells, grant credit, summon, turn or stop combat.
-            5 | 8 | 10 | 35 | 73 if self.actor.kind().is_unit() => {}
-            5 | 8 | 10 | 35 | 73 => return Err(self.refused("source-kind")),
+            5 | 8 | 10 | 35 | 70 | 73 | 83 if self.actor.kind().is_unit() => {}
+            5 | 8 | 10 | 35 | 70 | 73 | 83 => return Err(self.refused("source-kind")),
             _ => self.creature_acts()?,
         }
         Ok(instruction)
@@ -994,6 +999,57 @@ mod tests {
         assert_eq!(
             compiled_for(&source, ScriptTable::Gossip, swapped),
             Err("command:84:source-kind".into())
+        );
+    }
+
+    #[test]
+    fn both_compilers_keep_failure_and_talk_separate_from_event_credit() {
+        let source = source();
+        let mut native = super::super::Compiled::default();
+        for (command, encoded) in [
+            (step(70, [41, 0, 0, 0]), "fail-quest:41"),
+            (step(83, [0; 4]), "talk-credit"),
+        ] {
+            assert_eq!(
+                source
+                    .compile_command(&command, &mut native, &HashSet::new())
+                    .unwrap(),
+                encoded
+            );
+            let mut swapped = command.clone();
+            swapped.flags = SWAP_INITIAL;
+            let script = compile_script(
+                &source,
+                &HashSet::new(),
+                ScriptTable::Generic,
+                5,
+                &[command, swapped],
+            )
+            .unwrap();
+            assert!(script.quests.is_empty());
+            assert_eq!(
+                script.steps[1],
+                format!("0,0,1,source>optional-selected,creature-control:{encoded}")
+            );
+            assert_eq!(
+                script.steps[2],
+                format!("0,0,3,selected>source,creature-control:{encoded}")
+            );
+        }
+        assert!(native.quests.is_empty());
+        let missing = step(70, [42, 0, 0, 0]);
+        assert!(source
+            .compile_command(&missing, &mut native, &HashSet::new())
+            .is_err());
+        assert!(compiled(&source, &[missing]).is_err());
+
+        // Event 9417 searches for the creature from the spell caster.
+        let mut credit = step(83, [0; 4]);
+        credit.target = 10;
+        credit.target_params = [100, 100];
+        assert_eq!(
+            compiled_for(&source, ScriptTable::Event, credit),
+            Ok("source>nearby-creature:100:100,creature-control:talk-credit".into())
         );
     }
 
