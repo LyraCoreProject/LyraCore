@@ -885,20 +885,7 @@ fn an_auras_stacks_and_charges_reach_viewers_as_its_applications() {
         ],
     );
     let mut own = enter(&shard, subject);
-    shard.assert_call(
-        "debug_spawn_at_feet",
-        &[&subject.to_string(), &TEST_WOLF_ENTRY.to_string(), "3"],
-    );
-    let wolf = shard.query_rows(&format!(
-        "SELECT guid FROM game_world_entity WHERE entry = {TEST_WOLF_ENTRY} AND x = 3"
-    ))[0]["guid"]
-        .clone();
-    let cast = |spell: u32| {
-        shard.assert_call(
-            "debug_force_cast",
-            &[&subject.to_string(), &spell.to_string()],
-        )
-    };
+    let wolf = spawn_wolf(&shard, subject, "3");
     let slot = |spell: u32| -> u8 {
         shard.query_rows(&format!(
             "SELECT slot FROM game_aura WHERE target_guid = {subject} AND spell_id = {spell}"
@@ -907,34 +894,52 @@ fn an_auras_stacks_and_charges_reach_viewers_as_its_applications() {
             .unwrap()
     };
 
-    applications_after(&mut own, subject, || cast(STACKING));
-    let words = applications_after(&mut own, subject, || cast(STACKING));
+    let packets = force_cast(&mut own, subject, STACKING);
+    let stack_slot = slot(STACKING);
+    let fields = aura_fields(&packets, subject);
+    assert!(fields.contains(&(47 + u16::from(stack_slot), STACKING)));
+    assert!(fields.iter().all(|&(index, _)| index < 113));
+
+    // Build 5875 sends only changed words, with four count-minus-one bytes per word.
+    let applications = |packets: &[NativePacket]| {
+        aura_fields(packets, subject)
+            .into_iter()
+            .filter(|&(index, _)| index >= 113)
+            .collect::<Vec<_>>()
+    };
+    let field = |slot: u8| 113 + u16::from(slot / 4);
+    let byte = |slot: u8, value: u32| value << (slot % 4 * 8);
+    let packets = force_cast(&mut own, subject, STACKING);
     assert_eq!(
-        applications(&words, slot(STACKING)),
-        1,
+        applications(&packets),
+        [(field(stack_slot), byte(stack_slot, 1))],
         "vmangos SpellAuraHolder::SetStackAmount sends two stacks as 1"
     );
 
-    let words = applications_after(&mut own, subject, || cast(CHARGED));
+    let packets = force_cast(&mut own, subject, CHARGED);
+    let charge_slot = slot(CHARGED);
+    assert_ne!(stack_slot, charge_slot);
+    let charge_word = |value| {
+        let mut word = byte(charge_slot, value);
+        if field(stack_slot) == field(charge_slot) {
+            word |= byte(stack_slot, 1);
+        }
+        (field(charge_slot), word)
+    };
     assert_eq!(
-        applications(&words, slot(CHARGED)),
-        2,
+        applications(&packets),
+        [charge_word(2)],
         "vmangos SpellAuraHolder::_AddSpellAuraHolder sends three charges as 2"
     );
 
     shard.assert_call("debug_advance_virtual_clock", &["50000"]);
-    let words = applications_after(&mut own, subject, || {
-        shard.assert_call("debug_apply_damage", &[&subject.to_string(), "1", &wolf]);
-    });
+    let packets = relay_call(&mut own, "debug_apply_damage", json!([subject, 1, wolf]));
+    assert_eq!(slot(STACKING), stack_slot);
+    assert_eq!(slot(CHARGED), charge_slot);
     assert_eq!(
-        applications(&words, slot(CHARGED)),
-        1,
-        "vmangos SpellAuraHolder::DropAuraCharge sends two charges left as 1"
-    );
-    assert_eq!(
-        applications(&words, slot(STACKING)),
-        1,
-        "the stacking Aura keeps its count"
+        applications(&packets),
+        [charge_word(1)],
+        "dropping a charge leaves two charges and preserves the stacking Aura"
     );
 }
 
@@ -1282,15 +1287,25 @@ fn an_aura_that_one_cast_applies_and_dispels_leaves_its_slot_empty() {
             "SELECT id FROM game_aura WHERE spell_id = {RELAY_SELF_CURSED}"
         ))
         .is_empty());
-    let values = aura_values(&packets);
-    assert_eq!(
-        values.len(),
-        1,
-        "one Aura VALUES for the applied and dispelled Aura"
-    );
+    let mut casts = packets.iter().filter(|p| p.opcode == Some(SMSG_SPELL_GO));
+    let go = casts.next().expect("the self-cast reached the client");
+    assert!(casts.next().is_none());
+    let mut frame = Vec::new();
+    frame.extend_from_slice(&u16::try_from(go.body.len() + 2).unwrap().to_be_bytes());
+    frame.extend_from_slice(&SMSG_SPELL_GO.to_le_bytes());
+    frame.extend_from_slice(&go.body);
+    use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
+    let ServerOpcodeMessage::SMSG_SPELL_GO(cast) =
+        ServerOpcodeMessage::read_unencrypted(&mut frame.as_slice()).unwrap()
+    else {
+        unreachable!();
+    };
+    assert_eq!(cast.spell, RELAY_SELF_CURSED);
+    assert_eq!(cast.hits, [wow_world_messages::Guid::new(subject)]);
+    assert!(cast.misses.is_empty());
     assert!(
-        !values[0].1.contains(&RELAY_SELF_CURSED),
-        "the client never keeps the dispelled Aura"
+        aura_fields(&packets, subject).is_empty(),
+        "the slot is empty before and after the cast, so no Aura fields change"
     );
     assert_eq!(
         count_opcode(&packets, SMSG_UPDATE_AURA_DURATION),
@@ -1517,59 +1532,23 @@ fn health_values(packet: &NativePacket, unit: u64) -> bool {
     })
 }
 
-/// The UNIT_FIELD_AURAAPPLICATIONS words of the last VALUES `action` sends to viewers of `unit`.
-fn applications_after(
-    connection: &mut ReducerConnection,
-    unit: u64,
-    action: impl FnOnce(),
-) -> Vec<u32> {
-    use wire_client::decode::Field;
-
-    connection.drain_packets();
-    action();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while std::time::Instant::now() < deadline {
-        let rows = connection.wait_for_packets(Duration::from_secs(1)).unwrap();
-        let mut sent = None;
-        for packet in &rows {
-            if !matches!(packet.audience, NativeAudience::Aoi { .. }) || packet.opcode != Some(169)
-            {
-                continue;
-            }
-            let decoded = wire_client::decode::decode(0x00a9, &packet.body).unwrap();
-            let Some(Field::List(objects)) = decoded.fields.get("objects") else {
-                continue;
-            };
-            for object in objects {
-                let Field::Object(object) = object else {
-                    continue;
-                };
-                let (Some(&Field::Guid(guid)), Some(Field::Object(values))) =
-                    (object.get("guid"), object.get("values"))
-                else {
-                    continue;
-                };
-                let words: Option<Vec<u32>> = (113..125)
-                    .map(|index| match values.get(&format!("field_{index}")) {
-                        Some(Field::Unsigned(value)) => Some(u32::try_from(*value).unwrap()),
-                        _ => None,
-                    })
-                    .collect();
-                if guid == unit && words.is_some() {
-                    sent = words;
-                }
-            }
+/// Changed Aura IDs, flags, levels and application counts broadcast to viewers of this unit.
+fn aura_fields(packets: &[NativePacket], unit: u64) -> Vec<(u16, u32)> {
+    let mut fields = Vec::new();
+    for packet in packets {
+        if !matches!(packet.audience, NativeAudience::Aoi { .. }) {
+            continue;
         }
-        if let Some(words) = sent {
-            return words;
+        let Some(opcode) = packet.opcode else {
+            continue;
+        };
+        for update in properties::updates(opcode, &packet.body).unwrap() {
+            if update.kind == 0 && update.guid == unit {
+                fields.extend(update.fields.range(47..125).map(|(&i, &word)| (i, word)));
+            }
         }
     }
-    panic!("no Aura VALUES reached the viewers of {unit}");
-}
-
-// Build 5875 packs one byte a slot, four slots a word.
-fn applications(words: &[u32], slot: u8) -> u8 {
-    (words[usize::from(slot / 4)] >> (slot % 4 * 8)) as u8
+    fields
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
