@@ -42,3 +42,15 @@ description = "Cold Snap (12472) leaves Frost spells on cooldown. vmangos clears
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca src/scripts/spells/spell_mage.cpp:21 MageColdSnapScript::OnEffectExecute. The Module has no corresponding cooldown reset in its scripted effect dispatch."
+
+[[known_gaps]]
+description = "Readiness (23989) does not clear other Hunter family cooldowns with positive recovery time."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_delegating_effect"
+evidence = "vmangos d9173eca spell_hunter_readiness src/scripts/spells/spell_hunter.cpp:59. The dummy effect has no Hunter family cooldown reset."
+
+[[known_gaps]]
+description = "Refocus (24531) does not clear positive recovery cooldowns for Aimed Shot, Multi-Shot, Volley and Arcane Shot."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "apply_delegating_effect"
+evidence = "vmangos d9173eca spell_hunter_refocus src/scripts/spells/spell_hunter.cpp:82. The dummy effect has no cooldown reset for the four Hunter family flags."

@@ -36,3 +36,9 @@ description = "Mounting or entering stealth while carrying Silithyst in Silithus
 path = "module/src/spell/tables.rs"
 symbol = "delete_row"
 evidence = "LyraCore 9b976670f spell/tables.rs:771-800 dispatches flag removal to battleground/mod.rs:283-297 only. No 29519 or 29533 hook in module/src. vmangos d9173eca src/game/Objects/Unit.cpp:5802-5810 and Spells/SpellAuras.cpp:3635-3648 call OutdoorPvP/OutdoorPvPSI.cpp:263-272."
+
+[[known_gaps]]
+description = "Carrying Silithyst in Silithus does not apply the Alliance or Horde flag and speed limit Aura or remove it when the carrier loses Silithyst."
+path = "module/src/spell/cast/targeting.rs"
+symbol = "place_aura"
+evidence = "vmangos d9173eca src/scripts/spells/spell_special.cpp:334 spell_silithyst. Effect 1 of 29519 adds and removes 29894 or 29895 by team in zone 1377. The Module has no matching carrier Aura hook."
