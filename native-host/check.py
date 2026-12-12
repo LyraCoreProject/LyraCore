@@ -1258,8 +1258,8 @@ def check_trade(host):
         assert not trading(first.collect())
         assert host.rows('SELECT open FROM game_trade_session') == [[False]]
         second.send(opcode)
-        assert not trading(second.collect())
-        assert status(result) in first.collect()
+        assert trading(second.collect()) == [status(result)]
+        assert trading(first.collect()) == [status(result)]
         assert not host.rows('SELECT id FROM game_trade_session')
     host.call('debug_teleport', [second_guid, 0, 1011, 1000, 0, 0])
     second.collect()

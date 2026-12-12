@@ -548,7 +548,7 @@ pub(crate) fn apply_busy_trade(
     ctx: &ReducerContext,
     actor: WorldEntity,
 ) -> Result<(), crate::Refusal> {
-    decline_proposal(ctx, actor.guid, event_kind::BUSY);
+    cancel_trade_with_status(ctx, actor.guid, event_kind::BUSY);
     Ok(())
 }
 
@@ -556,23 +556,8 @@ pub(crate) fn apply_ignore_trade(
     ctx: &ReducerContext,
     actor: WorldEntity,
 ) -> Result<(), crate::Refusal> {
-    decline_proposal(ctx, actor.guid, event_kind::IGNORE_YOU);
+    cancel_trade_with_status(ctx, actor.guid, event_kind::IGNORE_YOU);
     Ok(())
-}
-
-fn decline_proposal(ctx: &ReducerContext, target_guid: u64, kind: u8) {
-    let Some(session) = ctx
-        .db
-        .game_trade_session()
-        .by_target()
-        .filter(&target_guid)
-        .next()
-        .filter(|s| !s.open)
-    else {
-        return;
-    };
-    remove_session(ctx, &session);
-    push_trade_event(ctx, session.initiator_guid, kind, session.target_guid);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -918,22 +903,16 @@ fn run_trade_commit(
 }
 
 pub(crate) fn cancel_trade_for(ctx: &ReducerContext, guid: u64) {
+    cancel_trade_with_status(ctx, guid, event_kind::TRADE_CANCELED);
+}
+
+fn cancel_trade_with_status(ctx: &ReducerContext, guid: u64, kind: u8) {
     let Some(session) = session_involving(ctx, guid) else {
         return;
     };
     remove_session(ctx, &session);
-    push_trade_event(
-        ctx,
-        session.initiator_guid,
-        event_kind::TRADE_CANCELED,
-        session.target_guid,
-    );
-    push_trade_event(
-        ctx,
-        session.target_guid,
-        event_kind::TRADE_CANCELED,
-        session.initiator_guid,
-    );
+    push_trade_event(ctx, session.initiator_guid, kind, session.target_guid);
+    push_trade_event(ctx, session.target_guid, kind, session.initiator_guid);
 }
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
