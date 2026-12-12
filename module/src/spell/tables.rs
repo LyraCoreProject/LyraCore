@@ -832,7 +832,7 @@ impl AuraProjections {
         }
     }
 
-    fn union(self, other: Self) -> Self {
+    pub(super) fn union(self, other: Self) -> Self {
         Self {
             vitals: self.vitals || other.vitals,
             sheet: self.sheet || other.sheet,

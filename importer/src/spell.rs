@@ -485,7 +485,7 @@ fn is_reducing_modifier_aura(effect_id: i32, aura: AuraMod, base_points: i32) ->
 fn resolve_instant_params(kind: u8, misc: u32, item_type: i32) -> (i32, u8) {
     match kind {
         E_ENERGIZE => ((misc & 0xFF) as i32, P_POWER_TYPE),
-        E_DISPEL => ((misc & 0x7F) as i32, P_SCHOOL_MASK),
+        E_DISPEL => (misc as i32, P_SCHOOL_MASK),
         E_CREATE_ITEM => (item_type, P_ITEM_ENTRY),
         E_SUMMON_PET | E_SUMMON_GUARDIANS => (misc as i32, P_ENTRY),
         E_DUEL | E_SUMMON_OBJECT | E_PLACE_TRAP => (misc as i32, P_GAMEOBJECT_ENTRY),
@@ -5851,6 +5851,10 @@ pub(crate) mod tests {
     fn instant_param_decodes_power_and_dispel() {
         assert_eq!(resolve_instant_params(E_ENERGIZE, 1, 0), (1, P_POWER_TYPE));
         assert_eq!(resolve_instant_params(E_DISPEL, 1, 0), (1, P_SCHOOL_MASK));
+        assert_eq!(
+            resolve_instant_params(E_DISPEL, u32::MAX, 0),
+            (-1, P_SCHOOL_MASK)
+        );
         assert_eq!(resolve_instant_params(E_DAMAGE, 4, 0), (0, P_NONE));
         assert_eq!(instant_effect_to_kind(83), E_DUEL);
         assert_eq!(

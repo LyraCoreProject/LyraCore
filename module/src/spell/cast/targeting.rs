@@ -1704,7 +1704,7 @@ pub(crate) fn apply_effect(
             );
             EffectHit::none()
         }
-        EffectKind::Dispel => apply_dispel(ctx, e, hdr, caster_guid, target_guid),
+        EffectKind::Dispel => apply_dispel(ctx, e, hdr, caster_guid, target_guid, points),
         EffectKind::EnchantItemTemporary => {
             enchant_item_temporarily(ctx, e, caster_guid, item_target, points);
             EffectHit::none()
@@ -2205,14 +2205,13 @@ fn apply_dispel(
     hdr: &Spell,
     caster_guid: u64,
     target_guid: u64,
+    points: i32,
 ) -> EffectHit {
-    let category = if e.p0 != 0 {
-        e.p0 as u8
-    } else {
-        hdr.dispel_type
-    };
-    let removed = dispel_target(ctx, caster_guid, target_guid, category);
-    log::info!("dispel (cat {category}) on {target_guid} removed {removed} aura(s)");
+    let removed = dispel_target(ctx, caster_guid, target_guid, hdr, e.p0, points);
+    log::info!(
+        "dispel (cat {}) on {target_guid} removed {removed} stack(s)",
+        e.p0
+    );
     EffectHit::none()
 }
 

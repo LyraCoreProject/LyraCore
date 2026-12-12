@@ -98,10 +98,15 @@ pub(super) fn dispel_mask(dispel_type: i32) -> Option<u32> {
     }
 }
 
-pub(crate) fn dispel_category_matches(dispel_cat: u8, aura_cat: u8) -> bool {
-    dispel_cat == 0
-        || dispel_mask(i32::from(dispel_cat))
-            .is_some_and(|mask| mask & 1u32.checked_shl(u32::from(aura_cat)).unwrap_or(0) != 0)
+pub(super) fn dispel_category_matches(category: i32, aura: u8) -> bool {
+    // EffectDispel treats a negative misc value as DISPEL_ALL. Zero selects bit zero.
+    let category = if category < 0 { DISPEL_ALL } else { category };
+    let mask = if category == 0 {
+        1
+    } else {
+        dispel_mask(category).unwrap_or(0)
+    };
+    mask & 1u32.checked_shl(u32::from(aura)).unwrap_or(0) != 0
 }
 
 pub(crate) fn apply_spell_mod(base: u32, flat: i32, pct: i32) -> u32 {
@@ -236,9 +241,19 @@ mod tests {
             assert!(dispel_category_matches(7, aura), "type {aura}");
         }
         assert!(!dispel_category_matches(7, STEALTH));
-        assert!(!dispel_category_matches(DISPEL_MAGIC, DISPEL_POISON));
-        assert!(dispel_category_matches(DISPEL_POISON, DISPEL_POISON));
-        assert!(!dispel_category_matches(DISPEL_POISON, 40));
+        assert!(dispel_category_matches(-1, DISPEL_MAGIC));
+        assert!(!dispel_category_matches(-1, STEALTH));
+        assert!(dispel_category_matches(0, 0));
+        assert!(!dispel_category_matches(0, DISPEL_MAGIC));
+        assert!(!dispel_category_matches(
+            i32::from(DISPEL_MAGIC),
+            DISPEL_POISON
+        ));
+        assert!(dispel_category_matches(
+            i32::from(DISPEL_POISON),
+            DISPEL_POISON
+        ));
+        assert!(!dispel_category_matches(i32::from(DISPEL_POISON), 40));
     }
 
     #[test]

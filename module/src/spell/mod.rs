@@ -16,6 +16,7 @@ pub(crate) use outcome::{
 pub(crate) use presentation::{native_character_scale, recompute_display};
 pub(crate) mod bonuses;
 mod control;
+mod dispel;
 mod effects;
 mod formulas;
 pub(crate) mod ground_area;
@@ -73,17 +74,17 @@ pub(crate) use control::{
 };
 pub(crate) use control::{breaks_on_damage, breaks_on_shapeshift, holds_stun_aura, is_taunt_aura};
 pub use control::{BuffStatus, BuffUnavailableReason, ControlReadError, UnitControl};
+pub(crate) use dispel::{check_dispel_target, dispel_target};
 pub(crate) use effects::{
-    absorb_incoming, arm_spell_retaliation, dispel_target, holds_something_to_dispel,
-    recompute_sheet, recompute_vitals,
+    absorb_incoming, arm_spell_retaliation, recompute_sheet, recompute_vitals,
 };
 #[cfg(test)]
 pub(crate) use formulas::absorb_draw;
 pub(crate) use formulas::{
     add_flat_pool_bonus, apply_damage_pct, apply_signed_spell_mod, apply_spell_crit,
-    apply_spell_mod, cost_gate_blocks, cost_refusal_reason, damaged_value, dispel_category_matches,
-    drain_shields, effect_amount, energized_value, healed_value, level_gate_blocks, rederive_pool,
-    school_index, should_arm_spell_retaliation, DISPEL_MAGIC, DISPEL_POISON,
+    apply_spell_mod, cost_gate_blocks, cost_refusal_reason, damaged_value, drain_shields,
+    effect_amount, energized_value, healed_value, level_gate_blocks, rederive_pool, school_index,
+    should_arm_spell_retaliation, DISPEL_MAGIC, DISPEL_POISON,
 };
 #[cfg(feature = "debug_reducers")]
 pub(crate) use power::spell_crit_bp;

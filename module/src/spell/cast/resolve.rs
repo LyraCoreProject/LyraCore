@@ -2575,38 +2575,26 @@ impl GateCheck<'_> {
         {
             return Ok(());
         }
-        let hdr = &self.spell.header;
-        let categories: Vec<u8> = effects
-            .iter()
-            .map(|effect| match effect.p0 {
-                0 => hdr.dispel_type,
-                category => category as u8,
-            })
-            .collect();
         let target =
             if self.request.target_guid == self.caster.guid || names_no_target(self.request) {
                 Some(self.caster)
             } else {
                 self.target
             };
-        if target.is_some_and(|target| {
-            crate::spell::holds_something_to_dispel(
-                self.ctx,
-                self.caster,
-                target,
-                &categories,
-                hdr.school_mask,
-            )
-        }) {
-            return Ok(());
-        }
-        Err(CastGateRefusal::other(
-            CastRefusalReason::NothingToDispel,
-            format!(
-                "spell {} finds nothing to dispel on {}",
-                self.request.spell_id, self.request.target_guid
-            ),
-        ))
+        target
+            .ok_or(CastRefusalReason::NothingToDispel)
+            .and_then(|target| {
+                crate::spell::check_dispel_target(self.ctx, self.caster, target, self.spell)
+            })
+            .map_err(|reason| {
+                CastGateRefusal::other(
+                    reason,
+                    format!(
+                        "spell {} cannot dispel on {}",
+                        self.request.spell_id, self.request.target_guid
+                    ),
+                )
+            })
     }
 
     fn check_summon_target(&self) -> Result<(), CastGateRefusal> {
