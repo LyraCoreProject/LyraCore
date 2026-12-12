@@ -485,6 +485,12 @@ connected. `game_character_account_data` goes into `TRANSFER_TABLES_OLD_BLOBS_MA
 destination refuses a blob that names it, so update every World Shard before you move active World
 Sessions.
 
+### Gameobject use migration
+
+The private tables `game_gameobject_use`, `game_gameobject_display_bounds` and
+`game_gameobject_in_use` start empty. Reimport `gameobjects` to load template flags, auto-close
+times and display bounds. Until then, reach is measured from the centre of each object.
+
 ### Client request migration
 
 `game_page_text` (Row Loader table of the `items` family), the Character-owned

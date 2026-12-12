@@ -21,6 +21,8 @@ pub struct GameObjectView {
     pub rotation_2: f32,
     pub rotation_3: f32,
     pub size: f32,
+    /// GAMEOBJECT_FLAGS: the template's flags, with GO_FLAG_IN_USE while a door or button is used.
+    pub flags: u32,
 }
 
 fn object_scale_x(size: f32) -> f32 {
@@ -57,6 +59,14 @@ fn set_gameobject_pose(fields: &mut UpdateMaskValues, x: f32, y: f32, z: f32, or
         .set_f32(idx::GAMEOBJECT_FACING, orientation);
 }
 
+/// vmangos `_SetCreateBits` sends only the fields that hold a value, so a gameobject without flags
+/// sends no GAMEOBJECT_FLAGS.
+fn set_flags(fields: &mut UpdateMaskValues, flags: u32) {
+    if flags != 0 {
+        fields.set_u32(idx::GAMEOBJECT_FLAGS, flags);
+    }
+}
+
 pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
     let mut fields = UpdateMaskValues::new();
     fields
@@ -66,6 +76,7 @@ pub fn build_gameobject_create_object(go: &GameObjectView) -> ObjectCreate {
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id))
         .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
+    set_flags(&mut fields, go.flags);
     set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
     ObjectCreate::new(
         go.guid,
@@ -136,7 +147,23 @@ pub fn build_gameobject_values(go: &GameObjectView) -> (u16, Vec<u8>) {
         .set_u32(idx::GAMEOBJECT_DISPLAYID, go.display_id)
         .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
         .set_u32(idx::GAMEOBJECT_TYPE_ID, u32::from(go.type_id));
+    set_flags(&mut fields, go.flags);
     set_gameobject_pose(&mut fields, go.x, go.y, go.z, go.orientation);
+    build_values_update_raw(go.guid, &fields)
+}
+
+/// A state change as vmangos sends it: the changed GAMEOBJECT_STATE, GAMEOBJECT_FLAGS when they
+/// changed too, and the GAMEOBJECT_DYN_FLAGS and GAMEOBJECT_ANIMPROGRESS that
+/// `Object::BuildValuesUpdate` adds to every values update of a gameobject that is not a transport.
+pub fn build_gameobject_state_values(go: &GameObjectView, flags_changed: bool) -> (u16, Vec<u8>) {
+    let mut fields = UpdateMaskValues::new();
+    if flags_changed {
+        fields.set_u32(idx::GAMEOBJECT_FLAGS, go.flags);
+    }
+    fields
+        .set_u32(idx::GAMEOBJECT_STATE, u32::from(go.state))
+        .set_u32(idx::GAMEOBJECT_DYN_FLAGS, 0)
+        .set_u32(idx::GAMEOBJECT_ANIMPROGRESS, 100);
     build_values_update_raw(go.guid, &fields)
 }
 
@@ -274,6 +301,7 @@ mod tests {
             rotation_2: 0.0,
             rotation_3: 0.0,
             size: 0.7,
+            flags: 0,
         };
         let create = sent(&build_gameobject_create_object(&go).packet());
         assert_eq!(create.update_type, 3, "CREATE_OBJECT2");
@@ -389,6 +417,7 @@ mod tests {
             rotation_2: FRAC_1_SQRT_2,
             rotation_3: FRAC_1_SQRT_2,
             size: 0.0,
+            flags: 0,
         };
         let (opcode, body) = build_gameobject_rotation_values(&go);
         assert_eq!(opcode, 0x00A9, "SMSG_UPDATE_OBJECT opcode");
@@ -413,6 +442,7 @@ mod tests {
             rotation_2: 0.0,
             rotation_3: 0.0,
             size: 0.0,
+            flags: 0,
         };
         let (_, body) = build_gameobject_rotation_values(&go);
         let floats = decode_rotation_floats(go.guid, &body);

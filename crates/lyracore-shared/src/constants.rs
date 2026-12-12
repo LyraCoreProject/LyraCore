@@ -82,6 +82,14 @@ pub mod go_type {
     pub const FLAG_DROP: u8 = 26;
 }
 
+/// vmangos `GameObjectFlags`, the GAMEOBJECT_FLAGS bits.
+pub mod go_flags {
+    /// A used door or button, or a goober in use.
+    pub const IN_USE: u32 = 0x01;
+    /// The client sends no use request for the object.
+    pub const NO_INTERACT: u32 = 0x10;
+}
+
 // Build 5875 stores visibility flags in byte 3 of UNIT_FIELD_BYTES_1.
 pub mod unit_vis_flags {
     pub const GHOST: u32 = 0x0100_0000;
