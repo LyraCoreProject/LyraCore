@@ -86,6 +86,9 @@ fn broadcast_row() -> Vec<(&'static str, Value)> {
         .collect::<Vec<_>>();
     for (name, value) in [
         ("entry", N(50)),
+        ("language_id", N(7)),
+        ("emote_delay2", N(400)),
+        ("emote_id2", N(5)),
         ("male_text", Text("雪's greeting".into())),
         ("female_text", Text("NULL".into())),
     ] {
@@ -379,7 +382,7 @@ fn named_gossip_rows_preserve_slots_literal_text_flags_and_default_options() {
     );
     assert_eq!(
         tail("game_npc_text_slot", 1),
-        ["id=1,text_id=70,slot_index=3,text_male='雪''s greeting',text_female='NULL',probability=0.75"]
+        ["id=1,text_id=70,slot_index=3,text_male='雪''s greeting',text_female='NULL',probability=0.75,language_id=7,emote_delay_1=0,emote_id_1=0,emote_delay_2=400,emote_id_2=5,emote_delay_3=0,emote_id_3=0"]
     );
     assert_eq!(
         tail("game_gossip_option", 3),

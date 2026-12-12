@@ -137,7 +137,7 @@ impl SideRows {
     }
 }
 
-type Broadcast = BTreeMap<u64, (String, String)>;
+type Broadcast = BTreeMap<u64, (String, String, [u32; 7])>;
 
 fn finding(findings: &mut Findings, code: &'static str, key: impl ToString) {
     findings.entry(code).or_default().insert(key.to_string());
@@ -156,6 +156,15 @@ fn broadcast(dump: &impl TableRows, findings: &mut Findings) -> Result<Broadcast
                 row.optional_text("female_text")?
                     .unwrap_or_default()
                     .to_string(),
+                [
+                    row.number::<u32>("language_id")?,
+                    row.number::<u32>("emote_delay1")?,
+                    row.number::<u32>("emote_id1")?,
+                    row.number::<u32>("emote_delay2")?,
+                    row.number::<u32>("emote_id2")?,
+                    row.number::<u32>("emote_delay3")?,
+                    row.number::<u32>("emote_id3")?,
+                ],
             ),
         );
         for column in [
@@ -185,7 +194,7 @@ fn slots(
     let mut output = BTreeMap::new();
     for row in dump.rows("npc_text")?.iter() {
         let id = row.number::<u64>("ID")?;
-        let mut slots = core::array::from_fn(|_| (String::new(), String::new(), 0.0));
+        let mut slots = core::array::from_fn(|_| None);
         for (index, slot) in slots.iter_mut().enumerate() {
             let reference = row.number::<u64>(&format!("BroadcastTextID{index}"))?;
             let probability = row.number::<f32>(&format!("Probability{index}"))?;
@@ -193,8 +202,8 @@ fn slots(
                 probability.is_finite() && probability >= 0.0,
                 "npc_text {id}: invalid probability"
             );
-            if let Some((male, female)) = broadcast.get(&reference) {
-                *slot = (male.clone(), female.clone(), probability);
+            if let Some((male, female, metadata)) = broadcast.get(&reference) {
+                *slot = Some((male.clone(), female.clone(), probability, *metadata));
             } else if reference != 0 {
                 finding(
                     findings,
@@ -216,7 +225,7 @@ fn option_labels(
 ) -> Result<(String, String)> {
     let reference = row.number::<u64>("option_broadcast_text")?;
     if reference != 0 {
-        if let Some((male, female)) = broadcast.get(&reference) {
+        if let Some((male, female, _)) = broadcast.get(&reference) {
             let label = if male.is_empty() { female } else { male };
             let other = if female == label { "" } else { female };
             return Ok((label.clone(), other.to_string()));
@@ -374,10 +383,10 @@ fn push_npc_texts(
                 .with("text_id", id)
                 .with("text", slots_first_nonempty(slots)),
         );
-        for (index, (male, female, probability)) in slots.iter().enumerate() {
-            if male.is_empty() && female.is_empty() && *probability == 0.0 {
+        for (index, slot) in slots.iter().enumerate() {
+            let Some((male, female, probability, metadata)) = slot else {
                 continue;
-            }
+            };
             let row_id = gossip.npc_text_slot_rows.len() + 1;
             gossip.npc_text_slot_rows.push(
                 NamedRow::new()
@@ -386,7 +395,14 @@ fn push_npc_texts(
                     .with("slot_index", index)
                     .with("text_male", male.as_str())
                     .with("text_female", female.as_str())
-                    .with("probability", *probability),
+                    .with("probability", *probability)
+                    .with("language_id", metadata[0])
+                    .with("emote_delay_1", metadata[1])
+                    .with("emote_id_1", metadata[2])
+                    .with("emote_delay_2", metadata[3])
+                    .with("emote_id_2", metadata[4])
+                    .with("emote_delay_3", metadata[5])
+                    .with("emote_id_3", metadata[6]),
             );
         }
     }
