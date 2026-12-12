@@ -49,11 +49,29 @@ pub(crate) const REACT_AGGRESSIVE: u8 = 2;
 const PET_AGGRO_SEEK_YD: f32 = 10.0;
 
 pub(crate) fn pet_command_state(ctx: &ReducerContext, owner_guid: u64) -> (u8, u8, u64) {
+    let (command, react, target) = orders(ctx, owner_guid);
+    (
+        if target == 0 { command } else { CMD_ATTACK },
+        react,
+        target,
+    )
+}
+
+/// CharmInfo keeps Stay or Follow while a separate attack order overrides it for the AI.
+pub(crate) fn orders(ctx: &ReducerContext, owner_guid: u64) -> (u8, u8, u64) {
     ctx.db
         .game_pet_command()
         .owner_guid()
         .find(owner_guid)
-        .map(|r| (r.command, r.react, r.command_target))
+        .map(|r| {
+            // Older rows stored Attack in place of the movement command.
+            let movement = if r.command == CMD_STAY {
+                CMD_STAY
+            } else {
+                CMD_FOLLOW
+            };
+            (movement, r.react, r.command_target)
+        })
         .unwrap_or((CMD_FOLLOW, REACT_DEFENSIVE, 0))
 }
 
@@ -93,27 +111,60 @@ fn is_valid_pet_target(
     pet_guid: u64,
     target_guid: u64,
 ) -> bool {
-    if target_guid == 0 || target_guid == pet_guid || target_guid == owner.guid {
+    if target_guid == 0 {
         return false;
     }
-    match ctx.db.game_world_entity().guid().find(target_guid) {
-        Some(t) => {
-            if super::guardian::is_guardian(ctx, pet_guid) {
-                return !t.dead
-                    && t.map_id == owner.map_id
-                    && t.instance_id == owner.instance_id
-                    // UNIT_FLAG_NON_ATTACKABLE and UNIT_FLAG_IMMUNE_TO_NPC block guardians.
-                    && t.unit_flags & 0x0000_0202 == 0
-                    && crate::combat::is_hostile_target(ctx, owner, &t);
-            }
-            // vmangos `PetAI`: a pet whose owner is mounted attacks nothing.
-            !disabled_by_mount(ctx, owner, pet_guid)
-                && !t.dead
-                && !t.is_player()
-                && !crate::faction::is_friendly(ctx, owner.faction_template, t.faction_template)
-        }
-        None => false,
+    let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
+        return false;
+    };
+    if super::guardian::is_guardian(ctx, pet_guid) {
+        return target.guid != pet_guid
+            && target.guid != owner.guid
+            && !target.dead
+            && target.map_id == owner.map_id
+            && target.instance_id == owner.instance_id
+            && target.unit_flags & 0x0000_0202 == 0
+            && crate::combat::is_hostile_target(ctx, owner, &target);
     }
+    !disabled_by_mount(ctx, owner, pet_guid)
+        && attack_refusal(ctx, owner, pet_guid, &target).is_none()
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum AttackRefusal {
+    Missing,
+    Invalid,
+    NoPath,
+}
+
+fn attack_refusal(
+    ctx: &ReducerContext,
+    owner: &WorldEntity,
+    pet_guid: u64,
+    target: &WorldEntity,
+) -> Option<AttackRefusal> {
+    if target.map_id != owner.map_id || target.instance_id != owner.instance_id {
+        return Some(AttackRefusal::Missing);
+    }
+    if target.dead
+        || target.guid == owner.guid
+        || target.guid == pet_guid
+        || target.owner_guid == owner.guid
+        || !crate::combat::flags_allow_harm(ctx, owner, target)
+        || super::eventai::movement::returning_home(ctx, target.guid)
+    {
+        return Some(AttackRefusal::Invalid);
+    }
+    let allowed = if target.is_player() {
+        !target.godmode && crate::combat::is_hostile_target(ctx, owner, target)
+    } else {
+        crate::combat::may_harm(ctx, owner, target)
+    };
+    if !allowed {
+        return Some(AttackRefusal::Invalid);
+    }
+    let transport = |guid| crate::transport::passenger(ctx, guid).map(|p| p.transport_entry);
+    (transport(pet_guid) != transport(target.guid)).then_some(AttackRefusal::NoPath)
 }
 
 /// vmangos `Pet::IsEnabled`: a pet's bar takes no order while its owner is mounted.
@@ -166,9 +217,7 @@ fn nearest_hostile_near(
         if e.guid == pet.guid || (!guardian && (e.owner_guid != 0 || e.is_player())) || e.dead {
             continue;
         }
-        if (guardian && !is_valid_pet_target(ctx, owner, pet.guid, e.guid))
-            || crate::faction::is_friendly(ctx, owner.faction_template, e.faction_template)
-        {
+        if !is_valid_pet_target(ctx, owner, pet.guid, e.guid) {
             continue;
         }
         let d2 = crate::world::position(ctx, &e).dist_sq(&pet_at);
@@ -190,24 +239,88 @@ pub(crate) fn apply_pet_command(
     let pet = controlled(ctx, owner_guid)
         .or_else(|| crate::spell::charm::commanded_character(ctx, owner_guid))
         .ok_or_else(|| "no pet".to_string())?;
-    let flag = ((data >> 24) & 0xFF) as u8;
-    let id = (data & 0x00FF_FFFF) as u8;
-    let (cmd, react, cmd_target) = pet_command_state(ctx, owner_guid);
+    let owner = ctx
+        .db
+        .game_world_entity()
+        .guid()
+        .find(owner_guid)
+        .ok_or_else(|| "no owner".to_string())?;
+    command(ctx, &owner, pet, data, target_guid);
+    Ok(())
+}
+
+pub(crate) fn command(
+    ctx: &ReducerContext,
+    owner: &WorldEntity,
+    mut pet: WorldEntity,
+    data: u32,
+    target_guid: u64,
+) {
+    let owner_guid = owner.guid;
+    if pet.dead
+        || pet.map_id != owner.map_id
+        || pet.instance_id != owner.instance_id
+        || disabled_by_mount(ctx, owner, pet.guid)
+    {
+        return;
+    }
+    let possessed = pet.unit_flags & constants::unit_flags::POSSESSED != 0;
+    let flag = (data >> 24) as u8;
+    let Ok(id) = u8::try_from(data & 0x00FF_FFFF) else {
+        return;
+    };
+    let (cmd, react, cmd_target) = orders(ctx, owner_guid);
     match flag {
-        // vmangos `Unit::HandlePetCommand`: Follow calls off, Attack engages at once, Stay neither.
         ACT_COMMAND => match id {
-            CMD_STAY => set_pet_command(ctx, owner_guid, CMD_STAY, react, 0),
+            CMD_STAY => {
+                set_pet_command(ctx, owner_guid, CMD_STAY, react, 0);
+                if !possessed && super::leg::place_where_rendered(ctx, &mut pet) {
+                    pet.leg_ends_ms = 0;
+                    super::leg::halt(ctx, &pet);
+                    pet.update(ctx);
+                }
+            }
             CMD_FOLLOW => {
                 set_pet_command(ctx, owner_guid, CMD_FOLLOW, react, 0);
-                call_off(ctx, pet.guid);
+                if !possessed {
+                    call_off(ctx, pet.guid);
+                }
             }
             CMD_ATTACK => {
-                set_pet_command(ctx, owner_guid, CMD_ATTACK, react, target_guid);
+                // Unit::HandlePetCommand validates before changing any existing order.
+                let refusal = ctx
+                    .db
+                    .game_world_entity()
+                    .guid()
+                    .find(target_guid)
+                    .map_or(Some(AttackRefusal::Missing), |target| {
+                        attack_refusal(ctx, owner, pet.guid, &target)
+                    });
+                if let Some(reason) = refusal {
+                    crate::native::pet::attack_failed(ctx, owner_guid, reason);
+                    return;
+                }
+                if !possessed
+                    && cmd_target == target_guid
+                    && ctx
+                        .db
+                        .game_melee_attack()
+                        .attacker_guid()
+                        .find(pet.guid)
+                        .is_some_and(|row| row.target_guid == target_guid)
+                {
+                    return;
+                }
+                set_pet_command(ctx, owner_guid, cmd, react, target_guid);
                 if pet.is_player() {
                     crate::spell::charm::command_attack(ctx, &pet, target_guid);
-                } else if may_attack(ctx, owner_guid, pet.guid, target_guid) {
+                } else {
                     take_victim(ctx, pet.guid, target_guid);
                 }
+                let summoned = !pet.is_player()
+                    && !crate::spell::charm::is_charmed(ctx, pet.guid)
+                    && super::live_pet_kind(ctx, pet.guid) == PetKind::Summoned;
+                crate::native::pet::attack_started(ctx, owner_guid, pet.guid, summoned);
             }
             // vmangos `Unit::HandlePetCommand`: Dismiss frees a charm, as `Unit::Uncharm`.
             CMD_DISMISS => {
@@ -217,16 +330,12 @@ pub(crate) fn apply_pet_command(
                     despawn_pets(ctx, owner_guid);
                 }
             }
-            other => return Err(format!("unknown pet command id {other}").into()),
+            _ => {}
         },
-        ACT_REACTION => {
-            if id > REACT_AGGRESSIVE {
-                return Err(format!("unknown pet react id {id}").into());
-            }
+        ACT_REACTION if id <= REACT_AGGRESSIVE => {
             // vmangos `HandlePetAction`: Passive calls the pet off, and its attack order ends.
             if id == REACT_PASSIVE {
-                let command = if cmd == CMD_ATTACK { CMD_FOLLOW } else { cmd };
-                set_pet_command(ctx, owner_guid, command, id, 0);
+                set_pet_command(ctx, owner_guid, cmd, id, 0);
                 call_off(ctx, pet.guid);
             } else {
                 set_pet_command(ctx, owner_guid, cmd, id, cmd_target);
@@ -235,12 +344,11 @@ pub(crate) fn apply_pet_command(
         }
         _ => {}
     }
-    Ok(())
 }
 
 /// A built pet takes the react state it left the world with.
 pub(super) fn restore_react(ctx: &ReducerContext, owner_guid: u64, react: u8) {
-    let (command, held, target) = pet_command_state(ctx, owner_guid);
+    let (command, held, target) = orders(ctx, owner_guid);
     if held != react {
         set_pet_command(ctx, owner_guid, command, react, target);
     }
@@ -524,8 +632,10 @@ pub(crate) fn take_victim(ctx: &ReducerContext, guid: u64, victim: u64) {
 }
 
 pub(crate) fn cancel_attack_order(ctx: &ReducerContext, owner_guid: u64) {
-    let (_, react, _) = pet_command_state(ctx, owner_guid);
-    set_pet_command(ctx, owner_guid, CMD_FOLLOW, react, 0);
+    let (command, react, target) = orders(ctx, owner_guid);
+    if target != 0 {
+        set_pet_command(ctx, owner_guid, command, react, 0);
+    }
 }
 
 pub(crate) fn despawn_pet(ctx: &ReducerContext, pet_guid: u64) {
