@@ -419,6 +419,7 @@ fn storage_failure_and_unique_limits_leave_money_and_items_unchanged() {
     ));
     let before = inventory(&shard, guid);
     refusal(&buy(&mut connection, vendor, THREAD, guid, 30, 1), 17);
+    refusal(&ordinary_buy(&mut connection, vendor, 1), 17);
     assert_eq!(inventory(&shard, guid), before);
     shard.assert_sql(&format!(
         "UPDATE game_item_template SET max_count = 0, max_stack = 1 WHERE entry = {THREAD}"
@@ -428,6 +429,7 @@ fn storage_failure_and_unique_limits_leave_money_and_items_unchanged() {
     }
     let before = inventory(&shard, guid);
     refusal(&buy(&mut connection, vendor, THREAD, guid, 255, 1), 50);
+    refusal(&ordinary_buy(&mut connection, vendor, 1), 50);
     assert_eq!(inventory(&shard, guid), before);
     assert_eq!(money(&shard, guid), "50000");
 }
@@ -467,6 +469,7 @@ fn dead_characters_cannot_purchase_and_receive_no_reply() {
         "UPDATE game_world_entity SET dead = true, health = 0 WHERE guid = {guid}"
     ));
     assert!(buy(&mut connection, vendor, THREAD, guid, 30, 1).is_empty());
+    assert!(ordinary_buy(&mut connection, vendor, 1).is_empty());
     assert!(inventory(&shard, guid).is_empty());
     assert_eq!(money(&shard, guid), "50000");
 }
@@ -506,13 +509,23 @@ fn keyring_destinations_check_the_item_family_and_publish_the_link() {
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn purchase_admission_checks_items_vendors_and_reputation_before_storage() {
     let (shard, mut connection, guid, vendor) = stage("purchase-admission");
-    for (npc, entry, expected) in [(vendor, u32::MAX, 0), (0, THREAD, 5)] {
-        let packets = buy(&mut connection, npc, entry, guid, 30, 1);
-        assert_eq!(packets.len(), 1);
-        assert_eq!(packets[0].0, 0x1a5);
-        assert_eq!(&packets[0].1[..8], &[0; 8]);
-        assert_eq!(*packets[0].1.last().unwrap(), expected);
+    let absent = u64::MAX;
+    let mut distance = vec![0; 8];
+    distance.extend(THREAD.to_le_bytes());
+    distance.push(5);
+    for packets in [
+        ordinary_buy(&mut connection, absent, 1),
+        buy(&mut connection, absent, THREAD, guid, 30, 1),
+    ] {
+        assert_eq!(packets, [(SMSG_BUY_FAILED, distance.clone())]);
     }
+    let mut unknown = vec![0; 8];
+    unknown.extend(u32::MAX.to_le_bytes());
+    unknown.push(0);
+    assert_eq!(
+        buy(&mut connection, absent, u32::MAX, guid, 30, 1),
+        [(SMSG_BUY_FAILED, unknown)]
+    );
     shard.assert_sql(&format!("UPDATE game_item_template SET required_reputation_faction = 50900, required_reputation_rank = 4 WHERE entry = {THREAD}"));
     let packets = buy(&mut connection, vendor, THREAD, guid, 0, 1);
     assert_eq!(packets.len(), 1);
@@ -1411,13 +1424,10 @@ fn an_event_vendor_item_is_listed_and_sold_only_while_its_event_runs() {
 }
 
 // vmangos SendListInventory removes every Feign Death Aura, whatever its interrupt flags say.
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_vendor_list_ends_a_feign_death_that_names_no_interrupt_flag() {
+fn feign_death(shard: &Standalone, guid: u64) -> impl Fn() -> bool + '_ {
     const PLAY_DEAD: u32 = 5_113_102;
     // vmangos SPELL_AURA_FEIGN_DEATH.
     const SOURCE_FEIGN_DEATH: i32 = 66;
-    let (shard, mut connection, guid, vendor) = stage("vendor-list-feign");
     shard.insert_row(
         "game_spell",
         &[
@@ -1442,16 +1452,43 @@ fn a_vendor_list_ends_a_feign_death_that_names_no_interrupt_flag() {
         "debug_force_cast",
         &[&guid.to_string(), &PLAY_DEAD.to_string()],
     );
-    let held = || {
+    move || {
         shard
             .query_rows(&format!(
                 "SELECT spell_id FROM game_aura WHERE target_guid = {guid}"
             ))
             .iter()
             .any(|row| row["spell_id"] == PLAY_DEAD.to_string())
-    };
-    assert!(held());
+    }
+}
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_vendor_list_ends_a_feign_death_that_names_no_interrupt_flag() {
+    let (shard, mut connection, guid, vendor) = stage("vendor-list-feign");
+    let held = feign_death(&shard, guid);
+    assert!(held());
     listed(&mut connection, vendor);
     assert!(!held());
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn buyback_ends_feign_death_only_after_vendor_validation_even_for_an_empty_slot() {
+    let (shard, mut connection, guid, vendor) = stage("buyback-feign");
+    let held = feign_death(&shard, guid);
+    let mut buyback = |npc: u64| {
+        let mut body = npc.to_le_bytes().to_vec();
+        body.extend(69u32.to_le_bytes());
+        request(&mut connection, 0x290, body)
+    };
+    assert!(held());
+    buyback(0);
+    assert!(held());
+    let packets = buyback(vendor);
+    assert!(!held());
+    let mut empty = vendor.to_le_bytes().to_vec();
+    empty.extend([0; 5]);
+    assert!(packets.contains(&(SMSG_BUY_FAILED, empty)));
+    assert_eq!(money(&shard, guid), "50000");
 }

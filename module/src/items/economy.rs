@@ -257,6 +257,7 @@ pub(crate) enum BuybackRefusal {
     },
     Storage {
         item_guid: u64,
+        must_roll_back: bool,
         cause: crate::actor::ActionRefusal,
     },
     Refused(crate::Refusal),
@@ -287,15 +288,18 @@ pub(crate) fn apply_buyback_item(
     vendor_guid: u64,
     slot_idx: u8,
 ) -> Result<(), BuybackRefusal> {
-    let (mut player, _vendor) =
-        crate::npc_interaction::gate(ctx, player_guid, vendor_guid, NpcService::Vendor)
-            .map_err(BuybackRefusal::Vendor)?;
+    crate::npc_interaction::gate(ctx, player_guid, vendor_guid, NpcService::Vendor)
+        .map_err(BuybackRefusal::Vendor)?;
+    crate::spell::remove_feign_death(ctx, player_guid);
     let row = super::buyback::entries(ctx, player_guid)
         .into_iter()
         .find(|row| {
             u16::from(row.slot) == u16::from(super::buyback::BUYBACK_START) + u16::from(slot_idx)
         })
         .ok_or(BuybackRefusal::Empty)?;
+    // Removing Feign Death can update the Character row.
+    let mut player = crate::helpers::live_entity(ctx, player_guid)
+        .map_err(|cause| BuybackRefusal::Refused(cause.into()))?;
     if player.money < row.price {
         return Err(BuybackRefusal::Money {
             entry: row.item.entry,
@@ -327,11 +331,13 @@ pub(crate) fn apply_buyback_item(
         plan.restore(ctx, &template, &row.item)
             .map_err(|cause| BuybackRefusal::Storage {
                 item_guid: row.item_guid,
+                must_roll_back: false,
                 cause,
             })?;
     plan.commit_restored(ctx)
         .map_err(|cause| BuybackRefusal::Storage {
             item_guid: row.item_guid,
+            must_roll_back: true,
             cause,
         })?;
     player.money -= row.price;
@@ -361,7 +367,7 @@ pub(crate) enum BuyRefusal {
         have: u32,
         need: u32,
     },
-    InventoryFull,
+    Storage(crate::actor::ActionRefusal),
     SoldOut,
     UnknownItem,
     Reputation,
@@ -404,10 +410,7 @@ impl From<NpcRefusal> for BuyRefusal {
 
 impl From<crate::actor::ActionRefusal> for BuyRefusal {
     fn from(refusal: crate::actor::ActionRefusal) -> Self {
-        match refusal.kind {
-            crate::actor::ActionRefusalKind::InventoryFull => Self::InventoryFull,
-            _ => Self::Refused(refusal.into()),
-        }
+        Self::Storage(refusal)
     }
 }
 
@@ -418,7 +421,7 @@ impl std::fmt::Display for BuyRefusal {
             Self::NotEnoughMoney { have, need } => {
                 write!(f, "not enough money: have {have}, need {need}")
             }
-            Self::InventoryFull => lyracore_shared::mail::INVENTORY_FULL.fmt(f),
+            Self::Storage(cause) => cause.fmt(f),
             Self::SoldOut => f.write_str("vendor item already sold"),
             Self::Equipment { result, .. } => write!(f, "{result:?}"),
             Self::UnknownItem => f.write_str("unknown purchase item"),
