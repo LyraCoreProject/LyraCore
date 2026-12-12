@@ -6,7 +6,15 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["game_events"]
+scenarios = [
+  "game_event_39_start",
+  "game_event_39_stop",
+  "game_event_8_start",
+  "game_event_8_stop",
+  "game_event_ai_39_start",
+  "game_event_ai_39_stop",
+  "game_events",
+]
 prerequisites = []
 tests = [
     { path = "module/src/game_events.rs", function = "a_repeating_event_runs_for_its_length_from_each_occurrence", rung = "unit" },

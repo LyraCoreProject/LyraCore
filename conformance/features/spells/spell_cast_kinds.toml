@@ -6,7 +6,49 @@ requests = []
 replies = []
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
-scenarios = ["spell_cast_channel", "spell_cast_kinds"]
+scenarios = [
+  "cheetah_impact",
+  "divine_shield_immunity",
+  "dodge_both_strikes",
+  "inner_fire_strikes",
+  "spell_area_empty",
+  "spell_astral_recall",
+  "spell_backstab",
+  "spell_bloodrage",
+  "spell_cast_channel",
+  "spell_cast_kinds",
+  "spell_channel_drain_mana",
+  "spell_curse_replacement",
+  "spell_drain_life",
+  "spell_drain_soul",
+  "spell_druid_buffs",
+  "spell_hallow_buffs",
+  "spell_healing_circle",
+  "spell_health_funnel",
+  "spell_hex_of_weakness",
+  "spell_hunter_tracking",
+  "spell_hunter_trap",
+  "spell_ignite_mana",
+  "spell_insect_swarm",
+  "spell_kick",
+  "spell_mage_buffs",
+  "spell_mage_shields",
+  "spell_mind_soothe",
+  "spell_overwhelming_musk",
+  "spell_paladin_aura",
+  "spell_paladin_protection",
+  "spell_phasing_stealth",
+  "spell_polymorph",
+  "spell_priest_buffs",
+  "spell_priest_defenses",
+  "spell_radiation_cloud",
+  "spell_totem_elements",
+  "spell_vampiric_embrace_heal",
+  "spell_vanish",
+  "spell_warlock_senses",
+  "spell_whirlwind",
+  "stun_effect_immunity",
+]
 prerequisites = []
 
 [[deliberate_deviations]]
