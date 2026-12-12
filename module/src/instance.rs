@@ -1115,7 +1115,9 @@ pub fn reap_instances(ctx: &ReducerContext, _schedule: InstanceReaperSchedule) {
     let reap_after = empty_reap_micros(hosts_instance_populations(ctx));
     // A reset can succeed as soon as the last Character leaves. Keep the map until
     // the pet pass has moved its pet to the destination or dismissed it.
-    let occupied = occupied_by(ctx, |e| e.is_player() || crate::creatures::pet_power::is_character_pet(e));
+    let occupied = occupied_by(ctx, |e| {
+        e.is_player() || crate::creatures::pet_power::is_character_pet(e)
+    });
     let mut reaped = 0usize;
     for mut inst in instances {
         match occupancy_action(

@@ -255,7 +255,13 @@ mod tests {
     fn a_new_world_drops_the_objects_of_the_old_one() -> Result<()> {
         let mut entered = batch(vec![packet(1, 2, 9, 3, &[])], 3, &[]);
         entered.packets.push(packet(2, 2, 8, 1, &[]));
-        entered.projections.insert(8, Projection { object_type: 1, ..Default::default() });
+        entered.projections.insert(
+            8,
+            Projection {
+                object_type: 1,
+                ..Default::default()
+            },
+        );
         let mut left = entered.clone();
         left.projections.remove(&9);
         left.packets.clear();
