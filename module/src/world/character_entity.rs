@@ -3,6 +3,20 @@ use spacetimedb::ReducerContext;
 
 use crate::{game_active_taxi_flight, game_race_info, game_world_entity, Character, WorldEntity};
 
+// Minimal worlds can omit game_race_info. Use the playable races' 1.12 ChrRaces.FactionID
+// values in that case, retaining the human default for unknown races.
+fn character_faction(race: u8, info: Option<&crate::config::RaceInfo>) -> u32 {
+    if let Some(info) = info {
+        return info.faction_template;
+    }
+    match race {
+        1..=6 => u32::from(race),
+        7 => 115,
+        8 => 116,
+        _ => 1,
+    }
+}
+
 /// Builds the body with fresh vitals; `restore_vitals` brings back the saved ones after insertion.
 pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -> WorldEntity {
     let level = character.level as u32;
@@ -13,15 +27,11 @@ pub(crate) fn build_player_entity(ctx: &ReducerContext, character: &Character) -
         Some(ri) => ri.male_display,
         None => 49,
     };
-    let faction = race_info
-        .as_ref()
-        .map(|ri| ri.faction_template)
-        .unwrap_or(1);
     let mut entity = WorldEntity {
         account_id: character.account_id,
         type_mask: constants::type_mask::PLAYER,
         level,
-        faction_template: faction,
+        faction_template: character_faction(character.race, race_info.as_ref()),
         unit_bytes_0: packing::unit_bytes_0(
             character.race,
             character.class,
@@ -129,6 +139,20 @@ pub(crate) fn restore_vitals(ctx: &ReducerContext, character: &Character) {
 #[cfg(test)]
 mod tests {
     use lyracore_shared::constants::unit_flags;
+
+    #[test]
+    fn world_entry_uses_imported_factions_or_the_playable_race_defaults() {
+        let defaults = [1, 2, 3, 4, 5, 6, 7, 8].map(|race| super::character_faction(race, None));
+        assert_eq!(defaults, [1, 2, 3, 4, 5, 6, 115, 116]);
+
+        let custom = crate::config::RaceInfo {
+            race: 6,
+            male_display: 59,
+            female_display: 60,
+            faction_template: 35,
+        };
+        assert_eq!(super::character_faction(custom.race, Some(&custom)), 35);
+    }
 
     #[test]
     fn player_controlled_flag_matches_the_wire_value() {
