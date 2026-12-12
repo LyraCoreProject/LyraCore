@@ -1568,33 +1568,3 @@ rung = "durable_module"
 path = "module/src/spell/scheduler.rs"
 function = "a_periodic_aura_owes_each_tick_due_no_later_than_its_end"
 rung = "unit"
-
-[[known_gaps]]
-description = "Cheap Shot (1833) grants one combo point even with room for two. vmangos grants both points from the effect amount."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectAddComboPoints. World Source spell_template at build 5875, effect 2. E_ADD_COMBO calls add_combo_point once."
-
-[[known_gaps]]
-description = "Cheap Shot, Kidney Shot and triggered stuns share one diminishing returns group. vmangos tracks controlled stuns, Kidney Shot and triggered stuns separately."
-path = "module/src/spell/stacking.rs"
-symbol = "dr_category_for_mechanic"
-evidence = "vmangos d9173eca src/game/Spells/SpellEntry.cpp SpellEntry::GetDiminishingReturnsGroup. All M_STUN effects map to DR_CAT_STUN."
-
-[[known_gaps]]
-description = "Repeated hostile stuns on creatures and pets never diminish. vmangos applies stun diminishing returns to all unit types."
-path = "module/src/spell/stacking.rs"
-symbol = "dr_category_for_effect"
-evidence = "vmangos d9173eca src/game/Spells/SpellEntry.h GetDiminishingReturnsGroupType and Objects/Unit.cpp Unit::ApplyDiminishingToDuration. dr_category_for_effect excludes non-player targets."
-
-[[known_gaps]]
-description = "Feign Death (5384) starts its 30-second cooldown on cast. vmangos holds the cooldown while the Aura is active and starts the timer when it ends."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "resolve_in_pass"
-evidence = "vmangos d9173eca src/game/Spells/Spell.cpp Spell::SendSpellCooldown and Spells/SpellAuras.cpp SpellAuraHolder::_RemoveSpellAuraHolder. World Source spell_template at build 5875 sets SPELL_ATTR_COOLDOWN_ON_EVENT."
-
-[[known_gaps]]
-description = "An ordinary spellbook cast starts no shared category cooldown, so another spell in the same category can be ready too soon. vmangos applies CategoryRecoveryTime to the category."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "record_spell_cooldown"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::AddCooldown. resolve_in_pass passes only cooldown_ms and new cooldown rows have category zero."

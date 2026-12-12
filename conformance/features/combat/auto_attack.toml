@@ -122,15 +122,3 @@ description = "An attack request naming a GameObject GUID gets SMSG_ATTACKSTOP w
 path = "module/src/native/combat.rs"
 symbol = "attack"
 evidence = "LyraCore 867dc2487 native/world.rs:621 passes the GUID to attack. combat/engage.rs:920-927 reports a missing unit and attack_rollback sends a stop. vmangos d9173eca CombatHandler.cpp:32-43 checks IsUnit before lookup."
-
-[[known_gaps]]
-description = "White swings grant a fixed amount of rage per point of damage dealt or taken. vmangos scales both gains by level and raises the gain from damage taken by 30% during Berserker Rage."
-path = "module/src/combat/tables.rs"
-symbol = "rage_from_damage"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::RewardRage. module/src/combat/damage.rs apply_hit and reward_taken_rage pass only damage and direction."
-
-[[known_gaps]]
-description = "Weapon and defense practice use the same base chance curve. vmangos scales defense gains by opponent level and changes the weapon formula at 90% of the level cap, with an extra reduction for the last three points."
-path = "module/src/skill.rs"
-symbol = "combat_skillup_chance_bp"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::UpdateCombatSkills. gain_defense_skill receives no attacker level."
