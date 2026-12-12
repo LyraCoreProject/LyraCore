@@ -135,3 +135,33 @@ description = "The debug spawn used by the gate and lever scenarios shows READY 
 path = "module/src/debug/mod.rs"
 symbol = "debug_spawn_gameobject_at_feet"
 evidence = "Fixture only. LyraCore 867dc2487 debug/mod.rs:315-320 sets state 1, which native/object.rs:24 sends as ACTIVE (0). world_import.rs:2015-2024 maps READY (1) to Module state 0. vmangos d9173eca GameObject.cpp:1385-1397 switches READY to ACTIVE on use. See https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/gameobject_world.toml and https://github.com/LyraCoreProject/wire-harness/blob/050b28547d8f70590630baa047302d8331efe938/scenarios/gameobject_interaction.toml"
+
+[[known_gaps]]
+description = "Text objects (type 9) lose their page ID, language and page material on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines text data0 through data2. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
+
+[[known_gaps]]
+description = "Auction house objects (type 20) lose their auction house ID on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines auctionhouse.auctionHouseID in data0. GameObjectQueryResponse::AppendBodyTo sends it, but the imported template supplies zero."
+
+[[known_gaps]]
+description = "Guard posts (type 21) lose their creature ID and charge count on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines guardpost.creatureID and charges in data0 and data1. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
+
+[[known_gaps]]
+description = "The mini-game object (type 27) loses its game type on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines miniGame.gameType in data0. GameObjectQueryResponse::AppendBodyTo sends it, but the imported template supplies zero."
+
+[[known_gaps]]
+description = "Aura generators (type 30) lose their radius, aura IDs and conditions on import."
+path = "importer/src/world_import.rs"
+symbol = "go_template_row"
+evidence = "vmangos d9173eca GameObjectDefines.h defines auraGenerator data1 through data5. GameObjectQueryResponse::AppendBodyTo sends them, but the imported template supplies zeros."
