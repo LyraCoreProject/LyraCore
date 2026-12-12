@@ -1,6 +1,5 @@
 use crate::aoi::game_aoi_grant;
 use crate::game_item_instance;
-use crate::group::game_group_member;
 use crate::native::{self, game_native_player, game_native_world_connection};
 use crate::skill::game_player_skill;
 use crate::{game_aura, game_corpse, game_dynamic_object, game_gameobject, game_world_entity};
@@ -184,6 +183,11 @@ fn entity_projection(
     } else {
         Vec::new()
     };
+    let party_log = if entity.is_player() {
+        native::quest::party_log_ids(ctx, guid, viewer)
+    } else {
+        Vec::new()
+    };
     if viewer != guid {
         view.dynamic_flags = native::loot::dynamic_flags(ctx, &entity, viewer);
         (view.health, view.max_health) = native::health::VisibleHealth::of(ctx, &entity).to(viewer);
@@ -220,7 +224,7 @@ fn entity_projection(
             &items,
             &buyback,
             &skills,
-            (&quests, &explored),
+            (&quests, &party_log, &explored),
             &stats,
             &damage_bonuses,
             &power_costs,
@@ -252,6 +256,10 @@ fn entity_projection(
             }
             if let Some(bytes) = field_bytes {
                 codec::set_create_player_field_bytes(&mut create, bytes);
+            }
+            if !party_log.is_empty() {
+                let (_, body) = native::quest::log_id_values(guid, &party_log);
+                return Ok((create, Some(body)));
             }
             let extra = stats.as_ref().map(|stats| {
                 let mut sheet = codec::update_mask::UpdateMaskValues::new();
@@ -471,15 +479,7 @@ pub fn debug_native_project(
                 "object {guid} is not visible to conformance Character"
             ));
         };
-        let group_id = |character| {
-            ctx.db
-                .game_group_member()
-                .by_character()
-                .filter(character)
-                .next()
-                .map(|member| member.group_id)
-        };
-        let same_raid = group_id(viewer).is_some_and(|group| Some(group) == group_id(owner_guid));
+        let same_raid = crate::group::same_group(ctx, viewer, owner_guid);
         table.insert(NativeConformanceProjection {
             guid,
             object_type,
