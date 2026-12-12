@@ -813,6 +813,7 @@ impl Aura {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct AuraProjections {
     vitals: bool,
+    endurance: bool,
     sheet: bool,
     mount: bool,
     display: bool,
@@ -824,6 +825,7 @@ impl AuraProjections {
     pub(crate) fn of(spell_id: u32, kind: u8, parameter: i32) -> Self {
         Self {
             vitals: crate::modifiers::moves_vitals(kind, parameter),
+            endurance: crate::stats::is_endurance(spell_id, kind),
             sheet: crate::modifiers::moves_sheet(spell_id, kind, parameter),
             mount: crate::mount::mount_aura_moves_mount(kind, parameter),
             display: kind == lyracore_shared::spell::taxonomy::A_TRANSFORM,
@@ -835,6 +837,7 @@ impl AuraProjections {
     pub(super) fn union(self, other: Self) -> Self {
         Self {
             vitals: self.vitals || other.vitals,
+            endurance: self.endurance || other.endurance,
             sheet: self.sheet || other.sheet,
             mount: self.mount || other.mount,
             display: self.display || other.display,
@@ -844,7 +847,9 @@ impl AuraProjections {
     }
 
     pub(crate) fn refresh(self, ctx: &ReducerContext, unit_guid: u64) {
-        if self.vitals {
+        if self.endurance {
+            super::effects::endurance_changed(ctx, unit_guid);
+        } else if self.vitals {
             super::recompute_vitals(ctx, unit_guid);
         }
         if self.sheet {

@@ -9,7 +9,9 @@ required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["level_sarkoth"]
 deliberate_deviations = []
 prerequisites = []
-tests = []
+tests = [
+    { path = "module/src/stats.rs", function = "endurance_scales_stamina_and_gear_before_truncating", rung = "unit" },
+]
 
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
@@ -32,10 +34,10 @@ symbol = "progression_after_award"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::GiveXP writes newXP after the level loop. progression_after_award returns zero XP as soon as the Character reaches the cap."
 
 [[known_gaps]]
-description = "A Character wearing gear that raises maximum health can receive an understated or zero health gain in SMSG_LEVELUP_INFO. The same error affects maximum mana. vmangos compares the two levels without equipment bonuses."
+description = "A Character wearing gear that raises maximum mana can receive an understated or zero mana gain in SMSG_LEVELUP_INFO. vmangos compares the two levels without equipment bonuses."
 path = "module/src/xp.rs"
-symbol = "grant_xp"
-evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3162-3183 Player::GiveLevel uses class and creation stats at both levels. In Core c16fa4b8f module/src/spell/effects.rs write_vitals includes gear, module/src/stats.rs apply_level_stats snapshots those maxima then writes base maxima. grant_xp subtracts the former from the latter with saturation and module/src/native/progression.rs levelup sends the result."
+symbol = "grant_xp_with_notice"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp:3162-3183 Player::GiveLevel uses class and creation stats at both levels. In module/src/spell/effects.rs write_vitals includes gear in maximum mana. In module/src/stats.rs apply_level_stats snapshots that maximum then writes base mana. grant_xp_with_notice subtracts the former from the latter with saturation and module/src/native/progression.rs levelup sends the result."
 
 [[known_gaps]]
 description = "A level 20 Character on an unverified ordinary account can still gain XP. With RestrictUnverifiedAccounts enabled, vmangos refuses XP awards starting at level 20."

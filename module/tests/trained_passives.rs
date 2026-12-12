@@ -2,7 +2,9 @@
 // and Player::_LoadSpells.
 mod support;
 
-use lyracore_package_delta::packed_spell_effect_id;
+use lyracore_package_delta::{
+    packed_class_level_id, packed_race_class_level_id, packed_spell_effect_id,
+};
 use lyracore_shared::spell::taxonomy::{A_INERT, SPELL_ATTR_PASSIVE, T_SELF};
 use serde_json::json;
 use support::{number, ReducerConnection, Standalone};
@@ -46,11 +48,16 @@ fn seed_spell(shard: &Standalone, spell: u32, attributes: u32, base_points: i32)
     );
 }
 
-fn stage(name: &str) -> Standalone {
+fn fresh_shard(name: &str) -> Standalone {
     let mut shard = Standalone::start(name);
     shard.publish_module();
     shard.assert_call("claim_operator", &[]);
     shard.assert_call("install_guid_range", &["0"]);
+    shard
+}
+
+fn stage(name: &str) -> Standalone {
+    let shard = fresh_shard(name);
     shard.assert_call("debug_spawn_player_entity", &[&PLAYER.to_string()]);
     shard
 }
@@ -89,6 +96,62 @@ fn aura_amounts(shard: &Standalone, spell: u32) -> Vec<i32> {
 
 fn aura_count(shard: &Standalone, spell: u32) -> usize {
     aura_amounts(shard, spell).len()
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn endurance_grants_full_health_on_entry_and_preserves_the_injured_fraction_when_removed() {
+    const ENDURANCE: u32 = 20550;
+    let shard = fresh_shard("starting-endurance");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    shard.assert_sql("UPDATE game_character SET race = 6, class = 1 WHERE guid = 1");
+    shard.assert_call("debug_set_level", &["1", "20"]);
+    shard.insert_row(
+        "game_class_level_stats",
+        &[
+            ("class_level", &(packed_class_level_id(1, 20) as u32)),
+            ("class", &1),
+            ("level", &20),
+            ("base_health", &199),
+        ],
+    );
+    shard.insert_row(
+        "game_level_stats",
+        &[
+            (
+                "race_class_level",
+                &(packed_race_class_level_id(6, 1, 20) as u32),
+            ),
+            ("race", &6),
+            ("class", &1),
+            ("level", &20),
+            ("stamina", &45),
+        ],
+    );
+    seed_spell(&shard, ENDURANCE, SPELL_ATTR_PASSIVE, 5);
+    shard.insert_row(
+        "game_createinfo_spell",
+        &[
+            ("id", &ENDURANCE),
+            ("race", &6),
+            ("class", &1),
+            ("spell_id", &ENDURANCE),
+        ],
+    );
+
+    let _wire = enter_world(&shard);
+    let health = || -> (u32, u32) {
+        let rows =
+            shard.query_rows("SELECT health, max_health FROM game_world_entity WHERE guid = 1");
+        (number(&rows[0], "health"), number(&rows[0], "max_health"))
+    };
+    assert_eq!(aura_amounts(&shard, ENDURANCE), [5]);
+    assert_eq!(health(), (492, 492));
+    shard.assert_call("debug_set_level", &["1", "20"]);
+    assert_eq!(health(), (492, 492));
+    shard.assert_call("debug_set_health", &["1", "246"]);
+    shed(&shard, ENDURANCE);
+    assert_eq!(health(), (234, 469));
 }
 
 #[test]

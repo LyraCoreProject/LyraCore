@@ -1323,6 +1323,11 @@ rung = "durable_module"
 
 [[tests]]
 path = "module/tests/trained_passives.rs"
+function = "endurance_grants_full_health_on_entry_and_preserves_the_injured_fraction_when_removed"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/trained_passives.rs"
 function = "a_learned_passive_gives_its_aura_once_and_world_entry_gives_back_a_missing_one"
 rung = "durable_module"
 

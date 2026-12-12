@@ -112,6 +112,34 @@ pub(crate) fn max_health_for(ctx: &ReducerContext, race: u8, class: u8, level: u
     }
 }
 
+// Aura 133 imports as A_INERT, so identify Endurance by the passive and use its imported amount.
+pub(crate) fn is_endurance(spell_id: u32, kind: u8) -> bool {
+    spell_id == 20550 && kind == lyracore_shared::spell::taxonomy::A_INERT
+}
+
+pub(crate) fn effective_max_health(
+    ctx: &ReducerContext,
+    unit: &WorldEntity,
+    base: u32,
+    stamina: u32,
+) -> u32 {
+    let health = crate::spell::rederive_pool(base, unit.stamina, stamina, hp_from_stamina);
+    let gear = crate::items::equipped_stat_bonus(ctx, unit.guid, crate::items::EquipStat::Health);
+    let endurance = crate::spell::auras_on(ctx, unit.guid)
+        .find(|a| is_endurance(a.spell_id, a.eff_kind))
+        .map_or(0, |a| a.amount);
+    total_health(health, gear, endurance)
+}
+
+// Player::UpdateMaxHealth applies TOTAL_PCT after stamina and flat bonuses.
+fn total_health(health: u32, gear: i32, percent: i32) -> u32 {
+    let flat = crate::spell::add_flat_pool_bonus(health, gear);
+    if percent == 0 {
+        return flat;
+    }
+    ((flat as f32 * ((100.0 + percent as f32) / 100.0)) as u32).max(1)
+}
+
 pub(crate) fn max_power_for(ctx: &ReducerContext, race: u8, class: u8, level: u32) -> u32 {
     match power_type::for_class(class) {
         power_type::MANA => {
@@ -161,7 +189,7 @@ pub(crate) fn base_attributes_for(
 }
 
 pub(crate) struct LevelStatsDelta {
-    pub old_max_health: u32,
+    pub base_max_health: u32,
     pub old_max_power: u32,
     pub old_strength: u32,
     pub old_agility: u32,
@@ -177,8 +205,9 @@ pub(crate) fn apply_level_stats(
     class: u8,
     level: u32,
 ) -> LevelStatsDelta {
+    let base_max_health = max_health_for(ctx, race, class, level);
     let old = LevelStatsDelta {
-        old_max_health: e.max_health,
+        base_max_health,
         old_max_power: e.own_pool().max,
         old_strength: e.strength,
         old_agility: e.agility,
@@ -193,7 +222,9 @@ pub(crate) fn apply_level_stats(
     e.stamina = stamina;
     e.intellect = intellect;
     e.spirit = spirit;
-    e.max_health = max_health_for(ctx, race, class, level);
+    let effective_stamina =
+        crate::modifiers::effective_stat(ctx, e, lyracore_shared::spell::taxonomy::STAT_STA);
+    e.max_health = effective_max_health(ctx, e, base_max_health, effective_stamina);
     e.set_own_pool(e.own_pool().current, max_power_for(ctx, race, class, level));
     old
 }
@@ -254,6 +285,15 @@ mod tests {
         assert_eq!(hp_from_stamina(20), 20);
         assert_eq!(hp_from_stamina(21), 30);
         assert_eq!(20 + hp_from_stamina(22), 60);
+    }
+
+    #[test]
+    fn endurance_scales_stamina_and_gear_before_truncating() {
+        let health = 199 + hp_from_stamina(45);
+        assert_eq!(total_health(health, 0, 0), 469);
+        assert_eq!(total_health(health, 0, 5), 492);
+        // The reference float multiplier puts 480 * 1.05 just below 504.
+        assert_eq!(total_health(health, 11, 5), 503);
     }
 
     #[test]
