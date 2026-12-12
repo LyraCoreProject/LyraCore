@@ -4,7 +4,7 @@ use crate::spell::{SpellCastEventKind, SCHOOL_MASK_PHYSICAL};
 use crate::{game_item_template, game_spell, game_world_entity, SpellCastEvent, WorldEntity};
 
 use super::reach::{in_melee_reach, placed, MeleeBody, Placed};
-use super::swing_clock::{Hand, HandStamp, SwingClock};
+use super::swing_clock::{parry_haste, Hand, HandStamp, SwingClock};
 use super::*;
 use crate::world::Position;
 use crate::{
@@ -158,41 +158,28 @@ fn within_moving_reach(ctx: &ReducerContext, attacker: &WorldEntity, target: &Wo
     in_melee_reach(&moving(attacker), &moving(target))
 }
 
+pub(super) fn usable_offhand(ctx: &ReducerContext, guid: u64) -> Option<(u32, u32, u32)> {
+    equipped_offhand_weapon_damage(ctx, guid)
+        .filter(|_| !crate::form::combat_profile(ctx, guid).is_natural())
+}
+
 fn resolve_offhand_swing(
     ctx: &ReducerContext,
-    attacker_guid: u64,
-    target_guid: u64,
     attacker: &WorldEntity,
-    (clock, realm_ms): (&SwingClock, u64),
+    target: &WorldEntity,
+    weapon: (u32, u32, u32),
+    now_ms: u32,
     target_faces_attacker: bool,
 ) {
-    let now_ms = realm_ms as u32;
-    let Some((dmin, dmax, delay)) = equipped_offhand_weapon_damage(ctx, attacker_guid) else {
-        return;
-    };
+    let attacker_guid = attacker.guid;
+    let target_guid = target.guid;
     let melee = ctx.db.game_melee_attack();
-    let Some(atk) = melee.attacker_guid().find(attacker_guid) else {
-        return;
-    };
-    let interval_ms = || melee_swing_interval(ctx, attacker_guid, delay);
-    if clock.wait_ms(Hand::Off, atk.offhand_stamp(), interval_ms, realm_ms) > 0 {
-        return;
-    }
-    let Some(target) = ctx.db.game_world_entity().guid().find(target_guid) else {
-        return;
-    };
-    if attacker.dead || target.dead {
-        return;
-    }
-    if crate::spell::is_disarmed(ctx, attacker_guid) {
-        return;
-    }
-    crate::pvp::harmed(ctx, attacker, &target);
+    crate::pvp::harmed(ctx, attacker, target);
 
-    let range = offhand_swing_range(ctx, attacker, (dmin, dmax, delay));
+    let range = offhand_swing_range(ctx, attacker, weapon);
     crate::conformance_rolls::observe_offhand_range(ctx, range);
     let (rolled, hit_info, blocked) =
-        roll_swing_with_range(ctx, attacker, &target, range, None, target_faces_attacker);
+        roll_swing_with_range(ctx, attacker, target, range, None, target_faces_attacker);
 
     crate::spell::end_stealth_of_attacker(ctx, attacker_guid);
 
@@ -203,7 +190,7 @@ fn resolve_offhand_swing(
         rolled,
         SCHOOL_MASK_PHYSICAL,
     );
-    let killing_blow = is_killing_blow(ctx, attacker_guid, &target, damage.amount());
+    let killing_blow = is_killing_blow(ctx, attacker_guid, target, damage.amount());
 
     CombatEvent::insert(
         ctx,
@@ -216,6 +203,9 @@ fn resolve_offhand_swing(
         },
     );
 
+    if hit_info == AttackOutcome::Parry {
+        parry_haste(ctx, target);
+    }
     let dealt = damage.amount();
     let hit = Hit::weapon(HitSource::OffHand, hit_info == AttackOutcome::Crit)
         .with_block(blocked)
@@ -252,9 +242,10 @@ fn resolve_offhand_swing(
     }
 
     if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
+        fresh.swing_error = SWING_ERROR_NONE;
         fresh.stamp_offhand(HandStamp {
             last_ms: now_ms,
-            interval_ms: interval_ms(),
+            interval_ms: melee_swing_interval(ctx, attacker_guid, weapon.2),
         });
         crate::MeleeAttack::update(ctx, fresh);
     }
@@ -303,16 +294,15 @@ fn resolve_swing(ctx: &ReducerContext) {
     {
         return;
     }
-    let attacks: Vec<MeleeAttack> = melee.iter().collect();
-    for atk in attacks {
-        let checks = melee
-            .attacker_guid()
-            .find(atk.attacker_guid)
-            .is_some_and(|fresh| swing_check_due(fresh.swing_check_ms, realm_ms));
-        if checks {
-            let attacker_guid = atk.attacker_guid;
+    // An earlier swing in this pass can hasten its defender and wake its check.
+    let attackers: Vec<_> = melee.iter().map(|attack| attack.attacker_guid).collect();
+    for guid in attackers {
+        let Some(atk) = melee.attacker_guid().find(guid) else {
+            continue;
+        };
+        if swing_check_due(atk.swing_check_ms, realm_ms) {
             if let Some(attacker) = resolve_attack(ctx, atk, realm_ms) {
-                schedule_swing_check(ctx, attacker_guid, &attacker, realm_ms);
+                schedule_swing_check(ctx, guid, &attacker, realm_ms);
             }
         }
     }
@@ -399,6 +389,11 @@ fn resolve_attack(
         }
     }
 
+    // Unit::UpdateMeleeAttackingState holds normal swings through casts and channels.
+    let extra = ranged.is_none() && has_extra_attacks(ctx, attacker.guid);
+    if ranged.is_none() && !extra && crate::spell::is_non_melee_spell_casting(ctx, attacker.guid) {
+        return Some(attacker);
+    }
     let attacker_placed = placed(ctx, &attacker);
     // A Character a leg moves, such as a Charge, neither swings nor reports until it lands.
     if ranged.is_none() && attacker.is_player() && attacker_placed.in_flight {
@@ -425,64 +420,83 @@ fn resolve_attack(
         return Some(attacker);
     }
 
-    if ranged.is_none() && has_extra_attacks(ctx, atk.attacker_guid) {
-        if !spend_extra_attacks(ctx, &attacker, &target, now_ms) {
-            return Some(attacker);
+    if let Some(weapon) = ranged {
+        if ranged_due {
+            fire_ranged_shot(
+                ctx,
+                &attacker,
+                &target,
+                weapon,
+                atk.ranged_spell_id,
+                dist_sq,
+                now_ms,
+            );
         }
-        atk.last_swing_ms = now_ms;
-    }
-
-    if ranged.is_none() {
-        resolve_offhand_swing(
-            ctx,
-            atk.attacker_guid,
-            atk.target_guid,
-            &attacker,
-            (&clock, realm_ms),
-            target_faces_attacker,
-        );
-        melee.attacker_guid().find(atk.attacker_guid)?;
-
-        match entities.guid().find(atk.target_guid) {
-            Some(refreshed) => target = refreshed,
-            None => {
-                crate::MeleeAttack::delete(ctx, atk.attacker_guid);
-                return None;
-            }
-        }
-        if target.dead {
-            return Some(attacker);
-        }
-    }
-
-    let (hand, ranged_delay) = match ranged {
-        Some((_, _, delay, _)) => (Hand::Ranged, Some(delay)),
-        None => (Hand::Main, None),
-    };
-    let current_ms =
-        || ranged_delay.map_or_else(|| effective_swing_time(ctx, &attacker), ranged_interval_ms);
-    if clock.wait_ms(hand, atk.swing_stamp(), current_ms, realm_ms) > 0 {
         return Some(attacker);
     }
 
-    match ranged {
-        Some(weapon) => fire_ranged_shot(
-            ctx,
-            &attacker,
-            &target,
-            weapon,
-            atk.ranged_spell_id,
-            dist_sq,
-            now_ms,
-        ),
-        None => fire_melee_swing(
+    if extra {
+        if !spend_extra_attacks(ctx, &attacker, &target, now_ms) {
+            return Some(attacker);
+        }
+        atk = melee.attacker_guid().find(attacker.guid)?;
+        target = entities.guid().find(target.guid)?;
+        if target.dead
+            || atk.target_guid != target.guid
+            || atk.ranged_spell_id != 0
+            || crate::spell::is_non_melee_spell_casting(ctx, attacker.guid)
+        {
+            return Some(attacker);
+        }
+    }
+
+    let main = clock.wait_ms(
+        Hand::Main,
+        atk.swing_stamp(),
+        || effective_swing_time(ctx, &attacker),
+        realm_ms,
+    );
+    let off = usable_offhand(ctx, attacker.guid).map(|weapon| {
+        let wait = clock.wait_ms(
+            Hand::Off,
+            atk.offhand_stamp(),
+            || melee_swing_interval(ctx, attacker.guid, weapon.2),
+            realm_ms,
+        );
+        (weapon, wait)
+    });
+    // Unit::UpdateMeleeAttackingState checks the main hand first and separates the animations.
+    const ATTACK_DISPLAY_DELAY: u32 = 200;
+    let delay = HandStamp {
+        last_ms: now_ms,
+        interval_ms: ATTACK_DISPLAY_DELAY,
+    };
+    if main == 0 {
+        if off.is_some_and(|(_, wait)| wait < ATTACK_DISPLAY_DELAY) {
+            atk.stamp_offhand(delay);
+            MeleeAttack::update(ctx, atk);
+        }
+        fire_melee_swing(
             ctx,
             &attacker,
             &target,
             now_ms,
             false,
             target_faces_attacker,
-        ),
+        );
+    } else if let Some((weapon, 0)) = off {
+        if main < ATTACK_DISPLAY_DELAY {
+            atk.stamp_swing(delay);
+            MeleeAttack::update(ctx, atk);
+        }
+        resolve_offhand_swing(
+            ctx,
+            &attacker,
+            &target,
+            weapon,
+            now_ms,
+            target_faces_attacker,
+        );
     }
     Some(attacker)
 }
@@ -506,8 +520,7 @@ fn schedule_swing_check(
         }
     } else {
         SwingHands::Melee {
-            off_hand_delay_ms: equipped_offhand_weapon_damage(ctx, attacker_guid)
-                .map(|(_, _, delay)| delay),
+            off_hand_delay_ms: usable_offhand(ctx, attacker_guid).map(|(_, _, delay)| delay),
         }
     };
     // Folded only for a hand whose deciding stamp carries no interval.
@@ -760,7 +773,7 @@ fn record_swing_error(
     let clock = SwingClock::of(ctx, attacker.guid);
     let main_ms = || effective_swing_time(ctx, attacker);
     let due = clock.wait_ms(Hand::Main, atk.swing_stamp(), main_ms, realm_ms) == 0
-        || equipped_offhand_weapon_damage(ctx, atk.attacker_guid).is_some_and(|(_, _, delay)| {
+        || usable_offhand(ctx, atk.attacker_guid).is_some_and(|(_, _, delay)| {
             let off_hand_ms = || melee_swing_interval(ctx, atk.attacker_guid, delay);
             clock.wait_ms(Hand::Off, atk.offhand_stamp(), off_hand_ms, realm_ms) == 0
         });
@@ -937,6 +950,9 @@ fn fire_melee_swing(
         );
     }
 
+    if !swing_is_spell && hit_info == AttackOutcome::Parry {
+        parry_haste(ctx, target);
+    }
     let combat_ended = land_main_hand(
         ctx,
         attacker_guid,
@@ -958,8 +974,7 @@ fn fire_melee_swing(
         return;
     }
 
-    // Re-read before stamping; the off-hand may have updated its clock on this row. The interval
-    // is read after the swing, so a haste it procs speeds the next one, as vmangos resets the timer.
+    // Read the interval after the swing so haste it procs speeds the next one.
     if let Some(mut fresh) = melee.attacker_guid().find(attacker_guid) {
         fresh.stamp_swing(HandStamp {
             last_ms: now_ms,

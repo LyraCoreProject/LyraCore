@@ -1,7 +1,7 @@
 schema_version = 1
 id = "auto_attack"
 system = "combat"
-scope = "A Character can choose a target and start, stop or sheath auto attacks."
+scope = "A Character can choose a target and start, stop or sheath auto attacks. Normal melee waits through casts and channels. Disarm leaves the off hand swinging. If both hands are ready, the main hand swings first. Either swing leaves the other hand at least 200 ms to wait. Parrying a white swing shortens the earlier melee timer, main hand on a tie, by up to 40% of that hand's unhasted delay without cutting into the last 20%."
 requests = ["0x0141", "0x0142", "0x01E0", "0x013D", "0x013E", "0x0152"]
 replies = ["0x0143", "0x0144", "0x014A"]
 dependencies = []
@@ -30,6 +30,13 @@ tests = [
     { path = "module/tests/melee_reach.rs", function = "a_character_moving_backward_gets_no_leeway", rung = "durable_module" },
     { path = "module/tests/melee_reach.rs", function = "a_walking_creature_gets_no_leeway", rung = "durable_module" },
     { path = "module/src/combat/reach.rs", function = "a_stored_leg_moves_its_creature_and_a_walking_one_walks_it", rung = "unit" },
+    { path = "module/tests/swing_clock.rs", function = "a_cast_holds_both_ready_hands_then_main_swings_first", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "an_off_hand_swing_delays_a_nearly_ready_main_hand", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "parrying_a_white_swing_brings_the_next_swing_check_forward", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "a_parry_shortens_the_earlier_off_hand_timer", rung = "durable_module" },
+    { path = "module/tests/swing_clock.rs", function = "a_disarm_leaves_the_off_hand_swinging", rung = "durable_module" },
+    { path = "module/src/combat/swing_clock.rs", function = "a_parry_hastens_only_the_earlier_hand_and_favors_main_on_a_tie", rung = "unit" },
+    { path = "module/src/combat/swing_clock.rs", function = "a_parry_saves_two_fifths_of_base_delay_but_spares_the_last_fifth", rung = "unit" },
     { path = "module/tests/swing_clock.rs", function = "resending_the_attack_request_keeps_the_swing_clock", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "the_attack_request_answers_as_vmangos_handle_attack_swing_does", rung = "durable_module" },
     { path = "module/tests/swing_clock.rs", function = "stopping_and_starting_the_attack_keeps_the_swing_clock", rung = "durable_module" },
@@ -141,12 +148,6 @@ description = "Physical white swings truncate armor mitigation to whole percenta
 path = "module/src/combat/tables.rs"
 symbol = "armor_mitigation_pct"
 evidence = "LyraCore 9b976670f combat/tables.rs:249-263 and combat/folds.rs:858-863,925-931 use integer 10000 / 1350 for this example. vmangos d9173eca SpellCaster.cpp:1121-1145 uses floating point through the subtraction and Unit.cpp:1370-1375,1435,1496-1505 applies armor first."
-
-[[known_gaps]]
-description = "Parrying a white swing leaves the defender's next attack time unchanged. vmangos shortens the earlier eligible hand's remaining timer by up to 40% of its interval, leaving the last 20% untouched."
-path = "module/src/combat/swing.rs"
-symbol = "land_main_hand"
-evidence = "LyraCore 9b976670f combat/swing.rs:776-786,1125-1200 handles Revenge and unlanded procs without advancing the defender's swing clock. vmangos d9173eca Unit.cpp:1719-1753 selects the off hand if equipped and due sooner, otherwise the main hand, and adjusts its timer."
 
 [[known_gaps]]
 description = "A damaging rear swing from an uncontrolled creature never rolls the automatic Daze spell. vmangos uses the victim's level and defense and the attacker's melee skill, with a 40% cap."

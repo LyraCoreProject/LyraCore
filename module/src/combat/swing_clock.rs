@@ -1,6 +1,6 @@
 use spacetimedb::{table, ReducerContext, Table};
 
-use crate::{game_world_entity, MeleeAttack};
+use crate::{game_melee_attack, game_world_entity, MeleeAttack, WorldEntity};
 
 /// A Character's Swing Clock as its attacks leave it; see `CONTEXT.md` (Swing Clock).
 /// Each hand holds the Realm Clock ms it last swung or restarted, 0 for never, and the interval it
@@ -123,11 +123,81 @@ fn began_or_current(began_ms: u32, current_ms: impl FnOnce() -> u32) -> u32 {
 
 /// A hand's stamp on its attack row and the interval it then began, as vmangos resets an attack
 /// timer: a later speed change waits for the next swing.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct HandStamp {
     pub(crate) last_ms: u32,
     /// 0 waits the current interval.
     pub(crate) interval_ms: u32,
+}
+
+// Unit::DealMeleeDamage uses the earlier timer, with ties going to the main hand.
+// GetAttackTime is the current unhasted delay, even when haste changed the running timer.
+fn parried_hand(main: u32, off: Option<u32>) -> (Hand, u32) {
+    match off {
+        Some(wait) if wait < main => (Hand::Off, wait),
+        _ => (Hand::Main, main),
+    }
+}
+
+fn parried_wait(wait: u32, delay: u32) -> u32 {
+    let floor = delay as f32 * 0.20;
+    if wait as f32 > 3.0 * floor {
+        (wait as f32 - 2.0 * floor) as u32
+    } else {
+        wait.min(floor as u32)
+    }
+}
+
+pub(super) fn parry_haste(ctx: &ReducerContext, defender: &WorldEntity) {
+    let guid = defender.guid;
+    let realm_ms = crate::time::now_ms(ctx);
+    let melee = ctx
+        .db
+        .game_melee_attack()
+        .attacker_guid()
+        .find(guid)
+        .filter(|attack| attack.ranged_spell_id == 0);
+    let clock = SwingClock::of(ctx, guid);
+    let wait = |hand, stamp: Option<HandStamp>| {
+        clock.wait_ms(
+            hand,
+            stamp.unwrap_or_default(),
+            || super::folds::hand_interval(ctx, defender, hand),
+            realm_ms,
+        )
+    };
+    let main = wait(Hand::Main, melee.as_ref().map(MeleeAttack::swing_stamp));
+    if main == 0 {
+        return;
+    }
+    let off = super::swing::usable_offhand(ctx, guid)
+        .map(|_| wait(Hand::Off, melee.as_ref().map(MeleeAttack::offhand_stamp)));
+    let (hand, remaining) = parried_hand(main, off);
+    let delay = if hand == Hand::Off {
+        super::folds::off_hand_attack_time(ctx, defender)
+    } else {
+        super::folds::main_hand_attack_time(ctx, defender)
+    };
+    let interval_ms = parried_wait(remaining, delay);
+    if interval_ms == remaining {
+        return;
+    }
+    // A running attack wakes on a stamp change. While stopped or shooting, only the
+    // Character's carried melee timer changes, leaving the ranged attack untouched.
+    if let Some(mut attack) = melee {
+        let stamp = HandStamp {
+            last_ms: realm_ms as u32,
+            interval_ms,
+        };
+        if hand == Hand::Off {
+            attack.stamp_offhand(stamp);
+        } else {
+            attack.stamp_swing(stamp);
+        }
+        MeleeAttack::update(ctx, attack);
+    } else {
+        write(ctx, guid, |clock| clock.carry(hand, realm_ms, interval_ms));
+    }
 }
 
 /// Keeps a Character's hand stamps when its attack ends or gives way to another target, or to
@@ -152,7 +222,8 @@ pub(crate) fn park(ctx: &ReducerContext, attack: &MeleeAttack) {
     write(ctx, attack.attacker_guid, |clock| {
         for (hand, stamp) in stamps {
             let ms = realm_stamp(realm_ms, stamp.last_ms);
-            if ms > clock.carried(hand, realm_ms).0 {
+            // As in wait_ms, the row wins a tie, including a parry on the restart tick.
+            if ms != 0 && ms >= clock.carried(hand, realm_ms).0 {
                 clock.carry(hand, ms, stamp.interval_ms);
             }
         }
@@ -244,7 +315,31 @@ pub(super) fn is_character(guid: u64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{realm_stamp, Hand, HandStamp, SwingClock};
+    use super::{parried_hand, parried_wait, realm_stamp, Hand, HandStamp, SwingClock};
+
+    #[test]
+    fn a_parry_hastens_only_the_earlier_hand_and_favors_main_on_a_tie() {
+        assert_eq!(parried_hand(900, None), (Hand::Main, 900));
+        assert_eq!(parried_hand(900, Some(900)), (Hand::Main, 900));
+        assert_eq!(parried_hand(900, Some(899)), (Hand::Off, 899));
+        assert_eq!(parried_hand(900, Some(0)), (Hand::Off, 0));
+    }
+
+    #[test]
+    fn a_parry_saves_two_fifths_of_base_delay_but_spares_the_last_fifth() {
+        for (wait, after) in [
+            (0, 0),
+            (399, 399),
+            (400, 400),
+            (401, 400),
+            (1200, 400),
+            (1201, 401),
+            (2000, 1200),
+        ] {
+            assert_eq!(parried_wait(wait, 2000), after);
+        }
+        assert_eq!(parried_wait(1600, 2001), 799, "truncate after subtraction");
+    }
 
     const REALM_MS: u64 = 1_800_000_000_000;
 

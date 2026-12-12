@@ -51,6 +51,116 @@ const VALUES: u64 = 0;
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_cast_holds_both_ready_hands_then_main_swings_first() {
+    let fight = Fight::start("swing-clock-cast");
+    fight.equip_off_hand(1_000);
+    fight.stage_self_aura(
+        RAPID_FIRE,
+        "Swing clock cast",
+        (A_MOD_SPEED, 40, i32::from(SPEED_RANGED_SWING), P_SPEED_KIND),
+    );
+    fight.shard.assert_sql(&format!(
+        "UPDATE game_spell SET cast_time_ms = 1500 WHERE spell_id = {RAPID_FIRE}"
+    ));
+    let warrior = fight.warrior.to_string();
+    fight
+        .shard
+        .assert_call("debug_learn_spell", &[&warrior, &RAPID_FIRE.to_string()]);
+    fight.shard.assert_call(
+        "debug_begin_cast",
+        &[&warrior, &RAPID_FIRE.to_string(), &warrior],
+    );
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(3_000);
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 3, "{swings:?}");
+    assert_fired_at(swings[0], 1_500, "both hands wait through the cast");
+    assert_eq!(
+        swings[1] - swings[0],
+        200,
+        "the off hand waits for the animation"
+    );
+    assert_eq!(
+        swings[2] - swings[1],
+        1_000,
+        "the off hand starts its full interval"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn an_off_hand_swing_delays_a_nearly_ready_main_hand() {
+    let fight = Fight::start("swing-clock-display");
+    fight.equip_off_hand(3_600);
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(4_000);
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 3, "{swings:?}");
+    assert_eq!(swings[1], 3_600, "the off hand started one tick earlier");
+    assert_eq!(
+        swings[2] - swings[1],
+        200,
+        "the main hand waits for the animation"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn parrying_a_white_swing_brings_the_next_swing_check_forward() {
+    let fight = Fight::with_first_parry("swing-clock-parry", true);
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(2_500);
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 2, "{swings:?}");
+    assert_fired_at(
+        swings[1] - swings[0],
+        2_160,
+        "a parry saves 40% of the 3600 ms blade delay",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_parry_shortens_the_earlier_off_hand_timer() {
+    let fight = Fight::with_first_parry("swing-clock-off-parry", true);
+    fight.equip_off_hand(2_000);
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(2_000);
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 2, "{swings:?}");
+    assert_fired_at(
+        swings[1],
+        1_200,
+        "the off hand saves 800 ms from its initial delay",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_disarm_leaves_the_off_hand_swinging() {
+    let fight = Fight::start("swing-clock-off-disarm");
+    fight.equip_off_hand(1_000);
+    fight.stage_self_aura(DISARM, "Swing clock disarm", (A_DISARM, 0, 0, P_NONE));
+    let events = fight.watch();
+    fight.attack(fight.near[0]);
+    fight.advance(STEP_MS);
+    fight.cast_on_self(DISARM);
+    fight.advance(1_000);
+    let swings = melee_swing_times(&fight, &events);
+    assert_eq!(swings.len(), 2, "{swings:?}");
+    assert_fired_at(
+        swings[1],
+        1_000,
+        "CanUseEquippedWeapon allows OFF_ATTACK during Disarm",
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn resending_the_attack_request_keeps_the_swing_clock() {
     let fight = Fight::start("swing-clock-resend");
     let swings = fight.melee_swings_over(25, |fight, _| fight.attack(fight.near[0]));
@@ -547,6 +657,10 @@ impl Fight {
     /// A warrior with a 3.6 s blade faces two wolves in reach and a third 15 yd ahead; nobody
     /// can die, and the virtual clock stands at `CLOCK_START_MICROS`.
     fn start(name: &str) -> Self {
+        Self::with_first_parry(name, false)
+    }
+
+    fn with_first_parry(name: &str, parry: bool) -> Self {
         let mut shard = Standalone::start(name);
         shard.publish_module();
         shard.assert_call("claim_operator", &[]);
@@ -644,6 +758,28 @@ impl Fight {
             MAIN_HAND_MS.to_string(),
             "the warrior swings the blade"
         );
+        // Keep random parry haste out of clock assertions. Only the selected wolf's
+        // first retaliation enters the parry band, and only in the parry case.
+        for wolf in &wolves {
+            let mut draws = [0_u32; 24];
+            if parry && *wolf == wolves[0] {
+                shard.assert_call(
+                    "debug_compute_swing",
+                    &[&wolf.to_string(), &warrior.to_string()],
+                );
+                let table =
+                    &shard.query_rows("SELECT * FROM game_debug_readout WHERE key = 'swing'")[0];
+                let width: u32 = number(table, "parry_bp");
+                assert!(width > 0);
+                draws[0] = number::<u32>(table, "hit_miss_bp")
+                    + number::<u32>(table, "dodge_bp")
+                    + width / 2;
+            }
+            shard.assert_call(
+                "debug_script_swing_draws",
+                &[&wolf.to_string(), &json!(draws).to_string()],
+            );
+        }
         shard.assert_call(
             "debug_start_virtual_clock",
             &[&CLOCK_START_MICROS.to_string()],
