@@ -24,3 +24,15 @@ description = "Silithyst drops and deliveries do not drive a zone competition wi
 path = "module/src/pvp.rs"
 symbol = "update_zone"
 evidence = "Source comparison at vmangos d9173eca and LyraCore 46b8d343. HandleDropFlag and HandleAreaTrigger manage dropped resources and team scores. The Module updates zone PvP flags without a Silithyst competition. src/game/OutdoorPvP/Register.cpp selects this script on patch 1.12 when enabled."
+
+[[known_gaps]]
+description = "Delivering Silithyst at the carrier’s own collector gives no personal turn-in rewards. With the event enabled, vmangos consumes Aura 29519, grants faction-specific quest credit and casts Traces of Silithyst, honor and reputation rewards."
+path = "module/src/areatrigger.rs"
+symbol = "apply_enter_areatrigger"
+evidence = "LyraCore 9b976670f areatrigger.rs:384-424 has no collector route. vmangos d9173eca src/game/OutdoorPvP/OutdoorPvPSI.cpp:160-250 and OutdoorPvPSI.h:26-46 map triggers 4162/4168 to credits 17090/18199 and spells 29534, 31420 and 31247."
+
+[[known_gaps]]
+description = "Mounting or entering stealth while carrying Silithyst in Silithus triggers no drop spell. With the event enabled, vmangos casts 29533 away from the carrier’s own collector and suppresses the drop within five yards."
+path = "module/src/spell/tables.rs"
+symbol = "delete_row"
+evidence = "LyraCore 9b976670f spell/tables.rs:771-800 dispatches flag removal to battleground/mod.rs:283-297 only. No 29519 or 29533 hook in module/src. vmangos d9173eca src/game/Objects/Unit.cpp:5802-5810 and Spells/SpellAuras.cpp:3635-3648 call OutdoorPvP/OutdoorPvPSI.cpp:263-272."

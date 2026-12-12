@@ -169,3 +169,21 @@ description = "The passenger receives the PLAYER_FLAGS update 1192 ms early on t
 path = "module/src/taxi.rs"
 symbol = "advance_taxi_flight"
 evidence = "taxi_single_hop__late_observer, flight, actor, passenger_zone_flags_delivery, 0x00A9 field_190. The vmangos d9173eca Golden Trace at harness 050b2854 has 11492 ms. The saved Tier 1 run at 5dccd16f8 with local changes has 10300 ms."
+
+[[known_gaps]]
+description = "A Character short of the fare keeps an open trade after a failed taxi booking. vmangos cancels the trade before checking the fare."
+path = "module/src/taxi.rs"
+symbol = "activate_route"
+evidence = "Source reading at d9173eca. Player.cpp Player::ActivateTaxiPathTo calls TradeCancel(true) before comparing money with totalCost. activate_route calls cancel_trade_for only after ActivationPlayerState::activate succeeds."
+
+[[known_gaps]]
+description = "Taxi takeoff does not dismiss an active pet. vmangos removes the pet before sending the successful booking reply."
+path = "module/src/taxi.rs"
+symbol = "activate_route"
+evidence = "Source reading at d9173eca. Player.cpp Player::ActivateTaxiPathTo calls RemovePet(PET_SAVE_REAGENTS) before SendDoFlight. activate_route breaks takeoff Auras and arm_taxi_flight mounts the rider without removing the pet."
+
+[[known_gaps]]
+description = "A Character feigning death can still query available flight nodes in LyraCore. vmangos refuses the interaction before teaching a node or showing the menu."
+path = "module/src/taxi.rs"
+symbol = "interacting_flight_master"
+evidence = "Source reading at d9173eca. TaxiHandler.cpp WorldSession::HandleTaxiQueryAvailableNodes first calls Player.cpp Player::GetNPCIfCanInteractWith. Player::CanInteractWithNPC excludes UNIT_STATE_CAN_NOT_REACT, which includes UNIT_STATE_FEIGN_DEATH in UnitDefines.h. interacting_flight_master checks is_action_blocked, which omits Feign Death."

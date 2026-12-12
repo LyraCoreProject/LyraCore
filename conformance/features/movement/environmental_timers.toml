@@ -36,3 +36,39 @@ description = "A Character who leaves deep water for dry land keeps a recovering
 path = "module/src/fatigue.rs"
 symbol = "update_fatigue_edge"
 evidence = "module/src/world.rs passes only in_deep_water. vmangos d9173eca src/game/Objects/Player.cpp:1008 Player::CheckMirrorTimerDeactivation tests ENVIRONMENT_FLAG_LIQUID separately from high sea."
+
+[[known_gaps]]
+description = "An Aura that increases underwater breathing time leaves the Character with the same 60 seconds of air. vmangos scales the breath timer duration."
+path = "module/src/breath.rs"
+symbol = "update_breath_edge"
+evidence = "Source reading at d9173eca. SpellAuras.cpp Aura::HandleModWaterBreathing passes the SPELL_AURA_MOD_WATER_BREATHING multiplier to Player.cpp Player::SetWaterBreathingIntervalMultiplier. update_breath_edge and advance_breath use FULL_AIR_MICROS."
+
+[[known_gaps]]
+description = "A Character who leaves water entirely and dives back in immediately can start short of air. vmangos stops the breath timer on dry land and starts a fresh one on re-entry."
+path = "module/src/breath.rs"
+symbol = "update_breath_edge"
+evidence = "Source reading at d9173eca. Player.cpp Player::CheckMirrorTimerDeactivation tests ENVIRONMENT_FLAG_LIQUID and Player::UpdateMirrorTimers starts an inactive timer at maximum duration. update_breath_edge retains partial air whenever submerged becomes false."
+
+[[known_gaps]]
+description = "Magma without a liquid spell never starts a lava damage timer in LyraCore. vmangos periodically deals fire damage subject to immunity, absorption and resistance."
+path = "module/src/world.rs"
+symbol = "apply_movement"
+evidence = "Source reading at d9173eca. Player.cpp Player::CheckMirrorTimerActivation, Player::OnMirrorTimerExpirationPulse and Player::EnvironmentalDamage handle ENVIRONMENTAL and DAMAGE_LAVA. apply_movement updates only breath and fatigue."
+
+[[known_gaps]]
+description = "Observers miss drowning and exhaustion damage logs. LyraCore sends them only to the victim."
+path = "module/src/native/environment.rs"
+symbol = "breath_event"
+evidence = "Source reading at d9173eca. Unit.cpp Unit::SendEnvironmentalDamageLog uses SendMessageToSet including self. breath_event sends both damage kinds through send_to_character."
+
+[[known_gaps]]
+description = "A lethal drowning or exhaustion tick reports only the remaining health in the combat log. vmangos reports the full hit even when it exceeds remaining health."
+path = "module/src/combat/damage.rs"
+symbol = "deal_environmental_damage"
+evidence = "Source reading at d9173eca. Player.cpp Player::EnvironmentalDamage calls SendEnvironmentalDamageLog before DealDamage. deal_environmental_damage returns Killed(before), which tick_breath and exhaust relay as the damage."
+
+[[known_gaps]]
+description = "A Character arriving underwater after a map transfer can remain still without starting a breath timer. vmangos checks the liquid at arrival."
+path = "module/src/world.rs"
+symbol = "apply_movement"
+evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleMoveWorldportAck calls Player::UpdateTerainEnvironmentFlags. WorldEntity::delete clears breath and only apply_movement calls update_breath_edge, on a change of client clock second."

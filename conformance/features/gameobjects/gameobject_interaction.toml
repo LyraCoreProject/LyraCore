@@ -141,3 +141,39 @@ description = "Using a capture point (type 29) does not start its configured eve
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "vmangos d9173eca GameObject.cpp GameObject::Use dispatches capturePoint event IDs for GAMEOBJECT_TYPE_CAPTURE_POINT. The Module has no corresponding arm."
+
+[[known_gaps]]
+description = "Using the Orb of Domination does not apply Mind Exhaustion and grant possession of Razorgore during the egg phase. vmangos rejects an exhausted user and skips a possessed, evading or out-of-combat boss."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/burning_steppes/blackwing_lair/instance_blackwing_lair.cpp:937-971 GOHello_go_orb_of_domination. LyraCore 9b976670f dispatches object types and a generic use hook at lines 1791-1870 without a bundled orb handler."
+
+[[known_gaps]]
+description = "Opening the Brazier of the Herald in Scholomance does not play the screech and summon Kirtonos. vmangos blocks another summon while the encounter is in progress or complete."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/eastern_kingdoms/western_plaguelands/scholomance/instance_scholomance.cpp:258-275 GOOpen_brazier_herald. LyraCore 9b976670f has no named open callback or Kirtonos state check in the object use path."
+
+[[known_gaps]]
+description = "Using the Field Repair Bot 74A plans does not cast 22864 for an engineer with base skill at least 300 who has yet to learn 22704."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:41-46 GOHello_go_field_repair_bot_74A. LyraCore 9b976670f has no bundled use handler checking base Engineering skill and known spells for these plans."
+
+[[known_gaps]]
+description = "Using the Resonite Cask as a goober does not summon Goggeroc (11920) with a five-minute out-of-combat despawn timer."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/scripts/world/go_scripts.cpp:52-64 GOHello_go_resonite_cask. LyraCore 9b976670f handles goober quest credit and database scripts at lines 1803-1808 and 1874-1909 without the named summon."
+
+[[known_gaps]]
+description = "A camera use skips the configured event, including when the camera has no cinematic. vmangos tries the named event handler and then the event script if unhandled."
+path = "module/src/gameobject.rs"
+symbol = "use_script"
+evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1613-1634 GameObject::Use. LyraCore 9b976670f only starts a cinematic for a camera with nonzero data1 at lines 1853-1855. The script selector at lines 1886-1909 has no camera branch."
+
+[[known_gaps]]
+description = "Using an eligible goober does not cast its configured spell after the object activates."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca src/game/Objects/GameObject.cpp:1591-1611 and 1987-2012 GameObject::Use. LyraCore 9b976670f credits the quest at lines 1803-1808 without scheduling a cast. importer/src/world_import.rs:124,1952-1963 keeps the lock, quest and event but drops the spell."

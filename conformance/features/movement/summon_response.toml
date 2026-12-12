@@ -27,3 +27,15 @@ description = "No scenario: it needs a pending summon, from a Ritual of Summonin
 path = "module/src/native/summon.rs"
 symbol = "receive"
 evidence = "vmangos d9173eca src/game/Handlers/MovementHandler.cpp HandleSummonResponseOpcode"
+
+[[known_gaps]]
+description = "A Character who takes a taxi with a pending Summon Offer cannot accept it in flight. vmangos stops the flight, clears the route and teleports the Character."
+path = "module/src/native/summon.rs"
+symbol = "receive"
+evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleSummonResponseOpcode calls Player.cpp Player::SummonIfPossible for a living Character outside combat. receive calls actor, which rejects a flyer before accept."
+
+[[known_gaps]]
+description = "If a second Summon Offer replaces the first, a response naming the first summoner is refused. vmangos accepts the current unexpired offer regardless of the guid in the response."
+path = "module/src/summoning_ritual.rs"
+symbol = "accept"
+evidence = "Source reading at d9173eca. MovementHandler.cpp WorldSession::HandleSummonResponseOpcode ignores the packet fields and calls Player.cpp Player::SummonIfPossible(true). accept filters by offer.summoner_guid."
