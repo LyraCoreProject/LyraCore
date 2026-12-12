@@ -163,7 +163,7 @@ fn show_logging_out(
     }
 
     let own = player_field_bytes(ctx, guid, logging_out);
-    let (opcode, body) = codec::build_logout_values(guid, pose, Some(own));
+    let (opcode, body) = codec::build_logout_values(guid, pose, Some(&own));
     super::send_raw(ctx, connection_id, opcode, body, false);
     if pose.is_some() {
         let (opcode, body) = codec::build_logout_values(guid, pose, None);
