@@ -142,6 +142,9 @@ pub struct CreatureAiState {
     pub react_state: u8,
     #[default(true)]
     pub melee_enabled: bool,
+    /// Command 27 retains the existing AI until respawn. Zero follows the live entry.
+    #[default(0u32)]
+    pub original_ai_entry: u32,
 }
 
 #[table(

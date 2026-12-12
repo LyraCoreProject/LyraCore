@@ -141,6 +141,7 @@ pub(crate) trait EventAiWorld {
     fn eventai_zone_players(&self, creature_guid: u64) -> Vec<(EventAiUnit, Option<u64>)>;
     fn eventai_engage_without_threat(&mut self, creature_guid: u64, target_guid: u64);
     fn eventai_set_sheath(&mut self, creature_guid: u64, state: u8) -> bool;
+    fn eventai_update_entry(&mut self, creature_guid: u64, entry: u32) -> bool;
     fn eventai_set_stand_state(&mut self, creature_guid: u64, stand_state: u8) -> bool;
     fn eventai_set_react_state(
         &mut self,
@@ -652,6 +653,9 @@ pub(super) fn execute_instruction<W: EventAiWorld>(
                 ActionResult::Refused
             }
         }
+        CreatureInstruction::UpdateCreatureTemplate(entry) => {
+            action_outcome(world.eventai_update_entry(context.creature_guid, *entry))
+        }
         CreatureInstruction::SetSpellList(choices) => {
             // Each command rolls independently, including two in the same action list.
             let list = choices[(world.eventai_roll() % 100) as usize];
@@ -1028,6 +1032,7 @@ fn instruction_uses_linked_choice(instruction: &CreatureInstruction) -> bool {
         | CreatureInstruction::SetStandState(_)
         | CreatureInstruction::SetReactState(_)
         | CreatureInstruction::RemoveGuardians(_)
+        | CreatureInstruction::UpdateCreatureTemplate(_)
         | CreatureInstruction::SetSpellList(_)
         | CreatureInstruction::SetAutoAttack(_)
         | CreatureInstruction::ZoneCombat
@@ -1513,6 +1518,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
                     active_object: false,
                     react_state: 2,
                     melee_enabled: true,
+                    original_ai_entry: 0,
                 });
             }
         }
@@ -1578,6 +1584,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
                 active_object: false,
                 react_state: 2,
                 melee_enabled: true,
+                original_ai_entry: 0,
             }),
         };
         CreatureState::from(row)
@@ -1757,6 +1764,7 @@ impl EventAiWorld for DatabaseWorld<'_> {
                     active_object: false,
                     react_state: 2,
                     melee_enabled: true,
+                    original_ai_entry: 0,
                 });
             }
         }
@@ -1934,6 +1942,31 @@ impl EventAiWorld for DatabaseWorld<'_> {
 
     fn eventai_engage_without_threat(&mut self, creature_guid: u64, target_guid: u64) {
         crate::threat::engage_without_threat(self.ctx, creature_guid, target_guid);
+    }
+
+    fn eventai_update_entry(&mut self, creature_guid: u64, entry: u32) -> bool {
+        let Some(actor) = crate::pass::unit(self.ctx, creature_guid) else {
+            return false;
+        };
+        if actor.entry == entry {
+            return true;
+        }
+        let Some(mut state) = self.state_row(creature_guid) else {
+            return false;
+        };
+        // Reloading template auras can dispatch another event. Keep that event on this AI.
+        if state.original_ai_entry == 0 {
+            if actor.dead || !self.eventai_summon_template_exists(entry) {
+                return false;
+            }
+            state.original_ai_entry = actor.entry;
+            self.ctx
+                .db
+                .game_creature_ai_state()
+                .creature_guid()
+                .update(state);
+        }
+        crate::creatures::presentation::update_entry(self.ctx, creature_guid, entry).is_ok()
     }
 
     fn eventai_set_stand_state(&mut self, creature_guid: u64, stand_state: u8) -> bool {

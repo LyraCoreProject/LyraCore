@@ -28,8 +28,8 @@ use super::{
     TargetRangeCondition, ThrowAiEventInstruction, TimeWindow, WalkingMode,
 };
 use crate::creatures::presentation::NpcFlagsProjection;
-use crate::game_creature_ai_definition;
 use crate::quest::{KillCredit, QuestCreditRecipientPolicy, QuestEvent};
+use crate::{game_creature_ai_definition, game_creature_template};
 #[cfg(feature = "debug_reducers")]
 use crate::{
     game_creature_ai_rule_state, game_creature_ai_state, game_melee_attack, game_world_entity,
@@ -115,6 +115,20 @@ fn validate_definition_dependencies(
             let rule_id = rule.source_rule_id;
             for instruction in &rule.instructions {
                 let start = match instruction {
+                    CreatureInstruction::UpdateCreatureTemplate(entry) => {
+                        if ctx
+                            .db
+                            .game_creature_template()
+                            .entry()
+                            .find(*entry)
+                            .is_none()
+                        {
+                            return Err(format!(
+                                "EventAI rule {rule_id} needs creature template {entry}"
+                            ));
+                        }
+                        continue;
+                    }
                     CreatureInstruction::SetSpellList(choices) => {
                         crate::creatures::spell_list::validate_choices(ctx, choices)?;
                         continue;
@@ -848,6 +862,9 @@ fn parse_instruction(encoded: &str) -> Result<CreatureInstruction, String> {
                 CreaturePresentationInstruction::SetFaction { faction_template },
             ))
         }
+        ["update-creature-template", entry] => Ok(CreatureInstruction::UpdateCreatureTemplate(
+            nonzero_u32(entry, "creature template")?,
+        )),
         ["display-template", template_entry] => {
             let template_entry = parse_u32(template_entry)?;
             if template_entry == 0 {
@@ -1661,6 +1678,11 @@ mod tests {
                 ..
             })
         ));
+        assert_eq!(
+            parse_instruction("update-creature-template:14604").unwrap(),
+            CreatureInstruction::UpdateCreatureTemplate(14604)
+        );
+        assert!(parse_instruction("update-creature-template:0").is_err());
         assert!(matches!(
             parse_instruction("set-stand-state:7").unwrap(),
             CreatureInstruction::SetStandState(SetStandStateInstruction { stand_state: 7 })

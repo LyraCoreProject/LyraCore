@@ -245,6 +245,7 @@ struct Scenario {
     >,
     eventai_summons: RefCell<HashMap<u32, ScenarioSummon>>,
     eventai_templates: RefCell<HashSet<u32>>,
+    original_ai_entries: RefCell<HashMap<u64, u32>>,
     eventai_exclude_caster_spells: RefCell<HashSet<u32>>,
     eventai_quests_taken: RefCell<HashSet<(u64, u32)>>,
     eventai_running_events: RefCell<HashSet<u32>>,
@@ -460,6 +461,7 @@ impl Scenario {
         self.creatures.borrow_mut().remove(&guid);
         self.eventai_rule_state.borrow_mut().remove(&guid);
         self.eventai_creature_state.borrow_mut().remove(&guid);
+        self.original_ai_entries.borrow_mut().remove(&guid);
         self.eventai_movement.borrow_mut().remove(&guid);
         self.eventai_summon_expiry.borrow_mut().remove(&guid);
     }
@@ -1905,17 +1907,23 @@ impl EventAiWorld for Scenario {
         let Some(creature) = self.creatures.borrow().get(&creature_guid).copied() else {
             return std::rc::Rc::new(EventAiDefinition::empty(creature_guid));
         };
+        let ai_entry = self
+            .original_ai_entries
+            .borrow()
+            .get(&creature_guid)
+            .copied()
+            .unwrap_or(creature.entry);
         let mut definitions: Vec<EventAiDefinition> = self
             .eventai_definitions
             .borrow()
             .iter()
             .filter(|definition| {
-                definition.subject == EventAiSubject::Entry(creature.entry)
+                definition.subject == EventAiSubject::Entry(ai_entry)
                     || definition.subject == EventAiSubject::Guid(creature_guid)
             })
             .cloned()
             .collect();
-        definitions.extend(self.legacy_eventai_definitions(creature.entry, creature_guid));
+        definitions.extend(self.legacy_eventai_definitions(ai_entry, creature_guid));
         std::rc::Rc::new(EventAiDefinition::compose(creature_guid, definitions))
     }
 
@@ -2444,6 +2452,25 @@ impl EventAiWorld for Scenario {
             .entry((creature_guid, target_guid))
             .or_insert(0);
     }
+    fn eventai_update_entry(&mut self, creature_guid: u64, entry: u32) -> bool {
+        let mut creatures = self.creatures.borrow_mut();
+        let Some(actor) = creatures.get_mut(&creature_guid) else {
+            return false;
+        };
+        if actor.entry == entry {
+            return true;
+        }
+        if !self.eventai_templates.borrow().contains(&entry) {
+            return false;
+        }
+        self.original_ai_entries
+            .borrow_mut()
+            .entry(creature_guid)
+            .or_insert(actor.entry);
+        actor.entry = entry;
+        true
+    }
+
     fn eventai_set_stand_state(&mut self, creature_guid: u64, stand_state: u8) -> bool {
         if self.eventai_unit(creature_guid).is_none() {
             return false;

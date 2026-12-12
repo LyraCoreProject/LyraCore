@@ -575,6 +575,7 @@ mod fixture {
                 active_object: false,
                 react_state: 0,
                 melee_enabled: true,
+                original_ai_entry: 0,
             });
         }
     }
