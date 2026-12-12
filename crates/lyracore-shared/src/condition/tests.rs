@@ -64,6 +64,13 @@ impl ConditionFacts for Facts {
         Some(self.quest)
     }
 
+    fn quest_available(&mut self, who: Subject, quest: u32) -> Result<bool, Unavailable> {
+        if self.quest == QuestState::Missing {
+            return Err(Unavailable::MissingQuest(quest));
+        }
+        Ok(who == Subject::Source && quest == 777)
+    }
+
     fn game_event_running(&mut self, _event: u32) -> Option<bool> {
         Some(self.event_running)
     }
@@ -106,6 +113,7 @@ fn stored_codes_keep_existing_realm_meanings() {
         (12, ConditionKind::ActiveGameEvent),
         (14, ConditionKind::RaceClass),
         (15, ConditionKind::Level),
+        (19, ConditionKind::QuestAvailable),
         (22, ConditionKind::QuestAbsent),
         (59, ConditionKind::AreaExplored),
         (24, ConditionKind::Unsupported(24)),
@@ -115,6 +123,25 @@ fn stored_codes_keep_existing_realm_meanings() {
         assert_eq!(ConditionKind::from_code(code), kind);
         assert_eq!(kind.code(), code);
     }
+}
+
+#[test]
+fn quest_available_reads_takeability_for_the_effective_character() {
+    let mut facts = Facts::default();
+    let mut available = row(ConditionKind::QuestAvailable, 777, 99);
+    assert_eq!(validate(1, |_| Some(available)), Ok(()));
+    assert!(!usable_without_character(1, |_| Some(available)));
+    assert_eq!(evaluate(1, &mut facts, |_| Some(available)), Ok(false));
+    available.flags = flag::SWAP_TARGETS | flag::REVERSE_RESULT;
+    assert_eq!(evaluate(1, &mut facts, |_| Some(available)), Ok(false));
+    facts.source = facts.target;
+    available.flags = flag::SWAP_TARGETS;
+    assert_eq!(evaluate(1, &mut facts, |_| Some(available)), Ok(true));
+    available.values[0] = 0;
+    assert_eq!(
+        validate(1, |_| Some(available)),
+        Err(Unavailable::Operands(19))
+    );
 }
 
 #[test]
@@ -279,6 +306,7 @@ fn a_missing_quest_subject_stays_unavailable_under_reverse_not_and_or() {
     for kind in [
         ConditionKind::QuestRewarded,
         ConditionKind::QuestTaken,
+        ConditionKind::QuestAvailable,
         ConditionKind::QuestAbsent,
     ] {
         for flags in [0, flag::REVERSE_RESULT] {

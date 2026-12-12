@@ -84,7 +84,7 @@ NAMES = {
 
 # crates/lyracore-shared/src/condition.rs (CODES), plus WOW_PATCH in importer/src/conditions.rs.
 HANDLED = {
-    NOT, OR, AND, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17, 22, 23, 24,
+    NOT, OR, AND, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 16, 17, 19, 22, 23, 24,
     27, 28, 29, 30, 33, 40, 41, 42, 43, 45, 46, 51, 52, 53, 54, 59,
 }
 
