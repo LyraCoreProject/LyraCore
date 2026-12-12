@@ -8,6 +8,7 @@ use crate::game_corpse_loot;
 use crate::game_corpse_loot_eligible;
 use crate::game_creature_spawn_map;
 use crate::game_gameobject_loot;
+use crate::game_item_instance;
 use crate::game_map;
 use crate::game_world_entity;
 use crate::native::game_native_player;
@@ -1629,6 +1630,36 @@ fn locked_shut(ctx: &ReducerContext, go_guid: u64, lock_id: u32) -> bool {
             .is_none()
 }
 
+// GameObject::PlayerCanUse checks every nonzero door key without consuming it.
+// A skill-only lock still needs the separate unlock path.
+fn has_door_keys(locks: impl Iterator<Item = GameLock>, has_key: impl Fn(u32) -> bool) -> bool {
+    let mut found_key = false;
+    for lock in locks {
+        if lock.kind == LOCK_KIND_ITEM && lock.property != 0 {
+            if !has_key(lock.property) {
+                return false;
+            }
+            found_key = true;
+        }
+    }
+    found_key
+}
+
+fn carries_door_keys(ctx: &ReducerContext, user: u64, lock_id: u32) -> bool {
+    has_door_keys(ctx.db.game_lock().by_lock().filter(&lock_id), |key| {
+        ctx.db
+            .game_item_instance()
+            .by_owner_guid()
+            .filter(&user)
+            .any(|item| {
+                item.entry == key
+                    && item.stack_count > 0
+                    && crate::items::is_carried_slot(item.slot)
+                    && !crate::trade::item_is_offered(ctx, user, item.guid)
+            })
+    })
+}
+
 pub(crate) fn usable_go(
     ctx: &ReducerContext,
     caster_guid: u64,
@@ -1794,6 +1825,10 @@ fn use_resolved_gameobject(
     mut go: GameObject,
     tmpl: GameObjectTemplate,
 ) -> Result<(), String> {
+    // HandleGameObjectUseOpcode ignores generic objects before scripts or hooks.
+    if tmpl.type_id == go_type::GENERIC {
+        return Err("generic gameobjects cannot be used".to_string());
+    }
     let (used_go_guid, used_go_entry, used_go_instance) =
         (go.guid, go.template_entry, go.instance_id);
     // A goober's quest must be incomplete, which the use itself can end.
@@ -1836,14 +1871,19 @@ fn use_resolved_gameobject(
             }
         }
         go_type::DOOR | go_type::BUTTON => {
-            if locked_shut(ctx, go.guid, tmpl.lock_id) {
+            if locked_shut(ctx, go.guid, tmpl.lock_id)
+                && (tmpl.type_id != go_type::DOOR
+                    || !carries_door_keys(ctx, caster_guid, tmpl.lock_id))
+            {
                 return Err("it is locked".to_string());
             }
             if crate::battleground::holds(ctx, &go) {
                 return Err("its battleground opens it".to_string());
             }
-            go.state = toggle_state(go.state);
-            go.update(ctx);
+            // UseDoorOrButton skips reactivation, but GameObject::Use still starts the script.
+            if activate_door_or_button(&mut go.state) {
+                go.update(ctx);
+            }
         }
         go_type::SUMMONING_RITUAL => crate::summoning_ritual::assist(ctx, caster_guid, go)?,
         go_type::FLAG_STAND | go_type::FLAG_DROP => {
@@ -2109,12 +2149,12 @@ pub(crate) fn clear_relay_trap_cooldowns_for_instance(ctx: &ReducerContext, inst
     }
 }
 
-pub(crate) fn toggle_state(state: u8) -> u8 {
-    if state == 0 {
-        1
-    } else {
-        0
+fn activate_door_or_button(state: &mut u8) -> bool {
+    if *state != 0 {
+        return false;
     }
+    *state = 1;
+    true
 }
 
 #[cfg(feature = "debug_reducers")]
@@ -2250,16 +2290,43 @@ mod tests {
         assert_eq!(go_type::DOOR, 0);
         assert_eq!(go_type::BUTTON, 1);
         assert_eq!(go_type::CHEST, 3);
+        assert_eq!(go_type::GENERIC, 5);
         assert_eq!(go_type::TRAP, 6);
         assert_eq!(go_type::GOOBER, 10);
     }
 
     #[test]
-    fn toggle_state_flips_zero_and_one_and_is_total() {
-        assert_eq!(toggle_state(0), 1, "closed -> open");
-        assert_eq!(toggle_state(1), 0, "open -> closed");
-        assert_eq!(toggle_state(2), 0);
-        assert_eq!(toggle_state(255), 0);
+    fn using_an_active_door_or_button_again_leaves_it_open() {
+        let mut state = 0;
+        assert!(activate_door_or_button(&mut state));
+        assert_eq!(state, 1);
+        assert!(!activate_door_or_button(&mut state));
+        assert_eq!(state, 1);
+    }
+
+    #[test]
+    fn direct_door_use_requires_every_nonzero_key_even_with_a_skill_alternative() {
+        let lock = |kind, property| GameLock {
+            id: 0,
+            lock_id: 1,
+            index: 0,
+            kind,
+            property,
+            required_skill: 0,
+        };
+        let entries = || {
+            [
+                lock(LOCK_KIND_SKILL, 633),
+                lock(LOCK_KIND_ITEM, 0),
+                lock(LOCK_KIND_ITEM, 42),
+                lock(LOCK_KIND_ITEM, 43),
+            ]
+            .into_iter()
+        };
+        assert!(!has_door_keys(entries(), |_| false));
+        assert!(!has_door_keys(entries(), |key| key == 42));
+        assert!(has_door_keys(entries(), |key| matches!(key, 42 | 43)));
+        assert!(!has_door_keys(entries().take(2), |_| true));
     }
 
     #[test]
