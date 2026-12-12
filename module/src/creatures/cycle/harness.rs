@@ -3149,8 +3149,15 @@ impl EngageSink for Scenario {
     fn sensor_radius(&self, _creature: u64) -> f32 {
         0.5
     }
-    fn alert(&mut self, creature: u64, target: Point) {
+    fn alert(&mut self, creature: u64, invoker: u64, target: Point) {
         self.alerts.push((creature, target));
+        let request = EventAiRequest::Edge(EventContext {
+            invoker_guid: Some(invoker),
+            beneficiary_guid: Some(invoker),
+            invoker_is_player: Some(true),
+            ..EventContext::empty(EventKind::OnStealthAlert, creature, self.eventai_now_ms())
+        });
+        eventai::evaluate(self, request);
     }
     fn engage(&mut self, creature: u64, victim: u64, pull: Pull) {
         self.pulls.borrow_mut().push((creature, victim, pull));

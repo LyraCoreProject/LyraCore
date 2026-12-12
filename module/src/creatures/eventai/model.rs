@@ -215,6 +215,7 @@ pub enum EventCondition {
     OnHitByAura(u32),
     // Append to preserve stored sight rules and their hostile/non-hostile boolean.
     OutOfCombatSightAny(u32),
+    OnStealthAlert,
 }
 
 impl EventCondition {
@@ -236,6 +237,7 @@ impl EventCondition {
             Self::TargetCasting => EventKind::TargetCasting,
             Self::TargetRooted => EventKind::TargetRooted,
             Self::OnHitByAura(_) => EventKind::OnSpellHit,
+            Self::OnStealthAlert => EventKind::OnStealthAlert,
             Self::FriendlyHealthDeficit(_) => EventKind::FriendlyHpDeficit,
             Self::FriendlyCrowdControlled(_) => EventKind::FriendlyCrowdControlled,
             Self::FriendlyMissingAura(_) => EventKind::FriendlyMissingAura,
@@ -943,6 +945,7 @@ pub(crate) enum EventKind {
     OnSpellHitTarget,
     TargetNotReachable,
     TargetRooted,
+    OnStealthAlert,
 }
 
 impl EventKind {

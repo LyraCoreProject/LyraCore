@@ -1906,6 +1906,59 @@ fn out_of_combat_sight_filters_conditions_before_choosing_the_nearest_invoker() 
 }
 
 #[test]
+fn stealth_alert_addresses_the_moving_player_and_rearms_without_aggro() {
+    let mut rule = condition_rule(705301, EventCondition::OnStealthAlert);
+    rule.execution = ExecutionPolicy::ScriptEvent(ScriptEventPolicy {
+        not_casting: false,
+        check_result: false,
+        predicate: EventPredicate::Always,
+    });
+    rule.selection = InstructionSelection::CommandLists(CommandLists {
+        ends: vec![1],
+        abort_on_failure: vec![],
+        random: false,
+    });
+    rule.recurrence = RecurrencePolicy::Repeat(TimeWindow {
+        min_ms: 10_000,
+        max_ms: 10_000,
+    });
+    rule.instructions
+        .push(CreatureInstruction::Speak(SpeakInstruction {
+            mode: SpeechMode::Say,
+            broadcast_ids: vec![3092],
+            legacy_text: String::new(),
+            target: InstructionTarget::ProvidedTarget,
+        }));
+    let subject = EventAiSubject::Entry(7053);
+    let mut scenario = wolf_and_player(p(4.0, 0.0, 10.0))
+        .entry(WOLF, 7053)
+        .stealthed(HUNTER)
+        .eventai_broadcast(
+            3092,
+            "You cannot hide from me, rogue. I can smell your fear.",
+            0,
+        )
+        .eventai_native_definition(EventAiDefinition {
+            subject,
+            revision: normalized_revision(subject, std::slice::from_ref(&rule)),
+            rules: vec![rule],
+        });
+
+    fire(&mut scenario);
+    assert!(scenario.eventai_speech_targets().is_empty());
+    let mut scenario = scenario.tweak_player(HUNTER, |player| player.moving = true);
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_speech_targets(), [(WOLF, HUNTER)]);
+    scenario.advance_clock(9_999_000);
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_speech_targets(), [(WOLF, HUNTER)]);
+    scenario.advance_clock(1_000);
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_speech_targets(), [(WOLF, HUNTER); 2]);
+    assert!(scenario.pulls().is_empty());
+}
+
+#[test]
 fn any_reaction_sight_tests_the_visible_invoker_before_selecting_the_warning_target() {
     for faction in [BEASTS, ALLIANCE] {
         let mut rule = condition_rule(143_202, EventCondition::OutOfCombatSightAny(50));
