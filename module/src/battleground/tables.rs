@@ -163,6 +163,9 @@ pub struct Battleground {
     /// Reset fixes objective rewards for the match. End rewards check the holiday again.
     #[default(false)]
     pub holiday_at_creation: bool,
+    /// Remaining time at the last update, for warnings across delayed ticks.
+    #[default(0)]
+    pub short_handed_left_ms: u32,
 }
 
 /// A Character that an invitation admitted to a battleground, with its scoreboard row.

@@ -397,6 +397,56 @@ fn place(shard: &Standalone, guid: u64) -> [f32; 3] {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn each_side_can_leave_only_through_its_own_exit_during_preparation() {
+    let (shard, _) = entered("arathi-preparation-exits", true);
+    let roster = || shard.query_rows("SELECT character_guid FROM game_battleground_player");
+    for (guid, wrong, own) in [(ALLIANCE, "3949", "3948"), (HORDE, "3948", "3949")] {
+        let guid = guid.to_string();
+        shard.assert_call("debug_enter_areatrigger", &[&guid, wrong]);
+        assert!(roster().iter().any(|row| row["character_guid"] == guid));
+        shard.assert_call("debug_enter_areatrigger", &[&guid, own]);
+        assert!(roster().iter().all(|row| row["character_guid"] != guid));
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_gates_return_only_distant_players_to_the_preparation_graveyard() {
+    let (shard, instance_id) = entered("arathi-gate-return", true);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET z = 50.0 WHERE guid = {ALLIANCE}"
+    ));
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET x = 1100.0 WHERE guid = {HORDE}"
+    ));
+    shard.assert_call(
+        "debug_skip_battleground_preparation",
+        &[&instance_id.to_string()],
+    );
+    assert_eq!(place(&shard, ALLIANCE), ALLIANCE_START);
+    assert_eq!(
+        place(&shard, HORDE),
+        [1100.0, HORDE_START[1], HORDE_START[2]]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_match_end_interrupts_a_banner_opening() {
+    let (shard, instance_id) = started("arathi-opening-end");
+    begin_opening(&shard, ALLIANCE, instance_id, NEUTRAL_BANNER);
+    assert_eq!(opening_casts(&shard, ALLIANCE), 1);
+    shard.assert_call("debug_end_battleground", &[&instance_id.to_string(), "0"]);
+    assert_eq!(opening_casts(&shard, ALLIANCE), 0);
+    assert!(shard
+        .query_rows("SELECT caster_guid FROM game_battleground_opening")
+        .is_empty());
+    advance(&shard, OPENING_MS / 1000);
+    assert_eq!(node(&shard, instance_id, STABLES)["state"], "0");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_claimed_node_turns_after_a_minute_and_then_gathers_resources() {
     let (shard, instance_id) = started("arathi-claim");
     assert!(shown(&shard, instance_id, NEUTRAL_BANNER));
@@ -493,13 +543,15 @@ fn the_deciding_resource_tick_precedes_a_short_handed_finish() {
     // Neither side can win by attendance. The countdown starts on the first update.
     shard.assert_sql("UPDATE game_battleground_template SET min_players_per_team = 2");
     advance(&shard, 300);
-    let timers =
-        shard.query_rows("SELECT started_micros, short_handed_micros FROM game_battleground");
+    let timers = shard.query_rows(
+        "SELECT started_micros, short_handed_micros, short_handed_left_ms FROM game_battleground",
+    );
     let started: i64 = number(&timers[0], "started_micros");
     assert_eq!(
         number::<i64>(&timers[0], "short_handed_micros"),
         started + 1_000_000
     );
+    assert_eq!(number::<u32>(&timers[0], "short_handed_left_ms"), 1_000);
     for node in 0..5 {
         set_node(&shard, instance_id, node, 3);
     }
