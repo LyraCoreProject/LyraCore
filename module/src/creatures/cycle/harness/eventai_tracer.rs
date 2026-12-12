@@ -224,7 +224,10 @@ fn phase_denial_pauses_an_authored_timer() {
         .eventai_native_definition(definition);
 
     fire(&mut scenario);
-    scenario.advance_clock(2_000_000);
+    for _ in 0..4 {
+        scenario.advance_clock(500_000);
+        fire(&mut scenario);
+    }
     EventAiWorld::set_eventai_phase(&mut scenario, CREATURE, 1);
     fire(&mut scenario);
     scenario.advance_clock(999_000);
@@ -238,6 +241,122 @@ fn phase_denial_pauses_an_authored_timer() {
         scenario.eventai_speech(),
         vec![(CREATURE, 0, "resumed".to_string())]
     );
+}
+
+fn repeating_script(event: EventCondition, phases: u32) -> EventAiDefinition {
+    let mut rule = native_rule(
+        12,
+        event,
+        RecurrencePolicy::Repeat(TimeWindow {
+            min_ms: 1_000,
+            max_ms: 1_000,
+        }),
+        phases,
+        vec![say(12)],
+    );
+    rule.selection = InstructionSelection::CommandLists(CommandLists {
+        ends: vec![1],
+        abort_on_failure: vec![],
+        random: false,
+    });
+    rule.execution = ExecutionPolicy::ScriptEvent(ScriptEventPolicy {
+        not_casting: false,
+        check_result: false,
+        predicate: EventPredicate::Always,
+    });
+    native_definition(EventAiSubject::Entry(ENTRY), vec![rule])
+}
+
+#[test]
+fn an_excluded_phase_allows_the_last_update_to_expire_a_repeat_timer() {
+    let timer = EventCondition::TimedOutOfCombat(TimeWindow {
+        min_ms: 0,
+        max_ms: 0,
+    });
+    let mut scenario = world(0)
+        .awake([CREATURE])
+        .eventai_broadcast(12, "tick", 0)
+        .eventai_native_definition(repeating_script(timer, 1));
+
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_speech().len(), 1);
+    scenario.advance_clock(750_000);
+    fire(&mut scenario);
+
+    EventAiWorld::set_eventai_phase(&mut scenario, CREATURE, 1);
+    scenario.advance_clock(249_000);
+    fire(&mut scenario);
+    assert_eq!(
+        scenario
+            .eventai_state(CREATURE, 12)
+            .unwrap()
+            .next_eligible_ms,
+        1_249
+    );
+    scenario.advance_clock(250_000);
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_speech().len(), 1);
+
+    EventAiWorld::set_eventai_phase(&mut scenario, CREATURE, 0);
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_speech().len(), 2);
+}
+
+#[test]
+fn a_spell_hit_cooldown_pauses_on_cycles_without_a_hit() {
+    let hit = EventCondition::OnSpellHit(SpellEventCondition {
+        spell_id: 0,
+        school_mask: 0,
+    });
+    let mut scenario = world(0)
+        .awake([CREATURE])
+        .eventai_broadcast(12, "hit", 0)
+        .eventai_native_definition(repeating_script(hit, 1));
+    let dispatch = |scenario: &mut Scenario| {
+        let context =
+            EventContext::empty(EventKind::OnSpellHit, CREATURE, scenario.eventai_now_ms());
+        evaluate(scenario, EventAiRequest::Edge(context));
+    };
+    dispatch(&mut scenario);
+    EventAiWorld::set_eventai_phase(&mut scenario, CREATURE, 1);
+    for _ in 0..2 {
+        scenario.advance_clock(500_000);
+        fire(&mut scenario);
+    }
+    EventAiWorld::set_eventai_phase(&mut scenario, CREATURE, 0);
+    dispatch(&mut scenario);
+    assert_eq!(scenario.eventai_speech().len(), 1);
+    scenario.advance_clock(1_000_000);
+    fire(&mut scenario);
+    dispatch(&mut scenario);
+    assert_eq!(scenario.eventai_speech().len(), 2);
+}
+
+#[test]
+fn a_friendly_script_checks_immediately_then_waits_for_its_repeat_delay() {
+    let friend = CREATURE + 20;
+    let event = EventCondition::FriendlyHealthDeficit(FriendlyHealthDeficitCondition {
+        missing_health: 10,
+        radius_yd: 8,
+        percent: false,
+    });
+    let mut scenario = world(0)
+        .attacking(CREATURE, TARGET)
+        .creature(friend, point(3.0))
+        .entry(friend, ENTRY + 1)
+        .hurt(friend, 50)
+        .attacking(friend, TARGET)
+        .eventai_broadcast(12, "heal", 0)
+        .eventai_native_definition(repeating_script(event, u32::MAX));
+
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_speech().len(), 1);
+    scenario.advance_clock(999_000);
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_speech().len(), 1);
+    scenario.advance_clock(1_000);
+    fire(&mut scenario);
+    assert_eq!(scenario.eventai_speech().len(), 2);
 }
 
 #[test]
