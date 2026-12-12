@@ -109,6 +109,11 @@ tests = [
     { path = "module/src/creatures/eventai/relay.rs", function = "the_nearest_candidate_comes_first_and_the_lower_guid_wins_a_tie", rung = "unit" },
     { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "script_condition_reads_the_invoker_and_holds_without_one_when_it_needs_none", rung = "unit" },
     { path = "importer/src/eventai_vmangos.rs", function = "condition_reader_uses_vmangos_numbers_and_passes_other_translated_conditions_whole", rung = "unit" },
+    { path = "importer/src/eventai_vmangos.rs", function = "group_death_repeats_per_notification_and_matches_leader_status", rung = "unit" },
+    { path = "importer/src/world_import_creatures.rs", function = "formation_options_apply_to_retained_members_on_the_leaders_map", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "group_death_requires_an_explicit_leader_filter", rung = "unit" },
+    { path = "module/src/creatures/cycle/harness/eventai_profile.rs", function = "nandos_counts_each_nonleader_death_and_filters_named_leaders", rung = "unit" },
+    { path = "module/src/creatures/eventai/edges.rs", function = "group_death_informs_the_leader_and_surviving_peers_independently", rung = "unit" },
 ]
 
 [vmangos]
@@ -154,18 +159,6 @@ description = "EventAI trigger 30 (EVENT_T_LEAVE_COMBAT) has no importer transla
 path = "importer/src/eventai_vmangos.rs"
 symbol = "Event::compile"
 evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
-
-[[known_gaps]]
-description = "EventAI trigger 32 (EVENT_T_GROUP_MEMBER_DIED) has no importer translation."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "Event::compile"
-evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
-
-[[known_gaps]]
-description = "EventAI trigger 35 (EVENT_T_STEALTH_ALERT) has no importer translation."
-path = "importer/src/eventai_vmangos.rs"
-symbol = "Event::compile"
-evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
 
 [[known_gaps]]
 description = "eventai.flee-fixed-duration: source fixed flee duration is absent"

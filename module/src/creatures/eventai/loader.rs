@@ -12,19 +12,19 @@ use super::{
     EmoteInstruction, EvadeInstruction, EventAiRule, EventCondition, EventPredicate,
     ExecutionPolicy, FacingCondition, FacingInstruction, ForceDespawnInstruction,
     FriendlyAuraSelection, FriendlyCrowdControlCondition, FriendlyHealthDeficitCondition,
-    FriendlyMissingAuraCondition, IdleMovementIntent, ImmobilizationInstruction,
-    IncrementPhaseInstruction, InstructionSelection, InstructionTarget, KillCondition,
-    MissingTextTemplateNoEffect, MovementOperation, MovementSwitch, NotifyEncounterInstruction,
-    OutOfCombatSightCondition, PatrolIntent, PatrolPause, PercentageCondition, PhaseSet,
-    PostureAdmission, QuestTakenPredicate, RandomEmoteInstruction, RandomMovementIntent,
-    RandomPhaseInstruction, RandomPhaseRangeInstruction, RangedMode, RangedModeInstruction,
-    RangedPostureInstruction, ReceiveAiEventCondition, ReceiveEmoteCondition, RecurrencePolicy,
-    RemoveAuraInstruction, RemoveGuardiansInstruction, RuledSpawnAtActorInstruction,
-    RuledSummonInstruction, ScaleAllThreatInstruction, ScaleSelectedThreatInstruction,
-    SetLethalDamageFloorInstruction, SetPhaseInstruction, SetReactStateInstruction,
-    SetStandStateInstruction, SpawnAtActorInstruction, SpawnCondition, SpawnMapCondition,
-    SpawnZoneOrAreaCondition, SpeakInstruction, SpeechMode, SpellCasterRole, SpellEventCondition,
-    SpellStartMode, SpellTargetRole, StartRelayInstruction, SummonInstruction,
+    FriendlyMissingAuraCondition, GroupDeathCondition, IdleMovementIntent,
+    ImmobilizationInstruction, IncrementPhaseInstruction, InstructionSelection, InstructionTarget,
+    KillCondition, MissingTextTemplateNoEffect, MovementOperation, MovementSwitch,
+    NotifyEncounterInstruction, OutOfCombatSightCondition, PatrolIntent, PatrolPause,
+    PercentageCondition, PhaseSet, PostureAdmission, QuestTakenPredicate, RandomEmoteInstruction,
+    RandomMovementIntent, RandomPhaseInstruction, RandomPhaseRangeInstruction, RangedMode,
+    RangedModeInstruction, RangedPostureInstruction, ReceiveAiEventCondition,
+    ReceiveEmoteCondition, RecurrencePolicy, RemoveAuraInstruction, RemoveGuardiansInstruction,
+    RuledSpawnAtActorInstruction, RuledSummonInstruction, ScaleAllThreatInstruction,
+    ScaleSelectedThreatInstruction, SetLethalDamageFloorInstruction, SetPhaseInstruction,
+    SetReactStateInstruction, SetStandStateInstruction, SpawnAtActorInstruction, SpawnCondition,
+    SpawnMapCondition, SpawnZoneOrAreaCondition, SpeakInstruction, SpeechMode, SpellCasterRole,
+    SpellEventCondition, SpellStartMode, SpellTargetRole, StartRelayInstruction, SummonInstruction,
     TargetRangeCondition, ThrowAiEventInstruction, TimeWindow, WalkingMode,
 };
 use crate::creatures::presentation::NpcFlagsProjection;
@@ -547,6 +547,12 @@ fn parse_event(encoded: &str) -> Result<EventCondition, String> {
                 },
             }),
         ),
+        ["group-member-died", entry, leader] => {
+            Ok(EventCondition::OnGroupMemberDied(GroupDeathCondition {
+                creature_entry: parse_u32(entry)?,
+                is_leader: parse_bool(leader)?,
+            }))
+        }
         ["summoned", entry] => Ok(EventCondition::OnSummoned(CreatureEntryCondition {
             creature_entry: parse_u32(entry)?,
         })),
@@ -1693,6 +1699,19 @@ mod tests {
         assert_eq!(rule.event, EventCondition::OnStealthAlert);
         assert!(rule.event.kind().supports_repeat_cooldown());
         assert!(!rule.event.kind().runs_in_cycle());
+    }
+
+    #[test]
+    fn group_death_requires_an_explicit_leader_filter() {
+        assert_eq!(
+            parse_event("group-member-died:3927:1"),
+            Ok(EventCondition::OnGroupMemberDied(GroupDeathCondition {
+                creature_entry: 3927,
+                is_leader: true,
+            }))
+        );
+        assert!(parse_event("group-member-died:0:2").is_err());
+        assert!(parse_event("group-member-died:0").is_err());
     }
 
     #[test]

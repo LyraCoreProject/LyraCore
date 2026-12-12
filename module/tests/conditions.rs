@@ -700,7 +700,7 @@ fn creature_group_conditions_use_the_original_leader_and_only_living_peers_in_th
             &[
                 ("source_guid", &source),
                 ("leader_guid", &leader_source),
-                ("follows", &false),
+                ("options", &0u32),
             ],
         );
     }

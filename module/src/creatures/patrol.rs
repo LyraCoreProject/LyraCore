@@ -34,9 +34,9 @@ pub struct CreatureFormation {
     pub leader_guid: u64,
     pub distance: f32,
     pub angle: f32,
-    /// Older imports contained only moving followers.
-    #[default(true)]
-    pub follows: bool,
+    /// Older imports retained only groups with formation movement.
+    #[default(1)]
+    pub options: u32,
 }
 
 crate::outside_table_catalog!(game_creature_formation);
@@ -53,13 +53,17 @@ pub(crate) fn formation(
         .game_creature_formation()
         .source_guid()
         .find(super::source_of(&spawn))
-        .filter(|slot| slot.follows)?;
+        .filter(|slot| slot.source_guid != slot.leader_guid && slot.options & 1 != 0)?;
     let leader = living_peer(ctx, member, slot.leader_guid);
     Some((slot, leader))
 }
 
 /// A living copy of this authored spawn in the member's world, excluding the member itself.
-fn living_peer(ctx: &ReducerContext, member: &crate::WorldEntity, source: u64) -> Option<u64> {
+pub(crate) fn living_peer(
+    ctx: &ReducerContext,
+    member: &crate::WorldEntity,
+    source: u64,
+) -> Option<u64> {
     let spawns = ctx.db.game_creature_spawn();
     spawns
         .guid()

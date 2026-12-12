@@ -1361,6 +1361,7 @@ impl Event {
             27 => format!("missing-aura:{a}:{b}"),
             28 => format!("target-missing-aura:{a}:{b}"),
             31 => format!("script-event:{a}:{b}"),
+            32 => format!("group-member-died:{a}:{}", u8::from(b != 0)),
             33 => "target-rooted".into(),
             34 if a < lyracore_shared::eventai::TOTAL_AURAS => format!("hit-by-aura:{a}"),
             35 => "stealth-alert".into(),
@@ -1378,7 +1379,7 @@ impl Event {
             };
             match window {
                 Some((min, max)) if min <= max => format!("repeat:{min}:{max}"),
-                None if matches!(self.kind, 11 | 22 | 31) => "repeat-event".into(),
+                None if matches!(self.kind, 11 | 22 | 31 | 32) => "repeat-event".into(),
                 _ => return Err(unsupported()),
             }
         };
@@ -1544,6 +1545,27 @@ mod tests {
             params: [0; 4],
             actions,
         }
+    }
+
+    #[test]
+    fn group_death_repeats_per_notification_and_matches_leader_status() {
+        let mut death = event([392707, 0, 0]);
+        death.kind = 32;
+        death.flags = 1;
+        let mut source = source();
+        source.scripts.insert(392707, vec![step(44, [1, 1, 0, 0])]);
+        source.events.push(death.clone());
+        let entries = HashSet::from([100]);
+        let (plan, _) = source.assemble(&entries, &entries);
+        assert!(plan.definition_rows[0].contains(
+            "group-member-died:0:0,100,4294967295,repeat-event,lists:0:1:,script:0:0:always,phase-inc-checked:1"
+        ));
+        death.flags = 0;
+        death.params = [3927, 2, 0, 0];
+        assert_eq!(
+            death.compile().unwrap(),
+            ("group-member-died:3927:1".into(), "once".into())
+        );
     }
 
     #[test]
