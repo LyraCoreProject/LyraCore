@@ -460,6 +460,112 @@ fn release_response(target: u64) -> (u16, Vec<u8>) {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_portal_releases_loot_on_refusal_and_cancels_combat_only_on_transfer() {
+    const TRIGGER: u32 = 2230;
+    const RAGEFIRE: u32 = 389;
+    const CMSG_AREATRIGGER: u32 = 0xb4;
+    const SMSG_CANCEL_COMBAT: u16 = 0x14e;
+    const SMSG_TRANSFER_PENDING: u16 = 0x3f;
+    const SMSG_NEW_WORLD: u16 = 0x3e;
+    const SMSG_TRANSFER_ABORTED: u16 = 0x40;
+
+    let mut stage = stage("portal-loot-transfer");
+    let shard = &stage.shard;
+    let second = provision_second(shard);
+    super::group_loot::group_with(&stage, &[second]);
+    shard.insert_row(
+        "game_map",
+        &[
+            ("id", &RAGEFIRE),
+            ("internal_name", &"Ragefire"),
+            ("name", &"Ragefire Chasm"),
+            ("map_type", &1),
+            ("player_limit", &1),
+        ],
+    );
+    let at = &shard.query_rows(&format!(
+        "SELECT map_id, x, y, z FROM game_world_entity WHERE guid = {}",
+        stage.character
+    ))[0];
+    shard.insert_row(
+        "game_area_trigger",
+        &[
+            ("id", &TRIGGER),
+            ("map_id", &at["map_id"].parse::<u32>().unwrap()),
+            ("x", &at["x"].parse::<f32>().unwrap()),
+            ("y", &at["y"].parse::<f32>().unwrap()),
+            ("z", &at["z"].parse::<f32>().unwrap()),
+            ("radius", &5.0),
+        ],
+    );
+    shard.insert_row(
+        "game_areatrigger_teleport",
+        &[
+            ("trigger_id", &TRIGGER),
+            ("target_map", &RAGEFIRE),
+            ("x", &10.0),
+            ("y", &20.0),
+            ("z", &30.0),
+            ("o", &0.0),
+            ("name", &"Fixture entrance"),
+        ],
+    );
+    shard.assert_call(
+        "debug_enter_areatrigger",
+        &[&second.to_string(), &TRIGGER.to_string()],
+    );
+
+    let enter = |stage: &mut Stage| {
+        stage.open_corpse();
+        let packets = request(
+            &mut stage.connection,
+            CMSG_AREATRIGGER,
+            TRIGGER.to_le_bytes().into(),
+        );
+        assert_eq!(stage.open_loot(), "0");
+        packets
+            .into_iter()
+            .filter(|(opcode, _)| {
+                [
+                    SMSG_LOOT_RELEASE_RESPONSE,
+                    SMSG_CANCEL_COMBAT,
+                    SMSG_TRANSFER_PENDING,
+                    SMSG_NEW_WORLD,
+                    SMSG_TRANSFER_ABORTED,
+                ]
+                .contains(opcode)
+            })
+            .collect::<Vec<_>>()
+    };
+    const TRANSFER_ABORT_MAX_PLAYERS: u8 = 1;
+    assert_eq!(
+        enter(&mut stage),
+        [
+            release_response(stage.corpse),
+            (SMSG_TRANSFER_ABORTED, vec![TRANSFER_ABORT_MAX_PLAYERS]),
+        ]
+    );
+
+    stage
+        .shard
+        .assert_sql("UPDATE game_map SET player_limit = 2 WHERE id = 389");
+    let mut destination = RAGEFIRE.to_le_bytes().to_vec();
+    for coordinate in [10.0f32, 20.0, 30.0, 0.0] {
+        destination.extend(coordinate.to_le_bytes());
+    }
+    assert_eq!(
+        enter(&mut stage),
+        [
+            release_response(stage.corpse),
+            (SMSG_CANCEL_COMBAT, vec![]),
+            (SMSG_TRANSFER_PENDING, RAGEFIRE.to_le_bytes().to_vec()),
+            (SMSG_NEW_WORLD, destination),
+        ]
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_take_into_a_full_backpack_answers_inventory_full_and_keeps_the_window() {
     let mut stage = stage("loot-take-full-bag");
     stage.open_corpse();

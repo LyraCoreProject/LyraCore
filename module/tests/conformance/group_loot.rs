@@ -32,7 +32,7 @@ const JERKY_ROW: u64 = 900_001;
 const FREE_ROW: u64 = 900_005;
 const ROLL: u64 = 917_100;
 
-fn group_with(stage: &Stage, members: &[u64]) -> String {
+pub(super) fn group_with(stage: &Stage, members: &[u64]) -> String {
     stage.shard.assert_call(
         "debug_stage_meeting_stone_group",
         &[

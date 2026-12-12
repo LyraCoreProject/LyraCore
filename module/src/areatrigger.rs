@@ -451,6 +451,8 @@ pub(crate) fn apply_enter_areatrigger(ctx: &ReducerContext, player_guid: u64, tr
         match crate::instance::resolve_or_create_instance(ctx, player_guid, target_map) {
             Ok(id) => id,
             Err(crate::instance::EntryRefusal::Full) => {
+                // TeleportTo releases loot before DungeonMap::CanEnter checks capacity.
+                crate::native::loot::close_window(ctx, player_guid);
                 crate::native::instance::instance_full(ctx, player_guid);
                 return;
             }
