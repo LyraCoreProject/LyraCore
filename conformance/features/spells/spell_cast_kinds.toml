@@ -72,6 +72,11 @@ symbol = "Spell::cast"
 status = "unverified"
 
 [[tests]]
+path = "module/tests/scripted_spell_effect.rs"
+function = "wyvern_sting_removal_casts_the_matching_damage_aura_from_the_player"
+rung = "durable_module"
+
+[[tests]]
 path = "module/src/spell/cast/resolve.rs"
 function = "a_periodic_trigger_with_no_visual_channel_or_speed_sends_no_launch"
 rung = "unit"
@@ -1853,12 +1858,6 @@ description = "Druid Enrage (5229) omits the triggered armor reduction spell (25
 path = "module/src/spell/cast/targeting.rs"
 symbol = "apply_delegating_effect"
 evidence = "vmangos d9173eca spell_druid_enrage src/scripts/spells/spell_druid.cpp:80. The script passes -16 in Dire Bear Form (9634) or -27 otherwise as bp0. SpellCaster::CastCustomSpell (src/game/Objects/SpellCaster.cpp:2326) overrides effect index 0, but the latest spell_template row through build 5875 (build 5464) puts the armor aura at index 1. The Module does not cast 25503."
-
-[[known_gaps]]
-description = "Removing a player’s Wyvern Sting sleep (19386, 24132, 24133) does not trigger the corresponding damage spell (24131, 24134, 24135) from that Hunter."
-path = "module/src/spell/tables.rs"
-symbol = "shed_auras"
-evidence = "vmangos d9173eca spell_hunter_wyvern_sting src/scripts/spells/spell_hunter.cpp:20. The aura removal path has no rank-dependent follow-up cast."
 
 [[known_gaps]]
 description = "Heavy Armor Kit (2833) lacks the LOWLEVEL refusal for a target item below item level 15."

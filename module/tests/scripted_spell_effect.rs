@@ -339,8 +339,80 @@ fn cooldown_resets_clear_only_eligible_spells_and_start_their_own_timers() {
     assert_eq!(remaining(), [14185, 50911, 50912, 50913, 50914]);
     cast(12472, 3, 0x10);
     assert_eq!(remaining(), [12472, 14185, 50912, 50913, 50914]);
+    cast(50915, 9, 1);
+    shard.assert_sql("UPDATE game_spell SET family_flags = 2048 WHERE spell_id = 50915");
+    cast(24531, 0, 1);
+    assert_eq!(remaining(), [12472, 14185, 24531, 50912, 50913, 50914]);
     cast(23989, 9, 1);
-    assert_eq!(remaining(), [12472, 14185, 23989, 50912, 50914]);
+    assert_eq!(remaining(), [12472, 14185, 23989, 24531, 50912, 50914]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn wyvern_sting_removal_casts_the_matching_damage_aura_from_the_player() {
+    use lyracore_shared::spell::taxonomy::{A_PERIODIC_DAMAGE, CAST_FLAG_IGNORE_RESISTANCES};
+
+    let mut shard = Standalone::start("wyvern-sting");
+    shard.publish_module();
+    shard.assert_call("debug_spawn_player_entity", &["1"]);
+    let wolf = spawn_wolf(&shard);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET simulation_indexed = false WHERE guid = {wolf}"
+    ));
+    let shed = |spell: u32| {
+        shard.assert_call(
+            "debug_shed_spell_auras",
+            &[&wolf.to_string(), &spell.to_string()],
+        );
+    };
+    let remove_sleep = |sleep: u32, index: u8, caster: u64| {
+        shard.assert_call(
+            "debug_fill_aura_slots",
+            &[&wolf.to_string(), &caster.to_string(), "true", "1"],
+        );
+        let effect = packed_spell_effect_id(sleep, index);
+        shard.assert_sql(&format!(
+            "UPDATE game_aura SET spell_id = {sleep}, effect_id = {effect} \
+             WHERE target_guid = {wolf} AND spell_id = 9000032"
+        ));
+        shed(sleep);
+    };
+    let damage_auras = || {
+        shard.query_rows(&format!(
+            "SELECT spell_id, caster_guid FROM game_aura WHERE target_guid = {wolf} \
+             AND eff_kind = {A_PERIODIC_DAMAGE}"
+        ))
+    };
+    for (sleep, damage) in [(19386, 24131), (24132, 24134), (24133, 24135)] {
+        insert_spell(&shard, sleep, "Wyvern Sting", 0);
+        insert_spell(&shard, damage, "Wyvern Sting damage", 0);
+        shard.assert_sql(&format!(
+            "UPDATE game_spell SET duration_ms = 60000, cast_flags = {CAST_FLAG_IGNORE_RESISTANCES} \
+             WHERE spell_id = {damage}"
+        ));
+        insert_effect(
+            &shard,
+            damage,
+            0,
+            A_PERIODIC_DAMAGE.into(),
+            50,
+            T_TARGET_ANY.into(),
+            0,
+        );
+        shard.assert_sql(&format!(
+            "UPDATE game_spell_effect SET period_ms = 30000 WHERE spell_id = {damage}"
+        ));
+        remove_sleep(sleep, 0, PLAYER);
+        let rows = damage_auras();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["spell_id"], damage.to_string());
+        assert_eq!(rows[0]["caster_guid"], PLAYER.to_string());
+        shed(damage);
+    }
+    remove_sleep(19386, 1, PLAYER);
+    remove_sleep(19386, 0, wolf);
+    remove_sleep(19386, 0, 999999);
+    assert!(damage_auras().is_empty());
 }
 
 fn insert_spell(standalone: &Standalone, spell_id: u32, name: &str, cost: u32) {

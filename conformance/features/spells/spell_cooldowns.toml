@@ -1,7 +1,7 @@
 schema_version = 1
 id = "spell_cooldowns"
 system = "spells"
-scope = "A spell can start a cooldown immediately or on a later event. A shared category can delay other spells. Preparation clears Rogue cooldowns, Cold Snap clears Frost Mage cooldowns and Readiness clears other Hunter cooldowns. Each clears only spells with positive recovery and sends the caster SMSG_CLEAR_COOLDOWN for each removed timer."
+scope = "A spell can start a cooldown immediately or on a later event. A shared category can delay other spells. Preparation clears Rogue cooldowns, Cold Snap clears Frost Mage cooldowns and Readiness clears other Hunter cooldowns. Refocus clears Arcane Shot, Multi-Shot, Volley and Aimed Shot cooldowns. Each clears only spells with positive recovery and sends the caster SMSG_CLEAR_COOLDOWN for each removed timer."
 requests = []
 replies = ["0x0134", "0x0135", "0x01DE"]
 dependencies = []
@@ -10,6 +10,7 @@ scenarios = ["frost_nova_shared_cooldown"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/src/spell/cast/targeting.rs", function = "refocus_resets_only_the_four_hunter_shot_families_with_recovery", rung = "unit" },
     { path = "module/src/spell/cast/targeting.rs", function = "readiness_skips_itself_and_only_runs_on_the_first_effect", rung = "unit" },
     { path = "module/tests/scripted_spell_effect.rs", function = "cooldown_resets_clear_only_eligible_spells_and_start_their_own_timers", rung = "durable_module" },
 ]
@@ -33,12 +34,6 @@ description = "An ordinary spellbook cast starts no shared category cooldown, so
 path = "module/src/spell/cast/resolve.rs"
 symbol = "record_spell_cooldown"
 evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::AddCooldown. resolve_in_pass passes only cooldown_ms and new cooldown rows have category zero."
-
-[[known_gaps]]
-description = "Refocus (24531) does not clear positive recovery cooldowns for Aimed Shot, Multi-Shot, Volley and Arcane Shot."
-path = "module/src/spell/cast/targeting.rs"
-symbol = "apply_delegating_effect"
-evidence = "vmangos d9173eca spell_hunter_refocus src/scripts/spells/spell_hunter.cpp:82. The dummy effect has no cooldown reset for the four Hunter family flags."
 
 [[known_gaps]]
 description = "A Character’s global cooldown lasts the entire imported StartRecoveryTime. vmangos subtracts one map update interval from the positive duration, with a one millisecond floor."

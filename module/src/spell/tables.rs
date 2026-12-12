@@ -1014,6 +1014,7 @@ fn shed_in_scope(ctx: &ReducerContext, auras: Vec<Aura>, cause: Shed) {
         let Some(aura) = Aura::delete_row(ctx, aura.id) else {
             continue;
         };
+        super::source_behavior::wyvern_sting_removed(ctx, &aura);
         if !copy && cause != Shed::EndingChannel {
             let loss = shed_spells
                 .entry((aura.caster_guid, aura.spell_id))

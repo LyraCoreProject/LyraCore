@@ -2489,11 +2489,19 @@ fn cooldown_reset(effect: &SpellEffect) -> Option<impl Fn(&Spell) -> bool> {
     const PREPARATION: u32 = 14185;
     const COLD_SNAP: u32 = 12472;
     const READINESS: u32 = 23989;
+    const REFOCUS: u32 = 24531;
+    // SpellClassMask.h: Arcane Shot, Multi-Shot, Volley and Aimed Shot.
+    const REFOCUS_SHOTS: u64 = (1 << 11) | (1 << 12) | (1 << 13) | (1 << 17);
     let eligible: fn(&Spell) -> bool = match (effect.spell_id, effect.effect_index) {
         (PREPARATION, _) => |spell| spell.family_name == SPELL_FAMILY_ROGUE,
         (COLD_SNAP, 0) => {
             |spell| spell.family_name == SPELL_FAMILY_MAGE && spell.school_mask & FROST != 0
         }
+        (REFOCUS, 0) => |spell| {
+            spell.family_name == SPELL_FAMILY_HUNTER
+                && spell.spell_id != REFOCUS
+                && spell.family_flags & REFOCUS_SHOTS != 0
+        },
         (READINESS, 0) => {
             |spell| spell.family_name == SPELL_FAMILY_HUNTER && spell.spell_id != READINESS
         }
@@ -2946,6 +2954,32 @@ fn pickpocket_copper(level: u32) -> u32 {
 
 #[cfg(test)]
 mod effect_handler_tests {
+    #[test]
+    fn refocus_resets_only_the_four_hunter_shot_families_with_recovery() {
+        let reset = super::cooldown_reset(&super::SpellEffect::blank(24531, 0)).unwrap();
+        assert!(super::cooldown_reset(&super::SpellEffect::blank(24531, 1)).is_none());
+        let mut spell = super::Spell {
+            family_name: 9,
+            cooldown_ms: 6000,
+            ..super::Spell::blank(3044, "Arcane Shot")
+        };
+        for flags in [0x800, 0x1000, 0x2000, 0x20000, 0x20800] {
+            spell.family_flags = flags;
+            assert!(reset(&spell));
+        }
+        spell.family_flags = 0x10000;
+        assert!(!reset(&spell));
+        spell.family_flags = 0x800;
+        spell.family_name = 3;
+        assert!(!reset(&spell));
+        spell.family_name = 9;
+        spell.cooldown_ms = 0;
+        assert!(!reset(&spell));
+        spell.cooldown_ms = 6000;
+        spell.spell_id = 24531;
+        assert!(!reset(&spell));
+    }
+
     #[test]
     fn readiness_skips_itself_and_only_runs_on_the_first_effect() {
         let reset = super::cooldown_reset(&super::SpellEffect::blank(23989, 0)).unwrap();
