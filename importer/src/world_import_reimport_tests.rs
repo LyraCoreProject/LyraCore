@@ -281,11 +281,12 @@ fn a_quests_reimport_replaces_every_quest_row_package_quests_included() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_trainers_reimport_replaces_every_offer_and_mount_trainer_race_package_offers_included() {
+fn a_trainers_reimport_replaces_offers_races_and_prerequisites_including_package_offers() {
     reimport(
         "trainers",
         &[
             over("game_trainer_race", "trainer_entry", 11_000_001),
+            over("game_trainer_prerequisite", "trainer_entry", 11_000_001),
             over("game_trainer_spell", "id", 11_000_001),
         ],
         none,

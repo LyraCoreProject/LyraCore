@@ -54,6 +54,16 @@ pub struct TrainerRace {
 
 crate::outside_table_catalog!(game_trainer_race);
 
+/// A profession trainer can require a specialization before showing any offers.
+#[table(accessor = game_trainer_prerequisite)]
+pub struct TrainerPrerequisite {
+    #[primary_key]
+    pub trainer_entry: u32,
+    pub spell_id: u32,
+}
+
+crate::outside_table_catalog!(game_trainer_prerequisite);
+
 const EXALTED_RANK: u8 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +78,7 @@ pub(crate) fn prerequisite_met(required_spell: u32, knows_required: bool) -> boo
 }
 
 pub(crate) struct Assessment {
+    pub required_level: u8,
     pub known: bool,
     pub skill_line: u32,
     pub skill_cap: u32,
@@ -159,6 +170,17 @@ impl Trainee {
             .filter(|&&held| is_primary_profession_line(held))
             .count();
         Assessment {
+            // LoadTrainers has already substituted the wrapper level for a zero reqlevel.
+            // GetTrainerSpellState falls back once more to the first taught spell.
+            required_level: if offered.required_level == 0 {
+                ctx.db
+                    .game_spell()
+                    .spell_id()
+                    .find(learn_target)
+                    .map_or(0, |spell| spell.spell_level)
+            } else {
+                offered.required_level
+            },
             known: self.learned.contains(&learn_target),
             skill_line,
             skill_cap,
@@ -607,29 +629,61 @@ fn serves_race_of(
             .is_some_and(|standing| crate::reputation::reputation_rank(standing) >= EXALTED_RANK)
 }
 
+pub(crate) enum TrainerDenial {
+    Interaction(crate::npc_interaction::NpcRefusal),
+    Silent,
+    Menu(u32),
+}
+
+/// Creature::IsTrainerOf checks for offers before selecting a refusal menu.
 pub(crate) fn validate_trainer_interaction(
     ctx: &ReducerContext,
     caster: &WorldEntity,
     trainer_guid: u64,
-) -> Result<WorldEntity, String> {
+) -> Result<WorldEntity, TrainerDenial> {
     let trainer = crate::npc_interaction::serving_npc(
         ctx,
         caster,
         trainer_guid,
         crate::npc_interaction::NpcService::Trainer,
-    )?;
+    )
+    .map_err(TrainerDenial::Interaction)?;
+    if ctx
+        .db
+        .game_trainer_spell()
+        .by_trainer()
+        .filter(trainer.entry)
+        .next()
+        .is_none()
+    {
+        return Err(TrainerDenial::Silent);
+    }
     let Some(template) = ctx.db.game_creature_template().entry().find(trainer.entry) else {
         return Ok(trainer);
     };
-    if !lyracore_shared::trainer::serves(
-        caster.class(),
-        template.trainer_type,
-        template.trainer_class,
-    ) {
-        return Err("trainer does not teach your class".to_string());
+    let kind = template.trainer_type;
+    if !lyracore_shared::trainer::serves(caster.class(), kind, template.trainer_class) {
+        return Err(lyracore_shared::trainer::turn_away_text(
+            caster.class(),
+            kind,
+            template.trainer_class,
+        )
+        .map_or(TrainerDenial::Silent, TrainerDenial::Menu));
     }
-    if !serves_race_of(ctx, caster, &trainer, template.trainer_type) {
-        return Err("trainer does not teach your race".to_string());
+    if !serves_race_of(ctx, caster, &trainer, kind) {
+        return Err(TrainerDenial::Silent);
+    }
+    if kind == lyracore_shared::trainer::trainer_type::TRADESKILLS
+        && ctx
+            .db
+            .game_trainer_prerequisite()
+            .trainer_entry()
+            .find(trainer.entry)
+            .is_some_and(|row| {
+                row.spell_id != 0 && !crate::spell::knows_spell(ctx, caster.guid, row.spell_id)
+            })
+    {
+        return Err(TrainerDenial::Menu(11031));
     }
     Ok(trainer)
 }
@@ -691,31 +745,6 @@ fn cast_offer(
     true
 }
 
-/// The npc_text a class or pet trainer shows, instead of serving, a Character it does not teach.
-pub(crate) fn turn_away_text(
-    ctx: &ReducerContext,
-    caster: &WorldEntity,
-    trainer_guid: u64,
-) -> Option<u32> {
-    let trainer = crate::npc_interaction::serving_npc(
-        ctx,
-        caster,
-        trainer_guid,
-        crate::npc_interaction::NpcService::Trainer,
-    )
-    .ok()?;
-    let template = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(trainer.entry)?;
-    lyracore_shared::trainer::turn_away_text(
-        caster.class(),
-        template.trainer_type,
-        template.trainer_class,
-    )
-}
-
 #[cfg_attr(not(feature = "debug_reducers"), allow(dead_code))]
 pub(crate) fn apply_trainer_buy(
     ctx: &ReducerContext,
@@ -746,8 +775,12 @@ pub(crate) fn buy(
         .guid()
         .find(caster_guid)
         .ok_or_else(|| refused(TrainerRefusal::Unavailable, "buyer not in world"))?;
-    let trainer = validate_trainer_interaction(ctx, &caster, trainer_guid)
-        .map_err(|detail| refused(TrainerRefusal::Unavailable, &detail))?;
+    let trainer = validate_trainer_interaction(ctx, &caster, trainer_guid).map_err(|_| {
+        refused(
+            TrainerRefusal::Unavailable,
+            "trainer does not serve the buyer",
+        )
+    })?;
     if !crate::nav::has_los(
         ctx,
         trainer.map_id,
@@ -818,7 +851,7 @@ pub(crate) fn buy(
     let state = offering_state(
         assessment.known,
         caster.level,
-        u32::from(offered.required_level),
+        u32::from(assessment.required_level),
         assessment.gates,
     );
     let cost = crate::reputation::discounted(
@@ -828,7 +861,7 @@ pub(crate) fn buy(
     if let Err(refusal) = trainer_buy_check(state, caster.money, cost) {
         let detail = match refusal {
             TrainerRefusal::AlreadyKnown => "already known".to_string(),
-            TrainerRefusal::LevelTooLow => format!("requires level {}", offered.required_level),
+            TrainerRefusal::LevelTooLow => format!("requires level {}", assessment.required_level),
             TrainerRefusal::PreviousRankMissing => "requires the previous rank".to_string(),
             TrainerRefusal::RequiredSpellMissing => "requires an additional spell".to_string(),
             TrainerRefusal::SkillTooLow => format!(

@@ -1190,6 +1190,13 @@ holds where a mount is refused: indoors, some maps and areas, and most of a ship
 with no `Spell.dbc` row, so the purchase confirmation does not echo it as a learned spell. The
 trainer NPC declares itself with `trainer_type::MOUNTS`.
 
+### Profession trainer prerequisites
+
+The `trainers` family owns the private `game_trainer_prerequisite` table. Each row maps a trainer
+entry to the specialization spell required by `creature_template.trainer_spell`. The learner must
+know that spell to see the training option, browse the list or buy. A direct request without it
+shows gossip text 11031. A purchase also answers Unavailable.
+
 ### Race-named mount trainers
 
 `game_trainer_race` holds the race a mount trainer names, from `creature_template.trainer_race`, one

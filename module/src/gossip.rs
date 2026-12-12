@@ -570,7 +570,14 @@ fn service_available(
                                 && trainer.trainer_class == character.class
                         })
                 })
-                && crate::trainer::validate_trainer_interaction(ctx, actor, npc.guid).is_ok()
+                // CanTrainAndResetTalentsOf does not require a nonempty trainer list.
+                && crate::npc_interaction::serving_npc(
+                    ctx,
+                    actor,
+                    npc.guid,
+                    crate::npc_interaction::NpcService::Trainer,
+                )
+                .is_ok()
         }
         // vmangos `Player::PrepareGossipMenu`: a Hunter's pet trainer, for a pet with spells.
         gossip_option::UNLEARNPETSKILLS => {

@@ -1,7 +1,7 @@
 schema_version = 1
 id = "trainer_offers"
 system = "trainers"
-scope = "A trainer with no offers sends no list. The first taught spell determines whether an offer is known and which previous spell it requires, including for Riding. An apprentice primary profession requires a free slot even when the wrapper names no skill. With both slots filled the list disables learning and a purchase takes no money. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A mount trainer that names a race serves that race, and any race that is Exalted with the trainer's faction. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A trainer neither lists nor sells an offer whose first taught spell is closed to the Character's race or class by its SkillLineAbility rows, or by a SkillRaceClassInfo line that no trainer teaches or whose minimum level the Character has not reached; a purchase attempt answers not enough skill. A spell that a SkillLineAbility forward link names as the successor of a known spell retires it: the client hears SMSG_SUPERCEDED_SPELL, SMSG_INITIAL_SPELLS leaves the retired spell out and its cast is refused, and it stays known to trainers, talents and prerequisites. A button on it moves to the rank shown when the successor is learned or at login (Seal of Righteousness 20154 to 21084). A login without Riding converts an old racial riding line or a class mount spell to Apprentice Riding, or to Journeyman with an epic mount. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
+scope = "A trainer with no offers has no training option and sends no list or refusal menu. Talent resets remain available to its own class at level 10. A class trainer with class zero and an unknown trainer type serve no playable class. A profession trainer that names a specialization spell requires it to browse or buy, otherwise showing text 11031 and refusing purchases as unavailable. When both the offer and wrapper level are zero, the first taught spell supplies the level for the list and purchase. A forward target without a SkillLineAbility row still retires the old spell but creates no rank prerequisite. The first taught spell determines whether an offer is known and which previous spell it requires, including for Riding. An apprentice primary profession requires a free slot even when the wrapper names no skill. With both slots filled the list disables learning and a purchase takes no money. A class trainer serves its class, a pet trainer serves only Hunters, and a mount or profession trainer serves every class. A mount trainer that names a race serves that race, and any race that is Exalted with the trainer's faction. A purchase teaches every spell its offer has a learn effect for, and the list judges the offer by the first one. A trainer neither lists nor sells an offer whose first taught spell is closed to the Character's race or class by its SkillLineAbility rows, or by a SkillRaceClassInfo line that no trainer teaches or whose minimum level the Character has not reached; a purchase attempt answers not enough skill. A spell that a SkillLineAbility forward link names as the successor of a known spell retires it: the client hears SMSG_SUPERCEDED_SPELL, SMSG_INITIAL_SPELLS leaves the retired spell out and its cast is refused, and it stays known to trainers, talents and prerequisites. A button on it moves to the rank shown when the successor is learned or at login (Seal of Righteousness 20154 to 21084). A login without Riding converts an old racial riding line or a class mount spell to Apprentice Riding, or to Journeyman with an epic mount. A mount item asks for the riding skill line it names; a mount spell asks for none. A mount cast is refused in a dungeon or raid map other than 209, 269, 309 and 509, in Booty Bay, aboard a ship or zeppelin away from its mounting spots, and indoors for a spell with the outdoors-only attribute; the Ahn'Qiraj Battle Tanks mount only in Ahn'Qiraj. A far teleport to such a map, a step or teleport into Booty Bay or indoors, and a step off a mounting spot aboard dismount the rider."
 requests = []
 replies = []
 dependencies = []
@@ -13,6 +13,11 @@ deliberate_deviations = [
 ]
 prerequisites = []
 tests = [
+    { path = "crates/lyracore-shared/src/trainer.rs", function = "a_classless_class_trainer_and_an_unknown_trainer_type_refuse_silently", rung = "unit" },
+    { path = "importer/src/world_import_spellmeta.rs", function = "a_forward_target_without_an_ability_retires_the_spell_without_creating_ranks", rung = "unit" },
+    { path = "module/tests/gossip_conditions.rs", function = "trainer_options_repeat_current_class_and_talent_level_gates_before_the_hook", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_profession_trainer_requires_its_specialization_before_listing_or_teaching", rung = "durable_module" },
+    { path = "module/tests/trainer_professions.rs", function = "a_zero_level_offer_uses_the_taught_spells_level_for_list_and_purchase", rung = "durable_module" },
     { path = "importer/src/spell.rs", function = "a_profession_spell_retains_its_skill_effect_and_line", rung = "unit" },
     { path = "module/tests/trainer_professions.rs", function = "a_line_zero_wrapper_uses_the_taught_profession_rank_for_listing_and_purchase", rung = "durable_module" },
     { path = "module/tests/trainer_professions.rs", function = "a_known_taught_spell_makes_a_skill_grant_gray_even_without_the_skill", rung = "durable_module" },
@@ -70,16 +75,10 @@ symbol = "cast_triggered"
 evidence = "vmangos Spell::CheckCast SPELL_AURA_MOUNTED at d9173eca3ea08dd985c52dabbcc826898d1d0b77; Spell.dbc effects at build 5875."
 
 [[known_gaps]]
-description = "An Operator or Package creature template cannot name the race a mount trainer serves: game_creature_template has no trainer_race column, and game_trainer_race is written only by the trainers import. vmangos reads trainer_race from any creature_template row; 15 source templates name one (8 of them spawned)."
+description = "An Operator or Package creature template cannot name a required profession specialization or the race a mount trainer serves. Only the trainers import writes game_trainer_prerequisite and game_trainer_race. vmangos reads trainer_race from any creature_template row; 15 source templates name one (8 of them spawned)."
 path = "module/src/trainer.rs"
 symbol = "game_trainer_race"
-evidence = "vmangos Creature::IsTrainerOf TRAINER_TYPE_MOUNTS at d9173eca3ea08dd985c52dabbcc826898d1d0b77; creature_template trainer_type 1 with trainer_race nonzero at each entry's highest patch <= 10, and creature spawns by id, in the pinned World Source."
-
-[[known_gaps]]
-description = "Scare Beast rank 2, 1528, has no game_spell_chain row. vmangos LoadSpellChains builds one for every spell that a SkillLineAbility forward link names, so 1528 is rank 2 of 1513. The importer's derived ranks skip a link that touches a spell_chain row, so a trainer asks for no previous rank for 1528. 1 link is affected: 1513 to 1528 (20154 to 21084 is the other link that touches a spell_chain row, and vmangos keeps 20154 out of every chain)."
-path = "importer/src/world_import.rs"
-symbol = "derived_spell_rank_rows"
-evidence = "vmangos SpellMgr::LoadSpellChains at d9173eca3ea08dd985c52dabbcc826898d1d0b77. World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 skill_line_ability at build 5875 and spell_chain: 3 of the 405 importable links touch a spell_chain component, and 1528 is the only spell among them with no chain row besides 20154."
+evidence = "vmangos Creature::IsTrainerOf TRAINER_TYPE_MOUNTS at d9173eca3ea08dd985c52dabbcc826898d1d0b77; 17 trainer-flagged profession templates name trainer_spell. Mount counts use creature_template trainer_type 1 with trainer_race nonzero at each entry's highest patch <= 10, and creature spawns by id, in the pinned World Source."
 
 [[known_gaps]]
 description = "Forgetting a later rank leaves the earlier rank out of the client's book until the next login. The Module derives an earlier rank's activity from its known successor, so the earlier rank is active again at once on the server, but only the later rank's SMSG_REMOVED_SPELL is sent; vmangos RemoveSpell with learnLowRank sends SMSG_SUPERCEDED_SPELL back to the earlier rank. No Module path forgets a later rank alone: talents forget their lower ranks, and a skill unlearn forgets every rank. The earlier rank's passive Aura also waits for the next world entry, where vmangos RemoveSpell casts it again through AddSpell; 49 of the links retire a passive rank with an Aura effect, Pet Hardiness 6280 to 6281 among them. 405 forward links are imported."
@@ -105,15 +104,3 @@ description = "Every trainer list uses the same English greeting. vmangos select
 path = "module/src/native/trainer.rs"
 symbol = "list"
 evidence = "vmangos d9173eca src/game/Handlers/NPCHandler.cpp:174 WorldSession::SendTrainerList reads GetTrainerGreetingLocale and GetMangosString. list passes a fixed string to build_trainer_list."
-
-[[known_gaps]]
-description = "A profession trainer cannot require the learner to know its trainer_spell before browsing or buying. vmangos refuses a learner missing that spell and shows gossip text 11031."
-path = "module/src/trainer.rs"
-symbol = "validate_trainer_interaction"
-evidence = "vmangos d9173eca src/game/Objects/Creature.cpp:1473 Creature::IsTrainerOf checks TRAINER_TYPE_TRADESKILLS. The Module checks class and mount race only and turn_away_text has no profession refusal."
-
-[[known_gaps]]
-description = "A class trainer configured with trainer_class zero serves every class. vmangos refuses all player classes for that configuration."
-path = "module/src/trainer.rs"
-symbol = "validate_trainer_interaction"
-evidence = "vmangos d9173eca src/game/Objects/Creature.cpp:1378 Creature::IsTrainerOf compares trainer_class directly with GetClass. The Module calls crates/lyracore-shared/src/trainer.rs serves, which treats zero as unrestricted."

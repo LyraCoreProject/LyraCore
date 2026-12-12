@@ -439,7 +439,7 @@ fn set_money(shard: &Standalone, money: u32) {
     shard.assert_call("debug_set_money", &["1", &money.to_string()]);
 }
 
-type Listed = (u32, u8, u32, [u32; 3], [u32; 2]);
+type Listed = (u32, u8, u32, [u32; 3], [u32; 2], u8);
 
 fn open_world(shard: &Standalone) -> support::ReducerConnection {
     let mut wire = shard.connect_reducers(&["SELECT * FROM game_native_packet"]);
@@ -449,7 +449,7 @@ fn open_world(shard: &Standalone) -> support::ReducerConnection {
     wire
 }
 
-/// The trainer's list as (spell, state, cost, required spells, profession flags). The connection stays open:
+/// The trainer's list as (spell, state, cost, required spells, profession flags, level). The connection stays open:
 /// dropping it logs the Character out.
 fn listed(wire: &mut support::ReducerConnection, npc: &str) -> Vec<Listed> {
     let npc: u64 = npc.parse().unwrap();
@@ -476,6 +476,7 @@ fn listed(wire: &mut support::ReducerConnection, npc: &str) -> Vec<Listed> {
                 word(at + 5),
                 [word(at + 26), word(at + 30), word(at + 34)],
                 [word(at + 9), word(at + 13)],
+                list.body[at + 17],
             )
         })
         .collect()
@@ -486,6 +487,94 @@ fn listed_entry(wire: &mut support::ReducerConnection, npc: &str, spell: u32) ->
         .into_iter()
         .find(|entry| entry.0 == spell)
         .unwrap_or_else(|| panic!("the list offers spell {spell}"))
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_profession_trainer_requires_its_specialization_before_listing_or_teaching() {
+    const OFFER: u32 = 5_092_201;
+    const TAUGHT: u32 = 5_092_202;
+    let (shard, npc) = fixture("trainer-specialization");
+    taught_offer(&shard, OFFER, TAUGHT);
+    shard.insert_row(
+        "game_trainer_prerequisite",
+        &[
+            ("trainer_entry", &PROFESSION_TRAINER_ENTRY),
+            ("spell_id", &9787),
+        ],
+    );
+    let mut wire = open_world(&shard);
+    let mut request = npc.parse::<u64>().unwrap().to_le_bytes().to_vec();
+    let mut menu = request.clone();
+    menu.extend(11031_u32.to_le_bytes());
+    menu.extend([0; 8]);
+    let result = wire
+        .call("native_world_receive", json!([CMSG_TRAINER_LIST, request]))
+        .unwrap();
+    assert!(result
+        .packets()
+        .iter()
+        .any(|packet| packet.opcode == Some(SMSG_GOSSIP_MESSAGE) && packet.body == menu));
+    assert!(!result
+        .packets()
+        .iter()
+        .any(|packet| packet.opcode == Some(SMSG_TRAINER_LIST)));
+
+    let before = money(&shard);
+    request.extend(OFFER.to_le_bytes());
+    let error = wire
+        .call(
+            "native_world_receive",
+            json!([CMSG_TRAINER_BUY_SPELL, request]),
+        )
+        .expect_err("missing Weaponsmith");
+    let replies: Vec<(u16, Vec<u8>)> =
+        serde_json::from_str(error.strip_prefix("native_reply:").expect(&error)).unwrap();
+    request.extend(TRAIN_FAIL_UNAVAILABLE.to_le_bytes());
+    assert_eq!(
+        replies,
+        [
+            (SMSG_GOSSIP_MESSAGE, menu),
+            (SMSG_TRAINER_BUY_FAILED, request)
+        ]
+    );
+    assert_eq!(money(&shard), before);
+    assert!(!knows(&shard, TAUGHT));
+
+    shard.assert_call("debug_learn_spell", &["1", "9787"]);
+    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
+    buy(&shard, &npc, OFFER);
+    assert!(knows(&shard, TAUGHT));
+}
+
+#[test]
+#[ignore = "requires the local SpacetimeDB 2.14.0 CLI and debug Module"]
+fn a_zero_level_offer_uses_the_taught_spells_level_for_list_and_purchase() {
+    const OFFER: u32 = 5_092_203;
+    const TAUGHT: u32 = 5_092_204;
+    let (shard, npc) = fixture("trainer-taught-level");
+    taught_offer(&shard, OFFER, TAUGHT);
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &TAUGHT),
+            ("name", &"Trainer ability"),
+            ("spell_level", &20),
+        ],
+    );
+    shard.assert_sql(&format!(
+        "UPDATE game_trainer_spell SET required_level = 0 WHERE id = {OFFER}"
+    ));
+    let mut wire = open_world(&shard);
+    shard.assert_call("debug_set_level", &["1", "19"]);
+    let entry = listed_entry(&mut wire, &npc, OFFER);
+    assert_eq!((entry.1, entry.5), (1, 20));
+    refused_crafted_buy(&shard, &mut wire, &npc, OFFER);
+    assert!(!knows(&shard, TAUGHT));
+    shard.assert_call("debug_set_level", &["1", "20"]);
+    assert_eq!(listed_entry(&mut wire, &npc, OFFER).1, 0);
+    buy(&shard, &npc, OFFER);
+    assert!(knows(&shard, TAUGHT));
 }
 
 #[test]

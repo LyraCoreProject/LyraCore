@@ -65,7 +65,7 @@ use crate::spell::tables::{
     game_spell_book_successor, game_spell_cone, game_spell_target_position, game_spell_threat,
 };
 use crate::stats::game_crit_per_agility;
-use crate::trainer::game_trainer_race;
+use crate::trainer::{game_trainer_prerequisite, game_trainer_race};
 use crate::transport::game_transport;
 use crate::{
     game_area, game_area_trigger, game_areatrigger_teleport, game_auction_house,
@@ -247,6 +247,15 @@ pub(super) fn load(
             keyed!(db, mode, rows, game_trainer_race.trainer_entry, |row| row
                 .trainer_entry
                 > 0)
+        }
+        (TRAINER_FAMILY, "game_trainer_prerequisite") => {
+            keyed!(
+                db,
+                mode,
+                rows,
+                game_trainer_prerequisite.trainer_entry,
+                |row| row.trainer_entry > 0
+            )
         }
         (TRAINER_FAMILY, "game_trainer_spell") => {
             keyed!(db, mode, rows, game_trainer_spell.id, |row| row.id > 0)
