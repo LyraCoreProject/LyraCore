@@ -1,6 +1,7 @@
 """GameObject type breadth over World Source templates and build-5875 Golden Traces."""
 
 from collections import defaultdict
+from math import dist
 
 
 KEY = 'gameobjects'
@@ -9,7 +10,10 @@ UNIT = 'template'
 METHOD = (
     'Each gameobject_template entry counts once at its latest patch through 10. '
     'A GAMEOBJECT_STATE values update, successful loot response or duel request must name '
-    'the object by GUID. Handling requires a type-specific Module path for gameplay or visibility.'
+    'the object by GUID. A quest offer must name the giver. A spell hit must be followed by despawn and destruction of that object in the same step. '
+    'For a single actor, the first interaction can also prove use of a unique nearby required '
+    'spell focus or a one-seat chair at the teleport destination with matching sit state. '
+    'Handling requires a type-specific Module path for gameplay or visibility.'
 )
 
 # GameObjectDefines.h, GameobjectTypes at vmangos d9173eca.
@@ -38,6 +42,8 @@ HANDLED = {
 UPDATE_OBJECTS = (0x0A9, 0x1F6)
 SMSG_LOOT_RESPONSE = 0x160
 SMSG_DUEL_REQUESTED = 0x167
+SMSG_SPELL_GO = 0x132
+SMSG_QUESTGIVER_QUEST_DETAILS = 0x188
 
 
 def evidence_guids(packet):
@@ -49,17 +55,97 @@ def evidence_guids(packet):
             if (obj['kind']['value'] == 0
                     and 'field_14' in obj.get('values', {}).get('value', {})):
                 yield obj['guid']['value']
+    elif packet['opcode'] == SMSG_QUESTGIVER_QUEST_DETAILS and fields.get('entry', {}).get('value'):
+        yield fields['guid']['value']
     elif packet['opcode'] == SMSG_LOOT_RESPONSE and fields.get('loot_type', {}).get('value'):
         yield fields['guid']['value']
     elif packet['opcode'] == SMSG_DUEL_REQUESTED and 'flag' in fields:
         yield fields['flag']['value']
 
 
+def destroyed_hits(packets):
+    hits, despawns = set(), set()
+    for packet in packets:
+        fields = packet['fields']
+        step = packet.get('checkpoint')
+        if step == 'opening':
+            continue
+        if packet['opcode'] == SMSG_SPELL_GO:
+            hits.update((step, hit['value']) for hit in fields.get('hits', {}).get('value', []))
+        elif packet['opcode'] == 0x0215:
+            key = (step, fields.get('guid', {}).get('value'))
+            if key in hits:
+                despawns.add(key)
+        elif packet['opcode'] == 0x00AA:
+            guid = fields.get('guid', {}).get('value')
+            if (step, guid) in despawns:
+                yield guid
+
+
+def position(fields):
+    point = fields.get('position', {}).get('value', {})
+    if all(axis in point for axis in 'xyz'):
+        return tuple(point[axis]['value'] for axis in 'xyz')
+    return None
+
+
+def spatial_evidence(trace, templates, focuses):
+    """Use opening positions only for the first checkpoint, before any other step can move us."""
+    actor = trace['header'].get('character_guid')
+    if not actor or trace['header'].get('characters'):
+        return
+    locations = {}
+    step = None
+    destination = state = None
+    for packet in trace['packets']:
+        fields = packet['fields']
+        opcode = packet['opcode']
+        if packet['checkpoint'] == 'opening':
+            if opcode in UPDATE_OBJECTS:
+                for block in fields.get('objects', {}).get('value', []):
+                    obj = block['value']
+                    if obj['kind']['value'] in (2, 3):
+                        point = position(obj.get('movement', {}).get('value', {}))
+                        if point:
+                            locations[obj['guid']['value']] = point
+            continue
+        if step is None:
+            step = packet['checkpoint']
+        if step != packet['checkpoint']:
+            break
+        if opcode == 0x00C7 and fields.get('guid', {}).get('value') == actor:
+            destination = position(fields)
+        elif opcode == 0x029D:
+            state = fields.get('state', {}).get('value')
+        elif opcode == SMSG_SPELL_GO and fields.get('caster', {}).get('value') == actor:
+            focus = focuses.get(fields.get('spell', {}).get('value'))
+            if focus and actor in locations and destination is None:
+                matches = [guid for guid, point in locations.items()
+                           if guid >> 48 == 0xF110
+                           and (data := templates.get((guid >> 24) & 0xFFFFFF))
+                           and data[:2] == (8, focus) and dist(locations[actor], point) <= data[2]]
+                if len(matches) == 1:
+                    yield matches[0]
+    if destination and state in (4, 5, 6):
+        matches = [guid for guid, point in locations.items()
+                   if guid >> 48 == 0xF110 and dist(destination, point) < 0.01
+                   and templates.get((guid >> 24) & 0xFFFFFF) == (7, 1, state - 4)]
+        if len(matches) == 1:
+            yield matches[0]
+
+
 def measure(connection, traces):
-    types = dict(connection.execute('''
-        SELECT entry, type FROM gameobject_template
+    templates = {entry: (kind, data0, data1) for entry, kind, data0, data1 in connection.execute('''
+        SELECT entry, type, data0, data1 FROM gameobject_template
         JOIN (SELECT entry, MAX(patch) AS patch FROM gameobject_template
               WHERE patch <= 10 GROUP BY entry) USING (entry, patch)
+    ''')}
+    types = {entry: data[0] for entry, data in templates.items()}
+    focuses = dict(connection.execute('''
+        SELECT entry, requiresSpellFocus FROM spell_template
+        JOIN (SELECT entry, MAX(build) AS build FROM spell_template
+              WHERE build <= 5875 GROUP BY entry) USING (entry, build)
+        WHERE requiresSpellFocus > 0
     '''))
     users = defaultdict(set)
     for entry, kind in types.items():
@@ -69,6 +155,12 @@ def measure(connection, traces):
     for trace in traces:
         if trace['header']['origin']['kind'] != 'golden':
             continue
+        scenario = trace['header']['scenario']
+        for guid in (*spatial_evidence(trace, templates, focuses), *destroyed_hits(trace['packets'])):
+            entry = (guid >> 24) & 0xFFFFFF
+            if guid >> 48 == 0xF110 and entry in types:
+                kind = types[entry]
+                covered[kind] = min((scenario, entry), covered.get(kind, (scenario, entry)))
         for packet in trace['packets']:
             for guid in evidence_guids(packet):
                 # vmangos HIGHGUID_GAMEOBJECT and HIGHGUID_TRANSPORT carry a 24-bit entry.
@@ -77,6 +169,8 @@ def measure(connection, traces):
                 entry = (guid >> 24) & 0xFFFFFF
                 kind = types.get(entry)
                 if kind is None or (packet['opcode'] == SMSG_DUEL_REQUESTED and kind != 16):
+                    continue
+                if packet['opcode'] == SMSG_QUESTGIVER_QUEST_DETAILS and kind != 2:
                     continue
                 example = (trace['header']['scenario'], entry)
                 covered[kind] = min(example, covered.get(kind, example))
