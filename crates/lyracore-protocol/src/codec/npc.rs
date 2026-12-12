@@ -445,19 +445,17 @@ mod tests {
                 texts: texts.map(String::from),
                 probability: 0.5,
                 language: 7,
-                emotes: [(0, 1), (400, 5), (0, 0)],
+                emotes: [(0, 1), (400, 5), (900, 3)],
             });
         }
         let packet = build_npc_text_update(4938, Some(&view));
+        assert_eq!(&packet.texts[2..], &missing.texts[2..]);
         for slot in &packet.texts[..2] {
             assert_eq!(slot.texts, ["Hello", "Hello"]);
             assert_eq!(slot.language, Language::Common);
             assert_eq!(
-                slot.emotes[1],
-                NpcTextUpdateEmote {
-                    delay: 400,
-                    emote: 5
-                }
+                slot.emotes.map(|pair| (pair.delay, pair.emote)),
+                [(0, 1), (400, 5), (900, 3)]
             );
         }
     }

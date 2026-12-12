@@ -181,7 +181,7 @@ pub struct NativeActive {
 
 use lyracore_protocol::messages::vanilla::{
     opcodes::{ClientOpcodeMessage, ServerOpcodeMessage},
-    SMSG_AUTH_CHALLENGE, SMSG_AUTH_RESPONSE, SMSG_PONG, SMSG_QUERY_TIME_RESPONSE,
+    SMSG_AUTH_CHALLENGE, SMSG_AUTH_RESPONSE, SMSG_PONG,
 };
 use lyracore_protocol::world::Packet;
 use spacetimedb::{reducer, table, ConnectionId, ReducerContext, SpacetimeType, Table};
@@ -807,7 +807,6 @@ fn select(
     use codec::{
         CMSG_CHAR_CREATE_OPCODE, CMSG_CHAR_DELETE_OPCODE, CMSG_CHAR_ENUM_OPCODE,
         CMSG_CHAR_RENAME_OPCODE, CMSG_PING_OPCODE, CMSG_PLAYER_LOGIN_OPCODE,
-        CMSG_QUERY_TIME_OPCODE,
     };
     preferences::at_selection(ctx, connection.connection_id, account_id, opcode, &body);
     let is_realm_shard = crate::peer::world_shard(ctx).is_some();
@@ -825,8 +824,7 @@ fn select(
         | CMSG_CHAR_ENUM_OPCODE
         | CMSG_CHAR_DELETE_OPCODE
         | CMSG_CHAR_RENAME_OPCODE
-        | CMSG_PING_OPCODE
-        | CMSG_QUERY_TIME_OPCODE => {
+        | CMSG_PING_OPCODE => {
             let Some(reply) = selection_reply(ctx, account_id, opcode, &body)? else {
                 return Ok(());
             };
@@ -849,11 +847,6 @@ fn selection_reply(
         ClientOpcodeMessage::CMSG_PING(ping) => ServerOpcodeMessage::SMSG_PONG(SMSG_PONG {
             sequence_id: ping.sequence_id,
         }),
-        ClientOpcodeMessage::CMSG_QUERY_TIME => {
-            ServerOpcodeMessage::SMSG_QUERY_TIME_RESPONSE(SMSG_QUERY_TIME_RESPONSE {
-                time: crate::time::now_secs(ctx) as u32,
-            })
-        }
         ClientOpcodeMessage::CMSG_CHAR_ENUM => {
             let characters = ctx
                 .db
