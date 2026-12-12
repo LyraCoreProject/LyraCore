@@ -1371,6 +1371,66 @@ fn interrupting_triggered_cast_breaks_an_active_channel() {
     assert!(!scenario.channeling.borrow().contains_key(&CREATURE));
 }
 
+fn distancing_world(mana: u32, minimum: u8) -> Scenario {
+    let mut rule = condition_rule(59901, EventCondition::TargetRooted);
+    rule.instructions
+        .push(CreatureInstruction::DistanceFromTarget(
+            DistancingInstruction {
+                distance_yd: 12,
+                min_mana_pct: minimum,
+            },
+        ));
+    let subject = EventAiSubject::Entry(ENTRY);
+    world()
+        .rooted(TARGET)
+        .power(CREATURE, mana, 100)
+        .eventai_native_definition(EventAiDefinition {
+            subject,
+            revision: normalized_revision(subject, std::slice::from_ref(&rule)),
+            rules: vec![rule],
+        })
+}
+
+#[test]
+fn distancing_runs_to_the_victims_radius_once_then_resumes_chase() {
+    let mut scenario = distancing_world(20, 20);
+    fire(&mut scenario);
+    let leg = scenario.legs.borrow()[0].clone();
+    assert!(leg.run);
+    assert_eq!(leg.back_off_from, TARGET);
+    assert!(near(leg.dest, point(3.0 - 12.0 - 0.389), 0.001));
+    scenario.advance_clock(500_000);
+    fire(&mut scenario);
+    assert_eq!(scenario.legs.borrow()[0], leg);
+    scenario.advance_clock(1_000_000);
+    fire(&mut scenario);
+    let legs = scenario.legs.borrow();
+    assert_eq!(legs[0].back_off_from, 0);
+    assert!(legs[0].dest.x > leg.dest.x);
+}
+
+#[test]
+fn distancing_requires_mobile_actor_and_honours_optional_mana_floor() {
+    for mut scenario in [
+        distancing_world(19, 20),
+        distancing_world(100, 5).rooted(CREATURE),
+    ] {
+        fire(&mut scenario);
+        assert!(scenario
+            .legs
+            .borrow()
+            .iter()
+            .all(|leg| leg.back_off_from == 0));
+    }
+    for mut scenario in [
+        distancing_world(0, 0),
+        distancing_world(0, 20).power(CREATURE, 0, 0),
+    ] {
+        fire(&mut scenario);
+        assert_eq!(scenario.legs.borrow()[0].back_off_from, TARGET);
+    }
+}
+
 #[test]
 fn target_rooted_checks_the_victim_and_rearms_while_the_root_holds() {
     let mut rule = condition_rule(509_03035, EventCondition::TargetRooted);

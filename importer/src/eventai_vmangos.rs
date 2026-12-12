@@ -989,6 +989,13 @@ impl Source {
             }
             16 => Ok(format!("play-sound:{a}:{b}:{target}")),
             18 if actor && b == 0 && no_extra => Ok(format!("force-despawn:{a}")),
+            20 if a == 19 && actor && c.flags == 0 && b == 0 && d <= 100 && e == 0 => {
+                let yards = c.position[0];
+                if yards.fract() != 0.0 || !(1.0..u32::MAX as f32).contains(&yards) {
+                    return Err(unsupported());
+                }
+                Ok(format!("distance-from-target:{yards}:{d}"))
+            }
             20 if actor => Ok(format!("idle:{}", c.idle_movement()?)),
             22 if actor && a != 0 && b == 0 && no_extra => Ok(format!("faction:{a}")),
             23 | 24 if actor => {
@@ -1441,6 +1448,32 @@ mod tests {
             params: [0; 4],
             actions,
         }
+    }
+
+    #[test]
+    fn distancing_keeps_the_target_radius_and_minimum_mana_percentage() {
+        let source = source();
+        let compile = |command: &Command| {
+            source.compile_command(command, &mut Compiled::default(), &HashSet::new())
+        };
+        for (yards, mana) in [(12, 20), (15, 5), (20, 0)] {
+            let mut command = step(20, [19, 0, mana, 0]);
+            command.position[0] = yards as f32;
+            assert_eq!(
+                compile(&command).unwrap(),
+                format!("distance-from-target:{yards}:{mana}")
+            );
+            command.flags = 4;
+            assert!(compile(&command).is_err());
+        }
+        let mut command = step(20, [19, 0, 0, 0]);
+        for yards in [0.0, -1.0, 1.5, f32::NAN] {
+            command.position[0] = yards;
+            assert!(compile(&command).is_err());
+        }
+        command.position[0] = 12.0;
+        command.longs[2] = 101;
+        assert!(compile(&command).is_err());
     }
 
     #[test]

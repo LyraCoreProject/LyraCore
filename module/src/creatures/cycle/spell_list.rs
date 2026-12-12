@@ -79,7 +79,7 @@ pub(crate) struct ListUnit {
 }
 
 pub(crate) trait SpellListSink {
-    /// The fighting creatures whose Spell List pass is due at `now_ms`.
+    /// Fighting creatures due at `now_ms` or just finished distancing.
     fn due_list_casters(&self, scope: &TickScope, now_ms: u64) -> Vec<ListCaster>;
     fn list_caster_is_casting(&self, guid: u64) -> bool;
     /// The units on the caster's threat list, highest threat first.
@@ -128,8 +128,15 @@ pub(super) fn spell_lists<W: SpellListSink>(w: &mut W, scope: &TickScope, now_ms
             timers.next_pass_ms = fresh.next_pass_ms;
             timers.ready_ms = fresh.ready_ms;
         }
-        let pass_ms = pass_time(timers.next_pass_ms, now_ms);
-        timers.next_pass_ms = pass_ms + PASS_INTERVAL_MS;
+        // DistancingMovementGenerator::MovementInform checks ready spells on
+        // arrival without postponing the next regular Spell List pass.
+        let pass_ms = if timers.next_pass_ms > now_ms {
+            now_ms
+        } else {
+            let due = pass_time(timers.next_pass_ms, now_ms);
+            timers.next_pass_ms = due + PASS_INTERVAL_MS;
+            due
+        };
         if !caster.fleeing {
             run_pass(w, &caster, &mut timers, PassClock { pass_ms, now_ms });
         }
@@ -426,6 +433,7 @@ mod tests {
     #[derive(Default)]
     struct Fight {
         casters: Vec<ListCaster>,
+        finished_distancing: bool,
         timers: RefCell<HashMap<u64, ListTimers>>,
         casting: RefCell<HashSet<u64>>,
         cast_ms: HashMap<u32, u32>,
@@ -501,10 +509,11 @@ mod tests {
                     ..caster.clone()
                 })
                 .filter(|caster| {
-                    caster
-                        .timers
-                        .as_ref()
-                        .is_none_or(|timers| timers.next_pass_ms <= now_ms)
+                    self.finished_distancing
+                        || caster
+                            .timers
+                            .as_ref()
+                            .is_none_or(|timers| timers.next_pass_ms <= now_ms)
                 })
                 .collect()
         }
@@ -689,6 +698,16 @@ mod tests {
         fight.pass(T0 + 5_000);
         assert_eq!(fight.cast_spells(), [133]);
         assert_eq!(fight.timers().next_pass_ms, T0 + 6_000);
+    }
+
+    #[test]
+    fn finishing_distancing_checks_ready_slots_without_resetting_the_pass_clock() {
+        let mut fight = Fight::of(vec![slot(1), slot(2)]);
+        fight.pass(T0);
+        fight.finished_distancing = true;
+        fight.pass(T0 + 500);
+        assert_eq!(fight.cast_spells(), [1, 2]);
+        assert_eq!(fight.timers().next_pass_ms, T0 + PASS_INTERVAL_MS);
     }
 
     #[test]

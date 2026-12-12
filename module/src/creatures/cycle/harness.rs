@@ -2252,6 +2252,42 @@ impl EventAiWorld for Scenario {
         true
     }
 
+    fn eventai_distance_from(&mut self, guid: u64, target: u64, yards: f32) -> bool {
+        if self.movement_suppressed(guid) || self.sessile.borrow().contains(&guid) {
+            return false;
+        }
+        let Some(victim) = self.eventai_unit(target) else {
+            return false;
+        };
+        let from = self.drawn(guid);
+        let to = crate::creatures::leg::distancing_point(
+            (from.x, from.y),
+            (victim.x, victim.y),
+            yards + 0.389,
+        );
+        let Some((x, y, dur_ms)) = leg_toward((from.x, from.y), to, self.speed_of(guid, Gait::Run))
+        else {
+            return false;
+        };
+        self.commit_leg(
+            guid,
+            Leg {
+                to: (x, y),
+                z_fallback: from.z,
+                dur_ms,
+                gait: Gait::Run,
+                hold_until_landed: true,
+            },
+        );
+        self.legs
+            .borrow_mut()
+            .iter_mut()
+            .find(|leg| leg.guid == guid)
+            .unwrap()
+            .back_off_from = target;
+        true
+    }
+
     fn eventai_victim(&self, creature_guid: u64) -> Option<u64> {
         self.fights
             .borrow()

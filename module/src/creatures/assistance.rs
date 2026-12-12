@@ -271,17 +271,8 @@ fn move_away_from(ctx: &ReducerContext, mover: WorldEntity, threat: &WorldEntity
     let threat = crate::world::position(ctx, threat);
     // The leg starts where the client draws the mover.
     let from = crate::world::position(ctx, &mover);
-    let (dx, dy) = (from.x - threat.x, from.y - threat.y);
-    let len = (dx * dx + dy * dy).sqrt();
-    let (ux, uy) = if len > 0.0 {
-        (dx / len, dy / len)
-    } else {
-        (1.0, 0.0)
-    };
-    let (x, y) = (
-        threat.x + ux * FLEE_DISTANCE_YD,
-        threat.y + uy * FLEE_DISTANCE_YD,
-    );
+    let (x, y) =
+        super::leg::distancing_point((from.x, from.y), (threat.x, threat.y), FLEE_DISTANCE_YD);
     let z = crate::terrain::snap_z(ctx, mover.map_id, mover.instance_id, x, y, from.z);
     if z > from.z + MOVE_AWAY_CLIMB_YD
         || !crate::nav::has_los(

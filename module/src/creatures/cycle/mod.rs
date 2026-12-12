@@ -54,6 +54,11 @@ pub(crate) struct LegInFlight {
 }
 
 impl LegInFlight {
+    // Ordinary overlap correction walks. Scripted MoveDistance runs.
+    fn distancing(&self) -> bool {
+        self.run && self.back_off_from != 0
+    }
+
     fn rendered_at(&self, now_micros: u64) -> (Point, bool) {
         let t = spline_t(now_micros, self.started_micros, self.dur_ms);
         if !self.waypoints.is_empty() {
@@ -1609,6 +1614,9 @@ fn chase<W: PursuitSink + MotionSink + IdleSink + EngageSink>(
         }
         // vmangos clears a sessile creature's combat movement, and only chasing turns a creature.
         if c.sessile {
+            continue;
+        }
+        if c.leg.as_ref().is_some_and(LegInFlight::distancing) {
             continue;
         }
         if w.stands_still(c.guid) {

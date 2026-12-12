@@ -212,6 +212,31 @@ pub(super) fn execute<W: EventAiWorld>(
             world.set_eventai_ranged_posture(context.creature_guid, distance, angle_rad);
             ActionResult::Applied
         }
+        CreatureInstruction::DistanceFromTarget(distance) => {
+            let guid = context.creature_guid;
+            if distance.min_mana_pct != 0 {
+                let Some(actor) = world.eventai_unit(guid) else {
+                    return ActionResult::Refused;
+                };
+                // Unit::GetPowerPercent returns 100 for a missing mana pool.
+                if actor.power_type == lyracore_shared::packing::power_type::MANA
+                    && u64::from(actor.power) * 100
+                        < u64::from(actor.max_power) * u64::from(distance.min_mana_pct)
+                {
+                    return ActionResult::Refused;
+                }
+            }
+            let Some(target) = super::combat::unit_target(
+                world,
+                context,
+                InstructionTarget::ProvidedTarget,
+                None,
+                choice,
+            ) else {
+                return ActionResult::Refused;
+            };
+            applied(world.eventai_distance_from(guid, target, distance.distance_yd as f32))
+        }
         CreatureInstruction::Movement(operation) => {
             applied(world.apply_eventai_movement(context.creature_guid, *operation))
         }

@@ -739,6 +739,13 @@ pub enum CreatureInstruction {
     /// Command 5 interrupts the source's non-melee slots. Zero matches every spell.
     InterruptCasts(u32),
     PlaySound(PlaySoundInstruction),
+    DistanceFromTarget(DistancingInstruction),
+}
+
+#[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DistancingInstruction {
+    pub distance_yd: u32,
+    pub min_mana_pct: u8,
 }
 
 impl CreatureInstruction {
