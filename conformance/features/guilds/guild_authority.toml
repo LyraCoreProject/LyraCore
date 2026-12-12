@@ -10,6 +10,8 @@ scenarios = ["guild_authority"]
 deliberate_deviations = []
 prerequisites = []
 tests = [
+    { path = "module/tests/guild_membership.rs", function = "membership_moves_through_every_op_as_tokenless_actors", rung = "durable_module" },
+    { path = "module/src/native/guild.rs", function = "leadership_requests_normalize_names_before_lookup_and_refusal", rung = "unit" },
     { path = "module/tests/guild_settings.rs", function = "rank_edit_add_and_delete_respect_leadership_five_to_ten_bounds_and_move_members", rung = "durable_module" },
 ]
 
