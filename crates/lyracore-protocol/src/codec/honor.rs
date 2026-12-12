@@ -94,8 +94,26 @@ fn set_honor(fields: &mut UpdateMaskValues, honor: &HonorView, combo_points: u8)
 
 /// The owner-only honor fields; `combo_points` shares PLAYER_FIELD_BYTES with the highest rank.
 pub fn build_honor_values(guid: u64, honor: &HonorView, combo_points: u8) -> (u16, Vec<u8>) {
+    build_honor_values_with_bytes(
+        guid,
+        honor,
+        super::PlayerFieldBytes {
+            combo_points,
+            action_bars: honor.action_bars,
+            highest_honor_rank: honor.highest_rank,
+            ..Default::default()
+        },
+    )
+}
+
+pub fn build_honor_values_with_bytes(
+    guid: u64,
+    honor: &HonorView,
+    bytes: super::PlayerFieldBytes,
+) -> (u16, Vec<u8>) {
     let mut fields = UpdateMaskValues::new();
-    set_honor(&mut fields, honor, combo_points);
+    set_honor(&mut fields, honor, bytes.combo_points);
+    super::values::set_player_field_bytes(&mut fields, bytes);
     build_values_update_raw(guid, &fields)
 }
 

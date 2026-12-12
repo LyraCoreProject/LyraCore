@@ -395,6 +395,10 @@ fn kill_character(
     super::queued_strike::forget(&mut victim);
     victim.combat_until_ms = crate::time::now_ms(ctx);
     let victim = victim.update(ctx);
+    // vmangos `Unit::SetDeathState` runs `CombatStop` for JUST_DIED and again for the CORPSE of
+    // `Player::KillPlayer`; each sends the Character SMSG_CANCEL_COMBAT.
+    crate::native::combat::cancel_combat(ctx, victim_guid);
+    crate::native::combat::cancel_combat(ctx, victim_guid);
     // Before the death removes the victim's Auras: Honorless Target denies the honor.
     crate::honor::character_died(ctx, &victim);
     let killer = (killer_guid != 0).then_some(killer_guid);

@@ -1941,6 +1941,7 @@ pub(super) mod fixture_parts {
                 gossip_root_menu_id: 0,
                 teleport_started_micros: 0,
                 teleport_origin: None,
+                release_timer: false,
             });
             ctx.db
                 .game_native_conformance_connection()

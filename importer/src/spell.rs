@@ -955,8 +955,10 @@ fn push_spell_header_row(
     let spell_level = s.spell_level.min(255) as u8;
     spell_levels.insert(spell_id, spell_level);
     let max_level = s.max_level.min(255) as u8;
-    let is_negative =
-        lyracore_shared::spell_custom::is_negative(s.custom_flags, spell_is_negative(s));
+    let is_negative = lyracore_shared::spell_custom::is_negative(
+        s.custom_flags,
+        spell_is_negative(s, &dbc.spells),
+    );
 
     let family_name = s.family_name as u8;
     let family_flags = s.family_flags | collapsed_child_family_flags(overrides, &dbc.spells);
@@ -1055,11 +1057,17 @@ fn dbc_duration_ms(raw: i32) -> u32 {
     }
 }
 
-fn spell_is_negative(s: &Spell) -> bool {
+fn spell_is_negative(s: &Spell, spells: &[Spell]) -> bool {
     let mut is_negative = false;
     for i in 0..3 {
         let eff = s.effect[i];
-        if eff == 0 || (s.implicit_target_a[i] == 1 && s.implicit_target_b[i] == 0) {
+        if eff == 0 {
+            continue;
+        }
+        // vmangos `IsPositiveEffect` at the caster: only an aura it always counts negative, such as
+        // Ghost or a lone stun, or a debuff attribute, makes the effect negative.
+        if s.implicit_target_a[i] == 1 && s.implicit_target_b[i] == 0 {
+            is_negative |= crate::spell_polarity::is_negative_at_caster(s, i, spells);
             continue;
         }
         let aura = AuraMod::from_int(s.effect_aura[i]).unwrap_or_default();
@@ -4424,10 +4432,26 @@ pub(crate) mod tests {
             ..Default::default()
         };
         // Flare's dispel immunity at TARGET 28, and Consecration's TARGET 18 then 16.
-        assert!(spell_is_negative(&area(41, (28, 0))));
-        assert!(spell_is_negative(&area(4, (18, 16))));
+        assert!(spell_is_negative(&area(41, (28, 0)), &[]));
+        assert!(spell_is_negative(&area(4, (18, 16)), &[]));
         // Tower Buff's dummy at TARGET 18 then 29.
-        assert!(!spell_is_negative(&area(4, (18, 29))));
+        assert!(!spell_is_negative(&area(4, (18, 29)), &[]));
+    }
+
+    #[test]
+    fn a_debuff_a_spell_puts_on_its_caster_makes_the_spell_harmful() {
+        let at_caster = |aura: u32, attributes: u32| Spell {
+            effect: [6, 0, 0],
+            effect_aura: [aura, 0, 0],
+            implicit_target_a: [1, 0, 0],
+            attributes,
+            ..Default::default()
+        };
+        // Ghost (8326) applies SPELL_AURA_GHOST; Beg (7267) is a lone stun with the debuff flag.
+        assert!(spell_is_negative(&at_caster(95, 0), &[]));
+        assert!(spell_is_negative(&at_caster(12, 0x0C00_0090), &[]));
+        // A speed increase at the caster stays helpful.
+        assert!(!spell_is_negative(&at_caster(31, 0), &[]));
     }
 
     #[test]

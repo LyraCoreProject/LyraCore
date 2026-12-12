@@ -115,6 +115,7 @@ pub(crate) fn landed(ctx: &ReducerContext, character_guid: u64) {
     let correction = codec::build_teleport_ack(
         character_guid,
         counter,
+        super::teleport::movement_flags(&entity),
         stored.x,
         stored.y,
         stored.z,

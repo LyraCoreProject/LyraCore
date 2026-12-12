@@ -570,17 +570,19 @@ The baselines record differences from unsupported data and gameplay without weak
 
 Tier 1 seeds the scenarios of harness PRs #56–#61 from `support/corpse_world.rs`,
 `support/gameobject_world.rs`, `support/gossip_world.rs`, `support/spell_cast_world.rs` and
-`support/trainer_world.rs`. `support/faction_world.rs` seeds the reputation scenarios from the same
-snapshot. The six unhandled-request scenarios need no seed. Every value comes from
-a read-only query of the World Source snapshot at database commit
-`464179081673cfd240f7ffe7f0daf96bca0b5a70` (the highest patch at or below 10, and the highest build
-at or below 5875), or of the 1.12 client DBCs, converted as the importer converts it: creature
-templates, level stats, displays and combat reach as `world_import_creatures.rs`, loot and items as
-`world_import_loot.rs`, faction templates as `dbc_source.rs`, gossip menus, options, greetings,
-conditions and NPC text as `world_import_gossip.rs` and `conditions.rs`, trainer offers as
-`world_import_trainers.rs`, spell ranks as `world_import_spellmeta.rs`, skill rows as `dbc.rs` and
-spell headers and effects as `spell.rs`. Fixture rows that need a key of their own use ids from
-900000 (9000001 for the loot row).
+`support/trainer_world.rs`, and `death_and_resurrection` from `support/death_world.rs`, whose
+graveyard 489 comes from WorldSafeLocs.dbc and `world_safe_locs_facing`, with the Ghost spell 8326.
+`support/faction_world.rs` seeds the reputation scenarios from the same snapshot. The six
+unhandled-request scenarios need no seed. Every value comes from a read-only query of the World
+Source snapshot at database commit `464179081673cfd240f7ffe7f0daf96bca0b5a70` (the highest patch at
+or below 10, and the highest build at or below 5875), or of the 1.12 client DBCs, converted as the
+importer converts it: creature templates, level stats, displays and combat reach as
+`world_import_creatures.rs`, loot and items as `world_import_loot.rs`, faction templates as
+`dbc_source.rs`, gossip menus, options, greetings, conditions and NPC text as
+`world_import_gossip.rs` and `conditions.rs`, trainer offers as `world_import_trainers.rs`, spell
+ranks as `world_import_spellmeta.rs`, skill rows as `dbc.rs` and spell headers and effects as
+`spell.rs`. Fixture rows that need a key of their own use ids from 900000 (9000001 for the loot
+row).
 
 The Reference Server keeps vmangos's default `GameType = 1`, a PvP Realm, so GM Island, which no
 team controls, flags a Character. The corpse seed makes the Realm a PvP Realm and puts that area

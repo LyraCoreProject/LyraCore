@@ -101,9 +101,22 @@ pub fn build_combo_points_values(
     action_bars: u8,
     highest_honor_rank: u8,
 ) -> (u16, Vec<u8>) {
+    build_combo_values(
+        guid,
+        target_guid,
+        PlayerFieldBytes {
+            combo_points: points,
+            action_bars,
+            highest_honor_rank,
+            ..Default::default()
+        },
+    )
+}
+
+pub fn build_combo_values(guid: u64, target_guid: u64, bytes: PlayerFieldBytes) -> (u16, Vec<u8>) {
     let mut mask = UpdateMaskValues::new();
     mask.set_u64(idx::PLAYER_FIELD_COMBO_TARGET, target_guid);
-    super::honor::set_player_field_bytes(&mut mask, 0, points, action_bars, highest_honor_rank);
+    set_player_field_bytes(&mut mask, bytes);
     build_values_update_raw(guid, &mask)
 }
 
@@ -130,12 +143,14 @@ pub fn set_create_player_field_bytes(create: &mut ObjectCreate, bytes: PlayerFie
     set_player_field_bytes(create.fields_mut(), bytes);
 }
 
-fn set_player_field_bytes(fields: &mut UpdateMaskValues, bytes: PlayerFieldBytes) {
+pub(super) fn set_player_field_bytes(fields: &mut UpdateMaskValues, bytes: PlayerFieldBytes) {
     // vmangos `PLAYER_FIELD_BYTE_LOGGING_OUT`.
     const LOGGING_OUT: u8 = 0x04;
+    const RELEASE_TIMER: u8 = 0x08;
     super::honor::set_player_field_bytes(
         fields,
-        if bytes.logging_out { LOGGING_OUT } else { 0 },
+        (u8::from(bytes.logging_out) * LOGGING_OUT)
+            | (u8::from(bytes.release_timer) * RELEASE_TIMER),
         bytes.combo_points,
         bytes.action_bars,
         bytes.highest_honor_rank,
@@ -147,9 +162,10 @@ pub fn build_player_field_bytes_values(guid: u64, bytes: PlayerFieldBytes) -> (u
     build_logout_values(guid, None, Some(bytes))
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct PlayerFieldBytes {
     pub logging_out: bool,
+    pub release_timer: bool,
     pub combo_points: u8,
     pub action_bars: u8,
     pub highest_honor_rank: u8,

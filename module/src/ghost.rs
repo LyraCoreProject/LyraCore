@@ -63,7 +63,9 @@ pub(crate) fn restore(ctx: &ReducerContext, guid: u64) {
 }
 
 pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
+    let mut was_ghost = false;
     if let Some(mut character) = ctx.db.game_world_entity().guid().find(guid) {
+        was_ghost = character.player_flags & player_flags::GHOST != 0;
         character.dead = false;
         character.player_flags &= !player_flags::GHOST;
         character.unit_bytes_1 &= !unit_vis_flags::GHOST;
@@ -81,6 +83,9 @@ pub(crate) fn finish_resurrection(ctx: &ReducerContext, guid: u64) {
         .filter(|a| is_ghost_spell(a.spell_id))
         .collect();
     crate::spell::shed_auras(ctx, auras);
+    if was_ghost {
+        crate::native::aura::ghost_movement(ctx, guid, false);
+    }
     crate::spell::recompute_display(ctx, guid);
     crate::corpse::convert_to_bones(ctx, crate::corpse::corpse_guid_for(guid));
     crate::spell::clear_resurrect_request_and_option(ctx, guid);
@@ -142,8 +147,17 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
     let player_guid = player.guid;
     let (death_x, death_y, death_map_id, death_race) =
         (died_at.x, died_at.y, player.map_id, player.race());
+    // vmangos `ApplyGhostForm` casts Wisp Spirit for a night elf, then Ghost, as triggered spells.
+    if death_race == NIGHT_ELF {
+        crate::native::spell::triggered_self_go(ctx, player_guid, WISP_SPIRIT);
+    }
+    crate::native::spell::triggered_self_go(ctx, player_guid, GHOST);
     player.update(ctx);
     restore(ctx, player_guid);
+    crate::native::aura::ghost_movement(ctx, player_guid, true);
+    // vmangos `BuildPlayerRepop` sets the DEAD state, and `RepopAtGraveyard` teleports; each runs
+    // `CombatStop`, which sends the Character SMSG_CANCEL_COMBAT.
+    crate::native::combat::cancel_combat(ctx, player_guid);
 
     crate::creatures::despawn_pets(ctx, player_guid);
 
@@ -154,6 +168,7 @@ pub(crate) fn do_repop(ctx: &ReducerContext, guid: u64) -> Result<(), crate::Ref
                 graveyard::resolve_graveyard(ctx, death_map_id, death_x, death_y, death_race);
             (outside, 0)
         });
+    crate::native::combat::cancel_combat(ctx, player_guid);
     // vmangos never refuses a release; like a failed graveyard teleport there, the ghost stays put.
     if let Err(refusal) = teleport(
         ctx,

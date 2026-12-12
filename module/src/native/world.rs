@@ -167,6 +167,14 @@ pub(super) fn enter_character(
         &crate::spell::power_cost_fields(ctx, guid),
     );
     codec::set_create_honor(&mut self_create, &crate::honor::view(ctx, guid));
+    let release_timer = live.dead
+        && crate::corpse::resurrectable_corpse_map(ctx, guid)
+            .is_some_and(|map| !crate::instance::is_instanceable(ctx, map));
+    if release_timer {
+        let mut bytes = super::logout::held_player_field_bytes(ctx, guid);
+        bytes.release_timer = true;
+        codec::set_create_player_field_bytes(&mut self_create, bytes);
+    }
     let ammo = crate::client_state::ammo(ctx, guid);
     if ammo != 0 {
         codec::set_create_ammo(&mut self_create, ammo);
@@ -221,6 +229,7 @@ pub(super) fn enter_character(
         zone_id: entity.zone_id,
         teleport_started_micros: 0,
         teleport_origin: None,
+        release_timer,
     });
 
     // Relays find the Character through its `game_native_player` row, so they follow its insert.

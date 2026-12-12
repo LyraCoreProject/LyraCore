@@ -405,6 +405,8 @@ pub struct NativePlayer {
     pub teleport_started_micros: i64,
     #[default(None::<teleport::NativeTeleportOrigin>)]
     pub teleport_origin: Option<teleport::NativeTeleportOrigin>,
+    #[default(false)]
+    pub release_timer: bool,
 }
 
 pub(crate) fn group_event(

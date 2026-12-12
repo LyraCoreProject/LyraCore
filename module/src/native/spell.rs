@@ -55,6 +55,13 @@ pub(crate) fn instant_cast(ctx: &ReducerContext, caster: u64, spell: u32, target
     }
 }
 
+/// vmangos `Spell::SendSpellGo` of a triggered instant cast, which sends no SMSG_SPELL_START.
+pub(crate) fn triggered_self_go(ctx: &ReducerContext, caster: u64, spell: u32) {
+    let packet =
+        ServerOpcodeMessage::SMSG_SPELL_GO(Box::new(codec::build_triggered_self_go(caster, spell)));
+    deliver(ctx, caster, EventAudience::Everyone, message(packet));
+}
+
 /// vmangos `MovementPacketSender::SendKnockBackToController`: the client throws its Character.
 pub(crate) fn knock_back(
     ctx: &ReducerContext,

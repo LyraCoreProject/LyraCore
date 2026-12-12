@@ -58,9 +58,11 @@ pub fn build_movement_relay_raw(
     Some((opcode as u16, body))
 }
 
+/// `movement_flags` holds no flag that carries extra data, such as a transport or a fall.
 pub fn build_teleport_ack(
     mover_guid: u64,
     counter: u32,
+    movement_flags: u32,
     x: f32,
     y: f32,
     z: f32,
@@ -70,7 +72,7 @@ pub fn build_teleport_ack(
         guid: Guid::new(mover_guid),
         movement_counter: counter,
         info: MovementInfo {
-            flags: MovementInfo_MovementFlags::empty(),
+            flags: MovementInfo_MovementFlags::new(movement_flags, None, None, None, None),
             timestamp: 0,
             position: Vector3d { x, y, z },
             orientation: o,
@@ -642,7 +644,7 @@ mod tests {
 
     #[test]
     fn teleport_ack_carries_target_position_with_no_movement_flags() {
-        let msg = build_teleport_ack(7, 99, 1.0, 2.0, 3.0, 0.5);
+        let msg = build_teleport_ack(7, 99, 0, 1.0, 2.0, 3.0, 0.5);
         assert_eq!(msg.guid.guid(), 7);
         assert_eq!(msg.movement_counter, 99);
         assert_eq!(msg.info.position.x, 1.0);

@@ -210,19 +210,25 @@ pub fn build_spell_go(
     build_spell_go_outcome(caster_guid, spell_id, hit_target, ammo, None)
 }
 
-/// The GO of LOGINEFFECT (836), which vmangos casts on every login. It names the Character as an
-/// explicit unit target, where an ordinary self cast sends no target.
 pub fn build_login_effect_go(guid: u64) -> SMSG_SPELL_GO {
+    build_triggered_self_go(guid, 836)
+}
+
+pub fn build_triggered_self_go(guid: u64, spell_id: u32) -> SMSG_SPELL_GO {
     SMSG_SPELL_GO {
         hits: vec![Guid::new(guid)],
-        targets: SpellCastTargets {
-            target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
-                SpellCastTargets_SpellCastTargetFlags_Unit {
-                    unit_target: Guid::new(guid),
-                },
-            ),
-        },
-        ..build_spell_go_area(guid, 836)
+        targets: unit_spell_target(guid),
+        ..build_spell_go_area(guid, spell_id)
+    }
+}
+
+pub fn unit_spell_target(guid: u64) -> SpellCastTargets {
+    SpellCastTargets {
+        target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
+            SpellCastTargets_SpellCastTargetFlags_Unit {
+                unit_target: Guid::new(guid),
+            },
+        ),
     }
 }
 
@@ -313,13 +319,7 @@ pub fn build_spell_go_units(
     let targets = if is_self_cast {
         SpellCastTargets::default()
     } else {
-        SpellCastTargets {
-            target_flags: SpellCastTargets_SpellCastTargetFlags::new_unit(
-                SpellCastTargets_SpellCastTargetFlags_Unit {
-                    unit_target: Guid::new(selected),
-                },
-            ),
-        }
+        unit_spell_target(selected)
     };
     let hits = units
         .iter()
