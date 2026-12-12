@@ -2,7 +2,7 @@ import importlib.util
 from pathlib import Path
 import sqlite3
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -30,6 +30,27 @@ def trace(scenario, packet, kind='golden'):
 
 
 class EventBreadthTests(unittest.TestCase):
+    def test_elwynn_faire_opens_for_a_week_from_first_monday_in_even_months(self):
+        for date, active in [('2026-12-06', False), ('2026-12-07', True),
+                             ('2026-12-13', True), ('2026-12-14', False),
+                             ('2027-01-04', False), ('2027-02-01', True)]:
+            with self.subTest(date=date):
+                midnight = events.datetime.fromisoformat(date).replace(tzinfo=events.timezone.utc)
+                self.assertEqual(events._elwynn_open(midnight.timestamp()), active)
+
+    def test_envoy_rotation_must_agree_across_possible_server_offsets(self):
+        db = Mock()
+        db.execute.return_value.fetchall.side_effect = lambda: [
+            (next(starts), '2037-12-31 23:59:59', 30240, 6240)
+        ]
+        # Start after all three schedules have begun. May 22 starts the next 21-day cycle.
+        for offset, expected in [(0, False), (1, True), (4, False), (8, False), (15, False), (22, True)]:
+            starts = iter(['2020-05-01 00:00:01', '2020-05-08 00:00:01', '2020-05-15 00:00:01'])
+            date = events.datetime(2020, 5, 22, 12, tzinfo=events.timezone.utc) + events.timedelta(days=offset)
+            noon = date.timestamp()
+            with self.subTest(date=date):
+                self.assertEqual(events._envoy_window(db, noon, noon + 1), expected)
+
     def test_offer_needs_a_golden_available_quest_from_an_authored_giver(self):
         with sqlite3.connect(':memory:') as db:
             db.executescript('''
