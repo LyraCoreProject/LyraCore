@@ -813,6 +813,14 @@ mod tests {
     }
 
     #[test]
+    fn a_visible_triggered_cast_sends_go_without_start() {
+        let packets = launch_messages(&event(), None, GoTargets::Unit, true);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].1.opcode, 0x0132, "SMSG_SPELL_GO");
+        assert!(matches!(packets[0].0, EventAudience::Everyone));
+    }
+
+    #[test]
     fn a_launched_cast_sends_only_its_outcome_after_its_effects() {
         let mut row = event();
         row.target_guid = 9;

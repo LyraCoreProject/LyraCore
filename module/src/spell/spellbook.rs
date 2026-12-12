@@ -321,8 +321,8 @@ pub struct SpellLearn {
     pub learn_spell: u32,
 }
 
+// vmangos Player::LearnSpell announces the parent after its dependents.
 pub(crate) fn learn_spell_with_dependents(ctx: &ReducerContext, guid: u64, spell_id: u32) {
-    learn_spell(ctx, guid, spell_id);
     let rows: Vec<(u32, u32)> = ctx
         .db
         .game_spell_learn()
@@ -333,6 +333,7 @@ pub(crate) fn learn_spell_with_dependents(ctx: &ReducerContext, guid: u64, spell
     for dep in dependent_spell_ids(&rows, spell_id) {
         learn_spell(ctx, guid, dep);
     }
+    learn_spell(ctx, guid, spell_id);
 }
 
 /// vmangos `Spell::EffectLearnSpell`: a Character target learns the spell; any other unit does not.

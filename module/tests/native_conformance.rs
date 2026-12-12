@@ -84,6 +84,8 @@ mod skinning;
 mod social_world;
 #[path = "../../conformance/support/spell_cast_world.rs"]
 mod spell_cast_world;
+#[path = "../../conformance/support/spell_learning_world.rs"]
+mod spell_learning_world;
 #[path = "conformance/spell_rolls.rs"]
 mod spell_rolls;
 #[path = "../../conformance/support/spell_world.rs"]
@@ -1174,6 +1176,7 @@ fn stage_relay_spells(shard: &Standalone) {
                 ("range_yd", &30),
                 ("dispel_type", &dispel_type),
                 ("cast_flags", &cast_flags),
+                ("visual_id", &u32::from(spell_id == RELAY_CHILD)),
             ],
         );
         for (index, kind, target, base_points, p0, p0_kind, p1, trigger, radius) in effects {
