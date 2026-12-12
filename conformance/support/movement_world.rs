@@ -26,3 +26,14 @@ pub const PORTAL_STATEMENTS: &[&str] = &[
     "INSERT INTO game_areatrigger_teleport (trigger_id,target_map,x,y,z,o,name,condition_id) VALUES (2230,389,0.797643,-8.23429,-15.5288,4.71239,'Ragefire Chasm - Entrance',0)",
     "INSERT INTO game_areatrigger_requirement (trigger_id,required_level,message) VALUES (2230,8,'You must be at least level 8 to enter.')",
 ];
+
+/// The two innkeepers of `home_binding`.
+pub const INNKEEPER_STATEMENTS: &[&str] = &[
+    "DELETE FROM game_creature_template WHERE entry = 295",
+    "DELETE FROM game_creature_template WHERE entry = 6740",
+    "INSERT INTO game_creature_template (entry,name,subname,display_id,level,health,faction_template,npc_flags,unit_flags,creature_type,creature_family,type_flags,rank,scale,base_attack_time_ms,money_min,money_max,max_level,max_level_health,aggro_range,damage_min,damage_max,armor,pickpocket_loot_id,skin_loot_id,trainer_type,trainer_class) VALUES (295,'Fixture creature 295','',1291,30,1,12,135,0,7,0,0,0,0.0,1000,0,0,30,1,0,0,0,0,0,0,0,0),(6740,'Fixture creature 6740','',5444,30,1,12,135,0,7,0,0,0,0.0,1000,0,0,30,1,0,0,0,0,0,0,0,0)",
+    "DELETE FROM game_item_template WHERE entry = 6948",
+    "INSERT INTO game_item_template (entry,class,subclass,name,display_id,quality,inventory_type,item_level,required_level,max_durability,buy_price,sell_price,max_stack,damage_min,damage_max,delay_ms,stat_strength,stat_agility,stat_stamina,stat_intellect,stat_spirit,stat_crit,stat_hit,stat_armor,block_value,restores_power,spellid_1,spelltrigger_1,spellid_2,spelltrigger_2,container_slots,sheath,bonding,holy_res,fire_res,nature_res,frost_res,shadow_res,arcane_res,spellid_3,spelltrigger_3,spellid_4,spelltrigger_4,spellid_5,spelltrigger_5,required_skill,required_skill_rank,required_reputation_faction,required_reputation_rank,max_count,item_flags,page_text,start_quest,bag_family,buy_count,food_type,allowed_class,allowed_race,random_property,spellppmrate_1,spellppmrate_2,spellppmrate_3,spellppmrate_4,spellppmrate_5) VALUES (6948,15,0,'Fixture item 6948',6418,1,0,1,0,0,0,0,1,0.0,0.0,0,0,0,0,0,0,0,0,0,0,false,8690,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,64,0,0,0,1,0,1503,255,0,0.0,0.0,0.0,0.0,0.0)",
+    // The reference Character already holds a Hearthstone, so the bind creates none.
+    "INSERT INTO game_start_item (id,race_class,item_entry,count) VALUES (25706,257,6948,1)",
+];

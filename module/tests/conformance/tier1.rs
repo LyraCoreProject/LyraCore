@@ -464,6 +464,10 @@ fn seed_portal_world(shard: &Standalone, scenario: &wire_client::scenario::Scena
     seed_statements(shard, super::movement_world::PORTAL_STATEMENTS)
 }
 
+fn seed_innkeeper_world(shard: &Standalone, _: &wire_client::scenario::Scenario) -> Result<()> {
+    seed_statements(shard, super::movement_world::INNKEEPER_STATEMENTS)
+}
+
 fn seed_taxi_world(shard: &Standalone, scenario: &wire_client::scenario::Scenario) -> Result<()> {
     seed_race_displays(shard);
     // The reference warriors enter the world in Battle Stance, which needs the stance Forms.
@@ -999,6 +1003,8 @@ golden_trace_tests! {
         run_multi_scenario("transport_movement", seed_movement_world);
     fn portal_entry_matches_its_golden_trace() =
         run_multi_scenario("portal_entry", seed_portal_world);
+    fn home_binding_matches_its_golden_trace() =
+        run_scenario("home_binding", seed_innkeeper_world, None);
     fn taxi_single_hop_matches_its_golden_trace() =
         run_scenario("taxi_single_hop", seed_taxi_single_hop_world, None);
     fn taxi_chains_matches_its_golden_trace() =
