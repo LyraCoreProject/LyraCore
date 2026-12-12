@@ -537,11 +537,33 @@ fn an_out_pet_returns_at_world_entry_and_a_dismissed_pet_stays_away() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_dead_pet_answers_neither_call_pet_nor_world_entry() {
-    let shard = hunter("hunter-pet-dead");
+fn battleground_death_keeps_happiness_but_still_marks_the_pet_dead() {
+    let shard = hunter("hunter-pet-battleground-death");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
     let wild = wild_boar(&shard, HUNTER);
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    // Only the pet is in Warsong Gulch. The owner's map must not decide the penalty.
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET map_id = 489 WHERE guid = {HUNTER_PET}"
+    ));
+    let before = pet_happiness(&shard);
+    assert!(before > 0);
     shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    assert_eq!(presence(&shard), DEAD);
+    assert!(live_pet(&shard).is_none());
+    assert_eq!(pet_happiness(&shard), before);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dead_pet_answers_neither_call_pet_nor_world_entry() {
+    let shard = hunter("hunter-pet-dead");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    shard.assert_sql("UPDATE game_hunter_pet SET happiness = 700000 WHERE owner_guid = 1");
+    shard.assert_call("debug_kill_creature", &[HUNTER, &HUNTER_PET.to_string()]);
+    assert_eq!(pet_happiness(&shard), 367_000);
     assert!(live_pet(&shard).is_none());
     assert_eq!(presence(&shard), DEAD);
     bind_session(&shard);
@@ -549,6 +571,7 @@ fn a_dead_pet_answers_neither_call_pet_nor_world_entry() {
     assert!(live_pet(&shard).is_none());
 
     make_tame_call_pet(&shard);
+    advance_seconds(&shard, 2);
     cast_at_self(&shard);
     assert!(
         live_pet(&shard).is_none(),
@@ -557,6 +580,7 @@ fn a_dead_pet_answers_neither_call_pet_nor_world_entry() {
     assert_eq!(presence(&shard), DEAD);
 
     shard.assert_sql("DELETE FROM game_hunter_pet WHERE owner_guid = 1");
+    advance_seconds(&shard, 2);
     cast_at_self(&shard);
     assert!(
         live_pet(&shard).is_none(),
@@ -798,6 +822,27 @@ fn advance_seconds(shard: &Standalone, seconds: u32) {
         "debug_advance_roll_batch",
         &[&(seconds * TICKS_PER_SECOND).to_string()],
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn pet_care_rearms_after_each_happiness_loss() {
+    let shard = hunter("hunter-pet-care");
+    shard.assert_call("debug_start_virtual_clock", &["1800000000000000"]);
+    let wild = wild_boar(&shard, HUNTER);
+    shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
+    let before = pet_happiness(&shard);
+    shard.assert_call("debug_advance_roll_batch", &["149"]);
+    assert_eq!(pet_happiness(&shard), before);
+
+    // Fire 2 ms late. The next loss is due at 15.002 s, past the original 15 s boundary.
+    shard
+        .assert_sql("UPDATE game_conformance_clock SET now_micros = 1800000007502000 WHERE id = 0");
+    shard.assert_call("debug_advance_roll_batch", &["149"]);
+    shard.assert_call("debug_advance_virtual_clock", &["48000"]);
+    assert_eq!(pet_happiness(&shard), before - 8_750);
+    shard.assert_call("debug_advance_virtual_clock", &["2000"]);
+    assert_eq!(pet_happiness(&shard), before - 17_500);
 }
 
 #[test]
