@@ -2191,3 +2191,9 @@ description = "Starshards lacks its damage progression. vmangos subtracts one th
 path = "module/src/spell/scheduler.rs"
 symbol = "tick_due"
 evidence = "vmangos d9173eca src/game/Spells/SpellAuras.cpp Aura::PeriodicTick lines 5878–5880. LyraCore daa2fe6e9 applies the same stored amount before target modifiers on every tick."
+
+[[known_gaps]]
+description = "Heigan’s Mana Burn (29310) imports a 25-yard radius instead of the 28 yards vmangos applies."
+path = "importer/src/spell.rs"
+symbol = "push_spell_effect_rows"
+evidence = "vmangos d9173eca spell_heigan_mana_burn in src/scripts/eastern_kingdoms/eastern_plaguelands/naxxramas/boss_heigan.cpp:489–496 sets the radius to 28. Spell 29310 uses radius index 20, which SpellRadius.dbc resolves to 25. The importer reads that value and module/src/spell/cast/targeting.rs area_radius uses it unchanged."
