@@ -177,3 +177,39 @@ description = "A Listing with a starting bid of 2000000001 copper, no buyout and
 path = "module/src/auction.rs"
 symbol = "prepare_listing"
 evidence = "Static comparison at e5550d70a against vmangos d9173eca. Lines 1711-1727 and listing_proceeds_are_representable at 277-284 permit this price when proceeds fit u32. AuctionHouseHandler.cpp 235-241 WorldSession::HandleAuctionSellItem caps both prices at 2000000000."
+
+[[known_gaps]]
+description = "An understocked Auction House stays understocked without new sellers. With AHBot.Enable and valid auctionhousebot rows, vmangos periodically posts ownerless stacks toward the configured house count."
+path = "module/src/auction.rs"
+symbol = "expire_auction"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1435-1463 schedules or settles individual expirations. insert_active_auction takes a prepared Listing and the importer has no auctionhousebot source. World.cpp:2001-2008 calls AuctionHouseBotMgr::Update. AuctionHouse/AuctionHouseBotMgr.cpp:22-116,118-180 loads prices and stacks, counts all listings and posts with owner zero. The bot defaults off."
+
+[[known_gaps]]
+description = "Two Characters on one Account can each post a local Listing in the same house even when the intended account limit is one. With Auction.AccountConcurrentLimit set to one, vmangos refuses the second with a system message and AUCTION_ERR_DATABASE."
+path = "module/src/auction.rs"
+symbol = "prepare_from_source"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 916-948 and prepare_listing at 1687-1727 validate the item, terms and funds without counting Account listings. Handlers/AuctionHouseHandler.cpp:273-279 checks GetAccountAuctionCount before charging. AuctionHouse/AuctionHouseMgr.h:141 and AuctionHouseMgr.cpp:71-76 index by owner Account. World.cpp:538 defaults the limit to zero."
+
+[[known_gaps]]
+description = "A starting bid of 100 copper with a 90 copper buyout returns ErrDatabase on local listing. vmangos returns AUCTION_ERR_HIGHER_BID and requests a GoldDupe log."
+path = "module/src/native/auction.rs"
+symbol = "result_two"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 125-149,249-257 map InvalidTerms from module/src/auction.rs:1711-1713 to ErrDatabase. Handlers/AuctionHouseHandler.cpp:242-247 WorldSession::HandleAuctionSellItem rejects a nonzero buyout below the starting bid."
+
+[[known_gaps]]
+description = "An otherwise eligible timed item such as Immature Venom Sac can be listed with lifetime remaining. vmangos rejects it with AUCTION_ERR_INVENTORY and EQUIP_ERR_ITEM_NOT_FOUND."
+path = "module/src/auction.rs"
+symbol = "prepare_listing"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1096-1114 and 1687-1710 check conjured status but carry no remaining duration. Patch 10 item_template 12586 has duration 3600, flags 64 and bonding 0. Objects/Item.cpp:207-231 Item::Create initializes ITEM_FIELD_DURATION. Handlers/AuctionHouseHandler.cpp:338-342 tests it independently of conjured status."
+
+[[known_gaps]]
+description = "Local Auction listings and bids have no trial restriction. vmangos refuses both for a trial-restricted Account with AUCTION_ERR_RESTRICTED_ACCOUNT."
+path = "module/src/native/auction.rs"
+symbol = "receive"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 125-168 sends local requests through module/src/auction/native.rs list and bid without trial status. Handlers/AuctionHouseHandler.cpp:255-259,420-424 checks HasTrialRestrictions before either operation."
+
+[[known_gaps]]
+description = "A local Auction sold at expiry generates Mail and notices without a separate sale record pairing the original item GUID and count with seller, winner and price. vmangos writes a Bid transaction when transaction logging is enabled."
+path = "module/src/auction.rs"
+symbol = "complete_expiry"
+evidence = "Static comparison at c16fa4b8f against vmangos d9173eca. 1402-1431 settles the sale and closes the Listing. AuctionHouse/AuctionHouseMgr.cpp:640-661 AuctionHouseObject::Update emits Bid through World.cpp:3151-3178 World::LogTransaction when LogsDB.Transactions is enabled."

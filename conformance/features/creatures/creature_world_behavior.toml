@@ -4790,3 +4790,201 @@ description = "Ordinary critters lack their escape and combat timer. In vmangos 
 path = "module/src/creatures/tick/mod.rs"
 symbol = "wounded_to_flee"
 evidence = "vmangos d9173eca src/game/AI/CritterAI.cpp CritterAI::DamageTaken, CritterAI::SpellHit and CritterAI::UpdateAI use ESCAPE_TIMER. Module ai.rs flee_eligible admits only humanoids to automatic flight."
+
+[[known_gaps]]
+description = "Training dummies using custom_npc_training_dummy lack the 15-second combat check that drops threat for attackers inactive for more than ten seconds since damage or a spell hit and evades when threat is empty."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/custom/custom_creatures.cpp:1117-1163 npc_training_dummyAI::DamageTaken, SpellHit and UpdateAI. ScriptLoader.cpp:255-256 calls AddSC_zero_scripts, which registers the custom scripts. The source template for 4957 uses this AI. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Onyxia does not begin takeoff below 65% health, gain flight aura 17131 or reset threat and remove that aura on landing below 40% once movement and Deep Breath permit it."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/dustwallow_marsh/onyxias_lair/boss_onyxia.cpp:567-629,703-730 boss_onyxiaAI::PhaseTransition and UpdateAI (10184). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "King Gordok lacks the check every 2.5 seconds in combat that sends a living, idle Cho’Rush against the King’s current victim."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_gordok_king.cpp:32-49,107-122 boss_king_gordokAI::UpdateAI (11501, patch 1.9 onward). instance_dire_maul.cpp:482-483 resolves Cho’Rush. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Tendris Warpwood does not summon Ancient Equine Spirit (14566) at the killer’s position and orientation with a 60-second corpse timer."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/feralas/dire_maul/boss_tendris_warpwood.cpp:50-58 boss_tendris_warpwoodAI::JustDied (11489). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Fireworks near the Omen cluster launcher do not attempt to summon Omen from twenty launches onward while absent and past the respawn deadline. Death should cast Omen’s Moonlight, set a 15-minute delay and schedule removal after five minutes."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/moonglade/boss_omen.cpp:68-117 boss_omenAI::JustDied and OnFireworkLaunch. src/scripts/world/npcs_special.cpp:1202-1203 calls the launch hook in interaction range. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Battleguard Sartura lacks the 15-second Whirlwind phase that attempts to reset threat and give a random attacker in visible range 1,000–2,000 threat on entry and every one to two seconds."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/kalimdor/silithus/temple_of_ahnqiraj/boss_sartura.cpp:137-146,167-204 boss_sarturaAI::AssignRandomThreat and UpdateAI (15516). LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "The four Nightmare Dragons lack the combat timer that triggers Summon Player (24776) on a victim out of melee reach or line of sight for more than six seconds. Regaining both or casting successfully resets the timer."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_dragon_of_nightmare.cpp:76-95,235-254 boss_dragon_of_nightmareAI::UpdateAI and GetAI_boss_dragon_of_nightmare. Entries 14887–14890 share this factory. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Emeriss does not cast Corruption of the Earth (24910) and announce it below 75%, 50% and 25% health."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_emeriss.cpp:43-52 boss_emerissAI::DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Lethon’s Draw Spirit hits on players do not summon a Spirit Shade at each player’s position with their appearance, Lethon’s GUID and a one-minute or death despawn."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_lethon.cpp:41-81 boss_lethonAI::SpellHitTarget and DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Taerar does not stun himself, become unselectable and summon three shades at a health threshold. The third shade death clears the banishment and removes guardians. A two-minute timeout or evade also ends banishment."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_taerar.cpp:56-108 boss_taerarAI::DoSpecialAbility, SummonedCreatureJustDied and DoUnbanish. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "Ysondre does not summon Druid Spirits at each health threshold according to the number of living non-GM players on her threat list. The count is 75% rounded down, with a minimum of three and maximum of fifteen. Each spirit is sent against a random eligible player when available."
+path = "importer/src/world_import_creatures.rs"
+symbol = "template_findings"
+evidence = "vmangos d9173eca src/scripts/world/dragons_of_nightmare/boss_ysondre.cpp:45-79 boss_ysondreAI::JustSummoned and DoSpecialAbility. boss_dragon_of_nightmare.cpp:34-39,74-75,235-254 selects the subclass and advances the threshold only on success. LyraCore c16fa4b8f The importer records creatures.script for the named AI. No corresponding behavior was found in the Module or packages."
+
+[[known_gaps]]
+description = "A confused creature misses the short walks around its starting position. vmangos chooses another point within four yards on land after each completed walk while the creature can move."
+path = "module/src/creatures/cycle/ctx.rs"
+symbol = "panicked"
+evidence = "Source reading at c16fa4b8f. module/src/spell/control.rs confuses recognizes confusion separately from fear. CtxWorld::panicked selects only M_FEAR, and module/src/creatures/cycle/mod.rs fear issues running legs. vmangos d9173eca src/game/Movement/ConfusedMovementGenerator.cpp Initialize saves the origin and Update chooses a random point, limits the path to four yards and calls SetWalk(true)."
+
+[[known_gaps]]
+description = "A feared creature keeps running away from its caster on every step. After the initial flight vmangos chooses a fresh direction around the creature, which can take it back toward the caster."
+path = "module/src/creatures/ai.rs"
+symbol = "feared_flee_step"
+evidence = "Source reading at c16fa4b8f. module/src/creatures/cycle/mod.rs fear calls feared_flee_step each cycle with the source position and jitter limited to 60 degrees. vmangos d9173eca src/game/Movement/FearMovementGenerator.cpp _getPoint draws an angle over the full circle once i_initialFleeTime has passed."
+
+[[known_gaps]]
+description = "A feared creature can run straight through an obstruction. vmangos clips the route at a dynamic obstacle and retries later when there is no path."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "fear"
+evidence = "Source reading at c16fa4b8f. fear passes the chosen point directly to leg_toward. module/src/creatures/cycle/ctx.rs commit_leg uses module/src/creatures/leg.rs Course::on_ground, which snaps the destination height and makes a straight leg. vmangos d9173eca src/game/Movement/FearMovementGenerator.cpp _setTargetLocation calculates a path, calls src/game/Maps/PathFinder.cpp PathInfo::CutPathWithDynamicLoS and delays a PATHFIND_NOPATH retry by 1000 to 1500 ms."
+
+[[known_gaps]]
+description = "Distract turns a seated creature toward the destination without making it stand up."
+path = "module/src/creatures/distraction.rs"
+symbol = "distract"
+evidence = "Source reading at c16fa4b8f. distract calls module/src/creatures/leg.rs stop_facing and stores an expiry. Neither changes the stand state. vmangos d9173eca src/game/Movement/IdleMovementGenerator.cpp DistractMovementGenerator::Initialize calls SetStandState(UNIT_STAND_STATE_STAND) before setting the distracted state."
+
+[[known_gaps]]
+description = "Overlapping melee attackers can remain stacked beside a stationary victim. Eligible vmangos creatures try walking around the victim to separate from another stationary attacker while staying in melee reach."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "chase"
+evidence = "Source reading at c16fa4b8f. At contact chase calls back_off or stand_and_face. back_off tests the gap to the victim alone. vmangos d9173eca src/game/Movement/TargetedMovementGenerator.cpp ChaseMovementGenerator::Update periodically calls DoSpreadIfNeeded, which checks the other attackers and tests melee reach at the new point."
+
+[[known_gaps]]
+description = "A flying creature assigned random movement misses its circular flight at its starting altitude. The ordinary wander pass chooses individual ground destinations."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "loiter"
+evidence = "Source reading at c16fa4b8f. module/src/creatures/cycle/ctx.rs home_of selects MOVEMENT_RANDOM spawns and commit_leg uses Course::on_ground. loiter chooses one wander_point at a time. vmangos d9173eca src/game/Movement/RandomMovementGenerator.cpp _setRandomLocation builds a circle at i_startPosition.z and calls SetFly and MovebyPath for CanFly creatures. src/game/Objects/Creature.h CanFly checks non-pet INHABIT_AIR."
+
+[[known_gaps]]
+description = "A creature advertises the same NPC services to every viewer. vmangos hides the stable master flag from non-Hunters, the trainer flag from ineligible pupils and the flight master flag when the viewer can see a starting quest or receive a quest reward there."
+path = "module/src/native/visibility.rs"
+symbol = "creature_template_values"
+evidence = "vmangos d9173eca src/game/Objects/Object.cpp:702-750 Object::BuildValuesUpdate filters UNIT_NPC_FLAGS per recipient. Core c16fa4b8f native/view.rs:135 copies npc_flags unchanged. native/visibility.rs:212-234,297-305 varies only freshness, dynamic flags and health for unit CREATE, codec/entity.rs:448 writes the shared flags and native/visibility.rs:681-696 sends new.npc_flags on template changes."
+
+[[known_gaps]]
+description = "When a creature casts at a unit other than its melee victim, viewers miss the temporary UNIT_FIELD_TARGET change that makes it face the spell target and the restoration when the cast ends."
+path = "module/src/native/visibility.rs"
+symbol = "updates"
+evidence = "vmangos d9173eca src/game/Spells/Spell.cpp:3477-3478,4334 sets and clears the override for eligible explicit channels and non-triggered timed casts. Objects/Creature.h:426-442 forces both words and Objects/Object.cpp:866-891 substitutes the casting GUID. Core c16fa4b8f native/view.rs:101 copies the ordinary target and native/visibility.rs:750-752 emits target values only on a change to that stored GUID."
+
+[[known_gaps]]
+description = "Blackwing Lair groups 84519 and 84525 can roll multiple creatures of entry 12467 or none. vmangos limits each group to one and also constrains entries 12463, 12464 and 12465 to one or two each."
+path = "module/src/creatures/population.rs"
+symbol = "select"
+evidence = "vmangos d9173eca src/game/CreatureGroups.cpp:314 CreatureGroup::ChooseCreatureId accounts for spawned siblings and remaining slots using limits loaded at line 484. The snapshot has eight creature_groups_entry_limit rows. importer/src/creature_population.rs:308 vmangos_entry_choices collects id through id5, importer/src/world_import_creatures.rs:1360 plan only reports formations, and module/src/creatures/population.rs:323 select draws direct choices independently."
+
+[[known_gaps]]
+description = "A creature that gains threat against a pet can leave its owner off the threat list. vmangos also adds the targetable owner at zero threat whenever the pet gains nonnegative threat, so the owner can remain a target after the pet dies."
+path = "module/src/threat.rs"
+symbol = "add_threat"
+evidence = "Core c16fa4b8f module/src/combat/damage.rs:575-581 passes the attacker alone. add_threat:128-156 writes only that source. vmangos d9173eca src/game/Threat/ThreatManager.cpp:101-123 HostileReference::addThreat and :427-446 ThreatManager::addThreatDirectly also cover new entries."
+
+[[known_gaps]]
+description = "A player healing an ally gains the ordinary threat share even from a confused, fleeing or isolated enemy, or one stunned by a damage-breakable stun. vmangos divides the threat first and sets that enemy’s share to zero."
+path = "module/src/threat.rs"
+symbol = "add_assist_threat"
+evidence = "Core c16fa4b8f lines 609-644 pass the same amount to add_threat for each enemy without a control check. vmangos d9173eca src/game/Threat/HostileRefManager.cpp threatAssist passes the assist flag to src/game/Threat/ThreatManager.cpp:412-425 ThreatManager::addThreat."
+
+[[known_gaps]]
+description = "Repeated small heals can generate no threat. With one enemy and no modifiers, each point of effective direct healing by a non-Paladin produces 0.5 threat in vmangos. Core truncates each share to an integer before accumulating it."
+path = "module/src/threat.rs"
+symbol = "threat_share"
+evidence = "Core c16fa4b8f threat_share:108-112 and add_assist_threat:641-644. vmangos d9173eca src/game/Spells/Spell.cpp:1360-1366, src/game/Threat/HostileRefManager.cpp threatAssist and src/game/Threat/ThreatManager.h HostileReference::getThreat preserve float values."
+
+[[known_gaps]]
+description = "Guards lack the 30-yard minimum detection radius for a non-friendly player attacking a guard’s friend or a taxi passenger. vmangos also accepts that aggression as a reason to attack even when the guard does not ordinarily treat the player as hostile."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "nearest_noticed"
+evidence = "Core c16fa4b8f lines 1079-1102 use level, template and detection modifiers and require faction hostility. vmangos d9173eca src/game/AI/GuardAI.cpp:38-81 and GuardEventAI.cpp:34-82 IsAttackingPlayerOrFriendly and MoveInLineOfSight check the player’s victim."
+
+[[known_gaps]]
+description = "Civilian calls for guards lack the shared area budget and the outgoing response. vmangos starts with ten charges per configured area, spends one with a ten-second cooldown, recharges one per minute and can send a cry for help and summon a team-specific guard to attack. Unconfigured areas call the nearest guard."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "aggro_with_targets"
+evidence = "Core c16fa4b8f lines 1047-1077 only engage aggressive sensors. call_for_help:1425-1441 handles existing pursuits. vmangos d9173eca src/game/AI/BasicAI.cpp:50-88, src/game/GuardMgr.h:26-33 and GuardMgr.cpp:29-30,233-255,421-459 GuardMgr::Update and SummonGuard."
+
+[[known_gaps]]
+description = "A creature group cannot pull or evade together by its group options. vmangos asks living idle members and the original leader to assist on attack under flag 0x02 and sends the other living members and leader into evade on combat exit under 0x04."
+path = "importer/src/world_import_creatures.rs"
+symbol = "plan"
+evidence = "Core c16fa4b8f lines 1360-1366 report member GUIDs as formation findings without loading membership or options. vmangos d9173eca src/game/CreatureGroups.cpp:27-53,114-142,221-240 AddMember, OnMemberAttackStart, OnLeaveCombat and MemberAssist. The immutable dump includes 3204 rows with flags exactly 2 and 544 with flags exactly 6."
+
+[[known_gaps]]
+description = "A creature’s return cannot bring back the other members of its group early. vmangos can respawn eligible members together on respawn (0x08), on the original leader’s evade (0x10) or on any member’s evade (0x20)."
+path = "importer/src/world_import_creatures.rs"
+symbol = "plan"
+evidence = "Core c16fa4b8f lines 1360-1366 discard creature_groups options. vmangos d9173eca src/game/CreatureGroups.h:34-41 and CreatureGroups.cpp:114-219 OnLeaveCombat, OnRespawn, RespawnAll and Respawn check pending respawn time and battleground permission."
+
+[[known_gaps]]
+description = "An ordinary unlooted creature corpse with a long respawn delay and no open rolls disappears after one minute regardless of rank. vmangos gives normal, elite, rare, rare elite and world boss corpses 5, 10, 15, 20 and 60 minutes respectively, and removes a persistent non-pet corpse sooner if its respawn is due."
+path = "module/src/creatures/tick/lifecycle.rs"
+symbol = "corpse_decay_micros"
+evidence = "Core c16fa4b8f lifecycle.rs:10-17,63-117 and combat/death.rs:160-181 set despawn_at from a fixed 60 seconds except instant despawns, then arm respawn after decay. vmangos d9173eca src/game/Objects/Creature.cpp:1326-1343,2250-2259,901-915 selects the rank timer and checks both deadlines. src/mangosd/mangosd.conf.dist.in:1537-1541 supplies the five delays."
+
+[[known_gaps]]
+description = "A creature whose spawn depends on a master can return while that master is still awaiting respawn. For example, spawn 88079 on map 533 should stay absent while Noth (88100) has a pending respawn."
+path = "importer/src/world_import_creatures.rs"
+symbol = "plan"
+evidence = "vmangos d9173eca creature_linking (88079,88100,1024) sets FLAG_CANT_SPAWN_IF_BOSS_DEAD. src/game/Objects/Creature.cpp:818,1994 checks CanSpawn on respawn and load. src/game/Group/CreatureLinkingMgr.cpp:632-636,683-684 checks the master's persistent respawn time and its own spawn dependencies. Core c16fa4b8f plan:1336-1366 imports population and spawn rests but no creature_linking master GUID or flags. Neither spawn has a GUID override in module/src."
+
+[[known_gaps]]
+description = "Pulling one member of a linked pair does not propagate combat through the database link. In Shadowfang Keep, pulling spawn 16238 should engage 16239 and pulling 16239 should engage 16238, independently of ordinary assistance."
+path = "importer/src/world_import_creatures.rs"
+symbol = "plan"
+evidence = "vmangos d9173eca creature_linking (16239,16238,3) sets both aggro directions in src/game/Group/CreatureLinkingMgr.h:57-58. src/game/Objects/Unit.cpp:5955 dispatches aggro. CreatureLinkingMgr.cpp:421,468-472,524-540 enters combat on the master or starts the idle follower attacking. Core c16fa4b8f plan:1336-1366 reports creature_groups formations but imports no creature_linking edges. No GUID-specific handling for either spawn appears in module/src."
+
+[[known_gaps]]
+description = "A mobile creature returning to a fixed spawn can trigger reached-home effects while still 15 yards away. vmangos sends it to the spawn and waits for its home movement to finish."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "return_home"
+evidence = "Core c16fa4b8f module/src/creatures/ai.rs:149 sets RETURN_LEASH_SQ to 225. cycle/mod.rs:1761–1773 accepts that horizontal distance immediately, cycle/ctx.rs:697–700 calls eventai_on_reached_home and eventai/edges.rs:297–304 consumes the return row. vmangos d9173eca src/game/Movement/HomeMovementGenerator.h:35–47 and HomeMovementGenerator.cpp:45–88 select the respawn point without a generator reset point, launch or teleport, and gate Finalize on spline completion."
+
+[[known_gaps]]
+description = "A random wanderer returning from combat uses a fixed 15-yard arrival radius instead of its own wander radius. For example, 20 yards from spawn inside a 30-yard wander radius, LyraCore tries to move it back while vmangos accepts its current position."
+path = "module/src/creatures/patrol.rs"
+symbol = "return_point"
+evidence = "Core c16fa4b8f module/src/creatures/cycle/ctx.rs:598–604 uses patrol.rs:115–127, which falls back to spawn coordinates for a non-patroller. cycle/mod.rs:1761–1773 and ai.rs:149 use 225 squared yards. vmangos d9173eca src/game/Movement/MotionMaster.cpp:372–397,685–712 retains the default generator during home initialization. HomeMovementGenerator.cpp:51–56 asks it for a reset point. RandomMovementGenerator.h:29–38,49 and RandomMovementGenerator.cpp:131–143 choose the current position inside the wander radius."
+
+[[known_gaps]]
+description = "A moving stealthed Character just outside detection range misses the warning from an eligible hostile creature. The creature should send an alert, stop, face the Character and remain distracted for five seconds, with ten seconds between warnings."
+path = "module/src/creatures/cycle/mod.rs"
+symbol = "nearest_noticed"
+evidence = "LyraCore c16fa4b8f cycle/mod.rs:1065-1105 discards out-of-range stealth targets and only engages selected victims. native/combat.rs:229-239 emits the hostile reaction on attack start. Only spell/cast/targeting.rs:1629 calls distraction::distract. vmangos d9173eca src/game/Maps/GridNotifiersImpl.h:57-88 CallAIMoveLOS delivers the separate alert from Objects/Unit.cpp:6611-6615 to AI/CreatureAI.cpp:349-386 OnMoveInStealth, CanTriggerAlert and TriggerAlertDirect, including hostility, movement, combat and line-of-sight gates."

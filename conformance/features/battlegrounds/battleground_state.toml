@@ -410,3 +410,9 @@ description = "A living participant can finish a non-melee spell begun before th
 path = "module/src/battleground/battle.rs"
 symbol = "end"
 evidence = "LyraCore e5550d70a battle.rs:892-904 calls combat/engage.rs:279-281,301-389 without cancelling casts. native/cast.rs:148-156 gates new requests, while spell/scheduler.rs:15-27 sends a pending cast to spell/cast/resolve.rs:157-166. vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:691-713 BattleGround::EndBattleGround calls CombatStopWithPets(true), Objects/Unit.cpp:4663-4667,4627-4630 interrupts non-melee spells."
+
+[[known_gaps]]
+description = "A delayed battleground update can skip a warning that too few players remain. If the countdown goes from 61 to 58 seconds in one update, vmangos announces 61 seconds while LyraCore sends no warning."
+path = "module/src/battleground/battle.rs"
+symbol = "announce_short_handed"
+evidence = "vmangos d9173eca src/game/Battlegrounds/BattleGround.cpp:339-352 BattleGround::Update compares the previous timer with its value after subtracting diff, crossing a 15-second boundary here. LyraCore c16fa4b8f check_short_handed uses elapsed time but announce_short_handed reconstructs the previous value as left_ms plus one fixed tick (tables.rs:376), comparing 59 with 58."
