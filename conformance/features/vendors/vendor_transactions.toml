@@ -109,6 +109,21 @@ path = "module/src/operator_content.rs"
 function = "an_edited_loot_row_keeps_the_condition_of_its_own_old_row"
 rung = "unit"
 
+[[tests]]
+path = "module/tests/conformance/buyback.rs"
+function = "sale_checks_the_vendor_before_item_lookup_and_ends_feign_death_on_a_miss"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/buyback.rs"
+function = "a_valid_vendor_ends_feign_death_even_when_the_sale_count_is_refused"
+rung = "durable_module"
+
+[[tests]]
+path = "module/tests/conformance/buyback.rs"
+function = "a_loot_window_blocks_full_and_partial_sale_until_release"
+rung = "durable_module"
+
 [vmangos]
 commit = "d9173eca3ea08dd985c52dabbcc826898d1d0b77"
 path = "src/game/Handlers/ItemHandler.cpp"
@@ -158,21 +173,3 @@ id = "stock_zero_delay"
 result = "A computed flagged restock interval of zero is floored to one second."
 reason = "The maintainer agreed to preserve restock without reproducing the Reference Server's division by zero."
 source = "https://raw.githubusercontent.com/vmangos/core/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Objects/Creature.cpp"
-
-[[known_gaps]]
-description = "Selling a missing item GUID at a valid vendor returns SMSG_SELL_ITEM with CantSellItem. vmangos silently ignores the sale when GetItemByGuid finds nothing."
-path = "module/src/native/economy.rs"
-symbol = "receive"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L459-L462"
-
-[[known_gaps]]
-description = "A Character can sell an otherwise saleable item while its Loot Window is open. vmangos refuses the sale with SELL_ERR_CANT_SELL_ITEM while the item is the current loot target."
-path = "module/src/items/economy.rs"
-symbol = "apply_item_sell_count"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L485-L490"
-
-[[known_gaps]]
-description = "A direct sale at a valid vendor leaves Feign Death active. vmangos clears Feign Death before looking up the item."
-path = "module/src/native/economy.rs"
-symbol = "receive"
-evidence = "https://github.com/vmangos/core/blob/d9173eca3ea08dd985c52dabbcc826898d1d0b77/src/game/Handlers/ItemHandler.cpp#L447-L459"

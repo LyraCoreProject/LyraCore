@@ -1425,7 +1425,7 @@ fn an_event_vendor_item_is_listed_and_sold_only_while_its_event_runs() {
 }
 
 // vmangos SendListInventory removes every Feign Death Aura, whatever its interrupt flags say.
-fn feign_death(shard: &Standalone, guid: u64) -> impl Fn() -> bool + '_ {
+pub(super) fn feign_death(shard: &Standalone, guid: u64) -> impl Fn() -> bool + '_ {
     const PLAY_DEAD: u32 = 5_113_102;
     // vmangos SPELL_AURA_FEIGN_DEATH.
     const SOURCE_FEIGN_DEATH: i32 = 66;
