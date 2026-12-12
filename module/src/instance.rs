@@ -2,6 +2,8 @@
 
 pub(crate) mod blackwing_lair;
 pub(crate) mod molten_core;
+pub(crate) mod stratholme;
+pub(crate) use stratholme::{baron_died, gauntlet_gate_used};
 
 use std::collections::{HashMap, HashSet};
 
@@ -1244,6 +1246,7 @@ pub(crate) fn teardown_instance_inner(ctx: &ReducerContext, instance_id: u64, de
 
     crate::areatrigger::clear_instance_cooldowns(ctx, instance_id);
     crate::map_event::clear_instance(ctx, instance_id);
+    stratholme::clear_instance(ctx, instance_id);
     let doomed: Vec<u64> = entities
         .iter()
         .filter(|e| e.instance_id == instance_id && !e.is_player())
