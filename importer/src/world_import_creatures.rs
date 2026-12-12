@@ -355,9 +355,10 @@ const STATIC_FLAGS_2_TRAITS: [(u32, u32); 2] = [
 ];
 /// vmangos `CreatureFlagsExtra`: `NO_AGGRO`, `GUARD`, `KEEP_POSITIVE_AURAS_ON_EVADE`, `APPEAR_DEAD` and
 /// `NO_TARGET`.
-const EXTRA_FLAGS_TRAITS: [(u32, u32); 5] = [
+const EXTRA_FLAGS_TRAITS: [(u32, u32); 6] = [
     (0x0000_0002, creature_traits::NO_PROXIMITY),
     (0x0000_0400, creature_traits::GUARD),
+    (0x0000_0800, creature_traits::NO_THREAT_LIST),
     (0x0000_1000, creature_traits::KEEPS_POSITIVE_AURAS),
     (0x0000_4000, creature_traits::APPEARS_DEAD),
     (0x0002_0000, creature_traits::IGNORES_SIGHT),
@@ -1900,6 +1901,7 @@ pub(crate) mod tests {
             (1024, "", "", GUARD | GUARD_AI),
             (1024, "EventAI", "", GUARD | GUARD_AI),
             (1024, "NullAI", "", GUARD),
+            (2048, "", "", creature_traits::NO_THREAT_LIST),
             (1024, "", "npc_custom", GUARD),
         ] {
             let source = template_source();
@@ -2082,7 +2084,7 @@ pub(crate) mod tests {
     fn an_immunity_or_extra_flag_the_module_does_not_read_stays_a_finding() {
         for unread in [
             "immunity_flags = 128",
-            "flags_extra = 2048",
+            "flags_extra = 8192",
             "totem_spell_id = 8187",
         ] {
             let source = template_source();

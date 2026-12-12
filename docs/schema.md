@@ -518,7 +518,9 @@ place takes that template's Auras only when its spawn names no rest state, and k
 mount of the template its spawn names.
 
 Reimport `creatures` to populate `game_creature_template.run_speed_rate` from `speed_run`.
-Existing templates retain their 1.0 multiplier until reimport.
+Existing templates retain their 1.0 multiplier until reimport. The same import sets the
+no-threat-list trait used by taunts. Existing threat rows start with zero `temporary_threat`.
+A taunt Aura records its temporary increase there so later threat gains survive expiry.
 
 `game_creature_template.traits` holds the vmangos creature flags the Module reads, as
 `constants::creature_traits` bits. A creature's `game_world_entity` row copies the `ON_UNIT` bits
