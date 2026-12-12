@@ -38,6 +38,7 @@ pub struct AoiGrant {
 #[derive(Clone, PartialEq, Eq)]
 #[table(
     accessor = game_aoi_viewer,
+    index(accessor = by_ghost, btree(columns = [map_id, instance_id, is_ghost])),
     index(accessor = by_cell, btree(columns = [map_id, instance_id, cell]))
 )]
 pub struct AoiViewer {
@@ -92,7 +93,65 @@ impl AoiViewer {
         }
     }
 
-    pub(crate) fn sees_entity(&self, entity: &WorldEntity, concealment: Concealment) -> bool {
+    pub(crate) fn sees_entity(
+        &self,
+        ctx: &ReducerContext,
+        entity: &WorldEntity,
+        concealment: Concealment,
+    ) -> bool {
+        if !self.in_sight(entity, concealment) {
+            return false;
+        }
+        let released = entity.player_flags & GHOST != 0;
+        if self.guid == entity.guid || !entity.is_player() || (!self.is_ghost && !released) {
+            return true;
+        }
+        if crate::group::same_group(ctx, self.guid, entity.guid) {
+            return true;
+        }
+        let rank = |guid| {
+            crate::helpers::character_by_guid(ctx, guid).map_or(0, |character| {
+                crate::auth::gm_level(ctx, character.account_id)
+            })
+        };
+        let viewer_rank = rank(self.guid);
+        if viewer_rank > 0 && viewer_rank >= rank(entity.guid) {
+            return true;
+        }
+        if !self.is_ghost {
+            return false;
+        }
+        if released {
+            return ctx
+                .db
+                .game_world_entity()
+                .guid()
+                .find(self.guid)
+                .is_some_and(|viewer| {
+                    matches!(
+                        crate::combat::relation(ctx, entity, &viewer),
+                        crate::combat::Relation::Friendly
+                    )
+                });
+        }
+        !entity.dead
+            && ctx
+                .db
+                .game_corpse()
+                .guid()
+                .find(crate::corpse::corpse_guid_for(self.guid))
+                .is_some_and(|corpse| {
+                    !corpse.is_bones
+                        && corpse.map_id == entity.map_id
+                        && corpse.instance_id == entity.instance_id
+                        && near_ghost_corpse(
+                            [corpse.x, corpse.y, corpse.z],
+                            [entity.x, entity.y, entity.z],
+                        )
+                })
+    }
+
+    fn in_sight(&self, entity: &WorldEntity, concealment: Concealment) -> bool {
         self.contains(entity.map_id, entity.instance_id, entity.cell)
             && (self.guid == entity.guid
                 || (!concealment.stealthed && (self.is_ghost || !concealment.from_living)))
@@ -113,6 +172,56 @@ impl AoiViewer {
             && self.instance_id == instance_id
             && x.abs_diff(other_x) <= span as u32
             && y.abs_diff(other_y) <= span as u32
+    }
+}
+
+fn near_ghost_corpse(corpse: [f32; 3], subject: [f32; 3]) -> bool {
+    corpse
+        .into_iter()
+        .zip(subject)
+        .map(|(a, b)| (a - b) * (a - b))
+        .sum::<f32>()
+        < 100.0 * 100.0
+}
+
+// A living player can cross the corpse radius without changing cells. Avoid
+// scanning unrelated viewers in the usual case where nobody has released.
+fn refresh_ghost_audience(ctx: &ReducerContext, entity: &WorldEntity) {
+    let viewers = ctx.db.game_aoi_viewer();
+    let ghosts = viewers.by_ghost();
+    let key = (entity.map_id, entity.instance_id, true);
+    let mut concealment = None;
+    for viewer in ghosts.filter(key) {
+        if !viewer.contains(entity.map_id, entity.instance_id, entity.cell) {
+            continue;
+        }
+        let existing = ctx
+            .db
+            .game_aoi_grant()
+            .by_viewer()
+            .filter((viewer.guid, WORLD_ENTITY, entity.guid))
+            .next();
+        let hidden = *concealment.get_or_insert_with(|| Concealment::of(ctx, entity));
+        match (existing, viewer.sees_entity(ctx, entity, hidden)) {
+            (Some(row), false) => revoke(ctx, &row),
+            (None, true) => {
+                grant(ctx, viewer.guid, WORLD_ENTITY, entity.guid, false);
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(crate) fn party_visibility_changed(ctx: &ReducerContext, guid: u64) {
+    if let Some(viewer) = ctx
+        .db
+        .game_aoi_viewer()
+        .guid()
+        .find(guid)
+        .filter(|v| v.is_ghost)
+    {
+        refresh_viewer(ctx, &viewer);
+        refresh_entity(ctx, guid);
     }
 }
 
@@ -159,10 +268,18 @@ pub(crate) fn entity_changed(
         Some(old)
             if old.map_id == entity.map_id
                 && old.instance_id == entity.instance_id
-                && old.npc_flags == entity.npc_flags =>
+                && old.npc_flags == entity.npc_flags
+                && (old.player_flags ^ entity.player_flags) & GHOST == 0
+                && (!entity.is_player() || old.dead == entity.dead) =>
         {
             if old.cell != entity.cell {
                 shift_subject(ctx, old.cell, entity);
+            }
+            if entity.is_player()
+                && !entity.dead
+                && (old.x, old.y, old.z) != (entity.x, entity.y, entity.z)
+            {
+                refresh_ghost_audience(ctx, entity);
             }
         }
         _ => refresh_entity_with_freshness(ctx, entity.guid, old.is_none() && !entity.is_player()),
@@ -214,7 +331,7 @@ fn shift_subject(ctx: &ReducerContext, from: i64, entity: &WorldEntity) {
                 .by_cell()
                 .filter((map_id, instance_id, cell))
             {
-                if viewer.sees_entity(entity, concealment)
+                if viewer.sees_entity(ctx, entity, concealment)
                     && find(viewer.guid).is_none()
                     && !grant(ctx, viewer.guid, WORLD_ENTITY, entity.guid, false)
                     && !subject_exists(ctx, WORLD_ENTITY, entity.guid)
@@ -259,7 +376,7 @@ pub(crate) fn refresh_entity_with_freshness(ctx: &ReducerContext, guid: u64, new
     };
     let concealment = Concealment::of(ctx, &entity);
     let wanted = nearby_viewers(ctx, entity.map_id, entity.instance_id, entity.cell)
-        .filter(|viewer| viewer.sees_entity(&entity, concealment))
+        .filter(|viewer| viewer.sees_entity(ctx, &entity, concealment))
         .map(|viewer| viewer.guid)
         .collect();
     replace_subject(ctx, WORLD_ENTITY, guid, wanted, newly_added);
@@ -342,7 +459,7 @@ fn subjects_in(ctx: &ReducerContext, viewer: &AoiViewer, cell: i64, all: bool) -
     let key = (viewer.map_id, viewer.instance_id, cell);
     let entities = ctx.db.game_world_entity().by_cell().filter(key);
     let entities = entities
-        .filter(|entity| all || viewer.sees_entity(entity, Concealment::of(ctx, entity)))
+        .filter(|entity| all || viewer.sees_entity(ctx, entity, Concealment::of(ctx, entity)))
         .map(|entity| (WORLD_ENTITY, entity.guid));
     let objects = ctx
         .db
@@ -533,6 +650,14 @@ mod tests {
     }
 
     #[test]
+    fn ghosts_see_living_players_within_a_hundred_yards_of_the_corpse_in_three_dimensions() {
+        let corpse = [20.0, 30.0, 40.0];
+        assert!(near_ghost_corpse(corpse, [20.0, 90.0, 119.9]));
+        assert!(!near_ghost_corpse(corpse, [20.0, 90.0, 120.0]));
+        assert!(!near_ghost_corpse(corpse, [121.0, 30.0, 40.0]));
+    }
+
+    #[test]
     fn a_unit_hidden_from_the_living_requires_a_ghost_and_stealth_hides_peers() {
         let mut viewer = viewer();
         let mut entity = crate::helpers::tests::entity(2, 0, 0, 0, 0);
@@ -545,12 +670,12 @@ mod tests {
             stealthed: true,
             ..Default::default()
         };
-        assert!(!viewer.sees_entity(&entity, hidden));
+        assert!(!viewer.in_sight(&entity, hidden));
         viewer.is_ghost = true;
-        assert!(viewer.sees_entity(&entity, hidden));
-        assert!(!viewer.sees_entity(&entity, stealthed));
+        assert!(viewer.in_sight(&entity, hidden));
+        assert!(!viewer.in_sight(&entity, stealthed));
         entity.guid = viewer.guid;
-        assert!(viewer.sees_entity(&entity, stealthed));
+        assert!(viewer.in_sight(&entity, stealthed));
     }
 
     #[test]
