@@ -860,6 +860,67 @@ fn seed_battleground_world(
     seed_statements(shard, super::battleground_world::STATEMENTS)
 }
 
+fn seed_battleground_port(
+    shard: &Standalone,
+    scenario: &wire_client::scenario::Scenario,
+) -> Result<()> {
+    shard.assert_call("debug_seed_warrior_forms", &[]);
+    seed_statements(shard, super::battleground_world::STATEMENTS)?;
+    seed_start_outfits(shard, &BTreeSet::from([1, 2]))?;
+    seed_faction_world(shard, scenario)?;
+    seed_race_displays(shard);
+    seed_honorless_target(shard);
+    const DESERTER: u32 = 26013;
+    shard.insert_row(
+        "game_spell",
+        &[
+            ("spell_id", &DESERTER),
+            ("name", &"Deserter"),
+            ("duration_ms", &900_000),
+            ("spell_level", &1),
+            ("is_negative", &true),
+        ],
+    );
+    shard.insert_row(
+        "game_spell_effect",
+        &[
+            ("id", &packed_spell_effect_id(DESERTER, 0)),
+            ("spell_id", &DESERTER),
+            ("kind", &A_FLAG),
+            ("target", &T_SELF),
+        ],
+    );
+    // Both start locations are in Warsong Gulch. The off-map queue positions have no area.
+    shard.insert_row(
+        "game_area",
+        &[
+            ("id", &3277),
+            ("map_id", &489),
+            ("area_bit", &-1),
+            ("name", &"Warsong Gulch"),
+        ],
+    );
+    let mut cells = BTreeSet::new();
+    for row in shard.query_rows("SELECT x,y FROM game_graveyard WHERE map_id = 489") {
+        let cell = |axis: &str| -> Result<u16> {
+            lyracore_shared::terrain::cell_index(row[axis].parse()?)
+                .context("Warsong start outside the terrain")
+        };
+        cells.insert(super::taxi_route::terrain_cell(
+            3277,
+            (cell("x")?, cell("y")?),
+        ));
+    }
+    shard.assert_call(
+        "debug_put_terrain_cells",
+        &[
+            "489",
+            &format!("[{}]", cells.into_iter().collect::<Vec<_>>().join(",")),
+        ],
+    );
+    seed_statements(shard, super::battleground_world::WARRIORS)
+}
+
 fn seed_spell_cast_world(
     shard: &Standalone,
     scenario: &wire_client::scenario::Scenario,
@@ -1060,4 +1121,6 @@ golden_trace_tests! {
         run_scenario("battleground_queue", seed_battleground_world, None);
     fn ammunition_matches_its_golden_trace() =
         run_scenario("ammunition", seed_inventory_world, None);
+    fn battleground_state_matches_its_golden_trace() =
+        run_multi_scenario("battleground_state", seed_battleground_port);
 }

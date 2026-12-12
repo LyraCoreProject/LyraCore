@@ -159,8 +159,9 @@ pub fn run(batches: &[Batch]) -> Result<Vec<Violation>> {
                 ));
                 view.apply(&update);
             }
-            // SMSG_LOGOUT_COMPLETE returns the client to Character selection with no objects.
-            if packet.opcode == 0x004d {
+            // SMSG_NEW_WORLD unloads the map. SMSG_LOGOUT_COMPLETE returns to Character selection.
+            // In both cases the client discards its objects until the next CREATEs.
+            if matches!(packet.opcode, 0x003e | 0x004d) {
                 *view = ClientViews::default();
                 previous.remove(&batch.recipient);
                 known.retain(|(recipient, guid), _| {
@@ -299,23 +300,25 @@ mod tests {
     }
 
     #[test]
-    fn a_completed_logout_clears_only_its_recipients_objects() -> Result<()> {
-        let opening = batch(vec![packet(1, 2, 9, 5, &[(14, 1)])], 5, &[(14, 1)]);
-        let mut logout = batch(
-            vec![Packet {
-                id: 2,
-                opcode: 0x004d,
-                body: Vec::new(),
-            }],
-            5,
-            &[],
-        );
-        logout.projections.clear();
-        let mut peer = opening.clone();
-        peer.recipient = 8;
-        let mut unchanged = peer.clone();
-        unchanged.packets.clear();
-        assert!(run(&[opening, peer, logout, unchanged])?.is_empty());
+    fn only_the_recipient_unloads_its_objects_on_world_port_or_logout() -> Result<()> {
+        for opcode in [0x003e, 0x004d] {
+            let opening = batch(vec![packet(1, 2, 9, 5, &[(14, 1)])], 5, &[(14, 1)]);
+            let mut departure = batch(
+                vec![Packet {
+                    id: 2,
+                    opcode,
+                    body: Vec::new(),
+                }],
+                5,
+                &[],
+            );
+            departure.projections.clear();
+            let mut peer = opening.clone();
+            peer.recipient = 8;
+            let mut unchanged = peer.clone();
+            unchanged.packets.clear();
+            assert!(run(&[opening, peer, departure, unchanged])?.is_empty());
+        }
         Ok(())
     }
 

@@ -38,7 +38,9 @@ pub(crate) fn raid_group_required(ctx: &ReducerContext, guid: u64) {
 /// `WorldSession::HandleMoveWorldportAckOpcode` does.
 pub(super) fn replay(ctx: &ReducerContext, guid: u64, entry: crate::character::WorldEntry) {
     let row = ctx.db.game_instance_removal().character_guid().find(guid);
-    removal_changed(ctx, guid, row.as_ref());
+    if entry == crate::character::WorldEntry::Login || row.is_some() {
+        removal_changed(ctx, guid, row.as_ref());
+    }
     if entry != crate::character::WorldEntry::WorldPort {
         return;
     }
@@ -95,6 +97,35 @@ pub(crate) fn instance_save_created(ctx: &ReducerContext, guid: u64) {
 pub(crate) fn instance_full(ctx: &ReducerContext, guid: u64) {
     let (opcode, body) = codec::build_transfer_aborted(TransferAbortReason::IsFull);
     super::send_raw_to_character(ctx, guid, opcode, body);
+}
+
+/// Player::SendNewWorld follows the destination with the Character's permanent Raid Lockouts.
+pub(super) fn saved_instances(
+    ctx: &ReducerContext,
+    connection: ConnectionId,
+    guid: u64,
+) -> Result<(), String> {
+    let saves = crate::raid_lockout::raid_info(ctx, guid);
+    // Build 5875 SMSG_UPDATE_INSTANCE_OWNERSHIP carries a 32-bit boolean.
+    super::send_raw(
+        ctx,
+        connection,
+        0x032b,
+        u32::from(!saves.is_empty()).to_le_bytes().to_vec(),
+        false,
+    );
+    for (map_id, _, _) in saves {
+        let map = Map::try_from(map_id).map_err(|_| format!("invalid raid map {map_id}"))?;
+        super::send(
+            ctx,
+            connection,
+            ServerOpcodeMessage::SMSG_UPDATE_LAST_INSTANCE(
+                lyracore_protocol::messages::vanilla::SMSG_UPDATE_LAST_INSTANCE { map },
+            ),
+            false,
+        )?;
+    }
+    Ok(())
 }
 
 /// vmangos `Player::SendRaidInfo`.

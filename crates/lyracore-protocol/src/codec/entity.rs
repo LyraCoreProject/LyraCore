@@ -714,41 +714,34 @@ pub fn login_sequence_messages(
         }
     }
 
-    let [weapon_proficiency, armor_proficiency] =
-        build_set_proficiency_msgs(((entity.unit_bytes_0 >> 8) & 0xFF) as u8, learned);
-
-    let mut msgs = Vec::new();
-    if entry == WorldEntry::FreshLogin {
-        msgs.push(ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(Box::new(
-            SMSG_LOGIN_VERIFY_WORLD {
-                map,
-                position,
-                orientation: entity.orientation,
-            },
-        )));
-    }
-    msgs.extend([
-        ServerOpcodeMessage::SMSG_ACCOUNT_DATA_TIMES(Box::new(SMSG_ACCOUNT_DATA_TIMES {
-            data: [0u32; 32],
-        })),
-        ServerOpcodeMessage::SMSG_LOGIN_SETTIMESPEED(SMSG_LOGIN_SETTIMESPEED {
-            datetime: realm_datetime(unix_seconds),
-            timescale: 0.016_666_668,
-        }),
-        // The Module fills in the Account's dismissed hints.
-        ServerOpcodeMessage::SMSG_TUTORIAL_FLAGS(Box::new(SMSG_TUTORIAL_FLAGS {
-            tutorial_data: [0; 8],
-        })),
-        ServerOpcodeMessage::SMSG_INITIAL_SPELLS(Box::new(SMSG_INITIAL_SPELLS {
-            unknown1: 0,
-            initial_spells,
-            cooldowns: vec![],
-        })),
-        weapon_proficiency,
-        armor_proficiency,
-        ServerOpcodeMessage::SMSG_ACTION_BUTTONS(Box::new(SMSG_ACTION_BUTTONS {
-            data: action_buttons,
-        })),
+    let time = ServerOpcodeMessage::SMSG_LOGIN_SETTIMESPEED(SMSG_LOGIN_SETTIMESPEED {
+        datetime: realm_datetime(unix_seconds),
+        timescale: 0.016_666_668,
+    });
+    let rest = ServerOpcodeMessage::SMSG_SET_REST_START(SMSG_SET_REST_START { unknown1: 0 });
+    let bind = ServerOpcodeMessage::SMSG_BINDPOINTUPDATE(Box::new(SMSG_BINDPOINTUPDATE {
+        // Map 0 is Eastern Kingdoms, so home_map cannot use zero as an absent sentinel.
+        position: Vector3d {
+            x: entity.home_x,
+            y: entity.home_y,
+            z: entity.home_z,
+        },
+        map: Map::try_from(entity.home_map).unwrap_or(map),
+        area: Area::try_from(entity.home_zone).unwrap_or(area),
+    }));
+    // The Module fills in the Account's dismissed hints.
+    let tutorials = ServerOpcodeMessage::SMSG_TUTORIAL_FLAGS(Box::new(SMSG_TUTORIAL_FLAGS {
+        tutorial_data: [0; 8],
+    }));
+    let spells = ServerOpcodeMessage::SMSG_INITIAL_SPELLS(Box::new(SMSG_INITIAL_SPELLS {
+        unknown1: 0,
+        initial_spells,
+        cooldowns: vec![],
+    }));
+    let actions = ServerOpcodeMessage::SMSG_ACTION_BUTTONS(Box::new(SMSG_ACTION_BUTTONS {
+        data: action_buttons,
+    }));
+    let factions =
         ServerOpcodeMessage::SMSG_INITIALIZE_FACTIONS(Box::new(SMSG_INITIALIZE_FACTIONS {
             // Reputation slots use Faction.dbc ReputationListID, never the faction id.
             factions: {
@@ -766,20 +759,33 @@ pub fn login_sequence_messages(
                 }
                 slots
             },
+        }));
+
+    // Player::SendInitialPacketsBeforeAddToMap sends no Account or proficiency data on a port.
+    if entry == WorldEntry::WorldPort {
+        return Ok(vec![rest, bind, tutorials, spells, actions, factions, time]);
+    }
+    let [weapon_proficiency, armor_proficiency] =
+        build_set_proficiency_msgs(((entity.unit_bytes_0 >> 8) & 0xFF) as u8, learned);
+    Ok(vec![
+        ServerOpcodeMessage::SMSG_LOGIN_VERIFY_WORLD(Box::new(SMSG_LOGIN_VERIFY_WORLD {
+            map,
+            position,
+            orientation: entity.orientation,
         })),
-        ServerOpcodeMessage::SMSG_SET_REST_START(SMSG_SET_REST_START { unknown1: 0 }),
-        ServerOpcodeMessage::SMSG_BINDPOINTUPDATE(Box::new(SMSG_BINDPOINTUPDATE {
-            // Map 0 is Eastern Kingdoms, so home_map cannot use zero as an absent sentinel.
-            position: Vector3d {
-                x: entity.home_x,
-                y: entity.home_y,
-                z: entity.home_z,
-            },
-            map: Map::try_from(entity.home_map).unwrap_or(map),
-            area: Area::try_from(entity.home_zone).unwrap_or(area),
+        ServerOpcodeMessage::SMSG_ACCOUNT_DATA_TIMES(Box::new(SMSG_ACCOUNT_DATA_TIMES {
+            data: [0u32; 32],
         })),
-    ]);
-    Ok(msgs)
+        time,
+        tutorials,
+        spells,
+        weapon_proficiency,
+        armor_proficiency,
+        actions,
+        factions,
+        rest,
+        bind,
+    ])
 }
 
 pub fn build_destroy_object(guid: u64) -> SMSG_DESTROY_OBJECT {
