@@ -10,9 +10,9 @@ use lyracore_shared::spell::taxonomy::{
     A_MOD_POWER_COST_FLAT, A_MOD_POWER_COST_PCT, A_MOD_RESISTANCE, A_MOD_SPEED, A_PERIODIC_DAMAGE,
     A_PROC_TRIGGER, A_SPELLMOD_FLAT, A_SPELLMOD_PCT, CAST_FLAG_ALWAYS_HIT, CAST_FLAG_CANNOT_CRIT,
     CAST_FLAG_IGNORE_RESISTANCES, COMBAT_ATTACK_POWER, COMBAT_CRIT, COMBAT_SPELL_CRIT, E_DAMAGE,
-    E_HEAL, E_INTERRUPT, E_TRIGGER, E_WEAPON_STRIKE, M_FEAR, M_POLY, M_STUN, P_COMBAT_FIELD,
-    P_MECHANIC, P_NONE, P_RAW, P_SCHOOL_MASK, P_SPEED_KIND, P_SPELLMOD_OP, RESIST_ARMOR,
-    SPEED_CAST, SPEED_MOVE, SPEED_SWING, SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_COST,
+    E_HEAL, E_INTERRUPT, E_SCRIPTED, E_TRIGGER, E_WEAPON_STRIKE, M_FEAR, M_POLY, M_STUN,
+    P_COMBAT_FIELD, P_MECHANIC, P_NONE, P_RAW, P_SCHOOL_MASK, P_SPEED_KIND, P_SPELLMOD_OP,
+    RESIST_ARMOR, SPEED_CAST, SPEED_MOVE, SPEED_SWING, SPELLMOD_OP_CASTING_TIME, SPELLMOD_OP_COST,
     SPELLMOD_OP_CRITICAL_CHANCE, T_SELF, T_TARGET_ALLY, T_TARGET_ANY, T_TARGET_ENEMY,
 };
 use lyracore_test_support::{NativePacket, ReducerConnection};
@@ -309,6 +309,39 @@ fn a_proc_refused_for_a_missing_reagent_still_spends_a_charge_and_starts_its_coo
         None,
         "a Character that carries the reagent has the proc take it"
     );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn touch_of_weakness_retaliates_against_the_attacker_through_its_invisible_dummy() {
+    let mut shard = Standalone::start("touch-of-weakness");
+    let wolf = stage(&mut shard);
+    shard.clear_schedule("game_melee_schedule");
+    aura_spell(
+        &shard,
+        Charged {
+            spell_id: 19262,
+            school_mask: 0x20,
+            target: T_SELF,
+            proc_flags: TAKE_MELEE_SWING,
+            charges: 1,
+        },
+        &[(A_PROC_TRIGGER, 0, 0, P_NONE)],
+    );
+    shard.assert_sql("UPDATE game_spell_effect SET trigger_spell = 28598 WHERE spell_id = 19262");
+    effect_spell(
+        &shard,
+        28598,
+        (E_SCRIPTED, T_TARGET_ENEMY, 0, P_NONE),
+        "visual_id = 0",
+    );
+    bolt(&shard, 19251, 0x20, CAST_FLAG_ALWAYS_HIT);
+    cast(&shard, 19262, PLAYER);
+    let before = health(&shard, wolf);
+
+    hit_player(&shard, wolf);
+    assert!(health(&shard, wolf) < before);
+    assert_eq!(charges(&shard, PLAYER, 19262), None);
 }
 
 #[test]

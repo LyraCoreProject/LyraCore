@@ -2023,18 +2023,6 @@ symbol = "NAMED_SPELLS"
 evidence = "vmangos d9173eca src/scripts/spells/spell_paladin.cpp:179 PaladinReckoningScript (spell_paladin_reckoning). The Reckoning override changes effect 19 from E_ADD_EXTRA_ATTACKS to E_SCRIPTED. The generic grant_extra_attacks also refuses to add to pending swings."
 
 [[known_gaps]]
-description = "Touch of Weakness procs reach dummy spell 28598 without casting the retaliation spell selected by the triggering aura rank."
-path = "importer/src/spell.rs"
-symbol = "resolve_effect_kind"
-evidence = "vmangos d9173eca src/scripts/spells/spell_priest.cpp:20 PriestTouchOfWeaknessScript (spell_priest_touch_of_weakness). OnEffectExecute maps the six ranks to 2943, 19249 and 19251–19254. Effect 3 has no imported rank selector for 28598."
-
-[[known_gaps]]
-description = "Holy Nova lacks the matching party heal cast on successful completion, including when no enemy is hit."
-path = "module/src/spell/cast/resolve.rs"
-symbol = "run_spell_effects"
-evidence = "vmangos d9173eca src/scripts/spells/spell_priest.cpp:85 PriestHolyNovaScript (spell_priest_holy_nova). OnSuccessfulFinish reuses the original targets for 23455, 23458, 23459 or 27803–27805. The imported ranks have only damage and no completion hook."
-
-[[known_gaps]]
 description = "Vanish (1856, 1857, 27617) lacks the cast of the player’s highest learned Stealth rank and the removal of tracking auras such as Hunter’s Mark."
 path = "importer/src/spell.rs"
 symbol = "resolve_effect_kind"

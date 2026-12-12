@@ -366,12 +366,14 @@ impl CastOrigin {
         self.is_triggered() && !(matches!(self, Self::Trap) && self.can_trigger(hdr))
     }
 
-    /// vmangos `Spell::IsNeedSendToClient`: a periodic trigger's cast sends SMSG_SPELL_START and
+    /// vmangos `Spell::IsNeedSendToClient`: periodic triggers and Touch of Weakness send SMSG_SPELL_START and
     /// SMSG_SPELL_GO only when its spell has a visual, channels or travels.
     fn sends_launch(self, hdr: &Spell) -> bool {
         match self {
             Self::Unseen => false,
-            Self::AuraTriggered { periodic: true, .. } => {
+            Self::AuraTriggered { periodic, .. }
+                if periodic || hdr.spell_id == crate::spell::priest::TOUCH_OF_WEAKNESS =>
+            {
                 hdr.visual_id != 0 || hdr.channelled() || hdr.speed_yps > 0.0
             }
             _ => true,
@@ -1349,6 +1351,9 @@ fn run_spell_effects(
                     } else {
                         targets.reveal(t);
                         if e.kind == E_SCRIPTED && e.script_id == 0 {
+                            if crate::spell::priest::touch_dummy(e) {
+                                crate::spell::priest::touch_of_weakness(ctx, request, origin, t);
+                            }
                             crate::spell::shaman::scripted_effect(
                                 ctx, request, origin, hdr, e, t, points,
                             );
@@ -1424,7 +1429,7 @@ fn run_spell_effects(
         on_unit_hit(ctx, caster_guid, target, hdr);
     }
     if matches!(origin, CastOrigin::Unseen) {
-        cast_follow_up(ctx, hdr.spell_id, caster_guid, level, &landed);
+        cast_follow_up(ctx, request, &landed);
         return;
     }
     let selected = unit_logs.take(target_guid);
@@ -1447,7 +1452,7 @@ fn run_spell_effects(
     unit_logs.log_each(ctx, caster_guid, hdr);
     finish_items(craft);
     finish_weapon_hits(ctx, caster_guid, targets.weapon_targets, shield_targets);
-    cast_follow_up(ctx, hdr.spell_id, caster_guid, level, &landed);
+    cast_follow_up(ctx, request, &landed);
 }
 
 /// What a cast's effects did to one unit.
@@ -1555,13 +1560,9 @@ impl Drop for FollowUpInProgress {
 }
 
 // Read docs/schema.md#follow-up-casts for its timing and its loop limit.
-fn cast_follow_up(
-    ctx: &ReducerContext,
-    spell_id: u32,
-    caster_guid: u64,
-    level: u8,
-    landed: &[(u64, u8)],
-) {
+fn cast_follow_up(ctx: &ReducerContext, request: &CastRequest, landed: &[(u64, u8)]) {
+    crate::spell::priest::finish_holy_nova(ctx, request);
+    let (spell_id, caster_guid, level) = (request.spell_id, request.caster_guid, request.level);
     if landed.is_empty() {
         return;
     }
@@ -2913,7 +2914,10 @@ fn check_target_faction(
     let only_flags = effects.iter().all(|e| e.kind == A_FLAG);
     let counts = |e: &&SpellEffect| e.kind != E_DUEL && (only_flags || e.kind != A_FLAG);
     let hits_enemy = effects.iter().filter(counts).any(|e| names_enemy(e.target));
-    let hits_ally = effects.iter().filter(counts).any(|e| helps_units(e.target));
+    let hits_ally = effects
+        .iter()
+        .filter(counts)
+        .any(|e| helps_units(e.target) && !crate::spell::priest::holy_nova_party_effect(e));
     if !(hits_enemy || hits_ally) {
         return Ok(());
     }
@@ -4563,6 +4567,7 @@ mod launch_packet_tests {
             added_points: 0,
         };
         assert!(proc.sends_launch(&dummy));
+        assert!(!proc.sends_launch(&Spell::blank(28598, "Touch of Weakness")));
         assert!(CastOrigin::Triggered.sends_launch(&dummy));
         assert!(!CastOrigin::Unseen.sends_launch(&dummy));
     }
