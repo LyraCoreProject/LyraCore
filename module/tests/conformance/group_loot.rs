@@ -15,6 +15,9 @@ const CMSG_AUTOSTORE_LOOT_ITEM: u32 = 0x108;
 const CMSG_LOOT_ROLL: u32 = 0x2a0;
 const CMSG_LOOT_MASTER_GIVE: u32 = 0x2a3;
 const CMSG_LOOT: u32 = 0x15d;
+const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x112;
+const SMSG_LOOT_ROLL_WON: u16 = 0x29f;
+const SMSG_LOOT_ROLL: u16 = 0x2a2;
 const SMSG_LOOT_RESPONSE: u16 = 0x160;
 const SMSG_LOOT_REMOVED: u16 = 0x162;
 const SMSG_LOOT_MASTER_LIST: u16 = 0x2a4;
@@ -299,6 +302,115 @@ fn a_round_robin_designees_release_lets_another_looter_take_its_item() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_need_vote_closes_the_roll_without_drawing_a_greed_die() {
+    let mut stage = stage("group-loot-roll-markers");
+    let (second, mut other) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, None)],
+    );
+    let first = exchange(
+        &mut other,
+        CMSG_LOOT_ROLL,
+        vote_body(stage.corpse, vote_kind::GREED),
+    );
+    let last = exchange(
+        &mut stage.connection,
+        CMSG_LOOT_ROLL,
+        vote_body(stage.corpse, vote_kind::NEED),
+    );
+    let mut observed = None;
+    for recipient in [stage.connection.connection_id(), other.connection_id()] {
+        let replies = |packets: &[(u128, u16, Vec<u8>)]| {
+            packets
+                .iter()
+                .filter(|(to, op, _)| {
+                    *to == recipient && matches!(*op, SMSG_LOOT_ROLL | SMSG_LOOT_ROLL_WON)
+                })
+                .map(|(_, op, body)| {
+                    let start = if *op == SMSG_LOOT_ROLL { 12 } else { 24 };
+                    let player = u64::from_le_bytes(body[start..start + 8].try_into().unwrap());
+                    (*op, player, body[32], body[33])
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(replies(&first), [(SMSG_LOOT_ROLL, second, 128, 2)]);
+        let closed = replies(&last);
+        let die = closed[1].2;
+        assert!((1..=100).contains(&die));
+        assert_eq!(*observed.get_or_insert(die), die);
+        assert_eq!(
+            closed,
+            [
+                (SMSG_LOOT_ROLL, stage.character, 0, 0),
+                (SMSG_LOOT_ROLL, stage.character, die, 1),
+                (SMSG_LOOT_ROLL_WON, stage.character, die, 1),
+            ]
+        );
+    }
+    assert_eq!(stage.carried(FIXTURE_JERKY), 1);
+}
+
+fn assert_failed_award(stage: &mut Stage, choice: u8, reason: u8) {
+    let delivered = exchange(
+        &mut stage.connection,
+        CMSG_LOOT_ROLL,
+        vote_body(stage.corpse, choice),
+    );
+    let winner = stage.connection.connection_id();
+    let mut failure = vec![reason];
+    failure.extend([0; 17]);
+    let mut replies = delivered.iter().filter(|(to, op, _)| {
+        *op == SMSG_INVENTORY_CHANGE_FAILURE || (*to == winner && *op == SMSG_LOOT_ROLL_WON)
+    });
+    let (_, opcode, won) = replies.next().expect("winner announcement");
+    assert_eq!(*opcode, SMSG_LOOT_ROLL_WON);
+    assert_eq!(won[24..32], stage.character.to_le_bytes());
+    assert_eq!(won[33], choice);
+    assert_eq!(
+        replies.next(),
+        Some(&(winner, SMSG_INVENTORY_CHANGE_FAILURE, failure))
+    );
+    assert_eq!(replies.next(), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_need_winner_already_holding_the_unique_item_hears_the_storage_error() {
+    let mut stage = stage("group-loot-unique-winner");
+    let (second, _other) = stage.second_looter();
+    let group = group_with(&stage, &[second]);
+    stage_roll(
+        &stage.shard,
+        stage.corpse,
+        &group,
+        &[(stage.character, None), (second, Some(vote_kind::PASS))],
+    );
+    stage.shard.assert_sql(&format!(
+        "UPDATE game_item_template SET max_count = 1 WHERE entry = {FIXTURE_JERKY}"
+    ));
+    stage.shard.assert_call(
+        "debug_grant_item",
+        &[
+            &stage.character.to_string(),
+            &FIXTURE_JERKY.to_string(),
+            "1",
+        ],
+    );
+
+    assert_failed_award(&mut stage, vote_kind::NEED, 0x11);
+    assert_eq!(stage.carried(FIXTURE_JERKY), 1);
+    assert_eq!(
+        jerky_row(&stage.shard),
+        (stage.character.to_string(), "false".to_string())
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_need_winner_with_full_bags_keeps_the_item_reserved() {
     let mut stage = stage("group-loot-need-winner-full-bags");
     let (second, mut second_connection) = stage.second_looter();
@@ -311,7 +423,7 @@ fn a_need_winner_with_full_bags_keeps_the_item_reserved() {
     );
     stage.fill_backpack();
 
-    vote(&mut stage.connection, stage.corpse, vote_kind::NEED);
+    assert_failed_award(&mut stage, vote_kind::NEED, 0x32);
 
     assert_eq!(
         jerky_row(&stage.shard),
@@ -334,7 +446,7 @@ fn a_greed_winner_with_full_bags_frees_the_item_to_every_looter() {
     );
     stage.fill_backpack();
 
-    vote(&mut stage.connection, stage.corpse, vote_kind::GREED);
+    assert_failed_award(&mut stage, vote_kind::GREED, 0x32);
 
     assert_eq!(
         jerky_row(&stage.shard),

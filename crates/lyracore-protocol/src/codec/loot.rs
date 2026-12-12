@@ -3,8 +3,8 @@ use wow_world_messages::vanilla::opcodes::ServerOpcodeMessage;
 use wow_world_messages::vanilla::{
     Gold, LootMethodError, LootSlotType, RollVote, SMSG_LOOT_RESPONSE_LootMethod,
     SMSG_LOOT_ALL_PASSED, SMSG_LOOT_MASTER_LIST, SMSG_LOOT_MONEY_NOTIFY,
-    SMSG_LOOT_RELEASE_RESPONSE, SMSG_LOOT_REMOVED, SMSG_LOOT_RESPONSE, SMSG_LOOT_ROLL,
-    SMSG_LOOT_ROLL_WON, SMSG_LOOT_START_ROLL,
+    SMSG_LOOT_RELEASE_RESPONSE, SMSG_LOOT_REMOVED, SMSG_LOOT_RESPONSE, SMSG_LOOT_ROLL_WON,
+    SMSG_LOOT_START_ROLL,
 };
 use wow_world_messages::Guid;
 
@@ -98,14 +98,8 @@ pub fn build_loot_start_roll(
     }
 }
 
-pub fn wire_roll_number(vote: u8, rolled: u8) -> u8 {
-    if vote == vote_kind::PASS {
-        128
-    } else {
-        rolled
-    }
-}
-
+/// Group::CountRollVote sends a marker before CountTheRoll sends any dice.
+/// The generated RollVote enum cannot express the Pass marker's type byte (128).
 pub fn build_loot_roll(
     corpse_guid: u64,
     loot_slot: u8,
@@ -114,17 +108,21 @@ pub fn build_loot_roll(
     rolled: u8,
     vote: u8,
     random_property_id: u32,
-) -> SMSG_LOOT_ROLL {
-    SMSG_LOOT_ROLL {
-        creature: Guid::new(corpse_guid),
-        loot_slot: loot_slot as u32,
-        player: Guid::new(voter_guid),
-        item: item_entry,
-        item_random_suffix: 0,
-        item_random_property_id: random_property_id,
-        roll_number: wire_roll_number(vote, rolled),
-        vote: wire_vote(vote),
-    }
+) -> (u16, Vec<u8>) {
+    let mut body = Vec::with_capacity(34);
+    body.extend(corpse_guid.to_le_bytes());
+    body.extend(u32::from(loot_slot).to_le_bytes());
+    body.extend(voter_guid.to_le_bytes());
+    body.extend(item_entry.to_le_bytes());
+    body.extend(0u32.to_le_bytes());
+    body.extend(random_property_id.to_le_bytes());
+    body.extend(match (vote, rolled) {
+        (vote_kind::PASS, _) => [128, 128],
+        (vote_kind::NEED, 0) => [0, 0],
+        (vote_kind::GREED, 0) => [128, 2],
+        _ => [rolled, vote],
+    });
+    (0x02a2, body)
 }
 
 pub fn build_loot_roll_won(
@@ -338,29 +336,26 @@ mod tests {
     }
 
     #[test]
-    fn wire_roll_number_signals_pass_as_128_and_passes_a_real_roll_through() {
-        assert_eq!(wire_roll_number(vote_kind::PASS, 0), 128);
-        assert_eq!(
-            wire_roll_number(vote_kind::NEED, 87),
-            87,
-            "a real roll passes through unchanged"
-        );
-        assert_eq!(wire_roll_number(vote_kind::GREED, 42), 42);
-    }
-
-    #[test]
-    fn loot_roll_carries_the_voter_item_and_vote() {
-        let m = build_loot_roll(0xF130_0000_0000_0007, 3, 55, 1234, 87, vote_kind::NEED, 117);
-        assert_eq!(m.creature.guid(), 0xF130_0000_0000_0007);
-        assert_eq!(m.loot_slot, 3);
-        assert_eq!(m.player.guid(), 55);
-        assert_eq!(m.item, 1234);
-        assert_eq!(m.roll_number, 87);
-        assert_eq!(m.item_random_property_id, 117);
-        assert_eq!(m.vote, RollVote::Need);
-        let pass = build_loot_roll(0xF130_0000_0000_0007, 3, 55, 1234, 0, vote_kind::PASS, 117);
-        assert_eq!(pass.roll_number, 128);
-        assert_eq!(pass.vote, RollVote::Pass);
+    fn loot_roll_separates_choice_markers_from_dice() {
+        use vote_kind::*;
+        let corpse = 0xF130_0000_0000_0007u64;
+        for (vote, die, expected) in [
+            (PASS, 0, [128, 128]),
+            (NEED, 0, [0, 0]),
+            (GREED, 0, [128, 2]),
+            (NEED, 87, [87, 1]),
+            (GREED, 42, [42, 2]),
+        ] {
+            let (opcode, body) = build_loot_roll(corpse, 3, 55, 1234, die, vote, 117);
+            assert_eq!(opcode, 0x02a2);
+            assert_eq!(body[..8], corpse.to_le_bytes());
+            assert_eq!(body[8..12], 3u32.to_le_bytes());
+            assert_eq!(body[12..20], 55u64.to_le_bytes());
+            assert_eq!(body[20..24], 1234u32.to_le_bytes());
+            assert_eq!(body[24..28], [0; 4]);
+            assert_eq!(body[28..32], 117u32.to_le_bytes());
+            assert_eq!(body[32..], expected);
+        }
     }
 
     #[test]

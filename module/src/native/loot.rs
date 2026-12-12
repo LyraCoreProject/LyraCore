@@ -474,6 +474,27 @@ pub(super) fn receive(
     Ok(handled?)
 }
 
+pub(crate) fn roll_storage_failure(
+    ctx: &ReducerContext,
+    winner: u64,
+    cause: crate::actor::ActionRefusalKind,
+) {
+    use crate::actor::ActionRefusalKind;
+    let failure = match cause {
+        ActionRefusalKind::InventoryFull => {
+            codec::build_inventory_refusal(ItemRefusal::InventoryFull, 0, 0)
+        }
+        ActionRefusalKind::DuplicateItem => codec::build_cant_carry_more_of_this(),
+        _ => return,
+    };
+    super::send_to_character(
+        ctx,
+        winner,
+        inventory_failure(failure),
+        super::EncodeFailure::Panic,
+    );
+}
+
 pub(super) fn group_event(
     ctx: &ReducerContext,
     recipient: u64,
@@ -493,11 +514,15 @@ pub(super) fn group_event(
             })
         }
         roll::event_kind::ROLL_VOTE => {
-            roll::decode_vote(payload).map(|(corpse, slot, entry, number, vote, _, property)| {
-                ServerOpcodeMessage::SMSG_LOOT_ROLL(Box::new(codec::build_loot_roll(
-                    corpse, slot, other, entry, number, vote, property,
-                )))
-            })
+            if let Some((corpse, slot, entry, number, vote, _, property)) =
+                roll::decode_vote(payload)
+            {
+                let (opcode, body) =
+                    codec::build_loot_roll(corpse, slot, other, entry, number, vote, property);
+                super::send_raw_to_character(ctx, recipient, opcode, body);
+                return;
+            }
+            None
         }
         roll::event_kind::ROLL_WON => {
             roll::decode_won(payload).map(|(corpse, slot, entry, number, vote, property)| {
