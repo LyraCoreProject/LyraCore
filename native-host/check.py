@@ -1243,6 +1243,9 @@ def check_trade(host):
     # A_CONTROL with M_STUN.
     host.sql(f'UPDATE game_aura SET eff_kind = 176, eff_p0 = 1 WHERE {stun}')
     refused_both_ways(15, 16)
+    # Gouge imports as M_POLY with SPELL_AURA_MOD_STUN.
+    host.sql(f'UPDATE game_aura SET eff_p0 = 4, eff_p1 = 12 WHERE {stun}')
+    refused_both_ways(15, 16)
     host.sql(f'DELETE FROM game_aura WHERE {stun}')
 
     first.send(0x4b)
