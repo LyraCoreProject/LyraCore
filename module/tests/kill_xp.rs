@@ -1,7 +1,7 @@
 mod support;
 
 use lyracore_package_delta::fixture_ids::TEST_WOLF_ENTRY;
-use lyracore_shared::constants::creature_traits::NO_KILL_XP;
+use lyracore_shared::constants::creature_traits::{NO_KILL_XP, ZERO_XP_MULTIPLIER};
 use support::{stage_group, Standalone};
 
 const HUMAN: u8 = 1;
@@ -93,17 +93,24 @@ fn a_solo_kill_pays_the_1_12_figure_for_the_level_difference() {
     assert_eq!(xp_of(&realm, KILLER), 146);
 }
 
-#[test]
-#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn a_two_member_party_splits_the_kill_by_level() {
-    let realm = start("kill-xp-party");
-    const HIGH: u64 = 509_7011;
-    const LOW: u64 = 509_7012;
-    stage(&realm, HIGH, 20);
-    stage(&realm, LOW, 18);
-    stage_group(&realm, HIGH, &[LOW]);
+const HIGH: u64 = 509_7011;
+const LOW: u64 = 509_7012;
+
+fn party_kill(
+    realm: &Standalone,
+    high_level: u32,
+    low_level: u32,
+    wolf_level: u32,
+    high_rest: u32,
+) {
+    stage(realm, HIGH, high_level);
+    stage(realm, LOW, low_level);
+    realm.assert_sql(&format!(
+        "UPDATE game_character SET rested_xp = {high_rest} WHERE guid = {HIGH}"
+    ));
+    stage_group(realm, HIGH, &[LOW]);
     let group = realm.query_rows("SELECT group_id FROM game_group")[0]["group_id"].clone();
-    let wolf = spawn_wolf(&realm, HIGH, 19);
+    let wolf = spawn_wolf(realm, HIGH, wolf_level);
     realm.insert_row(
         "game_creature_quest_tap",
         &[("creature_guid", &wolf), ("character_guid", &HIGH)],
@@ -123,7 +130,13 @@ fn a_two_member_party_splits_the_kill_by_level() {
         "debug_kill_nearest",
         &[&HIGH.to_string(), &TEST_WOLF_ENTRY.to_string()],
     );
+}
 
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_two_member_party_splits_the_kill_by_level() {
+    let realm = start("kill-xp-party");
+    party_kill(&realm, 20, 18, 19, 0);
     assert_eq!(xp_of(&realm, HIGH), 69);
     assert_eq!(xp_of(&realm, LOW), 62);
 }
@@ -156,5 +169,42 @@ fn a_kill_of_a_creature_whose_template_is_flagged_no_xp_pays_nothing() {
         xp_of(&realm, KILLER),
         0,
         "the same kill pays 146 without the trait"
+    );
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_mixed_grey_party_still_pays_one_point_on_a_zero_gain_kill() {
+    for (name, traits) in [
+        ("kill-xp-party-no-xp", NO_KILL_XP),
+        ("kill-xp-party-zero", ZERO_XP_MULTIPLIER),
+    ] {
+        let realm = start(name);
+        realm.assert_sql(&format!(
+            "UPDATE game_creature_template SET traits = {traits} WHERE entry = {TEST_WOLF_ENTRY}"
+        ));
+        party_kill(&realm, 30, 18, 19, 0);
+        assert_eq!(xp_of(&realm, HIGH), 0);
+        assert_eq!(xp_of(&realm, LOW), 1);
+    }
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn the_gm_rate_scales_each_party_share_before_spending_rest() {
+    let realm = start("kill-xp-party-rest");
+    realm.insert_row(
+        "game_world_config",
+        &[("key", &"xprate"), ("value", &20_000u32)],
+    );
+    party_kill(&realm, 20, 18, 19, 100);
+    // The high member's 69 becomes 138, draining all 100 rested points.
+    assert_eq!(xp_of(&realm, HIGH), 238);
+    assert_eq!(xp_of(&realm, LOW), 124);
+    assert_eq!(
+        realm.query_rows(&format!(
+            "SELECT rested_xp FROM game_character WHERE guid = {HIGH}"
+        ))[0]["rested_xp"],
+        "0"
     );
 }

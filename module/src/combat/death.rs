@@ -232,17 +232,7 @@ fn award_tag_rewards(
     let gives_xp = template
         .as_ref()
         .is_none_or(crate::CreatureTemplate::gives_kill_xp);
-    if gives_xp {
-        crate::xp::award_kill_xp(
-            ctx,
-            target_guid,
-            target.level,
-            rank,
-            target.map_id,
-            in_party,
-            recipients,
-        );
-    }
+    crate::xp::award_kill_xp(ctx, target, rank, gives_xp, in_party, recipients);
     for recipient in quest_credited {
         crate::quest::on_creature_killed(ctx, *recipient, target.entry);
     }
