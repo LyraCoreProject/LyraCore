@@ -525,14 +525,9 @@ fn tame_creature(
         saved_power: 0,
         stable_slot: CURRENT_PET,
     });
-    materialize(
-        ctx,
-        &caster,
-        &template,
-        hunter_pet,
-        crate::world::position(ctx, &target).pose(),
-        None,
-    );
+    let at = crate::world::position(ctx, &target).pose();
+    let live = super::pet::build_pet_entity(ctx, &caster, &template, at);
+    materialize(ctx, &template, hunter_pet, live, None);
     if let Some(live) = super::pet_of(ctx, caster.guid) {
         super::pet_training::tamed(ctx, &live);
     }
@@ -845,20 +840,33 @@ pub(super) fn materialize_beside(
         );
         return;
     };
-    let at = crate::world::position(ctx, owner).pose();
-    materialize(ctx, owner, &template, pet, at, revive_percent);
+    let at = crate::world::position(ctx, owner);
+    let mut live = super::pet::build_pet_entity(ctx, owner, &template, at.pose());
+    // Pet::Create selects the close point after InitEntry, before applying family scale.
+    let radii = crate::combat::reach::bounding_radius(ctx, owner)
+        + crate::combat::reach::bounding_radius(ctx, &live);
+    let (x, y) = super::cycle::pet_follow_point(at.x, at.y, at.orientation, radii);
+    if crate::nav::has_los(
+        ctx,
+        owner.map_id,
+        owner.instance_id,
+        at.point(),
+        (x, y, at.z),
+    ) {
+        live.x = x;
+        live.y = y;
+    }
+    materialize(ctx, &template, pet, live, revive_percent);
 }
 
 /// Builds every live Hunter pet; Revive Pet passes `revive_percent`, others restore saved vitals.
 fn materialize(
     ctx: &ReducerContext,
-    owner: &WorldEntity,
     template: &CreatureTemplate,
     mut pet: HunterPet,
-    at: [f32; 4],
+    mut live: WorldEntity,
     revive_percent: Option<u32>,
 ) {
-    let mut live = super::pet::build_pet_entity(ctx, owner, template, at);
     live.level = pet.level;
     live.unit_flags = hunter_pet_flags(live.unit_flags, pet.rename_allowed);
     let kind = PetKind::Hunter { pet_id: pet.pet_id };
@@ -887,7 +895,7 @@ fn materialize(
     super::spawn::insert_creature_entity(ctx, live);
     mark_live_pet_kind(ctx, pet_guid, pet.pet_id);
     if revive_percent.is_some() {
-        crate::spell::warlock::clear_sacrifice(ctx, owner.guid);
+        crate::spell::warlock::clear_sacrifice(ctx, pet.owner_guid);
     }
     super::hunter_pet_aura::restore(ctx, pet.pet_id, pet_guid);
     if let Some(live) = ctx.db.game_world_entity().guid().find(pet_guid) {

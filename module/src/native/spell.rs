@@ -203,15 +203,35 @@ fn go_targets(
 }
 
 fn item_creation_log_message(caster: u64, spell: u32, items: &[u32]) -> Packet {
+    let logs = items
+        .iter()
+        .map(|&item| SpellLog::CreateItem { item })
+        .collect();
+    execute_log_message(caster, spell, logs)
+}
+
+fn feed_pet_log_message(caster: u64, spell: u32, feed_pet_item: u32) -> Packet {
+    execute_log_message(caster, spell, vec![SpellLog::FeedPet { feed_pet_item }])
+}
+
+fn execute_log_message(caster: u64, spell: u32, logs: Vec<SpellLog>) -> Packet {
     let log = SMSG_SPELLLOGEXECUTE {
         caster: Guid::new(caster),
         spell,
-        logs: items
-            .iter()
-            .map(|&item| SpellLog::CreateItem { item })
-            .collect(),
+        logs,
     };
     message(ServerOpcodeMessage::SMSG_SPELLLOGEXECUTE(Box::new(log)))
+}
+
+pub(crate) fn feed_pet_log(ctx: &ReducerContext, caster: u64, spell: u32, item: u32) {
+    if ctx.db.game_native_player().count() != 0 {
+        deliver(
+            ctx,
+            caster,
+            EventAudience::Everyone,
+            feed_pet_log_message(caster, spell, item),
+        );
+    }
 }
 
 pub(crate) fn item_creation_log(ctx: &ReducerContext, caster: u64, spell: u32, items: &[u32]) {
@@ -826,6 +846,24 @@ mod tests {
             assert_eq!(&go[12..20], &9u64.to_le_bytes(), "{go:?}");
             assert_eq!(go[20], reason, "{go:?}");
         }
+    }
+
+    #[test]
+    fn feed_pet_logs_one_food_entry_under_the_original_cast() {
+        let packet = feed_pet_log_message(51, 6991, 117);
+        assert_eq!(packet.opcode, 0x024C);
+        assert_eq!(
+            packet.body,
+            [
+                &[0x01, 0x33][..],
+                &6991u32.to_le_bytes(),
+                &1u32.to_le_bytes(),
+                &101u32.to_le_bytes(),
+                &1u32.to_le_bytes(),
+                &117u32.to_le_bytes(),
+            ]
+            .concat()
+        );
     }
 
     #[test]

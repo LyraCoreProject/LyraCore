@@ -1,15 +1,16 @@
 schema_version = 1
 id = "pet_progression"
 system = "pets"
-scope = "A Hunter pet earns experience and levels. Feed Pet consumes one food item and passes its level-based benefit to the triggered spell. Its periodic ticks raise happiness. Death costs up to 333,000 happiness outside battlegrounds and none inside. A late care update applies one happiness loss and restarts the 7.5-second timer. Every 12 seconds a happy pet gains 20 loyalty points, a content pet gains 10 and an unhappy pet loses 20. Happiness decays first when both timers expire. A kill that awards pet experience adds loyalty using the resulting pet level. Rate.Loyalty scales gains only. The pet rises one rank above its point ceiling and drops one below zero, taking the new rank’s starting points. Best Friend ignores changes that would exceed its ceiling. A Rebellious pet below zero leaves its owner."
+scope = "A Hunter pet earns experience and returns to full health on leveling. Feed Pet consumes and logs one food item and passes its level-based benefit to the triggered spell. Its periodic ticks raise happiness. Death costs up to 333,000 happiness outside battlegrounds and none inside. A late care update applies one happiness loss and restarts the 7.5-second timer. Every 12 seconds a happy pet gains 20 loyalty points, a content pet gains 10 and an unhappy pet loses 20. Happiness decays first when both timers expire. A kill that awards pet experience adds loyalty using the resulting pet level. Rate.Loyalty scales gains only. The pet rises one rank above its point ceiling and drops one below zero, taking the new rank’s starting points. Best Friend ignores changes that would exceed its ceiling. A Rebellious pet below zero leaves its owner."
 requests = []
-replies = ["0x00A9", "0x02AF"]
+replies = ["0x00A9", "0x024C", "0x02AF"]
 dependencies = []
 required_rungs = ["tier1", "conformance_audit", "real_client"]
 scenarios = ["hunter_pet_happiness"]
 deliberate_deviations = []
 prerequisites = ["Feed Pet needs its imported trigger spell with a periodic happiness effect aimed at the caster’s pet."]
 tests = [
+    { path = "module/src/native/spell.rs", function = "feed_pet_logs_one_food_entry_under_the_original_cast", rung = "codec" },
     { path = "module/tests/hunter_pet.rs", function = "a_kill_that_reaches_the_owner_level_awards_loyalty_at_the_new_level", rung = "durable_module" },
     { path = "module/tests/hunter_pet.rs", function = "simultaneous_care_uses_the_new_happiness_band_before_scaling_loyalty", rung = "durable_module" },
     { path = "module/src/creatures/pet_progression.rs", function = "saved_loyalty_is_checked_after_applying_the_delta", rung = "unit" },
@@ -38,7 +39,7 @@ symbol = "Pet::GivePetXP"
 status = "unverified"
 
 [[known_gaps]]
-description = "Feed Pet omits the SMSG_SPELLLOGEXECUTE entry for the consumed food."
-path = "module/src/creatures/pet_care.rs"
-symbol = "feed_item"
-evidence = "vmangos d9173eca src/game/Spells/SpellEffects.cpp Spell::EffectFeedPet records the food entry with AddExecuteLogInfo. The Module sends execute logs only for Create Item in module/src/native/spell.rs."
+description = "Without imported Hunter pet level stats, maximum health scales from the creature template."
+path = "module/src/creatures/pet_progression.rs"
+symbol = "hunter_pet_max_health"
+evidence = "vmangos d9173eca src/game/Objects/Pet.cpp Pet::InitStatsForLevel uses creature class stats at the new level without the template multiplier when pet_levelstats is missing."

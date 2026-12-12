@@ -140,19 +140,6 @@ pub(super) fn hunter_pet_max_health(
     scaled_max_health(template.level, base_health, level)
 }
 
-fn refreshed_pet_health(
-    current_health: u32,
-    current_max_health: u32,
-    new_max_health: Option<u32>,
-) -> (u32, u32) {
-    let old_max = current_max_health.max(1);
-    let new_max = new_max_health.unwrap_or(old_max);
-    let health = (u64::from(current_health) * u64::from(new_max))
-        .div_ceil(u64::from(old_max))
-        .clamp(1, u64::from(new_max)) as u32;
-    (health, new_max)
-}
-
 fn refresh_live_level(ctx: &ReducerContext, pet: &HunterPet, level: u32) {
     let Some(mut live) = super::pet_of(ctx, pet.owner_guid) else {
         return;
@@ -161,29 +148,20 @@ fn refresh_live_level(ctx: &ReducerContext, pet: &HunterPet, level: u32) {
         return;
     }
     let kind = super::PetKind::Hunter { pet_id: pet.pet_id };
-    if super::pet_stats::take_level(ctx, &mut live, kind, level) {
-        live.update(ctx);
-        return;
-    }
-    // A Shard that has not imported the Hunter pet level rows scales the template's health.
-    let Some(template) = ctx
-        .db
-        .game_creature_template()
-        .entry()
-        .find(pet.creature_entry)
-    else {
+    if !super::pet_stats::take_level(ctx, &mut live, kind, level) {
+        // InitStatsForLevel fills health even when the Shard must use template stats.
         live.level = level;
-        live.update(ctx);
-        return;
-    };
-    let (health, max_health) = refreshed_pet_health(
-        live.health,
-        live.max_health,
-        hunter_pet_max_health(ctx, &template, level),
-    );
-    live.level = level;
-    live.health = health;
-    live.max_health = max_health;
+        if let Some(max_health) = ctx
+            .db
+            .game_creature_template()
+            .entry()
+            .find(pet.creature_entry)
+            .and_then(|template| hunter_pet_max_health(ctx, &template, level))
+        {
+            live.max_health = max_health;
+        }
+        live.health = live.max_health;
+    }
     live.update(ctx);
 }
 
@@ -346,14 +324,8 @@ mod tests {
     }
 
     #[test]
-    fn level_refresh_preserves_health_proportion_and_grows_maximum() {
-        assert_eq!(
-            refreshed_pet_health(50, 100, scaled_max_health(10, 100, 12)),
-            (60, 120)
-        );
-        assert_eq!(
-            refreshed_pet_health(50, 100, scaled_max_health(0, 100, 12)),
-            (50, 100)
-        );
+    fn template_health_scales_from_the_base_level() {
+        assert_eq!(scaled_max_health(10, 100, 12), Some(120));
+        assert_eq!(scaled_max_health(0, 100, 12), None);
     }
 }

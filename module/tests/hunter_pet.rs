@@ -263,6 +263,11 @@ fn a_kill_that_reaches_the_owner_level_awards_loyalty_at_the_new_level() {
     ));
     shard.assert_call("debug_force_cast_at", &[HUNTER, TAME, &wild]);
     shard.assert_sql("UPDATE game_hunter_pet SET pet_xp = 1899 WHERE owner_guid = 1");
+    // Exercise the template fallback with a wounded pet.
+    shard.assert_sql("DELETE FROM game_pet_level_stats WHERE level = 11");
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET health = 1 WHERE guid = {HUNTER_PET}"
+    ));
     let prey = wild_boar(&shard, HUNTER);
     shard.assert_sql(&format!(
         "UPDATE game_world_entity SET level = 11 WHERE guid = {prey}"
@@ -279,6 +284,10 @@ fn a_kill_that_reaches_the_owner_level_awards_loyalty_at_the_new_level() {
     );
     assert_eq!(rows[0]["level"], "11");
     assert_eq!(rows[0]["pet_xp"], "0");
+    let live = live_pet(&shard).unwrap();
+    assert_eq!(live["level"], "11");
+    assert!(number::<u32>(&live, "max_health") > 1);
+    assert_eq!(live["health"], live["max_health"]);
     // At level 11 the bonus falls from 14 to 13.
     assert_eq!(rows[0]["loyalty_progress"], "1013");
 }
