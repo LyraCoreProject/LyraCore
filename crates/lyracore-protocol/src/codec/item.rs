@@ -450,6 +450,23 @@ pub fn build_inventory_refusal(
             item2,
             bag_type_subclass,
         },
+        ItemRefusal::NotWhileDisarmed => SMSG_INVENTORY_CHANGE_FAILURE::NotWhileDisarmed {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+        ItemRefusal::ItemCantStack => SMSG_INVENTORY_CHANGE_FAILURE::ItemCantStack {
+            item1,
+            item2,
+            bag_type_subclass,
+        },
+        ItemRefusal::TriedToSplitMoreThanCount => {
+            SMSG_INVENTORY_CHANGE_FAILURE::TriedToSplitMoreThanCount {
+                item1,
+                item2,
+                bag_type_subclass,
+            }
+        }
         ItemRefusal::CouldntSplitItems => SMSG_INVENTORY_CHANGE_FAILURE::CouldntSplitItems {
             item1,
             item2,

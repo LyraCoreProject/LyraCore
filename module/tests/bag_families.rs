@@ -6,7 +6,7 @@ use lyracore_package_delta::fixture_ids::{
 use lyracore_package_delta::packed_spell_effect_id;
 use lyracore_shared::constants::npc_flags::BANKER;
 use lyracore_shared::constants::unit_flags::IN_COMBAT;
-use lyracore_shared::spell::taxonomy::{A_CONTROL, M_STUN, P_MECHANIC, T_SELF};
+use lyracore_shared::spell::taxonomy::{A_CONTROL, A_DISARM, M_STUN, P_MECHANIC, P_NONE, T_SELF};
 use serde_json::json;
 use support::{number, ReducerConnection, Standalone};
 
@@ -14,23 +14,29 @@ const CMSG_AUTOEQUIP_ITEM: u32 = 0x010A;
 const CMSG_AUTOSTORE_BAG_ITEM: u32 = 0x010B;
 const CMSG_SWAP_ITEM: u32 = 0x010C;
 const CMSG_SPLIT_ITEM: u32 = 0x010E;
+const CMSG_DESTROYITEM: u32 = 0x0111;
 const SMSG_INVENTORY_CHANGE_FAILURE: u16 = 0x0112;
 // vmangos InventoryResult codes.
 const DOESNT_GO_TO_SLOT: u8 = 0x03;
 const DOESNT_GO_INTO_BAG: u8 = 0x10;
+const ITEM_CANT_STACK: u8 = 0x13;
+const SPLIT_TOO_MANY: u8 = 0x1A;
+const COULDNT_SPLIT: u8 = 0x1B;
 const ONLY_EMPTY_BAGS: u8 = 0x1F;
 const ONLY_ONE_QUIVER: u8 = 0x21;
 const YOU_ARE_STUNNED: u8 = 0x25;
+const YOU_ARE_DEAD: u8 = 0x26;
 const ONLY_ONE_AMMO_POUCH: u8 = 0x2A;
 const UNCHANGED: u8 = 0x3B;
 const NOT_IN_COMBAT: u8 = 0x3C;
+const NOT_WHILE_DISARMED: u8 = 0x3D;
 const INVENTORY: u8 = 255;
 const QUIVER: u8 = 19;
 const SECOND_BAG: u8 = 20;
 const CHEST: u8 = 4;
 const MAIN_HAND: u8 = 15;
 const BANK_SLOT: u8 = 39;
-const FIXTURE_STUN: u32 = 5_164_000;
+const FIXTURE_CONTROL: u32 = 5_164_000;
 const KEYRING: u8 = 81;
 
 /// A Character wearing a quiver (the reins), with jerky made into arrows and a blade of no family.
@@ -449,11 +455,20 @@ fn armour_waits_out_combat_and_a_stun_but_a_weapon_does_not_wait_for_combat() {
         "UPDATE game_world_entity SET unit_flags = 0, combat_active = false, combat_until_ms = 0 \
          WHERE guid = 1",
     );
+    control(&shard, A_CONTROL, M_STUN, P_MECHANIC);
+    assert_eq!(
+        refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![INVENTORY, 23]),
+        [YOU_ARE_STUNNED]
+    );
+    assert_eq!(held(&shard, RECRUITS_TUNIC), [(23, 1)]);
+}
+
+fn control(shard: &Standalone, kind: u8, mechanic: i32, parameter_kind: u8) {
     shard.insert_row(
         "game_spell",
         &[
-            ("spell_id", &FIXTURE_STUN),
-            ("name", &"Fixture Stun"),
+            ("spell_id", &FIXTURE_CONTROL),
+            ("name", &"Fixture Control"),
             ("duration_ms", &600_000),
             ("spell_level", &1),
         ],
@@ -461,18 +476,132 @@ fn armour_waits_out_combat_and_a_stun_but_a_weapon_does_not_wait_for_combat() {
     shard.insert_row(
         "game_spell_effect",
         &[
-            ("id", &packed_spell_effect_id(FIXTURE_STUN, 0)),
-            ("spell_id", &FIXTURE_STUN),
-            ("kind", &A_CONTROL),
+            ("id", &packed_spell_effect_id(FIXTURE_CONTROL, 0)),
+            ("spell_id", &FIXTURE_CONTROL),
+            ("kind", &kind),
             ("target", &T_SELF),
-            ("p_0", &M_STUN),
-            ("p_0_kind", &P_MECHANIC),
+            ("p_0", &mechanic),
+            ("p_0_kind", &parameter_kind),
         ],
     );
-    shard.assert_call("debug_force_cast", &["1", &FIXTURE_STUN.to_string()]);
+    shard.assert_call("debug_force_cast", &["1", &FIXTURE_CONTROL.to_string()]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn split_fills_the_target_then_the_named_bag_and_refuses_invalid_counts_and_stacks() {
+    let (shard, mut wire) = stage("bag-split-merge");
+    grant(&shard, FIXTURE_BLADE, 1);
+    grant(&shard, FIXTURE_JERKY, 35);
+    shard.assert_sql("UPDATE game_item_instance SET slot = 24 WHERE owner_guid = 1 AND slot = 120");
+    let mut split = |bag, slot, count| {
+        refusals(
+            &mut wire,
+            CMSG_SPLIT_ITEM,
+            vec![INVENTORY, 24, bag, slot, count],
+        )
+    };
+    assert_eq!(split(QUIVER, 1, 0), [0u8; 0]);
+    assert_eq!(split(INVENTORY, 24, 1), [0u8; 0]);
+    assert_eq!(split(QUIVER, 1, 20), [COULDNT_SPLIT]);
+    assert_eq!(split(QUIVER, 1, 21), [SPLIT_TOO_MANY]);
+    assert_eq!(split(INVENTORY, 23, 1), [ITEM_CANT_STACK]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(24, 20), (121, 15)]);
+    assert_eq!(split(QUIVER, 1, 3), [0u8; 0]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(24, 17), (121, 18)]);
+    assert_eq!(split(QUIVER, 1, 6), [0u8; 0]);
+    assert_eq!(split(QUIVER, 1, 1), [ITEM_CANT_STACK]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(24, 11), (120, 4), (121, 20)]);
+
+    // Both stacks in the backpack. The overflow merges back into the reduced source.
+    shard.assert_sql("UPDATE game_item_instance SET slot = 25, stack_count = 18 WHERE owner_guid = 1 AND slot = 121");
+    assert_eq!(split(INVENTORY, 25, 5), [0u8; 0]);
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(24, 9), (25, 20), (120, 4)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn combat_blocks_removing_armour_and_bags_and_disarm_protects_both_sides_of_a_swap() {
+    let (shard, mut wire) = stage("bag-unequip");
+    grant(&shard, RECRUITS_TUNIC, 1);
+    move_by_sql(&shard, RECRUITS_TUNIC, CHEST);
+    grant(&shard, FIXTURE_BLADE, 1);
+    move_by_sql(&shard, FIXTURE_BLADE, MAIN_HAND);
+    shard.assert_sql(&format!(
+        "UPDATE game_world_entity SET unit_flags = {IN_COMBAT}, combat_active = true, \
+         combat_until_ms = 4000000000000 WHERE guid = 1"
+    ));
+    let swap = |from, to| vec![INVENTORY, to, INVENTORY, from];
+    let destroy = |slot| vec![INVENTORY, slot, 1, 0, 0, 0];
+    for slot in [CHEST, QUIVER] {
+        assert_eq!(
+            refusals(&mut wire, CMSG_SWAP_ITEM, swap(slot, 23)),
+            [NOT_IN_COMBAT]
+        );
+        assert_eq!(
+            refusals(
+                &mut wire,
+                CMSG_AUTOSTORE_BAG_ITEM,
+                vec![INVENTORY, slot, INVENTORY]
+            ),
+            [NOT_IN_COMBAT]
+        );
+        assert_eq!(
+            refusals(&mut wire, CMSG_DESTROYITEM, destroy(slot)),
+            [NOT_IN_COMBAT]
+        );
+    }
     assert_eq!(
-        refusals(&mut wire, CMSG_AUTOEQUIP_ITEM, vec![INVENTORY, 23]),
-        [YOU_ARE_STUNNED]
+        refusals(&mut wire, CMSG_SWAP_ITEM, swap(MAIN_HAND, 23)),
+        [0u8; 0]
     );
-    assert_eq!(held(&shard, RECRUITS_TUNIC), [(23, 1)]);
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(23, 1)]);
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, swap(23, MAIN_HAND)),
+        [0u8; 0]
+    );
+    grant(&shard, FIXTURE_BLADE, 1);
+    control(&shard, A_DISARM, 0, P_NONE);
+    for body in [swap(MAIN_HAND, 23), swap(23, MAIN_HAND)] {
+        assert_eq!(
+            refusals(&mut wire, CMSG_SWAP_ITEM, body),
+            [NOT_WHILE_DISARMED]
+        );
+    }
+    assert_eq!(
+        refusals(&mut wire, CMSG_DESTROYITEM, destroy(MAIN_HAND)),
+        [NOT_WHILE_DISARMED]
+    );
+    assert_eq!(held(&shard, FIXTURE_BLADE), [(MAIN_HAND, 1), (23, 1)]);
+    assert_eq!(held(&shard, RECRUITS_TUNIC), [(CHEST, 1)]);
+    assert_eq!(held(&shard, FIXTURE_REINS), [(QUIVER, 1)]);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_dead_character_can_rearrange_and_destroy_carried_items_but_cannot_swap_gear() {
+    let (shard, mut wire) = stage("bag-dead");
+    grant(&shard, RECRUITS_TUNIC, 1);
+    move_by_sql(&shard, RECRUITS_TUNIC, CHEST);
+    grant(&shard, FIXTURE_JERKY, 5);
+    shard.assert_sql("UPDATE game_world_entity SET health = 0, dead = true WHERE guid = 1");
+    assert_eq!(
+        refusals(
+            &mut wire,
+            CMSG_SWAP_ITEM,
+            vec![INVENTORY, 23, INVENTORY, CHEST]
+        ),
+        [YOU_ARE_DEAD]
+    );
+    assert_eq!(held(&shard, RECRUITS_TUNIC), [(CHEST, 1)]);
+    assert_eq!(
+        refusals(&mut wire, CMSG_SWAP_ITEM, vec![INVENTORY, 23, QUIVER, 0]),
+        [0u8; 0]
+    );
+    assert_eq!(held(&shard, FIXTURE_JERKY), [(23, 5)]);
+    assert_eq!(
+        refusals(&mut wire, CMSG_DESTROYITEM, vec![INVENTORY, 23, 0, 0, 0, 0]),
+        [0u8; 0]
+    );
+    assert!(held(&shard, FIXTURE_JERKY).is_empty());
 }
