@@ -44,9 +44,15 @@ symbol = "parse"
 evidence = "Compatibility Manifest loot.unconsumed-table; conformance/vmangos-port-census/loot.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "Quest reward mail with more than one item or a conditional item is unsupported."
-path = "importer/src/world_import_quests.rs"
-symbol = "plan"
+description = "Disenchanting grants fixed materials and skips the World Source loot window. At patch 10, disenchant_loot_template has 81 rows across 36 loot IDs before static-condition selection."
+path = "module/src/professions.rs"
+symbol = "apply_disenchant"
+evidence = "Patch-10 World Source disenchant_loot_template; vmangos d9173eca Player::SendLoot selects LootTemplates_Disenchant by the item template DisenchantID."
+
+[[known_gaps]]
+description = "Quest reward mail requires one unconditional, guaranteed attachment with a maximum count of one. Grouped drops and references are also rejected."
+path = "importer/src/world_import.rs"
+symbol = "build_mail_loot"
 evidence = "conformance/vmangos-port-census/quests.md: used mail loot has only one unconditional item."
 
 [[known_gaps]]
@@ -72,3 +78,9 @@ description = "Not yet compared field by field with world_loot; the implementer 
 path = "module/src/native/loot.rs"
 symbol = "receive"
 evidence = "world_loot against vmangos d9173eca, harness 050b2854. At take the modified branch aadacc983f sent 59 extra quest log fields. The comparison marked opcode 354 both missing and extra. At open_filled it omitted item 6655. The Golden Trace lists 6655 on both corpses despite the scenario comment. Main 867dc2487 has no Tier 1 test for this scenario. See LootHandler.cpp:43 HandleAutostoreLootItemOpcode and :341 HandleLootOpcode."
+
+[[known_gaps]]
+description = "GameObject, item container, pickpocket and skinning loot cannot redistribute a rejected group member's share among the eligible equal-chance items."
+path = "module/src/loot/mod.rs"
+symbol = "group_weights"
+evidence = "At b410486f4 the LootRow conversions for those four sources set equal_chance to false after the importer allocates initial shares. vmangos d9173eca src/game/LootMgr.cpp LootGroup::Roll selects from eligible equal-chance rows."

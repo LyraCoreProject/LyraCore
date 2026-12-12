@@ -74,10 +74,46 @@ symbol = "compile_event"
 evidence = "Compatibility Manifest eventai.encounter; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "eventai.event full-world 75, alliance-single 10: source event triggers cannot be translated"
+description = "EventAI trigger 29 (EVENT_T_MOVEMENT_INFORM) has no importer translation."
 path = "importer/src/eventai_vmangos.rs"
-symbol = "compile_event"
-evidence = "Compatibility Manifest eventai.event; conformance/vmangos-port-census/creature-ai.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
+symbol = "Event::compile"
+evidence = "World Source 46417908, patch 10. 21 source rows. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
+
+[[known_gaps]]
+description = "EventAI trigger 30 (EVENT_T_LEAVE_COMBAT) has no importer translation."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "Event::compile"
+evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
+
+[[known_gaps]]
+description = "EventAI trigger 31 (EVENT_T_SCRIPT) has no importer translation."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "Event::compile"
+evidence = "World Source 46417908, patch 10. 11 source rows. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
+
+[[known_gaps]]
+description = "EventAI trigger 32 (EVENT_T_GROUP_MEMBER_DIED) has no importer translation."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "Event::compile"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
+
+[[known_gaps]]
+description = "EventAI trigger 33 (EVENT_T_VICTIM_ROOTED) has no importer translation."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "Event::compile"
+evidence = "World Source 46417908, patch 10. 36 source rows. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
+
+[[known_gaps]]
+description = "EventAI trigger 34 (EVENT_T_HIT_BY_AURA) has no importer translation."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "Event::compile"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
+
+[[known_gaps]]
+description = "EventAI trigger 35 (EVENT_T_STEALTH_ALERT) has no importer translation."
+path = "importer/src/eventai_vmangos.rs"
+symbol = "Event::compile"
+evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca CreatureEventAI.h EventAI_Type, creature_ai_events.event_type. Compatibility Manifest eventai.event, conformance/vmangos-port-census/creature-ai.md."
 
 [[known_gaps]]
 description = "eventai.flee-fixed-duration: source fixed flee duration is absent"
@@ -174,3 +210,321 @@ description = "A Character with UNIT_FLAG_PREVENT_ANIM can still trigger a creat
 path = "module/src/native/chat.rs"
 symbol = "receive"
 evidence = "Source comparison. The wave step does not exercise this flag. vmangos d9173eca src/game/Handlers/ChatHandler.cpp:713 HandleTextEmoteOpcode checks UNIT_FLAG_PREVENT_ANIM. LyraCore receive and apply_send_emote omit that check."
+
+[[known_gaps]]
+description = "Script command 5 (SCRIPT_COMMAND_INTERRUPT_CASTS) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 6 (SCRIPT_COMMAND_TELEPORT_TO) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 10 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 12 (SCRIPT_COMMAND_CLOSE_DOOR) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 13 (SCRIPT_COMMAND_ACTIVATE_OBJECT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 200 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 16 (SCRIPT_COMMAND_PLAY_SOUND) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 74 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 17 (SCRIPT_COMMAND_CREATE_ITEM) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 10 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 19 (SCRIPT_COMMAND_SET_EQUIPMENT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 55 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 20 (SCRIPT_COMMAND_MOVEMENT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 218 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 24 (SCRIPT_COMMAND_MOUNT_TO_ENTRY_OR_MODEL) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 17 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 29 (SCRIPT_COMMAND_MODIFY_THREAT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 24 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 30 (SCRIPT_COMMAND_SEND_TAXI_PATH) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 2 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 32 (SCRIPT_COMMAND_TERMINATE_CONDITION) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 34 (SCRIPT_COMMAND_SET_HOME_POSITION) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 86 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 36 (SCRIPT_COMMAND_MEETINGSTONE) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 19 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 38 (SCRIPT_COMMAND_SET_INST_DATA64) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 41 (SCRIPT_COMMAND_REMOVE_OBJECT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 57 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 48 (SCRIPT_COMMAND_DEAL_DAMAGE) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 8 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 54 (SCRIPT_COMMAND_SET_SERVER_VARIABLE) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 55 (SCRIPT_COMMAND_CREATURE_SPELLS) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 18 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 60 (SCRIPT_COMMAND_START_WAYPOINTS) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 126 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 61 (SCRIPT_COMMAND_START_MAP_EVENT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 89 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 62 (SCRIPT_COMMAND_END_MAP_EVENT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 32 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 63 (SCRIPT_COMMAND_ADD_MAP_EVENT_TARGET) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 72 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 65 (SCRIPT_COMMAND_SET_MAP_EVENT_DATA) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 6 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 66 (SCRIPT_COMMAND_SEND_MAP_EVENT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 6 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 67 (SCRIPT_COMMAND_SET_DEFAULT_MOVEMENT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 4 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 68 (SCRIPT_COMMAND_START_SCRIPT_FOR_ALL) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 35 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 69 (SCRIPT_COMMAND_EDIT_MAP_EVENT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 37 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 70 (SCRIPT_COMMAND_FAIL_QUEST) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 22 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 71 (SCRIPT_COMMAND_RESPAWN_CREATURE) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 29 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 72 (SCRIPT_COMMAND_ASSIST_UNIT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 4 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 73 (SCRIPT_COMMAND_COMBAT_STOP) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 12 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 74 (SCRIPT_COMMAND_ADD_AURA) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 75 (SCRIPT_COMMAND_ADD_THREAT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 76 (SCRIPT_COMMAND_SUMMON_OBJECT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 68 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 77 (SCRIPT_COMMAND_SET_FLY) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 9 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 78 (SCRIPT_COMMAND_JOIN_CREATURE_GROUP) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 13 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 79 (SCRIPT_COMMAND_LEAVE_CREATURE_GROUP) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 7 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 80 (SCRIPT_COMMAND_SET_GO_STATE) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 35 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 81 (SCRIPT_COMMAND_DESPAWN_GAMEOBJECT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 28 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 82 (SCRIPT_COMMAND_LOAD_GAMEOBJECT_SPAWN) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 35 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 83 (SCRIPT_COMMAND_QUEST_CREDIT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 11 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 84 (SCRIPT_COMMAND_SET_GOSSIP_MENU) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 13 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 85 (SCRIPT_COMMAND_SEND_SCRIPT_EVENT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 12 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 86 (SCRIPT_COMMAND_SET_PVP) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 1 source row. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 87 (SCRIPT_COMMAND_RESET_DOOR_OR_BUTTON) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 9 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 88 (SCRIPT_COMMAND_SET_COMMAND_STATE) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 11 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 89 (SCRIPT_COMMAND_PLAY_CUSTOM_ANIM) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 83 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 90 (SCRIPT_COMMAND_START_SCRIPT_ON_GROUP) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 14 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 91 (SCRIPT_COMMAND_LOAD_CREATURE_SPAWN) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 19 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 92 (SCRIPT_COMMAND_START_SCRIPT_ON_ZONE) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 5 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "Script command 93 (SCRIPT_COMMAND_FOLLOW_ESCORT) is refused by both the EventAI and delayed script compilers."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "instruction"
+evidence = "World Source 46417908, patch 10. 6 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+
+[[known_gaps]]
+description = "The area-trigger and spell script tables have no Relay import or table dispatch. The patch-10 source has 2 areatrigger_scripts command rows and 40 spell_scripts command rows. The mount_flourish Golden Trace records command 15 in spell_scripts 5784 as the follow-on cast of 31725."
+path = "importer/src/eventai_vmangos_scripts.rs"
+symbol = "Scripts::compile"
+evidence = "World Source 464179081673cfd240f7ffe7f0daf96bca0b5a70 by query. vmangos d9173eca ScriptMgr::LoadAreaTriggerScripts, ScriptMgr::LoadSpellScripts and Spell::EffectScriptEffect."

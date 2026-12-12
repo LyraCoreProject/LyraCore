@@ -75,3 +75,9 @@ description = "vmangos drops a movement packet whose position is off the map. Ly
 path = "module/src/world.rs"
 symbol = "movement_is_accepted"
 evidence = "character_movement step off_map. vmangos d9173eca src/game/Handlers/MovementHandler.cpp:1042 VerifyMovementInfo"
+
+[[known_gaps]]
+description = "Ten patch-10 creature spawns use cyclic spline patrols. The importer emits patrol paths only for waypoint movement type 2, so those type 3 spawns do not follow their authored loops."
+path = "importer/src/world_import_creatures.rs"
+symbol = "waypoints"
+evidence = "Patch-10 creature.movement_type = 3; vmangos d9173eca src/game/Movement/CyclicMovementGenerator.cpp CyclicMovementGenerator<Creature>::_setTargetLocation."
