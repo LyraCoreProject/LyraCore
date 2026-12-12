@@ -212,7 +212,7 @@ impl Fixture {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
-fn an_item_from_a_bag_is_offered_shown_to_both_and_moves_to_the_partner() {
+fn an_item_from_a_bag_is_offered_shown_to_the_partner_and_moves_to_them() {
     let f = fixture("trade-bag-item");
     f.equip_bag();
     f.grant_at(FIXTURE_JERKY, 5, BAG_SLOT, false);
@@ -228,17 +228,12 @@ fn an_item_from_a_bag_is_offered_shown_to_both_and_moves_to_the_partner() {
     let rows = f.offered_rows();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["item_guid"], item);
-    for (recipient, kind) in [
-        ("1", event_kind::OFFER_SELF),
-        (f.other.as_str(), event_kind::OFFER_PARTNER),
-    ] {
-        let offer = f.last_offer(recipient, kind);
-        assert_eq!(offer.len(), 1);
-        assert_eq!(
-            (offer[0].trade_slot, offer[0].entry, offer[0].stack_count),
-            (0, FIXTURE_JERKY, 5)
-        );
-    }
+    let offer = f.last_offer(&f.other, event_kind::OFFER_PARTNER);
+    assert_eq!(offer.len(), 1);
+    assert_eq!(
+        (offer[0].trade_slot, offer[0].entry, offer[0].stack_count),
+        (0, FIXTURE_JERKY, 5)
+    );
 
     f.shard.assert_call("gw_accept_trade", &[ACTOR]);
     f.shard.assert_call("gw_accept_trade", &[&f.partner]);
@@ -286,14 +281,9 @@ fn a_soulbound_item_goes_in_the_will_not_be_traded_slot_only_and_stays_with_its_
         ),
         ("6", item.as_str())
     );
-    for (recipient, kind) in [
-        ("1", event_kind::OFFER_SELF),
-        (f.other.as_str(), event_kind::OFFER_PARTNER),
-    ] {
-        let offer = f.last_offer(recipient, kind);
-        assert_eq!(offer.len(), 1);
-        assert_eq!((offer[0].trade_slot, offer[0].entry), (6, FIXTURE_REINS));
-    }
+    let offer = f.last_offer(&f.other, event_kind::OFFER_PARTNER);
+    assert_eq!(offer.len(), 1);
+    assert_eq!((offer[0].trade_slot, offer[0].entry), (6, FIXTURE_REINS));
 
     f.shard.assert_call("gw_accept_trade", &[ACTOR]);
     f.shard.assert_call("gw_accept_trade", &[&f.partner]);
@@ -468,18 +458,17 @@ fn a_traded_weapon_keeps_its_temporary_enchantment_and_the_time_left_on_it() {
     f.accept_both();
 
     let carried = f.enchantments();
-    assert_eq!(
-        carried.len(),
-        1,
-        "one Temporary Enchantment, on the new item"
-    );
+    assert_eq!(carried.len(), 1, "one Temporary Enchantment");
     let received = f.shard.query_rows(&format!(
         "SELECT guid FROM game_item_instance WHERE owner_guid = {} AND entry = {FIXTURE_BLADE}",
         f.other
     ));
     assert_eq!(received.len(), 1);
     assert_eq!(carried[0]["item_guid"], received[0]["guid"]);
-    assert_ne!(carried[0]["item_guid"], coated[0]["item_guid"]);
+    assert_eq!(
+        carried[0]["item_guid"], coated[0]["item_guid"],
+        "the Item keeps its guid across the trade"
+    );
     assert_eq!(carried[0]["enchant_id"], POISON_ENCHANTMENT.to_string());
     assert_eq!(carried[0]["charges"], POISON_CHARGES.to_string());
     assert_eq!(

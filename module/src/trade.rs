@@ -191,15 +191,30 @@ pub(crate) fn gate_refusal_kind(denied: PlayerInteractionDenied) -> u8 {
     }
 }
 
+/// Which of the two Characters holds a stun Aura.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Stunned {
+    actor: bool,
+    target: bool,
+}
+
 pub(crate) fn initiate_verdict(
     gate: Result<(), PlayerInteractionDenied>,
+    stunned: Stunned,
     target_ignores_initiator: bool,
     friendly: bool,
     initiator_busy: bool,
     target_busy: bool,
 ) -> Result<(), u8> {
+    // vmangos `HandleInitiateTradeOpcode` checks the initiator's death, then its stun.
+    if stunned.actor && gate != Err(PlayerInteractionDenied::ActorDead) {
+        return Err(event_kind::YOU_STUNNED);
+    }
     if let Err(denied) = gate {
         return Err(gate_refusal_kind(denied));
+    }
+    if stunned.target {
+        return Err(event_kind::TARGET_STUNNED);
     }
     if target_ignores_initiator {
         return Err(event_kind::IGNORE_YOU);
@@ -218,10 +233,6 @@ pub(crate) fn apply_initiate_trade(
     actor: WorldEntity,
     target_guid: u64,
 ) -> Result<(), crate::Refusal> {
-    if target_guid == actor.guid {
-        push_trade_event(ctx, actor.guid, event_kind::NO_TARGET, target_guid);
-        return Ok(());
-    }
     let target = crate::helpers::acting_entity_by_guid(ctx, target_guid);
     let friendly = ctx.db.game_faction_template().count() == 0
         || target.as_ref().is_none_or(|t| {
@@ -240,10 +251,15 @@ pub(crate) fn apply_initiate_trade(
             |unit| crate::world::position(ctx, unit),
             |unit| crate::taxi::is_in_flight(ctx, unit.guid),
         ),
+        Stunned {
+            actor: crate::spell::holds_stun_aura(ctx, actor.guid),
+            target: crate::spell::holds_stun_aura(ctx, target_guid),
+        },
         target_ignores_initiator,
         friendly,
         session_involving(ctx, actor.guid).is_some(),
-        session_involving(ctx, target_guid).is_some(),
+        // A Character cannot trade itself: it is its own busy partner.
+        target_guid == actor.guid || session_involving(ctx, target_guid).is_some(),
     );
     match verdict {
         Err(kind) => push_trade_event(ctx, actor.guid, kind, target_guid),
@@ -272,6 +288,7 @@ pub(crate) fn offer_slot_view(
     trade_slot: u8,
     inst: &crate::ItemInstance,
     tmpl: &crate::ItemTemplate,
+    spent: u32,
     dynflags: Option<crate::items::dynflags::DynFlags>,
 ) -> lyracore_shared::trade::OfferSlot {
     lyracore_shared::trade::OfferSlot {
@@ -280,6 +297,8 @@ pub(crate) fn offer_slot_view(
         trade_slot,
         entry: inst.entry,
         display_id: tmpl.display_id,
+        spell_charges: crate::items::displayed_charges(tmpl, spent)[0] as u32,
+        lock_id: tmpl.lock_id,
         stack_count: inst.stack_count,
         enchantment: inst.enchant_id,
         durability: inst.durability,
@@ -293,7 +312,8 @@ fn touch_session(ctx: &ReducerContext, mut session: TradeSession) -> TradeSessio
     ctx.db.game_trade_session().id().update(session)
 }
 
-fn push_offer_events(ctx: &ReducerContext, session: &TradeSession, offerer_guid: u64) {
+/// vmangos `TradeData::Update` shows a changed offer to the partner only.
+fn push_offer(ctx: &ReducerContext, session: &TradeSession, offerer_guid: u64) {
     let slots = ctx.db.game_trade_slot();
     let mut views = Vec::new();
     for row in slots.by_session().filter(&session.id).collect::<Vec<_>>() {
@@ -312,7 +332,13 @@ fn push_offer_events(ctx: &ReducerContext, session: &TradeSession, offerer_guid:
                     .find(inst.entry)
                     .map(|tmpl| {
                         let dynflags = crate::items::dynflags::carried(ctx, inst.guid);
-                        offer_slot_view(row.trade_slot, &inst, &tmpl, dynflags)
+                        offer_slot_view(
+                            row.trade_slot,
+                            &inst,
+                            &tmpl,
+                            crate::items::spent_charges(ctx, inst.guid),
+                            dynflags,
+                        )
                     })
             });
         match resolved {
@@ -334,13 +360,6 @@ fn push_offer_events(ctx: &ReducerContext, session: &TradeSession, offerer_guid:
     } else {
         session.initiator_guid
     };
-    push_trade_event_payload(
-        ctx,
-        offerer_guid,
-        event_kind::OFFER_SELF,
-        partner,
-        payload.clone(),
-    );
     push_trade_event_payload(
         ctx,
         partner,
@@ -372,11 +391,44 @@ fn reset_accepts(ctx: &ReducerContext, mut session: TradeSession) -> TradeSessio
     session
 }
 
+// vmangos HandleSetTradeItemOpcode, HandleSetTradeGoldOpcode and HandleClearTradeItemOpcode
+// withdraw the partner's accept before they know whether anything changes.
+fn withdraw_partner_accept(
+    ctx: &ReducerContext,
+    mut session: TradeSession,
+    actor_guid: u64,
+) -> TradeSession {
+    let partner = if actor_guid == session.initiator_guid {
+        session.target_accepted = false;
+        session.target_guid
+    } else {
+        session.initiator_accepted = false;
+        session.initiator_guid
+    };
+    push_trade_event(ctx, partner, event_kind::BACK_TO_TRADE, actor_guid);
+    touch_session(ctx, session)
+}
+
+// vmangos TradeData::SetItem and SetMoney: a changed offer withdraws both accepts.
+fn offer_changed(ctx: &ReducerContext, mut session: TradeSession, offerer_guid: u64) {
+    session.initiator_accepted = false;
+    session.target_accepted = false;
+    let session = touch_session(ctx, session);
+    let partner = if offerer_guid == session.initiator_guid {
+        session.target_guid
+    } else {
+        session.initiator_guid
+    };
+    push_trade_event(ctx, offerer_guid, event_kind::BACK_TO_TRADE, partner);
+    push_trade_event(ctx, partner, event_kind::BACK_TO_TRADE, offerer_guid);
+    push_offer(ctx, &session, offerer_guid);
+}
+
 fn refresh_offer(ctx: &ReducerContext, owner_guid: u64) {
     if let Some(session) = session_involving(ctx, owner_guid).filter(|session| session.open) {
         let session = reset_accepts(ctx, session);
         let session = touch_session(ctx, session);
-        push_offer_events(ctx, &session, owner_guid);
+        push_offer(ctx, &session, owner_guid);
     }
 }
 
@@ -435,6 +487,7 @@ pub(crate) fn apply_set_trade_item(
         push_trade_event(ctx, actor.guid, event_kind::TRADE_CANCELED, partner);
         return Ok(());
     };
+    let session = withdraw_partner_accept(ctx, session, actor.guid);
     for row in slots.by_session().filter(&session.id).collect::<Vec<_>>() {
         if row.owner_guid == actor.guid && row.trade_slot == trade_slot {
             slots.id().delete(row.id);
@@ -447,9 +500,7 @@ pub(crate) fn apply_set_trade_item(
         trade_slot,
         item_guid: inst.guid,
     });
-    let session = reset_accepts(ctx, session);
-    let session = touch_session(ctx, session);
-    push_offer_events(ctx, &session, actor.guid);
+    offer_changed(ctx, session, actor.guid);
     Ok(())
 }
 
@@ -464,6 +515,7 @@ pub(crate) fn apply_clear_trade_item(
     if trade_slot > WILL_NOT_BE_TRADED_SLOT {
         return Err(format!("bad trade slot {trade_slot}").into());
     }
+    let session = withdraw_partner_accept(ctx, session, actor.guid);
     let slots = ctx.db.game_trade_slot();
     let mut removed = false;
     for row in slots.by_session().filter(&session.id).collect::<Vec<_>>() {
@@ -472,12 +524,9 @@ pub(crate) fn apply_clear_trade_item(
             removed = true;
         }
     }
-    if !removed {
-        return Ok(());
+    if removed {
+        offer_changed(ctx, session, actor.guid);
     }
-    let session = reset_accepts(ctx, session);
-    let session = touch_session(ctx, session);
-    push_offer_events(ctx, &session, actor.guid);
     Ok(())
 }
 
@@ -486,9 +535,14 @@ pub(crate) fn apply_set_trade_gold(
     actor: WorldEntity,
     copper: u32,
 ) -> Result<(), crate::Refusal> {
-    let Some(mut session) = session_involving(ctx, actor.guid).filter(|s| s.open) else {
+    let Some(session) = session_involving(ctx, actor.guid).filter(|s| s.open) else {
         return Ok(());
     };
+    // vmangos HandleSetTradeGoldOpcode ignores more money than the Character holds.
+    if copper > actor.money {
+        return Ok(());
+    }
+    let mut session = withdraw_partner_accept(ctx, session, actor.guid);
     let current = if actor.guid == session.initiator_guid {
         session.initiator_gold
     } else {
@@ -502,9 +556,7 @@ pub(crate) fn apply_set_trade_gold(
     } else {
         session.target_gold = copper;
     }
-    let session = reset_accepts(ctx, session);
-    let session = touch_session(ctx, session);
-    push_offer_events(ctx, &session, actor.guid);
+    offer_changed(ctx, session, actor.guid);
     Ok(())
 }
 
@@ -548,7 +600,7 @@ pub(crate) fn apply_busy_trade(
     ctx: &ReducerContext,
     actor: WorldEntity,
 ) -> Result<(), crate::Refusal> {
-    decline_proposal(ctx, actor.guid, event_kind::BUSY);
+    end_trade(ctx, actor.guid, event_kind::BUSY);
     Ok(())
 }
 
@@ -556,23 +608,8 @@ pub(crate) fn apply_ignore_trade(
     ctx: &ReducerContext,
     actor: WorldEntity,
 ) -> Result<(), crate::Refusal> {
-    decline_proposal(ctx, actor.guid, event_kind::IGNORE_YOU);
+    end_trade(ctx, actor.guid, event_kind::IGNORE_YOU);
     Ok(())
-}
-
-fn decline_proposal(ctx: &ReducerContext, target_guid: u64, kind: u8) {
-    let Some(session) = ctx
-        .db
-        .game_trade_session()
-        .by_target()
-        .filter(&target_guid)
-        .next()
-        .filter(|s| !s.open)
-    else {
-        return;
-    };
-    remove_session(ctx, &session);
-    push_trade_event(ctx, session.initiator_guid, kind, session.target_guid);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -753,7 +790,6 @@ fn deliver_item(
     ctx: &ReducerContext,
     recipient: &WorldEntity,
     inst: &crate::ItemInstance,
-    guid: u64,
     leaving: Leaving,
 ) -> Result<(), String> {
     let tmpl = ctx
@@ -762,13 +798,28 @@ fn deliver_item(
         .entry()
         .find(inst.entry)
         .ok_or_else(|| format!("trade commit: missing item template {}", inst.entry))?;
+    crate::native::inventory::quest_item_gained(ctx, recipient.guid, inst.entry, inst.stack_count);
+    let left = crate::items::top_up_partial_stacks(
+        ctx,
+        recipient.guid,
+        &tmpl,
+        inst.random_property_id,
+        inst.stack_count,
+    );
+    // Only a stack that cannot merge carries spent charges, flags or an enchantment.
+    if left == 0 {
+        return Ok(());
+    }
     let snapshot = crate::items::ItemSnapshot {
+        stack_count: left,
         dynflags: leaving
             .dynflags
             .map(|flags| flags.given_by(inst.owner_guid)),
         ..crate::items::ItemSnapshot::from(inst)
     };
-    crate::items::store_instance_state(ctx, recipient.guid, &tmpl, guid, &snapshot)?;
+    // The Item keeps its GUID, as vmangos moves the same object to the partner.
+    let guid = inst.guid;
+    crate::items::move_instance_state(ctx, recipient.guid, &tmpl, guid, &snapshot)?;
     crate::items::record_spent(ctx, guid, recipient.guid, leaving.spent_charges);
     crate::items::show_spent_charges(ctx, guid, 0);
     if let Some(paused) = &leaving.enchantment {
@@ -817,6 +868,10 @@ fn run_trade_commit(
             (partner_side, partner_items),
         ))
     });
+    // vmangos tells the partner of the accept before it tests either side's room.
+    if matches!(verdict, Ok(_) | Err(CommitRefusal::InventoryFull { .. })) {
+        push_trade_event(ctx, partner.guid, event_kind::TRADE_ACCEPT, acceptor.guid);
+    }
     match verdict {
         Err(CommitRefusal::OfferGone { side, item_guid }) => {
             spacetimedb::log::warn!(
@@ -850,10 +905,6 @@ fn run_trade_commit(
             Ok(())
         }
         Ok(((acceptor_side, acceptor_items), (partner_side, partner_items))) => {
-            // Reserve incoming GUIDs before removing outgoing rows so identities cannot be reused.
-            let mut partner_guids =
-                crate::items::allocate_item_guids(ctx, acceptor_items.len() + partner_items.len())?;
-            let acceptor_guids = partner_guids.split_off(acceptor_items.len());
             let leaving = |items: &[crate::ItemInstance]| -> Vec<Leaving> {
                 items
                     .iter()
@@ -870,21 +921,14 @@ fn run_trade_commit(
             remove_session(ctx, &session);
             // Remove both outgoing offers first; their freed slots count toward space.
             for inst in acceptor_items.iter().chain(partner_items.iter()) {
+                crate::native::inventory::item_leaving_trade(ctx, inst);
                 crate::ItemInstance::delete(ctx, inst.guid);
             }
-            for ((inst, guid), leaving) in acceptor_items
-                .iter()
-                .zip(partner_guids)
-                .zip(acceptor_leaving)
-            {
-                deliver_item(ctx, &partner, inst, guid, leaving)?;
+            for (inst, leaving) in acceptor_items.iter().zip(acceptor_leaving) {
+                deliver_item(ctx, &partner, inst, leaving)?;
             }
-            for ((inst, guid), leaving) in partner_items
-                .iter()
-                .zip(acceptor_guids)
-                .zip(partner_leaving)
-            {
-                deliver_item(ctx, acceptor, inst, guid, leaving)?;
+            for (inst, leaving) in partner_items.iter().zip(partner_leaving) {
+                deliver_item(ctx, acceptor, inst, leaving)?;
             }
             let entities = ctx.db.game_world_entity();
             let mut acceptor_row = entities
@@ -918,22 +962,17 @@ fn run_trade_commit(
 }
 
 pub(crate) fn cancel_trade_for(ctx: &ReducerContext, guid: u64) {
+    end_trade(ctx, guid, event_kind::TRADE_CANCELED);
+}
+
+// vmangos Player::TradeCancel closes the trade of either side and tells both why.
+fn end_trade(ctx: &ReducerContext, guid: u64, kind: u8) {
     let Some(session) = session_involving(ctx, guid) else {
         return;
     };
     remove_session(ctx, &session);
-    push_trade_event(
-        ctx,
-        session.initiator_guid,
-        event_kind::TRADE_CANCELED,
-        session.target_guid,
-    );
-    push_trade_event(
-        ctx,
-        session.target_guid,
-        event_kind::TRADE_CANCELED,
-        session.initiator_guid,
-    );
+    push_trade_event(ctx, session.initiator_guid, kind, session.target_guid);
+    push_trade_event(ctx, session.target_guid, kind, session.initiator_guid);
 }
 
 pub(crate) fn sweep_expired(ctx: &ReducerContext) {
@@ -1116,6 +1155,8 @@ mod tests {
         let mut tmpl = crate::items::tests::blank_template(2589);
         tmpl.display_id = 7026;
         tmpl.max_durability = 40;
+        tmpl.lock_id = 83;
+        tmpl.spellcharges_1 = -1;
         let inst = crate::ItemInstance {
             guid: 0x4000_0001,
             entry: 2589,
@@ -1137,9 +1178,11 @@ mod tests {
             gift_creator_guid: 9,
         };
         assert_eq!(
-            offer_slot_view(6, &inst, &tmpl, Some(gift)),
+            offer_slot_view(6, &inst, &tmpl, 0, Some(gift)),
             lyracore_shared::trade::OfferSlot {
                 wrapped: true,
+                spell_charges: u32::MAX,
+                lock_id: 83,
                 gift_creator_guid: 9,
                 trade_slot: 6,
                 entry: 2589,
@@ -1157,63 +1200,90 @@ mod tests {
     fn initiate_verdict_names_each_refusal_and_holds_the_check_order() {
         use PlayerInteractionDenied as D;
         let ok: Result<(), D> = Ok(());
-
-        assert_eq!(initiate_verdict(ok, false, true, false, false), Ok(()));
+        let none = Stunned::default();
 
         assert_eq!(
-            initiate_verdict(Err(D::ActorDead), false, true, false, false),
+            initiate_verdict(ok, none, false, true, false, false),
+            Ok(())
+        );
+
+        assert_eq!(
+            initiate_verdict(Err(D::ActorDead), none, false, true, false, false),
             Err(event_kind::YOU_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::NoTarget), false, true, false, false),
+            initiate_verdict(Err(D::NoTarget), none, false, true, false, false),
             Err(event_kind::NO_TARGET)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetNotPlayer), false, true, false, false),
+            initiate_verdict(Err(D::TargetNotPlayer), none, false, true, false, false),
             Err(event_kind::NO_TARGET)
         );
         assert_eq!(
-            initiate_verdict(Err(D::TargetDead), false, true, false, false),
+            initiate_verdict(Err(D::TargetDead), none, false, true, false, false),
             Err(event_kind::TARGET_DEAD)
         );
         assert_eq!(
-            initiate_verdict(Err(D::DifferentPartition), false, true, false, false),
+            initiate_verdict(Err(D::DifferentPartition), none, false, true, false, false),
             Err(event_kind::TARGET_TO_FAR)
         );
         assert_eq!(
-            initiate_verdict(Err(D::OutOfRange), false, true, false, false),
+            initiate_verdict(Err(D::OutOfRange), none, false, true, false, false),
             Err(event_kind::TARGET_TO_FAR)
         );
 
         assert_eq!(
-            initiate_verdict(ok, true, true, false, false),
+            initiate_verdict(ok, none, true, true, false, false),
             Err(event_kind::IGNORE_YOU)
         );
 
         assert_eq!(
-            initiate_verdict(ok, false, false, false, false),
+            initiate_verdict(ok, none, false, false, false, false),
             Err(event_kind::WRONG_FACTION)
         );
         assert_eq!(
-            initiate_verdict(ok, false, true, true, false),
+            initiate_verdict(ok, none, false, true, true, false),
             Err(event_kind::BUSY)
         );
         assert_eq!(
-            initiate_verdict(ok, false, true, false, true),
+            initiate_verdict(ok, none, false, true, false, true),
             Err(event_kind::BUSY)
         );
 
         assert_eq!(
-            initiate_verdict(Err(D::ActorDead), true, false, true, true),
+            initiate_verdict(Err(D::ActorDead), none, true, false, true, true),
             Err(event_kind::YOU_DEAD)
         );
         assert_eq!(
-            initiate_verdict(ok, true, false, true, true),
+            initiate_verdict(ok, none, true, false, true, true),
             Err(event_kind::IGNORE_YOU)
         );
         assert_eq!(
-            initiate_verdict(ok, false, false, true, true),
+            initiate_verdict(ok, none, false, false, true, true),
             Err(event_kind::WRONG_FACTION)
+        );
+
+        let (actor_stunned, target_stunned) = (
+            Stunned {
+                actor: true,
+                target: false,
+            },
+            Stunned {
+                actor: false,
+                target: true,
+            },
+        );
+        assert_eq!(
+            initiate_verdict(ok, actor_stunned, false, true, false, false),
+            Err(event_kind::YOU_STUNNED)
+        );
+        assert_eq!(
+            initiate_verdict(Err(D::ActorDead), actor_stunned, false, true, false, false),
+            Err(event_kind::YOU_DEAD)
+        );
+        assert_eq!(
+            initiate_verdict(ok, target_stunned, false, true, false, false),
+            Err(event_kind::TARGET_STUNNED)
         );
     }
 }

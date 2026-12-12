@@ -120,12 +120,13 @@ fn gain(
     }
 }
 
-pub(crate) fn item_purchase_started(ctx: &ReducerContext, item: &ItemInstance, count: u32) {
-    if !super::has_world_session(ctx, item.owner_guid) {
+/// The quest toast alone, for items that arrive without an item push. It must lead the item's update.
+pub(crate) fn quest_item_gained(ctx: &ReducerContext, owner_guid: u64, entry: u32, count: u32) {
+    if !super::has_world_session(ctx, owner_guid) {
         return;
     }
-    if let Some(toast) = quest_gain(ctx, item.owner_guid, item.entry, count) {
-        super::send_packets_to_character(ctx, item.owner_guid, [toast]);
+    if let Some(toast) = quest_gain(ctx, owner_guid, entry, count) {
+        super::send_packets_to_character(ctx, owner_guid, [toast]);
     }
 }
 
@@ -147,6 +148,18 @@ pub(crate) fn item_purchased(ctx: &ReducerContext, item: &ItemInstance, count: u
 fn create_item(view: &codec::ItemInstanceView, packets: &mut Vec<Packet>) {
     packets.push(codec::build_item_create_object(view).packet());
     packets.extend(codec::build_item_followup_values(view).map(update));
+}
+
+/// vmangos Player::RemoveItem clears the container before the former owner loses the item.
+pub(crate) fn item_leaving_trade(ctx: &ReducerContext, item: &ItemInstance) {
+    if !super::has_world_session(ctx, item.owner_guid) {
+        return;
+    }
+    let mut view = super::view::item(ctx, item);
+    view.contained_guid = Some(0);
+    let mut packets = Vec::new();
+    create_item(&view, &mut packets);
+    super::send_packets_to_character(ctx, item.owner_guid, packets);
 }
 
 fn armor_and_resistances(ctx: &ReducerContext, guid: u64, packets: &mut Vec<Packet>) {

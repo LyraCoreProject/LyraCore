@@ -642,10 +642,6 @@ pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
         .set_f32(idx::OBJECT_SCALE_X, 1.0)
         .set_u32(idx::ITEM_RANDOM_PROPERTIES_ID, inst.random_property_id)
         .set_u64(idx::ITEM_OWNER, inst.owner_guid)
-        .set_u64(
-            idx::ITEM_CONTAINED,
-            inst.contained_guid.unwrap_or(inst.owner_guid),
-        )
         .set_u32(idx::ITEM_FLAGS, item_dynamic_flags(inst))
         .set_u32(idx::ITEM_STACK_COUNT, inst.stack_count.max(1))
         .set_u32(idx::ITEM_DURABILITY, inst.durability)
@@ -653,6 +649,11 @@ pub fn build_item_create_object(inst: &ItemInstanceView) -> ObjectCreate {
         .set_u32(idx::ITEM_SPELL_CHARGES, inst.spell_charges[0] as u32)
         .set_u32(idx::ITEM_TEXT_ID, inst.item_text_id)
         .set_u32(idx::ITEM_ENCHANTMENT, inst.enchantment);
+    // `Some(0)` is an Item taken out of its slot and not yet in the next one.
+    let contained = inst.contained_guid.unwrap_or(inst.owner_guid);
+    if contained != 0 {
+        fields.set_u64(idx::ITEM_CONTAINED, contained);
+    }
     if inst.gift_creator_guid != 0 {
         fields.set_u64(idx::ITEM_GIFTCREATOR, inst.gift_creator_guid);
     }
