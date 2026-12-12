@@ -340,7 +340,6 @@ const EVENTAI_CREDIT_FIXTURE_BENEFICIARY: u64 = 509_296_003;
 const EVENTAI_CREDIT_FIXTURE_SOURCE: u64 = lyracore_shared::guid::creature(620, 1);
 const EVENTAI_CREDIT_FIXTURE_GROUP: u64 = 509_296;
 const EVENTAI_CREDIT_FIXTURE_CREATURE: u32 = 509_296;
-const EVENTAI_CREDIT_FIXTURE_OTHER_CREATURE: u32 = 509_297;
 const EVENTAI_CREDIT_FIXTURE_KILL_QUEST: u32 = 5_092_961;
 const EVENTAI_CREDIT_FIXTURE_FALLBACK_QUEST: u32 = 5_092_962;
 const EVENTAI_CREDIT_FIXTURE_MISSING_OBJECTIVE_QUEST: u32 = 5_092_963;
@@ -585,12 +584,12 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
         (
             509_296_102,
             EVENTAI_CREDIT_FIXTURE_MISSING_OBJECTIVE_QUEST,
-            EVENTAI_CREDIT_FIXTURE_OTHER_CREATURE,
+            source.entry,
         ),
         (
             509_296_103,
             EVENTAI_CREDIT_FIXTURE_EVENT_QUEST,
-            EVENTAI_CREDIT_FIXTURE_OTHER_CREATURE,
+            source.entry,
         ),
     ] {
         objectives.insert(QuestObjective {
@@ -767,6 +766,31 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
         );
     }
 
+    // A matching event objective ignores talk. Swapping the parties still credits
+    // the ordinary objective, and a beneficiary alone cannot supply the player.
+    let talk = EventAiQuestCredit::TalkCredit;
+    let swapped = EventAiQuestCreditContext {
+        source_creature_guid: EVENTAI_CREDIT_FIXTURE_BENEFICIARY,
+        selected_character: Some(EVENTAI_CREDIT_FIXTURE_SOURCE),
+        ..tap_context.clone()
+    };
+    if apply_eventai_credit(ctx, talk, &fallback_context) != QuestCreditOutcome::Refused
+        || apply_eventai_credit(ctx, talk, &tap_context) != QuestCreditOutcome::Applied
+        || eventai_credit_fixture_count(
+            ctx,
+            EVENTAI_CREDIT_FIXTURE_PLAYER,
+            EVENTAI_CREDIT_FIXTURE_EVENT_QUEST,
+        )? != 0
+        || apply_eventai_credit(ctx, talk, &swapped) != QuestCreditOutcome::Applied
+        || eventai_credit_fixture_count(
+            ctx,
+            EVENTAI_CREDIT_FIXTURE_BENEFICIARY,
+            EVENTAI_CREDIT_FIXTURE_MISSING_OBJECTIVE_QUEST,
+        )? != 1
+    {
+        return Err("script talk credit used the wrong player or objective".into());
+    }
+
     let event_request = EventAiQuestCredit::QuestEvent(QuestEvent {
         quest_entry: EVENTAI_CREDIT_FIXTURE_EVENT_QUEST,
         recipient_policy: QuestCreditRecipientPolicy::SelectedCharacter,
@@ -874,6 +898,23 @@ pub fn debug_verify_eventai_quest_credit_fixture(ctx: &ReducerContext) -> Result
         .ok_or("group credit member missing")?;
     member.dead = false;
     member.update(ctx);
+    // The selected player has finished. The member beside the creature is
+    // 100 yards from that player and still has an incomplete quest.
+    let failure = EventAiQuestCredit::FailQuest(EVENTAI_CREDIT_FIXTURE_KILL_QUEST);
+    if apply_eventai_credit(ctx, failure, &tap_context) != QuestCreditOutcome::Applied {
+        return Err("script group failure was refused".into());
+    }
+    for guid in [
+        EVENTAI_CREDIT_FIXTURE_PLAYER,
+        EVENTAI_CREDIT_FIXTURE_MEMBER,
+        EVENTAI_CREDIT_FIXTURE_DISTANT_MEMBER,
+    ] {
+        let quest = character_quest_row(ctx, guid, EVENTAI_CREDIT_FIXTURE_KILL_QUEST)
+            .ok_or("group failure lost a quest")?;
+        if quest.failed != (guid == EVENTAI_CREDIT_FIXTURE_MEMBER) {
+            return Err(format!("wrong group failure for {guid}"));
+        }
+    }
     for (distance_yd, group, selected_x, selected_z) in [
         (20, true, 20.5, 0.0),
         (20, false, 21.0, 0.0),

@@ -56,6 +56,8 @@ pub enum EventAiQuestCredit {
     CastCredit(CastCredit),
     KillCredit(KillCredit),
     ScriptEvent(ScriptQuestEvent),
+    FailQuest(u32),
+    TalkCredit,
 }
 
 #[derive(spacetimedb::SpacetimeType, Clone, Copy, Debug, Eq, PartialEq)]
@@ -2351,6 +2353,44 @@ pub(crate) fn apply_eventai_credit(
     credit_context: &EventAiQuestCreditContext,
 ) -> QuestCreditOutcome {
     let policy = match request {
+        EventAiQuestCredit::FailQuest(entry) => {
+            let Some(player) = script_player(ctx, credit_context) else {
+                return QuestCreditOutcome::Refused;
+            };
+            // GroupEventFailHappens includes distant members, even if the player is done.
+            let Some(recipients) = script_group(ctx, player.guid) else {
+                return QuestCreditOutcome::Refused;
+            };
+            for guid in recipients {
+                if ctx.db.game_world_entity().guid().find(guid).is_none() {
+                    continue;
+                }
+                if let Some(quest) = character_quest_row(ctx, guid, entry)
+                    .filter(|quest| quest.is_active() && !quest_is_complete(ctx, quest))
+                {
+                    fail_quest(ctx, quest);
+                }
+            }
+            return QuestCreditOutcome::Applied;
+        }
+        EventAiQuestCredit::TalkCredit => {
+            let Some(player) = script_player(ctx, credit_context) else {
+                return QuestCreditOutcome::Refused;
+            };
+            let other = if player.guid == credit_context.source_creature_guid {
+                credit_context.selected_character
+            } else {
+                Some(credit_context.source_creature_guid)
+            };
+            let Some(creature) = other
+                .and_then(|guid| ctx.db.game_world_entity().guid().find(guid))
+                .filter(|unit| !unit.is_player())
+            else {
+                return QuestCreditOutcome::Refused;
+            };
+            on_creature_talk(ctx, player.guid, creature.entry);
+            return QuestCreditOutcome::Applied;
+        }
         EventAiQuestCredit::QuestEvent(request) => request.recipient_policy,
         EventAiQuestCredit::CastCredit(request) => request.recipient_policy,
         EventAiQuestCredit::KillCredit(request)
@@ -2372,7 +2412,9 @@ pub(crate) fn apply_eventai_credit(
     };
 
     match request {
-        EventAiQuestCredit::ScriptEvent(_) => {
+        EventAiQuestCredit::FailQuest(_)
+        | EventAiQuestCredit::TalkCredit
+        | EventAiQuestCredit::ScriptEvent(_) => {
             unreachable!("script credit returned before recipient selection")
         }
         EventAiQuestCredit::QuestEvent(request) => {
@@ -2421,7 +2463,20 @@ pub(crate) fn apply_eventai_credit(
     QuestCreditOutcome::Applied
 }
 
-// ScriptCommand_KillCredit prefers a player target, then a player source.
+// Commands 8, 70 and 83 prefer a player target, then a player source.
+fn script_player(
+    ctx: &ReducerContext,
+    context: &EventAiQuestCreditContext,
+) -> Option<crate::WorldEntity> {
+    let entities = ctx.db.game_world_entity();
+    context
+        .selected_character
+        .into_iter()
+        .chain([context.source_creature_guid])
+        .filter_map(|guid| entities.guid().find(guid))
+        .find(crate::WorldEntity::is_player)
+}
+
 // RewardPlayerAndGroupAtEvent measures distance from that player.
 fn script_kill_credit(
     ctx: &ReducerContext,
@@ -2429,13 +2484,7 @@ fn script_kill_credit(
     context: &EventAiQuestCreditContext,
 ) -> QuestCreditOutcome {
     let entities = ctx.db.game_world_entity();
-    let Some(player) = context
-        .selected_character
-        .into_iter()
-        .chain([context.source_creature_guid])
-        .filter_map(|guid| entities.guid().find(guid))
-        .find(crate::WorldEntity::is_player)
-    else {
+    let Some(player) = script_player(ctx, context) else {
         return QuestCreditOutcome::Refused;
     };
     let entry = request.creature_entry;
@@ -2469,6 +2518,16 @@ fn script_kill_credit(
     QuestCreditOutcome::Applied
 }
 
+fn script_group(ctx: &ReducerContext, player: u64) -> Option<Vec<u64>> {
+    Some(match crate::group::group_with_members(ctx, player).ok()? {
+        Some((_, members)) => members
+            .into_iter()
+            .map(|member| member.character_guid)
+            .collect(),
+        None => vec![player],
+    })
+}
+
 fn apply_script_event(
     ctx: &ReducerContext,
     request: ScriptQuestEvent,
@@ -2484,14 +2543,10 @@ fn apply_script_event(
     };
     let source = entities.guid().find(context.source_creature_guid);
     let recipients = if request.group {
-        match crate::group::group_with_members(ctx, selected.guid) {
-            Ok(Some((_, members))) => members
-                .into_iter()
-                .map(|member| member.character_guid)
-                .collect(),
-            Ok(None) => vec![selected.guid],
-            Err(_) => return QuestCreditOutcome::Refused,
-        }
+        let Some(members) = script_group(ctx, selected.guid) else {
+            return QuestCreditOutcome::Refused;
+        };
+        members
     } else {
         vec![selected.guid]
     };

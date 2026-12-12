@@ -18,6 +18,8 @@ pub enum RelayCreatureControl {
     RemoveGuardians(u32),
     GroupKillCredit(u32),
     CommandState(crate::creatures::pet::ScriptPetCommand),
+    FailQuest(u32),
+    TalkCredit,
 }
 
 impl RelayCreatureControl {
@@ -36,6 +38,9 @@ impl RelayCreatureControl {
                     _ => return Err("invalid quest group switch".into()),
                 },
             }));
+        }
+        if let ["talk-credit"] = fields {
+            return Ok(Self::TalkCredit);
         }
         let [kind, value] = fields else {
             return Err("creature control needs kind and value".into());
@@ -72,6 +77,7 @@ impl RelayCreatureControl {
                 _ => return Err("invalid script react state".into()),
             })),
             "remove-aura" => Ok(Self::RemoveAura(number()?)),
+            "fail-quest" if number()? != 0 => Ok(Self::FailQuest(number()?)),
             "quest-event" => Ok(Self::QuestEvent(number()?)),
             "group-kill-credit" => Ok(Self::GroupKillCredit(number()?)),
             "kill-credit" => Ok(Self::KillCredit(number()?)),
@@ -81,6 +87,12 @@ impl RelayCreatureControl {
 
     pub(super) fn instruction(self) -> CreatureInstruction {
         match self {
+            Self::FailQuest(quest) => {
+                CreatureInstruction::QuestCredit(crate::quest::EventAiQuestCredit::FailQuest(quest))
+            }
+            Self::TalkCredit => {
+                CreatureInstruction::QuestCredit(crate::quest::EventAiQuestCredit::TalkCredit)
+            }
             Self::ScriptQuestEvent(request) => CreatureInstruction::QuestCredit(
                 crate::quest::EventAiQuestCredit::ScriptEvent(request),
             ),

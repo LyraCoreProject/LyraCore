@@ -221,6 +221,47 @@ fn dead(shard: &Standalone, guid: &str) -> Option<bool> {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest() {
+    let (shard, npc) = stage("quest-script-failure");
+    shard.insert_row(
+        "game_quest_objective",
+        &[
+            ("id", &u64::from(QUEST)),
+            ("quest_entry", &QUEST),
+            ("obj_index", &0),
+            (
+                "kind",
+                &lyracore_shared::quest::objective_kind::KILL_CREATURE,
+            ),
+            ("target_entry", &SCENARIO_QUESTGIVER_ENTRY),
+            ("required_count", &2),
+        ],
+    );
+    quest_scripts(&shard, ACCEPT_SCRIPT, 0);
+    load_scripts(
+        &shard,
+        &[(
+            ScriptTable::QuestStart,
+            ACCEPT_SCRIPT,
+            format!(
+                "0,0,0,source>source,failure-policy:abort\
+                 ~0,0,1,selected>source,creature-control:talk-credit\
+                 ~0,0,3,selected>source,creature-control:fail-quest:{QUEST}"
+            ),
+        )],
+    );
+
+    accept(&shard, npc);
+
+    let attempts = shard.query_rows(&format!(
+        "SELECT counts, failed FROM game_character_quest WHERE character_guid = {CHARACTER} AND quest_entry = {QUEST}"
+    ));
+    assert_eq!(attempts[0]["counts"], "1");
+    assert_eq!(attempts[0]["failed"], "true");
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_quest_accept_script_runs_its_commands_in_order_with_their_delays() {
     let (shard, npc) = stage("quest-script-accept");
     quest_scripts(&shard, ACCEPT_SCRIPT, REWARD_SCRIPT);

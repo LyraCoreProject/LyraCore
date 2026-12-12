@@ -97,6 +97,10 @@ tests = [
     { path = "module/src/creatures/eventai/mobility.rs", function = "a_summon_that_dies_at_its_time_counts_it_in_and_out_of_combat", rung = "unit" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_summon_with_no_time_lives_until_it_dies_and_then_keeps_the_corpse_its_type_says", rung = "durable_module" },
     { path = "module/tests/quest_gossip_scripts.rs", function = "a_manual_summon_stays_until_its_script_despawns_it_and_a_timed_death_one_dies", rung = "durable_module" },
+    { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_keep_failure_and_talk_separate_from_event_credit", rung = "unit" },
+    { path = "module/src/creatures/eventai/loader.rs", function = "relay_and_eventai_decode_quest_failure_and_talk_credit", rung = "unit" },
+    { path = "module/tests/quest_gossip_scripts.rs", function = "a_player_source_can_receive_talk_credit_and_fail_the_unfinished_quest", rung = "durable_module" },
+    { path = "module/tests/eventai_quest_credit.rs", function = "eventai_quest_credit_keeps_pinned_recipient_and_completion_contracts", rung = "durable_module" },
     { path = "importer/src/eventai_vmangos_scripts.rs", function = "both_compilers_set_an_existing_gossip_menu_on_the_creature_source", rung = "unit" },
     { path = "module/src/creatures/eventai/loader.rs", function = "gossip_menu_changes_require_a_profile_id", rung = "unit" },
     { path = "module/tests/eventai_runtime_boundaries.rs", function = "an_eventai_spawn_changes_the_source_creatures_gossip_menu", rung = "durable_module" },
@@ -373,10 +377,10 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 35 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 70 (SCRIPT_COMMAND_FAIL_QUEST) is refused by both the EventAI and delayed script compilers."
+description = "Command 70 can fail incomplete quests across a group. EventAI requires the original source and target. Delayed scripts accept swapped units, but other unsupported commands can still prevent an escort failure script from loading."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 22 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+evidence = "World Source 46417908, patch 10. All 22 rows are in generic_scripts. Scripts 590 and 12732 swap the initial parties. See vmangos ScriptCommands.cpp Map::ScriptCommand_FailQuest and Player::GroupEventFailHappens. Only online members with an incomplete quest fail, regardless of distance."
 
 [[known_gaps]]
 description = "Both compilers translate command 71 for static creature spawns. The Module removes the old life and arms the ordinary respawn tick. It cannot recreate temporary summons or pets. Teardown cancels source-bound scripts and does not replay the JUST_DIED transition for living creatures."
@@ -445,10 +449,10 @@ symbol = "instruction"
 evidence = "World Source 46417908, patch 10. 35 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
 
 [[known_gaps]]
-description = "Script command 83 (SCRIPT_COMMAND_QUEST_CREDIT) is refused by both the EventAI and delayed script compilers."
+description = "Command 83 credits a conversation with a creature. Delayed scripts cannot use a GameObject as the other party, although vmangos accepts any non-player world object. EventAI requires the provided target."
 path = "importer/src/eventai_vmangos_scripts.rs"
 symbol = "instruction"
-evidence = "World Source 46417908, patch 10. 11 source rows. vmangos d9173eca ScriptCommands.h, all eleven tables listed in conformance/script_breadth.py. See also compile_command in eventai_vmangos.rs."
+evidence = "World Source 46417908, patch 10. Six creature_ai_scripts rows, four gossip_scripts rows and event_scripts 9417. Gossip 3650 and 7170 swap the initial parties. Event 9417 searches for creature 15415 within 100 yards. See vmangos ScriptCommands.cpp Map::ScriptCommand_QuestCredit and Player::TalkedToCreature."
 
 [[known_gaps]]
 description = "Both compilers translate command 84 for a living creature and an existing nonzero gossip menu. Menu zero remains unsupported. A menu change alone does not add the new menu’s scripts to the imported gossip roots."

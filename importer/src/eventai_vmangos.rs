@@ -1034,6 +1034,8 @@ impl Source {
                 ))
             }
             5 if c.target <= 1 => self.interrupt_casts(c),
+            70 if target == "provided" && self.quests.contains(&a) => Ok(format!("fail-quest:{a}")),
+            83 if target == "provided" => Ok("talk-credit".into()),
             7 if c.target == 0
                 && c.flags & 7 == 0
                 && d <= 1
