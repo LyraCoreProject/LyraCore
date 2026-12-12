@@ -859,6 +859,55 @@ def _opening_object(trace, entry, position):
     return objects[0] if len(objects) == 1 else (None, None)
 
 
+def ruul_door_evidence(db, trace):
+    h = trace['header']
+    if (not golden(trace) or h.get('scenario') != 'quest_ruul_door'
+            or h.get('behavior') != 'quest_progress' or not h.get('character_guid')
+            or h.get('scenario_sha256') != 'a560c028efbeedb3beb8c1b6613780e639a9f1d92b8e5ebce16b8007543ea91c'):
+        return
+    giver, _ = _opening_creature(trace, 12818, (3325, -772, 172))
+    if not giver:
+        return
+    rows = db.execute('''
+        SELECT s.id, s.rowid, g.guid, g.id, g.position_x, g.position_y, g.position_z
+        FROM quest_template q
+        JOIN creature_questrelation r ON r.quest = q.entry
+        JOIN quest_start_scripts s ON s.id = q.StartScript
+        JOIN gameobject g ON g.guid = s.datalong
+        JOIN gameobject_template t ON t.entry = g.id
+        WHERE q.entry = 6482 AND r.id = 12818 AND 10 BETWEEN r.patch_min AND r.patch_max
+          AND q.patch = (SELECT max(patch) FROM quest_template WHERE entry = 6482 AND patch <= 10)
+          AND s.id = 6482 AND s.command = 11 AND s.delay = 0 AND s.datalong2 = 30
+          AND s.condition_id = 0 AND s.target_type = 0 AND s.data_flags = 0
+          AND g.guid = 48166 AND g.id = 178147 AND g.map = 1 AND g.state = 1
+          AND 10 BETWEEN g.patch_min AND g.patch_max AND t.type = 0 AND t.flags = 32
+          AND t.patch = (SELECT max(patch) FROM gameobject_template WHERE entry = g.id AND patch <= 10)
+    ''').fetchall()
+    if len(rows) != 1:
+        return
+    script, row, spawn, entry, *coords = rows[0]
+    cage, flags = _opening_object(trace, entry, tuple(map(_wire_float, coords)))
+    if not cage or cage & 0xffffff != spawn or flags != 32:
+        return
+    accepted = False
+    escort = False
+    changes = []
+    for obj in _updates(trace, 'accept'):
+        guid = _field(obj, 'guid')
+        values = _field(obj, 'values', {})
+        if _field(obj, 'kind') == 0:
+            if guid == h['character_guid'] and _field(values, 'field_198') == 6482:
+                accepted = True
+            if guid == giver and _field(values, 'field_147') == 0 and _field(values, 'field_35') == 33:
+                escort = True
+        if guid == cage:
+            if not accepted or not escort:
+                return
+            changes.append((_field(obj, 'kind'), _field(values, 'field_9'), _field(values, 'field_14')))
+    if changes == [(0, flags | 1, 0)]:
+        yield 11, row_id('quest_start_scripts', script, row)
+
+
 def hologram_evidence(db, trace):
     header = trace['header']
     if (header['scenario'] != 'gossip_holograms' or header.get('behavior') != 'gossip_menu'
@@ -927,6 +976,7 @@ def hologram_evidence(db, trace):
 
 
 def trace_evidence(connection, trace):
+    yield from ruul_door_evidence(connection, trace)
     yield from hologram_evidence(connection, trace)
     yield from linked_script_evidence(connection, trace)
     yield from quest_command_evidence(connection, trace)
