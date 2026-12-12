@@ -755,7 +755,7 @@ pub(super) fn receive(
             Vec::new()
         }
         ClientOpcodeMessage::CMSG_PUSHQUESTTOPARTY(q) => {
-            super::actor(ctx, guid)?;
+            super::settled_actor(ctx, guid)?;
             apply_push_quest_to_party(ctx, guid, q.quest_id)?;
             Vec::new()
         }
