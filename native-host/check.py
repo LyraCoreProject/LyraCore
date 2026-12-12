@@ -3140,7 +3140,7 @@ def check_party(host):
     assert not any(op == 0x79 for op, _ in client.collect())
     peer.send(0x3d, struct.pack('<Q', peer_guid))
     returned = peer.collect()
-    assert roster(returned)[0] == 1 and icon_list in returned
+    assert roster(returned)[:2] == (1, 0x83) and icon_list in returned
     assert roster(client.collect())[2][peer_guid][1] == 1
 
     host.call('debug_spawn_player_entity', [1])
