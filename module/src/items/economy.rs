@@ -14,8 +14,8 @@ use super::tables::{
 
 use crate::npc_interaction::{NpcRefusal, NpcService};
 
-// Prices are in copper.
-const BANK_SLOT_PRICES: [u32; 6] = [1_000, 10_000, 100_000, 250_000, 250_000, 250_000];
+// BankBagSlotPrices.dbc rows 1 through 6, in copper.
+const BANK_SLOT_PRICES: [u32; 6] = [1_000, 10_000, 100_000, 250_000, 500_000, 1_000_000];
 
 pub(crate) const MAX_BANK_BAG_SLOTS: u8 = BANK_SLOT_PRICES.len() as u8;
 
@@ -646,7 +646,7 @@ mod tests {
     fn the_bank_slot_ladder_charges_the_six_vanilla_rungs_in_order() {
         assert_eq!(
             BANK_SLOT_PRICES,
-            [1_000, 10_000, 100_000, 250_000, 250_000, 250_000]
+            [1_000, 10_000, 100_000, 250_000, 500_000, 1_000_000]
         );
     }
 
