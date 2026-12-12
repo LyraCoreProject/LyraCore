@@ -126,6 +126,9 @@ fn sign_verdict(
     signer_team: u32,
     signer_standing: GuildStanding,
 ) -> Result<SignVerdict, GuildRefusal> {
+    if signatures.len() >= MAX_PETITION_SIGNATURES {
+        return Err(GuildRefusal::PetitionFull);
+    }
     if signer.signer_guid == owner_guid {
         return Err(GuildRefusal::CantSignOwn);
     }
@@ -133,9 +136,6 @@ fn sign_verdict(
         return Err(GuildRefusal::NotAllied);
     }
     standing_gate(signer_standing)?;
-    if signatures.len() >= MAX_PETITION_SIGNATURES {
-        return Err(GuildRefusal::PetitionFull);
-    }
     if signer.signer_realm_account == 0 {
         return Err(GuildRefusal::UnknownRealmAccount);
     }
@@ -271,7 +271,7 @@ pub(crate) fn sign(
         request.actor_team,
         guild_standing(ctx, actor_guid),
     )?;
-    let kind = match verdict {
+    let (kind, owner_strings) = match verdict {
         SignVerdict::Sign => {
             let signature_key = (0..MAX_PETITION_SIGNATURES)
                 .map(|slot| petition_signature_key(petition.petition_id, slot))
@@ -287,11 +287,17 @@ pub(crate) fn sign(
                     signer_realm_account: actor_account,
                     signed_micros: crate::time::now(ctx).to_micros_since_unix_epoch(),
                 });
-            event_kind::PETITION_SIGNED
+            (event_kind::PETITION_SIGNED, Vec::new())
         }
-        SignVerdict::AlreadySigned => event_kind::PETITION_ALREADY_SIGNED,
+        SignVerdict::AlreadySigned => (
+            event_kind::PETITION_ALREADY_SIGNED,
+            vec![request.actor_name],
+        ),
     };
-    for recipient in [petition.owner_guid, actor_guid] {
+    for (recipient, strings) in [
+        (actor_guid, Vec::new()),
+        (petition.owner_guid, owner_strings),
+    ] {
         push_event(
             ctx,
             0,
@@ -299,10 +305,21 @@ pub(crate) fn sign(
             kind,
             actor_guid,
             petition.charter_item_guid,
-            Vec::new(),
+            strings,
         );
     }
     Ok(())
+}
+
+pub(crate) fn offer_target(
+    ctx: &ReducerContext,
+    actor_team: u32,
+    request: &GuildPetitionOffer,
+) -> Result<(), GuildRefusal> {
+    if request.target_team != actor_team {
+        return Err(GuildRefusal::NotAllied);
+    }
+    standing_gate(guild_standing(ctx, request.target_guid))
 }
 
 pub(crate) fn offer(
@@ -315,10 +332,7 @@ pub(crate) fn offer(
     if petition.owner_guid != actor_guid {
         return Err(GuildRefusal::NotPetitionOwner);
     }
-    if request.target_team != petition.team {
-        return Err(GuildRefusal::NotAllied);
-    }
-    standing_gate(guild_standing(ctx, request.target_guid))?;
+    offer_target(ctx, petition.team, &request)?;
     push_event(
         ctx,
         0,
@@ -535,16 +549,26 @@ mod tests {
     #[test]
     fn signature_gates_run_in_mangos_order() {
         let full: Vec<SignatureFacts> = (1..=9).map(|n| signature(5_090_510 + n, n)).collect();
+        for (guid, team, member) in [
+            (OWNER, ALLIANCE, false),
+            (5_090_530, HORDE, false),
+            (5_090_530, ALLIANCE, true),
+        ] {
+            assert_eq!(
+                verdict(&full, signature(guid, 1), team, member),
+                Err(GuildRefusal::PetitionFull)
+            );
+        }
         assert_eq!(
-            verdict(&full, signature(OWNER, 1), HORDE, true),
+            verdict(&full[..8], signature(OWNER, 1), HORDE, true),
             Err(GuildRefusal::CantSignOwn)
         );
         assert_eq!(
-            verdict(&full, signature(5_090_530, 1), HORDE, true),
+            verdict(&full[..8], signature(5_090_530, 1), HORDE, true),
             Err(GuildRefusal::NotAllied)
         );
         assert_eq!(
-            verdict(&full, signature(5_090_530, 1), ALLIANCE, true),
+            verdict(&full[..8], signature(5_090_530, 1), ALLIANCE, true),
             Err(GuildRefusal::AlreadyInGuild)
         );
         assert_eq!(
@@ -563,30 +587,24 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_guild_invite_refuses_after_membership_and_before_a_full_petition() {
+    fn a_pending_guild_invite_refuses_after_completion_and_faction_checks() {
         let full: Vec<SignatureFacts> = (1..=9).map(|n| signature(5_090_510 + n, n)).collect();
         let signer = signature(5_090_530, 30);
-        assert_eq!(
+        let invited = |signatures: &[SignatureFacts], team| {
             sign_verdict(
                 OWNER,
                 ALLIANCE,
-                &full,
+                signatures,
                 &signer,
-                ALLIANCE,
-                GuildStanding::Invited
-            ),
+                team,
+                GuildStanding::Invited,
+            )
+        };
+        assert_eq!(invited(&full, ALLIANCE), Err(GuildRefusal::PetitionFull));
+        assert_eq!(invited(&full[..8], HORDE), Err(GuildRefusal::NotAllied));
+        assert_eq!(
+            invited(&full[..8], ALLIANCE),
             Err(GuildRefusal::AlreadyInvited)
-        );
-        assert_eq!(
-            sign_verdict(
-                OWNER,
-                ALLIANCE,
-                &full,
-                &signer,
-                HORDE,
-                GuildStanding::Invited
-            ),
-            Err(GuildRefusal::NotAllied)
         );
         assert_eq!(
             standing_gate(GuildStanding::Member),

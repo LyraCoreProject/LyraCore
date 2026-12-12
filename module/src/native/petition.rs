@@ -149,7 +149,9 @@ pub(super) fn receive(
             let Some(_) = local(ctx, guid)? else {
                 return forward(C::CMSG_PETITION_SHOW_SIGNATURES(request));
             };
-            if guild::member(ctx, guid).is_none() {
+            if guild::member(ctx, guid).is_none()
+                && core::holds_charter(ctx, guid, request.item.guid())
+            {
                 if let Some(petition) = view(ctx, request.item.guid()) {
                     super::send(ctx, id, signatures(&petition), false)?;
                 }
@@ -198,18 +200,19 @@ pub(super) fn receive(
             else {
                 return Ok(());
             };
+            let offer = GuildPetitionOffer {
+                charter_item_guid: charter,
+                target_guid: target.guid,
+                target_team: team_for_race(target.race),
+            };
+            let reply = |refusal| standing_refusal(refusal, &actor.name);
             if !core::holds_charter(ctx, guid, charter) {
+                // Target errors precede the silent refusal for a missing item.
+                core::offer_target(ctx, team_for_race(actor.race), &offer)
+                    .map_err(|cause| refused(cause.as_tag().into(), &reply))?;
                 return Ok(());
             }
-            run(
-                &actor,
-                GuildOp::OfferPetition(GuildPetitionOffer {
-                    charter_item_guid: charter,
-                    target_guid: target.guid,
-                    target_team: team_for_race(target.race),
-                }),
-                &|refusal| standing_refusal(refusal, &target.name),
-            )?;
+            run(&actor, GuildOp::OfferPetition(offer), &reply)?;
         }
         C::CMSG_PETITION_SIGN(request) => {
             let Some(actor) = local(ctx, guid)? else {
@@ -466,6 +469,9 @@ pub(super) fn event_packet(
             event.subject_guid,
             PetitionResult::Ok,
         )),
+        event_kind::PETITION_ALREADY_SIGNED if event.recipient_guid != event.subject_guid => {
+            standing_refusal(GuildRefusal::AlreadyInvited, event.strings.first()?)
+        }
         event_kind::PETITION_ALREADY_SIGNED => Some(sign_result(
             event.other_guid,
             event.subject_guid,
