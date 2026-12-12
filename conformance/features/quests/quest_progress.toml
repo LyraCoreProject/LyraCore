@@ -279,3 +279,15 @@ description = "LyraCore calculates base exploration XP as 45 plus five times the
 path = "module/src/xp.rs"
 symbol = "explore_base_xp"
 evidence = "Source comparison from the quest_progress investigation at The Forgotten Pools. vmangos d9173eca src/game/Objects/Player.cpp:6192 calls ObjectMgr::GetBaseXP."
+
+[[known_gaps]]
+description = "Quest completion ignores RepObjectiveFaction and RepObjectiveValue, so a Character below the required standing can complete the quest."
+path = "module/src/quest.rs"
+symbol = "quest_is_complete"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::CanCompleteQuest checks the faction standing. importer/src/world_import.rs build_quests imports reputation gates for acceptance but omits the completion objective."
+
+[[known_gaps]]
+description = "Casting the required spell on a GameObject gives no quest credit. GameObject use passes spell id zero, which cannot match a ReqSpellCast objective."
+path = "module/src/quest.rs"
+symbol = "on_gameobject_used"
+evidence = "vmangos d9173eca src/game/Objects/Player.cpp Player::CastedCreatureOrGO matches the spell and GameObject. LyraCore objective_matches_spell requires the spell id and apply_eventai_credit handles cast credit only for creatures."

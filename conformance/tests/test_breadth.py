@@ -135,10 +135,21 @@ class BreadthTests(unittest.TestCase):
         self.assertIn('| Spell effects | 1 / 3 | 25.0% (1 / 4) | 1 | 0 | no |', report)
         self.assertIn('| 1 | 87 | unknown | 2 | no | 2 Totem, 3 Totem |', report)
         self.assertIn('| 2 | 96 | unknown | 1 | yes | 4 Charge |', report)
-        self.assertIn('| 2 | SPELL_EFFECT_SCHOOL_DAMAGE | 1 | `a` spell 1 |', report)
+        self.assertIn('| 2 | SPELL_EFFECT_SCHOOL_DAMAGE | 1 | yes | `a` spell 1 |', report)
         summary = json.loads(breadth.summary(list(results.values()), revision))
         self.assertEqual(summary['threshold_percent'], 95)
         self.assertEqual(summary['dimensions'][0]['covered_weight'], 1)
+
+    def test_content_uses_its_own_ids_and_keeps_handling_separate_from_coverage(self):
+        dimension = breadth.Dimension('doors', 'Door types', unit='door', method='Count doors.')
+        result = breadth.rank(dimension, {0: {2, 1}, 1: {3}, 2: {4}}, {1: ('open', 3)},
+                              {0}, [{'dimension': 'doors', 'kind': 2, 'reason': 'Retired'}])
+        result['labels'] = {0: 'Locked', 1: 'Open', 2: 'Old'}
+        report = breadth.render([result], {}, {}, ('tag', 'sha'), 'db')
+        self.assertIn('| Door types | 1 / 2 | 33.3% (1 / 3) | 1 | 1 | no |', report)
+        self.assertIn('| 1 | 0 | Locked | 2 | yes | 1, 2 |', report)
+        self.assertIn('| 1 | Open | 1 | no | `open` door 3 |', report)
+        self.assertIn('| 2 | Old | Retired |', report)
 
     def test_traces_must_share_one_database_commit(self):
         other = trace('b')

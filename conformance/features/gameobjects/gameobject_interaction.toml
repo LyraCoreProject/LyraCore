@@ -109,3 +109,27 @@ description = "Using a questgiver GameObject does not open its gossip menu."
 path = "module/src/gameobject.rs"
 symbol = "use_resolved_gameobject"
 evidence = "LyraCore 867dc2487 gameobject.rs:1791-1871 has no questgiver arm. vmangos d9173eca GameObject.cpp:1457-1471 prepares and sends the type 2 menu when no script handles the greeting."
+
+[[known_gaps]]
+description = "If a map object (type 14) is placed and used, the Module leaves its user mounted."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca GameObject::Use dismounts the user when GameObjectInfo::IsUsableMounted defaults to false for type 14. Source reading only. World Source 46417908 has no placement for its sole template 20668."
+
+[[known_gaps]]
+description = "Using a fishing bobber (type 17) never resolves the catch or opens fishing loot."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca GameObject.cpp GameObject::Use handles GAMEOBJECT_TYPE_FISHINGNODE. The Module falls through to the default arm."
+
+[[known_gaps]]
+description = "Using a spellcaster GameObject (type 22) does not cast its configured spell."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca GameObject.cpp GameObject::Use reads spellcaster.spellId for GAMEOBJECT_TYPE_SPELLCASTER. The Module has no corresponding arm."
+
+[[known_gaps]]
+description = "Using a capture point (type 29) does not start its configured events."
+path = "module/src/gameobject.rs"
+symbol = "use_resolved_gameobject"
+evidence = "vmangos d9173eca GameObject.cpp GameObject::Use dispatches capturePoint event IDs for GAMEOBJECT_TYPE_CAPTURE_POINT. The Module has no corresponding arm."
