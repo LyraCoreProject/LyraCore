@@ -427,11 +427,6 @@ fn group_weights(members: &[(LootRow, bool)]) -> Vec<u32> {
         .collect()
 }
 
-// vmangos checks the quest need again at take, even for a looter's own party-loot copy.
-fn quest_take_allowed(reserved_for: u64, taker_guid: u64, taker_needs_item: bool) -> bool {
-    taker_needs_item && (reserved_for == 0 || reserved_for == taker_guid)
-}
-
 /// How a Loot Window lists a row to one viewer; vmangos `LootView::WriteLoot` slot types.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LootRowListing {
@@ -476,12 +471,11 @@ impl CorpseLoot {
             return None;
         }
         if self.quest_only {
-            quest_take_allowed(
-                self.reserved_for,
-                viewer_guid,
-                killer_needs_item(ctx, Some(viewer_guid), self.item_entry),
-            )
-            .then_some(LootRowListing::Take)
+            // A reserved quest drop stays listed when the looter fills the objective elsewhere.
+            let listed = self.reserved_for == viewer_guid
+                || (self.reserved_for == 0
+                    && killer_needs_item(ctx, Some(viewer_guid), self.item_entry));
+            listed.then_some(LootRowListing::Take)
         } else {
             group_loot_listing(
                 self.withheld,
@@ -493,8 +487,12 @@ impl CorpseLoot {
         }
     }
 
+    /// vmangos `LootItem::AllowedForPlayer` asks for the quest again at the take.
     pub(crate) fn takeable_by(&self, ctx: &ReducerContext, taker_guid: u64) -> bool {
         self.listed_for(ctx, taker_guid) == Some(LootRowListing::Take)
+            && (!self.quest_only
+                || self.reserved_for == 0
+                || killer_needs_item(ctx, Some(taker_guid), self.item_entry))
     }
 }
 
@@ -728,7 +726,7 @@ fn reservations(
             UnneededQuestDrop::Drop => Vec::new(),
             UnneededQuestDrop::KeepShared => vec![0],
         }
-    } else if is_party_loot(ctx, winner.item_entry) {
+    } else if looters.len() == 1 || is_party_loot(ctx, winner.item_entry) {
         needers
     } else {
         vec![0]

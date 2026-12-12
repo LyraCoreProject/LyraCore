@@ -301,6 +301,7 @@ pub(super) fn quest_slot(
     use crate::quest::{game_quest_objective, objective_kind};
     let state = u8::from(crate::quest::quest_is_complete(ctx, quest));
     let mut counts = quest.counts.clone();
+    let source_item = crate::quest::source_item(ctx, quest.quest_entry);
     for objective in ctx
         .db
         .game_quest_objective()
@@ -311,6 +312,8 @@ pub(super) fn quest_slot(
             continue;
         };
         match objective.kind {
+            // vmangos `ItemAddedQuestCheck` skips the counter for the quest's source item.
+            objective_kind::COLLECT_ITEM if objective.target_entry == source_item => *count = 0,
             // Carried items fill their objective counter so the client redraws its quest tracker.
             objective_kind::COLLECT_ITEM => {
                 *count =
