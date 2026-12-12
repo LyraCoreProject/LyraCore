@@ -600,12 +600,13 @@ clones include them. A negative coefficient adds no spell power. The importer wr
 computed coefficient for direct and periodic damage and healing effects, so an authored spell must
 set an explicit coefficient to scale with spell power.
 
-Direct SQL INSERTs must supply `custom_flags`, `min_target_level`, `single_target_key` and
-`bonus_coefficient` on their respective tables; SQL INSERT does not use migration defaults.
+Direct SQL INSERTs and Rust Packages that construct rows directly must supply the appended fields.
+SQL INSERT does not use migration defaults. The legacy fixture values on `game_spell` are
+`custom_flags: 0`, `min_target_level: 0` and `single_target_key: 0`. On `game_spell_effect` they are
+`bonus_coefficient: -1.0`, `equip_supported: false` and `modifier_mask_high: 0`. A modifier stores
+the low 32 bits of `EffectItemType` in `p1` and the upper 32 in `modifier_mask_high`.
 
-Rust Packages that construct these row types directly must supply all four appended fields.
-The legacy fixture values are `custom_flags: 0`, `min_target_level: 0`, `single_target_key: 0`
-and `bonus_coefficient: -1.0`. A Rust Package that constructs a `SpellGroup` must also supply
+A Rust Package that constructs a `SpellGroup` must also supply
 `power_rank: 0`, which keeps the group's amount-based ranking.
 
 ## Command lists in EventAI

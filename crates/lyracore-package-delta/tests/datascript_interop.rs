@@ -211,6 +211,7 @@ fn legacy_spell_inserts_keep_their_bytes_when_new_defaulted_columns_are_absent()
             "min_target_level",
             "single_target_key",
             "bonus_coefficient",
+            "modifier_mask_high",
         ] {
             fields.remove(name);
         }
@@ -220,4 +221,5 @@ fn legacy_spell_inserts_keep_their_bytes_when_new_defaulted_columns_are_absent()
     assert_eq!(delta.claim_counts().inserted_spells, 5);
     assert_eq!(delta.claim_counts().inserted_effects, 10);
     assert!(!delta.to_canonical_json().contains("bonus_coefficient"));
+    assert!(!delta.to_canonical_json().contains("modifier_mask_high"));
 }

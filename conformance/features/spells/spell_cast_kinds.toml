@@ -88,12 +88,6 @@ symbol = "read"
 evidence = "Compatibility Manifest spells.custom-flags; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
 
 [[known_gaps]]
-description = "spells.modifier-high-mask: Modifier masks above 32 bits lose their high bits."
-path = "importer/src/vmangos_spell.rs"
-symbol = "read"
-evidence = "Compatibility Manifest spells.modifier-high-mask; conformance/vmangos-port-census/spell.md; vmangos 464179081673cfd240f7ffe7f0daf96bca0b5a70."
-
-[[known_gaps]]
 description = "The importer reads neither the World Source's spell_mod nor its spell_effect_mod rows, which vmangos SpellModMgr::LoadSpellMods applies on top of spell_template, nor the hard-coded overrides that function sets. Hand overrides in importer/src/spell_overrides.rs cover a few of them, such as Holy Light's direct heal and Divine Favor's 0x80202000 mask; the other rows keep their spell_template values."
 path = "importer/src/spell_overrides.rs"
 symbol = "modifier_mask"
@@ -375,6 +369,26 @@ rung = "durable_module"
 [[tests]]
 path = "module/tests/aura_charges.rs"
 function = "an_interrupted_cast_keeps_clearcasting_for_the_cast_that_completes"
+rung = "durable_module"
+
+[[tests]]
+path = "importer/src/spell.rs"
+function = "flat_and_percent_modifiers_keep_both_words_of_their_own_mask"
+rung = "unit"
+
+[[tests]]
+path = "module/src/spell/spell_modifier.rs"
+function = "a_signed_low_word_never_extends_into_the_high_mask"
+rung = "unit"
+
+[[tests]]
+path = "crates/lyracore-protocol/src/codec/combat.rs"
+function = "spell_modifier_messages_include_high_bits_and_clear_removed_modifiers"
+rung = "codec"
+
+[[tests]]
+path = "module/tests/aura_charges.rs"
+function = "only_a_matching_high_family_bit_applies_and_spends_clearcasting"
 rung = "durable_module"
 
 [[tests]]

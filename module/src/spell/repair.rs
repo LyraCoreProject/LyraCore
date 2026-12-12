@@ -122,6 +122,7 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
             aura.slot != u8::MAX
         };
         if !wrong_slot
+            && aura.modifier_mask_high == effect.modifier_mask_high
             && (
                 aura.eff_kind,
                 aura.eff_p0,
@@ -190,6 +191,7 @@ pub(crate) fn repair_cast_auras(ctx: &ReducerContext) {
         aura.eff_p0 = effect.p0;
         aura.eff_p0_kind = effect.p0_kind;
         aura.eff_p1 = p1;
+        aura.modifier_mask_high = effect.modifier_mask_high;
         aura.period_ms = period_ms;
         aura.enters_combat = effect.enters_combat;
         let target = aura.target_guid;
@@ -294,6 +296,7 @@ fn restore_missing_seals(ctx: &ReducerContext) {
         aura.eff_p0 = effect.p0;
         aura.eff_p0_kind = effect.p0_kind;
         aura.eff_p1 = effect.p1;
+        aura.modifier_mask_high = effect.modifier_mask_high;
         aura.amount = effect_amount(
             effect.base_points,
             effect.die_sides,

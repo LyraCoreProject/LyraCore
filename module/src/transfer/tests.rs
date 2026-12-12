@@ -146,6 +146,7 @@ fn aura_absolute_expiry_survives_the_export_import_round_trip_with_the_same_rema
         proc_charges: 0,
         proc_icd_ms: 0,
         proc_ready_micros: 0,
+        modifier_mask_high: 0x8000_0000,
     };
 
     let bytes = encode_rows(vec![aura]).expect("an Aura serializes");
@@ -160,6 +161,7 @@ fn aura_absolute_expiry_survives_the_export_import_round_trip_with_the_same_rema
         "decode_rows reported a failure: {outcome:?}"
     );
     assert_eq!(decoded.len(), 1);
+    assert_eq!(decoded[0].modifier_mask(), 1 << 63);
 
     assert_eq!(
         decoded[0].expires_at, expires_at,

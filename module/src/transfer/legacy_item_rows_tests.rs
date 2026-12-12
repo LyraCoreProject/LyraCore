@@ -506,6 +506,20 @@ fn game_item_instance_has_the_shape_its_transfer_tag_names() {
 }
 
 #[test]
+fn game_aura_has_the_shape_its_transfer_tag_names() {
+    let mut current = field_names::<crate::spell::tables::LegacyAura>();
+    current.push("modifier_mask_high".to_owned());
+    assert_eq!(field_names::<crate::Aura>(), current);
+    let mut payload = [TableRows {
+        table: "game_aura".to_owned(),
+        rows: Vec::new(),
+    }];
+    mark_current(&mut payload);
+    assert_eq!(payload[0].table, "game_aura@modifier-mask-1");
+    assert_eq!(prepare(&payload).unwrap()[0].table, "game_aura");
+}
+
+#[test]
 fn game_hunter_pet_has_the_shape_its_transfer_tag_names() {
     let tag = FORMATS
         .iter()
@@ -698,7 +712,7 @@ fn neither_row_format_accepts_an_unconsumed_suffix() {
 fn unrelated_and_empty_legacy_tables_keep_their_payloads() {
     let payload = vec![
         TableRows {
-            table: "game_aura".to_owned(),
+            table: "game_player_spell".to_owned(),
             rows: vec![9, 1, 7],
         },
         TableRows {

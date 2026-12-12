@@ -1607,6 +1607,37 @@ fn an_interrupted_cast_keeps_clearcasting_for_the_cast_that_completes() {
 
 #[test]
 #[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
+fn only_a_matching_high_family_bit_applies_and_spends_clearcasting() {
+    let mut standalone = Standalone::start("aura-charges-high-mask");
+    let wolf = stage(&mut standalone);
+    mage_modifier(&standalone, CLEARCASTING, -100, SPELLMOD_OP_COST);
+    standalone.assert_sql(&format!(
+        "UPDATE game_spell_effect SET p_1 = 0, modifier_mask_high = 1 WHERE spell_id = {CLEARCASTING}"
+    ));
+    for (spell, flag) in [(UNMASKED_MAGE_BOLT, 1), (MAGE_BOLT, 1u64 << 32)] {
+        bolt(&standalone, spell, FIRE, 0);
+        set_spell(
+            &standalone,
+            spell,
+            &format!(
+                "family_name = {SPELL_FAMILY_MAGE}, family_flags = {flag}, cost = {BOLT_COST}"
+            ),
+        );
+    }
+    use_mana(&standalone);
+    standalone.assert_call("debug_force_cast", &["1", &CLEARCASTING.to_string()]);
+    advance(&standalone);
+
+    cast(&standalone, UNMASKED_MAGE_BOLT, wolf);
+    assert_eq!(mana(&standalone), MANA - BOLT_COST);
+    assert_eq!(charges(&standalone, PLAYER, CLEARCASTING), Some(1));
+    cast(&standalone, MAGE_BOLT, wolf);
+    assert_eq!(mana(&standalone), MANA - BOLT_COST);
+    assert_eq!(charges(&standalone, PLAYER, CLEARCASTING), None);
+}
+
+#[test]
+#[ignore = "requires the SpacetimeDB 2.14.0 CLI and Wasm toolchain"]
 fn a_spell_outside_the_family_mask_spends_no_clearcasting() {
     let mut standalone = Standalone::start("aura-charges-clearcasting-unmasked");
     let wolf = stage(&mut standalone);

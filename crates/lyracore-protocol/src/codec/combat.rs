@@ -1023,12 +1023,12 @@ mod tests {
     }
 }
 
-pub fn build_spell_modifier_msgs(rows: &[(u32, u8, i32, bool)]) -> Vec<ServerOpcodeMessage> {
+pub fn build_spell_modifier_msgs(rows: &[(u64, u8, i32, bool)]) -> Vec<ServerOpcodeMessage> {
     use std::collections::BTreeMap;
     use wow_world_messages::vanilla::{SMSG_SET_FLAT_SPELL_MODIFIER, SMSG_SET_PCT_SPELL_MODIFIER};
     let mut totals: BTreeMap<(bool, u8, u8), i64> = BTreeMap::new();
     for &(mask, op, amount, pct) in rows {
-        for bit in 0..32u8 {
+        for bit in 0..64u8 {
             if mask & (1 << bit) != 0 {
                 *totals.entry((pct, op, bit)).or_default() += amount as i64;
             }
@@ -1061,9 +1061,26 @@ mod spellmod_tests {
     use super::*;
 
     #[test]
+    fn spell_modifier_messages_include_high_bits_and_clear_removed_modifiers() {
+        let rows = [
+            (1 << 63, 7, -5, false),
+            (1 << 63, 7, 2, false),
+            (1 << 32, 7, 0, true),
+        ];
+        let msgs = build_spell_modifier_msgs(&rows);
+        let [ServerOpcodeMessage::SMSG_SET_FLAT_SPELL_MODIFIER(flat), ServerOpcodeMessage::SMSG_SET_PCT_SPELL_MODIFIER(pct)] =
+            msgs.as_slice()
+        else {
+            panic!("expected one flat and one percent modifier");
+        };
+        assert_eq!((flat.eff, flat.op, flat.value as i32), (63, 7, -3));
+        assert_eq!((pct.eff, pct.op, pct.value), (32, 7, 0));
+    }
+
+    #[test]
     fn spell_modifier_msgs_aggregate_per_op_and_bit() {
         let rows = vec![
-            (0b1u32, 10u8, -100i32, false),
+            (0b1u64, 10u8, -100i32, false),
             (0b1, 10, -100, false),
             (0b11, 0, 5, true),
         ];

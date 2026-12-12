@@ -435,6 +435,8 @@ pub struct SpellEffect {
     // Reimport spell before enabling derived equip effects; see docs/danger-zones.md.
     #[default(false)]
     pub equip_supported: bool,
+    #[default(0u32)]
+    pub modifier_mask_high: u32,
 }
 
 impl SpellEffect {
@@ -594,6 +596,83 @@ pub struct Aura {
     pub proc_icd_ms: u32,
     #[default(0i64)]
     pub proc_ready_micros: i64,
+    #[default(0u32)]
+    pub modifier_mask_high: u32,
+}
+
+// Pre-mask BSATN rows can still arrive in Character Transfers or saved Hunter pet Auras.
+#[derive(spacetimedb::SpacetimeType)]
+pub(crate) struct LegacyAura {
+    id: u64,
+    target_guid: u64,
+    caster_guid: u64,
+    spell_id: u32,
+    slot: u8,
+    level: u8,
+    flags: u8,
+    applied_at: Timestamp,
+    expires_at: Timestamp,
+    effect_id: u64,
+    eff_kind: u8,
+    amount: i32,
+    eff_p0: i32,
+    eff_p0_kind: u8,
+    eff_p1: i32,
+    period_ms: u32,
+    amount_remaining: i32,
+    stacks: u8,
+    next_tick_micros: i64,
+    channel_target: u64,
+    enters_combat: bool,
+    proc_flags: u32,
+    proc_chance: u8,
+    proc_ppm: f32,
+    proc_ex: u32,
+    proc_school_mask: u8,
+    proc_family_name: u8,
+    proc_family_flags: u64,
+    proc_charges: u8,
+    proc_icd_ms: u32,
+    proc_ready_micros: i64,
+}
+
+impl From<LegacyAura> for Aura {
+    fn from(row: LegacyAura) -> Self {
+        Self {
+            id: row.id,
+            target_guid: row.target_guid,
+            caster_guid: row.caster_guid,
+            spell_id: row.spell_id,
+            slot: row.slot,
+            level: row.level,
+            flags: row.flags,
+            applied_at: row.applied_at,
+            expires_at: row.expires_at,
+            effect_id: row.effect_id,
+            eff_kind: row.eff_kind,
+            amount: row.amount,
+            eff_p0: row.eff_p0,
+            eff_p0_kind: row.eff_p0_kind,
+            eff_p1: row.eff_p1,
+            period_ms: row.period_ms,
+            amount_remaining: row.amount_remaining,
+            stacks: row.stacks,
+            next_tick_micros: row.next_tick_micros,
+            channel_target: row.channel_target,
+            enters_combat: row.enters_combat,
+            proc_flags: row.proc_flags,
+            proc_chance: row.proc_chance,
+            proc_ppm: row.proc_ppm,
+            proc_ex: row.proc_ex,
+            proc_school_mask: row.proc_school_mask,
+            proc_family_name: row.proc_family_name,
+            proc_family_flags: row.proc_family_flags,
+            proc_charges: row.proc_charges,
+            proc_icd_ms: row.proc_icd_ms,
+            proc_ready_micros: row.proc_ready_micros,
+            modifier_mask_high: 0,
+        }
+    }
 }
 
 #[table(accessor = game_item_aura)]
@@ -634,6 +713,10 @@ pub(crate) fn expire_item_aura(ctx: &ReducerContext, expiry: ItemAuraExpiry) {
 }
 
 impl Aura {
+    pub(crate) fn modifier_mask(&self) -> u64 {
+        (u64::from(self.modifier_mask_high) << 32) | u64::from(self.eff_p1 as u32)
+    }
+
     fn item_definition(ctx: &ReducerContext, spell: u32, effect: u64) -> Option<Vec<u8>> {
         let spell = ctx.db.game_spell().spell_id().find(spell)?;
         let effect = ctx.db.game_spell_effect().id().find(effect)?;

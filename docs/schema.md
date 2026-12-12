@@ -1899,8 +1899,10 @@ field. Packages claim the column.
 ### Spell modifiers
 
 A spell modifier is an `A_SPELLMOD_FLAT` or `A_SPELLMOD_PCT` Aura row. `eff_p0` is the vmangos
-`SpellModOp` and `eff_p1` is the family mask. The row changes a spell of the same family that
-shares a bit of that mask, unless the spell has `SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS`.
+`SpellModOp`. The importer splits the 64-bit family mask between the low word in `p1` and
+`modifier_mask_high`. An Aura freezes these as `eff_p1` (read as unsigned) and `modifier_mask_high`.
+The row changes a spell of the same family that shares a bit of that mask, unless the spell has
+`SPELL_ATTR_EX3_IGNORE_CASTER_MODIFIERS`. Client modifier updates use bit indices 0 through 63.
 
 A crit chance modifier (`SPELLMOD_CRITICAL_CHANCE`) changes the crit chance of a spell damage, heal
 or weapon roll in percent, as the last step of vmangos `Unit::GetSpellCritChance`: the chance plus

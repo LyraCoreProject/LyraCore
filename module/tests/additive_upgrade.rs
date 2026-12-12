@@ -263,6 +263,7 @@ fn populated_old_module_upgrades_without_clearing() {
     }
     assert!(!effect_before[0].contains_key("bonus_coefficient"));
     assert!(!effect_before[0].contains_key("equip_supported"));
+    assert!(!effect_before[0].contains_key("modifier_mask_high"));
     let legacy_emotes = shard.query_rows("SELECT * FROM game_emote_event WHERE sender_guid = 1");
     assert!(legacy_emotes.is_empty(), "main emits only live emotes");
     let old_schema = shard.describe();
@@ -368,6 +369,10 @@ fn populated_old_module_upgrades_without_clearing() {
     assert_eq!(
         effect_after[0].remove("equip_supported").as_deref(),
         Some("false")
+    );
+    assert_eq!(
+        effect_after[0].remove("modifier_mask_high").as_deref(),
+        Some("0")
     );
     assert_eq!(
         effect_after, effect_before,

@@ -1121,6 +1121,14 @@ before the publish carries no honor, so update both Shards before you move a Cha
 a split Realm closes each week but awards and decays no rank points; see
 [Honor](schema.md#honor-modulesrchonor).
 
+### Spell modifier mask migration
+
+`game_spell_effect` and `game_aura` append `modifier_mask_high` with a zero default. Existing
+rows keep their low mask. Reimport spells and run `debug_repair_after_publish` to refresh held
+cast Auras. Saved Hunter pet Auras and untagged Character Transfer Aura rows from the previous
+layout decode with a zero high word. An older destination refuses `game_aura@modifier-mask-1`,
+so update both Shards before transferring Characters.
+
 ### Hunter pet Aura migration
 
 The private Character-owned `game_hunter_pet_aura` table starts empty, so a pet dismissed before
@@ -1128,8 +1136,8 @@ the publish comes back without its Auras. An older Module left the Aura rows of 
 removed alive; `debug_repair_after_publish` sheds every Aura whose unit is neither a Character nor
 in the world.
 
-`game_hunter_pet_aura` keeps each saved Aura as a BSATN `Aura` row. When `game_aura` gains a
-column, a saved row from before that publish no longer decodes: the next build of its pet drops it
+`game_hunter_pet_aura` keeps each saved Aura as a BSATN `Aura` row. Without a legacy decoder,
+adding a column to `game_aura` makes a saved row from before that publish unreadable: the next build of its pet drops it
 and logs a warning, so a dismissed Hunter pet comes back without that Aura. Name that loss in the
 new column's migration section. The unit test `a_saved_aura_row_round_trips_every_aura_field` in
 `module/src/creatures/hunter_pet_aura.rs` names every `Aura` field, so a new one fails to compile

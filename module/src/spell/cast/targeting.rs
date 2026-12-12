@@ -1455,6 +1455,7 @@ pub(crate) fn place_aura(
         a.period_ms = period_ms;
         a.applied_at = now;
         a.eff_p1 = eff_p1;
+        a.modifier_mask_high = e.modifier_mask_high;
         a.channel_target = channel_target;
         a.proc_flags = proc.flags;
         a.proc_chance = proc.chance;
@@ -1560,6 +1561,7 @@ pub(crate) fn place_aura(
             proc_charges: proc.charges,
             proc_icd_ms: proc.icd_ms,
             proc_ready_micros: 0,
+            modifier_mask_high: e.modifier_mask_high,
         }
         .insert_from_item(ctx, source_item);
     }

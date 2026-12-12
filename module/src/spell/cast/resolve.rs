@@ -4232,6 +4232,7 @@ mod eventai_hit_tests {
             points_per_combo: 0.0,
             bonus_coefficient: -1.0,
             equip_supported: false,
+            modifier_mask_high: 0,
         }
     }
 

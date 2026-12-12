@@ -30,7 +30,7 @@ fn affecting(ctx: &ReducerContext, caster_guid: u64, hdr: &Spell) -> Vec<Aura> {
     auras_on(ctx, caster_guid)
         .filter(|row| {
             is_spell_modifier(row)
-                && hdr.family_flags & (row.eff_p1 as u32 as u64) != 0
+                && hdr.family_flags & row.modifier_mask() != 0
                 && spells
                     .spell_id()
                     .find(row.spell_id)
@@ -355,7 +355,17 @@ mod tests {
             proc_charges: charges,
             proc_icd_ms: 0,
             proc_ready_micros: 0,
+            modifier_mask_high: 0,
         }
+    }
+
+    #[test]
+    fn a_signed_low_word_never_extends_into_the_high_mask() {
+        let mut row = modifier(A_SPELLMOD_FLAT, SPELLMOD_OP_COST, 5, 1);
+        row.eff_p1 = i32::MIN;
+        assert_eq!(row.modifier_mask(), 1 << 31);
+        row.modifier_mask_high = 0x8000_0001;
+        assert_eq!(row.modifier_mask(), 0x8000_0001_8000_0000);
     }
 
     fn spell(cost: u32, cast_time_ms: u32) -> Spell {

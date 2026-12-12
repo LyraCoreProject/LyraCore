@@ -19,7 +19,7 @@ fn modifiers(current: &[Aura], previous: &[&Aura]) -> Vec<Packet> {
         .filter(|(row, _)| matches!(row.eff_kind, A_SPELLMOD_FLAT | A_SPELLMOD_PCT))
         .map(|(row, amount)| {
             (
-                row.eff_p1 as u32,
+                row.modifier_mask(),
                 row.eff_p0 as u8,
                 amount,
                 row.eff_kind == A_SPELLMOD_PCT,
@@ -455,6 +455,7 @@ pub(crate) fn changed(ctx: &ReducerContext, previous: Option<&Aura>, current: Op
             && old.eff_kind == new.eff_kind
             && old.eff_p0 == new.eff_p0
             && old.eff_p1 == new.eff_p1
+            && old.modifier_mask_high == new.modifier_mask_high
     }) {
         return;
     }
@@ -627,6 +628,7 @@ mod tests {
             proc_charges,
             proc_icd_ms: 0,
             proc_ready_micros: 0,
+            modifier_mask_high: 0,
         }
     }
 

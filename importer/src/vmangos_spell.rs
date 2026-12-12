@@ -194,7 +194,6 @@ pub(crate) fn npc_guardian_entry(row: &Row) -> Result<Option<u32>> {
 
 pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::Value)> {
     let mut scripts = Vec::new();
-    let mut masks = Vec::new();
     let mut spells = Vec::new();
     let mut flags = Vec::new();
     let mut guardian_shapes = Vec::new();
@@ -349,16 +348,10 @@ pub(crate) fn read(source: &impl TableRows) -> Result<(Vec<Spell>, serde_json::V
         {
             scripts.push(spell.id);
         }
-        for (index, value) in spell.effect_item_type.iter().enumerate() {
-            if *value > u64::from(u32::MAX) {
-                masks.push(format!("{}:{index}", spell.id));
-            }
-        }
         spells.push(spell);
     }
     let manifest = serde_json::json!({"format_version":1,"source":"vmangos","family":"spell","patch":crate::source_selection::PATCH,"client_build":crate::source_selection::CLIENT_BUILD,"findings":[
         {"code":"spells.script","classification":"unsupported","occurrences":scripts.len(),"source_ids":scripts},
-        {"code":"spells.modifier-high-mask","classification":"unsupported","occurrences":masks.len(),"source_ids":masks},
         {"code":"spells.custom-flags","classification":"unsupported","occurrences":flags.len(),"source_ids":flags},
         {"code":"spells.npc-guardian-shape","classification":"unsupported","occurrences":guardian_shapes.len(),"source_ids":guardian_shapes}
     ]});
@@ -532,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_named_spell_rows_keep_signed_values_and_report_unsupported_scripts_and_masks() {
+    fn selected_named_spell_rows_keep_signed_values_and_wide_masks_and_report_scripts() {
         let (spells, manifest) = read(&fixture()).unwrap();
         assert_eq!(spells.len(), 1);
         let spell = &spells[0];
@@ -546,10 +539,11 @@ mod tests {
             manifest["findings"][0]["source_ids"],
             serde_json::json!([10])
         );
-        assert_eq!(
-            manifest["findings"][1]["source_ids"],
-            serde_json::json!(["10:1"])
-        );
+        assert!(manifest["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|finding| finding["code"] != "spells.modifier-high-mask"));
     }
 
     #[test]

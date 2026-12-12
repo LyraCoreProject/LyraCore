@@ -161,6 +161,7 @@ pub(crate) struct GameSpellEffect {
     pub(crate) points_per_combo: f32,
     pub(crate) bonus_coefficient: f32,
     pub(crate) equip_supported: bool,
+    pub(crate) modifier_mask_high: u32,
 }
 
 impl GameSpellEffect {
@@ -187,6 +188,10 @@ impl GameSpellEffect {
             ("points_per_combo", FieldValue::F32(self.points_per_combo)),
             ("bonus_coefficient", FieldValue::F32(self.bonus_coefficient)),
             ("equip_supported", FieldValue::Bool(self.equip_supported)),
+            (
+                "modifier_mask_high",
+                FieldValue::U32(self.modifier_mask_high),
+            ),
         ]
     }
 }
