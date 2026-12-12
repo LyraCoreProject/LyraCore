@@ -899,6 +899,9 @@ pub(super) fn engage_refusing_unit(ctx: &ReducerContext, caster_guid: u64, unit_
     }
 }
 
+pub(super) type TargetAdmissions =
+    std::collections::HashMap<(u8, u64), Option<(AttackOutcome, bool)>>;
+
 /// Each target's immunity and hit roll, settled before any effect runs (vmangos `AddUnitTarget`).
 struct CastTargets<'a> {
     ctx: &'a ReducerContext,
@@ -918,7 +921,7 @@ struct CastTargets<'a> {
     revealed: std::collections::HashSet<u64>,
     immunity: ImmuneRefusals,
     // Keyed by effect index and target; `None` when the target is immune to the whole spell.
-    admitted: std::collections::HashMap<(u8, u64), Option<(AttackOutcome, bool)>>,
+    admitted: TargetAdmissions,
     // Admitted units in first-admission order, as vmangos `m_UniqueTargetInfo` lists them.
     units: Vec<u64>,
     weapon_targets: Vec<u64>,
@@ -1039,12 +1042,18 @@ impl<'a> CastTargets<'a> {
     fn settle(&mut self, target_guid: u64, dest: Option<(f32, f32, f32)>) {
         let spell = self.spell;
         for e in &spell.effects {
-            let units = self.select(e, target_guid, dest);
-            for &t in &units {
-                if self.may_reach(t) {
-                    self.admit(e, t);
+            let mut units = self.select(e, target_guid, dest);
+            units.retain(|&target| {
+                let accepted = super::encounter::accepts_target(
+                    e.spell_id,
+                    |id| crate::spell::has_aura(self.ctx, target, id),
+                    || is_stealthed(self.ctx, target),
+                );
+                if accepted && self.may_reach(target) {
+                    self.admit(e, target);
                 }
-            }
+                accepted
+            });
             self.selected.insert(e.effect_index, units);
         }
     }
@@ -1339,6 +1348,17 @@ fn run_spell_effects(
                 }
                 continue;
             }
+            let points = super::encounter::split_meteor(
+                e.spell_id,
+                e.effect_index,
+                points,
+                &targets.admitted,
+                |guid| {
+                    targets.immunity.unit(ctx, guid).is_some_and(|unit| {
+                        crate::spell::is_immune_to_effect(ctx, caster_guid, unit, hdr, e)
+                    })
+                },
+            );
             for t in targets.settled(e) {
                 // vmangos applies a cast's auras before its damage, and the death strips them.
                 let aura_on_slain = e.kind & KIND_AURA_BIT != 0 && slain.contains(&t);

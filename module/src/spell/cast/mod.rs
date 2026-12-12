@@ -1,5 +1,6 @@
 pub(super) mod depth;
 mod druid;
+mod encounter;
 mod execute;
 mod friend_or_foe;
 mod impact;
